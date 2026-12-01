@@ -93,6 +93,7 @@ windows-native-keyring-store = { version = "=1.1.0", optional = true }
 proptest = "1"
 rcgen = "0.14"
 tempfile = "3"
+tokio = { version = "=1.54.1", features = ["process"] }
 wiremock = ">=0.6, <0.6.6"
 bzr = { path = ".", features = ["test-helpers"], default-features = false }
 # No-op proc-macro for `#[mutants::skip]`. Used in a few places where

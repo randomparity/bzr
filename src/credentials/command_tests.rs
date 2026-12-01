@@ -139,8 +139,9 @@ mod unix {
 #[cfg(unix)]
 #[tokio::test]
 async fn credential_command_cancellation_reaps_child_and_consumes_attempt() {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::time::Duration;
+    use tokio::process::Command;
     let dir = tempfile::tempdir().expect("private fixture directory");
     let marker = dir.path().join("pid");
     let args = vec![
@@ -162,6 +163,7 @@ async fn credential_command_cancellation_reaps_child_and_consumes_attempt() {
         .args(["-0", pid.trim()])
         .stderr(Stdio::null())
         .status()
+        .await
         .expect("query child lifetime");
     assert!(!alive.success());
     assert!(cache

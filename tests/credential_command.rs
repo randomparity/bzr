@@ -221,13 +221,14 @@ async fn credential_command_legacy_alias_preserves_detection_write_destination()
     );
     fs::write(&standard, &initial).unwrap();
     fs::hard_link(&standard, &alias).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_bzr"))
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"))
         .env("XDG_CONFIG_HOME", root.path())
         .env_remove("BZR_CONFIG")
         .arg("--config")
         .arg(&alias)
         .arg("whoami")
         .output()
+        .await
         .unwrap();
     assert!(
         output.status.success(),
@@ -268,12 +269,12 @@ async fn credential_command_authenticates_without_persisting_the_returned_key() 
     let alias = fixture.root.path().join("trusted-alias.toml");
     fs::hard_link(&fixture.standard, &alias).unwrap();
     let original = fs::read_to_string(&alias).unwrap();
-    let output = fixture
-        .cli()
+    let output = tokio::process::Command::from(fixture.cli())
         .arg("--config")
         .arg(&alias)
         .arg("whoami")
         .output()
+        .await
         .unwrap();
     assert!(
         output.status.success(),
@@ -363,12 +364,12 @@ async fn credential_command_connected_writes_preserve_the_standard_symlink() {
         (vec!["query", "run", "saved-probe"], 0, "saved-probe"),
         (vec!["--server", "work", "whoami"], 0, "api_mode"),
     ] {
-        let output = fixture
-            .cli()
+        let output = tokio::process::Command::from(fixture.cli())
             .arg("--config")
             .arg(&link)
             .args(&args)
             .output()
+            .await
             .unwrap();
         assert_eq!(
             output.status.code(),
