@@ -43,6 +43,32 @@ Preserve merged #954's cargo-deny 0.21.0 pin, url 2.5.9 and form_urlencoded 1.2.
 - Exclusions/owners: cargo-deny installation — #954; unrelated upgrades and
   Dependabot redesign — maintainers; closing #952/#953 — operator after verification.
 
+## Threat model
+
+- Boundary inventory: no new runtime entry point or widened permission. Existing
+  crossings are registry code into the build, remote TLS certificates into trust
+  verification, local password input into credentials, and TOML into persisted
+  config. The changed dependency implementations remain inside those boundaries.
+- Actor model: trust crates.io package/checksum identity and the upstream releases;
+  remote Bugzilla/network peers control TLS inputs, and local operators control
+  passwords and config. This update grants none of them additional authority.
+- Controls per boundary: exact pins, committed checksums and both cargo-deny
+  policy checks govern registry code; existing rustls verification/native trust
+  policy governs certificates; existing rpassword terminal handling governs secret
+  input; existing serde/config validation governs TOML. Existing errors/redaction
+  and input bounds remain unchanged; lint/tests and functional checks detect
+  supported regressions without introducing new controls.
+- Out of scope: a compromised registry or upstream author beyond checksum and
+  advisory checks, exhaustive per-anchor TLS testing and platform SIGINT testing
+  remain residual upstream/integration risks under the failure model above.
+
+## Global Constraints
+
+Keep Rust 1.89.0, default features, and the existing current-thread runtime.
+Keep the declared Linux, macOS and Windows target set; CI supplies platform gates.
+Preserve cargo-deny 0.21.0, url 2.5.9 and form_urlencoded 1.2.3 from merged #954.
+No new dependency, runtime interface, persisted format or policy exemption.
+
 ## Success and validation
 
 Both committed graphs resolve locked using the five selected pins, with the

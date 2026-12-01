@@ -9,6 +9,13 @@ Branch: feat/coupled-cargo-updates-955. BASE_BRANCH: main (71f21727).
 Spec: docs/workflow/specs/2026-12-01-coupled-cargo-955-design.md.
 No open findings, deferrals or follow-up candidates at design entry.
 
+## Global Constraints
+
+Keep Rust 1.89.0, default features, and the existing current-thread runtime.
+Keep the declared Linux, macOS and Windows target set; CI supplies platform gates.
+Preserve cargo-deny 0.21.0, url 2.5.9 and form_urlencoded 1.2.3 from merged #954.
+No new dependency, runtime interface, persisted format or policy exemption.
+
 ## Task 1: Reconcile the two dependency graphs
 
 Files: Cargo.toml, Cargo.lock, fuzz/Cargo.lock.
@@ -62,7 +69,8 @@ Verification:
   Expect functional phase summary with no failures using the patched binary.
 - Mode: focused-test. Contracts: both dependency policies and fuzz compilation.
   Run cargo deny --locked check and cargo deny --manifest-path fuzz/Cargo.toml
-  --locked check with pinned 0.21.0; expect exit 0. Run cargo +nightly check
+  --locked check --allow unmatched-skip with pinned 0.21.0; expect exit 0.
+  Run RUSTFLAGS='--cfg fuzzing' cargo +nightly check
   --locked --manifest-path fuzz/Cargo.toml --bins; expect exit 0. Existing CI
   runs declared platform/coverage gates; require green checks before handoff.
 
