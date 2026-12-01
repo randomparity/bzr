@@ -300,17 +300,39 @@ async fn credential_command_connected_writes_preserve_the_standard_symlink() {
     }
     let fixture = Fixture::new();
     fixture.config(&fixture.standard, &fixture.helper, "ok", &server.uri());
+    let original = fs::read_to_string(&fixture.standard).unwrap();
+    let config = original.replace("default_server = 'work'", "default_server = 'ordinary'");
+    fs::write(
+        &fixture.standard,
+        format!("{config}\n[servers.ordinary]\nurl='http://127.0.0.2:1'\n"),
+    )
+    .unwrap();
     let link = fixture.root.path().join("linked.toml");
     std::os::unix::fs::symlink(&fixture.standard, &link).unwrap();
     let url = format!("{}/buglist.cgi?quicksearch=test", server.uri());
     for (args, exit, stored) in [
         (
-            vec!["bug", "search", "--saved-search", "triage"],
+            vec![
+                "--server",
+                "work",
+                "bug",
+                "search",
+                "--saved-search",
+                "triage",
+            ],
             15,
             "server_extensions_url",
         ),
         (
-            vec!["bug", "update", "1", "--field", "cf_absent=value"],
+            vec![
+                "--server",
+                "work",
+                "bug",
+                "update",
+                "1",
+                "--field",
+                "cf_absent=value",
+            ],
             7,
             "bug_field_names_url",
         ),
@@ -326,7 +348,7 @@ async fn credential_command_connected_writes_preserve_the_standard_symlink() {
             0,
             "saved-probe",
         ),
-        (vec!["whoami"], 0, "api_mode"),
+        (vec!["--server", "work", "whoami"], 0, "api_mode"),
     ] {
         let output = fixture
             .cli()
@@ -349,6 +371,10 @@ async fn credential_command_connected_writes_preserve_the_standard_symlink() {
             "{args:?} did not persist {stored}"
         );
     }
+    assert_eq!(
+        fs::read_to_string(&fixture.marker).unwrap().lines().count(),
+        4
+    );
 }
 
 #[test]
