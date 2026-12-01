@@ -41,7 +41,8 @@ local checks from GitHub CI. No new CLI phase is needed because runtime behavior
 1. Actors and deployments: maintainers and GitHub's Ubuntu dependency-policy job, with local
    macOS verification; upstream action code executes on the CI runner.
 2. Invariants and assets: retain Rust 1.89.0, immutable action identity, read-only workflow
-   permissions and disabled checkout credential persistence; root and fuzz policy checks must still succeed.
+   permissions and disabled checkout credential persistence; root and fuzz policy checks
+   must still succeed.
 3. Accepted failures: transient upstream network/service outages stop verification and require
    retry with evidence; this change does not promise service availability.
 4. Other owners: upstream rustup/action implementation remains dtolnay's responsibility;
