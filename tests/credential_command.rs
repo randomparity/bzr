@@ -136,6 +136,18 @@ fn credential_command_windows_lookup_and_process_exit_are_bounded() {
         .output()
         .unwrap();
     Fixture::assert_refused(&output, "17");
+    let output = fixture
+        .cli()
+        .current_dir(fixture.root.path())
+        .env("PATH", ".")
+        .arg("whoami")
+        .output()
+        .unwrap();
+    Fixture::assert_refused(&output, "install the helper on PATH");
+    assert_eq!(
+        fs::read_to_string(&fixture.marker).unwrap().lines().count(),
+        1
+    );
     fixture.config(
         &fixture.standard,
         Path::new("bzr-credential-fixture.cmd"),
