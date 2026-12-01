@@ -31,43 +31,43 @@ pub(super) fn handle(
     let last_change_time =
         crate::validation::parse_optional_date(changed_since.as_deref(), "--changed-since")?;
 
-    let query = if let Some(url_str) = from_url {
-        saved_query_from_url(
-            url_str,
-            UrlQueryOverrides {
-                limit: *limit,
-                fields: fields.as_deref(),
-                exclude_fields: exclude_fields.as_deref(),
-                creation_time: creation_time.as_deref(),
-                last_change_time: last_change_time.as_deref(),
-                sort_args,
-            },
-            ctx.config_path_override(),
-        )?
-    } else {
-        let mut query = SavedQuery {
-            quicksearch: search.clone(),
-            limit: *limit,
-            fields: fields.clone(),
-            exclude_fields: exclude_fields.clone(),
-            creation_time,
-            last_change_time,
-            order: explicit_sort_order(sort_args),
-            ..SavedQuery::default()
-        };
-        filters.write_saved_query_filters(&mut query);
-        actor_filters.write_saved_query_filters(&mut query);
-        query
-    };
-
-    if !query.has_filters() {
-        return Err(BzrError::input(
-            "query must have at least one filter set".into(),
-        ));
-    }
-
     let mut is_update = false;
     Config::update_locked_at(ctx.config_path_override(), |config| {
+        let query = if let Some(url_str) = from_url {
+            saved_query_from_url(
+                url_str,
+                UrlQueryOverrides {
+                    limit: *limit,
+                    fields: fields.as_deref(),
+                    exclude_fields: exclude_fields.as_deref(),
+                    creation_time: creation_time.as_deref(),
+                    last_change_time: last_change_time.as_deref(),
+                    sort_args,
+                },
+                config,
+            )?
+        } else {
+            let mut query = SavedQuery {
+                quicksearch: search.clone(),
+                limit: *limit,
+                fields: fields.clone(),
+                exclude_fields: exclude_fields.clone(),
+                creation_time,
+                last_change_time,
+                order: explicit_sort_order(sort_args),
+                ..SavedQuery::default()
+            };
+            filters.write_saved_query_filters(&mut query);
+            actor_filters.write_saved_query_filters(&mut query);
+            query
+        };
+
+        if !query.has_filters() {
+            return Err(BzrError::input(
+                "query must have at least one filter set".into(),
+            ));
+        }
+
         is_update = config.queries.contains_key(name.as_str());
         config.queries.insert(name.clone(), query);
         Ok(())

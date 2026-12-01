@@ -514,6 +514,27 @@ _credential_query_selection() {
 }
 test_begin "credential-command-config-symlink" "URL and saved-query selection authenticate through the config symlink"
 if _credential_query_selection; then test_pass; fi
+_credential_import_replay() {
+    local writer calls
+    for writer in save update; do
+        calls=$(wc -l <"$_CC_CALLS")
+        _run_credential_fixture query "$writer" imported --from-url "$BZ_URL/buglist.cgi?quicksearch=fixture&limit=1"
+        assert_success || return 1
+        if [[ $(wc -l <"$_CC_CALLS") -ne $calls ]]; then
+            test_fail "local $writer invoked the helper"
+            return 1
+        fi
+        _run_credential_fixture query run imported
+        assert_success || return 1
+        if [[ $(wc -l <"$_CC_CALLS") -ne $((calls + 1)) ]]; then
+            test_fail "replay after $writer did not use the selected helper once"
+            return 1
+        fi
+    done
+}
+test_begin "credential-command-query-import-replay" "standalone URL query save and update select the helper only on replay"
+if _credential_import_replay; then test_pass; fi
+unset -f _credential_import_replay
 unset -f _credential_query_selection
 unset -f _run_credential_fixture
 unset _CC_DIR _CC_HELPER _CC_CALLS _CC_OK _CC_BAD

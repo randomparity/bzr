@@ -241,12 +241,12 @@ pub struct Cli {
 
     /// Use an alternate config file instead of the default.
     ///
-    /// Points bzr at a specific `config.toml` for both reads and writes,
-    /// sandboxing the invocation from the user's normal config. Takes
-    /// precedence over the `BZR_CONFIG` environment variable, which in turn
-    /// overrides the default `$XDG_CONFIG_HOME/bzr/config.toml` (or the
-    /// platform config directory). Useful for CI, throwaway agent runs, and
-    /// per-profile configs.
+    /// A separate file isolates configuration reads and writes. If this path
+    /// aliases the standard file and a credential helper runs, connection
+    /// metadata and saved queries from that connection are written to the
+    /// standard path. Takes precedence over `BZR_CONFIG`, which overrides
+    /// the default `$XDG_CONFIG_HOME/bzr/config.toml` (or the platform config
+    /// directory).
     #[arg(long, value_name = "PATH", global = true)]
     pub config: Option<std::path::PathBuf>,
 
