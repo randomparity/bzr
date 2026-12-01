@@ -162,6 +162,10 @@ fn decode(bytes: &[u8]) -> std::result::Result<String, String> {
     Ok(value.into())
 }
 
+fn observed_status(status: Option<ExitStatus>) -> String {
+    status.map_or_else(String::new, |exit| format!(" ({exit})"))
+}
+
 async fn collect(
     child: &mut Child,
     mut stdout: ChildStdout,
@@ -177,7 +181,7 @@ async fn collect(
             .try_wait()
             .map_err(|error| format!("wait for helper: {error}"))?;
         if start.elapsed() >= timeout {
-            let observed = status.map_or_else(String::new, |exit| format!(" ({exit})"));
+            let observed = observed_status(status);
             return Err(format!(
                 "timed out after {timeout:?}{observed}; unlock or check the helper"
             ));
@@ -190,8 +194,9 @@ async fn collect(
                 Ok(0) => eof = true,
                 Ok(count) => {
                     if bytes.len() + count > MAX_BYTES {
+                        let observed = observed_status(status);
                         return Err(format!(
-                            "output exceeds {MAX_BYTES} bytes; print one API key"
+                            "output exceeds {MAX_BYTES} bytes{observed}; print one API key"
                         ));
                     }
                     bytes.extend_from_slice(&buffer[..count]);
@@ -199,7 +204,9 @@ async fn collect(
                 }
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(format!("read stdout: {error}")),
+                Err(error) => {
+                    return Err(format!("read stdout: {error}{}", observed_status(status)))
+                }
             }
         }
         if eof && status.is_some_and(|exit: ExitStatus| exit.success()) {

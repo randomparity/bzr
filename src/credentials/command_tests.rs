@@ -55,6 +55,26 @@ mod unix {
     }
 
     #[tokio::test]
+    async fn credential_command_reports_known_exit_when_stdout_exceeds_the_bound() {
+        use std::process::{Command, Stdio};
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "(printf '%*s' 16385 '') & exit 0"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn synthetic writer");
+        let stdout = child.stdout.take().expect("capture stdout");
+        assert!(child.wait().expect("wait for direct child").success());
+        let error =
+            super::super::collect(&mut child, stdout, Instant::now(), Duration::from_secs(5))
+                .await
+                .expect_err("one byte past the limit");
+        assert!(
+            error.contains("exceeds") && error.contains("exit status: 0"),
+            "{error}"
+        );
+    }
+
+    #[tokio::test]
     async fn credential_command_times_out_with_stdout_closed_or_retained() {
         let budget = Duration::from_millis(120);
         for (script, exited) in [
