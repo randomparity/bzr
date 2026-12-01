@@ -57,11 +57,16 @@ mod unix {
     #[tokio::test]
     async fn credential_command_times_out_with_stdout_closed_or_retained() {
         let budget = Duration::from_millis(120);
-        for script in ["exec 1>&-; exec sleep 2", "sleep 2 & exit 0"] {
+        for (script, exited) in [
+            ("exec 1>&-; exec sleep 2", false),
+            ("sleep 2 & exit 0", true),
+        ] {
             let start = Instant::now();
-            assert!(run(&argv(&["/bin/sh", "-c", script]), budget)
+            let error = run(&argv(&["/bin/sh", "-c", script]), budget)
                 .await
-                .is_err_and(|e| e.contains("timed out")));
+                .expect_err("helper must time out");
+            assert!(error.contains("timed out"));
+            assert_eq!(error.contains("exit status: 0"), exited, "{error}");
             assert!(start.elapsed() < Duration::from_secs(2));
         }
     }

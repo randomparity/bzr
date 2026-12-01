@@ -173,14 +173,15 @@ async fn collect(
     let mut buffer = [0; 1024];
     let mut eof = false;
     loop {
-        if start.elapsed() >= timeout {
-            return Err(format!(
-                "timed out after {timeout:?}; unlock or check the helper"
-            ));
-        }
         let status = child
             .try_wait()
             .map_err(|error| format!("wait for helper: {error}"))?;
+        if start.elapsed() >= timeout {
+            let observed = status.map_or_else(String::new, |exit| format!(" ({exit})"));
+            return Err(format!(
+                "timed out after {timeout:?}{observed}; unlock or check the helper"
+            ));
+        }
         if let Some(failed) = status.filter(|value| !value.success()) {
             return Err(format!("helper returned {failed}; check its configuration"));
         }
