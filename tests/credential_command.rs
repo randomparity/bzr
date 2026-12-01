@@ -360,6 +360,7 @@ async fn credential_command_connected_writes_preserve_the_standard_symlink() {
             0,
             "saved-probe",
         ),
+        (vec!["query", "run", "saved-probe"], 0, "saved-probe"),
         (vec!["--server", "work", "whoami"], 0, "api_mode"),
     ] {
         let output = fixture
@@ -385,7 +386,7 @@ async fn credential_command_connected_writes_preserve_the_standard_symlink() {
     }
     assert_eq!(
         fs::read_to_string(&fixture.marker).unwrap().lines().count(),
-        4
+        5
     );
 }
 

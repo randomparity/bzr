@@ -318,6 +318,17 @@ impl ServerConfig {
 }
 
 impl Config {
+    pub(crate) fn server_name_for_hostname(&self, hostname: &str) -> Option<&str> {
+        // Multiple names can share a host. HashMap order changes on each config load.
+        self.servers
+            .iter()
+            .filter_map(|(name, server)| {
+                let url = url::Url::parse(&server.url).ok()?;
+                (url.host_str() == Some(hostname)).then_some(name.as_str())
+            })
+            .min()
+    }
+
     pub fn resolve_server<'a>(
         &'a self,
         server_name: Option<&'a str>,

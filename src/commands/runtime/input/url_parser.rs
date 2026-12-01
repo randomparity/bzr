@@ -54,6 +54,7 @@ fn classify_param(key: &str) -> ParamKind {
 #[non_exhaustive]
 pub(crate) struct ParsedUrl {
     pub(crate) query: SavedQuery,
+    pub(crate) hostname: String,
     /// Suggested name extracted from URL's `known_name` or `query_based_on` param.
     pub(crate) suggested_name: Option<String>,
 }
@@ -131,7 +132,7 @@ pub(crate) fn parse_bugzilla_url(
         .host_str()
         .ok_or_else(|| BzrError::input("URL has no hostname".into()))?;
 
-    let server = find_server_by_hostname(config, url_host);
+    let server = config.server_name_for_hostname(url_host);
     let active_server_host = active_server_url
         .and_then(|active_url| Url::parse(active_url).ok())
         .and_then(|active_url| active_url.host_str().map(String::from));
@@ -227,20 +228,10 @@ pub(crate) fn parse_bugzilla_url(
     }
 
     Ok(ParsedUrl {
+        hostname: url_host.to_owned(),
         query,
         suggested_name: known_name.or(query_based_on),
     })
-}
-
-fn find_server_by_hostname<'a>(config: &'a Config, hostname: &str) -> Option<&'a str> {
-    for (name, srv) in &config.servers {
-        if let Ok(srv_url) = Url::parse(&srv.url) {
-            if srv_url.host_str() == Some(hostname) {
-                return Some(name.as_str());
-            }
-        }
-    }
-    None
 }
 
 #[cfg(test)]

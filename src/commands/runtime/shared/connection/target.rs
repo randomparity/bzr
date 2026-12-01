@@ -211,6 +211,7 @@ async fn resolve_config_target(
         // A verified alias can move after the check. Read every connection input from
         // the operator's standard path, including the URL, TLS policy and default name.
         config = Config::load_at(Some(&trusted_path))?;
+        command.verify_inferred_server(&config)?;
         config_path = Some(trusted_path);
     }
     let (server_name, srv) = config.resolve_server(command.server())?;

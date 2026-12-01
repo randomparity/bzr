@@ -1,3 +1,4 @@
+use crate::commands::runtime::invocation::context::InferredServer;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::search::execution::{
     FieldPreflight, SearchColumns, SearchExecutionPlan,
@@ -42,11 +43,11 @@ pub(super) async fn handle(
         .get(name.as_str())
         .ok_or_else(|| BzrError::config(format!("query '{name}' not found")))?;
 
-    let effective_server = ctx
-        .server()
-        .or(server_override.as_deref())
-        .or(saved.server.as_deref());
-    let run_ctx = ctx.with_server(effective_server);
+    let run_ctx = ctx.with_server_selection(
+        server_override.as_deref(),
+        saved.server.as_deref(),
+        InferredServer::SavedQuery(name.clone()),
+    );
 
     let mut params = saved.to_search_params();
     let mut overrides = filters.overrides(url);

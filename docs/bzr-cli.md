@@ -2349,6 +2349,8 @@ bzr --server work whoami
 ```
 
 Only the standard config file and paths referring to that same file can authorize a helper.
+For URL-derived and saved-query targets, bzr checks the server choice against the trusted file.
+When several configured servers match a bug-list URL hostname, the first name in lexical order wins.
 A separate file selected by `--config` or `BZR_CONFIG` can be inspected with `config show`.
 Automatic config updates replace the standard file. Use a symlink for a durable alias.
 A hard link still points at the previous file after replacement, so it loses execution authority.

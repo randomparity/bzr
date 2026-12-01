@@ -1,5 +1,6 @@
 use crate::cli::SearchArgs;
 use crate::client::BugzillaClient;
+use crate::commands::runtime::invocation::context::InferredServer;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::search::execution::{
     FieldPreflight, SearchColumns, SearchExecutionPlan, SearchSaveAction,
@@ -126,8 +127,11 @@ async fn resolve_client_and_params(args: &SearchArgs, ctx: &CommandContext) -> R
         &config,
         ctx.inline_server().map(|server| server.url.as_str()),
     )?;
-    let effective_server = ctx.server().or(parsed.query.server.as_deref());
-    let url_ctx = ctx.with_server(effective_server);
+    let url_ctx = ctx.with_server_selection(
+        None,
+        parsed.query.server.as_deref(),
+        InferredServer::UrlHost(parsed.hostname),
+    );
     let client = crate::commands::runtime::shared::connect_and_configure(&url_ctx).await?;
     let save_info = resolve_save_info(args.save_as.as_ref(), parsed.suggested_name, &parsed.query)?;
     let mut params = build_params_from_url(
