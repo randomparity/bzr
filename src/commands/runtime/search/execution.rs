@@ -42,6 +42,7 @@ impl SearchColumns {
 pub(crate) struct SearchSaveAction {
     pub(crate) name: String,
     pub(crate) query: SavedQuery,
+    pub(crate) source_hostname: String,
 }
 
 pub(crate) struct SearchExecutionPlan<'a> {
@@ -126,11 +127,19 @@ fn persist_saved_query(
     format: OutputFormat,
     out: &mut dyn std::io::Write,
 ) -> Result<()> {
-    let Some(SearchSaveAction { name, query }) = save else {
+    let Some(SearchSaveAction {
+        name,
+        mut query,
+        source_hostname,
+    }) = save
+    else {
         return Ok(());
     };
     let mut is_update = false;
     crate::config::Config::update_locked_at(config_path, |config| {
+        query.server = config
+            .server_name_for_hostname(&source_hostname)
+            .map(str::to_owned);
         is_update = config.queries.contains_key(name.as_str());
         config.queries.insert(name.clone(), query);
         Ok(())
@@ -139,3 +148,7 @@ fn persist_saved_query(
     write_query_saved(&name, verb, format, out);
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "execution_tests.rs"]
+mod tests;
