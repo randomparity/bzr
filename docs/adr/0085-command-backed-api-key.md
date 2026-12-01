@@ -14,7 +14,8 @@ in configuration crosses a new boundary from passive data to local program execu
 Store the helper as an argv array. Connect using the selected named server and run
 its helper only when the effective configuration is the standard bzr file or an alias
 of that file. Read the actual standard path after verifying an alias. This binds the
-program, server URL and TLS settings to one trusted configuration snapshot.
+program, server URL and TLS settings to one trusted configuration snapshot. Use the
+standard path for subsequent connection metadata and saved-query writes.
 
 Poll the child and a bounded nonblocking stdout pipe under one deadline on the existing
 Tokio runtime. Reading only available bytes on Windows avoids a blocking worker at shutdown.
@@ -29,7 +30,9 @@ The standard configuration, helper, its arguments, process environment and PATH
 are operator-controlled executable inputs. Keep secrets out of arguments because
 config show displays them. A different config selected by --config or BZR_CONFIG can
 be inspected but cannot supply an executable credential source. An operator who
-owns a wrapper script also owns the background services it starts.
+owns a wrapper script also owns the background services it starts. Atomic config writes
+replace the standard file. A symlink follows the replacement while a hard-link alias
+continues to point at the previous file and loses execution authority.
 
 ## Considered & rejected
 

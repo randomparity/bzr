@@ -18,7 +18,8 @@ aarch64, powerpc64le and s390x, macOS aarch64, Windows x86_64 and aarch64.
   platform config directory, independent of --config and BZR_CONFIG. Only for a selected
   command source, compare opened filesystem identities for aliases (Unix device/inode or
   Windows volume serial and full 128-bit file ID). Deny unprovable aliases. Read from the standard path on a match and use it for detection
-  persistence. Reselect the requested/default server from this trusted snapshot.
+  persistence and subsequent capability, field-catalogue and saved-query writes. A symlink continues to
+  resolve to the standard path after an atomic rewrite. A hard link then names the previous file. Reselect the requested/default server from this trusted snapshot.
   Legacy noncommand sources still use the normal config path. Missing default files remain
   valid for passive or alternate legacy config.
 - Only the selected named server’s credential resolution may launch. Inherit stdin and
@@ -43,7 +44,7 @@ aarch64, powerpc64le and s390x, macOS aarch64, Windows x86_64 and aarch64.
   replacement do not run the program. Set-keyring and import of a replacement inline key
   clear the command field. Migrate-to-keyring rejects the dynamic source before helper or
   keychain access. Updating a server with set-server retains its existing replacement semantics.
-- CLI reference and setup guidance cover rotation, trust, visible argv, deadlines and examples.
+- README, CLI reference and setup guidance cover source selection, with rotation, trust, visible argv, deadlines and examples in the CLI reference.
   Validate using component tests and a real Bugzilla whoami with a local synthetic helper.
 
 ## Failure model
