@@ -530,6 +530,7 @@ async fn unset_keyring_then_set_server_recredentials_successfully() {
             url: "https://recred.example.com".into(),
             api_key: None,
             api_key_env: Some("RECRED_API_KEY".into()),
+            api_key_command: None,
             email: None,
             auth_method: None,
             tls_insecure: false,
@@ -664,4 +665,25 @@ async fn unset_keyring_deletes_the_entry_named_by_the_server() {
         "the default-coordinate entry must be untouched"
     );
     crate::credentials::keyring::delete("bzr", "named").unwrap();
+}
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn credential_command_set_keyring_replaces_helper_without_running_it() {
+    use crate::test_helpers::{load_config_at, seed_keyring_secret_at, write_config_to};
+    crate::credentials::keyring::install_test_store();
+    let tmp = tempfile::tempdir().unwrap();
+    let path = write_config_to(
+        &tmp,
+        r#"[servers.work]
+url = "https://example.test"
+api_key_command = ["unavailable-bzr-fixture"]
+"#,
+    );
+    let service = "bzr-test-command-replacement-950";
+    seed_keyring_secret_at(&path, "work", "synthetic-replacement", service).await;
+    let config = load_config_at(&path);
+    assert!(config.servers["work"].api_key_command.is_none());
+    assert!(config.servers["work"].api_key_keyring.is_some());
+    crate::credentials::keyring::delete(service, "work").unwrap();
 }

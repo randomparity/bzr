@@ -260,7 +260,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   └── update --product <P> --component <C> [--description <D>] [--default-assignee <E>] [--is-active <BOOL>]
 ├── config
 │   ├── import-bugzillarc [--path <FILE>]
-│   ├── set-server <NAME> --url <URL> [--api-key <KEY> | --api-key-env <ENV_VAR>] [--email <EMAIL>] [--auth-method <METHOD>]
+│   ├── set-server <NAME> --url <URL> [--api-key <KEY> | --api-key-env <ENV_VAR> | --api-key-command <JSON_ARGV>] [--email <EMAIL>] [--auth-method <METHOD>]
 │   │                     [--tls-insecure [--tls-insecure-acknowledged]] [--tls-ca-cert <PATH>] [--tls-pin-sha256 <PIN>] [--tls-pin-now] [--tls-pin-clear]
 │   ├── set-keyring <NAME> [--service <S>] [--account <A>]
 │   ├── unset-keyring <NAME>
@@ -2202,6 +2202,7 @@ The first server added is automatically set as the default.
 | `--url <URL>` | Yes | Server URL |
 | `--api-key <KEY>` | No | API key value (less secure: can leak via shell history or process args) |
 | `--api-key-env <ENV_VAR>` | No | Environment variable name containing the API key |
+| `--api-key-command <JSON_ARGV>` | No | JSON array containing a credential helper program and its arguments |
 | `--email <EMAIL>` | No | Login email for the Bugzilla 5.0/5.2 `whoami` fallback |
 | `--auth-method <METHOD>` | No | Override auto-detected auth method (`header` or `query_param`) |
 | `--tls-insecure` | No | Disable TLS certificate verification (self-signed, expired, wrong hostname) |
@@ -2286,7 +2287,7 @@ Store an API key for a previously-configured server in the OS keychain
 (macOS Keychain, Windows Credential Manager, or Linux Secret Service).
 The key is read from stdin with echo disabled, so it never appears on
 the command line or in shell history. After storage, `config.toml` is
-rewritten to drop any inline `api_key` / `api_key_env` value and add an
+rewritten to drop an existing `api_key`, `api_key_env`, or `api_key_command` and add an
 `api_key_keyring` reference.
 
 - `--service NAME` overrides the keyring service name (default: `bzr`).
@@ -2326,15 +2327,42 @@ Copy an existing inline or env-backed API key into the OS keychain.
 
 ## Credential storage
 
-`bzr` supports three mutually-exclusive API key sources per server:
+`bzr` supports four mutually exclusive API key sources per server:
 
 | Source | Config field | Typical use |
 |---|---|---|
 | Inline | `api_key = "..."` | Personal dev machines with hardened file permissions |
 | Environment variable | `api_key_env = "BZR_API_KEY"` | Headless servers, CI/CD, containers |
+| Command | `api_key_command = ["op", "read", "op://Private/Bugzilla/credential"]` | Rotating keys in an external password manager |
 | OS keychain | `api_key_keyring = {}` | Desktop workstations with an unlocked keychain daemon |
 
-Exactly one must be set per server; config validation rejects any combination at startup.
+A named server can have one API-key source, a login token, or no credentials.
+
+### Command-backed keys
+
+Configure the standard bzr file using a JSON argv. Quote the whole array as one CLI argument.
+
+```sh
+bzr config set-server work --url https://bugzilla.example.com \
+  --api-key-command '["op","read","op://Private/Bugzilla/credential"]'
+bzr --server work whoami
+```
+
+Only the standard config file and paths referring to that same file can authorize a helper.
+A separate file selected by `--config` or `BZR_CONFIG` can be inspected with `config show`.
+Keep the standard config, its directory, the helper and PATH under your control.
+Use a program name on PATH or an absolute executable path. Windows requires a native
+.exe. Put pipelines inside an operator-managed executable script.
+
+The selected server runs the argv directly at most once per invocation. The helper
+inherits stdin and stderr for unlock prompts. It has 30 seconds to exit and close
+stdout. Print a single UTF-8 key of up to 16,384 bytes including its optional LF or
+CRLF. Remaining spaces are preserved and control characters are rejected.
+A failed helper produces a config error (exit 3). The key enters bzr’s existing
+redaction path. Keep secrets out of argv, which `config show` displays, and out
+of the helper’s own stderr. To replace the command with a manually supplied keyring
+credential, use `config set-keyring`. Dynamic command credentials cannot be migrated
+using `config migrate-to-keyring`.
 
 ### Headless / CI environments
 

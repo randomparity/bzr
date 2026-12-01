@@ -221,6 +221,7 @@ async fn migrate_to_keyring_from_env_preserves_config() {
             url: "https://migrate-env.example.com".into(),
             api_key: None,
             api_key_env: Some("BZR_MIGRATE_TEST_KEY".into()),
+            api_key_command: None,
             email: None,
             auth_method: None,
             tls_insecure: false,

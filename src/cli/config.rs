@@ -62,7 +62,7 @@ pub(crate) enum ConfigAction {
         url: String,
         /// API key, stored inline in the config file.
         ///
-        /// Mutually exclusive with `--api-key-env` and `--tls-pin-clear`.
+        /// Mutually exclusive with `--api-key-env`, `--api-key-command` and `--tls-pin-clear`.
         /// Inline keys can leak via shell history, process args, or backup
         /// copies of `config.toml` -- prefer `--api-key-env` or the keyring
         /// for anything beyond a throwaway test setup.
@@ -73,7 +73,7 @@ pub(crate) enum ConfigAction {
         api_key: Option<String>,
         /// Name of an environment variable that holds the API key.
         ///
-        /// Mutually exclusive with `--api-key` and `--tls-pin-clear`. The
+        /// Mutually exclusive with `--api-key`, `--api-key-command` and `--tls-pin-clear`. The
         /// variable is resolved at command time, not at `set-server` time,
         /// so rotating the key only requires updating the env var (or the
         /// secret store backing it). Variable names are stored verbatim in
@@ -83,6 +83,10 @@ pub(crate) enum ConfigAction {
             conflicts_with_all = ["api_key", "tls_pin_clear"],
         )]
         api_key_env: Option<String>,
+        /// API-key helper argv as a JSON array, for example `["op","read","op://Vault/Bug/key"]`.
+        /// The selected named server runs this helper from the standard bzr config.
+        #[arg(long, value_name = "JSON_ARGV", conflicts_with_all = ["api_key", "api_key_env", "tls_pin_clear"])]
+        api_key_command: Option<String>,
         /// Login email for the Bugzilla 5.0/5.2 whoami fallback.
         ///
         /// Bugzilla 5.3+/BMO-derived servers use native whoami. Bugzilla
@@ -195,6 +199,7 @@ pub(crate) enum ConfigAction {
             conflicts_with_all = [
                 "api_key",
                 "api_key_env",
+                "api_key_command",
                 "email",
                 "auth_method",
                 "tls_insecure",

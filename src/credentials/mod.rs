@@ -1,9 +1,9 @@
-//! Credential storage backends.
+//! Resolve named-server credentials and register secret values for redaction.
 //!
-//! Currently provides a single backend: the OS keychain, via the
-//! [`keyring`] crate. Gated behind the `keyring` Cargo feature;
-//! when disabled, a stub returns clear "unsupported" errors so the
-//! binary still parses keyring-backed config entries.
+//! Command helpers are invocation-scoped. OS keychain access is gated by the
+//! keyring feature, with an unsupported-operation stub for other builds.
+
+pub(crate) mod command;
 
 use crate::config::{CredentialSource, KeyringAccount, ServerConfig};
 use crate::error::{BzrError, Result};
@@ -49,15 +49,20 @@ pub(crate) fn resolve_optional_api_key(
     Ok(api_key)
 }
 
-pub(crate) fn resolve_optional_credential(
+pub(crate) async fn resolve_optional_credential(
     server: &ServerConfig,
     server_name: &str,
+    cache: &command::CommandCache,
 ) -> Result<Option<ResolvedCredential>> {
     let source = server.credential_source()?;
     let credential = match source.as_ref() {
         Some(CredentialSource::Token(token)) => {
             Ok(Some(ResolvedCredential::Token((*token).into())))
         }
+        Some(CredentialSource::Command(argv)) => cache
+            .resolve(server_name, &server.url, argv)
+            .await
+            .map(|value| Some(ResolvedCredential::ApiKey(value))),
         Some(source) => {
             resolve_source(source, server_name).map(|value| Some(ResolvedCredential::ApiKey(value)))
         }
@@ -100,6 +105,9 @@ fn resolve_source(source: &CredentialSource<'_>, server_name: &str) -> Result<St
             };
             keyring::retrieve(service, account)
         }
+        CredentialSource::Command(_) => Err(BzrError::config(format!(
+            "server '{server_name}' requires a trusted named-server connection for api_key_command"
+        ))),
         CredentialSource::Token(_) => unreachable!("tokens are resolved directly"),
     }
 }

@@ -38,7 +38,7 @@ pub async fn connect_and_configure(command: &CommandContext) -> Result<BugzillaC
         cached_mode,
         pin_current_cert,
         auth_stamp_refresh,
-    } = resolve_connect_target(command)?;
+    } = resolve_connect_target(command).await?;
 
     if let Some(command_name) = command.credential_requirement() {
         require_credentials_for_connection(&ctx, command_name)?;
@@ -154,7 +154,7 @@ fn require_credentials_for_connection(ctx: &ConnectContext, command_name: &str) 
         return Ok(());
     }
     Err(BzrError::Config(format!(
-        "{command_name} requires credentials; configure api_key, api_key_env, \
+        "{command_name} requires credentials; configure api_key, api_key_env, api_key_command, \
          api_key_keyring, token, or pass --server-api-key-env with --server-url"
     )))
 }

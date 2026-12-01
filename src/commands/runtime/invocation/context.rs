@@ -9,6 +9,7 @@ use crate::types::transport::ApiMode;
 #[derive(Debug, Clone)]
 pub struct CommandContext {
     server: Option<String>,
+    command_cache: std::sync::Arc<crate::credentials::command::CommandCache>,
     format: OutputFormat,
     api: Option<ApiMode>,
     dry_run: bool,
@@ -27,6 +28,7 @@ impl CommandContext {
     pub fn new(server: Option<&str>, format: OutputFormat, api: Option<ApiMode>) -> Self {
         Self {
             server: server.map(str::to_owned),
+            command_cache: std::sync::Arc::default(),
             format,
             api,
             dry_run: false,
@@ -96,6 +98,10 @@ impl CommandContext {
         let mut ctx = self.clone();
         ctx.server = server.map(str::to_owned);
         ctx
+    }
+
+    pub(crate) fn command_cache(&self) -> &crate::credentials::command::CommandCache {
+        &self.command_cache
     }
 
     #[must_use]

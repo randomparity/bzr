@@ -443,3 +443,57 @@ unset _SA_ANON_FAIL _SA_DETECTED_METHOD _SA_CONFIG
 unset -f _sa_server_key _sa_server_set
 
 echo ""
+
+# The helper and its isolated default config are removed by the functional harness.
+_CC_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/credential-command.XXXXXX")
+_CC_HELPER="$_CC_DIR/read-key"
+_CC_CALLS="$_CC_DIR/calls"
+cat >"$_CC_HELPER" <<'HELPER'
+#!/bin/sh
+set -eu
+printf 'run\n' >>"$1"
+if [ "$2" = fail ]; then
+  printf 'SYNTHETIC_PRIVATE_STDOUT\n'
+  exit 17
+fi
+printf '%s\n' "$BZR_FUNCTIONAL_COMMAND_KEY"
+HELPER
+chmod 700 "$_CC_HELPER"
+_CC_OK=$(jq -cn --arg exe "$_CC_HELPER" --arg calls "$_CC_CALLS" '[$exe,$calls,"ok"]')
+_CC_BAD=$(jq -cn --arg exe "$_CC_HELPER" --arg calls "$_CC_CALLS" '[$exe,$calls,"fail"]')
+_run_credential_fixture() {
+    XDG_CONFIG_HOME="$_CC_DIR" BZR_CONFIG='' BZR_FUNCTIONAL_COMMAND_KEY="$API_KEY" run_bzr "$@"
+}
+
+test_begin "credential-command-passive" "setting, validating and showing command credentials leaves the helper idle"
+_run_credential_fixture config set-server dynamic --url "$BZ_URL" --email "$ADMIN_EMAIL" --api-key-command "$_CC_OK"
+if assert_success; then
+    _run_credential_fixture config show
+    if assert_success && assert_json '.servers.dynamic.api_key_source' command; then
+        _run_credential_fixture config set-server ordinary --url "$BZ_URL" --email "$ADMIN_EMAIL" --api-key-env BZR_FUNCTIONAL_COMMAND_KEY
+        if assert_success; then
+            _run_credential_fixture --server ordinary whoami
+            if assert_success && assert_json '.auth_mode' api_key; then
+                if [[ -e $_CC_CALLS ]]; then test_fail "idle helper ran"; else test_pass; fi
+            fi
+        fi
+    fi
+fi
+
+test_begin "credential-command-whoami" "command-backed key authenticates once"
+_run_credential_fixture --server dynamic whoami
+if assert_success && assert_json '.auth_mode' api_key && assert_json '.server_name' dynamic; then
+    if [[ $(wc -l <"$_CC_CALLS") -eq 1 ]]; then test_pass; else test_fail "expected one helper invocation"; fi
+fi
+
+test_begin "credential-command-failure" "unsuccessful helper stops authentication and keeps stdout private"
+_run_credential_fixture config set-server dynamic --url "$BZ_URL" --email "$ADMIN_EMAIL" --api-key-command "$_CC_BAD"
+if assert_success; then
+    _run_credential_fixture --server dynamic whoami
+    if assert_exit_code 3 && assert_stderr_contains "17" && assert_stderr_not_contains SYNTHETIC_PRIVATE_STDOUT &&
+        assert_stdout_not_contains SYNTHETIC_PRIVATE_STDOUT; then
+        if [[ $(wc -l <"$_CC_CALLS") -eq 2 ]]; then test_pass; else test_fail "failed helper retried"; fi
+    fi
+fi
+unset -f _run_credential_fixture
+unset _CC_DIR _CC_HELPER _CC_CALLS _CC_OK _CC_BAD

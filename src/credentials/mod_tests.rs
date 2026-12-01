@@ -25,8 +25,8 @@ fn resolve_optional_api_key_returns_none_without_source() {
     );
 }
 
-#[test]
-fn resolve_optional_credential_returns_token_without_calling_it_an_api_key() {
+#[tokio::test]
+async fn resolve_optional_credential_returns_token_without_calling_it_an_api_key() {
     let _redaction_guard = crate::bugzilla_auth::active_api_key_test_guard(None);
     let server = ServerConfig {
         url: "https://example.com".into(),
@@ -34,7 +34,13 @@ fn resolve_optional_credential_returns_token_without_calling_it_an_api_key() {
         ..ServerConfig::default()
     };
     assert_eq!(
-        super::resolve_optional_credential(&server, "test").unwrap(),
+        super::resolve_optional_credential(
+            &server,
+            "test",
+            &super::command::CommandCache::default()
+        )
+        .await
+        .unwrap(),
         Some(super::ResolvedCredential::Token(
             "login-token-secret".into()
         ))
@@ -127,4 +133,30 @@ fn resolve_api_key_from_keyring_defaults_account_to_server_name() {
     );
 
     crate::credentials::keyring::delete("bzr", "resolve-test-srv2").unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn credential_command_resolves_single_line_for_connection() {
+    let _redaction = crate::bugzilla_auth::active_api_key_test_guard(None);
+    let server = ServerConfig {
+        url: "https://example.test".into(),
+        api_key_command: Some(vec![
+            "/usr/bin/printf".into(),
+            "%s\\n".into(),
+            "synthetic-key-950".into(),
+        ]),
+        ..ServerConfig::default()
+    };
+    let result = super::resolve_optional_credential(
+        &server,
+        "example",
+        &super::command::CommandCache::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.unwrap().as_str(), "synthetic-key-950");
+    assert!(
+        !crate::bugzilla_auth::redact_api_key("synthetic-key-950").contains("synthetic-key-950")
+    );
 }

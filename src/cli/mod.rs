@@ -464,11 +464,11 @@ pub(crate) enum Commands {
     /// `~/.config/bzr/config.toml` (or `$XDG_CONFIG_HOME/bzr/config.toml`).
     /// They make no network calls and do not require a server to be
     /// reachable. Auth credentials may be stored inline (`--api-key`),
-    /// in an environment variable (`--api-key-env`), or in the OS
-    /// keychain (`set-keyring`).
+    /// through an environment variable (`--api-key-env`), a command
+    /// (`--api-key-command`), or the OS keychain (`set-keyring`).
     ///
     /// `config show` redacts API keys and prints credential indirection
-    /// (env-var name or keychain entry) without reading the secret.
+    /// (environment name, helper argv or keychain entry) without reading the secret.
     ///
     /// Examples:
     ///

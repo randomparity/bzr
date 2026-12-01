@@ -74,8 +74,10 @@ pub(crate) async fn execute(
 }
 
 fn ensure_token_slot(server: &ServerConfig, name: &str) -> Result<()> {
-    if server.api_key.is_some() || server.api_key_env.is_some() || server.api_key_keyring.is_some()
-    {
+    if !matches!(
+        server.credential_source()?,
+        None | Some(crate::config::CredentialSource::Token(_))
+    ) {
         return Err(BzrError::config(format!("server '{name}' already has an API-key credential source; remove it before using auth login")));
     }
     Ok(())

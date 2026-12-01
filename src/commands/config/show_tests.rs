@@ -31,6 +31,7 @@ async fn show_json_includes_populated_server_details() {
             url: "https://prod.example.com".into(),
             api_key: Some("abcdef1234567890".into()),
             api_key_env: None,
+            api_key_command: None,
             email: Some("admin@example.com".into()),
             auth_method: Some(AuthMethod::Header),
             tls_insecure: true,

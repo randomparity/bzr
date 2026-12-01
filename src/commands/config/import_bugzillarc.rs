@@ -93,6 +93,7 @@ impl ImportedServer {
         if let Some(api_key) = &self.api_key {
             server.api_key = Some(api_key.clone());
             server.api_key_env = None;
+            server.api_key_command = None;
             server.api_key_keyring = None;
             server.token = None;
         }

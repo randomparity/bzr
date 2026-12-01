@@ -283,6 +283,7 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rpassword",
+ "rustix",
  "rustls",
  "rustls-native-certs",
  "serde",
@@ -299,6 +300,7 @@ dependencies = [
  "url",
  "webpki-roots",
  "windows-native-keyring-store",
+ "windows-sys 0.61.2",
  "wiremock",
 ]
 

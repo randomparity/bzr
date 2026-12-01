@@ -27,6 +27,17 @@ export BZR_API_KEY=...           # the Bugzilla API key
 bzr config set-server my-bz --url https://bugzilla.example.com --api-key-env BZR_API_KEY
 ```
 
+For a rotating key, use an operator-approved executable in the standard bzr config:
+
+```sh
+bzr config set-server my-bz --url https://bugzilla.example.com \
+  --api-key-command '["op","read","op://Private/Bugzilla/credential"]'
+```
+
+The helper inherits stdin and stderr and returns one key on stdout. Keep secrets
+out of its argv because config show displays it. A separate alternate config cannot
+authorize helper execution. Verify with `bzr --server my-bz whoami`.
+
 Or store the key directly (kept in bzr config):
 ```
 bzr config set-server my-bz --url https://bugzilla.example.com --api-key YOUR_API_KEY

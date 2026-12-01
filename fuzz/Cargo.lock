@@ -126,6 +126,7 @@ dependencies = [
  "quick-xml",
  "reqwest",
  "rpassword",
+ "rustix",
  "rustls",
  "rustls-native-certs",
  "serde",
@@ -141,6 +142,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "webpki-roots",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

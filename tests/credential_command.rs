@@ -1,0 +1,265 @@
+#![expect(clippy::unwrap_used)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+struct Fixture {
+    root: tempfile::TempDir,
+    standard: PathBuf,
+    marker: PathBuf,
+    helper: PathBuf,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let standard = root.path().join("bzr/config.toml");
+        std::fs::create_dir(standard.parent().unwrap()).unwrap();
+        let marker = root.path().join("calls");
+        let helper = root.path().join(format!(
+            "bzr-credential-fixture{}",
+            std::env::consts::EXE_SUFFIX
+        ));
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/credential_command_helper.rs");
+        let status = Command::new("rustc")
+            .args(["--edition=2021", "-D", "warnings"])
+            .arg(source)
+            .arg("-o")
+            .arg(&helper)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        Self {
+            root,
+            standard,
+            marker,
+            helper,
+        }
+    }
+
+    fn config(&self, path: &Path, program: &Path, mode: &str, url: &str) {
+        let argv = serde_json::json!([
+            program,
+            mode,
+            self.marker,
+            "two words",
+            "--flag",
+            "",
+            "$literal"
+        ]);
+        fs::write(path, format!("default_server = 'work'\n[servers.work]\nurl = '{url}'\napi_key_command = {argv}\n")).unwrap();
+    }
+
+    fn cli(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_bzr"));
+        command
+            .env_remove("BZR_CONFIG")
+            .env("XDG_CONFIG_HOME", self.root.path());
+        command
+    }
+
+    fn assert_refused(output: &Output, reason: &str) {
+        assert_eq!(output.status.code(), Some(3));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(reason), "{stderr}");
+        assert!(!stderr.contains("SYNTHETIC_PRIVATE_STDOUT"));
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("SYNTHETIC_PRIVATE_STDOUT"));
+    }
+}
+
+#[test]
+fn credential_command_standard_and_alias_execute_but_copy_is_inert() {
+    let fixture = Fixture::new();
+    fixture.config(
+        &fixture.standard,
+        &fixture.helper,
+        "fail",
+        "http://127.0.0.1:1",
+    );
+    let alias = fixture.root.path().join("alias.toml");
+    fs::hard_link(&fixture.standard, &alias).unwrap();
+    let copy = fixture.root.path().join("copy.toml");
+    fs::copy(&fixture.standard, &copy).unwrap();
+    for redirected in [false, true] {
+        let mut cmd = fixture.cli();
+        if redirected {
+            cmd.env("BZR_CONFIG", &copy);
+        } else {
+            cmd.arg("--config").arg(&copy);
+        }
+        Fixture::assert_refused(&cmd.arg("whoami").output().unwrap(), "standard bzr config");
+    }
+    assert!(fixture
+        .cli()
+        .arg("--config")
+        .arg(&copy)
+        .args(["config", "show"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(!fixture.marker.exists());
+    for path in [&fixture.standard, &alias] {
+        let output = fixture
+            .cli()
+            .arg("--config")
+            .arg(path)
+            .arg("whoami")
+            .output()
+            .unwrap();
+        Fixture::assert_refused(&output, "17");
+    }
+    assert_eq!(
+        fs::read_to_string(&fixture.marker).unwrap().lines().count(),
+        2
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn credential_command_windows_lookup_and_process_exit_are_bounded() {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+    let fixture = Fixture::new();
+    let separator_paths = std::env::var_os("PATH").unwrap_or_default();
+    let mut dirs = vec![fixture.root.path().to_owned()];
+    dirs.extend(std::env::split_paths(&separator_paths));
+    let path = std::env::join_paths(dirs).unwrap();
+    let program = Path::new("bzr-credential-fixture");
+    fixture.config(&fixture.standard, program, "fail", "http://127.0.0.1:1");
+    let output = fixture
+        .cli()
+        .env("PATH", &path)
+        .arg("whoami")
+        .output()
+        .unwrap();
+    Fixture::assert_refused(&output, "17");
+    fixture.config(
+        &fixture.standard,
+        Path::new("bzr-credential-fixture.cmd"),
+        "fail",
+        "http://127.0.0.1:1",
+    );
+    let output = fixture
+        .cli()
+        .env("PATH", &path)
+        .arg("whoami")
+        .output()
+        .unwrap();
+    Fixture::assert_refused(&output, "native .exe");
+    fixture.config(&fixture.standard, program, "hold", "http://127.0.0.1:1");
+    let start = Instant::now();
+    let mut child = fixture
+        .cli()
+        .env("PATH", path)
+        .arg("whoami")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    while child.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(55) {
+        std::thread::sleep(Duration::from_millis(80));
+    }
+    let returned_in_time = child.try_wait().unwrap().is_some();
+    if !returned_in_time {
+        child.kill().unwrap();
+    }
+    fs::write(fixture.marker.with_extension("stop"), []).unwrap();
+    let output = child.wait_with_output().unwrap();
+    let cleanup = Instant::now();
+    while let Err(error) = fs::remove_file(&fixture.helper) {
+        assert!(
+            cleanup.elapsed() < Duration::from_secs(5),
+            "release fixture executable: {error}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(returned_in_time, "CLI waited for the descendant");
+    Fixture::assert_refused(&output, "timed out");
+}
+
+#[tokio::test]
+async fn credential_command_legacy_alias_preserves_detection_write_destination() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/whoami"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": 1, "name": "test@example.test", "real_name": "Fixture"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/rest/version"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"version": "5.3"})),
+        )
+        .mount(&server)
+        .await;
+    let root = tempfile::tempdir().unwrap();
+    let standard = root.path().join("bzr/config.toml");
+    fs::create_dir(standard.parent().unwrap()).unwrap();
+    let alias = root.path().join("alias.toml");
+    let initial = format!(
+        "default_server='work'\n[servers.work]\nurl='{}'\napi_key='synthetic-key-950'\n",
+        server.uri()
+    );
+    fs::write(&standard, &initial).unwrap();
+    fs::hard_link(&standard, &alias).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_bzr"))
+        .env("XDG_CONFIG_HOME", root.path())
+        .env_remove("BZR_CONFIG")
+        .arg("--config")
+        .arg(&alias)
+        .arg("whoami")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read_to_string(standard).unwrap(), initial);
+    assert!(fs::read_to_string(alias).unwrap().contains("api_mode"));
+}
+
+#[tokio::test]
+async fn credential_command_authenticates_without_persisting_the_returned_key() {
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/whoami"))
+        .and(header("X-BUGZILLA-API-KEY", "synthetic-key-950"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": 1, "name": "test@example.test", "real_name": "Fixture"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/rest/version"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"version": "5.3"})),
+        )
+        .mount(&server)
+        .await;
+    let fixture = Fixture::new();
+    fixture.config(&fixture.standard, &fixture.helper, "ok", &server.uri());
+    let output = fixture.cli().arg("whoami").output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!fs::read_to_string(&fixture.standard)
+        .unwrap()
+        .contains("synthetic-key-950"));
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("synthetic-key-950"));
+    assert_eq!(
+        fs::read_to_string(&fixture.marker).unwrap().lines().count(),
+        1
+    );
+}

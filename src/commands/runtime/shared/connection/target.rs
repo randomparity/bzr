@@ -139,12 +139,12 @@ pub(super) struct ConnectTarget {
 /// context, builds an ephemeral, never-persisted target and skips the config
 /// file entirely — so a fully stateless invocation needs no config. Otherwise
 /// loads config and resolves the named (or default) server.
-pub(super) fn resolve_connect_target(command: &CommandContext) -> Result<ConnectTarget> {
+pub(super) async fn resolve_connect_target(command: &CommandContext) -> Result<ConnectTarget> {
     let api_override = command.api();
     if let Some(inline) = command.inline_server() {
         return resolve_inline_target(command, inline, api_override);
     }
-    resolve_config_target(command, api_override)
+    resolve_config_target(command, api_override).await
 }
 
 fn resolve_inline_target(
@@ -193,14 +193,29 @@ fn resolve_inline_target(
     })
 }
 
-fn resolve_config_target(
+async fn resolve_config_target(
     command: &CommandContext,
     api_override: Option<ApiMode>,
 ) -> Result<ConnectTarget> {
-    let config = Config::load_at(command.config_path_override())?;
+    let mut config = Config::load_at(command.config_path_override())?;
+    let mut config_path = command.config_path_override().map(Path::to_path_buf);
+    if config
+        .resolve_server(command.server())?
+        .1
+        .api_key_command
+        .is_some()
+    {
+        let trusted_path = Config::trusted_command_path_at(command.config_path_override())?;
+        // A verified alias can move after the check. Read every connection input from
+        // the operator's standard path, including the URL, TLS policy and default name.
+        config = Config::load_at(Some(&trusted_path))?;
+        config_path = Some(trusted_path);
+    }
     let (server_name, srv) = config.resolve_server(command.server())?;
     let tls_config = server_tls_config(srv, server_name);
-    let credential = crate::credentials::resolve_optional_credential(srv, server_name)?;
+    let credential =
+        crate::credentials::resolve_optional_credential(srv, server_name, command.command_cache())
+            .await?;
     let (api_key, token) = match credential {
         Some(ResolvedCredential::ApiKey(value)) => (Some(value), None),
         Some(ResolvedCredential::Token(value)) => (None, Some(value)),
@@ -226,7 +241,7 @@ fn resolve_config_target(
         api_override,
         request_timeout: command.request_timeout(),
         retry_max: command.retry_max(),
-        config_path_override: command.config_path_override().map(Path::to_path_buf),
+        config_path_override: config_path,
         persist: true,
     };
     Ok(ConnectTarget {

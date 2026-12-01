@@ -1,0 +1,44 @@
+//! Synthetic helper compiled by the credential-command process tests.
+use std::env;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::process::{Command, ExitCode, Stdio};
+use std::time::{Duration, Instant};
+
+fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let mut args = env::args().skip(1);
+    let mode = args.next().ok_or("missing fixture mode")?;
+    if mode == "hold-open" {
+        let stop = std::path::PathBuf::from(args.next().ok_or("missing stop file")?);
+        let start = Instant::now();
+        while !stop.is_file() && start.elapsed() < Duration::from_secs(90) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let marker = args.next().ok_or("missing marker path")?;
+    writeln!(
+        OpenOptions::new().create(true).append(true).open(&marker)?,
+        "run"
+    )?;
+    if mode == "hold" {
+        Command::new(env::current_exe()?)
+            .arg("hold-open")
+            .arg(std::path::Path::new(&marker).with_extension("stop"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::null())
+            .spawn()?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    assert_eq!(
+        args.collect::<Vec<_>>(),
+        ["two words", "--flag", "", "$literal"]
+    );
+    if mode == "ok" {
+        writeln!(std::io::stdout(), "synthetic-key-950")?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    writeln!(std::io::stdout(), "SYNTHETIC_PRIVATE_STDOUT")?;
+    Ok(ExitCode::from(17))
+}

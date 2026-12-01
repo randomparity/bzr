@@ -23,6 +23,7 @@ fn auth_display(auth_method: Option<&AuthMethod>) -> String {
 enum DisplayCredentialSource {
     Inline,
     Env,
+    Command,
     Keyring,
     Token,
     None,
@@ -34,6 +35,7 @@ impl DisplayCredentialSource {
         match self {
             DisplayCredentialSource::Inline => "inline",
             DisplayCredentialSource::Env => "env",
+            DisplayCredentialSource::Command => "command",
             DisplayCredentialSource::Keyring => "keyring",
             DisplayCredentialSource::Token => "token",
             DisplayCredentialSource::None => "none",
@@ -104,6 +106,10 @@ impl ServerDisplayInfo {
             Ok(Some(CredentialSource::EnvVar(var_name))) => {
                 (var_name.to_string(), DisplayCredentialSource::Env)
             }
+            Ok(Some(CredentialSource::Command(argv))) => (
+                serde_json::Value::from(argv.to_vec()).to_string(),
+                DisplayCredentialSource::Command,
+            ),
             Ok(Some(CredentialSource::Keyring { service, account })) => {
                 let display = match account {
                     KeyringAccount::Explicit(account) => format!("{service}/{account}"),
@@ -169,6 +175,7 @@ impl ConfigView {
 fn write_api_key(out: &mut (impl Write + ?Sized), s: &ServerDisplayInfo) {
     let label = match s.api_key_source {
         DisplayCredentialSource::Env => "API Key Env",
+        DisplayCredentialSource::Command => "API Key Command",
         DisplayCredentialSource::Keyring => "Keyring",
         DisplayCredentialSource::Token => "Token",
         DisplayCredentialSource::Inline

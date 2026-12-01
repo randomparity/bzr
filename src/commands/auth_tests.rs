@@ -322,3 +322,12 @@ async fn auth_commands_reject_inline_servers_before_loading_config() {
 
     assert!(error.to_string().contains("require a named server"));
 }
+
+#[test]
+fn credential_command_blocks_login_without_execution() {
+    let server = ServerConfig {
+        api_key_command: Some(vec!["fixture-helper".into()]),
+        ..ServerConfig::default()
+    };
+    assert!(super::ensure_token_slot(&server, "work").is_err());
+}
