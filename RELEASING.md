@@ -143,8 +143,8 @@ cargo deny --locked check advisories
 ```
 
 Checks the resolved Cargo dependency graph against the RustSec advisory database. Install
-it with `cargo install cargo-deny --locked` if it is not already on the host; `deny.toml`
-uses `[advisories] version = 2`. `dependency-policy.yml` already runs `cargo deny check`
+it with `cargo install cargo-deny --version 0.21.0 --locked` if it is not already on the host;
+`deny.toml` uses `[advisories] version = 2`. `dependency-policy.yml` already runs `cargo deny check`
 on every push and pull request to `main`; running it here confirms the release commit
 specifically.
 
