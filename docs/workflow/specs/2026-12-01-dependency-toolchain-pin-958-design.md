@@ -48,6 +48,23 @@ local checks from GitHub CI. No new CLI phase is needed because runtime behavior
    unrelated action pins and package policy remain the approved exclusion owners' work.
    These exclusions do not excuse a regression introduced by the selected action.
 
+## Threat model
+
+1. Boundary inventory: existing GitHub workflow-to-upstream-action execution is replaced,
+   with no new boundary or wider permissions. The action's rustup downloads cross the
+   existing runner-to-Rust-distribution boundary; hosts remain unchanged.
+2. Actor model: maintainers authorize the SHA; GitHub supplies runner/action content;
+   dtolnay and Rust distribution operators supply trusted executable artifacts. Pull request
+   authors do not supply this action's toolchain value, targets or components.
+3. Controls: the full SHA fixes action identity; signed commit metadata, endpoint review and
+   online zizmor check provenance. Existing contents-read and disabled credential persistence
+   remain. Rustup retains HTTPS and checksum checks; the new checksum-update retry is bounded
+   to five attempts. Quoted environment values and argument arrays avoid shell interpretation.
+   The fixed version contains no secret; this change introduces no credential or log payload.
+4. Out of scope: compromised trusted GitHub/Rust distribution infrastructure and upstream
+   implementation maintenance remain platform/upstream responsibilities. Pinning does not
+   claim to eliminate these existing trust assumptions; a detected action regression blocks PR.
+
 ## Rollback
 
 Revert the single workflow reference change if CI cannot execute the action as reviewed.
