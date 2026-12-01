@@ -35,6 +35,11 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
         args.collect::<Vec<_>>(),
         ["two words", "--flag", "", "$literal"]
     );
+    if mode == "prompt" {
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line)?;
+        write!(std::io::stderr(), "prompt read: {line}")?;
+    }
     if mode == "ok" {
         writeln!(std::io::stdout(), "synthetic-key-950")?;
         return Ok(ExitCode::SUCCESS);

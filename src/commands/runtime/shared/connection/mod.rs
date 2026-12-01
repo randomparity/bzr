@@ -99,7 +99,7 @@ pub async fn connect_and_configure(command: &CommandContext) -> Result<BugzillaC
         (Some(method), None) => {
             tracing::debug!("auth_method cached but api_mode missing; re-detecting");
             match detect_with_tofu_fallback(&ctx, &tls_config).await? {
-                DetectOrClient::Client(client) => return Ok(client),
+                DetectOrClient::Client(client) => return Ok(*client),
                 DetectOrClient::Settings(settings) => {
                     ctx.persist_settings(&settings, false)?;
                     (Some(method), settings.api_mode)
@@ -107,7 +107,7 @@ pub async fn connect_and_configure(command: &CommandContext) -> Result<BugzillaC
             }
         }
         _ => match detect_with_tofu_fallback(&ctx, &tls_config).await? {
-            DetectOrClient::Client(client) => return Ok(client),
+            DetectOrClient::Client(client) => return Ok(*client),
             DetectOrClient::Settings(settings) => {
                 persist_detected(&ctx, &settings, auth_stamp_refresh)?;
                 (settings.auth_method, settings.api_mode)

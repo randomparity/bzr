@@ -2350,6 +2350,8 @@ bzr --server work whoami
 
 Only the standard config file and paths referring to that same file can authorize a helper.
 A separate file selected by `--config` or `BZR_CONFIG` can be inspected with `config show`.
+Automatic config updates replace the standard file. Use a symlink for a durable alias.
+A hard link still points at the previous file after replacement, so it loses execution authority.
 Keep the standard config, its directory, the helper and PATH under your control.
 Use a program name on PATH or an absolute executable path. Windows requires a native
 .exe. Put pipelines inside an operator-managed executable script.

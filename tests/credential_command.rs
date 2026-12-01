@@ -226,8 +226,7 @@ async fn credential_command_legacy_alias_preserves_detection_write_destination()
     assert!(fs::read_to_string(alias).unwrap().contains("api_mode"));
 }
 
-#[tokio::test]
-async fn credential_command_authenticates_without_persisting_the_returned_key() {
+async fn authenticated_server() -> wiremock::MockServer {
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
     let server = MockServer::start().await;
@@ -246,6 +245,12 @@ async fn credential_command_authenticates_without_persisting_the_returned_key() 
         )
         .mount(&server)
         .await;
+    server
+}
+
+#[tokio::test]
+async fn credential_command_authenticates_without_persisting_the_returned_key() {
+    let server = authenticated_server().await;
     let fixture = Fixture::new();
     fixture.config(&fixture.standard, &fixture.helper, "ok", &server.uri());
     let alias = fixture.root.path().join("trusted-alias.toml");
@@ -272,4 +277,106 @@ async fn credential_command_authenticates_without_persisting_the_returned_key() 
         fs::read_to_string(&fixture.marker).unwrap().lines().count(),
         1
     );
+}
+#[cfg(unix)]
+#[tokio::test]
+async fn credential_command_connected_writes_preserve_the_standard_symlink() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, ResponseTemplate};
+    let server = authenticated_server().await;
+    for (route, body) in [
+        ("/rest/extensions", serde_json::json!({"extensions": {}})),
+        (
+            "/rest/field/bug",
+            serde_json::json!({"fields": [{"name": "cf_example"}]}),
+        ),
+        ("/rest/bug", serde_json::json!({"bugs": []})),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(&server)
+            .await;
+    }
+    let fixture = Fixture::new();
+    fixture.config(&fixture.standard, &fixture.helper, "ok", &server.uri());
+    let link = fixture.root.path().join("linked.toml");
+    std::os::unix::fs::symlink(&fixture.standard, &link).unwrap();
+    let url = format!("{}/buglist.cgi?quicksearch=test", server.uri());
+    for (args, exit, stored) in [
+        (
+            vec!["bug", "search", "--saved-search", "triage"],
+            15,
+            "server_extensions_url",
+        ),
+        (
+            vec!["bug", "update", "1", "--field", "cf_absent=value"],
+            7,
+            "bug_field_names_url",
+        ),
+        (
+            vec![
+                "bug",
+                "search",
+                "--from-url",
+                &url,
+                "--save-as",
+                "saved-probe",
+            ],
+            0,
+            "saved-probe",
+        ),
+        (vec!["whoami"], 0, "api_mode"),
+    ] {
+        let output = fixture
+            .cli()
+            .arg("--config")
+            .arg(&link)
+            .args(&args)
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(exit),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(link.is_symlink(), "{args:?} replaced the config symlink");
+        assert!(
+            fs::read_to_string(&fixture.standard)
+                .unwrap()
+                .contains(stored),
+            "{args:?} did not persist {stored}"
+        );
+    }
+}
+
+#[test]
+fn credential_command_inherits_the_callers_stdin_and_stderr() {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let fixture = Fixture::new();
+    fixture.config(
+        &fixture.standard,
+        &fixture.helper,
+        "prompt",
+        "http://127.0.0.1:1",
+    );
+    let mut child = fixture
+        .cli()
+        .arg("whoami")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"hello fixture\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    Fixture::assert_refused(&output, "17");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("prompt read: hello fixture"));
 }

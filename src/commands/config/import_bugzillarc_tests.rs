@@ -403,7 +403,7 @@ fn new_server_name_is_sanitized_and_avoids_collisions() {
 }
 
 #[test]
-fn importing_api_key_replaces_other_credential_sources() {
+fn importing_api_key_replaces_credential_command_and_other_sources() {
     let sections = parse_sections(
         "[DEFAULT]\nurl=https://bugs.example.test\napi_key=key\n",
         Path::new("fixture"),

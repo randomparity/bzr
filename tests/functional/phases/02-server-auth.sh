@@ -495,5 +495,21 @@ if assert_success; then
         if [[ $(wc -l <"$_CC_CALLS") -eq 2 ]]; then test_pass; else test_fail "failed helper retried"; fi
     fi
 fi
+test_begin "credential-command-config-symlink" "saving a query preserves a command-backed config symlink"
+_run_credential_fixture config set-server dynamic --url "$BZ_URL" --email "$ADMIN_EMAIL" --api-key-command "$_CC_OK"
+if assert_success; then
+    _CC_LINK="$_CC_DIR/config-link.toml"
+    ln -s "$_CC_DIR/bzr/config.toml" "$_CC_LINK"
+    _run_credential_fixture --config "$_CC_LINK" --server dynamic bug search --from-url "$BZ_URL/buglist.cgi?quicksearch=fixture" --save-as credential-probe --limit 1
+    if assert_success; then
+        if [[ -L $_CC_LINK ]]; then
+            _run_credential_fixture --config "$_CC_LINK" --server dynamic whoami
+            if assert_success && assert_json '.auth_mode' api_key; then test_pass; fi
+        else
+            test_fail "saving the query replaced the config symlink"
+        fi
+    fi
+    unset _CC_LINK
+fi
 unset -f _run_credential_fixture
 unset _CC_DIR _CC_HELPER _CC_CALLS _CC_OK _CC_BAD

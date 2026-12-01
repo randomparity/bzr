@@ -97,6 +97,8 @@ pub struct BugzillaClient {
     /// The configured/inline server name this client resolved against, surfaced
     /// by `whoami` so a single call reports which server the identity belongs to.
     server_name: String,
+    /// Config destination established while connecting, shared by later cache writes.
+    pub(crate) config_path: Option<std::path::PathBuf>,
     /// Transient-retry budget (429 / 5xx / timeout). 0 disables retries.
     retry_max: u32,
 }
@@ -234,6 +236,7 @@ impl BugzillaClient {
             strict_xmlrpc,
             email_hint: email_hint.map(String::from),
             server_name: server_name.to_string(),
+            config_path: None,
             retry_max,
         })
     }

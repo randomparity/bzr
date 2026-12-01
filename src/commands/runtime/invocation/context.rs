@@ -139,6 +139,16 @@ impl CommandContext {
         self.config_path_override.as_deref()
     }
 
+    pub(crate) fn connected_config_path<'a>(
+        &'a self,
+        client: &'a crate::client::BugzillaClient,
+    ) -> Option<&'a Path> {
+        client
+            .config_path
+            .as_deref()
+            .or_else(|| self.config_path_override())
+    }
+
     #[must_use]
     pub fn request_timeout(&self) -> Duration {
         self.request_timeout

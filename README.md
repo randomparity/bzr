@@ -420,11 +420,12 @@ for details on generating and configuring API keys.
 
 ## Credential storage
 
-`bzr` supports three ways to supply a Bugzilla API key, in increasing order of safety:
+`bzr` supports these API key sources for named servers:
 
 1. **Plaintext in `config.toml`** (`--api-key`) — simplest, but the key lives on disk in your config file.
 2. **Environment variable** (`--api-key-env BZR_API_KEY`) — keeps the secret out of the config file; resolved at runtime.
 3. **OS keychain** (via `bzr config set-keyring`) — stores the key in the system secret store (macOS Keychain, GNOME Keyring / KWallet via Secret Service on Linux, Windows Credential Manager). Requires the `keyring` Cargo feature, which is on by default.
+4. **Credential command** (`--api-key-command`) — run a helper from the standard config or an alias of that file when a key is needed. The [CLI reference](docs/bzr-cli.md#command-backed-keys) covers argv syntax and trust.
 
 Commands for managing keychain-backed credentials:
 

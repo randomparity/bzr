@@ -81,7 +81,7 @@ impl ConnectContext {
         api_mode: ApiMode,
         tls_config: &TlsConfig,
     ) -> Result<BugzillaClient> {
-        BugzillaClient::new(crate::client::BugzillaClientConfig {
+        let mut client = BugzillaClient::new(crate::client::BugzillaClientConfig {
             base_url: &self.url,
             credential: self.api_key.as_deref(),
             token: self.token.as_deref(),
@@ -92,7 +92,9 @@ impl ConnectContext {
             tls_config,
             request_timeout: self.request_timeout,
             retry_max: self.retry_max,
-        })
+        })?;
+        client.config_path.clone_from(&self.config_path_override);
+        Ok(client)
     }
 }
 
