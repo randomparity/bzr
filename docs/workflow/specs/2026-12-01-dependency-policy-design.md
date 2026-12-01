@@ -11,7 +11,8 @@ The complete scope is recorded in #954's latest WORK:SCOPE (q954-15617e90).
 
 Pin the existing workflow and release-guide install commands to cargo-deny 0.21.0.
 Change the existing exact url requirement to 2.5.9 and update that package in the root
-and excluded fuzz workspace lockfiles. Preserve Rust 1.89 and existing deny policy.
+and excluded fuzz workspace lockfiles, including its required form_urlencoded 1.2.3
+minimum. Preserve Rust 1.89 and existing deny policy.
 No new entry points, dependency abstraction, ownership transition, or compatibility path.
 An MSRV bump or advisory waiver would contradict approved exclusions; no ADR is needed
 because the operator selected the bounded versions rather than delegating a tradeoff.

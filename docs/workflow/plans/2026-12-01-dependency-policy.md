@@ -10,7 +10,7 @@ Branch: feat/pin-cargo-deny-954. Base: main.
    Pin that command in .github/workflows/dependency-policy.yml and RELEASING.md.
 2. Set Cargo.toml's exact url requirement to 2.5.9. Run targeted `cargo update -p url
    --precise 2.5.9` at root and with `--manifest-path fuzz/Cargo.toml`; inspect both
-   lockfile diffs for unrelated resolution changes and stop if they widen the patch.
+   lockfile diffs; retain required form_urlencoded 1.2.3 and remove unrelated resolution churn.
 3. Run root policy, locked fuzz metadata, and fuzz policy using the isolated tool.
    Run make lint, make test, actionlint, zizmor and make functional-test with working
    Docker selected through PATH. Keep native targets/default features unchanged.
@@ -24,7 +24,8 @@ Branch: feat/pin-cargo-deny-954. Base: main.
 - focused-test: dependency policy; root/fuzz cargo-deny checks already fail on
   RUSTSEC-2026-0592 at url 2.5.8; both must pass after the exact patch.
 - focused-test: lock consistency; `cargo metadata --locked --manifest-path
-  fuzz/Cargo.toml --format-version 1` must pass; inspect only url version/checksum changes.
+  fuzz/Cargo.toml --format-version 1` must pass; inspect url and required form_urlencoded
+  version/checksum changes only.
 - task-test-not-applicable: release prose; direct command installation verifies the
   executable contract, and prose wording has no machine consumer.
 
