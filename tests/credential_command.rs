@@ -248,15 +248,25 @@ async fn credential_command_authenticates_without_persisting_the_returned_key() 
         .await;
     let fixture = Fixture::new();
     fixture.config(&fixture.standard, &fixture.helper, "ok", &server.uri());
-    let output = fixture.cli().arg("whoami").output().unwrap();
+    let alias = fixture.root.path().join("trusted-alias.toml");
+    fs::hard_link(&fixture.standard, &alias).unwrap();
+    let original = fs::read_to_string(&alias).unwrap();
+    let output = fixture
+        .cli()
+        .arg("--config")
+        .arg(&alias)
+        .arg("whoami")
+        .output()
+        .unwrap();
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(!fs::read_to_string(&fixture.standard)
-        .unwrap()
-        .contains("synthetic-key-950"));
+    let updated = fs::read_to_string(&fixture.standard).unwrap();
+    assert!(updated.contains("api_mode"));
+    assert!(!updated.contains("synthetic-key-950"));
+    assert_eq!(fs::read_to_string(alias).unwrap(), original);
     assert!(!String::from_utf8_lossy(&output.stdout).contains("synthetic-key-950"));
     assert_eq!(
         fs::read_to_string(&fixture.marker).unwrap().lines().count(),
