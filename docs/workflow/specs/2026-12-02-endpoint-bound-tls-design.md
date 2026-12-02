@@ -43,6 +43,23 @@ Existing Result propagation remains in force; no new public interface is needed.
   serialization (config maintainers); detection/cache (#972/#980/#965), login (#975),
   keyring (#977).
 
+## Threat model
+
+- Boundary inventory: no new or widened boundary. The existing accepted TLS
+  decision-to-config boundary is narrowed; current profile metadata also flows
+  back into rotation's session trust. Config content can change after resolution.
+- Actor model: a local operator accepts trust while another local config editor
+  can repoint the profile. TLS peers supply certificates to the existing verifier;
+  no network peer is trusted to select persisted profile identity.
+- Controls: the existing Config lock reloads and validates local metadata; the
+  captured name and slash-trimmed URL authorize both the mutation and DER selection.
+  ConfigChange::Skip avoids serialization; inline targets avoid config access.
+  Existing config serialization owns encoding and its errors propagate; no new
+  diagnostics or credential flow is introduced. Certificate validation stays in the TLS verifier.
+- Explicitly out of scope: same-endpoint edits remain accepted by the failure model.
+  Interactive and issuer-change policy, config storage internals, detection/cache,
+  login, and keyring threats retain the owners named above; this change does not widen them.
+
 ## Validation
 
 Use inert metadata fixtures for changed scheme, host, port, path and removed profiles;
