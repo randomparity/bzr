@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::client::BugzillaClient;
 use crate::client::DetectedServerSettings;
-use crate::config::{Config, AUTH_METHOD_SOURCE_DETECTED};
+use crate::config::{Config, ConfigChange, ConfigValidation, AUTH_METHOD_SOURCE_DETECTED};
 use crate::error::Result;
 use crate::tls::TlsConfig;
 use crate::types::transport::AuthMethod;
@@ -30,34 +30,30 @@ pub(super) fn persist_detected_settings(
     settings: &DetectedServerSettings,
     persist_auth: bool,
 ) -> Result<()> {
-    Config::update_locked_at(config_path_override, |config| {
+    Config::update_locked_if_at(config_path_override, ConfigValidation::Required, |config| {
         let Some(srv) = config.servers.get_mut(server_name) else {
             tracing::debug!(
                 "server '{server_name}' no longer in config; skipping settings persist"
             );
-            return Ok(());
+            return Ok(ConfigChange::Skip);
         };
+        let mut change = ConfigChange::Skip;
         if persist_auth {
             if let Some(auth_method) = settings.auth_method {
                 warn_on_auth_method_change(server_name, srv.auth_method, auth_method);
-                srv.auth_method = Some(auth_method);
-                if settings.auth_method_probed {
-                    // Stamp the provenance only when the probe genuinely determined
-                    // the method; a transport fallback stays unstamped and is
-                    // retried on the next connect (ADR-0069).
-                    srv.auth_method_source = Some(AUTH_METHOD_SOURCE_DETECTED.to_owned());
-                } else {
-                    // A transport fallback must never sit under a stale trusted marker:
-                    // clear any pre-existing stamp so the next connect retries detection.
-                    srv.auth_method_source = None;
-                }
+                change.set(&mut srv.auth_method, Some(auth_method));
+                // A transport fallback clears a stale stamp so the next connection retries.
+                let source = settings
+                    .auth_method_probed
+                    .then(|| AUTH_METHOD_SOURCE_DETECTED.to_owned());
+                change.set(&mut srv.auth_method_source, source);
             }
         }
         if settings.server_version.is_some() {
-            srv.api_mode = Some(settings.api_mode);
-            srv.server_version.clone_from(&settings.server_version);
+            change.set(&mut srv.api_mode, Some(settings.api_mode));
+            change.set(&mut srv.server_version, settings.server_version.clone());
         }
-        Ok(())
+        Ok(change)
     })?;
     Ok(())
 }

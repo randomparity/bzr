@@ -4,7 +4,7 @@
 //! probe that surfaces those at connect time.
 
 use crate::client::BugzillaClient;
-use crate::config::Config;
+use crate::config::{Config, ConfigChange, ServerConfig};
 use crate::error::{BzrError, Result};
 use crate::tls::TlsConfig;
 
@@ -78,23 +78,12 @@ pub(super) async fn handle_tofu(ctx: &ConnectContext) -> Result<BugzillaClient> 
 
     let tls_config = match decision {
         Some(true) => {
-            // "always" — persist pin to config under the lock. `issuer_der` is
-            // Option<String>; clone the values the closure needs before it (the
-            // bare `fingerprint`/`issuer_der` are still used to build TlsConfig below).
+            // "always" persists the pin for future connections.
             // An inline server has no config entry to pin against, so "always"
-            // degrades to a session-only trust (`persist_locked` no-ops; the
+            // degrades to a session-only trust (`persist_pin_update` no-ops; the
             // TlsConfig below still applies for the rest of this invocation).
-            let fingerprint_c = fingerprint.clone();
-            let issuer_c = issuer.clone();
-            let issuer_der_c = issuer_der.clone();
-            let server_name = ctx.server_name.clone();
-            ctx.persist_locked(move |config| {
-                if let Some(srv) = config.servers.get_mut(&server_name) {
-                    srv.tls_pin_sha256 = Some(fingerprint_c);
-                    srv.tls_pin_issuer = Some(issuer_c);
-                    srv.tls_pin_issuer_der = issuer_der_c;
-                }
-                Ok(())
+            ctx.persist_pin_update(|server| {
+                set_first_use_pin(server, fingerprint.clone(), issuer, issuer_der.clone())
             })?;
             TlsConfig {
                 pin_sha256: Some(fingerprint),
@@ -167,15 +156,8 @@ pub(super) async fn handle_pin_rotation(
                 .and_then(|s| s.tls_pin_issuer_der.clone())
         });
 
-    let new_fp = new_fingerprint.to_owned();
-    let new_iss = new_issuer.to_owned();
-    let server_name = ctx.server_name.clone();
-    ctx.persist_locked(move |config| {
-        if let Some(srv) = config.servers.get_mut(&server_name) {
-            srv.tls_pin_sha256 = Some(new_fp);
-            srv.tls_pin_issuer = Some(new_iss);
-        }
-        Ok(())
+    ctx.persist_pin_update(|server| {
+        set_pin(server, new_fingerprint.to_owned(), new_issuer.to_owned())
     })?;
 
     let tls_config = TlsConfig {
@@ -260,6 +242,24 @@ pub(super) async fn probe_cached_connection(
     }
 
     Ok(None)
+}
+
+fn set_first_use_pin(
+    server: &mut ServerConfig,
+    fingerprint: String,
+    issuer: String,
+    issuer_der: Option<String>,
+) -> ConfigChange {
+    let mut change = set_pin(server, fingerprint, issuer);
+    change.set(&mut server.tls_pin_issuer_der, issuer_der);
+    change
+}
+
+fn set_pin(server: &mut ServerConfig, fingerprint: String, issuer: String) -> ConfigChange {
+    let mut change = ConfigChange::Skip;
+    change.set(&mut server.tls_pin_sha256, Some(fingerprint));
+    change.set(&mut server.tls_pin_issuer, Some(issuer));
+    change
 }
 
 #[cfg(test)]

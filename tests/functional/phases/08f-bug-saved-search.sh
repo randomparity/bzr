@@ -147,21 +147,10 @@ import tempfile
 import time
 from pathlib import Path
 
-def confirms_absence(stderr, name):
-    error = json.loads(stderr.splitlines()[-1])["error"]
-    return error.get("capability_status") == "absent" and f"server '{name}'" in error["message"]
 
-
-binary, url = sys.argv[1:]
-with tempfile.TemporaryDirectory() as directory:
-    config = Path(directory, "config.toml")
-    profiles = f'[servers.original]\nurl = "{url}"\n[servers.other]\nurl = "{url}"\n'
-    config.write_text('default_server = "original"\n' + profiles)
-    config.chmod(0o600)
-    with Path(directory, "config.lock").open("w") as lock:
+def run_after_config_change(command, config, replacement):
+    with config.with_name("config.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        command = [binary, "--config", str(config), "--json", "--api", "rest",
-                   "bug", "search", "--saved-search", "cache-ownership"]
         with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                               bufsize=0) as child:
             try:
@@ -176,13 +165,31 @@ with tempfile.TemporaryDirectory() as directory:
                     if not chunk:
                         raise RuntimeError("CLI exited before waiting on the config lock")
                     pending = pending[-len(notice):] + chunk
-                config.write_text('default_server = "other"\n' + profiles)
+                config.write_bytes(replacement)
                 fcntl.flock(lock, fcntl.LOCK_UN)
                 _, stderr = child.communicate(timeout=60)
             finally:
                 child.kill()
-    if child.returncode != 15 or not confirms_absence(stderr, "original"):
-        raise RuntimeError(f"unexpected capability answer (exit {child.returncode}): {stderr!r}")
+    return child.returncode, stderr
+
+
+def confirms_absence(stderr, name):
+    error = json.loads(stderr.splitlines()[-1])["error"]
+    return error.get("capability_status") == "absent" and f"server '{name}'" in error["message"]
+
+
+binary, url = sys.argv[1:]
+with tempfile.TemporaryDirectory() as directory:
+    config = Path(directory, "config.toml")
+    profiles = f'[servers.original]\nurl = "{url}"\n[servers.other]\nurl = "{url}"\n'
+    config.write_text('default_server = "original"\n' + profiles)
+    config.chmod(0o600)
+    command = [binary, "--config", str(config), "--json", "--api", "rest",
+               "bug", "search", "--saved-search", "cache-ownership"]
+    status, stderr = run_after_config_change(
+        command, config, ('default_server = "other"\n' + profiles).encode())
+    if status != 15 or not confirms_absence(stderr, "original"):
+        raise RuntimeError(f"unexpected capability answer (exit {status}): {stderr!r}")
     # Check the config before a second probe can fill in any missing keys. One
     # valid cache hit below accounts for this single set of capability keys.
     saved = config.read_text()
@@ -202,6 +209,15 @@ with tempfile.TemporaryDirectory() as directory:
         if (lookup.returncode != 15 or not confirms_absence(lookup.stderr, name)
                 or probed != fresh):
             raise RuntimeError(f"unexpected capability cache or server selection for {name}")
+    # The anonymous request can complete after its named profile is removed.
+    config.write_text('default_server = "original"\n' + profiles)
+    replacement = b"# Operator removed the profile while detection was running.\n"
+    info = [binary, "--config", str(config), "--json", "server", "info"]
+    status, stderr = run_after_config_change(info, config, replacement)
+    if status != 0:
+        raise RuntimeError(f"credentialless server info failed (exit {status}): {stderr!r}")
+    if config.read_bytes() != replacement:
+        raise RuntimeError("detection rewrote the replacement config")
 PY
 then
     test_pass

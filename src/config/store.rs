@@ -10,6 +10,29 @@ use crate::error::{io_with_context, BzrError, Result};
 
 use super::Config;
 
+/// The caller decides whether the locked mutation needs an atomic write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ConfigChange {
+    Skip,
+    Write,
+}
+
+impl ConfigChange {
+    /// Accumulate changes across the fields owned by a conditional writer.
+    pub(crate) fn set<T: PartialEq>(&mut self, field: &mut T, value: T) {
+        if *field != value {
+            *field = value;
+            *self = Self::Write;
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ConfigValidation {
+    Required,
+    Unvalidated,
+}
+
 impl Config {
     /// Resolve the config path for one invocation.
     ///
@@ -134,20 +157,26 @@ impl Config {
         path_override: Option<&Path>,
         mutator: impl FnOnce(&mut Config) -> Result<()>,
     ) -> Result<Config> {
-        Self::update_locked_inner(path_override, true, mutator)
+        Self::update_locked_if_at(path_override, ConfigValidation::Required, |config| {
+            mutator(config)?;
+            Ok(ConfigChange::Write)
+        })
     }
 
     pub fn update_locked_without_validation_at(
         path_override: Option<&Path>,
         mutator: impl FnOnce(&mut Config) -> Result<()>,
     ) -> Result<Config> {
-        Self::update_locked_inner(path_override, false, mutator)
+        Self::update_locked_if_at(path_override, ConfigValidation::Unvalidated, |config| {
+            mutator(config)?;
+            Ok(ConfigChange::Write)
+        })
     }
 
-    fn update_locked_inner(
+    pub(crate) fn update_locked_if_at(
         path_override: Option<&Path>,
-        validate: bool,
-        mutator: impl FnOnce(&mut Config) -> Result<()>,
+        validation: ConfigValidation,
+        mutator: impl FnOnce(&mut Config) -> Result<ConfigChange>,
     ) -> Result<Config> {
         if LOCK_HELD.with(Cell::get) {
             return Err(BzrError::config(
@@ -166,15 +195,15 @@ impl Config {
         // Reload WITHOUT validation. `Config::load_at` validates unconditionally;
         // validating the reload would make `update_locked_without_validation`
         // fail before a caller can repair or preserve unrelated invalid config.
-        // We validate only the post-mutation state when `validate` is true,
-        // matching `save()`'s "validate the whole config before writing"
-        // semantics.
+        // Validated callers check the post-mutation state even if they skip persistence.
         let mut config = Self::read_unvalidated_at(path_override)?;
-        mutator(&mut config)?;
-        if validate {
+        let change = mutator(&mut config)?;
+        if let ConfigValidation::Required = validation {
             config.validate()?;
         }
-        config.write_to_disk_at(path_override)?;
+        if change == ConfigChange::Write {
+            config.write_to_disk_at(path_override)?;
+        }
         Ok(config)
     }
 

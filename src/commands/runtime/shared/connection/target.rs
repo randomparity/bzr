@@ -9,7 +9,7 @@ use crate::client::BugzillaClient;
 use crate::client::DetectedServerSettings;
 use crate::commands::runtime::invocation::inline_server::{InlineServer, INLINE_SERVER_NAME};
 use crate::commands::runtime::invocation::CommandContext;
-use crate::config::{Config, ServerConfig};
+use crate::config::{Config, ConfigChange, ConfigValidation, ServerConfig};
 use crate::credentials::ResolvedCredential;
 use crate::error::Result;
 use crate::tls::TlsConfig;
@@ -61,12 +61,21 @@ impl ConnectContext {
     /// (inline) server. Routes the TOFU/rotation pin writes through the same
     /// `persist` gate as [`Self::persist_settings`], so "ephemeral ⇒ no config
     /// writes" is a single invariant rather than a flag checked at each site.
-    pub(super) fn persist_locked(
+    pub(super) fn persist_pin_update(
         &self,
-        mutator: impl FnOnce(&mut Config) -> Result<()>,
+        mutator: impl FnOnce(&mut ServerConfig) -> ConfigChange,
     ) -> Result<()> {
         if self.persist {
-            Config::update_locked_at(self.config_path_override.as_deref(), mutator)?;
+            Config::update_locked_if_at(
+                self.config_path_override.as_deref(),
+                ConfigValidation::Required,
+                |config| {
+                    Ok(config
+                        .servers
+                        .get_mut(&self.server_name)
+                        .map_or(ConfigChange::Skip, mutator))
+                },
+            )?;
         }
         Ok(())
     }

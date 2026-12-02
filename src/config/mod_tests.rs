@@ -1322,3 +1322,22 @@ fn config_path_resolution_precedence() {
     // Cleanup: restore default resolution for subsequent tests.
     unsafe { env::remove_var("BZR_CONFIG") };
 }
+
+#[test]
+fn conditional_config_skip_validates_and_preserves_invalid_bytes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let invalid =
+        "[servers.bad]\nurl = 'https://example.test'\ntls_pin_sha256 = 'invalid' # retained\n";
+    let path = crate::test_helpers::write_config_to(&tmp, invalid);
+    assert!(
+        Config::update_locked_if_at(Some(&path), ConfigValidation::Required, |_| {
+            Ok(ConfigChange::Skip)
+        })
+        .is_err()
+    );
+    Config::update_locked_if_at(Some(&path), ConfigValidation::Unvalidated, |_| {
+        Ok(ConfigChange::Skip)
+    })
+    .unwrap();
+    assert_eq!(fs::read_to_string(path).unwrap(), invalid);
+}

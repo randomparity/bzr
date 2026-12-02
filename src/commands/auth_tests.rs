@@ -39,16 +39,22 @@ fn empty_server_allows_token_login() {
 }
 
 #[test]
-fn logout_keeps_a_token_replaced_by_a_concurrent_login() {
+fn conditional_config_logout_keeps_a_token_replaced_by_a_concurrent_login() {
     let mut server = ServerConfig {
         token: Some("new-token".into()),
         ..ServerConfig::default()
     };
 
-    super::clear_token_if_matches(&mut server, "old-token");
+    assert_eq!(
+        super::clear_token_if_matches(&mut server, "old-token"),
+        crate::config::ConfigChange::Skip
+    );
 
     assert_eq!(server.token.as_deref(), Some("new-token"));
-    super::clear_token_if_matches(&mut server, "new-token");
+    assert_eq!(
+        super::clear_token_if_matches(&mut server, "new-token"),
+        crate::config::ConfigChange::Write
+    );
     assert!(server.token.is_none());
 }
 
