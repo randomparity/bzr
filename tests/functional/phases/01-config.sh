@@ -109,55 +109,53 @@ if assert_exit_code 3; then test_pass; fi
 
 # ── config server lifecycle (remove/rename) — isolated sandbox so these
 #    mutation tests don't disturb the suite's shared servers/default ──
-_CFG_MAIN="$XDG_CONFIG_HOME"
 _CFG_SBX=$(mktemp -d /tmp/bzr-func-cfgsbx.XXXXXX)
-export XDG_CONFIG_HOME="$_CFG_SBX"
-run_bzr config set-server keep --url "http://example.invalid:1"
-run_bzr config set-server other --url "http://example.invalid:2" --api-key k2
-run_bzr config set-default keep
+_CFG_FILE="$_CFG_SBX/config.toml"
+run_bzr --config "$_CFG_FILE" config set-server keep --url "http://example.invalid:1"
+run_bzr --config "$_CFG_FILE" config set-server other --url "http://example.invalid:2" --api-key k2
+run_bzr --config "$_CFG_FILE" config set-default keep
 
 test_begin "config-rename-server-happy" "config rename-server (happy)"
-run_bzr config rename-server other other2
+run_bzr --config "$_CFG_FILE" config rename-server other other2
 if assert_success; then
-    run_bzr config show
+    run_bzr --config "$_CFG_FILE" config show
     if assert_json_exists '.servers.other2' && assert_json '.servers.other' "null"; then test_pass; fi
 fi
 
 test_begin "config-remove-server-happy" "config remove-server (happy)"
-run_bzr config remove-server other2
+run_bzr --config "$_CFG_FILE" config remove-server other2
 if assert_success; then
-    run_bzr config show
+    run_bzr --config "$_CFG_FILE" config show
     if assert_json '.servers.other2' "null"; then test_pass; fi
 fi
 
 test_begin "config-remove-server-nonexistent-exit-3" "config remove-server nonexistent (exit 3)"
-run_bzr config remove-server ghost
+run_bzr --config "$_CFG_FILE" config remove-server ghost
 if assert_exit_code 3 && assert_stderr_contains "server 'ghost' not found"; then test_pass; fi
 
-run_bzr config set-server companion --url "http://example.invalid:3" --api-key k3
+run_bzr --config "$_CFG_FILE" config set-server companion --url "http://example.invalid:3" --api-key k3
 test_begin "config-remove-server-refuses-current-default-exit-3" "config remove-server refuses current default (exit 3)"
-run_bzr config remove-server keep
+run_bzr --config "$_CFG_FILE" config remove-server keep
 if assert_exit_code 3 && assert_stderr_contains "current default"; then
-    run_bzr config show
+    run_bzr --config "$_CFG_FILE" config show
     if assert_success && assert_json '.default_server' "keep" &&
         assert_json '.servers.keep.api_key_source' "none" &&
         assert_json_exists '.servers.companion'; then test_pass; fi
 fi
 
 test_begin "config-rename-server-name-collision-exit-3" "config rename-server name collision (exit 3)"
-run_bzr config rename-server keep companion
+run_bzr --config "$_CFG_FILE" config rename-server keep companion
 if assert_exit_code 3 && assert_stderr_contains "already exists"; then test_pass; fi
 
 test_begin "config-rename-server-updates-default-pointer" "config rename-server updates default pointer"
-run_bzr config rename-server keep keep2
+run_bzr --config "$_CFG_FILE" config rename-server keep keep2
 if assert_success; then
-    run_bzr config show
+    run_bzr --config "$_CFG_FILE" config show
     if assert_json '.default_server' "keep2"; then test_pass; fi
 fi
 
-export XDG_CONFIG_HOME="$_CFG_MAIN"
 rm -rf "$_CFG_SBX"
-unset _CFG_MAIN _CFG_SBX
+unset _CFG_FILE _CFG_SBX
 
 # --config reads an alternate file, bypassing XDG_CONFIG_HOME entirely.
 test_begin "config-reads-an-alternate-config-file" "--config reads an alternate config file"
