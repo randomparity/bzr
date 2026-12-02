@@ -86,6 +86,21 @@ else
         assert_stderr_contains "bzr field list"; then test_pass; fi
 fi
 
+# An unknown name forces another catalogue probe even when the cached list is current.
+test_begin "repeated-field-probe-preserves-config" "identical field catalogue preserves config bytes"
+cp "$XDG_CONFIG_HOME/bzr/config.toml" "$_AF_DIR/cache.toml"
+printf '\n# Keep this field catalogue note.\n' >>"$_AF_DIR/cache.toml"
+cp "$_AF_DIR/cache.toml" "$_AF_DIR/before.toml"
+run_bzr --config "$_AF_DIR/cache.toml" bug create "${_AF[@]}" --summary "field reject" \
+    --field "cf_no_such_field_here=1"
+if assert_exit_code 7 && assert_stderr_contains "cf_no_such_field_here"; then
+    if cmp -s "$_AF_DIR/before.toml" "$_AF_DIR/cache.toml"; then
+        test_pass
+    else
+        test_fail "repeated field probe rewrote the config"
+    fi
+fi
+
 # The rejection above is the one message a user is guaranteed to read, because
 # they only see it when they are already stuck. Advice that fails when followed
 # is a defect, so run the command it names and require it to work. Since #718
