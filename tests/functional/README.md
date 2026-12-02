@@ -8,8 +8,10 @@ End-to-end tests that exercise `bzr` CLI commands against real Bugzilla containe
 - `jq`
 - `curl`
 - `cargo` + Rust toolchain
-- `python3` and `openssl` — only for the ad-hoc TLS phase; when either is
-  missing that phase skips cleanly (see the TLS Fixture section below)
+- `python3` for the response-shape proxy fixtures. Phase 08f also uses its POSIX
+  `fcntl` module to coordinate the default-profile change and skips that case when unavailable.
+- `openssl` with `python3` for the ad-hoc TLS phase. That phase skips when either
+  tool is missing (see the TLS Fixture section below).
 
 ## Quick Start
 

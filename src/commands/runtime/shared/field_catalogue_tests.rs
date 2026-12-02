@@ -287,12 +287,13 @@ async fn server_absent_from_config_validates_without_persisting() {
     let config_path = write_config_to(
         &tmp,
         &format!(
-            "default_server = \"other\"\n\n[servers.other]\nurl = \"{}\"\napi_key = \"k\"\n",
+            "default_server = \"other\"\n\n[servers.other]\nurl = \"{0}\"\n\
+             bug_field_names = [\"cf_other\"]\nbug_field_names_url = \"{0}\"\n",
             server.uri()
         ),
     );
 
-    let err = validate_bug_fields(&client, &ctx_for(&config_path), &keys(&["cf_relase"]))
+    let err = validate_bug_fields(&client, &ctx_for(&config_path), &keys(&["cf_other"]))
         .await
         .unwrap_err();
     assert_eq!(err.exit_code(), 7);
@@ -301,6 +302,14 @@ async fn server_absent_from_config_validates_without_persisting() {
     assert!(
         !config.servers.contains_key("test"),
         "an absent server is not resurrected by the persist"
+    );
+    assert_eq!(
+        config.servers["other"].bug_field_names,
+        Some(vec!["cf_other".to_owned()])
+    );
+    assert_eq!(
+        config.servers["other"].bug_field_names_url.as_deref(),
+        Some(server.uri().as_str())
     );
 }
 
@@ -404,4 +413,101 @@ async fn a_cache_without_a_recorded_url_is_ignored() {
         .await
         .unwrap_err();
     assert_eq!(err.exit_code(), 7, "got {err:?}");
+}
+
+#[tokio::test]
+async fn connected_cache_ignores_a_repointed_profiles_own_field_names() {
+    let (_mock, tmp, client) = setup(&["cf_original"], 1).await;
+    let replacement = "https://replacement.example.test";
+    let config_path = write_config(
+        &tmp,
+        replacement,
+        &format!("bug_field_names = [\"cf_replacement\"]\nbug_field_names_url = \"{replacement}\""),
+    );
+    let err = validate_bug_fields(&client, &ctx_for(&config_path), &keys(&["cf_replacement"]))
+        .await
+        .unwrap_err();
+    assert_eq!(err.exit_code(), 7);
+    assert_eq!(
+        cached_names(&config_path),
+        Some(vec!["cf_replacement".to_owned()])
+    );
+}
+
+#[tokio::test]
+async fn connected_cache_skips_a_field_write_after_repoint_during_probe() {
+    const REPLACEMENT: &str = r#"# Operator's profile update
+default_server = "test"
+[servers.test]
+url = "https://replacement.example.test"
+bug_field_names = ["cf_replacement"]
+bug_field_names_url = "https://replacement.example.test"
+"#;
+    let mock = MockServer::start().await;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config_path = write_config(&tmp, &mock.uri(), "");
+    let client = test_client(&mock.uri());
+    let path_during_probe = config_path.clone();
+    Mock::given(method("GET"))
+        .and(path("/rest/field/bug"))
+        .respond_with(move |_: &wiremock::Request| {
+            std::fs::write(&path_during_probe, REPLACEMENT).unwrap();
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({"fields":[{"name":"cf_original"}]}))
+        })
+        .expect(1)
+        .mount(&mock)
+        .await;
+    validate_bug_fields(&client, &ctx_for(&config_path), &keys(&["cf_original"]))
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(&config_path).unwrap(), REPLACEMENT);
+}
+
+#[tokio::test]
+async fn connected_cache_distinguishes_a_named_profile_from_an_inline_connection() {
+    use crate::commands::runtime::invocation::{InlineServer, InlineTlsOptions};
+    use crate::commands::runtime::shared::connect_and_configure;
+
+    let mock = MockServer::start().await;
+    let url = mock.uri();
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config_path = write_config_to(
+        &tmp,
+        &format!(
+            "default_server = \"(inline)\"\n[servers.\"(inline)\"]\n\
+        url = \"{url}/\"\napi_mode = \"rest\"\n\
+        bug_field_names = [\"cf_named\"]\nbug_field_names_url = \"{url}/\"\n"
+        ),
+    );
+    Mock::given(method("GET"))
+        .and(path("/rest/version"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"version":"5.2"})),
+        )
+        .mount(&mock)
+        .await;
+    mount_catalogue(&mock, &["cf_live"], 1).await;
+    let ctx = CommandContext::new(None, OutputFormat::Json, None)
+        .with_config_path_override(Some(config_path.clone()));
+    let client = connect_and_configure(&ctx).await.unwrap();
+    validate_bug_fields(&client, &ctx, &keys(&["cf_named"]))
+        .await
+        .unwrap();
+
+    let ctx = ctx.with_inline_server(Some(InlineServer {
+        url,
+        api_key_env: None,
+        email: None,
+        tls: InlineTlsOptions::default(),
+    }));
+    let client = connect_and_configure(&ctx).await.unwrap();
+    let error = validate_bug_fields(&client, &ctx, &keys(&["cf_named"]))
+        .await
+        .unwrap_err();
+    assert_eq!(error.exit_code(), 7);
+    assert_eq!(
+        crate::test_helpers::load_config_at(&config_path).servers["(inline)"].bug_field_names,
+        Some(vec!["cf_named".to_owned()])
+    );
 }

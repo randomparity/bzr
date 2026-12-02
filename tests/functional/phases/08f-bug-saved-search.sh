@@ -8,8 +8,8 @@
 # Resolving a saved search is a Red Hat Bugzilla extension that no supported
 # image implements, so the refusal path (ADR-0052, exit 15) is the primary case
 # here rather than an edge case, and the success path cannot be exercised — the
-# wiremock tests in src/commands/bug/search_tests.rs carry that. The phase seeds
-# nothing, so every test is unconditional and a SKIP would itself be a defect.
+# wiremock tests in src/commands/bug/search_tests.rs carry that. All arms use
+# the stock server. Only the concurrent profile check needs a POSIX file-lock fixture.
 #
 # What this phase can and cannot establish (ADR-0052 amendment, 2026-09-06).
 # The probe now follows the transport in use, and no supported image advertises
@@ -128,4 +128,83 @@ test_begin "bug-search-saved-search-rejects-empty-name" "bug search rejects an e
 run_bzr bug search --saved-search ""
 if assert_exit_code 7 && assert_stderr_contains 'non-empty'; then
     test_pass
+fi
+
+# Connection setup persists the detected API mode before the capability gate.
+# Hold that write under a private config lock to switch the default after selection.
+test_begin "bug-search-cache-keeps-connected-default" "cache stays on the connected profile"
+if ! python3 -c 'import fcntl' 2>/dev/null; then
+    test_skip "requires the POSIX Python file-lock fixture"
+elif python3 - "$BZR_BIN" "$BZ_URL" <<'PY'
+import fcntl
+import json
+import os
+import re
+import select
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+def confirms_absence(stderr, name):
+    error = json.loads(stderr.splitlines()[-1])["error"]
+    return error.get("capability_status") == "absent" and f"server '{name}'" in error["message"]
+
+
+binary, url = sys.argv[1:]
+with tempfile.TemporaryDirectory() as directory:
+    config = Path(directory, "config.toml")
+    profiles = f'[servers.original]\nurl = "{url}"\n[servers.other]\nurl = "{url}"\n'
+    config.write_text('default_server = "original"\n' + profiles)
+    config.chmod(0o600)
+    with Path(directory, "config.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        command = [binary, "--config", str(config), "--json", "--api", "rest",
+                   "bug", "search", "--saved-search", "cache-ownership"]
+        with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                              bufsize=0) as child:
+            try:
+                notice = b"waiting for another bzr process"
+                pending = b""
+                deadline = time.monotonic() + 60
+                while notice not in pending:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not select.select([child.stderr], [], [], remaining)[0]:
+                        raise RuntimeError("CLI did not reach the config lock within 60 seconds")
+                    chunk = os.read(child.stderr.fileno(), 4096)
+                    if not chunk:
+                        raise RuntimeError("CLI exited before waiting on the config lock")
+                    pending = pending[-len(notice):] + chunk
+                config.write_text('default_server = "other"\n' + profiles)
+                fcntl.flock(lock, fcntl.LOCK_UN)
+                _, stderr = child.communicate(timeout=60)
+            finally:
+                child.kill()
+    if child.returncode != 15 or not confirms_absence(stderr, "original"):
+        raise RuntimeError(f"unexpected capability answer (exit {child.returncode}): {stderr!r}")
+    # Check the config before a second probe can fill in any missing keys. One
+    # valid cache hit below accounts for this single set of capability keys.
+    saved = config.read_text()
+    for key in ("server_extensions", "server_extensions_url", "server_extensions_known"):
+        if len(re.findall(rf"^{key}\s*=", saved, re.MULTILINE)) != 1:
+            raise RuntimeError(f"expected exactly one stored {key}")
+    if not re.search(r"^server_extensions\s*=\s*\[\s*\]", saved, re.MULTILINE):
+        raise RuntimeError("expected an empty stock-server capability list")
+    # The explicit original must hit its cache. The implicit default must still be
+    # other and issue its first probe, even though both names use the same URL.
+    for selection, name, fresh in ((["--server", "original"], "original", False),
+                                   ([], "other", True)):
+        lookup = subprocess.run(command[:1] + selection + command[1:], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, timeout=60,
+                                env=dict(os.environ, RUST_LOG="bzr=debug"))
+        probed = f"{url}/rest/extensions".encode() in lookup.stderr
+        if (lookup.returncode != 15 or not confirms_absence(lookup.stderr, name)
+                or probed != fresh):
+            raise RuntimeError(f"unexpected capability cache or server selection for {name}")
+PY
+then
+    test_pass
+else
+    test_fail "credentialless saved-search did not preserve the connected profile"
 fi

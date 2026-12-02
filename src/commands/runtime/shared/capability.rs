@@ -30,7 +30,7 @@ pub(crate) const EXTERNAL_BUGS_EXTENSION: &str = "ExternalBugs";
 /// only consumer is a membership test against this table.
 const KNOWN_CAPABILITIES: &[&str] = &[EXTERNAL_BUGS_EXTENSION, RED_HAT_EXTENSION];
 
-/// Label for a server whose configuration could not be read at message time.
+/// Fallback label when an inline URL cannot be parsed for display.
 const UNKNOWN_SERVER_LABEL: &str = "(unresolved server)";
 
 /// What a refusal is about: the three strings every message needs, carried
@@ -55,16 +55,13 @@ pub(crate) async fn require_server_capability(
     capability: &str,
     operation: &str,
 ) -> Result<()> {
-    // Resolve the configured entry once: both the message label and the cache
-    // read come from it, and a second load could disagree with the first.
-    // An inline `--server-url` connection has no entry at all.
     let config_path = ctx.connected_config_path(client);
     let configured = if ctx.inline_server().is_some() {
         None
     } else {
-        cached_server_name_and_extensions(config_path, ctx.server())
+        cached_server_and_extensions(config_path, client)
     };
-    let server = server_label(ctx, configured.as_ref());
+    let server = server_label(ctx, client);
     let subject = Subject {
         capability,
         operation,
@@ -84,7 +81,7 @@ pub(crate) async fn require_server_capability(
 /// An inline connection has no configured name, so it is named by the host it
 /// actually probed — sanitized, because an inline URL can carry an API key in
 /// a query parameter.
-fn server_label(ctx: &CommandContext, configured: Option<&CachedServer>) -> String {
+fn server_label(ctx: &CommandContext, client: &BugzillaClient) -> String {
     if let Some(inline) = ctx.inline_server() {
         // Origin + path only: an inline URL can carry an API key in a query
         // parameter, and this string reaches stderr and the JSON error body.
@@ -97,10 +94,7 @@ fn server_label(ctx: &CommandContext, configured: Option<&CachedServer>) -> Stri
             Err(_) => UNKNOWN_SERVER_LABEL.to_string(),
         };
     }
-    configured.map_or_else(
-        || UNKNOWN_SERVER_LABEL.to_string(),
-        |server| format!("'{}'", server.name),
-    )
+    format!("'{}'", client.server_name())
 }
 
 /// Cached-or-probed extension names for the connected server.
@@ -110,7 +104,7 @@ fn server_label(ctx: &CommandContext, configured: Option<&CachedServer>) -> Stri
 async fn resolve_extensions(
     config_path: Option<&Path>,
     client: &BugzillaClient,
-    cached_server: Option<CachedServer>,
+    cached_server: Option<CachedServer<'_>>,
     subject: &Subject<'_>,
 ) -> Result<Resolved> {
     if let Some(CachedServer {
@@ -158,12 +152,16 @@ struct Resolved {
 /// A configuration that cannot be read or has no resolvable server is not this
 /// helper's problem to report — the connection it was handed already succeeded —
 /// so it degrades to an uncached probe rather than failing the command here.
-fn cached_server_name_and_extensions(
+fn cached_server_and_extensions<'a>(
     config_path: Option<&Path>,
-    selected: Option<&str>,
-) -> Option<CachedServer> {
+    client: &'a BugzillaClient,
+) -> Option<CachedServer<'a>> {
     let config = Config::load_at(config_path).ok()?;
-    let (name, srv) = config.resolve_server(selected).ok()?;
+    let name = client.server_name();
+    let srv = config.servers.get(name)?;
+    if srv.url.trim_end_matches('/') != client.base_url() {
+        return None;
+    }
     // Trust the cache only while it still describes this URL *and* was written
     // against the same capability allowlist. A name re-pointed at another host
     // would otherwise inherit an answer that lets the gate pass for a server
@@ -180,14 +178,14 @@ fn cached_server_name_and_extensions(
         None
     };
     Some(CachedServer {
-        name: name.to_string(),
+        name,
         extensions: cached,
     })
 }
 
 /// The configured server a capability answer belongs to.
-struct CachedServer {
-    name: String,
+struct CachedServer<'a> {
+    name: &'a str,
     extensions: Option<Vec<String>>,
 }
 
@@ -214,37 +212,30 @@ fn known_capabilities() -> Vec<String> {
 /// connection was built.
 fn persist_extensions(
     config_path: Option<&Path>,
-    server: &CachedServer,
+    server: &CachedServer<'_>,
     probed_url: &str,
     names: &[String],
 ) -> bool {
-    let server_name = server.name.as_str();
-    let mut written = false;
+    let server_name = server.name;
     let result = Config::update_locked_at(config_path, |config| {
-        if let Some(srv) = config.servers.get_mut(server_name) {
-            // The entry may have been re-pointed between connect and this
-            // write. Stamping the new URL onto an answer probed from the old
-            // host is exactly the fail-open the URL binding exists to prevent,
-            // so skip instead — costing one extra probe next time.
-            if srv.url.trim_end_matches('/') == probed_url.trim_end_matches('/') {
-                srv.server_extensions_url = Some(srv.url.clone());
-                srv.server_extensions_known = Some(known_capabilities());
-                srv.server_extensions = Some(names.to_vec());
-                written = true;
-            } else {
-                tracing::debug!(
-                    "server '{server_name}' was re-pointed during the capability probe; \
-                     not caching the result"
-                );
-            }
-        }
+        // An error aborts the transaction, preserving the replacement file as written.
+        let srv = config
+            .servers
+            .get_mut(server_name)
+            .filter(|srv| srv.url.trim_end_matches('/') == probed_url)
+            .ok_or_else(|| {
+                BzrError::config(format!("server '{server_name}' was removed or repointed"))
+            })?;
+        srv.server_extensions_url = Some(srv.url.clone());
+        srv.server_extensions_known = Some(known_capabilities());
+        srv.server_extensions = Some(names.to_vec());
         Ok(())
     });
-    if let Err(e) = result {
-        tracing::debug!("could not cache server extensions for '{server_name}': {e}");
+    if let Err(error) = result {
+        tracing::debug!("could not cache server extensions for '{server_name}': {error}");
         return false;
     }
-    written
+    true
 }
 
 fn unsupported(subject: &Subject<'_>, cacheable: bool) -> BzrError {
