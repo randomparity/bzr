@@ -82,3 +82,4 @@ rejected.
 | [0080](0080-checkout-credential-persistence.md) | Persist checkout credentials only for Git consumers | Accepted |
 | [0083](0083-macos-sequoia-release-floor.md) | Sequoia floor for macOS release binaries and bottles | Accepted |
 | [0084](0084-tls-warning-acknowledgment.md) | Keep insecure-warning acknowledgment in connection policy | Accepted |
+| [0085](0085-command-backed-api-key.md) | Execute named-server credential helpers from the standard configuration | Accepted |
