@@ -168,7 +168,7 @@ api_key_keyring = { service = "bzr-functional-${_CFG_SBX##*/}", account = "inert
 url = "$BZ_URL"
 EOF
 
-test_begin "config-remove-server-preserves-shared-keyring-reference" "config remove-server preserves a shared reference"
+test_begin "config-remove-server-preserves-shared-keyring-reference" "remove shared reference"
 run_bzr --config "$_CFG_SHARED_FILE" config remove-server drop
 if assert_success; then
     run_bzr --config "$_CFG_SHARED_FILE" config show
@@ -177,7 +177,7 @@ if assert_success; then
         assert_json '.default_server' "keep"; then test_pass; fi
 fi
 
-test_begin "config-remove-server-credentialless" "config remove-server removes a credentialless profile"
+test_begin "config-remove-server-credentialless" "remove credentialless profile"
 run_bzr --config "$_CFG_SHARED_FILE" config remove-server public
 if assert_success; then
     run_bzr --config "$_CFG_SHARED_FILE" config show
