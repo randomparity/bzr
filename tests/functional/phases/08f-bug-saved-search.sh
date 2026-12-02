@@ -8,8 +8,8 @@
 # Resolving a saved search is a Red Hat Bugzilla extension that no supported
 # image implements, so the refusal path (ADR-0052, exit 15) is the primary case
 # here rather than an edge case, and the success path cannot be exercised — the
-# wiremock tests in src/commands/bug/search_tests.rs carry that. The phase seeds
-# nothing, so every test is unconditional and a SKIP would itself be a defect.
+# wiremock tests in src/commands/bug/search_tests.rs carry that. All arms use
+# the stock server. Only the concurrent profile check needs a POSIX file-lock fixture.
 #
 # What this phase can and cannot establish (ADR-0052 amendment, 2026-09-06).
 # The probe now follows the transport in use, and no supported image advertises
@@ -128,4 +128,63 @@ test_begin "bug-search-saved-search-rejects-empty-name" "bug search rejects an e
 run_bzr bug search --saved-search ""
 if assert_exit_code 7 && assert_stderr_contains 'non-empty'; then
     test_pass
+fi
+
+# Connection setup persists the detected API mode before the capability gate.
+# Hold that write under a private config lock to switch the default after selection.
+test_begin "bug-search-cache-keeps-connected-default" "cache stays on the connected profile"
+if ! python3 -c 'import fcntl' 2>/dev/null; then
+    test_skip "requires the POSIX Python file-lock fixture"
+elif python3 - "$BZR_BIN" "$BZ_URL" <<'PY'
+import fcntl
+import select
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+binary, url = sys.argv[1:]
+with tempfile.TemporaryDirectory() as directory:
+    config = Path(directory, "config.toml")
+    profiles = f'[servers.original]\nurl = "{url}"\n[servers.other]\nurl = "{url}"\n'
+    config.write_text('default_server = "original"\n' + profiles)
+    config.chmod(0o600)
+    with Path(directory, "config.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        command = [binary, "--config", str(config), "--json", "--api", "rest",
+                   "bug", "search", "--saved-search", "cache-ownership"]
+        with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                              bufsize=0) as child:
+            try:
+                deadline = time.monotonic() + 60
+                while select.select([child.stderr], [], [], max(0, deadline - time.monotonic()))[0]:
+                    line = child.stderr.readline()
+                    if b"waiting for another bzr process" in line:
+                        break
+                    if not line:
+                        raise RuntimeError("CLI exited before waiting on the config lock")
+                else:
+                    raise RuntimeError("CLI did not reach the config lock within 60 seconds")
+                config.write_text('default_server = "other"\n' + profiles)
+                fcntl.flock(lock, fcntl.LOCK_UN)
+                _, stderr = child.communicate(timeout=60)
+            finally:
+                child.kill()
+    if child.returncode != 15 or b"server 'original'" not in stderr:
+        raise RuntimeError(f"unexpected capability answer (exit {child.returncode}): {stderr!r}")
+    saved = config.read_text()
+    original = saved.split("[servers.original]\n")[1].split("\n[", 1)[0]
+    other = saved.split("[servers.other]\n")[1].split("\n[", 1)[0]
+    if (
+        'server_extensions = []' not in original
+        or f'server_extensions_url = "{url}"' not in original
+        or 'server_extensions' in other
+    ):
+        raise RuntimeError("capability cache did not stay with the original profile")
+PY
+then
+    test_pass
+else
+    test_fail "credentialless saved-search did not preserve the connected profile"
 fi

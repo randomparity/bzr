@@ -78,11 +78,14 @@ fn undeclared(key: &str) -> BzrError {
 /// mismatch is a cache miss, and a miss always re-probes.
 fn cached_names(
     config_path_override: Option<&std::path::Path>,
-    server_name: &str,
+    client: &BugzillaClient,
 ) -> Option<Vec<String>> {
+    let server_name = client.server_name();
     let config = Config::load_at(config_path_override).ok()?;
     let server = config.servers.get(server_name)?;
-    if server.bug_field_names_url.as_deref()? != server.url {
+    if server.url.trim_end_matches('/') != client.base_url()
+        || server.bug_field_names_url.as_deref()? != server.url
+    {
         tracing::debug!(
             "cached bug field names for '{server_name}' came from a different URL; ignoring"
         );
@@ -107,9 +110,10 @@ const MAX_CACHED_FIELD_NAMES: usize = 4096;
 /// write into an error — the next invocation simply probes again.
 fn persist_names(
     config_path_override: Option<&std::path::Path>,
-    server_name: &str,
+    client: &BugzillaClient,
     names: &[String],
 ) {
+    let server_name = client.server_name();
     if names.len() > MAX_CACHED_FIELD_NAMES {
         tracing::debug!(
             "server '{server_name}' declared {} bug fields, above the {MAX_CACHED_FIELD_NAMES} \
@@ -123,6 +127,10 @@ fn persist_names(
             tracing::debug!("server '{server_name}' not in config; skipping field-name persist");
             return Ok(());
         };
+        if srv.url.trim_end_matches('/') != client.base_url() {
+            tracing::debug!("server '{server_name}' changed URL; skipping field-name persist");
+            return Ok(());
+        }
         srv.bug_field_names = Some(names.to_vec());
         srv.bug_field_names_url = Some(srv.url.clone());
         Ok(())
@@ -209,9 +217,9 @@ pub(crate) async fn validate_bug_fields(
     if unknown.is_empty() {
         return Ok(());
     }
-    let server_name = client.server_name();
     let config_path = ctx.connected_config_path(client);
-    if let Some(cached) = cached_names(config_path, server_name) {
+    let named = ctx.inline_server().is_none();
+    if let Some(cached) = named.then(|| cached_names(config_path, client)).flatten() {
         let cached: BTreeSet<&str> = cached.iter().map(String::as_str).collect();
         if unknown.iter().all(|key| cached.contains(key)) {
             return Ok(());
@@ -221,7 +229,9 @@ pub(crate) async fn validate_bug_fields(
         .bug_field_names()
         .await
         .map_err(annotate_probe_failure)?;
-    persist_names(config_path, server_name, &declared);
+    if named {
+        persist_names(config_path, client, &declared);
+    }
     let declared: BTreeSet<&str> = declared.iter().map(String::as_str).collect();
     for key in unknown {
         if !declared.contains(key) {

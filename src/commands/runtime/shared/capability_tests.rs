@@ -501,3 +501,83 @@ async fn capability_undetermined_in_hybrid_names_both_attempts() {
     assert!(message.contains("REST"), "{message}");
     assert!(message.contains("XML-RPC"), "{message}");
 }
+
+#[tokio::test]
+async fn connected_cache_keeps_the_original_default_at_a_shared_url() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    mount_extensions(&mock, &[], 0).await;
+    let ctx = ctx(&config_path);
+    let client = connect_and_configure(&ctx).await.unwrap();
+
+    update_config_at(&config_path, |config| {
+        let original = config.servers.get_mut("test").unwrap();
+        let other = original.clone();
+        original.server_extensions = Some(Vec::new());
+        original.server_extensions_url = Some(original.url.clone());
+        original.server_extensions_known = Some(super::known_capabilities());
+        config.servers.insert("other".to_owned(), other);
+        config.default_server = Some("other".to_owned());
+        Ok(())
+    })
+    .unwrap();
+    let error = require_server_capability(&ctx, &client, RED_HAT_EXTENSION, "saved search")
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("server 'test'"));
+    assert!(load_config_at(&config_path).servers["other"]
+        .server_extensions
+        .is_none());
+}
+
+#[tokio::test]
+async fn connected_cache_ignores_a_repointed_profiles_own_capabilities() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    mount_extensions(&mock, &[RED_HAT_EXTENSION], 1).await;
+    let ctx = ctx(&config_path);
+    let client = connect_and_configure(&ctx).await.unwrap();
+
+    update_config_at(&config_path, |config| {
+        let server = config.servers.get_mut("test").unwrap();
+        server.url = "https://replacement.example.test".to_owned();
+        server.server_extensions = Some(Vec::new());
+        server.server_extensions_url = Some(server.url.clone());
+        server.server_extensions_known = Some(super::known_capabilities());
+        Ok(())
+    })
+    .unwrap();
+    require_server_capability(&ctx, &client, RED_HAT_EXTENSION, "saved search")
+        .await
+        .unwrap();
+    assert_eq!(
+        load_config_at(&config_path).servers["test"].server_extensions,
+        Some(vec![])
+    );
+}
+
+#[tokio::test]
+async fn connected_cache_skips_a_capability_write_after_repoint_during_probe() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    let ctx = ctx(&config_path);
+    let client = connect_and_configure(&ctx).await.unwrap();
+    let path_during_probe = config_path.clone();
+    Mock::given(method("GET"))
+        .and(path("/rest/extensions"))
+        .respond_with(move |_: &wiremock::Request| {
+            update_config_at(&path_during_probe, |config| {
+                config.servers.get_mut("test").unwrap().url =
+                    "https://replacement.example.test".to_owned();
+                Ok(())
+            })
+            .unwrap();
+            ResponseTemplate::new(200).set_body_json(extensions_body(&[RED_HAT_EXTENSION]))
+        })
+        .expect(1)
+        .mount(&mock)
+        .await;
+    require_server_capability(&ctx, &client, RED_HAT_EXTENSION, "saved search")
+        .await
+        .unwrap();
+    let config = load_config_at(&config_path);
+    assert!(config.servers["test"].server_extensions.is_none());
+    assert!(config.servers["test"].server_extensions_url.is_none());
+}
