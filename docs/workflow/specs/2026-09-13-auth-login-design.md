@@ -18,6 +18,9 @@ token. Existing API-key sources are rejected rather than silently replaced.
 
 - Missing named server, a non-token credential source, or inline configuration fails before a network write.
 - Failed login leaves the existing configuration untouched.
+- Login persists token/email only if the locked named profile still has the authenticated
+  endpoint (ignoring trailing slashes). A changed URL or removed profile returns a config
+  error and preserves replacement bytes; a URL change asks the operator to retry login.
 - Failed remote logout retains the local token for a retry.
 - A concurrent replacement token is retained; logout removes only the token it revoked.
 - REST-only token use remains enforced by the existing connection path after persistence.
@@ -33,7 +36,7 @@ from validated named configuration, so the command does not accept a destination
 ## Success
 
 The commands use `GET /login` and `GET /logout` for REST and `User.login` and
-`User.logout` for XML-RPC, persist or remove only the token field under the
+`User.logout` for XML-RPC, persist the token/email pair or remove the token under the
 config lock, expose a stable result, document the command, and prove both
 transport request shapes plus real-server login/logout behavior.
 
