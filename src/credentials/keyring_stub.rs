@@ -24,6 +24,11 @@ pub fn retrieve(_service: &str, _account: &str) -> Result<String> {
 }
 
 #[cfg_attr(test, mutants::skip)]
+pub(crate) fn require_absent(_service: &str, _account: &str) -> Result<()> {
+    Err(BzrError::Keyring(UNSUPPORTED.into()))
+}
+
+#[cfg_attr(test, mutants::skip)]
 pub fn delete(_service: &str, _account: &str) -> Result<()> {
     Err(BzrError::Keyring(UNSUPPORTED.into()))
 }

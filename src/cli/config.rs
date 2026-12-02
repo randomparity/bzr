@@ -299,9 +299,9 @@ pub(crate) enum ConfigAction {
     },
     /// Remove a server's API key from the OS keychain.
     ///
-    /// Deletes the keychain entry for `<server-name>` (or the
-    /// service/account configured by `set-keyring`) and clears the
-    /// server's keyring credential reference. The server entry is preserved
+    /// Clears the server's keyring credential reference. Deletes the entry
+    /// only when no surviving profile in this config references its effective
+    /// service/account. Shared entries are preserved. The server entry is preserved
     /// with no API key source, so public reads can still work; configure
     /// `--api-key-env`, `--api-key`, or `set-keyring` before writes.
     ///
@@ -390,7 +390,11 @@ pub(crate) enum ConfigAction {
     /// Moves the `[servers.<old>]` block to `[servers.<new>]` with every
     /// field intact. If the server's API key lives in the OS keychain
     /// under the default account (the server name), the stored secret is
-    /// moved to the new account so credentials keep working. If
+    /// copied only if the destination is absent and unreferenced in this config;
+    /// an occupied or unreadable destination is refused. The old entry is
+    /// deleted after config commits only when no surviving profile references it.
+    /// Explicit accounts keep their coordinates. A config write error retains
+    /// the source and can leave a copy; inspect config before retry/cleanup. If
     /// `default_server` pointed at `<old>`, it is updated to `<new>`.
     ///
     /// `<old>` must exist and `<new>` must not already exist.

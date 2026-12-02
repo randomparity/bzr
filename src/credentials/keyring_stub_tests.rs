@@ -19,3 +19,9 @@ fn delete_returns_unsupported() {
     let err = delete("s", "a").unwrap_err();
     assert!(err.to_string().contains("compiled without keyring support"));
 }
+
+#[test]
+fn require_absent_returns_unsupported() {
+    let err = require_absent("s", "a").unwrap_err();
+    assert!(err.to_string().contains("compiled without keyring support"));
+}

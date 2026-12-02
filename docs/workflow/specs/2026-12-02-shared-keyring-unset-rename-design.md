@@ -89,6 +89,7 @@ service fixture succeeds without backend access; coordinate capture never uses s
 predicate migration. Run focused tests red then green; preserve the red evidence.
 
 Extend config functional phase with shared unset (no keyring access), referenced-destination
-refusal (no keyring access), explicit-account rename, and a credentialless public read against
-the real Bugzilla container. Run make lint, make test and Docker make functional-test. No
+refusal (no keyring access), and explicit-account rename. Assert the unset profile becomes
+credentialless; existing real-container phase 02 credentialless named-server reads cover that
+credential-source state. Phase 01 stays local-only for its offline config-isolation regression. Run make lint, make test and Docker make functional-test. No
 operator credential or real OS keyring operation is part of validation.

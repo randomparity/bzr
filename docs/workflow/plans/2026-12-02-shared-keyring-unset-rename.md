@@ -1,8 +1,10 @@
 # Shared keyring lifecycle implementation plan
 
 Issue #996; scope q996-f047989b; base main eec3c7d9.
-Expected implementation size: 400–650 changed lines (M), dominated by coordinate/failure tests
-(250–400), production lifecycle/helper changes (100–160) and help/functional coverage (50–90).
+Expected implementation size: 800–1100 changed lines (M), dominated by coordinate/failure tests
+(550–750), production lifecycle/helper changes (150–250) and help/functional coverage (60–100).
+The initial 400–650 estimate undercounted formatted coordinate tables, inert fault injection,
+and per-boundary assertions. All added cases implement C1–C5; no scope/complexity change follows.
 The fixed denominator remains 250 from WORK:SCOPE, independent of this file-map estimate.
 Branch fix/shared-keyring-unset-rename-996; worktree external. Guardrails make lint,
 make test, Docker make functional-test; full pre-push make test owns final candidate proof.
@@ -81,10 +83,10 @@ Consumes Task 1 command behavior; no public signature changes.
 Verification inventory:
 - Installed help and reference prose: Mode: task-test-not-applicable; prose has no
   machine consumer whose behavior changes, so inspect rendered --help and source.
-- Config functional phase shared unset/refusal/explicit-account rename and public reads:
+- Config functional phase shared unset/refusal/explicit-account rename and credentialless state:
   Mode: focused-test; semantic IDs config-unset-keyring-preserves-shared-reference,
   config-rename-server-refuses-referenced-keyring-destination,
-  config-rename-server-explicit-shared-account and config-unset-keyring-public-read;
+  config-rename-server-explicit-shared-account;
   old unset attempts a real keyring deletion and fails on container/headless hosts,
   while old rename reaches the keyring instead of returning reference refusal.
   Green: Docker `make functional-test`, with broken Podman directory excluded from PATH.
@@ -97,12 +99,14 @@ Steps:
    Unset one shared profile and verify survivor/config. Rename explicit-account survivor
    and verify preserved reference. Build another config with missing source plus a
    survivor naming the default-account destination; expect exit 12/reference refusal
-   before OS access. Exercise credentialless public server info using sandbox URL.
+   before OS access. Assert unset leaves api_key_source none; existing phase 02
+   credentialless-named-server-info covers that same source state against real Bugzilla.
+   Keep phase 01 local-only because the config-isolation integration fixture runs it offline.
 3. Run make lint (format/clippy/layout/functional IDs/no-spawn/shell), make test,
    Docker make functional-test, and inspect --help output. The phase uses harness
    test_begin/assert helpers and existing cleanup, with stable unique semantic IDs.
 
-Acceptance: no live credentials; functional public read reaches real Bugzilla, config output
+Acceptance: no live credentials; existing phase 02 public read reaches real Bugzilla, config output
 shapes remain unchanged and each documented rule matches Task 1 behavior. Commit logical
 implementation and review fixes only after relevant checks pass. No merge; deliver green
 MERGEABLE PR and MERGE-READY handoff through quest publication helpers.

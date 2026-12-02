@@ -74,6 +74,18 @@ pub fn retrieve(service: &str, account: &str) -> Result<String> {
         .map_err(|e| map_error(service, account, &e))
 }
 
+/// Require a destination to be absent before copying a credential.
+pub(crate) fn require_absent(service: &str, account: &str) -> Result<()> {
+    match entry_for(service, account)?.get_password() {
+        Err(KrError::NoEntry) => Ok(()),
+        Ok(_) => Err(BzrError::Keyring(format!(
+            "destination keychain entry already exists for service='{service}' \
+             account='{account}'; choose a different server name or resolve the entry first"
+        ))),
+        Err(error) => Err(map_error(service, account, &error)),
+    }
+}
+
 /// Delete a secret from the OS keychain. Missing entries are not an error.
 pub fn delete(service: &str, account: &str) -> Result<()> {
     let entry = entry_for(service, account)?;
@@ -123,6 +135,64 @@ pub(crate) fn install_test_store() {
         .get_or_init(|| Arc::new(test_store::Store::default()))
         .clone();
     keyring_core::set_default_store(store);
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TestOperation {
+    Read,
+    Write,
+    Delete,
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_FAILURES: std::cell::RefCell<
+        std::collections::HashMap<(String, String), TestOperation>
+    > = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+#[cfg(test)]
+pub(crate) struct TestFailureGuard {
+    coordinates: (String, String),
+}
+
+#[cfg(test)]
+impl Drop for TestFailureGuard {
+    fn drop(&mut self) {
+        TEST_FAILURES.with(|failures| failures.borrow_mut().remove(&self.coordinates));
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn fail_test_operation(
+    service: &str,
+    account: &str,
+    operation: TestOperation,
+) -> TestFailureGuard {
+    let coordinates = (service.to_string(), account.to_string());
+    TEST_FAILURES.with(|failures| failures.borrow_mut().insert(coordinates.clone(), operation));
+    TestFailureGuard { coordinates }
+}
+
+#[cfg(test)]
+fn check_test_operation(
+    service: &str,
+    account: &str,
+    operation: TestOperation,
+) -> keyring_core::Result<()> {
+    let fails = TEST_FAILURES.with(|failures| {
+        failures
+            .borrow()
+            .get(&(service.to_string(), account.to_string()))
+            == Some(&operation)
+    });
+    if fails {
+        return Err(KrError::PlatformFailure(Box::new(std::io::Error::other(
+            format!("inert injected {operation:?} failure"),
+        ))));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -198,17 +268,20 @@ mod test_store {
 
     impl CredentialApi for TestCredential {
         fn set_secret(&self, secret: &[u8]) -> Result<()> {
+            super::check_test_operation(&self.service, &self.user, super::TestOperation::Write)?;
             let mut secrets = self.lock_secrets()?;
             secrets.insert(self.key(), secret.to_vec());
             Ok(())
         }
 
         fn get_secret(&self) -> Result<Vec<u8>> {
+            super::check_test_operation(&self.service, &self.user, super::TestOperation::Read)?;
             let secrets = self.lock_secrets()?;
             secrets.get(&self.key()).cloned().ok_or(Error::NoEntry)
         }
 
         fn delete_credential(&self) -> Result<()> {
+            super::check_test_operation(&self.service, &self.user, super::TestOperation::Delete)?;
             let mut secrets = self.lock_secrets()?;
             if secrets.remove(&self.key()).is_some() {
                 Ok(())

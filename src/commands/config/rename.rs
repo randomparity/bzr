@@ -17,50 +17,8 @@ pub(super) fn handle(
             "new name must differ from the current name",
         ));
     }
-    // Advisory snapshot: read unvalidated so an unrelated invalid server does
-    // not block the rename.
-    let config = Config::read_unvalidated_at(ctx.config_path_override())?;
-    let server = config
-        .servers
-        .get(old)
-        .ok_or_else(|| crate::error::BzrError::config(format!("server '{old}' not found")))?;
-    if config.servers.contains_key(new) {
-        return Err(crate::error::BzrError::config(format!(
-            "server '{new}' already exists; choose a different name or remove it first"
-        )));
-    }
-
-    // When the key lives in the keychain under the *default* account (the
-    // server name), move the secret to the new account so the rename does not
-    // orphan it. Retrieve+store happen before the config write; the old
-    // entry is deleted only after the rename commits, so a failure anywhere
-    // never loses the secret.
-    let keyring_move = match server.api_key_keyring.as_ref() {
-        Some(kr) if kr.account.is_none() => {
-            let service = kr.service_or_default().to_string();
-            let secret = crate::credentials::keyring::retrieve(&service, old)?;
-            crate::credentials::keyring::store(&service, new, &secret)?;
-            Some(service)
-        }
-        _ => None,
-    };
-
-    // `update_locked_without_validation`: a rename preserves the server
-    // contents, so avoid blocking on whole-config validation for unrelated
-    // invalid entries.
-    Config::update_locked_without_validation_at(ctx.config_path_override(), |config| {
-        let server_cfg = config
-            .servers
-            .remove(old)
-            .ok_or_else(|| crate::error::BzrError::config(format!("server '{old}' disappeared")))?;
-        config.servers.insert(new.to_owned(), server_cfg);
-        if config.default_server.as_deref() == Some(old) {
-            config.default_server = Some(new.to_owned());
-        }
-        Ok(())
-    })?;
-
-    if let Some(service) = keyring_move {
+    let cleanup_service = rename_locked(old, new, ctx.config_path_override())?;
+    if let Some(service) = cleanup_service {
         crate::credentials::keyring::delete(&service, old)?;
     }
     let path = Config::path_at(ctx.config_path_override())?;
@@ -76,6 +34,54 @@ pub(super) fn handle(
         w.out,
     );
     Ok(())
+}
+
+fn rename_locked(old: &str, new: &str, path: Option<&std::path::Path>) -> Result<Option<String>> {
+    let mut cleanup_service = None;
+    Config::update_locked_without_validation_at(path, |config| {
+        let server = config
+            .servers
+            .get(old)
+            .ok_or_else(|| crate::error::BzrError::config(format!("server '{old}' not found")))?;
+        if config.servers.contains_key(new) {
+            return Err(crate::error::BzrError::config(format!(
+                "server '{new}' already exists; choose a different name or remove it first"
+            )));
+        }
+        if let Some(entry) = &server.api_key_keyring {
+            if entry.account.is_none() {
+                let service = entry.service_or_default();
+                if super::keyring::references_entry(config, service, new) {
+                    return Err(crate::error::BzrError::Keyring(format!(
+                        "destination keychain entry for service='{service}' account='{new}' \
+                         is referenced by a configured server; choose a different server name \
+                         or change that reference first"
+                    )));
+                }
+                crate::credentials::keyring::require_absent(service, new)?;
+                let secret = crate::credentials::keyring::retrieve(service, old)?;
+                crate::credentials::keyring::store(service, new, &secret)?;
+                cleanup_service = Some(service.to_owned());
+            }
+        }
+        // No backend operation may precede the locked name and reference checks.
+        let server = config
+            .servers
+            .remove(old)
+            .ok_or_else(|| crate::error::BzrError::config(format!("server '{old}' disappeared")))?;
+        config.servers.insert(new.to_owned(), server);
+        if config.default_server.as_deref() == Some(old) {
+            config.default_server = Some(new.to_owned());
+        }
+        if cleanup_service
+            .as_ref()
+            .is_some_and(|service| super::keyring::references_entry(config, service, old))
+        {
+            cleanup_service = None;
+        }
+        Ok(())
+    })?;
+    Ok(cleanup_service)
 }
 
 #[cfg(test)]

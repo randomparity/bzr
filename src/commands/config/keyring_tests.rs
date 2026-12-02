@@ -687,3 +687,203 @@ api_key_command = ["unavailable-bzr-fixture"]
     assert!(config.servers["work"].api_key_keyring.is_some());
     crate::credentials::keyring::delete(service, "work").unwrap();
 }
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn unset_keyring_preserves_shared_coordinates() {
+    use crate::config::KeyringRef;
+    use crate::credentials::keyring;
+
+    keyring::install_test_store();
+    let cases = [
+        (
+            Some("q996-unset-exact"),
+            Some("shared"),
+            Some("q996-unset-exact"),
+            Some("shared"),
+            true,
+        ),
+        (
+            None,
+            Some("q996-unset-default-service"),
+            Some("bzr"),
+            Some("q996-unset-default-service"),
+            true,
+        ),
+        (
+            Some("bzr"),
+            Some("q996-unset-explicit-service"),
+            None,
+            Some("q996-unset-explicit-service"),
+            true,
+        ),
+        (
+            Some("q996-unset-default-account"),
+            None,
+            Some("q996-unset-default-account"),
+            Some("q996-unset-target"),
+            true,
+        ),
+        (
+            Some("q996-unset-survivor-default"),
+            Some("q996-unset-survivor"),
+            Some("q996-unset-survivor-default"),
+            None,
+            true,
+        ),
+        (
+            Some("q996-unset-both-default"),
+            None,
+            Some("q996-unset-both-default"),
+            None,
+            false,
+        ),
+        (
+            Some("q996-unset-service-left"),
+            Some("shared"),
+            Some("q996-unset-service-right"),
+            Some("shared"),
+            false,
+        ),
+        (
+            Some("q996-unset-accounts"),
+            Some("left"),
+            Some("q996-unset-accounts"),
+            Some("right"),
+            false,
+        ),
+        (
+            Some(""),
+            Some("q996-unset-empty-service"),
+            Some(""),
+            Some("q996-unset-empty-service"),
+            true,
+        ),
+    ];
+    for (service, account, survivor_service, survivor_account, shared) in cases {
+        let removed = KeyringRef {
+            service: service.map(str::to_owned),
+            account: account.map(str::to_owned),
+        };
+        let survivor = KeyringRef {
+            service: survivor_service.map(str::to_owned),
+            account: survivor_account.map(str::to_owned),
+        };
+        assert_unset_reference_lifetime(&removed, &survivor, shared);
+    }
+}
+
+#[cfg(feature = "keyring")]
+fn assert_unset_reference_lifetime(
+    removed: &crate::config::KeyringRef,
+    survivor: &crate::config::KeyringRef,
+    shared: bool,
+) {
+    use crate::config::{Config, ServerConfig};
+    use crate::credentials::keyring;
+    let (_tmp, path) = setup_empty_isolated_env();
+    Config::update_locked_without_validation_at(Some(&path), |config| {
+        for (name, entry) in [
+            ("q996-unset-target", removed),
+            ("q996-unset-survivor", survivor),
+        ] {
+            config.servers.insert(
+                name.into(),
+                ServerConfig {
+                    url: "https://example.invalid".into(),
+                    api_key_keyring: Some(entry.clone()),
+                    // The unvalidated repair path must count invalid survivors too.
+                    api_key: (shared && name == "q996-unset-survivor").then(|| "inert".into()),
+                    ..ServerConfig::default()
+                },
+            );
+        }
+        Ok(())
+    })
+    .unwrap();
+    let source_pair = (
+        removed.service_or_default(),
+        removed.account_or_default("q996-unset-target"),
+    );
+    let survivor_pair = (
+        survivor.service_or_default(),
+        survivor.account_or_default("q996-unset-survivor"),
+    );
+    keyring::store(source_pair.0, source_pair.1, "inert-shared").unwrap();
+    keyring::store(survivor_pair.0, survivor_pair.1, "inert-shared").unwrap();
+    let fault = shared.then(|| {
+        keyring::fail_test_operation(source_pair.0, source_pair.1, keyring::TestOperation::Delete)
+    });
+    let mut io = CapturedIo::new();
+    let result = super::unset(
+        "q996-unset-target",
+        &ctx_at(&path, OutputFormat::Table),
+        &mut io.writers(),
+    );
+    drop(fault);
+    let source = keyring::retrieve(source_pair.0, source_pair.1);
+    let kept = keyring::retrieve(survivor_pair.0, survivor_pair.1);
+    keyring::delete(source_pair.0, source_pair.1).unwrap();
+    keyring::delete(survivor_pair.0, survivor_pair.1).unwrap();
+    assert!(result.is_ok(), "unset {removed:?}: {result:?}");
+    if shared {
+        assert!(io.out_str().contains("shared entry preserved"));
+        assert!(io.err_str().contains("keychain reference cleared"));
+    } else {
+        assert!(io.out_str().contains("Removed keychain entry"));
+    }
+    assert_eq!(source.is_ok(), shared, "source cleanup for {removed:?}");
+    assert_eq!(kept.unwrap(), "inert-shared");
+    let config = crate::test_helpers::load_config_unvalidated_at(&path);
+    assert!(config.servers["q996-unset-target"]
+        .api_key_keyring
+        .is_none());
+    assert!(config.servers["q996-unset-survivor"]
+        .api_key_keyring
+        .is_some());
+}
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn unset_keyring_cleanup_failure_is_postcommit() {
+    use crate::config::{Config, KeyringRef, ServerConfig};
+    use crate::credentials::keyring::{self, TestOperation};
+    let service = "q996-unset-cleanup";
+    keyring::install_test_store();
+    let (_tmp, path) = setup_empty_isolated_env();
+    Config::update_locked_without_validation_at(Some(&path), |config| {
+        config.servers.insert(
+            "old".into(),
+            ServerConfig {
+                url: "https://example.invalid".into(),
+                api_key_keyring: Some(KeyringRef {
+                    service: Some(service.into()),
+                    account: None,
+                }),
+                ..ServerConfig::default()
+            },
+        );
+        Ok(())
+    })
+    .unwrap();
+    keyring::store(service, "old", "inert-source").unwrap();
+    let fault = keyring::fail_test_operation(service, "old", TestOperation::Delete);
+    let result = super::unset(
+        "old",
+        &ctx_at(&path, OutputFormat::Json),
+        &mut CapturedIo::new().writers(),
+    );
+    drop(fault);
+    let secret = keyring::retrieve(service, "old");
+    keyring::delete(service, "old").unwrap();
+    assert!(result
+        .unwrap_err()
+        .to_string()
+        .contains("inert injected Delete failure"));
+    assert_eq!(secret.unwrap(), "inert-source");
+    assert!(
+        crate::test_helpers::load_config_unvalidated_at(&path).servers["old"]
+            .api_key_keyring
+            .is_none()
+    );
+}
