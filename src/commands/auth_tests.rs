@@ -337,3 +337,101 @@ fn credential_command_blocks_login_without_execution() {
     };
     assert!(super::ensure_token_slot(&server, "work").is_err());
 }
+
+async fn login_after_profile_edit(replacement: &str, expected_error: Option<&str>) {
+    let mock = MockServer::start().await;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config_path = config_path(&tmp, &format!("{}/", mock.uri()), Some("old-token"));
+    let replacement =
+        format!("# Keep replacement formatting.\n{replacement}\n").replace("ENDPOINT", &mock.uri());
+    let response_path = config_path.clone();
+    let response_config = replacement.clone();
+    Mock::given(method("GET"))
+        .and(path("/rest/login"))
+        .respond_with(move |_: &wiremock::Request| {
+            std::fs::write(&response_path, &response_config).unwrap();
+            Config::load_at(Some(&response_path)).unwrap();
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"token": "saved"}))
+        })
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let action = AuthAction::Login {
+        email: "alice@example.test".into(),
+        password: Some("inert-password".into()),
+        restrict_login: false,
+    };
+    let mut io = CapturedIo::new();
+
+    let result = super::execute(&action, &context(config_path.clone()), &mut io.writers()).await;
+
+    if let Some(expected_error) = expected_error {
+        let error = result.unwrap_err();
+        assert_eq!(
+            std::mem::discriminant(&error),
+            std::mem::discriminant(&crate::error::BzrError::config(""))
+        );
+        let message = error.to_string();
+        assert!(message.contains("server 'test'"), "{message}");
+        assert!(message.contains(expected_error), "{message}");
+        if expected_error == "URL changed" {
+            assert!(message.contains("retry auth login"), "{message}");
+        }
+        assert!(!message.contains("alice@example.test"));
+        assert!(!message.contains("inert-password"));
+        assert!(!message.contains("saved"));
+        assert!(io.out_str().is_empty());
+        assert_eq!(std::fs::read(&config_path).unwrap(), replacement.as_bytes());
+    } else {
+        result.unwrap();
+        let saved = Config::load_at(Some(&config_path)).unwrap();
+        assert_eq!(saved.servers["test"].token.as_deref(), Some("saved"));
+        assert_eq!(
+            saved.servers["test"].email.as_deref(),
+            Some("alice@example.test")
+        );
+        assert_eq!(
+            crate::test_helpers::json_envelope_data(io.out_str())["action"],
+            "logged-in"
+        );
+    }
+}
+
+#[tokio::test]
+async fn login_rechecks_profile_before_persisting() {
+    for url in [
+        "https://replacement.example.test",
+        "ENDPOINT/another-instance",
+        "http://localhost:9",
+    ] {
+        let replacement = format!(
+            "default_server = 'test'\n[servers.test]\nurl = '{url}'\n\
+             token = 'replacement-token'\nemail = 'replacement@example.test'"
+        );
+        login_after_profile_edit(&replacement, Some("URL changed")).await;
+    }
+    login_after_profile_edit("# Profile was removed.", Some("removed")).await;
+    for url in ["ENDPOINT", "ENDPOINT/", "ENDPOINT///"] {
+        let replacement = format!(
+            "default_server = 'test'\n[servers.test]\nurl = '{url}'\n\
+             email = 'stale@example.test'"
+        );
+        login_after_profile_edit(&replacement, None).await;
+    }
+}
+
+#[tokio::test]
+async fn login_rechecks_profile_credential_slot_before_persisting() {
+    for credential in [
+        "api_key = 'inert-key'",
+        "api_key_env = 'BZR_INERT_LOGIN_RACE_KEY'",
+        "api_key_command = ['fixture-helper-that-must-not-execute']",
+        "api_key_keyring = { service = 'inert-service', account = 'inert-account' }",
+    ] {
+        let replacement = format!(
+            "default_server = 'test'\n[servers.test]\nurl = 'ENDPOINT'\n\
+             email = 'replacement@example.test'\n{credential}"
+        );
+        login_after_profile_edit(&replacement, Some("API-key credential source")).await;
+    }
+}
