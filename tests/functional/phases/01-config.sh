@@ -154,8 +154,40 @@ if assert_success; then
     if assert_json '.default_server' "keep2"; then test_pass; fi
 fi
 
+# No secret is created: removing a shared reference must skip keyring access.
+_CFG_SHARED_FILE="$_CFG_SBX/shared.toml"
+cat >"$_CFG_SHARED_FILE" <<EOF
+default_server = "keep"
+[servers.keep]
+url = "$BZ_URL"
+api_key_keyring = { service = "bzr-functional-${_CFG_SBX##*/}", account = "inert" }
+[servers.drop]
+url = "$BZ_URL"
+api_key_keyring = { service = "bzr-functional-${_CFG_SBX##*/}", account = "inert" }
+[servers.public]
+url = "$BZ_URL"
+EOF
+
+test_begin "config-remove-server-preserves-shared-keyring-reference" "config remove-server preserves a shared reference"
+run_bzr --config "$_CFG_SHARED_FILE" config remove-server drop
+if assert_success; then
+    run_bzr --config "$_CFG_SHARED_FILE" config show
+    if assert_success && assert_json '.servers.drop' "null" &&
+        assert_json '.servers.keep.api_key_source' "keyring" &&
+        assert_json '.default_server' "keep"; then test_pass; fi
+fi
+
+test_begin "config-remove-server-credentialless" "config remove-server removes a credentialless profile"
+run_bzr --config "$_CFG_SHARED_FILE" config remove-server public
+if assert_success; then
+    run_bzr --config "$_CFG_SHARED_FILE" config show
+    if assert_success && assert_json '.servers.public' "null" &&
+        assert_json '.servers.keep.api_key_source' "keyring" &&
+        assert_json '.default_server' "keep"; then test_pass; fi
+fi
+
 rm -rf "$_CFG_SBX"
-unset _CFG_FILE _CFG_SBX
+unset _CFG_FILE _CFG_SHARED_FILE _CFG_SBX
 
 # --config reads an alternate file, bypassing XDG_CONFIG_HOME entirely.
 test_begin "config-reads-an-alternate-config-file" "--config reads an alternate config file"

@@ -2236,10 +2236,15 @@ bzr config set-default mozilla
 
 ### `bzr config remove-server <NAME>`
 
-Remove a server alias from the config. Deletes the `[servers.<NAME>]` block
-and, if the server stored its API key in the OS keychain, removes that
-keychain entry too (idempotently — a missing entry is not an error). The
-server must exist.
+Remove a server alias from the config. Deletes the `[servers.<NAME>]` block.
+If it references an OS keychain entry, preserve that entry while a surviving
+profile in the removal's committed config snapshot references the same effective
+service and account. The service defaults to `bzr`; the account defaults to each
+profile's own name, so omitted and explicit defaults compare equally.
+Delete an unreferenced entry only after the config write succeeds (idempotently —
+a missing entry is not an error). A failed config write preserves the entry.
+References acquired after commit or held in other config files are outside this
+snapshot guarantee. The server must exist.
 
 Removing the current **default** server is refused while other servers
 remain — set a new default first with `bzr config set-default <other>`.
