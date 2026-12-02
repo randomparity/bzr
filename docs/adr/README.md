@@ -84,3 +84,5 @@ rejected.
 | [0084](0084-tls-warning-acknowledgment.md) | Keep insecure-warning acknowledgment in connection policy | Accepted |
 | [0085](0085-command-backed-api-key.md) | Execute named-server credential helpers from the standard configuration | Accepted |
 | [0086](0086-conditional-config-persistence.md) | Let conditional config transactions skip persistence | Accepted |
+| [0087](0087-endpoint-bound-tls-decisions.md) | Endpoint-bound TLS decisions | Accepted |
+| [0088](0088-shared-keyring-removal.md) | Preserve shared keyring entries on profile removal | Accepted |
