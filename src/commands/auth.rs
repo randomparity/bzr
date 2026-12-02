@@ -35,6 +35,11 @@ pub(crate) async fn execute(
                         "server '{name}' was removed while login was running"
                     ))
                 })?;
+                if server.url.trim_end_matches('/') != client.base_url() {
+                    return Err(BzrError::config(format!(
+                        "server '{name}' URL changed while login was running; retry auth login"
+                    )));
+                }
                 ensure_token_slot(server, name)?;
                 server.token = Some(token);
                 server.email = Some(email.clone());

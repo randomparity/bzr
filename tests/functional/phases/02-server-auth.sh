@@ -329,6 +329,35 @@ open(path, "w").write("\n".join(out) + "\n")
 PY
 }
 
+test_begin "login-persists-bound-profile" "login persists identity/token on a credentialless profile"
+_SA_BOUND_FAIL=""
+run_bzr config set-server login-bound --url "$BZ_URL/"
+if [[ $BZR_EXIT -ne 0 || -n $(_sa_server_key login-bound token) ||
+    -n $(_sa_server_key login-bound api_key) ]]; then
+    _SA_BOUND_FAIL="could not configure a credentialless profile"
+else
+    _sa_server_set login-bound 'email = "stale@example.test"'
+    run_bzr --server login-bound auth login --email "$ADMIN_EMAIL" --password "$ADMIN_PASSWORD"
+    if [[ $BZR_EXIT -ne 0 ]]; then
+        _SA_BOUND_FAIL="login exited $BZR_EXIT"
+    elif [[ -z $(_sa_server_key login-bound token) ||
+        $(_sa_server_key login-bound email) != "$ADMIN_EMAIL" ]]; then
+        _SA_BOUND_FAIL="login did not save its token and current identity"
+    else
+        run_bzr --server login-bound whoami
+        if [[ $BZR_EXIT -ne 0 ]]; then
+            _SA_BOUND_FAIL="saved login identity failed whoami"
+        else
+            run_bzr --server login-bound auth logout
+            if [[ $BZR_EXIT -ne 0 || -n $(_sa_server_key login-bound token) ]]; then
+                _SA_BOUND_FAIL="logout did not remove the bound token"
+            fi
+        fi
+    fi
+fi
+if [[ -z $_SA_BOUND_FAIL ]]; then test_pass; else test_fail "$_SA_BOUND_FAIL"; fi
+unset _SA_BOUND_FAIL
+
 test_begin "credentialless-detection-persists-profile-version" "credentialless detection stores the version on the named profile"
 _sa_server_set public api_mode server_version
 run_bzr --server public server info

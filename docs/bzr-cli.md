@@ -3143,7 +3143,11 @@ For username/password login, configure a named server with no API-key source and
 `--password` for non-interactive automation. Command-line passwords can be visible to local
 process inspection, so prefer the hidden prompt for interactive use. The command
 stores the server-issued token in the protected config file; `--restrict-login` asks
-Bugzilla to restrict the session. `bzr --server <NAME> auth logout` invalidates the
+Bugzilla to restrict the session. Login checks the named profile again under the config lock
+before saving its token and email. If the profile was removed or its URL changed during login,
+the command returns a config error and leaves the replacement config untouched; retry login
+after checking the profile. Trailing slashes alone do not change endpoint identity.
+`bzr --server <NAME> auth logout` invalidates the
 remote token before removing the local copy. Auth login is a network command and cannot
 use `--server-url`, because an inline server has no safe persistent token location.
 
