@@ -293,7 +293,7 @@ async fn server_absent_from_config_validates_without_persisting() {
         ),
     );
 
-    let err = validate_bug_fields(&client, &ctx_for(&config_path), &keys(&["cf_relase"]))
+    let err = validate_bug_fields(&client, &ctx_for(&config_path), &keys(&["cf_other"]))
         .await
         .unwrap_err();
     assert_eq!(err.exit_code(), 7);

@@ -137,13 +137,20 @@ if ! python3 -c 'import fcntl' 2>/dev/null; then
     test_skip "requires the POSIX Python file-lock fixture"
 elif python3 - "$BZR_BIN" "$BZ_URL" <<'PY'
 import fcntl
+import json
 import os
+import re
 import select
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+
+def confirms_absence(stderr, name):
+    error = json.loads(stderr.splitlines()[-1])["error"]
+    return error.get("capability_status") == "absent" and f"server '{name}'" in error["message"]
+
 
 binary, url = sys.argv[1:]
 with tempfile.TemporaryDirectory() as directory:
@@ -174,8 +181,16 @@ with tempfile.TemporaryDirectory() as directory:
                 _, stderr = child.communicate(timeout=60)
             finally:
                 child.kill()
-    if child.returncode != 15 or b"server 'original'" not in stderr:
+    if child.returncode != 15 or not confirms_absence(stderr, "original"):
         raise RuntimeError(f"unexpected capability answer (exit {child.returncode}): {stderr!r}")
+    # Check the config before a second probe can fill in any missing keys. One
+    # valid cache hit below accounts for this single set of capability keys.
+    saved = config.read_text()
+    for key in ("server_extensions", "server_extensions_url", "server_extensions_known"):
+        if len(re.findall(rf"^{key}\s*=", saved, re.MULTILINE)) != 1:
+            raise RuntimeError(f"expected exactly one stored {key}")
+    if not re.search(r"^server_extensions\s*=\s*\[\s*\]", saved, re.MULTILINE):
+        raise RuntimeError("expected an empty stock-server capability list")
     # The explicit original must hit its cache. The implicit default must still be
     # other and issue its first probe, even though both names use the same URL.
     for selection, name, fresh in ((["--server", "original"], "original", False),
@@ -184,7 +199,7 @@ with tempfile.TemporaryDirectory() as directory:
                                 stderr=subprocess.PIPE, timeout=60,
                                 env=dict(os.environ, RUST_LOG="bzr=debug"))
         probed = f"{url}/rest/extensions".encode() in lookup.stderr
-        if (lookup.returncode != 15 or f"server '{name}'".encode() not in lookup.stderr
+        if (lookup.returncode != 15 or not confirms_absence(lookup.stderr, name)
                 or probed != fresh):
             raise RuntimeError(f"unexpected capability cache or server selection for {name}")
 PY
