@@ -87,3 +87,4 @@ rejected.
 | [0087](0087-endpoint-bound-tls-decisions.md) | Endpoint-bound TLS decisions | Accepted |
 | [0088](0088-shared-keyring-removal.md) | Preserve shared keyring entries on profile removal | Accepted |
 | [0089](0089-shared-keyring-unset-rename.md) | Preserve shared keyring entries on unset and rename | Accepted |
+| [0090](0090-windows-native-keyring-identity.md) | Preserve existing Windows keyring addressing pending native identity work | Accepted |
