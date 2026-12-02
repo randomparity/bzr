@@ -29,14 +29,16 @@ Verification inventory:
 
 - C1/C2 coordinate sharing and last-reference lifetime. Mode: focused-test.
   Case `remove_server_preserves_shared_keyring_coordinates` in remove_tests.rs
-  iterates eight coordinate cases plus an invalid shared survivor, stores inert
+  iterates eight coordinate cases including an invalid shared survivor, stores inert
   secrets at distinct fixture coordinates, and checks both profiles' effective
   entries before/after removal. Expected red: retrieval of shared secret fails.
   Green command: `make test-one T=remove_server` (all selected tests pass).
-- C1 locked survivor decision. Mode: focused-test. Case
+- C1 nondefault-survivor eligibility. Mode: focused-test. Case
   `remove_server_locked_snapshot_preserves_survivor_reference` calls the locked
   helper with on-disk survivors and asserts no cleanup reference is returned.
-  Expected red: cleanup reference is Some. Same green command.
+  Expected red: cleanup reference is Some. Same green command. Inspection of
+  remove.rs and store.rs establishes lock ordering; this static fixture does not
+  reproduce a concurrent write.
 - C3 failure/repair/default safeguards. Mode: focused-test. Existing
   `remove_server_keeps_the_secret_when_the_config_write_fails`,
   `remove_server_default_with_others_refuses`,

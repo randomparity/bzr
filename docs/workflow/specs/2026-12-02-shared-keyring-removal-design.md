@@ -74,8 +74,9 @@ Add a table-driven mock-keyring command regression for shared explicit coordinat
 both service-default directions, both account-default directions, distinct default
 accounts, distinct service, and distinct account. Include an invalid shared survivor.
 Run each through removal, assert config/default and secret lifetime, then remove the
-last profile and assert cleanup. Add a locked-transaction test demonstrating that
-its survivor set drives cleanup. Existing removal tests cover failed writes,
+last profile and assert cleanup. Test nondefault-survivor eligibility through the
+locked helper; inspect removal/store transaction code to establish lock ordering.
+Existing removal tests cover failed writes,
 missing profiles, dangling defaults, default refusal, and invalid/credentialless
 survivors. Exercise the CLI fixture in `01-config.sh`; no secret is seeded there.
 
