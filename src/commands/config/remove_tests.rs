@@ -422,3 +422,188 @@ fn remove_locked_refuses_current_default() {
     assert!(err.to_string().contains("set-default"));
     assert_eq!(std::fs::read_to_string(path).unwrap(), contents);
 }
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn remove_server_preserves_shared_keyring_coordinates() {
+    use crate::config::KeyringRef;
+    use crate::credentials::keyring;
+
+    keyring::install_test_store();
+    let cases = [
+        (
+            Some("q977-exact"),
+            Some("account"),
+            Some("q977-exact"),
+            Some("account"),
+            true,
+        ),
+        (
+            None,
+            Some("q977-service-omitted"),
+            Some("bzr"),
+            Some("q977-service-omitted"),
+            true,
+        ),
+        (
+            Some("bzr"),
+            Some("q977-service-explicit"),
+            None,
+            Some("q977-service-explicit"),
+            true,
+        ),
+        (
+            Some("q977-account-omitted"),
+            None,
+            Some("q977-account-omitted"),
+            Some("q977-removed"),
+            true,
+        ),
+        (
+            Some("q977-account-explicit"),
+            Some("q977-survivor"),
+            Some("q977-account-explicit"),
+            None,
+            true,
+        ),
+        (
+            Some("q977-default-accounts"),
+            None,
+            Some("q977-default-accounts"),
+            None,
+            false,
+        ),
+        (
+            Some("q977-service-left"),
+            Some("account"),
+            Some("q977-service-right"),
+            Some("account"),
+            false,
+        ),
+        (
+            Some("q977-accounts"),
+            Some("left"),
+            Some("q977-accounts"),
+            Some("right"),
+            false,
+        ),
+    ];
+    for (service, account, survivor_service, survivor_account, shared) in cases {
+        let removed = KeyringRef {
+            service: service.map(str::to_owned),
+            account: account.map(str::to_owned),
+        };
+        let survivor = KeyringRef {
+            service: survivor_service.map(str::to_owned),
+            account: survivor_account.map(str::to_owned),
+        };
+        assert_keyring_reference_removal(removed, survivor, shared).await;
+    }
+}
+
+#[cfg(feature = "keyring")]
+async fn assert_keyring_reference_removal(
+    removed: crate::config::KeyringRef,
+    survivor: crate::config::KeyringRef,
+    shared: bool,
+) {
+    use crate::credentials::keyring;
+
+    let (_tmp, config_path) = setup_empty_isolated_env();
+    seed_inline_server_at(
+        &config_path,
+        "q977-survivor",
+        "https://keep.invalid",
+        "inert",
+    )
+    .await;
+    seed_inline_server_at(
+        &config_path,
+        "q977-removed",
+        "https://drop.invalid",
+        "inert",
+    )
+    .await;
+    crate::test_helpers::update_config_without_validation_at(&config_path, |config| {
+        for (name, entry) in [("q977-removed", &removed), ("q977-survivor", &survivor)] {
+            let server = config.servers.get_mut(name).unwrap();
+            server.api_key = None;
+            server.api_key_keyring = Some(entry.clone());
+        }
+        // Invalid survivors still protect a reference on the repair path.
+        if removed.service.as_deref() == Some("q977-exact") {
+            config.servers.get_mut("q977-survivor").unwrap().api_key = Some("inert".into());
+        }
+        Ok(())
+    })
+    .unwrap();
+    for (name, entry) in [("q977-removed", &removed), ("q977-survivor", &survivor)] {
+        keyring::store(
+            entry.service_or_default(),
+            entry.account_or_default(name),
+            "inert-removal-secret",
+        )
+        .unwrap();
+    }
+
+    run_config_action_json_at(
+        &config_path,
+        ConfigAction::RemoveServer {
+            name: "q977-removed".into(),
+        },
+    )
+    .await;
+    let config = load_config_unvalidated_at(&config_path);
+    assert!(!config.servers.contains_key("q977-removed"));
+    assert!(config.servers.contains_key("q977-survivor"));
+    assert_eq!(config.default_server.as_deref(), Some("q977-survivor"));
+    let secret = keyring::retrieve(
+        removed.service_or_default(),
+        removed.account_or_default("q977-removed"),
+    );
+    if shared {
+        assert_eq!(secret.unwrap(), "inert-removal-secret");
+    } else {
+        assert!(secret.is_err());
+    }
+    assert_eq!(
+        keyring::retrieve(
+            survivor.service_or_default(),
+            survivor.account_or_default("q977-survivor")
+        )
+        .unwrap(),
+        "inert-removal-secret"
+    );
+    run_config_action_json_at(
+        &config_path,
+        ConfigAction::RemoveServer {
+            name: "q977-survivor".into(),
+        },
+    )
+    .await;
+    assert!(keyring::retrieve(
+        survivor.service_or_default(),
+        survivor.account_or_default("q977-survivor")
+    )
+    .is_err());
+    let config = load_config_unvalidated_at(&config_path);
+    assert!(config.servers.is_empty());
+    assert!(config.default_server.is_none());
+}
+
+#[test]
+fn remove_server_locked_snapshot_preserves_survivor_reference() {
+    let (tmp, _) = setup_empty_isolated_env();
+    let path = crate::test_helpers::write_config_to(
+        &tmp,
+        "default_server = 'unrelated'\n\
+         [servers.unrelated]\nurl = 'https://default.invalid'\n\
+         [servers.keep]\nurl = 'https://keep.invalid'\n\
+         [servers.keep.api_key_keyring]\nservice = 'q977-snapshot'\naccount = 'shared'\n\
+         [servers.drop]\nurl = 'https://drop.invalid'\n\
+         [servers.drop.api_key_keyring]\nservice = 'q977-snapshot'\naccount = 'shared'\n",
+    );
+    assert!(super::remove_locked("drop", Some(&path)).unwrap().is_none());
+    let config = load_config_unvalidated_at(&path);
+    assert!(!config.servers.contains_key("drop"));
+    assert!(config.servers.contains_key("keep"));
+}

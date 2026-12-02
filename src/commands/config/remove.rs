@@ -4,7 +4,7 @@ use crate::error::Result;
 use crate::output::result_types::{write_result, ConfigResult};
 use crate::output::writers::Writers;
 
-/// Remove a server alias from the config, dropping any keychain entry.
+/// Remove a server alias, dropping its keychain entry only when unreferenced.
 pub(super) fn handle(name: &str, ctx: &CommandContext, w: &mut Writers<'_>) -> Result<()> {
     // Advisory snapshot: read unvalidated so an unrelated invalid server does
     // not block the removal.
@@ -21,10 +21,10 @@ pub(super) fn handle(name: &str, ctx: &CommandContext, w: &mut Writers<'_>) -> R
     // *old* entry and orphan the secret the removed server actually pointed at.
     let keyring_entry = remove_locked(name, ctx.config_path_override())?;
 
-    // Drop the keychain entry only after the config write commits, so a failed
+    // Drop an unreferenced entry only after the config write commits, so a failed
     // write never destroys the secret for a server that is still configured.
-    // The reverse order loses the credential outright; this order can at worst
-    // orphan an unreferenced entry. (Same ordering as `config rename-server`.)
+    // The reverse order loses the credential outright. A failed deletion may
+    // leave an orphan entry. (Same ordering as `config rename-server`.)
     // Idempotent: a missing entry is not an error.
     if let Some(entry) = keyring_entry {
         crate::credentials::keyring::delete(
@@ -59,7 +59,20 @@ fn remove_locked(name: &str, path: Option<&std::path::Path>) -> Result<Option<Ke
         if removed.is_none() && !clears_default {
             return Ok(ConfigChange::Skip);
         }
-        keyring_entry = removed.and_then(|server| server.api_key_keyring);
+        // The surviving references must come from this removal snapshot, including
+        // invalid profiles retained by the unvalidated repair path. Resolve account
+        // defaults with each profile's own name before deciding whether to clean up.
+        keyring_entry = removed
+            .and_then(|server| server.api_key_keyring)
+            .filter(|entry| {
+                !config.servers.iter().any(|(survivor_name, server)| {
+                    server.api_key_keyring.as_ref().is_some_and(|survivor| {
+                        entry.service_or_default() == survivor.service_or_default()
+                            && entry.account_or_default(name)
+                                == survivor.account_or_default(survivor_name)
+                    })
+                })
+            });
         if clears_default {
             config.default_server = None;
         }
