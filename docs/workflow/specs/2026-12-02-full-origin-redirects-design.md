@@ -9,8 +9,8 @@ Only ordinary API redirects change; strict/probe clients continue refusing redir
 ## Design
 Rename the private policy to `same_origin_redirect_policy`. A private validator
 consumes the history and target URL, requires an initial tuple origin, and compares
-`Url::origin()` values. The callback returns the validator error on a mismatch before following; the
-existing ten-history-entry limit stays unchanged. Display the target through the
+`Url::origin()` values. The validator retains the ten-history-entry limit; the callback adapts its
+result into follow/error actions. Display the target through the
 existing credential redactor. Keep client construction and TLS trust modes intact.
 No ownership transition, dependency, persisted format, or new interface is needed.
 No ADR is warranted: this restores the already intended credential boundary.
