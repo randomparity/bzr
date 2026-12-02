@@ -443,3 +443,112 @@ tls_insecure = true
             .tls_insecure_acknowledged
     );
 }
+
+#[test]
+fn persist_pin_update_skips_replaced_endpoint_without_rewriting() {
+    for replacement in [
+        "http://example.com/bugs",
+        "https://other.example.com/bugs",
+        "https://example.com:8443/bugs",
+        "https://example.com/other",
+        "https://example.com/bugs?instance=other",
+    ] {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let config_path = super::super::test_helpers::write_config(
+            &tmp,
+            replacement,
+            "# Preserve replacement formatting\ntls_pin_issuer = \"replacement issuer\"",
+        );
+        let ctx = make_ctx(
+            None,
+            "https://example.com/bugs",
+            true,
+            Some(config_path.clone()),
+        );
+        let before = std::fs::read(&config_path).unwrap();
+        let mut called = false;
+        ctx.persist_pin_update(|server| {
+            called = true;
+            server.tls_pin_issuer = Some("old endpoint issuer".into());
+            crate::config::ConfigChange::Write
+        })
+        .unwrap();
+        assert!(!called, "must skip replacement {replacement}");
+        assert_eq!(std::fs::read(&config_path).unwrap(), before);
+    }
+}
+
+#[test]
+fn persist_pin_update_preserves_removed_profile() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config_path = crate::test_helpers::write_config_to(
+        &tmp,
+        "# Removed profile\n[servers.other]\nurl = \"https://other.example.com\"\n",
+    );
+    let ctx = make_ctx(None, "https://example.com", true, Some(config_path.clone()));
+    let before = std::fs::read(&config_path).unwrap();
+    let mut called = false;
+    ctx.persist_pin_update(|_| {
+        called = true;
+        crate::config::ConfigChange::Write
+    })
+    .unwrap();
+    assert!(!called);
+    assert_eq!(std::fs::read(&config_path).unwrap(), before);
+}
+
+#[test]
+fn persist_pin_update_matches_trailing_slash_convention() {
+    for (saved, captured) in [
+        ("https://example.com/bugs///", "https://example.com/bugs"),
+        ("https://example.com/bugs", "https://example.com/bugs/"),
+    ] {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let config_path = super::super::test_helpers::write_config(&tmp, saved, "");
+        let ctx = make_ctx(None, captured, true, Some(config_path.clone()));
+        ctx.persist_pin_update(|server| {
+            server.tls_pin_issuer = Some("accepted issuer".into());
+            crate::config::ConfigChange::Write
+        })
+        .unwrap();
+        let config = crate::config::Config::load_at(Some(&config_path)).unwrap();
+        assert_eq!(
+            config.servers["test"].tls_pin_issuer.as_deref(),
+            Some("accepted issuer")
+        );
+    }
+}
+
+#[test]
+fn persist_pin_update_inline_never_creates_config_directory() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let directory = tmp.path().join("absent");
+    let ctx = make_ctx(
+        None,
+        "https://example.com",
+        false,
+        Some(directory.join("config.toml")),
+    );
+    let mut called = false;
+    ctx.persist_pin_update(|_| {
+        called = true;
+        crate::config::ConfigChange::Write
+    })
+    .unwrap();
+    assert!(!called);
+    assert!(!directory.exists());
+}
+
+#[test]
+fn persist_pin_update_propagates_unreadable_config() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config_path = crate::test_helpers::write_config_to(&tmp, "malformed TOML");
+    let ctx = make_ctx(None, "https://example.com", true, Some(config_path));
+    let mut called = false;
+    let result = ctx.persist_pin_update(|_| {
+        called = true;
+        crate::config::ConfigChange::Write
+    });
+    assert!(result.is_err());
+    assert!(!called);
+}

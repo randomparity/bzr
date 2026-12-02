@@ -4,7 +4,7 @@
 //! probe that surfaces those at connect time.
 
 use crate::client::BugzillaClient;
-use crate::config::{Config, ConfigChange, ServerConfig};
+use crate::config::{ConfigChange, ServerConfig};
 use crate::error::{BzrError, Result};
 use crate::tls::TlsConfig;
 
@@ -143,22 +143,7 @@ pub(super) async fn handle_pin_rotation(
         )));
     }
 
-    // Update pin in config. Keep the existing pin_issuer_der: since
-    // PIN_MISMATCH only fires when the issuer DER matched (otherwise
-    // ISSUER_CHANGED would have fired), the DER bytes are still valid.
-    // Read existing issuer DER for the returned TlsConfig (PIN_MISMATCH implies
-    // the issuer DER still matches, so it stays valid).
-    let existing_issuer_der = Config::load_at(ctx.config_path_override.as_deref())
-        .ok()
-        .and_then(|c| {
-            c.servers
-                .get(&ctx.server_name)
-                .and_then(|s| s.tls_pin_issuer_der.clone())
-        });
-
-    ctx.persist_pin_update(|server| {
-        set_pin(server, new_fingerprint.to_owned(), new_issuer.to_owned())
-    })?;
+    let existing_issuer_der = persist_rotated_pin(ctx, new_fingerprint, new_issuer)?;
 
     let tls_config = TlsConfig {
         pin_sha256: Some(new_fingerprint.to_owned()),
@@ -168,6 +153,20 @@ pub(super) async fn handle_pin_rotation(
     };
 
     detect_and_build_client(ctx, &tls_config).await
+}
+
+fn persist_rotated_pin(
+    ctx: &ConnectContext,
+    fingerprint: &str,
+    issuer: &str,
+) -> Result<Option<String>> {
+    let mut existing_issuer_der = None;
+    ctx.persist_pin_update(|server| {
+        // Retain optional issuer DER from the matching endpoint's locked profile.
+        existing_issuer_der.clone_from(&server.tls_pin_issuer_der);
+        set_pin(server, fingerprint.to_owned(), issuer.to_owned())
+    })?;
+    Ok(existing_issuer_der)
 }
 
 /// Classify a TLS-layer failure and dispatch to the appropriate prompt.
