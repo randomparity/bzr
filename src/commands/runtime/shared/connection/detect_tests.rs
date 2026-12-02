@@ -375,3 +375,35 @@ fn conditional_config_equal_detection_preserves_bytes_and_absent_target() {
     super::persist_detected_settings(Some(&absent), "test", &settings, false).unwrap();
     assert!(!absent.exists());
 }
+
+#[test]
+fn conditional_config_writes_provenance_only_change() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = write_config(
+        &tmp,
+        "https://example.test",
+        "auth_method = 'header'\napi_mode = 'rest'\nserver_version = '5.1'",
+    );
+    let settings = crate::client::DetectedServerSettings {
+        auth_method: Some(crate::types::AuthMethod::Header),
+        auth_method_probed: true,
+        api_mode: crate::types::ApiMode::Rest,
+        server_version: Some("5.1".into()),
+    };
+
+    super::persist_detected_settings(Some(&path), "test", &settings, true).unwrap();
+    assert_eq!(
+        load_config(&path).servers["test"]
+            .auth_method_source
+            .as_deref(),
+        Some(crate::config::AUTH_METHOD_SOURCE_DETECTED)
+    );
+
+    let commented = format!(
+        "# retain this note\n{}",
+        std::fs::read_to_string(&path).unwrap()
+    );
+    std::fs::write(&path, &commented).unwrap();
+    super::persist_detected_settings(Some(&path), "test", &settings, true).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), commented);
+}

@@ -229,3 +229,33 @@ fn conditional_config_pin_writes_only_changed_fields() {
         ConfigChange::Skip
     );
 }
+
+#[test]
+fn conditional_config_writes_fingerprint_only_change() {
+    use crate::config::{ConfigChange, ServerConfig};
+    let mut server = ServerConfig {
+        tls_pin_sha256: Some("old-fingerprint".into()),
+        tls_pin_issuer: Some("fixture-issuer".into()),
+        tls_pin_issuer_der: Some("fixture-der".into()),
+        ..ServerConfig::default()
+    };
+
+    let change = super::set_pin(
+        &mut server,
+        "new-fingerprint".into(),
+        "fixture-issuer".into(),
+    );
+
+    assert_eq!(change, ConfigChange::Write);
+    assert_eq!(server.tls_pin_sha256.as_deref(), Some("new-fingerprint"));
+    assert_eq!(server.tls_pin_issuer_der.as_deref(), Some("fixture-der"));
+    assert_eq!(server.tls_pin_issuer.as_deref(), Some("fixture-issuer"));
+    assert_eq!(
+        super::set_pin(
+            &mut server,
+            "new-fingerprint".into(),
+            "fixture-issuer".into()
+        ),
+        ConfigChange::Skip
+    );
+}
