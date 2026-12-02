@@ -11,6 +11,7 @@ fn make_ctx(
     super::ConnectContext {
         server_name: "test".into(),
         url: url.into(),
+        initial_auth_pin: None,
         api_key: None,
         token: None,
         email: email.map(str::to_owned),

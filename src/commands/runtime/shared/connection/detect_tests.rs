@@ -48,13 +48,8 @@ async fn detection_profile_missing_name_preserves_other_profiles() {
         server_version: Some("5.1".into()),
         auth_method_probed: true,
     };
-    let result = super::persist_detected_settings(
-        Some(&config_path),
-        "nonexistent",
-        PROFILE_URL,
-        &settings,
-        true,
-    );
+    let result = connect_context("nonexistent", PROFILE_URL, None, Some(config_path.clone()))
+        .persist_settings(&settings, true);
     assert!(result.is_ok());
 
     assert_eq!(std::fs::read(&config_path).unwrap(), before);
@@ -133,7 +128,8 @@ async fn persist_skips_api_mode_when_version_probe_failed() {
         server_version: None,
         auth_method_probed: false,
     };
-    super::persist_detected_settings(Some(&config_path), "test", PROFILE_URL, &settings, false)
+    connect_context("test", PROFILE_URL, None, Some(config_path.clone()))
+        .persist_settings(&settings, false)
         .unwrap();
 
     let reloaded = load_config(&config_path);
@@ -180,14 +176,9 @@ fn persist_and_capture_with_version(
     };
 
     let (capture, guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
-    super::persist_detected_settings(
-        Some(&config_path),
-        "test",
-        PROFILE_URL,
-        &settings,
-        persist_auth,
-    )
-    .unwrap();
+    connect_context("test", PROFILE_URL, None, Some(config_path.clone()))
+        .persist_settings(&settings, persist_auth)
+        .unwrap();
     drop(guard);
 
     let reloaded = load_config(&config_path);
@@ -435,11 +426,15 @@ fn conditional_config_equal_detection_preserves_bytes_and_absent_target() {
         server_version: Some("5.1".into()),
         auth_method_probed: false,
     };
-    super::persist_detected_settings(Some(&path), "test", PROFILE_URL, &settings, false).unwrap();
+    connect_context("test", PROFILE_URL, None, Some(path.clone()))
+        .persist_settings(&settings, false)
+        .unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), original);
 
     let absent = tmp.path().join("absent.toml");
-    super::persist_detected_settings(Some(&absent), "test", PROFILE_URL, &settings, false).unwrap();
+    connect_context("test", PROFILE_URL, None, Some(absent.clone()))
+        .persist_settings(&settings, false)
+        .unwrap();
     assert!(!absent.exists());
 }
 
@@ -458,7 +453,9 @@ fn conditional_config_writes_provenance_only_change() {
         server_version: Some("5.1".into()),
     };
 
-    super::persist_detected_settings(Some(&path), "test", PROFILE_URL, &settings, true).unwrap();
+    connect_context("test", PROFILE_URL, None, Some(path.clone()))
+        .persist_settings(&settings, true)
+        .unwrap();
     assert_eq!(
         load_config(&path).servers["test"]
             .auth_method_source
@@ -471,6 +468,104 @@ fn conditional_config_writes_provenance_only_change() {
         std::fs::read_to_string(&path).unwrap()
     );
     std::fs::write(&path, &commented).unwrap();
-    super::persist_detected_settings(Some(&path), "test", PROFILE_URL, &settings, true).unwrap();
+    connect_context("test", PROFILE_URL, None, Some(path.clone()))
+        .persist_settings(&settings, true)
+        .unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), commented);
+}
+
+async fn resolve_profile_for_detection(
+    config_path: &std::path::Path,
+) -> super::super::target::ConnectContext {
+    use crate::commands::runtime::invocation::CommandContext;
+
+    let command = CommandContext::new(None, crate::types::OutputFormat::Json, None)
+        .with_config_path_override(Some(config_path.to_owned()));
+    super::super::target::resolve_connect_target(&command)
+        .await
+        .unwrap()
+        .ctx
+}
+
+#[tokio::test]
+async fn explicit_auth_persistence_keeps_changed_pin_and_updates_version() {
+    use crate::types::{ApiMode, AuthMethod};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = write_config(
+        &tmp,
+        PROFILE_URL,
+        "auth_method = 'header'\nauth_method_source = 'pinned'",
+    );
+    let ctx = resolve_profile_for_detection(&path).await;
+    write_config(
+        &tmp,
+        PROFILE_URL,
+        "auth_method = 'query_param'\nauth_method_source = 'pinned'",
+    );
+    let settings = crate::client::DetectedServerSettings {
+        auth_method: Some(AuthMethod::Header),
+        auth_method_probed: false,
+        api_mode: ApiMode::Rest,
+        server_version: Some("5.2".into()),
+    };
+    let (capture, guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+    ctx.persist_settings(&settings, true).unwrap();
+    drop(guard);
+
+    let config = load_config(&path);
+    let srv = &config.servers["test"];
+    assert_eq!(srv.auth_method, Some(AuthMethod::QueryParam));
+    assert_eq!(srv.auth_method_source.as_deref(), Some("pinned"));
+    assert_eq!(srv.api_mode, Some(ApiMode::Rest));
+    assert_eq!(srv.server_version, settings.server_version);
+    assert!(!capture.output().contains("re-detected auth method"));
+}
+
+#[tokio::test]
+async fn explicit_auth_persistence_keeps_new_provenance_without_rewriting() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = write_config(
+        &tmp,
+        PROFILE_URL,
+        "auth_method = 'header'\nauth_method_source = 'differential-probe'",
+    );
+    let ctx = resolve_profile_for_detection(&path).await;
+    write_config(
+        &tmp,
+        PROFILE_URL,
+        "auth_method = 'header'\nauth_method_source = 'pinned' # retain",
+    );
+    let before = std::fs::read(&path).unwrap();
+    let settings = crate::client::DetectedServerSettings {
+        auth_method: Some(crate::types::AuthMethod::Header),
+        auth_method_probed: true,
+        api_mode: crate::types::ApiMode::Hybrid,
+        server_version: None,
+    };
+
+    ctx.persist_settings(&settings, true).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[tokio::test]
+async fn explicit_auth_persistence_unchanged_pin_is_eligible_for_fallback() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = write_config(
+        &tmp,
+        PROFILE_URL,
+        "auth_method = 'query_param'\nauth_method_source = 'pinned'",
+    );
+    let ctx = resolve_profile_for_detection(&path).await;
+    let settings = crate::client::DetectedServerSettings {
+        auth_method: Some(crate::types::AuthMethod::Header),
+        auth_method_probed: false,
+        api_mode: crate::types::ApiMode::Hybrid,
+        server_version: None,
+    };
+
+    ctx.persist_settings(&settings, true).unwrap();
+    let config = load_config(&path);
+    assert_eq!(config.servers["test"].auth_method, settings.auth_method);
+    assert_eq!(config.servers["test"].auth_method_source, None);
 }
