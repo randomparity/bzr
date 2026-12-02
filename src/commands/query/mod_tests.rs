@@ -43,6 +43,39 @@ fn explicit_sort_order_omits_redundant_bug_id_tiebreaker() {
     );
 }
 
+/// This exercises the shared mapper inside a transaction. Replay below and the separate
+/// config lock tests leave the combined real CLI writer/rename interleaving unverified.
+#[test]
+#[expect(clippy::unwrap_used)]
+fn url_import_persists_the_server_name_visible_inside_the_transaction() {
+    use crate::test_helpers::{load_config_at, setup_empty_isolated_env, write_config_to};
+
+    let (tmp, _) = setup_empty_isolated_env();
+    let path = write_config_to(&tmp, "[servers.previous]\nurl = 'https://bugs.example'\n");
+    super::Config::update_locked_at(Some(&path), |config| {
+        let server = config.servers.remove("previous").unwrap();
+        config.servers.insert("renamed".into(), server);
+        let query = super::saved_query_from_url(
+            "https://bugs.example/buglist.cgi?product=Tools",
+            super::UrlQueryOverrides {
+                limit: None,
+                fields: None,
+                exclude_fields: None,
+                creation_time: None,
+                last_change_time: None,
+                sort_args: &SortArgs::default(),
+            },
+            config,
+        )?;
+        config.queries.insert("import".into(), query);
+        Ok(())
+    })
+    .unwrap();
+
+    let saved = load_config_at(&path);
+    assert_eq!(saved.queries["import"].server.as_deref(), Some("renamed"));
+}
+
 #[tokio::test]
 #[expect(clippy::unwrap_used)]
 async fn standalone_url_imports_replay_with_current_server_names() {
