@@ -1,7 +1,7 @@
 use crate::cli::AuthAction;
 use crate::client::{BugzillaClient, BugzillaClientConfig};
 use crate::commands::runtime::invocation::{CommandCapabilities, CommandContext};
-use crate::config::{Config, ServerConfig};
+use crate::config::{Config, ConfigChange, ConfigValidation, ServerConfig};
 use crate::error::{BzrError, Result};
 use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
@@ -53,15 +53,18 @@ pub(crate) async fn execute(
             })?;
             let client = unauthenticated_client(server, name, ctx).await?;
             client.logout(&token).await?;
-            Config::update_locked_at(ctx.config_path_override(), |config| {
-                let server = config.servers.get_mut(name).ok_or_else(|| {
-                    BzrError::config(format!(
-                        "server '{name}' was removed while logout was running"
-                    ))
-                })?;
-                clear_token_if_matches(server, &token);
-                Ok(())
-            })?;
+            Config::update_locked_if_at(
+                ctx.config_path_override(),
+                ConfigValidation::Required,
+                |config| {
+                    let server = config.servers.get_mut(name).ok_or_else(|| {
+                        BzrError::config(format!(
+                            "server '{name}' was removed while logout was running"
+                        ))
+                    })?;
+                    Ok(clear_token_if_matches(server, &token))
+                },
+            )?;
             write_result(
                 &serde_json::json!({"server": name, "action": "logged-out"}),
                 &format!("Logged out from server '{name}'."),
@@ -83,9 +86,12 @@ fn ensure_token_slot(server: &ServerConfig, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn clear_token_if_matches(server: &mut ServerConfig, revoked_token: &str) {
+fn clear_token_if_matches(server: &mut ServerConfig, revoked_token: &str) -> ConfigChange {
     if server.token.as_deref() == Some(revoked_token) {
         server.token = None;
+        ConfigChange::Write
+    } else {
+        ConfigChange::Skip
     }
 }
 

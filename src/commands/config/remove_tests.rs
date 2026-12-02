@@ -370,3 +370,14 @@ async fn remove_server_deletes_the_entry_named_by_the_removed_server() {
     );
     crate::credentials::keyring::delete("bzr", "dropme").unwrap();
 }
+
+#[test]
+fn conditional_config_remove_preserves_missing_file_and_clears_dangling_default() {
+    let (tmp, path) = setup_empty_isolated_env();
+    assert!(super::remove_locked("old", Some(&path)).unwrap().is_none());
+    assert!(!path.exists());
+
+    let path = crate::test_helpers::write_config_to(&tmp, "default_server = 'old'\n");
+    super::remove_locked("old", Some(&path)).unwrap();
+    assert!(load_config_unvalidated_at(&path).default_server.is_none());
+}

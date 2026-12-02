@@ -352,3 +352,26 @@ async fn detect_with_tofu_fallback_propagates_auth_errors() {
     let result = super::detect_with_tofu_fallback(&ctx, &tls_config).await;
     assert!(result.is_err(), "auth failure should propagate");
 }
+
+#[test]
+fn conditional_config_equal_detection_preserves_bytes_and_absent_target() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let path = write_config(
+        &tmp,
+        "https://example.test",
+        "api_mode = 'rest'\nserver_version = '5.1' # preserve this note",
+    );
+    let original = std::fs::read(&path).unwrap();
+    let settings = crate::client::DetectedServerSettings {
+        auth_method: None,
+        api_mode: crate::types::ApiMode::Rest,
+        server_version: Some("5.1".into()),
+        auth_method_probed: false,
+    };
+    super::persist_detected_settings(Some(&path), "test", &settings, false).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+
+    let absent = tmp.path().join("absent.toml");
+    super::persist_detected_settings(Some(&absent), "test", &settings, false).unwrap();
+    assert!(!absent.exists());
+}

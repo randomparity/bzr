@@ -198,3 +198,34 @@ async fn probe_tls_returns_err_on_unreachable_address() {
         Ok(()) => panic!("expected probe to fail against unreachable address"),
     }
 }
+
+#[test]
+fn conditional_config_pin_writes_only_changed_fields() {
+    use crate::config::{ConfigChange, ServerConfig};
+    let mut server = ServerConfig::default();
+    let pin = "fixture-pin";
+    let issuer = "fixture-issuer";
+    assert_eq!(
+        super::set_first_use_pin(&mut server, pin.into(), issuer.into(), Some("first".into())),
+        ConfigChange::Write
+    );
+    assert_eq!(
+        super::set_first_use_pin(&mut server, pin.into(), issuer.into(), Some("first".into())),
+        ConfigChange::Skip
+    );
+    assert_eq!(
+        super::set_first_use_pin(&mut server, pin.into(), issuer.into(), None),
+        ConfigChange::Write
+    );
+    assert!(server.tls_pin_issuer_der.is_none());
+    server.tls_pin_issuer_der = Some("retained".into());
+    assert_eq!(
+        super::set_pin(&mut server, pin.into(), "rotated".into()),
+        ConfigChange::Write
+    );
+    assert_eq!(server.tls_pin_issuer_der.as_deref(), Some("retained"));
+    assert_eq!(
+        super::set_pin(&mut server, pin.into(), "rotated".into()),
+        ConfigChange::Skip
+    );
+}

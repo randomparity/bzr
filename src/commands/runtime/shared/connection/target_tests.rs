@@ -54,11 +54,11 @@ fn hostname_returns_extracted_host_not_constant() {
     assert_ne!(ctx_a.hostname(), "xyzzy");
 }
 
-// ── persist_locked ────────────────────────────────────────────────
+// ── persist_pin_update ────────────────────────────────────────────────
 
 #[test]
-fn persist_locked_runs_mutator_when_persist_is_true() {
-    // Kills `persist_locked -> Ok(())` mutant: verifies the mutator closure
+fn persist_pin_update_runs_mutator_when_persist_is_true() {
+    // Kills `persist_pin_update -> Ok(())` mutant: verifies the mutator closure
     // actually executes and its change lands in the config file.
     let tmp = tempfile::TempDir::new().unwrap();
     let config_path = crate::test_helpers::write_config_to(
@@ -76,11 +76,10 @@ api_mode = "rest"
 
     let ctx = make_ctx(None, "https://example.com", true, Some(config_path.clone()));
 
-    // Use persist_locked to write a server_version.
-    ctx.persist_locked(|config| {
-        let srv = config.servers.get_mut("test").unwrap();
+    // Use persist_pin_update to write a server_version.
+    ctx.persist_pin_update(|srv| {
         srv.server_version = Some("5.2.0".into());
-        Ok(())
+        crate::config::ConfigChange::Write
     })
     .unwrap();
 
@@ -89,12 +88,12 @@ api_mode = "rest"
     assert_eq!(
         reloaded.servers["test"].server_version.as_deref(),
         Some("5.2.0"),
-        "persist_locked must execute the mutator when persist=true"
+        "persist_pin_update must execute the mutator when persist=true"
     );
 }
 
 #[test]
-fn persist_locked_skips_mutator_when_persist_is_false() {
+fn persist_pin_update_skips_mutator_when_persist_is_false() {
     // A no-op when persist=false (inline servers): mutator must not fire.
     let tmp = tempfile::TempDir::new().unwrap();
     let config_path = crate::test_helpers::write_config_to(
@@ -117,18 +116,16 @@ api_mode = "rest"
         Some(config_path.clone()),
     );
 
-    ctx.persist_locked(|config| {
-        // This should NOT run.
-        let srv = config.servers.get_mut("test").unwrap();
+    ctx.persist_pin_update(|srv| {
         srv.server_version = Some("SHOULD_NOT_APPEAR".into());
-        Ok(())
+        crate::config::ConfigChange::Write
     })
     .unwrap();
 
     let reloaded = crate::config::Config::load_at(Some(&config_path)).unwrap();
     assert_eq!(
         reloaded.servers["test"].server_version, None,
-        "persist_locked must not run the mutator when persist=false"
+        "persist_pin_update must not run the mutator when persist=false"
     );
 }
 
