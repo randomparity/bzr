@@ -5,6 +5,51 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-02
+
+### Security
+
+Security assessment: No publicly identified runtime vulnerabilities in bzr were fixed in this release.
+
+### Dependency security updates
+
+- Updated rustix from 1.1.4 to 1.1.6 for RUSTSEC-2026-0486.
+- Updated url from 2.5.8 to 2.5.9 for RUSTSEC-2026-0592.
+- Updated TLS dependencies for emSign distrust, addressing RUSTSEC-2026-0381 and RUSTSEC-2026-0382.
+- Updated pin-project-lite from the yanked 0.2.17 release to 0.2.19 for its pinning-check fixes.
+
+
+### Added
+
+- Acknowledge per-server insecure TLS warnings
+- Read named-server API keys from trusted commands
+
+### Fixed
+
+- Update dependencies for emSign distrust
+- Clarify JSON streams and comment retrieval
+- Account for acknowledged TLS warnings
+- Update the URL parser to resolve RUSTSEC-2026-0592
+- Preserve config aliases after helper authentication
+- Report known helper status on stdout timeout
+- Include observed status in helper output errors
+- Verify inferred servers before running credential helpers
+- Bind saved query replay to the locked config
+- Bind standalone query imports to the config write lock
+- Bind metadata caches to the connected server
+- Preserve repointed profiles during cache persistence
+- Document three shipped bzr verbs
+- Preserve files when conditional updates have no changes
+- Protect the default profile under the removal lock
+- Bind detected settings to the probed server URL
+- Preserve bytes on identical probe cache writes
+- Preserve newer explicit methods during detection
+- Bind persisted login results to their endpoint
+- Preserve shared keyring entries on removal
+- Bind saved trust decisions to their endpoint
+- Preserve shared keyring entries on unset and rename
+- Clarify keyring repair and lock wait guidance
+- Align shared-keyring fixtures and operator help
 ## [0.10.1] - 2026-10-19
 
 ### Security
