@@ -459,6 +459,32 @@ if [[ "$BZ_VERSION" == "bz50" ]] && [[ -n "${_AB:-}" ]] && [[ -n "${_AID:-}" ]];
     fi
 else test_skip "XML-RPC attachment flag parity applies to bz50"; fi
 
+# Ordinary attachment responses contain nested arrays/structs and XML-RPC booleans.
+for _XP_SERVER in test public; do
+    case "$_XP_SERVER" in
+        test)
+            test_begin "xmlrpc-attachment-booleans-authenticated" "XML-RPC attachment booleans with credentials"
+            ;;
+        public)
+            test_begin "xmlrpc-attachment-booleans-public" "XML-RPC attachment booleans without credentials"
+            ;;
+    esac
+    if [[ "$BZ_VERSION" == "bz50" ]] && [[ -n "${_AB:-}" ]] && [[ -n "${_AID:-}" ]]; then
+        run_bzr --server "$_XP_SERVER" --api xmlrpc attachment list "$_AB"
+        if assert_success; then
+            if jq -e --argjson id "$_AID" \
+                '[.[] | select(.id == $id)][0] | .is_private == false and
+                 .is_obsolete == false and .is_patch == false and
+                 any(.flags[]; .name == "bzr-attachment-review")' "$BZR_STDOUT" >/dev/null; then
+                test_pass
+            else
+                test_fail "XML-RPC attachment booleans or nested review flag differed"
+            fi
+        fi
+    else test_skip "XML-RPC compatibility fixture requires bz50"; fi
+done
+unset _XP_SERVER
+
 rm -f "$_AF"
 unset -f _assert_transport_timestamp_parity
 unset _AB _AF _AID _XP_LIST _XP_VIEW
