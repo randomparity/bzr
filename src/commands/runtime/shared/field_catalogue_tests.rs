@@ -348,20 +348,10 @@ async fn a_mixed_key_set_probes_only_for_the_unknown_keys() {
 async fn an_unwritable_config_does_not_fail_the_validation() {
     let (server, tmp, client) = setup(&["cf_release"], 1).await;
     let config_path = write_config(&tmp, &server.uri(), "");
-    let dir = config_path.parent().unwrap().to_path_buf();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
-    }
-
+    let lock_path = config_path.with_file_name("config.lock");
+    std::fs::create_dir(lock_path).expect("block the config lock file with a directory");
     let result = validate_bug_fields(&client, &ctx_for(&config_path), &keys(&["cf_release"])).await;
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
-    }
     assert!(
         result.is_ok(),
         "a failed cache write must not fail the validation: {result:?}"
