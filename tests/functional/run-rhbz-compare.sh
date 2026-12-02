@@ -21,6 +21,8 @@ COMPARE_ADMIN_EMAIL="admin@test.bzr"
 BZR_COMPARE_API_KEY="FuncTest0123456789abcdef0123456789abcdef"
 export FUNC_CONFIG_DIR COMPARE_EXCHANGE_DIR COMPARE_ADMIN_EMAIL BZR_COMPARE_API_KEY
 export XDG_CONFIG_HOME="$FUNC_CONFIG_DIR"
+# BZR_CONFIG overrides XDG and may select a caller-owned config.
+unset BZR_CONFIG
 cp "$SCRIPT_DIR/compare/python-bugzilla-adapter.py" "$COMPARE_EXCHANGE_DIR/"
 chmod 600 "$COMPARE_EXCHANGE_DIR/python-bugzilla-adapter.py"
 cleanup() {
