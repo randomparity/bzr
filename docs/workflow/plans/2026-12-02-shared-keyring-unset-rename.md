@@ -18,7 +18,7 @@ C1–C4 consume Config::update_locked_without_validation_at(path, FnOnce(&mut Co
 account_or_default}; these exist in src/config/{store,model}.rs.
 
 Interfaces: add command-local `pub(super) fn references_entry(config: &Config,
-service: &str, account: &str) -> bool`; backend `pub fn require_absent(service: &str,
+service: &str, account: &str) -> bool`; backend `pub(crate) fn require_absent(service: &str,
 account: &str) -> Result<()>` plus disabled-feature stub; private `rename_locked(old:
 &str, new: &str, path: Option<&Path>) -> Result<Option<String>>` returns only an
 unreferenced source service eligible for postcommit deletion. Unset retains the

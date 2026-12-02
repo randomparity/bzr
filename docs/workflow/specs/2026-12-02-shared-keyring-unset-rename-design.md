@@ -71,7 +71,8 @@ C4: an explicit account skips all keyring reads/writes during rename.
   these local-only operations. External credential writers are outside the lock domain.
 - Controls: existing config lock and unvalidated parser delimit one repair snapshot; exact
   effective-coordinate comparison protects surviving references; name/reference/absence
-  checks precede copy; errors include coordinates/remedy but never password values. Existing
+  checks precede copy; new refusal errors include coordinates/remedy without passwords,
+  and existing backend diagnostics remain unchanged. Existing
   atomic writer/modes stay unchanged. Only successful config persistence permits cleanup.
 - Out of scope: external-store races and other-config ownership need coordination beyond
   this lock; physical Windows identity is #997. No claim extends to those actors/identities.
