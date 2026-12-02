@@ -582,3 +582,63 @@ server_extensions_known = ["ExternalBugs", "RedHat"]
         .unwrap();
     assert_eq!(std::fs::read_to_string(&config_path).unwrap(), REPLACEMENT);
 }
+
+#[test]
+fn repeated_cache_write_preserves_capability_config_bytes() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let url = "https://example.test";
+    let names = [RED_HAT_EXTENSION.to_owned()];
+    let server = super::CachedServer {
+        name: "test",
+        extensions: None,
+    };
+    let config = format!(
+        "# operators keep comments here\n[servers.test]\nurl = '{url}/'\n\
+         server_extensions_url = '{url}/'\nserver_extensions = ['RedHat']\n\
+         server_extensions_known = ['ExternalBugs', 'RedHat']\n"
+    );
+    let path = crate::test_helpers::write_config_to(&tmp, &config);
+    assert!(super::persist_extensions(Some(&path), &server, url, &names));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), config);
+
+    for stale in [
+        config.replace(
+            "server_extensions_url = 'https://example.test/'",
+            "server_extensions_url = 'https://example.test'",
+        ),
+        config.replace("['ExternalBugs', 'RedHat']", "['RedHat']"),
+        config.replace("server_extensions = ['RedHat']", "server_extensions = []"),
+    ] {
+        std::fs::write(&path, stale).unwrap();
+        assert!(super::persist_extensions(Some(&path), &server, url, &names));
+        let saved = &load_config_at(&path).servers["test"];
+        assert_eq!(
+            saved.server_extensions_url.as_deref(),
+            Some(saved.url.as_str())
+        );
+        assert_eq!(
+            saved.server_extensions_known,
+            Some(super::known_capabilities())
+        );
+        assert_eq!(saved.server_extensions.as_deref(), Some(names.as_slice()));
+    }
+}
+
+#[test]
+fn capability_cache_write_reports_lock_failure() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config = "# keep this note\n[servers.test]\nurl = 'https://example.test'\n";
+    let path = crate::test_helpers::write_config_to(&tmp, config);
+    std::fs::create_dir(path.with_file_name("config.lock")).unwrap();
+    let server = super::CachedServer {
+        name: "test",
+        extensions: None,
+    };
+    assert!(!super::persist_extensions(
+        Some(&path),
+        &server,
+        "https://example.test",
+        &[],
+    ));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), config);
+}
