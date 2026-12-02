@@ -13,7 +13,7 @@ No deferred work beyond the frozen exclusions; ADR index row pending for coordin
 
 Files: src/commands/config/{keyring,rename,remove}.rs and sibling *_tests.rs;
 src/credentials/keyring.rs, keyring_tests.rs, keyring_stub.rs, keyring_stub_tests.rs.
-C1–C4 consume Config::update_locked_without_validation_at(path, FnMut(&mut Config)
+C1–C4 consume Config::update_locked_without_validation_at(path, FnOnce(&mut Config)
 -> Result<()>) -> Result<Config> and KeyringRef::{service_or_default,
 account_or_default}; these exist in src/config/{store,model}.rs.
 
@@ -22,7 +22,9 @@ service: &str, account: &str) -> bool`; backend `pub fn require_absent(service: 
 account: &str) -> Result<()>` plus disabled-feature stub; private `rename_locked(old:
 &str, new: &str, path: Option<&Path>) -> Result<Option<String>>` returns only an
 unreferenced source service eligible for postcommit deletion. Unset retains the
-captured pair for output and records a separate shared flag inside its mutator.
+captured pair as Option<(String, String)> for output, never a nonempty-string sentinel,
+and records a separate shared flag inside its mutator. Shared empty-service references must
+succeed without backend access. An absent captured pair returns an internal Config error.
 
 Verification inventory:
 - C1 lifetime/defaults/invalid survivors: Mode: focused-test; keyring_tests.rs
@@ -33,18 +35,20 @@ Verification inventory:
   failure-boundary tests; red: shared source disappears or destination overwritten.
   Green: `make test-one T=rename_server`.
 - C3 backend absence/error semantics: Mode: focused-test; credentials/keyring_tests.rs
-  `require_absent_*`; red: missing helper fails compilation, later controlled bypass
-  makes occupied/read-error assertions fail. Green: `make test-one T=require_absent`.
+  `require_absent_*`; red: after command-level behavioral reds, introduce a compilable deliberately permissive
+  helper; occupied/read-error assertions then fail. Green: `make test-one T=require_absent`.
 - C4 explicit account and remove caller migration: Mode: focused-test; existing
   explicit-account rename and removal coordinate cases; deliberately forcing the
   move/predicate false must fail. Green: `make test-one T=remove_server` plus rename run.
 
 Steps:
-1. Add regression cases first using existing install_test_store, explicit config paths
+1. Add compilable command-level regression cases first using existing install_test_store, explicit config paths
    and raw unvalidated config setup. Existing config::set_fail_after_temp provides
    deterministic config failure. Extend only inert test store with coordinate-scoped
    read/store/delete failure injection, removed by test guard drop; no OS backend calls.
-2. Run the named focused commands against old lifecycle paths and retain actual failures.
+2. Run unset/rename behavioral reds against old lifecycle paths before adding require_absent
+   tests. Then add the compilable permissive helper plus helper tests; observe their reds.
+   Retain actual assertion failures, not compilation failures.
 3. Implement the predicate using config.servers.iter().any, each optional keyring ref,
    service_or_default equality and account_or_default(survivor_name) equality.
    Replace remove's inline any predicate with this call after target removal.
@@ -60,7 +64,9 @@ Steps:
    then emits existing ConfigResult::renamed. Delete the obsolete pre-lock snapshot path.
 7. Run focused commands green. Controlled violations: force shared result false and
    bypass require_absent independently; observe named tests fail; restore and rerun.
-   Failure assertions read original config bytes and both relevant mock entries.
+   Byte-for-byte old-config assertions cover only pre-replacement failures. Directory-sync
+   failure after replacement may expose new config while preserving source and skipping cleanup.
+   Assert both mock entries/config at each supported injected boundary.
 
 Acceptance: all named cases pass; explicit account performs no backend mutation; last-source
 cleanup remains postcommit; no rollback deletion exists. Source stays usable on every failed
@@ -85,7 +91,8 @@ Verification inventory:
 
 Steps:
 1. Update installed help and CLI reference to describe shared-reference retention,
-   destination refusal, explicit-account bypass, postcommit cleanup and orphan risk.
+   destination refusal, explicit-account bypass, postcommit cleanup and orphan risk. Distinguish
+   pre-replacement errors from a directory-sync error after new config becomes visible.
 2. Extend existing inert shared config sandbox, never creating OS keyring secrets.
    Unset one shared profile and verify survivor/config. Rename explicit-account survivor
    and verify preserved reference. Build another config with missing source plus a

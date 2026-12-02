@@ -21,8 +21,9 @@ unreferenced old entry only after config commits. Preserve shared old credential
 
 ## Consequences
 
-A failed copy/config write retains the source. A successful copy followed by a failed
-config commit can leave a destination orphan; unsafe rollback is deliberately absent.
+A failed copy/config write retains the source. A pre-replacement config failure can leave
+a destination orphan; a directory-sync error after replacement can expose the new config.
+Both skip source cleanup. Inspect config before retry/cleanup; unsafe rollback is absent.
 A cleanup error can occur after config commits. Config locks do not serialize external
 keyring writers or protect references in other config files. Logical coordinate identity
 retains ADR 0088's Windows backend-alias limitation; #997 owns physical identity.
