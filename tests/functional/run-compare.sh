@@ -113,6 +113,8 @@ fi
 pybz_stage_proxy "$SCRIPT_DIR/tls-proxy.py" tls-proxy.py >/dev/null
 pybz_stage_proxy "$SCRIPT_DIR/redhat-shape-proxy.py" redhat-proxy.py >/dev/null
 export XDG_CONFIG_HOME="$FUNC_CONFIG_DIR"
+# BZR_CONFIG overrides XDG and may select a caller-owned config.
+unset BZR_CONFIG
 export BZ_URL BZR_BIN COMPARE_EXCHANGE_DIR COMPARE_ADMIN_EMAIL COMPARE_ADMIN_PASSWORD
 export BZR_COMPARE_API_KEY
 CURRENT_TEST_GROUP=""
