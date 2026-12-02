@@ -23,8 +23,8 @@ pub(super) fn handle(name: &str, ctx: &CommandContext, w: &mut Writers<'_>) -> R
 
     // Drop an unreferenced entry only after the config write commits, so a failed
     // write never destroys the secret for a server that is still configured.
-    // The reverse order loses the credential outright; this order can at worst
-    // orphan an unreferenced entry. (Same ordering as `config rename-server`.)
+    // The reverse order loses the credential outright. A failed deletion may
+    // leave an orphan entry. (Same ordering as `config rename-server`.)
     // Idempotent: a missing entry is not an error.
     if let Some(entry) = keyring_entry {
         crate::credentials::keyring::delete(
