@@ -43,7 +43,7 @@ rejected.
 | [0034](0034-platform-naming-transition.md) | Use `platform` for Bugzilla's hardware field | Accepted |
 | [0035](0035-normalize-xmlrpc-resource-timestamps.md) | Normalize XML-RPC resource timestamps at the mapper boundary | Accepted |
 | [0036](0036-preserve-bug-create-group-presence.md) | Preserve bug-create group presence through structured input | Accepted |
-| [0037](0037-remove-unsupported-component-update.md) | Remove unsupported component update | Accepted |
+| [0037](0037-remove-unsupported-component-update.md) | Remove unsupported component update | Superseded by [ADR-0079](0079-rhbz-component-update.md) |
 | [0038](0038-normalize-user-group-wire-contracts.md) | Normalize user and group values at the wire boundary | Accepted |
 | [0039](0039-normalize-server-capability-wire-shapes.md) | Normalize server capability wire shapes at deserialization | Accepted |
 | [0040](0040-normalize-attachment-comment-wire-shapes.md) | Normalize attachment and comment wire shapes at the REST boundary | Accepted |
@@ -77,8 +77,13 @@ rejected.
 | [0070](0070-escape-terminal-controls-at-composition-sites.md) | Escape terminal controls at the composition sites outside the writers | Accepted |
 | [0071](0071-stream-attachment-payloads.md) | Stream authenticated attachment payloads into private staging files | Accepted |
 | [0072](0072-standard-json-bidi-escaping.md) | Standard JSON escapes for bidi controls | Accepted |
+| [0073](0073-isolate-rhbz-functional-lifecycle.md) | Isolate the RHBZ functional lifecycle from stock versions | Accepted |
 | [0074](0074-catalogue-rhbz-externalbugs-with-real-server-controls.md) | Catalogue RHBZ ExternalBugs with real-server controls | Accepted |
 | [0075](0075-catalogue-rhbz-custom-fields-with-real-server-controls.md) | Catalogue RHBZ custom fields with real-server controls | Accepted |
+| [0076](0076-password-token-is-rest-query-only.md) | Password tokens are REST query-only credentials | Accepted |
+| [0077](0077-red-hat-rest-bearer-api-key.md) | Use Bearer API keys for Red Hat Bugzilla REST | Accepted |
+| [0078](0078-retain-named-rhbz-bug-output-fields.md) | Retain named RHBZ bug output fields | Accepted |
+| [0079](0079-rhbz-component-update.md) | Restore component update for advertised RHBZ XML-RPC | Accepted |
 | [0080](0080-checkout-credential-persistence.md) | Persist checkout credentials only for Git consumers | Accepted |
 | [0083](0083-macos-sequoia-release-floor.md) | Sequoia floor for macOS release binaries and bottles | Accepted |
 | [0084](0084-tls-warning-acknowledgment.md) | Keep insecure-warning acknowledgment in connection policy | Accepted |
