@@ -2,11 +2,12 @@
 //! probes (with or without credentials), persisting detected settings under
 //! the config lock, and the TOFU/rotation-aware detection wrapper.
 
-use std::path::Path;
-
 use crate::client::BugzillaClient;
 use crate::client::DetectedServerSettings;
-use crate::config::{Config, ConfigChange, ConfigValidation, AUTH_METHOD_SOURCE_DETECTED};
+use crate::config::{
+    Config, ConfigChange, ConfigValidation, ServerConfig, AUTH_METHOD_SOURCE_DETECTED,
+    AUTH_METHOD_SOURCE_PINNED,
+};
 use crate::error::Result;
 use crate::tls::TlsConfig;
 use crate::types::transport::AuthMethod;
@@ -14,27 +15,35 @@ use crate::types::transport::AuthMethod;
 use super::target::ConnectContext;
 use super::tls_trust::classify_and_handle_tls_failure;
 
+/// The explicit operator choice, if the profile has both a method and its pin marker.
+pub(super) fn pinned_auth_method(server: &ServerConfig) -> Option<AuthMethod> {
+    server
+        .auth_method
+        .filter(|_| server.auth_method_source.as_deref() == Some(AUTH_METHOD_SOURCE_PINNED))
+}
+
 /// Persist detected server settings to config under the lock.
 /// Persists `auth_method` when `persist_auth` is true and detection produced
-/// one. Only persists `api_mode`/`server_version` when version detection
-/// succeeded, and only stamps the `auth_method` provenance when the method was
+/// one and the operator has not since pinned a new choice. Mode and version
+/// require successful version detection. The auth stamp requires that the method was
 /// genuinely probed (`auth_method_probed`) — a transport fallback stays unstamped
 /// and is retried on the next connect (ADR-0069). Emits one `warn` when a
 /// re-detection overturns a previously persisted method.
 ///
 /// A removed or repointed profile skips persistence under the lock.
 pub(super) fn persist_detected_settings(
-    config_path_override: Option<&Path>,
-    server_name: &str,
-    probed_url: &str,
+    ctx: &ConnectContext,
     settings: &DetectedServerSettings,
     persist_auth: bool,
 ) -> Result<()> {
-    Config::update_locked_if_at(config_path_override, ConfigValidation::Required, |config| {
+    let server_name = ctx.server_name.as_str();
+    let probed_url = ctx.url.trim_end_matches('/');
+    let config_path = ctx.config_path_override.as_deref();
+    Config::update_locked_if_at(config_path, ConfigValidation::Required, |config| {
         let Some(srv) = config
             .servers
             .get_mut(server_name)
-            .filter(|srv| srv.url.trim_end_matches('/') == probed_url.trim_end_matches('/'))
+            .filter(|srv| srv.url.trim_end_matches('/') == probed_url)
         else {
             tracing::debug!(
                 "server '{server_name}' removed or repointed; skipping settings persist"
@@ -42,7 +51,9 @@ pub(super) fn persist_detected_settings(
             return Ok(ConfigChange::Skip);
         };
         let mut change = ConfigChange::Skip;
-        if persist_auth {
+        let new_auth_pin =
+            pinned_auth_method(srv).is_some_and(|method| Some(method) != ctx.initial_auth_pin);
+        if persist_auth && !new_auth_pin {
             if let Some(auth_method) = settings.auth_method {
                 warn_on_auth_method_change(server_name, srv.auth_method, auth_method);
                 change.set(&mut srv.auth_method, Some(auth_method));

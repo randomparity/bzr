@@ -401,6 +401,9 @@ else
     run_bzr --server pinned whoami
     if [[ $BZR_EXIT -ne 0 ]]; then
         _SA_PIN_FAIL="first pinned connect exited $BZR_EXIT"
+    elif [[ -z $(_sa_server_key pinned api_mode) ||
+        $(_sa_server_key pinned server_version) != "$(_sa_server_key public server_version)" ]]; then
+        _SA_PIN_FAIL="pinned connect did not persist the observed API mode and version"
     elif [[ $(_sa_server_key pinned auth_method_source) != "pinned" ]]; then
         _SA_PIN_FAIL="api_mode detection overwrote the pin marker"
     else

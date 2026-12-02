@@ -15,11 +15,13 @@ use crate::error::Result;
 use crate::tls::TlsConfig;
 use crate::types::transport::{ApiMode, AuthMethod};
 
-use super::detect::persist_detected_settings;
+use super::detect::{persist_detected_settings, pinned_auth_method};
 
 pub(super) struct ConnectContext {
     pub(super) server_name: String,
     pub(super) url: String,
+    /// Explicit auth choice when this target was resolved, for the locked settings write.
+    pub(super) initial_auth_pin: Option<AuthMethod>,
     pub(super) api_key: Option<String>,
     pub(super) token: Option<String>,
     pub(super) email: Option<String>,
@@ -47,13 +49,7 @@ impl ConnectContext {
         persist_auth: bool,
     ) -> Result<()> {
         if self.persist {
-            persist_detected_settings(
-                self.config_path_override.as_deref(),
-                &self.server_name,
-                &self.url,
-                settings,
-                persist_auth,
-            )?;
+            persist_detected_settings(self, settings, persist_auth)?;
         }
         Ok(())
     }
@@ -185,6 +181,7 @@ fn resolve_inline_target(
     let ctx = ConnectContext {
         server_name: INLINE_SERVER_NAME.to_string(),
         url: srv.url.clone(),
+        initial_auth_pin: None,
         api_key: crate::credentials::resolve_optional_api_key(&srv, INLINE_SERVER_NAME)?,
         token: None,
         email: srv.email.clone(),
@@ -248,6 +245,7 @@ async fn resolve_config_target(
     let ctx = ConnectContext {
         server_name: server_name.to_string(),
         url: srv.url.clone(),
+        initial_auth_pin: pinned_auth_method(srv),
         api_key,
         token,
         email: srv.email.clone(),
