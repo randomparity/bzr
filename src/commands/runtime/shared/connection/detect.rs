@@ -22,18 +22,22 @@ use super::tls_trust::classify_and_handle_tls_failure;
 /// and is retried on the next connect (ADR-0069). Emits one `warn` when a
 /// re-detection overturns a previously persisted method.
 ///
-/// If the server was concurrently removed from disk, this is a no-op (we do
-/// not resurrect a deleted server with detected settings) — logged, not silent.
+/// A removed or repointed profile skips persistence under the lock.
 pub(super) fn persist_detected_settings(
     config_path_override: Option<&Path>,
     server_name: &str,
+    probed_url: &str,
     settings: &DetectedServerSettings,
     persist_auth: bool,
 ) -> Result<()> {
     Config::update_locked_if_at(config_path_override, ConfigValidation::Required, |config| {
-        let Some(srv) = config.servers.get_mut(server_name) else {
+        let Some(srv) = config
+            .servers
+            .get_mut(server_name)
+            .filter(|srv| srv.url.trim_end_matches('/') == probed_url.trim_end_matches('/'))
+        else {
             tracing::debug!(
-                "server '{server_name}' no longer in config; skipping settings persist"
+                "server '{server_name}' removed or repointed; skipping settings persist"
             );
             return Ok(ConfigChange::Skip);
         };

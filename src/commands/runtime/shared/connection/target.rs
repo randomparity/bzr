@@ -50,6 +50,7 @@ impl ConnectContext {
             persist_detected_settings(
                 self.config_path_override.as_deref(),
                 &self.server_name,
+                &self.url,
                 settings,
                 persist_auth,
             )?;

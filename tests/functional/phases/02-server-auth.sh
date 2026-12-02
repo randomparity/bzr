@@ -329,6 +329,12 @@ open(path, "w").write("\n".join(out) + "\n")
 PY
 }
 
+test_begin "credentialless-detection-persists-profile-version" "credentialless detection stores the version on the named profile"
+_sa_server_set public api_mode server_version
+run_bzr --server public server info
+if assert_success && assert_json_exists '.version' &&
+    assert_json '.version' "$(_sa_server_key public server_version)"; then test_pass; fi
+
 test_begin "auth-method-stamp-written-by-detection" "detection stamps the auth_method provenance"
 _SA_STAMP_FAIL=""
 _SA_DETECTED_METHOD=$(_sa_server_key auto auth_method)
