@@ -3,8 +3,10 @@
 Branch: feat/shared-keyring-removal-977. Base: main.
 Scope: q977-18ee8f98, issue #977. Full-spec; M denominator 250 changed lines.
 Spec: docs/workflow/specs/2026-12-02-shared-keyring-removal-design.md.
-Expected implementation size: 220–250 changed lines (M), from 15 removal lines,
-175–190 regression lines, 25–35 functional lines, and 5–10 CLI reference lines.
+Expected implementation size: 245–270 changed lines (M). The observed four-file diff
+is 251 lines: 19 removal, 185 regression, 34 functional, and 13 CLI reference.
+The initial 220–250 estimate missed comment/formatting and documentation lines;
+the same criteria and fixed denominator remain unchanged.
 
 ## Task 1 — preserve entries named by surviving profiles (Cast)
 
