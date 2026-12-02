@@ -297,7 +297,7 @@ pub(crate) enum ConfigAction {
         #[arg(long)]
         account: Option<String>,
     },
-    /// Remove a server's API key from the OS keychain.
+    /// Clear a server's keyring credential reference.
     ///
     /// Clears the server's keyring credential reference. Deletes the entry
     /// only when no surviving profile in this config references its effective

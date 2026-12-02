@@ -2281,11 +2281,12 @@ write can leave an orphan destination copy. An error syncing the parent after re
 can leave the renamed config visible. Inspect config before retrying or cleaning a copy.
 A cleanup error occurs after the rename commits and can leave the old entry behind.
 
-Keychain access runs while holding the config directory's lock. An unlock or permission
-prompt can hold that lock until answered (Linux Secret Service can wait indefinitely),
-so other config writers in the same directory can wait even with a different config
-filename. Answer the prompt or terminate the pending rename to release the lock; inspect
-config before cleaning any copied entry after cancellation.
+Default-account rename holds the config directory's lock for destination checks, source
+retrieval and credential copy. A prolonged unlock or permission prompt during these calls
+can make other config writers in the same directory wait, even with a different config
+filename. Linux Secret Service permits very long prompt waits. Final source cleanup runs
+after the config lock is released. Answer the prompt or terminate the pending rename to
+release its lock; inspect config before cleaning any copied entry after cancellation.
 
 These guarantees compare logical coordinate pairs within this config, with the same
 [backend identity limitation](#bzr-config-remove-server-name) as removal.

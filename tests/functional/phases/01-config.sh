@@ -186,20 +186,25 @@ if assert_success; then
         assert_json '.default_server' "keep"; then test_pass; fi
 fi
 
-test_begin "config-rename-server-explicit-shared-account" "rename explicit shared account"
-run_bzr --config "$_CFG_SHARED_FILE" config rename-server keep kept
-if assert_success; then
-    run_bzr --config "$_CFG_SHARED_FILE" config show
-    if assert_success && assert_json '.servers.kept.api_key_source' "keyring" &&
-        assert_json '.default_server' "kept"; then test_pass; fi
-fi
-
-# Restore a second reference: unset must not contact a native keyring backend.
+# Restore sharing before both rename and unset; neither should access the native keyring.
 cat >>"$_CFG_SHARED_FILE" <<EOF
 [servers.clear]
 url = "$BZ_URL"
 api_key_keyring = { service = "bzr-functional-${_CFG_SBX##*/}", account = "inert" }
 EOF
+
+test_begin "config-rename-server-explicit-shared-account" "rename explicit shared account"
+run_bzr --config "$_CFG_SHARED_FILE" config show
+if assert_success && assert_json '.servers.keep.api_key_source' "keyring" &&
+    assert_json '.servers.clear.api_key_source' "keyring"; then
+    run_bzr --config "$_CFG_SHARED_FILE" config rename-server keep kept
+    if assert_success; then
+        run_bzr --config "$_CFG_SHARED_FILE" config show
+        if assert_success && assert_json '.servers.kept.api_key_source' "keyring" &&
+            assert_json '.servers.clear.api_key_source' "keyring" &&
+            assert_json '.default_server' "kept"; then test_pass; fi
+    fi
+fi
 
 test_begin "config-unset-keyring-preserves-shared-reference" "unset shared reference"
 run_bzr_raw --config "$_CFG_SHARED_FILE" --output table config unset-keyring clear
