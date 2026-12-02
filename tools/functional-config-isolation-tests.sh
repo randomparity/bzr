@@ -2,6 +2,12 @@
 # Run the actual config fixtures through the runner with a disposable caller config.
 set -euo pipefail
 
+command -v jq >/dev/null || {
+  echo 'ERROR: jq is required for the config isolation regression.' >&2
+  echo 'Install it with brew install jq or apt-get install jq, then rerun the test.' >&2
+  exit 1
+}
+
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 FIXTURES=$(mktemp -d)
 CALLER_DIR=$(mktemp -d)

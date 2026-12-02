@@ -15,8 +15,10 @@ Do not report vulnerabilities publicly. Follow the private process in the
 ## Development setup
 
 Development requires Git, GNU Make, Rust 1.89 or newer, and the native packages needed by the
-default features. On Linux, the default keyring backend requires `pkg-config` and the libdbus
-development headers (`libdbus-1-dev` on Debian and Ubuntu). Functional tests additionally require
+default features. Unix tests also require `/bin/bash` and `jq` (`brew install jq` on macOS or
+`apt-get install jq` on Debian and Ubuntu). On Linux, the default keyring backend requires
+`pkg-config` and the libdbus development headers (`libdbus-1-dev` on Debian and Ubuntu).
+Functional tests additionally require
 Podman or Docker; see the [functional-test guide](tests/functional/README.md) for supported
 runtimes.
 
