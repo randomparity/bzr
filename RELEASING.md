@@ -169,17 +169,12 @@ was fixed:
 Security assessment: No publicly identified runtime vulnerabilities in bzr were fixed in this release.
 ```
 
-The current generated flow supports only the no-vulnerability outcome. If one or
-more publicly identified runtime vulnerabilities in `bzr` were fixed, the operator
-must stop based on the advisory review and not tag. The generator also stops when
-the range contains recognizable security commit subjects (`fix(security)`,
-`feat(security)`, `RUSTSEC-`, or `CVE-`), but that check does not replace the
-advisory review. First land a reviewed release-workflow change that supplies the
-same positive assessment to local validation, GitHub Release creation, and the
-post-release `CHANGELOG.md` update. That assessment must list every qualifying
-vulnerability that has a public identifier when the GitHub Release is created; a
-CVE, GHSA, RUSTSEC identifier, or comparable public identifier qualifies, using
-this required shape:
+Whenever the advisory review identifies a qualifying project vulnerability, or
+the range contains a flagged commit subject, commit a reviewed
+assessment to `docs/release-assessments/vX.Y.Z.md` in the release-preparation PR.
+Hold the tag until that assessment lands. Start the file with `### Security`, one blank line, and the applicable marker.
+List dependency fixes under a separate heading. For a qualifying project
+vulnerability, include each public identifier and its disclosure fields:
 
 ```text
 Security assessment: Publicly identified runtime vulnerabilities in bzr were fixed in this release.
@@ -192,8 +187,13 @@ Security assessment: Publicly identified runtime vulnerabilities in bzr were fix
 - Upgrade guidance: GUIDANCE
 ```
 
-The advisory link and the advisory itself must use the required fields in
-[`SECURITY.md`](SECURITY.md). A public identifier that appears after the final
+Use the fields required by [SECURITY.md](SECURITY.md). The generator reads the
+assessment from the tagged commit and validates both the file and the complete
+release body. A flagged range without a reviewed file fails generation.
+For other ranges the generator uses the default marker unless a reviewed file
+exists. Refresh all three advisory surfaces immediately before pushing the tag.
+
+A public identifier that appears after the final
 review but before GitHub Release creation is a residual publication race: the
 structural validator cannot make the external advisory inventory atomic with
 publication. Update the published release notes promptly if this occurs.
