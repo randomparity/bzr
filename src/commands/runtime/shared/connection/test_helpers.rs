@@ -33,6 +33,7 @@ pub(super) fn connect_context(
     ConnectContext {
         server_name: server_name.to_string(),
         url: url.to_string(),
+        initial_auth_pin: None,
         api_key: Some("test-key".to_string()),
         token: None,
         email: None,
