@@ -39,6 +39,10 @@ Verification inventory:
 - C3 backend absence/error semantics: Mode: focused-test; credentials/keyring_tests.rs
   `require_absent_*`; red: after command-level behavioral reds, introduce a compilable deliberately permissive
   helper; occupied/read-error assertions then fail. Green: `make test-one T=require_absent`.
+- C5 human guidance for shared and repaired profiles: Mode: focused-test;
+  keyring_tests.rs shared matrix and unset_keyring_repairs_a_target_with_conflicting_sources;
+  old text fails the conditional-source and shared-owner assertions. Green:
+  `make test-one T=unset_keyring` and `make test-one T=functional_runner_isolates_inherited_config`.
 - C4 explicit account and remove caller migration: Mode: focused-test; existing
   explicit-account rename and removal coordinate cases; deliberately forcing the
   move/predicate false must fail. Green: `make test-one T=remove_server` plus rename run.

@@ -29,6 +29,11 @@ keyring writers or protect references in other config files. Logical coordinate 
 retains ADR 0088's Windows backend-alias limitation; #997 owns physical identity.
 No persisted model or backend redesign is required. Invalid survivors protect references.
 
+Default-account rename holds the config directory's lock during keychain access. An unanswered
+unlock/permission prompt can make other config writers wait, including a different config file
+in that directory. Linux Secret Service may wait indefinitely. Answer the prompt or terminate
+the pending rename to release the lock; inspect config before any copy cleanup after cancellation.
+
 ## Considered & rejected
 
 - Always delete old credentials. judgment: conflicts with the shared-reference outcome.

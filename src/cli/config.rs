@@ -301,9 +301,9 @@ pub(crate) enum ConfigAction {
     ///
     /// Clears the server's keyring credential reference. Deletes the entry
     /// only when no surviving profile in this config references its effective
-    /// service/account. Shared entries are preserved. The server entry is preserved
-    /// with no API key source, so public reads can still work; configure
-    /// `--api-key-env`, `--api-key`, or `set-keyring` before writes.
+    /// service/account. Shared entries and other configured credential sources
+    /// are preserved. If no API key source remains, configure `--api-key-env`,
+    /// `--api-key`, or `set-keyring` before writes; public reads can still work.
     ///
     /// Examples:
     ///

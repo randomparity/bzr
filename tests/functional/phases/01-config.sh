@@ -202,8 +202,9 @@ api_key_keyring = { service = "bzr-functional-${_CFG_SBX##*/}", account = "inert
 EOF
 
 test_begin "config-unset-keyring-preserves-shared-reference" "unset shared reference"
-run_bzr --config "$_CFG_SHARED_FILE" config unset-keyring clear
-if assert_success; then
+run_bzr_raw --config "$_CFG_SHARED_FILE" --output table config unset-keyring clear
+if assert_success &&
+    assert_stdout_contains "Shared keychain entry preserved for another configured server."; then
     run_bzr --config "$_CFG_SHARED_FILE" config show
     if assert_success && assert_json '.servers.clear.api_key_source' "none" &&
         assert_json '.servers.kept.api_key_source' "keyring"; then test_pass; fi

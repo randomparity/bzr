@@ -2280,6 +2280,13 @@ A copy or config write failure retains the source. Before config replacement, a 
 write can leave an orphan destination copy. An error syncing the parent after replacement
 can leave the renamed config visible. Inspect config before retrying or cleaning a copy.
 A cleanup error occurs after the rename commits and can leave the old entry behind.
+
+Keychain access runs while holding the config directory's lock. An unlock or permission
+prompt can hold that lock until answered (Linux Secret Service can wait indefinitely),
+so other config writers in the same directory can wait even with a different config
+filename. Answer the prompt or terminate the pending rename to release the lock; inspect
+config before cleaning any copied entry after cancellation.
+
 These guarantees compare logical coordinate pairs within this config, with the same
 [backend identity limitation](#bzr-config-remove-server-name) as removal.
 If `default_server` pointed at `<OLD>`, it is updated to `<NEW>`. Emits the
@@ -2331,9 +2338,9 @@ Stored API key for server 'prod' in OS keychain (service=bzr, account=prod)
 Clear the server's `api_key_keyring` reference from `config.toml`. Delete the
 keychain entry only when no surviving profile in this config references the same
 effective service/account; invalid profiles also protect their references.
-The server entry itself is
-preserved; re-run `bzr config set-server` or `bzr config set-keyring`
-afterward to re-credential it.
+The server entry and any other configured credential source are preserved. If no
+API key source remains, re-run `bzr config set-server` or `bzr config set-keyring`
+before writes; public reads can still work.
 
 Missing keychain entries are silently ignored during last-reference cleanup.
 The server must still have a keyring reference to unset. Cleanup happens after

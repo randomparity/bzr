@@ -136,16 +136,21 @@ pub(super) fn unset(name: &str, ctx: &CommandContext, w: &mut Writers<'_>) -> Re
     }
 
     let removal = if shared {
-        "Cleared keychain reference; shared entry preserved for server"
+        "Cleared keychain reference for server"
     } else {
         "Removed keychain entry for server"
     };
+    let shared_notice = if shared {
+        "\nShared keychain entry preserved for another configured server."
+    } else {
+        ""
+    };
     let human = format!(
         "{removal} '{name}' (service={service_name}, \
-         account={account_name}).\nThe server entry is still present but has \
-         no API key source; public reads can still work. Configure \
-         `--api-key-env`, `--api-key`, or `bzr config set-keyring` before \
-         writes.\nConfig file: {}",
+         account={account_name}).{shared_notice}\nThe server entry is still present.\n\
+         If it has no other API key source, configure `--api-key-env`, `--api-key`, \
+         or `bzr config set-keyring` before writes; public reads can still work.\n\
+         Config file: {}",
         path.display()
     );
     write_result(

@@ -436,12 +436,13 @@ async fn unset_keyring_repairs_a_target_with_conflicting_sources() {
     })
     .unwrap();
 
+    let mut io = CapturedIo::new();
     let result = execute(
         &ConfigAction::UnsetKeyring {
             name: "dual".into(),
         },
-        &ctx_at(&config_path, OutputFormat::Json),
-        &mut CapturedIo::new().writers(),
+        &ctx_at(&config_path, OutputFormat::Table),
+        &mut io.writers(),
     )
     .await;
     assert!(
@@ -454,6 +455,8 @@ async fn unset_keyring_repairs_a_target_with_conflicting_sources() {
     assert!(server.api_key_keyring.is_none());
     assert_eq!(server.api_key_env.as_deref(), Some("DUAL_KEY"));
     crate::test_helpers::load_config_at(&config_path);
+    assert!(io.out_str().contains("If it has no other API key source"));
+    assert!(!io.out_str().contains("has no API key source"));
 }
 
 /// `unset-keyring` must still work when an unrelated server is *structurally
@@ -827,7 +830,9 @@ fn assert_unset_reference_lifetime(
     keyring::delete(survivor_pair.0, survivor_pair.1).unwrap();
     assert!(result.is_ok(), "unset {removed:?}: {result:?}");
     if shared {
-        assert!(io.out_str().contains("shared entry preserved"));
+        assert!(io
+            .out_str()
+            .contains("Shared keychain entry preserved for another configured server."));
         assert!(io.err_str().contains("keychain reference cleared"));
     } else {
         assert!(io.out_str().contains("Removed keychain entry"));
