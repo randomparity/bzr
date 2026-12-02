@@ -34,7 +34,9 @@ Verification inventory:
 
 - Mode: focused-test — changed/removed endpoints preserve bytes and emit no success;
   parameterized `login_rechecks_profile_before_persisting` in `auth_tests.rs`. Red:
-  changed endpoint unexpectedly succeeds and replaces fields. Green command:
+  changed endpoint unexpectedly succeeds and replaces fields. Assert the config-error
+  variant, profile name, URL-change reason and retry instruction; removal must name
+  the profile and removal reason. Green command:
   `make test-one T=login_rechecks_profile_before_persisting`.
 - Mode: focused-test — unchanged/trailing-slash-only endpoints still save token/email;
   same command fixture, plus existing login success tests. Red control: replace
