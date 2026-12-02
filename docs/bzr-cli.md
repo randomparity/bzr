@@ -2270,6 +2270,26 @@ Rename a server alias, preserving all of its fields. `<OLD>` must exist and
 `<NEW>` must not. If the API key lives in the OS keychain under the default
 account (the server name), the stored secret is moved to the new account so
 credentials keep working; an explicitly configured `--account` is left as-is.
+The destination must be unreferenced in this config and absent from the keychain;
+occupied entries are refused even when their secret equals the source. An unreadable
+destination is also refused before config or credentials change. The source is retained
+while another profile in this config references its effective service/account. Otherwise
+it is deleted only after config persistence succeeds.
+
+A copy or config write failure retains the source. Before config replacement, a failed
+write can leave an orphan destination copy. An error syncing the parent after replacement
+can leave the renamed config visible. Inspect config before retrying or cleaning a copy.
+A cleanup error occurs after the rename commits and can leave the old entry behind.
+
+Default-account rename holds the config directory's lock for destination checks, source
+retrieval and credential copy. A prolonged unlock or permission prompt during these calls
+can make other config writers in the same directory wait, even with a different config
+filename. Linux Secret Service permits very long prompt waits. Final source cleanup runs
+after the config lock is released. Answer the prompt or terminate the pending rename to
+release its lock; inspect config before cleaning any copied entry after cancellation.
+
+These guarantees compare logical coordinate pairs within this config, with the same
+[backend identity limitation](#bzr-config-remove-server-name) as removal.
 If `default_server` pointed at `<OLD>`, it is updated to `<NEW>`. Emits the
 standard mutation JSON (`"action": "renamed"`, with `previous_name`) under
 `--json`.
@@ -2316,12 +2336,18 @@ Stored API key for server 'prod' in OS keychain (service=bzr, account=prod)
 
 ### `bzr config unset-keyring <server>`
 
-Remove a server's API key from the OS keychain and clear the
-`api_key_keyring` entry from `config.toml`. The server entry itself is
-preserved; re-run `bzr config set-server` or `bzr config set-keyring`
-afterward to re-credential it.
+Clear the server's `api_key_keyring` reference from `config.toml`. Delete the
+keychain entry only when no surviving profile in this config references the same
+effective service/account; invalid profiles also protect their references.
+The server entry and any other configured credential source are preserved. If no
+API key source remains, re-run `bzr config set-server` or `bzr config set-keyring`
+before writes; public reads can still work.
 
-Idempotent: missing keychain entries are silently ignored.
+Missing keychain entries are silently ignored during last-reference cleanup.
+The server must still have a keyring reference to unset. Cleanup happens after
+config persistence; a write error preserves the secret, and a cleanup error may
+leave an unreferenced entry after the reference was cleared. Protection uses the
+same logical-coordinate and same-config boundaries as removal.
 
 ### `bzr config migrate-to-keyring <server> [--service NAME] [--account NAME] --yes`
 

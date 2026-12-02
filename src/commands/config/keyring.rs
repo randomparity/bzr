@@ -82,7 +82,8 @@ pub(super) fn unset(name: &str, ctx: &CommandContext, w: &mut Writers<'_>) -> Re
     // resulting credential-less server is itself structurally *valid* —
     // a missing credential is an authentication-time error, not a write-time
     // one (#278). An error raised here aborts the write.
-    let mut keyring_entry = (String::new(), String::new());
+    let mut keyring_entry = None;
+    let mut shared = false;
     let updated =
         Config::update_locked_without_validation_at(ctx.config_path_override(), |config| {
             let server = config.servers.get_mut(name).ok_or_else(|| {
@@ -93,33 +94,29 @@ pub(super) fn unset(name: &str, ctx: &CommandContext, w: &mut Writers<'_>) -> Re
                     "server '{name}' has no keyring credential to unset"
                 ))
             })?;
-            keyring_entry = (
+            keyring_entry = Some((
                 keyring_ref.service_or_default().to_string(),
                 keyring_ref.account_or_default(name).to_string(),
-            );
+            ));
             server.api_key_keyring = None;
+            if let Some((service, account)) = &keyring_entry {
+                shared = references_entry(config, service, account);
+            }
             Ok(())
         })?;
-    // The mutator either errored (aborting the write) or set this, so an empty
-    // pair here means a future edit added an early `Ok` return.
-    debug_assert!(
-        !keyring_entry.0.is_empty(),
-        "keyring coordinates must be captured inside the mutator"
-    );
-    let (service_name, account_name) = keyring_entry;
+    let (service_name, account_name) = keyring_entry.ok_or_else(|| {
+        crate::error::BzrError::config("internal error: unset did not capture keyring coordinates")
+    })?;
     let server_url = updated
         .servers
         .get(name)
         .map(|s| s.url.clone())
         .unwrap_or_default();
 
-    // Delete the secret only after the config write commits, so a failed write
-    // never leaves the config pointing at a secret that no longer exists. The
-    // reverse order loses the credential outright; this order can at worst
-    // orphan an unreferenced keychain entry, which `set-keyring` overwrites.
-    // (Same ordering as `config rename-server`.) Idempotent: a missing entry is
-    // not an error.
-    crate::credentials::keyring::delete(&service_name, &account_name)?;
+    // Cleanup is postcommit; a failed delete can leave an orphan, not a dangling reference.
+    if !shared {
+        crate::credentials::keyring::delete(&service_name, &account_name)?;
+    }
 
     let path = Config::path_at(ctx.config_path_override())?;
 
@@ -127,19 +124,33 @@ pub(super) fn unset(name: &str, ctx: &CommandContext, w: &mut Writers<'_>) -> Re
     // because of an unrelated entry. Say so rather than reporting plain success
     // and leaving the user to hit the same error on their next command.
     if let Err(e) = updated.validate() {
+        let action = if shared {
+            "keychain reference cleared"
+        } else {
+            "keychain entry removed"
+        };
         let _ = writeln!(
             w.err,
-            "warning: keychain entry removed, but the config file is still not \
-             loadable: {e}"
+            "warning: {action}, but the config file is still not loadable: {e}"
         );
     }
 
+    let removal = if shared {
+        "Cleared keychain reference for server"
+    } else {
+        "Removed keychain entry for server"
+    };
+    let shared_notice = if shared {
+        "\nShared keychain entry preserved for another configured server."
+    } else {
+        ""
+    };
     let human = format!(
-        "Removed keychain entry for server '{name}' (service={service_name}, \
-         account={account_name}).\nThe server entry is still present but has \
-         no API key source; public reads can still work. Configure \
-         `--api-key-env`, `--api-key`, or `bzr config set-keyring` before \
-         writes.\nConfig file: {}",
+        "{removal} '{name}' (service={service_name}, \
+         account={account_name}).{shared_notice}\nThe server entry is still present.\n\
+         If it has no other API key source, configure `--api-key-env`, `--api-key`, \
+         or `bzr config set-keyring` before writes; public reads can still work.\n\
+         Config file: {}",
         path.display()
     );
     write_result(
@@ -149,6 +160,14 @@ pub(super) fn unset(name: &str, ctx: &CommandContext, w: &mut Writers<'_>) -> Re
         w.out,
     );
     Ok(())
+}
+
+pub(super) fn references_entry(config: &Config, service: &str, account: &str) -> bool {
+    config.servers.iter().any(|(name, server)| {
+        server.api_key_keyring.as_ref().is_some_and(|entry| {
+            entry.service_or_default() == service && entry.account_or_default(name) == account
+        })
+    })
 }
 
 #[cfg(feature = "keyring")]

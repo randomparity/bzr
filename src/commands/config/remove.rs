@@ -65,13 +65,11 @@ fn remove_locked(name: &str, path: Option<&std::path::Path>) -> Result<Option<Ke
         keyring_entry = removed
             .and_then(|server| server.api_key_keyring)
             .filter(|entry| {
-                !config.servers.iter().any(|(survivor_name, server)| {
-                    server.api_key_keyring.as_ref().is_some_and(|survivor| {
-                        entry.service_or_default() == survivor.service_or_default()
-                            && entry.account_or_default(name)
-                                == survivor.account_or_default(survivor_name)
-                    })
-                })
+                !super::keyring::references_entry(
+                    config,
+                    entry.service_or_default(),
+                    entry.account_or_default(name),
+                )
             });
         if clears_default {
             config.default_server = None;

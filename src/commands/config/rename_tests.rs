@@ -337,3 +337,378 @@ async fn rename_server_succeeds_with_other_structurally_invalid_server() {
     assert!(!config.servers.contains_key("rename-me"));
     assert!(config.servers.contains_key("broken"));
 }
+
+#[cfg(feature = "keyring")]
+fn rename_keyring_fixture(
+    service: &str,
+    survivor_account: Option<&str>,
+) -> (tempfile::TempDir, std::path::PathBuf) {
+    use crate::config::{Config, KeyringRef, ServerConfig};
+    crate::credentials::keyring::install_test_store();
+    let (tmp, path) = setup_empty_isolated_env();
+    Config::update_locked_without_validation_at(Some(&path), |config| {
+        config.default_server = Some("old".into());
+        config.servers.insert(
+            "old".into(),
+            ServerConfig {
+                url: "https://source.invalid".into(),
+                api_key_keyring: Some(KeyringRef {
+                    service: Some(service.into()),
+                    account: None,
+                }),
+                ..ServerConfig::default()
+            },
+        );
+        if let Some(account) = survivor_account {
+            config.servers.insert(
+                "keep".into(),
+                ServerConfig {
+                    url: "https://survivor.invalid".into(),
+                    api_key: Some("invalid-survivor-source".into()),
+                    api_key_keyring: Some(KeyringRef {
+                        service: Some(service.into()),
+                        account: Some(account.into()),
+                    }),
+                    ..ServerConfig::default()
+                },
+            );
+        }
+        Ok(())
+    })
+    .unwrap();
+    (tmp, path)
+}
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn rename_server_preserves_shared_source() {
+    use crate::credentials::keyring;
+    let service = "q996-rename-shared";
+    let (_tmp, path) = rename_keyring_fixture(service, Some("old"));
+    keyring::store(service, "old", "inert-source").unwrap();
+    let result = super::handle(
+        "old",
+        "new",
+        &ctx_at(&path, OutputFormat::Json),
+        &mut CapturedIo::new().writers(),
+    );
+    let source = keyring::retrieve(service, "old");
+    let destination = keyring::retrieve(service, "new");
+    keyring::delete(service, "old").unwrap();
+    keyring::delete(service, "new").unwrap();
+    result.unwrap();
+    assert_eq!(source.unwrap(), "inert-source");
+    assert_eq!(destination.unwrap(), "inert-source");
+    let config = load_config_unvalidated_at(&path);
+    assert!(config.servers.contains_key("new"));
+    assert!(!config.servers.contains_key("old"));
+    assert!(config.servers["keep"].api_key_keyring.is_some());
+    assert_eq!(config.default_server.as_deref(), Some("new"));
+}
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn rename_server_refuses_occupied_destination_even_for_equal_secret() {
+    use crate::credentials::keyring;
+    for (service, destination_secret) in [
+        ("q996-rename-equal", "inert-source"),
+        ("q996-rename-different", "inert-destination"),
+    ] {
+        let (_tmp, path) = rename_keyring_fixture(service, None);
+        let before = std::fs::read(&path).unwrap();
+        keyring::store(service, "old", "inert-source").unwrap();
+        keyring::store(service, "new", destination_secret).unwrap();
+        let result = super::handle(
+            "old",
+            "new",
+            &ctx_at(&path, OutputFormat::Json),
+            &mut CapturedIo::new().writers(),
+        );
+        let source = keyring::retrieve(service, "old");
+        let destination = keyring::retrieve(service, "new");
+        keyring::delete(service, "old").unwrap();
+        keyring::delete(service, "new").unwrap();
+        assert!(result.unwrap_err().to_string().contains("already exists"));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(source.unwrap(), "inert-source");
+        assert_eq!(destination.unwrap(), destination_secret);
+    }
+}
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn rename_server_refuses_referenced_destination_before_source_read() {
+    let service = "q996-rename-protected";
+    let (_tmp, path) = rename_keyring_fixture(service, Some("new"));
+    let _fault = crate::credentials::keyring::fail_test_operation(
+        service,
+        "new",
+        crate::credentials::keyring::TestOperation::Read,
+    );
+    let before = std::fs::read(&path).unwrap();
+    // Neither backend entry exists: the reference check must win over missing source.
+    let err = super::handle(
+        "old",
+        "new",
+        &ctx_at(&path, OutputFormat::Json),
+        &mut CapturedIo::new().writers(),
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("referenced by a configured server"),
+        "{err}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn rename_server_preserves_source_on_backend_failure() {
+    use crate::credentials::keyring::{self, TestOperation};
+    for (service, account, operation) in [
+        ("q996-rename-read-destination", "new", TestOperation::Read),
+        ("q996-rename-read-source", "old", TestOperation::Read),
+        ("q996-rename-copy", "new", TestOperation::Write),
+    ] {
+        let (_tmp, path) = rename_keyring_fixture(service, None);
+        let before = std::fs::read(&path).unwrap();
+        keyring::store(service, "old", "inert-source").unwrap();
+        let fault = keyring::fail_test_operation(service, account, operation);
+        let result = super::handle(
+            "old",
+            "new",
+            &ctx_at(&path, OutputFormat::Json),
+            &mut CapturedIo::new().writers(),
+        );
+        drop(fault);
+        let source = keyring::retrieve(service, "old");
+        let destination = keyring::retrieve(service, "new");
+        keyring::delete(service, "old").unwrap();
+        keyring::delete(service, "new").unwrap();
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains(&format!("inert injected {operation:?} failure")));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(source.unwrap(), "inert-source");
+        assert!(destination.is_err());
+    }
+}
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn rename_server_missing_source_does_not_create_destination() {
+    use crate::credentials::keyring;
+    let service = "q996-rename-missing";
+    let (_tmp, path) = rename_keyring_fixture(service, None);
+    let before = std::fs::read(&path).unwrap();
+    let err = super::handle(
+        "old",
+        "new",
+        &ctx_at(&path, OutputFormat::Json),
+        &mut CapturedIo::new().writers(),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("no API key found"));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert!(keyring::retrieve(service, "new").is_err());
+}
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn rename_server_pre_replace_failure_retains_source_and_copy() {
+    use crate::credentials::keyring;
+    let service = "q996-rename-write-failure";
+    let (_tmp, path) = rename_keyring_fixture(service, None);
+    let before = std::fs::read(&path).unwrap();
+    keyring::store(service, "old", "inert-source").unwrap();
+    crate::config::set_fail_after_temp(true);
+    let result = super::handle(
+        "old",
+        "new",
+        &ctx_at(&path, OutputFormat::Json),
+        &mut CapturedIo::new().writers(),
+    );
+    crate::config::set_fail_after_temp(false);
+    let source = keyring::retrieve(service, "old");
+    let destination = keyring::retrieve(service, "new");
+    // A retry must refuse the orphan, preserving both secrets and the old config.
+    let retry = super::handle(
+        "old",
+        "new",
+        &ctx_at(&path, OutputFormat::Json),
+        &mut CapturedIo::new().writers(),
+    );
+    keyring::delete(service, "old").unwrap();
+    keyring::delete(service, "new").unwrap();
+    assert!(result
+        .unwrap_err()
+        .to_string()
+        .contains("injected post-temp failure"));
+    assert!(retry.unwrap_err().to_string().contains("already exists"));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(source.unwrap(), "inert-source");
+    assert_eq!(destination.unwrap(), "inert-source");
+}
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn rename_server_cleanup_failure_occurs_after_commit() {
+    use crate::credentials::keyring::{self, TestOperation};
+    let service = "q996-rename-cleanup";
+    let (_tmp, path) = rename_keyring_fixture(service, None);
+    keyring::store(service, "old", "inert-source").unwrap();
+    let fault = keyring::fail_test_operation(service, "old", TestOperation::Delete);
+    let result = super::handle(
+        "old",
+        "new",
+        &ctx_at(&path, OutputFormat::Json),
+        &mut CapturedIo::new().writers(),
+    );
+    drop(fault);
+    let source = keyring::retrieve(service, "old");
+    let destination = keyring::retrieve(service, "new");
+    keyring::delete(service, "old").unwrap();
+    keyring::delete(service, "new").unwrap();
+    assert!(result
+        .unwrap_err()
+        .to_string()
+        .contains("inert injected Delete failure"));
+    assert_eq!(source.unwrap(), "inert-source");
+    assert_eq!(destination.unwrap(), "inert-source");
+    let config = load_config_unvalidated_at(&path);
+    assert!(config.servers.contains_key("new"));
+    assert!(!config.servers.contains_key("old"));
+    assert_eq!(config.default_server.as_deref(), Some("new"));
+}
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn rename_server_name_collision_precedes_backend_access() {
+    use crate::credentials::keyring::{self, TestOperation};
+    let service = "q996-rename-name-check";
+    let (_tmp, path) = rename_keyring_fixture(service, None);
+    crate::config::Config::update_locked_without_validation_at(Some(&path), |config| {
+        config
+            .servers
+            .insert("new".into(), crate::config::ServerConfig::default());
+        Ok(())
+    })
+    .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let _fault = keyring::fail_test_operation(service, "new", TestOperation::Read);
+    let err = super::handle(
+        "old",
+        "new",
+        &ctx_at(&path, OutputFormat::Json),
+        &mut CapturedIo::new().writers(),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("server 'new' already exists"));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn rename_server_explicit_account_needs_no_backend_entry() {
+    use crate::credentials::keyring::{self, TestOperation};
+    let service = "q996-rename-explicit-no-entry";
+    let (_tmp, path) = rename_keyring_fixture(service, Some("shared"));
+    crate::config::Config::update_locked_without_validation_at(Some(&path), |config| {
+        config
+            .servers
+            .get_mut("old")
+            .unwrap()
+            .api_key_keyring
+            .as_mut()
+            .unwrap()
+            .account = Some("shared".into());
+        Ok(())
+    })
+    .unwrap();
+    let _fault = keyring::fail_test_operation(service, "new", TestOperation::Read);
+    super::handle(
+        "old",
+        "new",
+        &ctx_at(&path, OutputFormat::Json),
+        &mut CapturedIo::new().writers(),
+    )
+    .unwrap();
+    let config = load_config_unvalidated_at(&path);
+    assert_eq!(
+        config.servers["new"]
+            .api_key_keyring
+            .as_ref()
+            .unwrap()
+            .account
+            .as_deref(),
+        Some("shared")
+    );
+    assert!(keyring::retrieve(service, "shared").is_err());
+}
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn rename_server_compares_effective_pairs_for_source_cleanup() {
+    use crate::config::KeyringRef;
+    use crate::credentials::keyring::{self, TestOperation};
+    let cases = [
+        (None, Some("bzr"), "old", true),
+        (Some("bzr"), None, "old", true),
+        (
+            Some("q996-rename-service"),
+            Some("q996-other-service"),
+            "old",
+            false,
+        ),
+        (
+            Some("q996-rename-account"),
+            Some("q996-rename-account"),
+            "other",
+            false,
+        ),
+    ];
+    for (service, survivor_service, account, shared) in cases {
+        let service_name = service.unwrap_or("bzr");
+        let survivor_service_name = survivor_service.unwrap_or("bzr");
+        let (_tmp, path) = rename_keyring_fixture(service_name, Some(account));
+        crate::config::Config::update_locked_without_validation_at(Some(&path), |config| {
+            config.servers.get_mut("old").unwrap().api_key_keyring = Some(KeyringRef {
+                service: service.map(str::to_owned),
+                account: None,
+            });
+            config
+                .servers
+                .get_mut("keep")
+                .unwrap()
+                .api_key_keyring
+                .as_mut()
+                .unwrap()
+                .service = survivor_service.map(str::to_owned);
+            Ok(())
+        })
+        .unwrap();
+        keyring::store(service_name, "old", "inert-source").unwrap();
+        keyring::store(survivor_service_name, account, "inert-source").unwrap();
+        let fault = shared
+            .then(|| keyring::fail_test_operation(service_name, "old", TestOperation::Delete));
+        let result = super::handle(
+            "old",
+            "new",
+            &ctx_at(&path, OutputFormat::Json),
+            &mut CapturedIo::new().writers(),
+        );
+        drop(fault);
+        let source = keyring::retrieve(service_name, "old");
+        let destination = keyring::retrieve(service_name, "new");
+        let survivor = keyring::retrieve(survivor_service_name, account);
+        keyring::delete(service_name, "old").unwrap();
+        keyring::delete(service_name, "new").unwrap();
+        keyring::delete(survivor_service_name, account).unwrap();
+        result.unwrap();
+        assert_eq!(source.is_ok(), shared);
+        assert_eq!(destination.unwrap(), "inert-source");
+        assert_eq!(survivor.unwrap(), "inert-source");
+    }
+}

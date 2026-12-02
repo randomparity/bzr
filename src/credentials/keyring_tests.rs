@@ -45,3 +45,26 @@ fn install_test_store_is_idempotent_across_repeated_calls() {
         "a default store must be installed after repeated init"
     );
 }
+
+#[test]
+fn require_absent_allows_only_missing_entries() {
+    install_test_store();
+    let service = "q996-absence";
+    require_absent(service, "missing").unwrap();
+    store(service, "occupied", "inert-private-value").unwrap();
+    let result = require_absent(service, "occupied");
+    let preserved = retrieve(service, "occupied");
+    delete(service, "occupied").unwrap();
+    let message = result.unwrap_err().to_string();
+    assert!(message.contains("already exists"), "{message}");
+    assert!(!message.contains("inert-private-value"));
+    assert_eq!(preserved.unwrap(), "inert-private-value");
+}
+
+#[test]
+fn require_absent_propagates_read_errors() {
+    install_test_store();
+    let _fault = fail_test_operation("q996-absence-unreadable", "new", TestOperation::Read);
+    let err = require_absent("q996-absence-unreadable", "new").unwrap_err();
+    assert!(err.to_string().contains("inert injected Read failure"));
+}
