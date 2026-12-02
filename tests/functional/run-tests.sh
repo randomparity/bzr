@@ -66,6 +66,8 @@ FUNC_HOME_ORIG="${HOME:-}"
 FUNC_XDG_ORIG_SET="${XDG_CONFIG_HOME+x}"
 FUNC_HOME_ORIG_SET="${HOME+x}"
 export XDG_CONFIG_HOME="$FUNC_CONFIG_DIR"
+# BZR_CONFIG takes precedence over XDG_CONFIG_HOME and may name a caller's config.
+unset BZR_CONFIG
 FUNC_ATTACH_FILE="$FUNC_CONFIG_DIR/attach.txt"
 FUNC_DOWNLOAD_FILE="$FUNC_CONFIG_DIR/downloaded.txt"
 FUNC_PRIVATE_HYBRID_FILE="$FUNC_CONFIG_DIR/private-hybrid.txt"
