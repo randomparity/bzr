@@ -241,12 +241,12 @@ pub struct Cli {
 
     /// Use an alternate config file instead of the default.
     ///
-    /// Points bzr at a specific `config.toml` for both reads and writes,
-    /// sandboxing the invocation from the user's normal config. Takes
-    /// precedence over the `BZR_CONFIG` environment variable, which in turn
-    /// overrides the default `$XDG_CONFIG_HOME/bzr/config.toml` (or the
-    /// platform config directory). Useful for CI, throwaway agent runs, and
-    /// per-profile configs.
+    /// A separate file isolates configuration reads and writes. If this path
+    /// aliases the standard file and a credential helper runs, connection
+    /// metadata and saved queries from that connection are written to the
+    /// standard path. Takes precedence over `BZR_CONFIG`, which overrides
+    /// the default `$XDG_CONFIG_HOME/bzr/config.toml` (or the platform config
+    /// directory).
     #[arg(long, value_name = "PATH", global = true)]
     pub config: Option<std::path::PathBuf>,
 
@@ -464,11 +464,11 @@ pub(crate) enum Commands {
     /// `~/.config/bzr/config.toml` (or `$XDG_CONFIG_HOME/bzr/config.toml`).
     /// They make no network calls and do not require a server to be
     /// reachable. Auth credentials may be stored inline (`--api-key`),
-    /// in an environment variable (`--api-key-env`), or in the OS
-    /// keychain (`set-keyring`).
+    /// through an environment variable (`--api-key-env`), a command
+    /// (`--api-key-command`), or the OS keychain (`set-keyring`).
     ///
     /// `config show` redacts API keys and prints credential indirection
-    /// (env-var name or keychain entry) without reading the secret.
+    /// (environment name, helper argv or keychain entry) without reading the secret.
     ///
     /// Examples:
     ///

@@ -210,7 +210,7 @@ pub(crate) async fn validate_bug_fields(
         return Ok(());
     }
     let server_name = client.server_name();
-    let config_path = ctx.config_path_override();
+    let config_path = ctx.connected_config_path(client);
     if let Some(cached) = cached_names(config_path, server_name) {
         let cached: BTreeSet<&str> = cached.iter().map(String::as_str).collect();
         if unknown.iter().all(|key| cached.contains(key)) {

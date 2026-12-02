@@ -1,5 +1,6 @@
 use crate::cli::SearchArgs;
 use crate::client::BugzillaClient;
+use crate::commands::runtime::invocation::context::InferredServer;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::search::execution::{
     FieldPreflight, SearchColumns, SearchExecutionPlan, SearchSaveAction,
@@ -14,7 +15,7 @@ use crate::types::query::SavedQuery;
 /// The client plus the query to run, and any `--save-as` query to persist
 /// afterwards. Produced by [`resolve_client_and_params`] from either the
 /// `--from-url` or the quicksearch path.
-type SearchPlan = (BugzillaClient, SearchParams, Option<(String, SavedQuery)>);
+type SearchPlan = (BugzillaClient, SearchParams, Option<SearchSaveAction>);
 
 /// Default cap on bugs returned by a search when neither the URL nor `--limit`
 /// specifies one. Keeps unbounded `bug search` invocations from pulling an
@@ -28,7 +29,8 @@ fn resolve_save_info(
     save_as: Option<&String>,
     suggested_name: Option<String>,
     parsed_query: &SavedQuery,
-) -> Result<Option<(String, SavedQuery)>> {
+    source_hostname: String,
+) -> Result<Option<SearchSaveAction>> {
     let Some(raw_name) = save_as else {
         return Ok(None);
     };
@@ -43,7 +45,11 @@ fn resolve_save_info(
     } else {
         raw_name.clone()
     };
-    Ok(Some((name, parsed_query.clone())))
+    Ok(Some(SearchSaveAction {
+        name,
+        query: parsed_query.clone(),
+        source_hostname,
+    }))
 }
 
 /// Convert a parsed URL's query into `SearchParams`, applying CLI overrides
@@ -126,10 +132,18 @@ async fn resolve_client_and_params(args: &SearchArgs, ctx: &CommandContext) -> R
         &config,
         ctx.inline_server().map(|server| server.url.as_str()),
     )?;
-    let effective_server = ctx.server().or(parsed.query.server.as_deref());
-    let url_ctx = ctx.with_server(effective_server);
+    let url_ctx = ctx.with_server_selection(
+        None,
+        parsed.query.server.as_deref(),
+        InferredServer::UrlHost(parsed.hostname.clone()),
+    );
     let client = crate::commands::runtime::shared::connect_and_configure(&url_ctx).await?;
-    let save_info = resolve_save_info(args.save_as.as_ref(), parsed.suggested_name, &parsed.query)?;
+    let save_info = resolve_save_info(
+        args.save_as.as_ref(),
+        parsed.suggested_name,
+        &parsed.query,
+        parsed.hostname,
+    )?;
     let mut params = build_params_from_url(
         parsed.query,
         args.limit,
@@ -158,7 +172,7 @@ pub(super) async fn handle(
     let offset = args.page_args.offset;
     ensure_no_paging_with_count(args.count, offset, args.page_args.paginate)?;
 
-    let (client, mut params, save_info) = resolve_client_and_params(args, ctx).await?;
+    let (client, mut params, save) = resolve_client_and_params(args, ctx).await?;
     crate::commands::runtime::search::paging::resolve_page_window(&mut params, offset);
     let columns = SearchColumns::from_params(&params);
     let field_preflight = if args.from_url.is_some() {
@@ -166,7 +180,6 @@ pub(super) async fn handle(
     } else {
         FieldPreflight::AlreadyDone
     };
-    let save = save_info.map(|(name, query)| SearchSaveAction { name, query });
     crate::commands::runtime::search::execution::execute(
         SearchExecutionPlan {
             client: &client,

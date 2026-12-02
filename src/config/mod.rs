@@ -1,3 +1,4 @@
+mod file_identity;
 mod model;
 mod store;
 

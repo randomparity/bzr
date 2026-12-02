@@ -119,11 +119,10 @@ pub(super) fn handle(
         crate::validation::parse_optional_date(created_since.as_deref(), "--created-since")?;
     let last_change_time =
         crate::validation::parse_optional_date(changed_since.as_deref(), "--changed-since")?;
-    let replacement = from_url
-        .as_deref()
-        .map(|url_str| {
-            saved_query_from_url(
-                url_str,
+    Config::update_locked_at(ctx.config_path_override(), |config| {
+        if let Some(url) = from_url {
+            let query = saved_query_from_url(
+                url,
                 UrlQueryOverrides {
                     limit: *limit,
                     fields: fields.as_deref(),
@@ -132,13 +131,8 @@ pub(super) fn handle(
                     last_change_time: last_change_time.as_deref(),
                     sort_args,
                 },
-                ctx.config_path_override(),
-            )
-        })
-        .transpose()?;
-
-    Config::update_locked_at(ctx.config_path_override(), |config| {
-        if let Some(query) = replacement {
+                config,
+            )?;
             if !config.queries.contains_key(name.as_str()) {
                 return Err(BzrError::config(format!("query '{name}' not found")));
             }

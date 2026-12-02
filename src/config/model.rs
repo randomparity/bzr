@@ -38,6 +38,8 @@ pub struct ServerConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key_env: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key_command: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key_keyring: Option<KeyringRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
@@ -144,6 +146,7 @@ impl KeyringRef {
 pub enum CredentialSourceKind {
     Inline,
     Env,
+    Command,
     Keyring,
     Token,
 }
@@ -152,6 +155,7 @@ pub enum CredentialSourceKind {
 pub enum CredentialSource<'a> {
     Inline(&'a str),
     EnvVar(&'a str),
+    Command(&'a [String]),
     Keyring {
         service: &'a str,
         account: KeyringAccount<'a>,
@@ -172,10 +176,31 @@ impl CredentialSource<'_> {
         match self {
             CredentialSource::Inline(_) => CredentialSourceKind::Inline,
             CredentialSource::EnvVar(_) => CredentialSourceKind::Env,
+            CredentialSource::Command(_) => CredentialSourceKind::Command,
             CredentialSource::Keyring { .. } => CredentialSourceKind::Keyring,
             CredentialSource::Token(_) => CredentialSourceKind::Token,
         }
     }
+}
+
+fn validate_command_argv(argv: &[String]) -> Result<()> {
+    let Some(program) = argv.first().filter(|program| !program.trim().is_empty()) else {
+        return Err(BzrError::config(
+            "api_key_command needs a nonempty program name",
+        ));
+    };
+    if program.chars().any(char::is_control) || argv.iter().any(|arg| arg.contains('\0')) {
+        return Err(BzrError::config(
+            "remove control characters from the program and NUL from argv",
+        ));
+    }
+    let path = std::path::Path::new(program);
+    if !path.is_absolute() && path.file_name() != Some(path.as_os_str()) {
+        return Err(BzrError::config(
+            "use a bare program name or an absolute path in api_key_command",
+        ));
+    }
+    Ok(())
 }
 
 impl ServerConfig {
@@ -217,6 +242,7 @@ impl ServerConfig {
     pub fn credential_source(&self) -> Result<Option<CredentialSource<'_>>> {
         let count = usize::from(self.api_key.is_some())
             + usize::from(self.api_key_env.is_some())
+            + usize::from(self.api_key_command.is_some())
             + usize::from(self.api_key_keyring.is_some())
             + usize::from(self.token.is_some());
         match count {
@@ -226,6 +252,9 @@ impl ServerConfig {
                     Ok(Some(CredentialSource::Inline(api_key)))
                 } else if let Some(var_name) = self.api_key_env.as_deref() {
                     Ok(Some(CredentialSource::EnvVar(var_name)))
+                } else if let Some(argv) = self.api_key_command.as_deref() {
+                    validate_command_argv(argv)?;
+                    Ok(Some(CredentialSource::Command(argv)))
                 } else if let Some(token) = self.token.as_deref() {
                     Ok(Some(CredentialSource::Token(token)))
                 } else {
@@ -244,7 +273,7 @@ impl ServerConfig {
             }
             _ => Err(BzrError::config(
                 "server config cannot define multiple API key sources or tokens \
-                 (api_key, api_key_env, api_key_keyring, token)",
+                 (api_key, api_key_env, api_key_command, api_key_keyring, token)",
             )),
         }
     }
@@ -289,6 +318,17 @@ impl ServerConfig {
 }
 
 impl Config {
+    pub(crate) fn server_name_for_hostname(&self, hostname: &str) -> Option<&str> {
+        // Multiple names can share a host. HashMap order changes on each config load.
+        self.servers
+            .iter()
+            .filter_map(|(name, server)| {
+                let url = url::Url::parse(&server.url).ok()?;
+                (url.host_str() == Some(hostname)).then_some(name.as_str())
+            })
+            .min()
+    }
+
     pub fn resolve_server<'a>(
         &'a self,
         server_name: Option<&'a str>,

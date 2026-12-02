@@ -57,6 +57,11 @@ pub(super) fn handle(
             "server '{name}' already uses a keyring credential source"
         )));
     }
+    if source_kind == crate::config::CredentialSourceKind::Command {
+        return Err(crate::error::BzrError::config(format!(
+            "server '{name}' uses a dynamic api_key_command; use config set-keyring to replace it"
+        )));
+    }
     if source_kind == crate::config::CredentialSourceKind::Token {
         return Err(crate::error::BzrError::config(format!(
             "server '{name}' uses a login token; token keyring storage is not supported"

@@ -37,6 +37,7 @@ struct Sv {
     url: String,
     api_key: Option<String>,
     api_key_env: Option<String>,
+    api_key_command: Option<String>,
     email: Option<String>,
     auth_method: Option<AuthMethod>,
     tls_insecure: bool,
@@ -61,6 +62,7 @@ impl Sv {
             url: self.url,
             api_key: self.api_key,
             api_key_env: self.api_key_env,
+            api_key_command: self.api_key_command,
             email: self.email,
             auth_method: self.auth_method,
             tls_insecure: self.tls_insecure,
@@ -399,4 +401,60 @@ async fn tls_insecure_acknowledgment_replacement() {
     .unwrap_err();
     assert!(err.to_string().contains("requires tls_insecure"));
     assert_eq!(std::fs::read(&config_path).unwrap(), before);
+}
+
+#[tokio::test]
+async fn credential_command_set_show_and_migration_are_passive() {
+    let (_tmp, path) = setup_empty_isolated_env();
+    let ctx = ctx_at(&path, OutputFormat::Json);
+    let argv = r#"["never-execute-bzr-fixture","--value","two words",""]"#;
+    let action = Sv {
+        api_key_command: Some(argv.into()),
+        ..Sv::new("work", "https://example.test")
+    }
+    .into_action();
+    let mut io = CapturedIo::new();
+    execute(&action, &ctx, &mut io.writers()).await.unwrap();
+    let saved = load_config_at(&path);
+    assert_eq!(
+        saved.servers["work"].api_key_command.as_ref().unwrap()[3],
+        ""
+    );
+    let mut io = CapturedIo::new();
+    execute(&ConfigAction::Show, &ctx, &mut io.writers())
+        .await
+        .unwrap();
+    assert!(io.out_str().contains("never-execute-bzr-fixture"));
+    let show: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
+    assert_eq!(show["data"]["servers"]["work"]["api_key_source"], "command");
+    let migration = ConfigAction::MigrateToKeyring {
+        yes: true,
+        name: "work".into(),
+        service: None,
+        account: None,
+    };
+    let err = execute(&migration, &ctx, &mut io.writers())
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("dynamic api_key_command"));
+}
+
+#[tokio::test]
+async fn credential_command_invalid_json_does_not_create_server() {
+    let (_tmp, path) = setup_empty_isolated_env();
+    let action = Sv {
+        api_key_command: Some("invalid".into()),
+        ..Sv::new("work", "https://example.test")
+    }
+    .into_action();
+    let mut io = CapturedIo::new();
+    let err = execute(
+        &action,
+        &ctx_at(&path, OutputFormat::Json),
+        &mut io.writers(),
+    )
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("JSON array of strings"));
+    assert!(!path.exists());
 }

@@ -218,6 +218,8 @@ jobs:
           key: aarch64-pc-windows-msvc
       - name: Check
         run: cargo check --locked --target aarch64-pc-windows-msvc
+      - name: Test native credential helper lifecycle
+        run: cargo test --locked --features test-helpers --test credential_command
 
   macos-keyring:
     name: macOS keychain

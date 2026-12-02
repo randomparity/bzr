@@ -28,12 +28,30 @@ impl Config {
                 return Ok(PathBuf::from(env_path));
             }
         }
+        Self::standard_path()
+    }
+
+    fn standard_path() -> Result<PathBuf> {
         let config_dir = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
             .or_else(dirs::config_dir)
             .ok_or_else(|| BzrError::config("cannot determine config directory"))?;
         Ok(config_dir.join("bzr").join("config.toml"))
+    }
+
+    /// Return the path to read again after establishing authority for a command source.
+    pub(crate) fn trusted_command_path_at(path_override: Option<&Path>) -> Result<PathBuf> {
+        let selected = Self::path_at(path_override)?;
+        let standard = Self::standard_path()?;
+        if selected == standard {
+            return Ok(standard);
+        }
+        match super::file_identity::same_file(&selected, &standard) {
+            Ok(true) => Ok(standard),
+            Ok(false) => Err(BzrError::config("api_key_command requires the standard bzr config or an alias of that file; configure the named server there")),
+            Err(error) => Err(BzrError::config(format!("cannot verify the standard bzr config for api_key_command: {error}; configure the named server in the standard file"))),
+        }
     }
 
     fn ensure_config_dir_at(path_override: Option<&Path>) -> Result<PathBuf> {

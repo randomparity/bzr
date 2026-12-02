@@ -163,6 +163,7 @@ fn config_view_from_config_masks_key_and_includes_flags() {
             email: Some("admin@example.com".into()),
             api_key: Some("1234567890abcdef".into()),
             api_key_env: None,
+            api_key_command: None,
             api_key_keyring: None,
             token: None,
             auth_method: Some(AuthMethod::Header),
@@ -211,6 +212,7 @@ fn config_view_from_config_shows_env_backed_keys_without_resolving() {
             email: None,
             api_key: None,
             api_key_env: Some("BZR_API_KEY".into()),
+            api_key_command: None,
             api_key_keyring: None,
             token: None,
             auth_method: None,
@@ -255,6 +257,7 @@ fn config_view_displays_missing_api_key_source_as_none() {
             email: None,
             api_key: None,
             api_key_env: None,
+            api_key_command: None,
             api_key_keyring: None,
             token: None,
             auth_method: None,
@@ -295,6 +298,7 @@ fn server_display_info_keyring_source() {
         url: "https://example.com".into(),
         api_key: None,
         api_key_env: None,
+        api_key_command: None,
         api_key_keyring: Some(crate::config::KeyringRef {
             service: Some("bzr".into()),
             account: Some("prod".into()),
@@ -358,6 +362,7 @@ fn display_server_with_tls_pin() {
             email: None,
             api_key: Some("1234567890abcdef".into()),
             api_key_env: None,
+            api_key_command: None,
             api_key_keyring: None,
             token: None,
             auth_method: Some(AuthMethod::Header),
@@ -409,12 +414,14 @@ fn display_credential_source_as_str_maps_each_variant_to_its_label() {
     let labels = [
         DisplayCredentialSource::Inline.as_str(),
         DisplayCredentialSource::Env.as_str(),
+        DisplayCredentialSource::Command.as_str(),
+        DisplayCredentialSource::Token.as_str(),
         DisplayCredentialSource::Keyring.as_str(),
         DisplayCredentialSource::None.as_str(),
         DisplayCredentialSource::Invalid.as_str(),
     ];
     let unique: std::collections::HashSet<_> = labels.iter().collect();
-    assert_eq!(unique.len(), 5, "all five as_str labels must be distinct");
+    assert_eq!(unique.len(), labels.len(), "source labels must be distinct");
 }
 
 fn make_display_info(
@@ -528,6 +535,7 @@ fn server_display_info_keyring_source_default_account() {
         url: "https://example.com".into(),
         api_key: None,
         api_key_env: None,
+        api_key_command: None,
         api_key_keyring: Some(crate::config::KeyringRef {
             service: None,
             account: None,

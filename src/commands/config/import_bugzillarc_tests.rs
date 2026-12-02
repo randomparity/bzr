@@ -403,7 +403,7 @@ fn new_server_name_is_sanitized_and_avoids_collisions() {
 }
 
 #[test]
-fn importing_api_key_replaces_other_credential_sources() {
+fn importing_api_key_replaces_credential_command_and_other_sources() {
     let sections = parse_sections(
         "[DEFAULT]\nurl=https://bugs.example.test\napi_key=key\n",
         Path::new("fixture"),
@@ -412,6 +412,7 @@ fn importing_api_key_replaces_other_credential_sources() {
     let server = &resolved_servers(&sections).unwrap()[0];
     let mut config = ServerConfig {
         api_key_env: Some("BZR_API_KEY".into()),
+        api_key_command: Some(vec!["old-helper".into()]),
         api_key_keyring: Some(KeyringRef::default()),
         token: Some("old-token".into()),
         ..ServerConfig::default()
@@ -421,6 +422,7 @@ fn importing_api_key_replaces_other_credential_sources() {
 
     assert_eq!(config.api_key.as_deref(), Some("key"));
     assert!(config.api_key_env.is_none());
+    assert!(config.api_key_command.is_none());
     assert!(config.api_key_keyring.is_none());
     assert!(config.token.is_none());
 }

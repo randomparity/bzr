@@ -46,6 +46,7 @@ fn parse_config_set_server_minimal_defaults() {
             url,
             api_key,
             api_key_env,
+            api_key_command,
             email,
             auth_method,
             tls_insecure,
@@ -59,6 +60,7 @@ fn parse_config_set_server_minimal_defaults() {
             assert_eq!(url, "https://bz.example.com");
             assert!(api_key.is_none());
             assert!(api_key_env.is_none());
+            assert!(api_key_command.is_none());
             assert!(email.is_none());
             assert!(auth_method.is_none());
             assert!(!tls_insecure);
@@ -559,4 +561,27 @@ fn tls_insecure_acknowledgment_cli_contract() {
         parse_error_kind(&missing),
         ErrorKind::MissingRequiredArgument
     );
+}
+
+#[test]
+fn credential_command_rejects_other_source_and_clear_flags() {
+    for conflicting in [
+        vec!["--api-key", "fixture"],
+        vec!["--api-key-env", "FIXTURE_KEY"],
+        vec!["--tls-pin-clear"],
+    ] {
+        let mut args = vec![
+            "bzr",
+            "config",
+            "set-server",
+            "work",
+            "--url",
+            "https://example.test",
+            "--api-key-command",
+            r#"["fixture","--flag",""]"#,
+        ];
+        assert!(Cli::try_parse_from(&args).is_ok());
+        args.extend(conflicting);
+        assert!(Cli::try_parse_from(args).is_err());
+    }
 }

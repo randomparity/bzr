@@ -74,3 +74,40 @@ fn api_mode_getter_returns_configured_value() {
     let ctx = CommandContext::new(None, OutputFormat::Table, Some(ApiMode::Rest));
     assert_eq!(ctx.api(), Some(ApiMode::Rest));
 }
+
+#[test]
+#[expect(
+    clippy::expect_used,
+    reason = "the configuration is a literal test fixture"
+)]
+fn credential_command_rechecks_implicit_selection_in_the_trusted_config() {
+    use crate::config::Config;
+    let trusted: Config = toml::from_str(
+        r#"
+default_server = "ordinary"
+[servers.ordinary]
+url = "https://ordinary.example.test"
+[servers.work]
+url = "https://work.example.test"
+[servers.other]
+url = "https://ordinary.example.test/other"
+[queries.triage]
+server = "ordinary"
+"#,
+    )
+    .expect("valid test config");
+    let ctx = CommandContext::new(None, OutputFormat::Json, None);
+    for origin in [
+        InferredServer::UrlHost("ordinary.example.test".into()),
+        InferredServer::SavedQuery("triage".into()),
+    ] {
+        let old = ctx.with_server_selection(None, Some("work"), origin.clone());
+        assert!(old.verify_inferred_server(&trusted).is_err());
+        let correct = ctx.with_server_selection(None, Some("ordinary"), origin.clone());
+        assert!(correct.verify_inferred_server(&trusted).is_ok());
+        let explicit = ctx.with_server_selection(Some("work"), Some("ordinary"), origin);
+        assert!(explicit.verify_inferred_server(&trusted).is_ok());
+    }
+    let missing = ctx.with_server_selection(None, None, InferredServer::SavedQuery("gone".into()));
+    assert!(missing.verify_inferred_server(&trusted).is_err());
+}

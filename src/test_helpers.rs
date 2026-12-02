@@ -259,6 +259,7 @@ pub async fn seed_inline_server_at(
             url: url.into(),
             api_key: Some(api_key.into()),
             api_key_env: None,
+            api_key_command: None,
             email: None,
             auth_method: None,
             tls_insecure: false,

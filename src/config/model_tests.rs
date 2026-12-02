@@ -126,3 +126,21 @@ fn tls_insecure_acknowledgment_model_contract() {
     )
     .is_err());
 }
+
+#[test]
+fn credential_command_counts_as_a_source_and_validates_argv() {
+    let config: super::ServerConfig = toml::from_str(
+        r#"url = "https://example.test"
+api_key = "fixture"
+api_key_command = ["fixture-helper", "read"]"#,
+    )
+    .expect("valid test TOML");
+    assert!(config.validate("sample").is_err());
+    for argv in ["[]", r#"[""]"#, r#"["   "]"#, r#"["./relative"]"#] {
+        let server: super::ServerConfig = toml::from_str(&format!(
+            "url = 'https://example.test'\napi_key_command = {argv}"
+        ))
+        .expect("valid test TOML");
+        assert!(server.validate("sample").is_err(), "{argv}");
+    }
+}

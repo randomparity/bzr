@@ -10,6 +10,8 @@
 //! the same shape as the auth-method / API-mode / server-version state that
 //! `connection::detect` already persists.
 
+use std::path::Path;
+
 use crate::client::BugzillaClient;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::config::Config;
@@ -56,10 +58,11 @@ pub(crate) async fn require_server_capability(
     // Resolve the configured entry once: both the message label and the cache
     // read come from it, and a second load could disagree with the first.
     // An inline `--server-url` connection has no entry at all.
+    let config_path = ctx.connected_config_path(client);
     let configured = if ctx.inline_server().is_some() {
         None
     } else {
-        cached_server_name_and_extensions(ctx)
+        cached_server_name_and_extensions(config_path, ctx.server())
     };
     let server = server_label(ctx, configured.as_ref());
     let subject = Subject {
@@ -68,7 +71,7 @@ pub(crate) async fn require_server_capability(
         server: &server,
     };
     let Resolved { extensions, cached } =
-        resolve_extensions(ctx, client, configured, &subject).await?;
+        resolve_extensions(config_path, client, configured, &subject).await?;
     if extensions.iter().any(|name| name == capability) {
         Ok(())
     } else {
@@ -105,7 +108,7 @@ fn server_label(ctx: &CommandContext, configured: Option<&CachedServer>) -> Stri
 /// A probe failure is an `Err`, never an empty list, so the caller cannot
 /// accidentally treat "could not ask" as "not supported".
 async fn resolve_extensions(
-    ctx: &CommandContext,
+    config_path: Option<&Path>,
     client: &BugzillaClient,
     cached_server: Option<CachedServer>,
     subject: &Subject<'_>,
@@ -137,7 +140,7 @@ async fn resolve_extensions(
     // connection and an unreadable config both reach here with nothing to
     // write, and neither should be told its answer was cached.
     let cached = cached_server
-        .is_some_and(|server| persist_extensions(ctx, &server, client.base_url(), &names));
+        .is_some_and(|server| persist_extensions(config_path, &server, client.base_url(), &names));
     Ok(Resolved {
         extensions: names,
         cached,
@@ -155,9 +158,12 @@ struct Resolved {
 /// A configuration that cannot be read or has no resolvable server is not this
 /// helper's problem to report — the connection it was handed already succeeded —
 /// so it degrades to an uncached probe rather than failing the command here.
-fn cached_server_name_and_extensions(ctx: &CommandContext) -> Option<CachedServer> {
-    let config = Config::load_at(ctx.config_path_override()).ok()?;
-    let (name, srv) = config.resolve_server(ctx.server()).ok()?;
+fn cached_server_name_and_extensions(
+    config_path: Option<&Path>,
+    selected: Option<&str>,
+) -> Option<CachedServer> {
+    let config = Config::load_at(config_path).ok()?;
+    let (name, srv) = config.resolve_server(selected).ok()?;
     // Trust the cache only while it still describes this URL *and* was written
     // against the same capability allowlist. A name re-pointed at another host
     // would otherwise inherit an answer that lets the gate pass for a server
@@ -207,14 +213,14 @@ fn known_capabilities() -> Vec<String> {
 /// against — not a value re-read from config, which can have changed since the
 /// connection was built.
 fn persist_extensions(
-    ctx: &CommandContext,
+    config_path: Option<&Path>,
     server: &CachedServer,
     probed_url: &str,
     names: &[String],
 ) -> bool {
     let server_name = server.name.as_str();
     let mut written = false;
-    let result = Config::update_locked_at(ctx.config_path_override(), |config| {
+    let result = Config::update_locked_at(config_path, |config| {
         if let Some(srv) = config.servers.get_mut(server_name) {
             // The entry may have been re-pointed between connect and this
             // write. Stamping the new URL onto an answer probed from the old

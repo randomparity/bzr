@@ -74,6 +74,9 @@ version = "=0.12.28"
 features = ["json", "rustls-tls-native-roots"]
 default-features = false
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "=1.1.6", features = ["fs"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "=1.0.2", features = ["keychain"], optional = true }
 
@@ -83,12 +86,14 @@ features = ["crypto-rust"]
 optional = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Pipes"] }
 windows-native-keyring-store = { version = "=1.1.0", optional = true }
 
 [dev-dependencies]
 proptest = "1"
 rcgen = "0.14"
 tempfile = "3"
+tokio = { version = "=1.54.1", features = ["process"] }
 wiremock = ">=0.6, <0.6.6"
 bzr = { path = ".", features = ["test-helpers"], default-features = false }
 # No-op proc-macro for `#[mutants::skip]`. Used in a few places where

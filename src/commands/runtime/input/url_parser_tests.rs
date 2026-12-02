@@ -10,6 +10,7 @@ fn make_server_config(server_url: &str) -> ServerConfig {
         url: server_url.into(),
         api_key: None,
         api_key_env: None,
+        api_key_command: None,
         api_key_keyring: None,
         token: None,
         email: None,
@@ -404,14 +405,14 @@ fn parse_url_only_raw_params() {
 #[test]
 fn find_server_by_hostname_matches() {
     let config = make_config("https://bugzilla.example.com");
-    let result = find_server_by_hostname(&config, "bugzilla.example.com");
+    let result = config.server_name_for_hostname("bugzilla.example.com");
     assert_eq!(result, Some("test"));
 }
 
 #[test]
 fn find_server_by_hostname_no_match() {
     let config = make_config("https://bugzilla.example.com");
-    let result = find_server_by_hostname(&config, "other.example.com");
+    let result = config.server_name_for_hostname("other.example.com");
     assert!(result.is_none());
 }
 

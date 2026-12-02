@@ -16,6 +16,7 @@ pub(super) struct SetServerArgs<'a> {
     pub(super) url: &'a str,
     pub(super) api_key: Option<&'a str>,
     pub(super) api_key_env: Option<&'a str>,
+    pub(super) api_key_command: Option<&'a str>,
     pub(super) email: Option<&'a str>,
     pub(super) auth_method: Option<crate::types::transport::AuthMethod>,
     pub(super) tls_insecure: bool,
@@ -24,6 +25,29 @@ pub(super) struct SetServerArgs<'a> {
     pub(super) tls_pin_sha256: Option<&'a str>,
     pub(super) tls_pin_now: bool,
     pub(super) tls_pin_clear: bool,
+}
+
+impl SetServerArgs<'_> {
+    fn parse_command_source(&self) -> Result<Option<Vec<String>>> {
+        if [self.api_key, self.api_key_env, self.api_key_command]
+            .iter()
+            .flatten()
+            .count()
+            > 1
+        {
+            return Err(crate::error::BzrError::input(
+                "provide at most one of --api-key, --api-key-env, or --api-key-command".into(),
+            ));
+        }
+        self.api_key_command
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|_| {
+                crate::error::BzrError::input(
+                    "--api-key-command requires a JSON array of strings".into(),
+                )
+            })
+    }
 }
 
 pub(super) async fn handle(
@@ -36,6 +60,7 @@ pub(super) async fn handle(
         url,
         api_key,
         api_key_env,
+        api_key_command,
         email,
         auth_method,
         tls_insecure,
@@ -46,28 +71,11 @@ pub(super) async fn handle(
         tls_pin_clear,
     } = *args;
 
-    // Handle --tls-pin-clear: clear pinning fields on an existing server.
     if tls_pin_clear {
-        Config::update_locked_at(ctx.config_path_override(), |config| {
-            let server = config.servers.get_mut(name).ok_or_else(|| {
-                crate::error::BzrError::config(format!(
-                    "server '{name}' not found — nothing to clear"
-                ))
-            })?;
-            server.tls_pin_sha256 = None;
-            server.tls_pin_issuer = None;
-            server.tls_pin_issuer_der = None;
-            Ok(())
-        })?;
-        let _ = writeln!(w.err, "Certificate pin cleared for server '{name}'.");
-        return Ok(());
+        return clear_pin(name, ctx, w);
     }
 
-    if api_key.is_some() && api_key_env.is_some() {
-        return Err(crate::error::BzrError::input(
-            "provide at most one of --api-key or --api-key-env".into(),
-        ));
-    }
+    let parsed_command = args.parse_command_source()?;
     let is_update = Config::load_at(ctx.config_path_override())?
         .servers
         .contains_key(name);
@@ -75,6 +83,7 @@ pub(super) async fn handle(
         url: url.to_owned(),
         api_key: api_key.map(str::to_owned),
         api_key_env: api_key_env.map(str::to_owned),
+        api_key_command: parsed_command,
         email: email.map(str::to_owned),
         auth_method,
         // Mark an explicit `--auth-method` as a deliberate pin so a later
@@ -126,6 +135,8 @@ pub(super) async fn handle(
     }
     if let Some(var_name) = api_key_env {
         let _ = write!(human, "\nAPI key source: env var {var_name}");
+    } else if api_key_command.is_some() {
+        human.push_str("\nAPI key source: command");
     } else if api_key.is_some() {
         human.push_str("\nAPI key source: inline config value");
     } else {
@@ -139,6 +150,20 @@ pub(super) async fn handle(
         ctx.format(),
         w.out,
     );
+    Ok(())
+}
+
+fn clear_pin(name: &str, ctx: &CommandContext, w: &mut Writers<'_>) -> Result<()> {
+    Config::update_locked_at(ctx.config_path_override(), |config| {
+        let server = config.servers.get_mut(name).ok_or_else(|| {
+            crate::error::BzrError::config(format!("server '{name}' not found — nothing to clear"))
+        })?;
+        server.tls_pin_sha256 = None;
+        server.tls_pin_issuer = None;
+        server.tls_pin_issuer_der = None;
+        Ok(())
+    })?;
+    let _ = writeln!(w.err, "Certificate pin cleared for server '{name}'.");
     Ok(())
 }
 

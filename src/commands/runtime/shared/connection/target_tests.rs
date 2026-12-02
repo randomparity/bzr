@@ -134,8 +134,8 @@ api_mode = "rest"
 
 // ── resolve_connect_target email field ───────────────────────────
 
-#[test]
-fn resolve_connect_target_inline_server_carries_email() {
+#[tokio::test]
+async fn resolve_connect_target_inline_server_carries_email() {
     // Kills the `delete field email from ServerConfig` mutant in
     // `resolve_connect_target`: asserts that an inline server's email flows
     // into the ConnectContext so it reaches email_hint().
@@ -152,7 +152,7 @@ fn resolve_connect_target_inline_server_carries_email() {
     )
     .with_inline_server(Some(inline));
 
-    let target = super::resolve_connect_target(&ctx_cmd).unwrap();
+    let target = super::resolve_connect_target(&ctx_cmd).await.unwrap();
     assert_eq!(
         target.ctx.email_hint(),
         Some("user@example.com"),
@@ -160,8 +160,8 @@ fn resolve_connect_target_inline_server_carries_email() {
     );
 }
 
-#[test]
-fn resolve_connect_target_inline_server_is_ephemeral_and_uncached() {
+#[tokio::test]
+async fn resolve_connect_target_inline_server_is_ephemeral_and_uncached() {
     let inline = crate::commands::runtime::invocation::InlineServer {
         url: "https://bugzilla.example.com".into(),
         api_key_env: None,
@@ -179,7 +179,7 @@ fn resolve_connect_target_inline_server_is_ephemeral_and_uncached() {
     .with_config_path_override(Some(PathBuf::from("/tmp/must-not-be-read.toml")))
     .with_inline_server(Some(inline));
 
-    let target = super::resolve_connect_target(&ctx_cmd).unwrap();
+    let target = super::resolve_connect_target(&ctx_cmd).await.unwrap();
 
     assert!(!target.ctx.persist);
     assert!(target.ctx.config_path_override.is_none());
@@ -189,8 +189,8 @@ fn resolve_connect_target_inline_server_is_ephemeral_and_uncached() {
     assert!(target.pin_current_cert);
 }
 
-#[test]
-fn resolve_connect_target_config_server_is_persistent_and_uses_cached_modes() {
+#[tokio::test]
+async fn resolve_connect_target_config_server_is_persistent_and_uses_cached_modes() {
     let tmp = tempfile::TempDir::new().unwrap();
     let config_path = crate::test_helpers::write_config_to(
         &tmp,
@@ -214,7 +214,7 @@ auth_method_source = "differential-probe"
     )
     .with_config_path_override(Some(config_path.clone()));
 
-    let target = super::resolve_connect_target(&ctx_cmd).unwrap();
+    let target = super::resolve_connect_target(&ctx_cmd).await.unwrap();
 
     assert!(target.ctx.persist);
     assert_eq!(
@@ -231,17 +231,17 @@ auth_method_source = "differential-probe"
 /// Resolve a config target whose `[servers.test]` entry carries `extra`,
 /// returning the cached auth method and whether the target was flagged as
 /// needing a stamp refresh.
-fn resolve_with(extra: &str) -> (Option<crate::types::AuthMethod>, bool) {
-    let target = target_for(extra);
+async fn resolve_with(extra: &str) -> (Option<crate::types::AuthMethod>, bool) {
+    let target = target_for(extra).await;
     (target.cached_auth, target.auth_stamp_refresh)
 }
 
 /// Resolve a config target whose `[servers.test]` entry carries `extra`.
-fn cached_auth_for(extra: &str) -> Option<crate::types::AuthMethod> {
-    target_for(extra).cached_auth
+async fn cached_auth_for(extra: &str) -> Option<crate::types::AuthMethod> {
+    target_for(extra).await.cached_auth
 }
 
-fn target_for(extra: &str) -> super::ConnectTarget {
+async fn target_for(extra: &str) -> super::ConnectTarget {
     let tmp = tempfile::TempDir::new().unwrap();
     let config_path = crate::test_helpers::write_config_to(
         &tmp,
@@ -265,65 +265,65 @@ api_mode = "rest"
     )
     .with_config_path_override(Some(config_path));
 
-    super::resolve_connect_target(&ctx_cmd).unwrap()
+    super::resolve_connect_target(&ctx_cmd).await.unwrap()
 }
 
-#[test]
-fn resolve_config_target_flags_only_an_unstamped_entry_for_a_stamp_refresh() {
+#[tokio::test]
+async fn resolve_config_target_flags_only_an_unstamped_entry_for_a_stamp_refresh() {
     // The flag marks a server that connected without touching config before the
     // stamp existed, so its stamp write may fail without failing the command.
     // It must not be set for an entry that is already trusted, or a real
     // persistence failure on a normal detect would be swallowed.
-    assert_eq!(resolve_with(""), (None, true));
+    assert_eq!(resolve_with("").await, (None, true));
     assert_eq!(
-        resolve_with("auth_method_source = \"from-the-future\""),
+        resolve_with("auth_method_source = \"from-the-future\"").await,
         (None, true)
     );
     assert_eq!(
-        resolve_with("auth_method_source = \"differential-probe\""),
+        resolve_with("auth_method_source = \"differential-probe\"").await,
         (Some(crate::types::AuthMethod::Header), false)
     );
     assert_eq!(
-        resolve_with("auth_method_source = \"pinned\""),
+        resolve_with("auth_method_source = \"pinned\"").await,
         (Some(crate::types::AuthMethod::Header), false)
     );
 }
 
-#[test]
-fn resolve_config_target_reports_no_cached_auth_for_an_unstamped_entry() {
+#[tokio::test]
+async fn resolve_config_target_reports_no_cached_auth_for_an_unstamped_entry() {
     // The two calls differ only in the stamp, so the assertion isolates it.
     assert_eq!(
-        cached_auth_for(""),
+        cached_auth_for("").await,
         None,
         "an unstamped auth_method must be reported as a cache miss"
     );
     assert_eq!(
-        cached_auth_for("auth_method_source = \"differential-probe\""),
+        cached_auth_for("auth_method_source = \"differential-probe\"").await,
         Some(crate::types::AuthMethod::Header),
         "a stamped auth_method must be reported as cached"
     );
 }
 
-#[test]
-fn resolve_config_target_reports_cached_auth_for_a_pinned_entry() {
+#[tokio::test]
+async fn resolve_config_target_reports_cached_auth_for_a_pinned_entry() {
     assert_eq!(
-        cached_auth_for("auth_method_source = \"pinned\""),
+        cached_auth_for("auth_method_source = \"pinned\"").await,
         Some(crate::types::AuthMethod::Header)
     );
 }
 
-#[test]
-fn resolve_config_target_treats_an_unknown_stamp_as_a_cache_miss() {
+#[tokio::test]
+async fn resolve_config_target_treats_an_unknown_stamp_as_a_cache_miss() {
     // A marker written by a newer bzr must load, then be distrusted — not
     // fail the config load for every command.
     assert_eq!(
-        cached_auth_for("auth_method_source = \"from-the-future\""),
+        cached_auth_for("auth_method_source = \"from-the-future\"").await,
         None
     );
 }
 
-#[test]
-fn resolve_config_target_reports_no_cached_auth_without_a_credential() {
+#[tokio::test]
+async fn resolve_config_target_reports_no_cached_auth_without_a_credential() {
     // A credentialless entry never reaches the stamp check: `auth_method` is
     // only read when an API key resolves, so a stamp cannot change its answer.
     let tmp = tempfile::TempDir::new().unwrap();
@@ -346,7 +346,7 @@ auth_method_source = "differential-probe"
     )
     .with_config_path_override(Some(config_path));
 
-    let target = super::resolve_connect_target(&ctx_cmd).unwrap();
+    let target = super::resolve_connect_target(&ctx_cmd).await.unwrap();
     assert_eq!(target.cached_auth, None);
     assert_eq!(target.cached_mode, Some(crate::types::ApiMode::Rest));
     assert!(
@@ -398,8 +398,8 @@ fn extract_hostname_returns_raw_on_invalid() {
     assert_eq!(super::extract_hostname("not-a-url"), "not-a-url");
 }
 
-#[test]
-fn tls_insecure_acknowledgment_target_contract() {
+#[tokio::test]
+async fn tls_insecure_acknowledgment_target_contract() {
     use crate::commands::runtime::invocation::{CommandContext, InlineServer, InlineTlsOptions};
     let tmp = tempfile::TempDir::new().unwrap();
     let config_path = crate::test_helpers::write_config_to(
@@ -420,6 +420,7 @@ tls_insecure = true
             .with_config_path_override(Some(config_path.clone()));
         assert_eq!(
             super::resolve_connect_target(&ctx)
+                .await
                 .unwrap()
                 .tls_insecure_acknowledged,
             expected
@@ -439,6 +440,7 @@ tls_insecure = true
         .with_inline_server(Some(inline));
     assert!(
         !super::resolve_connect_target(&ctx)
+            .await
             .unwrap()
             .tls_insecure_acknowledged
     );

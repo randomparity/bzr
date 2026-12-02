@@ -42,6 +42,7 @@ impl SearchColumns {
 pub(crate) struct SearchSaveAction {
     pub(crate) name: String,
     pub(crate) query: SavedQuery,
+    pub(crate) source_hostname: String,
 }
 
 pub(crate) struct SearchExecutionPlan<'a> {
@@ -61,13 +62,14 @@ pub(crate) async fn execute(
     format: OutputFormat,
     w: &mut Writers<'_>,
 ) -> Result<()> {
+    let config_path = ctx.connected_config_path(plan.client);
     if plan.count {
         let bugs = plan
             .client
             .search_bugs(&count_search_params(plan.params))
             .await?;
         crate::output::result_types::write_count(bugs.len(), format, w.out);
-        return persist_saved_query(plan.save, ctx, format, w.out);
+        return persist_saved_query(plan.save, config_path, format, w.out);
     }
 
     let spec = plan.columns.spec();
@@ -93,7 +95,7 @@ pub(crate) async fn execute(
     // Persist the saved query (a fallible local config write) before the
     // terminal `done`: a save failure must surface as `error` with no preceding
     // `done`, preserving the "done only on full success" guarantee.
-    persist_saved_query(plan.save, ctx, format, w.out)?;
+    persist_saved_query(plan.save, config_path, format, w.out)?;
     if plan.paginate {
         crate::output::progress::done_event(ctx.progress(), w.err, page.bugs.len());
     }
@@ -121,15 +123,23 @@ fn validate_fields(
 
 fn persist_saved_query(
     save: Option<SearchSaveAction>,
-    ctx: &CommandContext,
+    config_path: Option<&std::path::Path>,
     format: OutputFormat,
     out: &mut dyn std::io::Write,
 ) -> Result<()> {
-    let Some(SearchSaveAction { name, query }) = save else {
+    let Some(SearchSaveAction {
+        name,
+        mut query,
+        source_hostname,
+    }) = save
+    else {
         return Ok(());
     };
     let mut is_update = false;
-    crate::config::Config::update_locked_at(ctx.config_path_override(), |config| {
+    crate::config::Config::update_locked_at(config_path, |config| {
+        query.server = config
+            .server_name_for_hostname(&source_hostname)
+            .map(str::to_owned);
         is_update = config.queries.contains_key(name.as_str());
         config.queries.insert(name.clone(), query);
         Ok(())
@@ -138,3 +148,7 @@ fn persist_saved_query(
     write_query_saved(&name, verb, format, out);
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "execution_tests.rs"]
+mod tests;

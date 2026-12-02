@@ -137,7 +137,7 @@ pub(super) async fn detect_with_tofu_fallback(
         Err(e) => e,
     };
     match classify_and_handle_tls_failure(&err, ctx, tls_config).await? {
-        Some(client) => Ok(DetectOrClient::Client(client)),
+        Some(client) => Ok(DetectOrClient::Client(Box::new(client))),
         None => Err(err),
     }
 }
@@ -146,7 +146,7 @@ pub(super) async fn detect_with_tofu_fallback(
 /// client (TOFU/rotation handled everything).
 pub(super) enum DetectOrClient {
     Settings(DetectedServerSettings),
-    Client(BugzillaClient),
+    Client(Box<BugzillaClient>),
 }
 
 #[cfg(test)]

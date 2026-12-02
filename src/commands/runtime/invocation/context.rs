@@ -2,13 +2,24 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::commands::runtime::invocation::InlineServer;
+use crate::config::Config;
+use crate::error::{BzrError, Result};
 use crate::types::output::{OutputFormat, ProgressFormat};
 use crate::types::transport::ApiMode;
+
+/// A configuration-derived server name that must still agree with the trusted snapshot.
+#[derive(Debug, Clone)]
+pub(crate) enum InferredServer {
+    UrlHost(String),
+    SavedQuery(String),
+}
 
 /// Per-invocation command settings that must cross command/module boundaries.
 #[derive(Debug, Clone)]
 pub struct CommandContext {
     server: Option<String>,
+    inferred_server: Option<InferredServer>,
+    command_cache: std::sync::Arc<crate::credentials::command::CommandCache>,
     format: OutputFormat,
     api: Option<ApiMode>,
     dry_run: bool,
@@ -27,6 +38,8 @@ impl CommandContext {
     pub fn new(server: Option<&str>, format: OutputFormat, api: Option<ApiMode>) -> Self {
         Self {
             server: server.map(str::to_owned),
+            inferred_server: None,
+            command_cache: std::sync::Arc::default(),
             format,
             api,
             dry_run: false,
@@ -95,7 +108,46 @@ impl CommandContext {
     pub fn with_server(&self, server: Option<&str>) -> Self {
         let mut ctx = self.clone();
         ctx.server = server.map(str::to_owned);
+        ctx.inferred_server = None;
         ctx
+    }
+
+    pub(crate) fn with_server_selection(
+        &self,
+        flag: Option<&str>,
+        inferred: Option<&str>,
+        origin: InferredServer,
+    ) -> Self {
+        let explicit = self.server().or(flag);
+        let mut ctx = self.with_server(explicit.or(inferred));
+        if explicit.is_none() {
+            ctx.inferred_server = Some(origin);
+        }
+        ctx
+    }
+
+    pub(crate) fn verify_inferred_server(&self, trusted: &Config) -> Result<()> {
+        let agrees = match &self.inferred_server {
+            None => true,
+            Some(InferredServer::UrlHost(host)) => {
+                trusted.server_name_for_hostname(host) == self.server()
+            }
+            Some(InferredServer::SavedQuery(name)) => trusted
+                .queries
+                .get(name)
+                .is_some_and(|query| query.server.as_deref() == self.server()),
+        };
+        if !agrees {
+            return Err(BzrError::config(
+                "server selection changed while resolving a credential helper; \
+                 retry with the current configuration",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn command_cache(&self) -> &crate::credentials::command::CommandCache {
+        &self.command_cache
     }
 
     #[must_use]
@@ -131,6 +183,16 @@ impl CommandContext {
     #[must_use]
     pub fn config_path_override(&self) -> Option<&Path> {
         self.config_path_override.as_deref()
+    }
+
+    pub(crate) fn connected_config_path<'a>(
+        &'a self,
+        client: &'a crate::client::BugzillaClient,
+    ) -> Option<&'a Path> {
+        client
+            .config_path
+            .as_deref()
+            .or_else(|| self.config_path_override())
     }
 
     #[must_use]
