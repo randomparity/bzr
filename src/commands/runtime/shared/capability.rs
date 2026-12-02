@@ -14,7 +14,7 @@ use std::path::Path;
 
 use crate::client::BugzillaClient;
 use crate::commands::runtime::invocation::CommandContext;
-use crate::config::Config;
+use crate::config::{Config, ConfigChange, ConfigValidation};
 use crate::error::{BzrError, Result, CAPABILITY_ABSENT, CAPABILITY_UNDETERMINED};
 
 /// The Bugzilla extension that provides saved-search resolution on Red Hat
@@ -200,12 +200,11 @@ fn known_capabilities() -> Vec<String> {
     known
 }
 
-/// Cache the probed extension list under the config lock.
+/// Cache the probed extension list under the config lock, returning whether the cache backs it.
 ///
 /// Best-effort: a server removed concurrently, or a config that cannot be
 /// written, costs one extra probe next time and is not worth failing a
 /// successful command over. Logged, not silent.
-/// Cache the probed answer, returning whether it was actually written.
 ///
 /// `probed_url` is the client's own base URL — the host the probe was issued
 /// against — not a value re-read from config, which can have changed since the
@@ -217,7 +216,7 @@ fn persist_extensions(
     names: &[String],
 ) -> bool {
     let server_name = server.name;
-    let result = Config::update_locked_at(config_path, |config| {
+    let result = Config::update_locked_if_at(config_path, ConfigValidation::Required, |config| {
         // An error aborts the transaction, preserving the replacement file as written.
         let srv = config
             .servers
@@ -226,10 +225,11 @@ fn persist_extensions(
             .ok_or_else(|| {
                 BzrError::config(format!("server '{server_name}' was removed or repointed"))
             })?;
-        srv.server_extensions_url = Some(srv.url.clone());
-        srv.server_extensions_known = Some(known_capabilities());
-        srv.server_extensions = Some(names.to_vec());
-        Ok(())
+        let mut change = ConfigChange::Skip;
+        change.set(&mut srv.server_extensions_url, Some(srv.url.clone()));
+        change.set(&mut srv.server_extensions_known, Some(known_capabilities()));
+        change.set(&mut srv.server_extensions, Some(names.to_vec()));
+        Ok(change)
     });
     if let Err(error) = result {
         tracing::debug!("could not cache server extensions for '{server_name}': {error}");

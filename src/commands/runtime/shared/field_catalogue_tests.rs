@@ -501,3 +501,35 @@ async fn connected_cache_distinguishes_a_named_profile_from_an_inline_connection
         Some(vec!["cf_named".to_owned()])
     );
 }
+
+#[test]
+fn repeated_cache_write_preserves_field_config_bytes() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let url = "https://example.test";
+    let client = test_client(url);
+    let names = ["cf_release".to_owned()];
+    let config = format!(
+        "# operators keep comments here\n[servers.test]\nurl = '{url}/'\n\
+         bug_field_names_url = '{url}/'\nbug_field_names = ['cf_release']\n"
+    );
+    let path = write_config_to(&tmp, &config);
+    super::persist_names(Some(&path), &client, &names);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), config);
+
+    for stale in [
+        config.replace(
+            "bug_field_names_url = 'https://example.test/'",
+            "bug_field_names_url = 'https://example.test'",
+        ),
+        config.replace("['cf_release']", "[]"),
+    ] {
+        std::fs::write(&path, stale).unwrap();
+        super::persist_names(Some(&path), &client, &names);
+        let saved = &crate::test_helpers::load_config_at(&path).servers["test"];
+        assert_eq!(
+            saved.bug_field_names_url.as_deref(),
+            Some(saved.url.as_str())
+        );
+        assert_eq!(saved.bug_field_names.as_deref(), Some(names.as_slice()));
+    }
+}

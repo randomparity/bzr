@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::client::BugzillaClient;
 use crate::commands::runtime::invocation::CommandContext;
-use crate::config::Config;
+use crate::config::{Config, ConfigChange, ConfigValidation};
 use crate::error::{BzrError, Result};
 use crate::types::{FieldName, FieldNameSource};
 
@@ -122,18 +122,20 @@ fn persist_names(
         );
         return;
     }
-    let result = Config::update_locked_at(config_path_override, |config| {
-        let srv = config
-            .servers
-            .get_mut(server_name)
-            .filter(|srv| srv.url.trim_end_matches('/') == client.base_url())
-            .ok_or_else(|| {
-                BzrError::config(format!("server '{server_name}' was removed or repointed"))
-            })?;
-        srv.bug_field_names = Some(names.to_vec());
-        srv.bug_field_names_url = Some(srv.url.clone());
-        Ok(())
-    });
+    let result =
+        Config::update_locked_if_at(config_path_override, ConfigValidation::Required, |config| {
+            let srv = config
+                .servers
+                .get_mut(server_name)
+                .filter(|srv| srv.url.trim_end_matches('/') == client.base_url())
+                .ok_or_else(|| {
+                    BzrError::config(format!("server '{server_name}' was removed or repointed"))
+                })?;
+            let mut change = ConfigChange::Skip;
+            change.set(&mut srv.bug_field_names, Some(names.to_vec()));
+            change.set(&mut srv.bug_field_names_url, Some(srv.url.clone()));
+            Ok(change)
+        });
     if let Err(e) = result {
         tracing::debug!("could not cache bug field names for '{server_name}': {e}");
     }

@@ -1,7 +1,7 @@
 # 08g-bug-arbitrary-fields
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
 # orchestrator preamble (constants, shared globals, cleanup trap).
-# Reads: none. Creates: its own bugs.
+# Reads: FUNC_CONFIG_DIR and XDG_CONFIG_HOME. Creates: its own bugs.
 # shellcheck shell=bash
 #
 # `bug create` / `bug update` --field and --field-json (ADR 0053, issues #283
@@ -21,7 +21,7 @@
 echo "── Phase 8g: Bug --field / --field-json ────────────────────"
 
 _AF=(--product FuncTestProd --component Backend --op-sys Linux --platform PC --description d)
-_AF_DIR=$(mktemp -d /tmp/bzr-func-field.XXXXXX)
+_AF_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/bzr-func-field.XXXXXX")
 _AF_INITIAL="af$$x${RANDOM}"
 _AF_UPDATED="${_AF_INITIAL}-updated"
 _AF_JSON="${_AF_INITIAL}-json"
@@ -84,6 +84,21 @@ else
     if assert_exit_code 7 &&
         assert_stderr_contains "cf_no_such_field_here" &&
         assert_stderr_contains "bzr field list"; then test_pass; fi
+fi
+
+# An unknown name forces another catalogue probe even when the cached list is current.
+test_begin "repeated-field-probe-preserves-config" "identical field catalogue preserves config bytes"
+cp "$XDG_CONFIG_HOME/bzr/config.toml" "$_AF_DIR/cache.toml"
+printf '\n# Keep this field catalogue note.\n' >>"$_AF_DIR/cache.toml"
+cp "$_AF_DIR/cache.toml" "$_AF_DIR/before.toml"
+run_bzr --config "$_AF_DIR/cache.toml" bug create "${_AF[@]}" --summary "field reject" \
+    --field "cf_no_such_field_here=1"
+if assert_exit_code 7 && assert_stderr_contains "cf_no_such_field_here"; then
+    if cmp -s "$_AF_DIR/before.toml" "$_AF_DIR/cache.toml"; then
+        test_pass
+    else
+        test_fail "repeated field probe rewrote the config"
+    fi
 fi
 
 # The rejection above is the one message a user is guaranteed to read, because
