@@ -9,6 +9,8 @@ use super::super::test_helpers::{
     connect_context, load_config, mount_detection_mocks, write_config,
 };
 
+const PROFILE_URL: &str = "https://example.test";
+
 #[tokio::test]
 async fn detect_with_tofu_fallback_normal_path() {
     let server = MockServer::start().await;
@@ -35,10 +37,10 @@ async fn detect_with_tofu_fallback_normal_path() {
 }
 
 #[tokio::test]
-async fn persist_detected_settings_skips_unknown_server() {
-    // If the server name doesn't exist in config, persist is a no-op.
+async fn detection_profile_missing_name_preserves_other_profiles() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let config_path = write_config(&tmp, "https://example.test", "");
+    let config_path = write_config(&tmp, PROFILE_URL, "# keep the other profile");
+    let before = std::fs::read(&config_path).unwrap();
 
     let settings = crate::client::DetectedServerSettings {
         auth_method: Some(crate::types::AuthMethod::Header),
@@ -46,13 +48,70 @@ async fn persist_detected_settings_skips_unknown_server() {
         server_version: Some("5.1".into()),
         auth_method_probed: true,
     };
-    let result =
-        super::persist_detected_settings(Some(&config_path), "nonexistent", &settings, true);
+    let result = super::persist_detected_settings(
+        Some(&config_path),
+        "nonexistent",
+        PROFILE_URL,
+        &settings,
+        true,
+    );
     assert!(result.is_ok());
 
-    // The known server is untouched and no "nonexistent" server is created.
-    let reloaded = load_config(&config_path);
-    assert!(!reloaded.servers.contains_key("nonexistent"));
+    assert_eq!(std::fs::read(&config_path).unwrap(), before);
+}
+
+#[test]
+fn detection_profile_repointed_path_preserves_bytes_and_skips_auth_warning() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = write_config(
+        &tmp,
+        "https://example.test/replacement",
+        "auth_method = 'header' # keep the replacement settings",
+    );
+    let before = std::fs::read(&path).unwrap();
+    let ctx = connect_context(
+        "test",
+        "https://example.test/original",
+        None,
+        Some(path.clone()),
+    );
+    let settings = crate::client::DetectedServerSettings {
+        auth_method: Some(crate::types::AuthMethod::QueryParam),
+        auth_method_probed: true,
+        api_mode: crate::types::ApiMode::Rest,
+        server_version: Some("5.2".into()),
+    };
+    let (capture, guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+    ctx.persist_settings(&settings, true).unwrap();
+    drop(guard);
+
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert!(!capture.output().contains("re-detected auth method"));
+}
+
+#[test]
+fn detection_profile_trailing_slashes_preserve_eligible_updates() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = write_config(&tmp, "https://example.test/bugs/", "");
+    let ctx = connect_context(
+        "test",
+        "https://example.test/bugs//",
+        None,
+        Some(path.clone()),
+    );
+    let settings = crate::client::DetectedServerSettings {
+        auth_method: None,
+        auth_method_probed: false,
+        api_mode: crate::types::ApiMode::Rest,
+        server_version: Some("5.2".into()),
+    };
+
+    ctx.persist_settings(&settings, false).unwrap();
+
+    let config = load_config(&path);
+    let srv = &config.servers["test"];
+    assert_eq!(srv.api_mode, Some(crate::types::ApiMode::Rest));
+    assert_eq!(srv.server_version, settings.server_version);
 }
 
 /// When the version probe failed (`server_version` is `None`), persistence
@@ -64,7 +123,7 @@ async fn persist_detected_settings_skips_unknown_server() {
 async fn persist_skips_api_mode_when_version_probe_failed() {
     let tmp = tempfile::TempDir::new().unwrap();
     // Seed config with a known-good cached api_mode.
-    let config_path = write_config(&tmp, "https://example.test", "api_mode = \"rest\"");
+    let config_path = write_config(&tmp, PROFILE_URL, "api_mode = \"rest\"");
 
     let settings = crate::client::DetectedServerSettings {
         auth_method: Some(crate::types::AuthMethod::Header),
@@ -74,7 +133,8 @@ async fn persist_skips_api_mode_when_version_probe_failed() {
         server_version: None,
         auth_method_probed: false,
     };
-    super::persist_detected_settings(Some(&config_path), "test", &settings, false).unwrap();
+    super::persist_detected_settings(Some(&config_path), "test", PROFILE_URL, &settings, false)
+        .unwrap();
 
     let reloaded = load_config(&config_path);
     let srv = &reloaded.servers["test"];
@@ -111,7 +171,7 @@ fn persist_and_capture_with_version(
     probed: bool,
 ) -> (crate::config::ServerConfig, String) {
     let tmp = tempfile::TempDir::new().unwrap();
-    let config_path = write_config(&tmp, "https://example.test", extra);
+    let config_path = write_config(&tmp, PROFILE_URL, extra);
     let settings = crate::client::DetectedServerSettings {
         auth_method: detected,
         api_mode: crate::types::ApiMode::Rest,
@@ -120,7 +180,14 @@ fn persist_and_capture_with_version(
     };
 
     let (capture, guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
-    super::persist_detected_settings(Some(&config_path), "test", &settings, persist_auth).unwrap();
+    super::persist_detected_settings(
+        Some(&config_path),
+        "test",
+        PROFILE_URL,
+        &settings,
+        persist_auth,
+    )
+    .unwrap();
     drop(guard);
 
     let reloaded = load_config(&config_path);
@@ -358,7 +425,7 @@ fn conditional_config_equal_detection_preserves_bytes_and_absent_target() {
     let tmp = tempfile::TempDir::new().unwrap();
     let path = write_config(
         &tmp,
-        "https://example.test",
+        PROFILE_URL,
         "api_mode = 'rest'\nserver_version = '5.1' # preserve this note",
     );
     let original = std::fs::read(&path).unwrap();
@@ -368,11 +435,11 @@ fn conditional_config_equal_detection_preserves_bytes_and_absent_target() {
         server_version: Some("5.1".into()),
         auth_method_probed: false,
     };
-    super::persist_detected_settings(Some(&path), "test", &settings, false).unwrap();
+    super::persist_detected_settings(Some(&path), "test", PROFILE_URL, &settings, false).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), original);
 
     let absent = tmp.path().join("absent.toml");
-    super::persist_detected_settings(Some(&absent), "test", &settings, false).unwrap();
+    super::persist_detected_settings(Some(&absent), "test", PROFILE_URL, &settings, false).unwrap();
     assert!(!absent.exists());
 }
 
@@ -381,7 +448,7 @@ fn conditional_config_writes_provenance_only_change() {
     let tmp = tempfile::tempdir().unwrap();
     let path = write_config(
         &tmp,
-        "https://example.test",
+        PROFILE_URL,
         "auth_method = 'header'\napi_mode = 'rest'\nserver_version = '5.1'",
     );
     let settings = crate::client::DetectedServerSettings {
@@ -391,7 +458,7 @@ fn conditional_config_writes_provenance_only_change() {
         server_version: Some("5.1".into()),
     };
 
-    super::persist_detected_settings(Some(&path), "test", &settings, true).unwrap();
+    super::persist_detected_settings(Some(&path), "test", PROFILE_URL, &settings, true).unwrap();
     assert_eq!(
         load_config(&path).servers["test"]
             .auth_method_source
@@ -404,6 +471,6 @@ fn conditional_config_writes_provenance_only_change() {
         std::fs::read_to_string(&path).unwrap()
     );
     std::fs::write(&path, &commented).unwrap();
-    super::persist_detected_settings(Some(&path), "test", &settings, true).unwrap();
+    super::persist_detected_settings(Some(&path), "test", PROFILE_URL, &settings, true).unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), commented);
 }
