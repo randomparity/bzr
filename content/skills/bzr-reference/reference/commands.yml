@@ -1,4 +1,4 @@
-# bzr command manifest — authored against bzr 0.10.2-dev.
+# bzr command manifest — authored against bzr 0.11.0.
 # Format: "<group>: <verb> <verb> ...". Consumed by tests/drift-check.sh.
 bug: list view search create clone update history my resolve close reopen dup links adjacency tag external-bug
 comment: list add tag search-tags

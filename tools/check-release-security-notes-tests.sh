@@ -622,3 +622,63 @@ if [[ $pinned_install_count -ne 2 ]]; then
   echo "expected both release workflow git-cliff installs to pin version 2.14.1" >&2
   exit 1
 fi
+
+# Exercise tag selection in a real repository. Only the external formatter is stubbed.
+(
+  export PATH="$fake_bin:$PATH"
+  cat >"$fake_bin/git-cliff" <<'CLIFF'
+#!/usr/bin/env bash
+if [[ $1 == --version ]]; then
+  echo "git-cliff 2.14.1"
+else
+  printf '## [1.2.3] - 2026-12-02\n\n### Fixed\n\n%s\n' "${FIXTURE_BULLET:-- Fixed a bug.}"
+fi
+CLIFF
+  mkdir "$FIXTURES/repo"
+  cd "$FIXTURES/repo"
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+  git init -q
+  git config user.name Fixture
+  git config user.email fixture@example.invalid
+  git config commit.gpgsign false
+  git config tag.gpgsign false
+  git config core.hooksPath /dev/null
+  git commit -qm base --allow-empty
+  git tag v1.0
+  git commit -qm 'fix(config): preserve settings' --allow-empty
+  git tag v1.1
+  generate() { bash "$SCRIPT_DIR/generate-changelog-section.sh" "$1" v1.0; }
+  generate v1.1 >"$FIXTURES/default"
+  grep -Fx "$NO_VULNERABILITIES" "$FIXTURES/default"
+  # Leave more than a pipe buffer of history after the matching commit.
+  awk 'BEGIN { for (i=0; i<150000; i++) printf "x"; print "" }' | git commit -qF - --allow-empty
+  git commit -qm 'fix(deps): address RUSTSEC-2026-1234' --allow-empty
+  git tag v1.2
+  if generate v1.2 >"$FIXTURES/output" 2>"$FIXTURES/error"; then
+    echo 'expected missing reviewed assessment to stop generation' >&2
+    exit 1
+  fi
+  grep -F 'docs/release-assessments/v1.2.md' "$FIXTURES/error"
+  mkdir -p docs/release-assessments
+  cp "$complete_entry" docs/release-assessments/v1.3.md
+  git add docs
+  git commit -qm 'docs: review disclosure'
+  git tag -a v1.3 -m release
+  cp "$dependency_note" docs/release-assessments/v1.3.md
+  git commit -qam 'docs: change assessment after tagging'
+  generate v1.3 >"$FIXTURES/positive"
+  grep -Fx "$QUALIFYING_VULNERABILITIES" "$FIXTURES/positive"
+  if FIXTURE_BULLET='- Invalid [markup]' generate v1.3 >"$FIXTURES/output"; then
+    echo 'expected invalid assembled notes to stop generation' >&2
+    exit 1
+  fi
+  test ! -s "$FIXTURES/output"
+  echo 'Unreviewed' >docs/release-assessments/v1.4.md
+  git add docs
+  git commit -qm 'docs: incomplete assessment'
+  git tag v1.4
+  if generate v1.4 >"$FIXTURES/output"; then
+    echo 'expected malformed reviewed assessment to stop generation' >&2
+    exit 1
+  fi
+)
