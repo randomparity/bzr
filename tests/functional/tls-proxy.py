@@ -37,7 +37,8 @@ _HOP_BY_HOP = frozenset(
 )
 
 
-def _make_handler(backend_host, backend_port):
+# Ruff aggregates the nested handler methods; each method is within complexity 8.
+def _make_handler(backend_host, backend_port):  # noqa: C901
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 

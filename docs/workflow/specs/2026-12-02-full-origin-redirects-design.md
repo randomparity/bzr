@@ -53,5 +53,6 @@ Rust 1.89.0; current-thread Tokio; no new dependencies or toolchain changes.
 Use sibling unit tests and existing functional phase; no credential interception.
 
 ## Validation
-The plan inventories C1–C4 with focused observations, followed by `make lint`,
-`make test`, and Docker-backed `make functional-test` before PR creation.
+Sibling unit tests cover C1–C3 with isolated observations. The existing TLS
+functional phase covers C4 using anonymous CLI requests against real Bugzilla.
+Verify with `make lint`, `make test`, and Docker-backed `make functional-test`.
