@@ -556,6 +556,14 @@ async fn connected_cache_ignores_a_repointed_profiles_own_capabilities() {
 
 #[tokio::test]
 async fn connected_cache_skips_a_capability_write_after_repoint_during_probe() {
+    const REPLACEMENT: &str = r#"# Operator's profile update
+default_server = "test"
+[servers.test]
+url = "https://replacement.example.test"
+server_extensions = ["ExternalBugs"]
+server_extensions_url = "https://replacement.example.test"
+server_extensions_known = ["ExternalBugs", "RedHat"]
+"#;
     let (mock, _tmp, config_path) = setup_isolated_env().await;
     let ctx = ctx(&config_path);
     let client = connect_and_configure(&ctx).await.unwrap();
@@ -563,12 +571,7 @@ async fn connected_cache_skips_a_capability_write_after_repoint_during_probe() {
     Mock::given(method("GET"))
         .and(path("/rest/extensions"))
         .respond_with(move |_: &wiremock::Request| {
-            update_config_at(&path_during_probe, |config| {
-                config.servers.get_mut("test").unwrap().url =
-                    "https://replacement.example.test".to_owned();
-                Ok(())
-            })
-            .unwrap();
+            std::fs::write(&path_during_probe, REPLACEMENT).unwrap();
             ResponseTemplate::new(200).set_body_json(extensions_body(&[RED_HAT_EXTENSION]))
         })
         .expect(1)
@@ -577,7 +580,5 @@ async fn connected_cache_skips_a_capability_write_after_repoint_during_probe() {
     require_server_capability(&ctx, &client, RED_HAT_EXTENSION, "saved search")
         .await
         .unwrap();
-    let config = load_config_at(&config_path);
-    assert!(config.servers["test"].server_extensions.is_none());
-    assert!(config.servers["test"].server_extensions_url.is_none());
+    assert_eq!(std::fs::read_to_string(&config_path).unwrap(), REPLACEMENT);
 }

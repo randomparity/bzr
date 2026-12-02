@@ -123,14 +123,13 @@ fn persist_names(
         return;
     }
     let result = Config::update_locked_at(config_path_override, |config| {
-        let Some(srv) = config.servers.get_mut(server_name) else {
-            tracing::debug!("server '{server_name}' not in config; skipping field-name persist");
-            return Ok(());
-        };
-        if srv.url.trim_end_matches('/') != client.base_url() {
-            tracing::debug!("server '{server_name}' changed URL; skipping field-name persist");
-            return Ok(());
-        }
+        let srv = config
+            .servers
+            .get_mut(server_name)
+            .filter(|srv| srv.url.trim_end_matches('/') == client.base_url())
+            .ok_or_else(|| {
+                BzrError::config(format!("server '{server_name}' was removed or repointed"))
+            })?;
         srv.bug_field_names = Some(names.to_vec());
         srv.bug_field_names_url = Some(srv.url.clone());
         Ok(())

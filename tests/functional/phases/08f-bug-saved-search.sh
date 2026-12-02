@@ -137,6 +137,7 @@ if ! python3 -c 'import fcntl' 2>/dev/null; then
     test_skip "requires the POSIX Python file-lock fixture"
 elif python3 - "$BZR_BIN" "$BZ_URL" <<'PY'
 import fcntl
+import os
 import select
 import subprocess
 import sys
@@ -157,15 +158,17 @@ with tempfile.TemporaryDirectory() as directory:
         with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                               bufsize=0) as child:
             try:
+                notice = b"waiting for another bzr process"
+                pending = b""
                 deadline = time.monotonic() + 60
-                while select.select([child.stderr], [], [], max(0, deadline - time.monotonic()))[0]:
-                    line = child.stderr.readline()
-                    if b"waiting for another bzr process" in line:
-                        break
-                    if not line:
+                while notice not in pending:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not select.select([child.stderr], [], [], remaining)[0]:
+                        raise RuntimeError("CLI did not reach the config lock within 60 seconds")
+                    chunk = os.read(child.stderr.fileno(), 4096)
+                    if not chunk:
                         raise RuntimeError("CLI exited before waiting on the config lock")
-                else:
-                    raise RuntimeError("CLI did not reach the config lock within 60 seconds")
+                    pending = pending[-len(notice):] + chunk
                 config.write_text('default_server = "other"\n' + profiles)
                 fcntl.flock(lock, fcntl.LOCK_UN)
                 _, stderr = child.communicate(timeout=60)
@@ -173,15 +176,17 @@ with tempfile.TemporaryDirectory() as directory:
                 child.kill()
     if child.returncode != 15 or b"server 'original'" not in stderr:
         raise RuntimeError(f"unexpected capability answer (exit {child.returncode}): {stderr!r}")
-    saved = config.read_text()
-    original = saved.split("[servers.original]\n")[1].split("\n[", 1)[0]
-    other = saved.split("[servers.other]\n")[1].split("\n[", 1)[0]
-    if (
-        'server_extensions = []' not in original
-        or f'server_extensions_url = "{url}"' not in original
-        or 'server_extensions' in other
-    ):
-        raise RuntimeError("capability cache did not stay with the original profile")
+    # The explicit original must hit its cache. The implicit default must still be
+    # other and issue its first probe, even though both names use the same URL.
+    for selection, name, fresh in ((["--server", "original"], "original", False),
+                                   ([], "other", True)):
+        lookup = subprocess.run(command[:1] + selection + command[1:], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, timeout=60,
+                                env=dict(os.environ, RUST_LOG="bzr=debug"))
+        probed = f"{url}/rest/extensions".encode() in lookup.stderr
+        if (lookup.returncode != 15 or f"server '{name}'".encode() not in lookup.stderr
+                or probed != fresh):
+            raise RuntimeError(f"unexpected capability cache or server selection for {name}")
 PY
 then
     test_pass

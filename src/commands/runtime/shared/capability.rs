@@ -217,32 +217,25 @@ fn persist_extensions(
     names: &[String],
 ) -> bool {
     let server_name = server.name;
-    let mut written = false;
     let result = Config::update_locked_at(config_path, |config| {
-        if let Some(srv) = config.servers.get_mut(server_name) {
-            // The entry may have been re-pointed between connect and this
-            // write. Stamping the new URL onto an answer probed from the old
-            // host is exactly the fail-open the URL binding exists to prevent,
-            // so skip instead — costing one extra probe next time.
-            if srv.url.trim_end_matches('/') == probed_url.trim_end_matches('/') {
-                srv.server_extensions_url = Some(srv.url.clone());
-                srv.server_extensions_known = Some(known_capabilities());
-                srv.server_extensions = Some(names.to_vec());
-                written = true;
-            } else {
-                tracing::debug!(
-                    "server '{server_name}' was re-pointed during the capability probe; \
-                     not caching the result"
-                );
-            }
-        }
+        // An error aborts the transaction, preserving the replacement file as written.
+        let srv = config
+            .servers
+            .get_mut(server_name)
+            .filter(|srv| srv.url.trim_end_matches('/') == probed_url)
+            .ok_or_else(|| {
+                BzrError::config(format!("server '{server_name}' was removed or repointed"))
+            })?;
+        srv.server_extensions_url = Some(srv.url.clone());
+        srv.server_extensions_known = Some(known_capabilities());
+        srv.server_extensions = Some(names.to_vec());
         Ok(())
     });
-    if let Err(e) = result {
-        tracing::debug!("could not cache server extensions for '{server_name}': {e}");
+    if let Err(error) = result {
+        tracing::debug!("could not cache server extensions for '{server_name}': {error}");
         return false;
     }
-    written
+    true
 }
 
 fn unsupported(subject: &Subject<'_>, cacheable: bool) -> BzrError {
