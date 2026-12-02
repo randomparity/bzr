@@ -23,7 +23,6 @@ Authority: #1007, parent #999, and frozen scope q1007-aabd6f06.
 CI on pushes and pull requests to main: failed, skipped, or cancelled MSRV must
 never produce a successful Test result. Test executes after prerequisite
 completion; cancellation may terminate the workflow and cannot imply success.
-Toolchain drift outside these two local files remains operator-owned.
 
 ## Success
 
@@ -45,6 +44,5 @@ MSRV succeeds. Toolchain comments match the existing pinned 1.89.0 action.
   toolchain file instead of asserting prose.
 - Run `actionlint .github/workflows/ci.yml`, `zizmor .github/workflows/ci.yml`,
   `make lint`, and the full default-container `make functional-test` tier.
-  The mandatory push hook owns the final full local suite; use a Cargo wrapper
-  to execute the locked, test-helpers command through its `make test` recipe.
+  The mandatory push hook owns the final full local suite via `make test`.
   GitHub CI verifies the actual dependent job on the published commit.
