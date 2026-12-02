@@ -26,8 +26,6 @@ its optional service restriction. [`Cred::build_from_specifiers`][cred] builds a
 coordinates; this construction does not uniquely encode the pair. This is a source conclusion,
 not a live collision demonstration. No concrete coordinates or target strings are needed here.
 The store also supports custom configuration and explicit-target modifiers, but bzr uses neither.
-The implementation of `new_with_configuration` is authoritative for this analysis; its nearby
-comment describes different defaults from those actually selected in that function.
 
 [`Cred`][cred] uses the target for read, write and delete. The [native helpers][utils] pass it to
 Windows generic-credential APIs; stored username metadata is not a second lookup key in these
