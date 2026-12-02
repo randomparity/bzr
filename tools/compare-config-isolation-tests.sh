@@ -11,6 +11,8 @@ command -v jq >/dev/null || {
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 FIXTURES=$(mktemp -d)
 trap 'rm -r "$FIXTURES"' EXIT
+export FIXTURE_CAPTURE_DIR="$FIXTURES/captures"
+mkdir -p "$FIXTURE_CAPTURE_DIR"
 : "${BZR_BIN:?Run via make test-one T=comparison_runners_isolate_inherited_config}"
 export CALLER_CONFIG="$FIXTURES/caller config.toml"
 export CALLER_EXPECTED="$FIXTURES/expected.toml"
@@ -24,6 +26,11 @@ cp "$ROOT/tests/functional/"{run-compare.sh,run-rhbz-compare.sh,lib.sh,container
 cp "$ROOT/tests/functional/compare/python-bugzilla-adapter.py" "$RUNNER/compare/"
 # Keep real config writes and CLI execution; replace container/proxy boundaries only.
 cat >>"$RUNNER/lib.sh" <<'LIB'
+# Rehome real CLI captures so the outer fixture owns cleanup on every exit.
+_cleanup_tmpfiles
+BZR_STDOUT="$FIXTURE_CAPTURE_DIR/stdout"
+BZR_STDOUT_RAW="$FIXTURE_CAPTURE_DIR/stdout-raw"
+BZR_STDERR="$FIXTURE_CAPTURE_DIR/stderr"
 container_runtime() { printf 'unused-container-runtime\n'; }
 bugzilla_container_name() { printf 'unused-container\n'; }
 bugzilla_container_port() { printf '1234\n'; }
@@ -42,7 +49,12 @@ set -euo pipefail
 printf '0000000000000000000000000000000000000000\n'
 RUNTIME
 cp "$FIXTURES/bin/unused-container-runtime" "$FIXTURES/bin/git"
-chmod +x "$FIXTURES/bin/unused-container-runtime" "$FIXTURES/bin/git"
+cat >"$FIXTURES/bin/sha256sum" <<'CHECKSUM'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%064d\n' 0
+CHECKSUM
+chmod +x "$FIXTURES/bin/"*
 cat >"$RUNNER/compare/00-products.sh" <<'PHASE'
 # shellcheck shell=bash
 cmp "$CALLER_CONFIG" "$CALLER_EXPECTED" || {
@@ -55,9 +67,15 @@ cmp "$CALLER_CONFIG" "$CALLER_EXPECTED" || {
 }
 run_bzr --config "$FUNC_CONFIG_DIR/bzr/config.toml" config show
 assert_success && assert_json '.servers["compare-resource"].url' "$BZ_URL" || exit 1
+cp "$FUNC_CONFIG_DIR/bzr/config.toml" "$FUNC_CONFIG_DIR/harness-before.toml"
 explicit_config="$FUNC_CONFIG_DIR/explicit config.toml"
 run_bzr --config "$explicit_config" config set-server explicit --url "$BZ_URL"
 assert_success || exit 1
+[[ -f "$explicit_config" ]] || {
+    echo 'explicit --config did not create the requested disposable file' >&2
+    exit 1
+}
+cmp "$FUNC_CONFIG_DIR/bzr/config.toml" "$FUNC_CONFIG_DIR/harness-before.toml"
 run_bzr --config "$explicit_config" config show
 assert_success && assert_json '.servers.explicit.url' "$BZ_URL" || exit 1
 cmp "$CALLER_CONFIG" "$CALLER_EXPECTED"
