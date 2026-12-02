@@ -32,7 +32,7 @@ fn ctx_at(config_path: &Path, format: OutputFormat) -> CommandContext {
 const REMOVE_DELETES_ENTRY_SERVICE: &str = "bzr-834-remove-deletes-entry";
 #[cfg(feature = "keyring")]
 const REMOVE_CRED_LESS_SERVICE: &str = "bzr-834-remove-cred-less";
-#[cfg(all(unix, feature = "keyring"))]
+#[cfg(feature = "keyring")]
 const REMOVE_WRITE_FAILS_SERVICE: &str = "bzr-834-remove-write-fails";
 
 #[tokio::test]
@@ -277,11 +277,10 @@ async fn remove_server_succeeds_with_other_structurally_invalid_server() {
 /// The delete runs only after the write commits, so a server that is still in
 /// the config still has its credential. The reverse order loses the secret with
 /// nothing left pointing at it.
-#[cfg(all(unix, feature = "keyring"))]
+#[cfg(feature = "keyring")]
 #[tokio::test]
 async fn remove_server_keeps_the_secret_when_the_config_write_fails() {
     use crate::test_helpers::seed_keyring_secret_at;
-    use std::os::unix::fs::PermissionsExt as _;
 
     crate::credentials::keyring::install_test_store();
     let (_tmp, config_path) = setup_empty_isolated_env();
@@ -294,12 +293,9 @@ async fn remove_server_keeps_the_secret_when_the_config_write_fails() {
         REMOVE_WRITE_FAILS_SERVICE,
     )
     .await;
+    let saved_config = std::fs::read(&config_path).unwrap();
 
-    // Make the config directory read-only so the locked write cannot proceed.
-    let dir = config_path.parent().unwrap().to_path_buf();
-    let original = std::fs::metadata(&dir).unwrap().permissions();
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
-
+    crate::config::set_fail_after_temp(true);
     let result = execute(
         &ConfigAction::RemoveServer {
             name: "dropme".into(),
@@ -309,15 +305,22 @@ async fn remove_server_keeps_the_secret_when_the_config_write_fails() {
     )
     .await;
 
-    std::fs::set_permissions(&dir, original).unwrap();
-    assert!(result.is_err(), "precondition: the config write must fail");
+    crate::config::set_fail_after_temp(false);
 
-    // The server is still configured, so its secret must still be retrievable.
-    assert_eq!(
-        crate::credentials::keyring::retrieve(REMOVE_WRITE_FAILS_SERVICE, "dropme").unwrap(),
-        "drop-secret"
-    );
+    let secret = crate::credentials::keyring::retrieve(REMOVE_WRITE_FAILS_SERVICE, "dropme");
     crate::credentials::keyring::delete(REMOVE_WRITE_FAILS_SERVICE, "dropme").unwrap();
+
+    assert_eq!(
+        result.map_err(|err| err.to_string()),
+        Err(BzrError::config("injected post-temp failure (test)").to_string()),
+        "removal must reach the post-temp write boundary and fail there"
+    );
+    assert_eq!(
+        std::fs::read(&config_path).unwrap(),
+        saved_config,
+        "failed removal must preserve the profile and its keyring reference"
+    );
+    assert_eq!(secret.unwrap(), "drop-secret");
 }
 
 /// The keychain coordinates come from the server entry being removed, resolved
