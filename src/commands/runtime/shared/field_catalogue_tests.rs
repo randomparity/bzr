@@ -519,7 +519,7 @@ fn repeated_cache_write_preserves_field_config_bytes() {
     for stale in [
         config.replace(
             "bug_field_names_url = 'https://example.test/'",
-            "bug_field_names_url = ''",
+            "bug_field_names_url = 'https://example.test'",
         ),
         config.replace("['cf_release']", "[]"),
     ] {
