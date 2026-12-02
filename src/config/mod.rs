@@ -12,7 +12,9 @@ pub use model::{
 #[cfg(all(test, unix))]
 use store::fsync_parent_dir;
 #[cfg(test)]
-use store::set_fail_after_temp;
+pub(crate) fn set_fail_after_temp(on: bool) {
+    store::set_fail_after_temp(on);
+}
 
 #[cfg(test)]
 #[path = "mod_tests.rs"]
