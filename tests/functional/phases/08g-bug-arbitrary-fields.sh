@@ -1,7 +1,7 @@
 # 08g-bug-arbitrary-fields
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
 # orchestrator preamble (constants, shared globals, cleanup trap).
-# Reads: none. Creates: its own bugs.
+# Reads: FUNC_CONFIG_DIR and XDG_CONFIG_HOME. Creates: its own bugs.
 # shellcheck shell=bash
 #
 # `bug create` / `bug update` --field and --field-json (ADR 0053, issues #283
@@ -21,7 +21,7 @@
 echo "── Phase 8g: Bug --field / --field-json ────────────────────"
 
 _AF=(--product FuncTestProd --component Backend --op-sys Linux --platform PC --description d)
-_AF_DIR=$(mktemp -d /tmp/bzr-func-field.XXXXXX)
+_AF_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/bzr-func-field.XXXXXX")
 _AF_INITIAL="af$$x${RANDOM}"
 _AF_UPDATED="${_AF_INITIAL}-updated"
 _AF_JSON="${_AF_INITIAL}-json"
