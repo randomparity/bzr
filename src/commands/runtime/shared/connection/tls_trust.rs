@@ -162,8 +162,7 @@ fn persist_rotated_pin(
 ) -> Result<Option<String>> {
     let mut existing_issuer_der = None;
     ctx.persist_pin_update(|server| {
-        // PIN_MISMATCH means the presented issuer matched. Retain DER only from
-        // the same endpoint, selected under the lock that persists its new pin.
+        // Retain optional issuer DER from the matching endpoint's locked profile.
         existing_issuer_der.clone_from(&server.tls_pin_issuer_der);
         set_pin(server, fingerprint.to_owned(), issuer.to_owned())
     })?;

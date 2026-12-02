@@ -283,6 +283,12 @@ fn persist_rotated_pin_keeps_matching_issuer_and_is_idempotent() {
     assert_eq!(server.tls_pin_sha256.as_deref(), Some(ROTATED_PIN));
     assert_eq!(server.tls_pin_issuer.as_deref(), Some("rotated issuer"));
     assert_eq!(server.tls_pin_issuer_der, issuer);
+    let contents = std::fs::read_to_string(&config_path).unwrap();
+    std::fs::write(
+        &config_path,
+        format!("# Preserve retry formatting\n{contents}"),
+    )
+    .unwrap();
     let before = std::fs::read(&config_path).unwrap();
     assert_eq!(
         super::persist_rotated_pin(&ctx, ROTATED_PIN, "rotated issuer").unwrap(),
