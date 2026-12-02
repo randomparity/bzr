@@ -86,3 +86,4 @@ rejected.
 | [0086](0086-conditional-config-persistence.md) | Let conditional config transactions skip persistence | Accepted |
 | [0087](0087-endpoint-bound-tls-decisions.md) | Endpoint-bound TLS decisions | Accepted |
 | [0088](0088-shared-keyring-removal.md) | Preserve shared keyring entries on profile removal | Accepted |
+| [0089](0089-shared-keyring-unset-rename.md) | Preserve shared keyring entries on unset and rename | Accepted |
