@@ -56,8 +56,9 @@ impl ConnectContext {
 
     /// Apply `mutator` to the config under the lock, unless this is an ephemeral
     /// (inline) server. Routes the TOFU/rotation pin writes through the same
-    /// `persist` gate as [`Self::persist_settings`], so "ephemeral ⇒ no config
-    /// writes" is a single invariant rather than a flag checked at each site.
+    /// `persist` gate as [`Self::persist_settings`]. The locked lookup also binds
+    /// the decision to the captured endpoint, since a profile can be repointed
+    /// while its trust prompt is open.
     pub(super) fn persist_pin_update(
         &self,
         mutator: impl FnOnce(&mut ServerConfig) -> ConfigChange,
@@ -70,6 +71,9 @@ impl ConnectContext {
                     Ok(config
                         .servers
                         .get_mut(&self.server_name)
+                        .filter(|server| {
+                            server.url.trim_end_matches('/') == self.url.trim_end_matches('/')
+                        })
                         .map_or(ConfigChange::Skip, mutator))
                 },
             )?;

@@ -259,3 +259,114 @@ fn conditional_config_writes_fingerprint_only_change() {
         ConfigChange::Skip
     );
 }
+
+const ROTATED_PIN: &str = "sha256//AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+
+#[test]
+fn persist_rotated_pin_keeps_matching_issuer_and_is_idempotent() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config_path = write_config(
+        &tmp,
+        "https://example.com/bugs/",
+        "tls_pin_issuer_der = \"matching issuer DER\"",
+    );
+    let ctx = connect_context(
+        "test",
+        "https://example.com/bugs",
+        None,
+        Some(config_path.clone()),
+    );
+    let issuer = super::persist_rotated_pin(&ctx, ROTATED_PIN, "rotated issuer").unwrap();
+    assert_eq!(issuer.as_deref(), Some("matching issuer DER"));
+    let config = crate::config::Config::load_at(Some(&config_path)).unwrap();
+    let server = &config.servers["test"];
+    assert_eq!(server.tls_pin_sha256.as_deref(), Some(ROTATED_PIN));
+    assert_eq!(server.tls_pin_issuer.as_deref(), Some("rotated issuer"));
+    assert_eq!(server.tls_pin_issuer_der, issuer);
+    let before = std::fs::read(&config_path).unwrap();
+    assert_eq!(
+        super::persist_rotated_pin(&ctx, ROTATED_PIN, "rotated issuer").unwrap(),
+        issuer
+    );
+    assert_eq!(std::fs::read(&config_path).unwrap(), before);
+}
+
+#[test]
+fn persist_rotated_pin_does_not_borrow_replacement_issuer() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config_path = write_config(
+        &tmp,
+        "https://replacement.example.com/bugs",
+        "# Replacement metadata\ntls_pin_issuer_der = \"replacement issuer DER\"",
+    );
+    let ctx = connect_context(
+        "test",
+        "https://example.com/bugs",
+        None,
+        Some(config_path.clone()),
+    );
+    let before = std::fs::read(&config_path).unwrap();
+    assert_eq!(
+        super::persist_rotated_pin(&ctx, ROTATED_PIN, "old endpoint issuer").unwrap(),
+        None
+    );
+    assert_eq!(std::fs::read(&config_path).unwrap(), before);
+}
+
+#[test]
+fn persist_rotated_pin_skips_removed_profile() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config_path = crate::test_helpers::write_config_to(
+        &tmp,
+        "# Profile removed\n[servers.other]\nurl = \"https://other.example.com\"\n",
+    );
+    let ctx = connect_context(
+        "test",
+        "https://example.com",
+        None,
+        Some(config_path.clone()),
+    );
+    let before = std::fs::read(&config_path).unwrap();
+    assert_eq!(
+        super::persist_rotated_pin(&ctx, ROTATED_PIN, "accepted issuer").unwrap(),
+        None
+    );
+    assert_eq!(std::fs::read(&config_path).unwrap(), before);
+}
+
+#[test]
+fn persist_rotated_pin_inline_does_not_read_or_write_config() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config_path = write_config(
+        &tmp,
+        "https://example.com",
+        "tls_pin_issuer_der = \"saved issuer DER\"",
+    );
+    let mut ctx = connect_context(
+        "test",
+        "https://example.com",
+        None,
+        Some(config_path.clone()),
+    );
+    ctx.persist = false;
+    let before = std::fs::read(&config_path).unwrap();
+    assert_eq!(
+        super::persist_rotated_pin(&ctx, ROTATED_PIN, "accepted issuer").unwrap(),
+        None
+    );
+    assert_eq!(std::fs::read(&config_path).unwrap(), before);
+    ctx.config_path_override = Some(tmp.path().join("absent/config.toml"));
+    assert_eq!(
+        super::persist_rotated_pin(&ctx, ROTATED_PIN, "accepted issuer").unwrap(),
+        None
+    );
+    assert!(!tmp.path().join("absent").exists());
+}
+
+#[test]
+fn persist_rotated_pin_propagates_config_errors() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config_path = crate::test_helpers::write_config_to(&tmp, "malformed TOML");
+    let ctx = connect_context("test", "https://example.com", None, Some(config_path));
+    assert!(super::persist_rotated_pin(&ctx, ROTATED_PIN, "accepted issuer").is_err());
+}

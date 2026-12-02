@@ -170,6 +170,27 @@ if assert_success; then
         assert_stderr_contains 'created Bugzilla client'; then test_pass; fi
 fi
 
+# Warm detection caches before taking the byte snapshot, since a saved profile's
+# first connection may persist its API mode and server version.
+_tls_pin_config="${TLS_FIXTURE_DIR}/saved-pin.toml"
+test_begin "saved-tls-pin-preserves-warmed-config" "saved pin preserves warmed config"
+run_bzr --config "$_tls_pin_config" config set-server pinned --url "$TLS_URL" \
+    --tls-pin-sha256 "$TLS_GOOD_PIN"
+if assert_success; then
+    run_bzr --config "$_tls_pin_config" --server pinned server info </dev/null
+    if assert_success && assert_json_exists '.version'; then
+        cp "$_tls_pin_config" "${TLS_FIXTURE_DIR}/saved-pin.snapshot"
+        run_bzr --config "$_tls_pin_config" --server pinned server info </dev/null
+        if assert_success && assert_json_exists '.version'; then
+            if cmp -s "$_tls_pin_config" "${TLS_FIXTURE_DIR}/saved-pin.snapshot"; then
+                test_pass
+            else
+                test_fail "saved-pin connection changed warmed config"
+            fi
+        fi
+    fi
+fi
+
 # Keep the chain trusted while changing only the leaf's DNS identity. Connecting
 # to localhost requires no extra DNS alias and keeps resolution out of cargo tests.
 _tls_cleanup
