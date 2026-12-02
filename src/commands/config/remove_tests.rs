@@ -152,12 +152,28 @@ async fn remove_server_deletes_keyring_entry() {
         REMOVE_DELETES_ENTRY_SERVICE,
     )
     .await;
-    // Confirm the secret is present before removal.
+    seed_inline_server_at(&config_path, "other", "https://other.invalid", "fixture").await;
+    let mut io = CapturedIo::new();
+    let err = execute(
+        &ConfigAction::RemoveServer { name: "kr".into() },
+        &ctx_at(&config_path, OutputFormat::Json),
+        &mut io.writers(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, BzrError::Config(_)));
     assert_eq!(
         crate::credentials::keyring::retrieve(REMOVE_DELETES_ENTRY_SERVICE, "kr").unwrap(),
         "kr-secret"
     );
 
+    run_config_action_json_at(
+        &config_path,
+        ConfigAction::SetDefault {
+            name: "other".into(),
+        },
+    )
+    .await;
     run_config_action_json_at(
         &config_path,
         ConfigAction::RemoveServer { name: "kr".into() },
@@ -377,7 +393,29 @@ fn conditional_config_remove_preserves_missing_file_and_clears_dangling_default(
     assert!(super::remove_locked("old", Some(&path)).unwrap().is_none());
     assert!(!path.exists());
 
-    let path = crate::test_helpers::write_config_to(&tmp, "default_server = 'old'\n");
+    let path = crate::test_helpers::write_config_to(
+        &tmp,
+        "default_server = 'old'\n\
+         [servers.first]\nurl = 'https://first.invalid'\n\
+         [servers.second]\nurl = 'https://second.invalid'\n",
+    );
     super::remove_locked("old", Some(&path)).unwrap();
-    assert!(load_config_unvalidated_at(&path).default_server.is_none());
+    let config = load_config_unvalidated_at(&path);
+    assert!(config.default_server.is_none());
+    assert!(config.servers.contains_key("first"));
+    assert!(config.servers.contains_key("second"));
+}
+
+#[test]
+fn remove_locked_refuses_current_default() {
+    let (tmp, _) = setup_empty_isolated_env();
+    let contents = "# keep formatting on refusal\ndefault_server = 'primary'\n\
+                    [servers.primary]\nurl = 'https://primary.invalid'\n\
+                    [servers.other]\nurl = 'https://other.invalid'\n";
+    let path = crate::test_helpers::write_config_to(&tmp, contents);
+
+    let err = super::remove_locked("primary", Some(&path)).unwrap_err();
+    assert!(matches!(err, BzrError::Config(_)));
+    assert!(err.to_string().contains("set-default"));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), contents);
 }

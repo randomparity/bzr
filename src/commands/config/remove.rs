@@ -15,17 +15,6 @@ pub(super) fn handle(name: &str, ctx: &CommandContext, w: &mut Writers<'_>) -> R
         )));
     }
 
-    // Refuse to remove the current default while other servers remain — that
-    // would silently leave bzr with no default. Removing the only server is
-    // allowed and clears the pointer.
-    let is_default = config.default_server.as_deref() == Some(name);
-    if is_default && config.servers.len() > 1 {
-        return Err(crate::error::BzrError::config(format!(
-            "server '{name}' is the current default; set a different default first \
-             with `bzr config set-default <name>` before removing it"
-        )));
-    }
-
     // Resolve the keychain coordinates from the config the mutator sees, not
     // from the advisory snapshot above: the snapshot is taken outside the lock,
     // so a concurrent `set-keyring` between the two would otherwise delete the
@@ -59,8 +48,14 @@ pub(super) fn handle(name: &str, ctx: &CommandContext, w: &mut Writers<'_>) -> R
 fn remove_locked(name: &str, path: Option<&std::path::Path>) -> Result<Option<KeyringRef>> {
     let mut keyring_entry = None;
     Config::update_locked_if_at(path, ConfigValidation::Unvalidated, |config| {
-        let removed = config.servers.remove(name);
         let clears_default = config.default_server.as_deref() == Some(name);
+        if clears_default && config.servers.len() > 1 && config.servers.contains_key(name) {
+            return Err(crate::error::BzrError::config(format!(
+                "server '{name}' is the current default; set a different default first \
+                 with `bzr config set-default <name>` before removing it"
+            )));
+        }
+        let removed = config.servers.remove(name);
         if removed.is_none() && !clears_default {
             return Ok(ConfigChange::Skip);
         }

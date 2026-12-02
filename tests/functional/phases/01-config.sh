@@ -112,7 +112,7 @@ if assert_exit_code 3; then test_pass; fi
 _CFG_MAIN="$XDG_CONFIG_HOME"
 _CFG_SBX=$(mktemp -d /tmp/bzr-func-cfgsbx.XXXXXX)
 export XDG_CONFIG_HOME="$_CFG_SBX"
-run_bzr config set-server keep --url "http://example.invalid:1" --api-key k1
+run_bzr config set-server keep --url "http://example.invalid:1"
 run_bzr config set-server other --url "http://example.invalid:2" --api-key k2
 run_bzr config set-default keep
 
@@ -132,12 +132,17 @@ fi
 
 test_begin "config-remove-server-nonexistent-exit-3" "config remove-server nonexistent (exit 3)"
 run_bzr config remove-server ghost
-if assert_exit_code 3; then test_pass; fi
+if assert_exit_code 3 && assert_stderr_contains "server 'ghost' not found"; then test_pass; fi
 
 run_bzr config set-server companion --url "http://example.invalid:3" --api-key k3
 test_begin "config-remove-server-refuses-current-default-exit-3" "config remove-server refuses current default (exit 3)"
 run_bzr config remove-server keep
-if assert_exit_code 3 && assert_stderr_contains "current default"; then test_pass; fi
+if assert_exit_code 3 && assert_stderr_contains "current default"; then
+    run_bzr config show
+    if assert_success && assert_json '.default_server' "keep" &&
+        assert_json '.servers.keep.api_key_source' "none" &&
+        assert_json_exists '.servers.companion'; then test_pass; fi
+fi
 
 test_begin "config-rename-server-name-collision-exit-3" "config rename-server name collision (exit 3)"
 run_bzr config rename-server keep companion
