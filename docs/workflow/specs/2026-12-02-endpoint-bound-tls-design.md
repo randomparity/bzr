@@ -40,7 +40,8 @@ Existing Result propagation remains in force; no new public interface is needed.
 - Accepted failure classes: same endpoint reconfigured in other fields is still the same target;
   the operator's accepted trust applies by endpoint, not by profile generation.
 - Covered elsewhere: interactive/issuer-change policy (TLS maintainers); config locking and
-  serialization (config maintainers); detection/cache (#972/#980/#965), login (#975), keyring (#977).
+  serialization (config maintainers); detection/cache (#972/#980/#965), login (#975),
+  keyring (#977).
 
 ## Validation
 
@@ -49,5 +50,6 @@ assert skipped callbacks and byte-for-byte preservation. Cover matching and trai
 URLs, mutation success, idempotence, inline no-I/O, and propagated config errors.
 Test rotation's returned DER and saved metadata for matching/replaced/removed/inline targets.
 Extend the existing TLS functional phase with a credentialless saved-pin connection and
-byte preservation after warming detection caches before the snapshot. Live concurrent retargeting and adversarial testing are outside this run.
+byte preservation after warming detection caches before the snapshot. Live concurrent
+retargeting and adversarial testing are outside this run.
 Run make lint, make test, and the default real Bugzilla functional tier (repo minimum).
