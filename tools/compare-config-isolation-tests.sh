@@ -20,9 +20,6 @@ cp "$CALLER_CONFIG" "$CALLER_EXPECTED"
 
 RUNNER="$FIXTURES/checkout/tests/functional"
 mkdir -p "$RUNNER/compare/rhbz"
-git -C "$FIXTURES/checkout" init -q
-git -C "$FIXTURES/checkout" -c user.name=Fixture -c user.email=fixture@example.invalid \
-  -c core.hooksPath=/dev/null -c commit.gpgsign=false commit --allow-empty -qm fixture
 cp "$ROOT/tests/functional/"{run-compare.sh,run-rhbz-compare.sh,lib.sh,container-env.sh} "$RUNNER/"
 cp "$ROOT/tests/functional/compare/python-bugzilla-adapter.py" "$RUNNER/compare/"
 # Keep real config writes and CLI execution; replace container/proxy boundaries only.
@@ -37,14 +34,15 @@ _tls_cleanup() { :; }
 resource_membership_cleanup() { :; }
 LIB
 # Stop after resource_init, before any comparison operation reaches a server.
-# RHBZ provenance is a read-only container boundary before the first phase.
+# RHBZ provenance reads container and source-control metadata before the first phase.
 mkdir -p "$FIXTURES/bin"
 cat >"$FIXTURES/bin/unused-container-runtime" <<'RUNTIME'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '0000000000000000000000000000000000000000\n'
 RUNTIME
-chmod +x "$FIXTURES/bin/unused-container-runtime"
+cp "$FIXTURES/bin/unused-container-runtime" "$FIXTURES/bin/git"
+chmod +x "$FIXTURES/bin/unused-container-runtime" "$FIXTURES/bin/git"
 cat >"$RUNNER/compare/00-products.sh" <<'PHASE'
 # shellcheck shell=bash
 cmp "$CALLER_CONFIG" "$CALLER_EXPECTED" || {
