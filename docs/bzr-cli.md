@@ -2246,6 +2246,13 @@ a missing entry is not an error). A failed config write preserves the entry.
 References acquired after commit or held in other config files are outside this
 snapshot guarantee. The server must exist.
 
+The check compares identical effective service/account strings. A native backend
+can map different pairs to one physical credential; the Windows backend's default
+delimiter mapping permits this ([mapping documentation][windows-keyring-mapping]).
+That backend aliasing is outside this coordinate-pair guarantee.
+
+[windows-keyring-mapping]: https://docs.rs/windows-native-keyring-store/1.1.0
+
 Removing the current **default** server is refused while other servers
 remain — set a new default first with `bzr config set-default <other>`.
 Removing the **only** configured server is allowed and leaves the config

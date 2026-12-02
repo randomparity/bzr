@@ -362,10 +362,10 @@ pub(crate) enum ConfigAction {
 
     /// Remove a named server from the local config.
     ///
-    /// Deletes the `[servers.<name>]` block and, if the server stored
-    /// its API key in the OS keychain, removes that keychain entry too
-    /// (idempotently — a missing entry is not an error). The server
-    /// must exist.
+    /// Deletes the `[servers.<name>]` block. A keychain entry is removed
+    /// only when no surviving profile in the committed removal snapshot
+    /// references the same effective service and account. A missing
+    /// keychain entry is not an error. The server must exist.
     ///
     /// Removing the current default server is refused while other
     /// servers remain: set a new default first with

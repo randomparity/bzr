@@ -37,8 +37,9 @@ matching only one coordinate does not count as sharing. Default accounts are loc
 to each profile name. C2: A shared inert mock secret survives removing one profile,
 then disappears on last-reference removal. C3: An injected config write failure
 preserves file bytes and secret; default refusal, empty-config cleanup, and invalid
-survivor repair continue passing, including a shared nondefault survivor. C4: The real CLI removes a shared-reference
-profile and a credentialless profile in isolated functional config fixtures,
+survivor repair continue passing, including a shared nondefault survivor.
+C4: The real CLI removes a shared-reference profile and a credentialless profile
+in isolated functional config fixtures,
 without creating or reading an operator credential.
 
 ## Failure model
@@ -52,7 +53,13 @@ A concurrent writer acquiring a reference after commit and references from other
 config files are outside this snapshot guarantee; cross-file lifecycle and that
 post-commit window require the excluded owners. Backend/source semantics and
 rename/unset cleanup are unchanged. These exclusions are not prerequisites for
-preserving the references present in the committed removal snapshot.
+preserving identical effective service/account pairs present in that snapshot.
+This is a string-pair guarantee, not native storage identity: the Windows backend
+can map distinct pairs to one physical credential through its default delimiter
+mapping. Handling those aliases belongs to the excluded credential/platform owner
+([pinned backend mapping]).
+
+[pinned backend mapping]: https://docs.rs/windows-native-keyring-store/1.1.0
 
 ## Threat model
 
