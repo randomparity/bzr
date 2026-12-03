@@ -155,7 +155,7 @@ test_begin "credentialless-named-server-info" "credentialless named server info"
 run_bzr_raw --json --server public server info
 if assert_success && assert_json_exists '.version'; then
   # Compare ordinary fixture names independently of version text and terminal escapes.
-  jq -r '.extensions | keys[] | select(test("^[A-Za-z0-9_]+$"))' "$BZR_STDOUT" \
+  jq -r '.extensions | keys[] | select(test("\\A[A-Za-z0-9_]+\\z"))' "$BZR_STDOUT" \
     >"$FUNC_CONFIG_DIR/extension-names.txt"
   run_bzr_raw --output table --server public server info
   if assert_success && assert_stdout_contains 'Bugzilla version:'; then
