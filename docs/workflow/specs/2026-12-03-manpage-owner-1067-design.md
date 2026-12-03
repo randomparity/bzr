@@ -24,7 +24,8 @@ package restructuring, dependency change or caller migration is warranted.
 Accepted: documentation can misstate callers or feature isolation; check each
 claim against manifests and direct consumers. Existing generation errors and
 output ownership remain unchanged and are outside this documentation change.
-Deployment: local generation and the Linux CI/release manpage jobs.
+Deployment: local generation, Linux CI/release manpage jobs, and Intel macOS
+Homebrew source installs.
 
 ## Validation
 

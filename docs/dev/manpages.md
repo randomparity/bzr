@@ -17,7 +17,8 @@ Run generation from the checkout root. The default output is `man/man1`;
 | [Makefile](../../Makefile), `man` target | Local generation with `--quiet` |
 | [CI](../../.github/workflows/ci.yml), `manpages` job | Locked generation; checks pages |
 | [Release](../../.github/workflows/release.yml), `manpages` job | Same locked generation |
-| Release `build` job | Downloads `bzr-manpages`; stages pages for archives and packages |
+| Release `build` job | Downloads `bzr-manpages` for archives, Debian and RPM packages |
+| [Homebrew][formula], Intel macOS source install | Generates and installs pages locally |
 | [Advisory triage](../release-advisory-triage.md) | Separate Linux x86_64 `xtask` graph probe |
 
 `make man` runs this command (CI and release replace `--quiet` with `--locked`):
@@ -27,6 +28,18 @@ cargo run -p xtask --no-default-features --release --quiet -- man --out man/man1
 ```
 
 The release generation job uploads `man/man1/*.1` as `bzr-manpages`.
+The build job copies those pages into archive staging; Debian and RPM tools
+read the downloaded `man/man1/bzr.1` and `bzr-*.1` directly through the
+[Cargo asset mappings](../../Cargo.toml), installing to `usr/share/man/man1`.
+
+The published [Homebrew template][formula] runs generation on Intel macOS
+after installing from source. Its invocation omits both `--quiet` and
+`--locked`, and passes the absolute `<buildpath>/man/man1` to `--out`, then
+installs the resulting pages. Its other platform branches install prebuilt
+archive pages without running the generator.
+
+[formula]: ../../homebrew/bzr.rb.template
+
 `xtask/Cargo.toml` disables default features on its `bzr` dependency, so
 manpage generation does not require the keyring backends. Its rendering and
 error-reporting dependencies (`clap_mangen` and `anyhow`) belong to this
