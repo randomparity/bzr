@@ -513,10 +513,12 @@ impl BugzillaClient {
             req_builder = req_builder.query(&[("exclude_fields", fields)]);
         }
         let req = self.apply_auth(req_builder);
-        let result: Result<BugListResponse> = match self.send(req).await {
-            Ok(resp) => self.parse_json(resp).await,
-            Err(error) => Err(error),
-        };
+        let label = (!id.bytes().all(|b| b.is_ascii_digit())).then_some("REST bug lookup");
+        let result: Result<BugListResponse> =
+            match self.send_with_diagnostic_label(req, label).await {
+                Ok(resp) => self.parse_json(resp).await,
+                Err(error) => Err(error),
+            };
 
         // If the direct endpoint fails with a server internal error (100500),
         // retry via the search endpoint (/rest/bug?id=X). Some Bugzilla

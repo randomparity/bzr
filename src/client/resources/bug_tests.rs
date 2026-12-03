@@ -204,6 +204,79 @@ async fn get_bug_default_fields_include_bug_json_fields() {
 }
 
 #[tokio::test]
+async fn get_bug_alias_parse_error_uses_lookup_label() {
+    use crate::client::test_helpers::test_client_anon;
+
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug/diagnosticMarker"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("malformed JSON"))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let error = test_client_anon(&mock.uri())
+        .get_bug("diagnosticMarker", None, None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.error_type(), "deserialize");
+    let message = error.to_string();
+    assert!(message.contains("REST bug lookup"));
+    assert!(!message.contains("diagnosticMarker"));
+}
+
+#[tokio::test]
+async fn get_bug_alias_auth_retry_keeps_lookup_label() {
+    use wiremock::matchers::header_exists;
+
+    let mock = MockServer::start().await;
+    Mock::given(header_exists(crate::bugzilla_auth::AUTH_HEADER_NAME))
+        .and(path("/rest/bug/diagnosticMarker"))
+        .respond_with(ResponseTemplate::new(401))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    Mock::given(query_param(
+        crate::bugzilla_auth::AUTH_QUERY_PARAM,
+        "test-key",
+    ))
+    .and(path("/rest/bug/diagnosticMarker"))
+    .respond_with(ResponseTemplate::new(200).set_body_string("malformed JSON"))
+    .expect(1)
+    .mount(&mock)
+    .await;
+    let error = test_client(&mock.uri())
+        .get_bug("diagnosticMarker", None, None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.error_type(), "deserialize");
+    assert!(error.to_string().contains("REST bug lookup"));
+    assert!(!error.to_string().contains("diagnosticMarker"));
+}
+
+#[tokio::test]
+async fn get_bug_alias_transport_error_omits_request_url() {
+    use crate::client::test_helpers::test_client_anon;
+
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug/diagnosticMarker"))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(10)))
+        .mount(&mock)
+        .await;
+    let mut client = test_client_anon(&mock.uri());
+    client.http = reqwest::Client::builder()
+        .timeout(Duration::from_millis(100))
+        .build()
+        .unwrap();
+    let error = client
+        .get_bug("diagnosticMarker", None, None)
+        .await
+        .unwrap_err();
+    assert!(matches!(&error, BzrError::Http(e) if e.is_timeout() && e.url().is_none()));
+    assert!(!error.to_string().contains("diagnosticMarker"));
+}
+
+#[tokio::test]
 async fn get_bug_rejects_dot_aliases_before_rest_or_hybrid_requests() {
     let mock = MockServer::start().await;
     for client in [test_client(&mock.uri()), test_client_hybrid(&mock.uri())] {

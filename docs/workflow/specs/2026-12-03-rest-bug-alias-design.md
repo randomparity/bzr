@@ -13,6 +13,13 @@ two identifiers with the existing input-validation error before issuing the
 direct REST request. Hybrid mode propagates this error through its existing
 classification. Periods inside a longer alias are ordinary characters.
 
+An alias can contain private text that now travels in the path. Direct alias
+lookups use a fixed diagnostic label for response logging and JSON parsing,
+including responses from alternate authentication attempts. Transport errors
+omit their request URL before retry logging or display. Numeric lookups keep
+their usual diagnostic paths. Bugzilla response data and existing domain error
+identifiers retain their established meanings.
+
 ## Verification
 
 Check the wire path and field projection for a punctuation-bearing alias.

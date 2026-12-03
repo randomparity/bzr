@@ -219,8 +219,11 @@ test_begin "bug-view-rest-alias" "REST alias lookup returns the fixture bug with
 if [[ -n "$BUG1" ]]; then
     _AS_OK=1
     for _AS_SERVER in test public; do
-        run_bzr --api rest --server "$_AS_SERVER" bug view "$_AS_ALIAS" --fields id
-        if ! { assert_success && assert_json '.id' "$BUG1"; }; then _AS_OK=0; fi
+        run_bzr -vv --api rest --server "$_AS_SERVER" bug view "$_AS_ALIAS" --fields id
+        if ! { assert_success && assert_json '.id' "$BUG1" &&
+            assert_stderr_contains "REST bug lookup" &&
+            assert_stderr_not_contains "$_AS_ALIAS" &&
+            assert_stderr_not_contains "projection%2D$BUG1"; }; then _AS_OK=0; fi
     done
     if [[ $_AS_OK -eq 1 ]]; then test_pass; fi
 else test_skip "no BUG1"; fi
