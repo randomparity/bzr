@@ -56,8 +56,16 @@ fn install_fake_editor(contents: &str) -> (tempfile::TempDir, PathBuf) {
     });
     std::fs::write(&script, contents).unwrap();
     #[cfg(unix)]
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
     (dir, script)
+}
+
+#[cfg(unix)]
+#[test]
+fn fake_editor_executable_is_owner_only() {
+    let (_dir, script) = install_fake_editor("#!/bin/sh\nexit 0\n");
+    let mode = std::fs::metadata(script).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
 }
 
 #[test]
