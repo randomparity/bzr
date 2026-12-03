@@ -125,6 +125,10 @@ pub mod fuzz {
 ///
 /// This is the shared dispatch logic used by both the binary (`main.rs`)
 /// and integration tests, ensuring they exercise the same code paths.
+///
+/// On Unix, command-backed credential lookup requires a stable `SIGCHLD` disposition
+/// that leaves children waitable. Until lookup cleanup finishes, the host must leave
+/// the helper's wait status to bzr, including in signal handlers and other threads.
 pub async fn dispatch(
     cli: &cli::Cli,
     format: types::OutputFormat,

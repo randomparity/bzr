@@ -540,6 +540,28 @@ if assert_success; then
     fi
 fi
 
+test_begin "credential-command-automatic-reaping" "automatic child reaping refuses the helper before execution"
+if (
+    trap '' CHLD
+    exec python3 -c 'import signal, sys; sys.exit(signal.getsignal(signal.SIGCHLD) != signal.SIG_IGN)'
+); then
+    _CC_STATUS=0
+    (
+        trap '' CHLD
+        export XDG_CONFIG_HOME="$_CC_DIR" BZR_CONFIG=''
+        exec "$BZR_BIN" --server dynamic whoami
+    ) >"$_CC_DIR/reap.out" 2>"$_CC_DIR/reap.err" || _CC_STATUS=$?
+    if [[ $_CC_STATUS -eq 3 && ! -e $_CC_CALLS ]] &&
+        grep -q 'requires a waitable child' "$_CC_DIR/reap.err"; then
+        test_pass
+    else
+        test_fail "expected a configuration error before the helper ran (exit $_CC_STATUS)"
+    fi
+    unset _CC_STATUS
+else
+    test_skip "host resets ignored SIGCHLD on exec"
+fi
+
 test_begin "credential-command-whoami" "command-backed key authenticates once"
 _run_credential_fixture --server dynamic whoami
 if assert_success && assert_json '.auth_mode' api_key && assert_json '.server_name' dynamic; then

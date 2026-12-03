@@ -22,13 +22,20 @@ guard releases or terminates the group, so the numeric group identity cannot be 
 When bzr owns the controlling terminal foreground, hand it to the helper before exec and
 restore it after collection, including spawn failures. Block SIGTTOU temporarily around
 terminal transfers and restore the previous mask. Leave a terminal owned by another job
-alone. Use existing rustix facilities and the existing locked libc solely for signal masks.
+alone. Use existing rustix facilities and the locked libc for signal masks and the
+read-only SIGCHLD query.
 
 On Windows, start the process suspended, attach it to a private job, then resume its primary
 thread. Use a Tool Help snapshot and verify the suspended child owns the opened thread
 handle before resuming it. Ambiguous thread discovery fails closed. Failed setup terminates the suspended child. The guard terminates the job on
 timeout or cancellation and closes it ordinarily after success. Existing standard handle
 inheritance and quoting remain under std::process::Command.
+
+Before launching a Unix helper, query the current SIGCHLD action. Explicit SIG_IGN or
+SA_NOCLDWAIT permits automatic reaping, so refuse the launch with a configuration error
+and a remedy. Preserve the host's installed action. From this check until lookup cleanup
+finishes, embedding callers must keep the disposition stable and reserve reaping of this
+child for bzr. A cooperative handler that observes child exit is compatible.
 
 ## Failure model
 

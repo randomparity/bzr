@@ -80,7 +80,24 @@ impl Terminal {
     }
 }
 
+fn require_waitable_child() -> io::Result<()> {
+    // SAFETY: zero is valid initial storage for this C struct, including reserved fields.
+    let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+    // SAFETY: a null new action queries the disposition; the output remains valid for the call.
+    if unsafe { libc::sigaction(libc::SIGCHLD, std::ptr::null(), &raw mut action) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if action.sa_sigaction == libc::SIG_IGN || action.sa_flags & libc::SA_NOCLDWAIT != 0 {
+        return Err(io::Error::other(concat!(
+            "credential helper requires a waitable child. Launch bzr with SIGCHLD set to its ",
+            "default or a non-reaping handler, and disable SA_NOCLDWAIT.",
+        )));
+    }
+    Ok(())
+}
+
 pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, Containment)> {
+    require_waitable_child()?;
     let terminal = Terminal::capture()?;
     let original = process::getpgrp();
     let foreground = terminal

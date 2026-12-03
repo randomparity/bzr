@@ -89,3 +89,72 @@ fn credential_command_status_preserves_a_terminating_signal_until_reaped() {
         Some(rustix::process::Signal::TERM.as_raw())
     );
 }
+
+#[test]
+fn credential_command_requires_a_waitable_child_before_launch() {
+    use std::process::Command;
+
+    extern "C" fn observe_exit(_: libc::c_int) {}
+
+    let thread = std::thread::current();
+    let name = thread.name().expect("test name");
+    if std::env::args().skip(1).ne(["--exact", name]) {
+        let result = Command::new(std::env::current_exe().expect("unit test executable"))
+            .arg("--exact")
+            .arg(name)
+            .output()
+            .expect("run isolated signal policy test");
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stdout)
+        );
+        assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed"));
+        return;
+    }
+
+    let directory = tempfile::tempdir().expect("fixture directory");
+    let marker = directory.path().join("ran");
+    let observer = observe_exit as *const () as libc::sighandler_t;
+    for (handler, flags, compatible) in [
+        (libc::SIG_DFL, 0, true),
+        (observer, 0, true),
+        (libc::SIG_IGN, 0, false),
+        (observer, libc::SA_NOCLDWAIT, false),
+    ] {
+        // SAFETY: only this isolated test process changes SIGCHLD. The handler is static.
+        let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+        action.sa_sigaction = handler;
+        action.sa_flags = flags;
+        // SAFETY: the mask and action remain valid for both calls.
+        unsafe {
+            assert_eq!(libc::sigemptyset(&raw mut action.sa_mask), 0);
+            assert_eq!(
+                libc::sigaction(libc::SIGCHLD, &raw const action, std::ptr::null_mut()),
+                0
+            );
+        }
+        // Some kernels add SA_NOCLDWAIT when installing SIG_IGN. Compare effective actions.
+        let effective_policy = || {
+            // SAFETY: the query initializes its output and leaves the current action untouched.
+            unsafe {
+                let mut observed: libc::sigaction = std::mem::zeroed();
+                assert_eq!(
+                    libc::sigaction(libc::SIGCHLD, std::ptr::null(), &raw mut observed),
+                    0
+                );
+                (observed.sa_sigaction, observed.sa_flags)
+            }
+        };
+        let before = effective_policy();
+        assert_eq!(super::require_waitable_child().is_ok(), compatible);
+        if !compatible {
+            let error = super::spawn(Command::new("touch").arg(&marker))
+                .err()
+                .expect("reject before launch");
+            assert!(error.to_string().contains("requires a waitable child"));
+            assert!(!marker.exists());
+        }
+        assert_eq!(effective_policy(), before);
+    }
+}

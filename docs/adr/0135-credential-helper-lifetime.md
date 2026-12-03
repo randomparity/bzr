@@ -16,6 +16,11 @@ or Windows job. Keep the group or job identity valid until collection ends. A su
 lookup releases ownership so a wrapper can leave a service running. Interactive helpers
 retain access to the caller's terminal.
 
+Unix launch requires a waitable child. Before spawn, inspect SIGCHLD and refuse automatic
+reaping (explicit SIG_IGN or SA_NOCLDWAIT). Embedders must preserve the child-reaping
+policy and leave the helper's wait status to bzr throughout lookup and cleanup. bzr
+preserves the host's signal disposition.
+
 ## Consequences
 
 Services which need to survive lookup cancellation should have an independent supervisor.

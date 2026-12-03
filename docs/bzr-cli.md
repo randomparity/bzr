@@ -2410,6 +2410,11 @@ stdout. Print a single UTF-8 key of up to 16,384 bytes including its optional LF
 CRLF. Remaining spaces are preserved and control characters are rejected.
 On timeout or lookup cancellation, bzr terminates descendants still attached to the
 helper's Unix process group or Windows job, even if the direct helper has exited.
+On Unix, launch bzr with the default SIGCHLD disposition or a handler that leaves the
+helper waitable. Explicitly ignoring SIGCHLD or setting SA_NOCLDWAIT causes a config
+error (exit 3) before the helper runs. Programs embedding bzr must keep the disposition
+stable and let bzr alone reap the helper until lookup and cleanup finish.
+
 On Unix, foreground helpers receive terminal control for prompts. bzr restores it
 when collection ends or startup fails. Other foreground jobs retain their terminal.
 At a helper prompt, Ctrl-Z suspends the helper while bzr continues waiting. The shell
