@@ -305,6 +305,7 @@ def shape_server_capabilities_response(path, data, *, enabled):
     route = urllib.parse.urlsplit(path).path
     if route not in {
         "/rest/version",
+        "/rest/extensions",
         "/rest/parameters",
         "/rest/field/bug/bug%5Fstatus",
         "/rest/field/bug",
@@ -318,6 +319,11 @@ def shape_server_capabilities_response(path, data, *, enabled):
     if route == "/rest/version":
         value["version"] = "5.2+"
         evidence = {"version": 1}
+    elif route == "/rest/extensions":
+        if not isinstance(value.get("extensions"), dict):
+            return data, {}
+        value["extensions"] = {"ZuluOrder": {"version": "2.0"}, "AlphaOrder": {"version": "1.0"}}
+        evidence = {"extensions": 1}
     elif route == "/rest/parameters":
         parameters = value.get("parameters")
         if not isinstance(parameters, dict) or "maxattachmentsize" not in parameters:
@@ -975,6 +981,7 @@ class ShapeTests(unittest.TestCase):
 
     def test_shapes_server_capability_routes(self):
         cases = [
+            ("/rest/extensions", {"extensions": []}, {"extensions": []}, {}),
             (
                 "/rest/version",
                 {"version": "5.0.6"},

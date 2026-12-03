@@ -303,12 +303,12 @@ pub struct Cli {
 
     /// Retry transient failures up to N times (default: 0, disabled).
     ///
-    /// Uses exponential backoff that honors a `Retry-After` header. 429 and
-    /// connect failures (request provably not processed) are retried for any
-    /// operation; 5xx responses and read timeouts are retried only for safe
-    /// reads (GET/HEAD), never for writes (create, update, comment) where a
-    /// replay could duplicate the effect. Off by default; bounded to at most
-    /// 10. Exhausted retries surface the usual network error (exit code 5).
+    /// Applies to cloneable requests in the REST retry loop, using exponential
+    /// backoff honoring `Retry-After`. HTTP 429/5xx responses and read timeouts
+    /// retry only safe reads (GET/HEAD), since a write may already be applied.
+    /// Connect failures may retry any HTTP method; a later redirect/auth hop does
+    /// not prove the original write was never received. Default 0; max 10.
+    /// The final response keeps its usual error type and details.
     #[arg(long, value_name = "N", global = true, value_parser = clap::value_parser!(u32).range(0..=10))]
     pub retry: Option<u32>,
 
