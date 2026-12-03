@@ -1,5 +1,6 @@
 #![expect(clippy::unwrap_used)]
 
+use std::cell::Cell;
 use std::fs;
 use std::io::Read as _;
 use std::path::Path;
@@ -25,7 +26,7 @@ fn temporary_names_are_unique_and_content_is_complete() {
     let path = dir.path().join("config.toml");
     let first = write_unique_temp(&path, "first complete content").unwrap();
     let second = write_unique_temp(&path, "second complete content").unwrap();
-    assert_ne!(first, second);
+    assert_ne!(first.as_os_str(), second.as_os_str());
     assert_eq!(first.parent(), Some(dir.path()));
     assert_eq!(fs::read(&first).unwrap(), b"first complete content");
     assert_eq!(fs::read(&second).unwrap(), b"second complete content");
@@ -178,4 +179,68 @@ fn windows_long_unprefixed_path_supports_creation_and_replacement() {
     atomic_write(&path, "replacement").unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"replacement");
     assert!(temp_siblings(&path).is_empty());
+}
+
+#[test]
+fn temp_creation_failure_names_attempted_sibling_and_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("missing").join("config.toml");
+    let error = write_unique_temp(&path, "content").unwrap_err();
+    let message = error.to_string();
+    assert_eq!(error.exit_code(), 6);
+    assert!(message.contains("create config temp file"));
+    assert!(message.contains("config.toml."));
+    assert!(message.contains(&format!("for '{}'", path.display())));
+    assert!(!path.exists());
+}
+
+#[test]
+fn exhausted_temp_creation_keeps_config_error_classification() {
+    let path = Path::new("config.toml");
+    let error = super::temp_creation_error(
+        path,
+        std::io::Error::new(std::io::ErrorKind::AlreadyExists, "collisions"),
+    );
+    assert_eq!(error.exit_code(), 3);
+    assert_eq!(error.error_type(), "config");
+    assert!(error.to_string().contains("after repeated attempts"));
+}
+
+#[test]
+fn write_and_sync_failures_preserve_old_config_and_clean_temporary() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    atomic_write(&path, "old complete content").unwrap();
+    for (failure, operation) in [
+        (TempIoFailure::Write, "write config temp file"),
+        (TempIoFailure::Sync, "fsync config temp file"),
+    ] {
+        FAIL_TEMP_IO.with(|fault| fault.set(Some(failure)));
+        let result = atomic_write(&path, "new content");
+        FAIL_TEMP_IO.with(|fault| fault.set(None));
+        let error = result.unwrap_err();
+        assert_eq!(error.exit_code(), 6);
+        assert!(error.to_string().contains(operation));
+        assert_eq!(fs::read(&path).unwrap(), b"old complete content");
+        assert!(temp_siblings(&path).is_empty());
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TempIoFailure {
+    Write,
+    Sync,
+}
+
+thread_local! {
+    static FAIL_TEMP_IO: Cell<Option<TempIoFailure>> = const { Cell::new(None) };
+}
+
+pub(super) fn fail_temp_io(operation: TempIoFailure) -> std::io::Result<()> {
+    if FAIL_TEMP_IO.with(Cell::get) == Some(operation) {
+        return Err(std::io::Error::other(
+            "injected config temp I/O failure (test)",
+        ));
+    }
+    Ok(())
 }

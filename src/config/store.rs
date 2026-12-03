@@ -208,7 +208,7 @@ impl Config {
     }
 
     /// Serialize and write the config to its on-disk path atomically:
-    /// a uniquely-named sibling temp is written `0o600`, fsync'd (unix),
+    /// a uniquely-named sibling temp is created (`0o600` on Unix), fsync'd,
     /// renamed over the target (atomic replace), and the directory is
     /// fsync'd (unix) so the rename survives a crash. A concurrent reader
     /// therefore always sees either the complete old or complete new file.
@@ -246,35 +246,29 @@ impl Config {
 }
 
 /// Atomically write `content` to `path`: write a uniquely-named sibling
-/// temp file, durably flush it (unix), then rename it over `path`.
+/// temp file, sync its contents, then rename it over `path`.
 /// `rename` replaces the destination atomically on POSIX and on Windows
 /// (`MoveFileExW`). The directory is fsync'd on unix so the rename is
 /// durable across a crash; on non-unix the concurrent-reader atomicity
 /// holds but crash-durability is best-effort.
 fn atomic_write(path: &std::path::Path, content: &str) -> Result<()> {
-    // Create + write the temp. `create_new` is collision-tolerant: a stale
-    // same-pid crash-orphan younger than the reaper's age gate could share
-    // the first candidate name, so retry with fresh names before failing.
-    let tmp = write_unique_temp(path, content)?;
-    // Test-only fault seam: simulate a crash/failure *after* the temp is
-    // written but *before* the rename, to deterministically verify that a
-    // failed write leaves the previous config intact (CONC-1 atomicity).
+    let mut tmp = write_unique_temp(path, content)?;
+    // Keep rollback fault injection at the last point before replacement.
     #[cfg(test)]
     if FAIL_AFTER_TEMP.with(std::cell::Cell::get) {
-        let _ = fs::remove_file(&tmp);
         return Err(BzrError::config("injected post-temp failure (test)"));
     }
-    if let Err(e) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(io_with_context(
+    fs::rename(&tmp, path).map_err(|e| {
+        io_with_context(
             format!(
                 "rename config temp file '{}' to '{}'",
                 tmp.display(),
                 path.display()
             ),
             &e,
-        ));
-    }
+        )
+    })?;
+    tmp.disable_cleanup(true);
     fsync_parent_dir(path)
 }
 
@@ -353,78 +347,67 @@ fn acquire_exclusive_lock(file: &fs::File, lock_path: &Path) -> Result<()> {
     }
 }
 
-/// Max attempts to find an unused temp name. A collision only happens
-/// against a stale same-pid orphan younger than the reaper's age gate, so
-/// a few retries with fresh counter values is always enough.
-const TEMP_CREATE_ATTEMPTS: u32 = 16;
-
-/// The shared filename prefix for this config's sibling temp files:
-/// `<config-file-name>.` (e.g. `config.toml.`). Both the temp **creator**
-/// ([`candidate_temp_path`]) and the temp **reaper** ([`reap_stale_temps`])
-/// derive their match from this one helper, so the two sides cannot drift:
-/// every name the creator can produce is one the reaper will recognize.
-fn temp_prefix(path: &std::path::Path) -> String {
+/// Shared prefix for both current random names and legacy PID/counter orphans.
+fn temp_prefix(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     format!("{name}.")
 }
 
-/// A candidate sibling temp path: `config.toml.<pid>.<counter>.tmp`. The
-/// counter is process-global and monotonic, so each call yields a fresh
-/// name; combined with the pid this is unique across concurrent writers.
-fn candidate_temp_path(path: &std::path::Path) -> PathBuf {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let pid = std::process::id();
-    let name = format!("{}{pid}.{n}.tmp", temp_prefix(path));
-    match path.parent() {
-        Some(dir) => dir.join(name),
-        None => PathBuf::from(name),
-    }
-}
-
-/// Create a fresh `0600` sibling temp (collision-tolerant) and write
-/// `content` to it durably. Returns the temp path on success. On an
-/// `AlreadyExists` collision with a stale orphan, retries with a fresh
-/// name; on a write/flush failure, removes the temp it created and
-/// propagates the error.
-fn write_unique_temp(path: &std::path::Path, content: &str) -> Result<PathBuf> {
-    for _ in 0..TEMP_CREATE_ATTEMPTS {
-        let tmp = candidate_temp_path(path);
-        let mut file = match create_new_private(&tmp) {
-            Ok(file) => file,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => {
-                return Err(io_with_context(
+/// Own the sibling through write and sync, then close its handle before replacement.
+fn write_unique_temp(path: &Path, content: &str) -> Result<tempfile::TempPath> {
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    // Keep the existing Windows attributes and std path handling; delegate names and ownership.
+    let mut file = tempfile::Builder::new()
+        .prefix(&temp_prefix(path))
+        .suffix(".tmp")
+        .make_in(dir, |tmp| {
+            create_new_private(tmp).map_err(|e| {
+                std::io::Error::new(
+                    e.kind(),
                     format!(
-                        "create config temp file '{}' for '{}'",
+                        "create config temp file '{}' for '{}': {e}",
                         tmp.display(),
                         path.display()
                     ),
-                    &e,
-                ))
-            }
-        };
-        if let Err(e) = file.write_all(content.as_bytes()) {
-            let _ = fs::remove_file(&tmp);
-            return Err(io_with_context(
-                format!("write config temp file '{}'", tmp.display()),
-                &e,
-            ));
-        }
-        if let Err(e) = file.sync_all() {
-            let _ = fs::remove_file(&tmp);
-            return Err(io_with_context(
-                format!("fsync config temp file '{}'", tmp.display()),
-                &e,
-            ));
-        }
-        return Ok(tmp);
+                )
+            })
+        })
+        .map_err(|e| temp_creation_error(path, e))?;
+    write_temp_contents(file.as_file_mut(), content).map_err(|e| {
+        io_with_context(
+            format!("write config temp file '{}'", file.path().display()),
+            &e,
+        )
+    })?;
+    sync_temp_contents(file.as_file()).map_err(|e| {
+        io_with_context(
+            format!("fsync config temp file '{}'", file.path().display()),
+            &e,
+        )
+    })?;
+    Ok(file.into_temp_path())
+}
+
+fn temp_creation_error(path: &Path, error: std::io::Error) -> BzrError {
+    if error.kind() == std::io::ErrorKind::AlreadyExists {
+        return BzrError::config(format!(
+            "could not create a unique config temp file for '{}' after repeated attempts",
+            path.display()
+        ));
     }
-    Err(BzrError::config(format!(
-        "could not create a unique config temp file for '{}' after repeated attempts",
-        path.display()
-    )))
+    BzrError::Io(error)
+}
+
+fn write_temp_contents(file: &mut fs::File, content: &str) -> std::io::Result<()> {
+    #[cfg(test)]
+    tests::fail_temp_io(tests::TempIoFailure::Write)?;
+    file.write_all(content.as_bytes())
+}
+
+fn sync_temp_contents(file: &fs::File) -> std::io::Result<()> {
+    #[cfg(test)]
+    tests::fail_temp_io(tests::TempIoFailure::Sync)?;
+    file.sync_all()
 }
 
 fn create_new_private(tmp: &std::path::Path) -> std::io::Result<fs::File> {
@@ -462,19 +445,13 @@ fn fsync_parent_dir(_path: &std::path::Path) -> Result<()> {
 }
 
 /// How old a temp sibling must be before the reaper treats it as a
-/// crash orphan. Comfortably longer than any single atomic write, so a
-/// *live* temp belonging to a concurrent `bzr` process is never reaped.
+/// crash orphan. This is a conservative retention window for fresh siblings,
+/// rather than a process-liveness check.
 const STALE_TEMP_AGE: std::time::Duration = std::time::Duration::from_secs(3600);
 
-/// Remove crash-orphaned `config.toml.*.tmp` siblings **older than
-/// [`STALE_TEMP_AGE`]**. A crash between temp-create and rename leaves a
-/// unique-named orphan that no graceful cleanup reaps; sweep old ones so
-/// they do not accumulate. The age gate is essential: CONC-1 ships before
-/// the CONC-2 lock, so two concurrent processes can each have a fresh
-/// in-flight temp — reaping unconditionally would delete the other's live
-/// temp and make its `rename` fail (lost write). Only temps untouched for
-/// an hour — which no live write produces — are removed. The match prefix
-/// comes from [`temp_prefix`], the same source [`candidate_temp_path`] uses.
+/// Remove config-prefixed `.tmp` crash orphans older than [`STALE_TEMP_AGE`].
+/// Named owners clean ordinary errors but cannot run after process death. Keep the
+/// age gate so fresh siblings are retained; both naming generations use [`temp_prefix`].
 fn reap_stale_temps(path: &std::path::Path) {
     let Some(dir) = path.parent() else {
         return;
