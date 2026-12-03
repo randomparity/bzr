@@ -6,13 +6,15 @@ Issue #370 asks whether `bzr bug create` can safely support an idempotency key,
 or whether the limitation should be documented for agents.
 
 As corrected by [ADR 0104](../../adr/0104-method-safe-status-retries.md),
-`--retry` does not replay creates, updates or comments after 429/5xx responses
+the shared REST `--retry` loop does not replay creates, updates or comments
+after 429/5xx responses
 or read timeouts, where Bugzilla may already have applied the write. The separate
 connect-error retry rule remains; a later redirect/auth hop failure does not
 prove the original operation was never received.
 
-The remaining risk is manual or agent-driven retry after an ambiguous
-`bug create` transport failure.
+This idempotency decision addresses manual or agent-driven reruns after an
+ambiguous `bug create` transport failure. Automatic later-hop connect retries
+remain a separate risk described above.
 
 ## API Research
 

@@ -13,7 +13,8 @@ not establish that replaying them is safe.
 
 ## Decision
 
-Require the existing request-safety classification for both 429 and 5xx retries.
+Require the existing request-safety classification for 429 and 5xx retries in
+the shared REST transient-retry loop.
 Preserve the separate connect-error rule: locked reqwest 0.12.28 `is_connect()`
 identifies hyper-util 0.1.20 connector failures before that hop is dispatched, rather
 than inferring non-execution from a received HTTP status. Safe reads retain
@@ -21,10 +22,14 @@ status and timeout retries, existing budgets and Retry-After backoff.
 
 ## Consequences
 
-POST/PUT 429 responses return the existing classified error after one status attempt.
+Within that loop, POST/PUT 429 responses return the existing classified error
+after one status attempt.
 A Bugzilla error envelope keeps its existing API error; plaintext keeps its HTTP
 error. Connect retry behavior is retained by operator scope: a failing later
 redirect/auth hop does not prove the original mutation was never received.
+Resource-level Hybrid fallback remains independent of --retry: user creation
+can try XML-RPC after a plaintext REST 429 even at budget zero, replacing the
+original refusal. This decision does not change that fallback.
 Operators must inspect ambiguous mutations before rerunning them. No policy
 move, dependency, configuration or interface is needed.
 

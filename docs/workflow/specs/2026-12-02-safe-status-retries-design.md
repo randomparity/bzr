@@ -14,8 +14,10 @@ owner. Return `safe && is_retryable_status(status)`. The REST transport already
 classifies request methods and applies retry budgets, backoff and Retry-After;
 its callers and ownership do not change. POST/PUT status responses use the same
 error classification and detail as --retry 0 (including API envelopes and body
-limits). A 429 does not establish
-that the server rejected a mutation before applying it.
+limits). A 429 does not establish that the server rejected a mutation before
+applying it. This guarantee concerns the shared REST transient-retry loop.
+Resource-level Hybrid fallback stays as at --retry 0: user creation can issue
+XML-RPC User.create after a plaintext REST 429 and replace the original refusal.
 
 Connect failures remain a separate predicate: reqwest 0.12.28 `is_connect()`
 walks the cause chain for hyper-util 0.1.20's connector error, produced during
@@ -29,7 +31,8 @@ See [ADR 0104](../../adr/0104-method-safe-status-retries.md).
 
 ## Success
 
-- C1: POST/PUT returning 429 are sent once with a positive retry budget, preserve
+- C1: In the shared REST transient loop, POST/PUT returning 429 are sent once
+  with a positive retry budget and preserve
   existing classified errors (plaintext HTTP exit 5, Bugzilla envelopes exit 4);
   the shared predicate rejects non-safe 429/5xx.
 - C2: GET/HEAD retain 429/5xx retry budget and Retry-After behavior; zero budget
@@ -46,8 +49,9 @@ See [ADR 0104](../../adr/0104-method-safe-status-retries.md).
 
 - Actors and deployments: CLI operators and automation talking to Bugzilla REST,
   including a gateway returning status errors after applying a write.
-- Invariants and assets at stake: one mutation attempt after a status refusal;
-  no automatic duplicate comments/work time; safe-read retry availability.
+- Invariants and assets at stake: no shared REST transient-loop replay after a
+  mutation status refusal; no duplicate effects from that loop; safe-read retry
+  availability. Resource-level Hybrid fallback is a separate dispatch decision.
 - Accepted failure classes: a write refused before application requires an operator
   retry because a 429 cannot prove non-application. HTTP-date Retry-After stays
   unsupported; existing capped delta-seconds backoff remains unchanged. Existing

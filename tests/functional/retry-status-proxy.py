@@ -3,8 +3,8 @@
 import http.client
 import http.server
 import json
+import signal
 import sys
-import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -61,9 +61,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
+signal.alarm(60)
 with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
-    server.timeout = 1
     port_file.write_text(str(server.server_port), encoding="utf-8")
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        server.handle_request()
+    server.serve_forever()
