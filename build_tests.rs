@@ -4,7 +4,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use super::{checkout_dirs, git_rerun_paths, validate_skill_name};
+use super::{checkout_dirs, checkout_sha, git_rerun_paths, validate_skill_name};
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
@@ -97,7 +97,10 @@ fn resolves_worktree_head_and_shared_symbolic_ref() {
     );
     let (git_dir, common_dir) = checkout_dirs(&checkout).expect("resolve linked worktree");
     assert_eq!(
-        git_rerun_paths(&git_dir, &common_dir),
+        git_rerun_paths(&git_dir, &common_dir)
+            .iter()
+            .map(|p| fs::canonicalize(p).expect("canonicalize watch file"))
+            .collect::<Vec<_>>(),
         vec![
             fixture.path().join(".git/worktrees/checkout/HEAD"),
             fixture.path().join(".git/refs/heads/topic")
@@ -109,7 +112,7 @@ fn resolves_worktree_head_and_shared_symbolic_ref() {
 fn package_tree_without_git_metadata_has_no_git_watch_paths() {
     let fixture = Fixture::new("package");
 
-    assert!(checkout_dirs(fixture.path()).is_none());
+    assert!(checkout_sha(fixture.path()).is_none());
 }
 
 fn command(dir: &Path, program: &str) -> std::process::Command {
@@ -308,7 +311,7 @@ fn cargo_build_keeps_gits_protected_ownership_policy() {
 
     assert_build(
         &source,
-        &root.join("trusted"),
+        &root.join("untrusted"),
         &[
             ("GIT_TEST_ASSUME_DIFFERENT_OWNER", Path::new("1")),
             ("GIT_CONFIG_COUNT", Path::new("1")),
@@ -318,4 +321,37 @@ fn cargo_build_keeps_gits_protected_ownership_policy() {
         &sha,
         false,
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn cargo_tracks_a_worktree_with_unrepresentable_git_watch_paths() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let fixture = Fixture::new("non-utf8");
+    let root = fixture.path();
+    let checkout = root.join("checkout");
+    // APFS requires UTF-8 names. A newline also exceeds Cargo's line protocol.
+    let name: &[u8] = if cfg!(target_os = "linux") {
+        b"main-\xff"
+    } else {
+        b"main-\ncheckout"
+    };
+    let main = root.join(OsStr::from_bytes(name));
+    fs::create_dir(&main).expect("create checkout with unrepresentable Git watch path");
+    git(&main, &["init", "-q"]);
+    let first = commit(&main, "initial");
+    git(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            checkout.to_str().expect("UTF-8 worktree path"),
+        ],
+    );
+    package(&checkout);
+    let warm = root.join("target");
+    assert_build(&checkout, &warm, &[], &first, false);
+    let second = commit(&checkout, "advance linked HEAD");
+    assert_build(&checkout, &warm, &[], &second, false);
 }

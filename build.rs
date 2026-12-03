@@ -20,14 +20,7 @@ fn main() -> io::Result<()> {
             io::Error::other("CARGO_MANIFEST_DIR is not set for the build script")
         })?);
     generate_embedded_skills(&manifest_dir)?;
-    let sha = checkout_dirs(&manifest_dir).and_then(|(git_dir, common_dir)| {
-        for path in git_rerun_paths(&git_dir, &common_dir) {
-            println!("cargo:rerun-if-changed={}", path.display());
-        }
-        let output = git_rev_parse(&manifest_dir, &["--short=8", "HEAD"])?;
-        let sha = output.trim_end();
-        (sha.len() >= 8 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then(|| sha.to_owned())
-    });
+    let sha = checkout_sha(&manifest_dir);
     println!(
         "cargo:rustc-env=BZR_GIT_SHA={}",
         sha.as_deref().unwrap_or("unknown")
@@ -35,23 +28,44 @@ fn main() -> io::Result<()> {
     Ok(())
 }
 
-fn checkout_dirs(manifest_dir: &Path) -> Option<(PathBuf, PathBuf)> {
+fn checkout_sha(manifest_dir: &Path) -> Option<String> {
     if !manifest_dir.join(".git").exists() {
         return None;
     }
-    let output = git_rev_parse(
-        manifest_dir,
-        &[
-            "--is-inside-work-tree",
-            "--show-prefix",
-            "--git-dir",
-            "--git-common-dir",
-        ],
-    )?;
-    let mut lines = output.lines();
-    if lines.next() != Some("true") || lines.next() != Some("") {
+    let Some(root) = git_rev_parse(manifest_dir, &["--is-inside-work-tree", "--show-prefix"])
+    else {
+        retry_git_lookup();
+        return None;
+    };
+    if root != "true\n\n" && root != "true\r\n\r\n" {
         return None;
     }
+    if let Some((git_dir, common_dir)) = checkout_dirs(manifest_dir) {
+        for path in git_rerun_paths(&git_dir, &common_dir) {
+            let watch = path.strip_prefix(manifest_dir).unwrap_or(&path);
+            if let Some(value) = watch.to_str().filter(|value| !value.contains(['\r', '\n'])) {
+                println!("cargo:rerun-if-changed={value}");
+            } else {
+                retry_git_lookup();
+            }
+        }
+    } else {
+        retry_git_lookup();
+    }
+    let output = git_rev_parse(manifest_dir, &["--short=8", "HEAD"])?;
+    let sha = output.trim_end();
+    (sha.len() >= 8 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then(|| sha.to_owned())
+}
+
+fn retry_git_lookup() {
+    // Cargo retries missing watch paths. The manifest is a file, so this path
+    // stays missing without probing an untrusted or unrepresentable Git path.
+    println!("cargo:rerun-if-changed=Cargo.toml/git-metadata");
+}
+
+fn checkout_dirs(manifest_dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let output = git_rev_parse(manifest_dir, &["--git-dir", "--git-common-dir"])?;
+    let mut lines = output.lines();
     let git_dir = lines.next()?;
     let common_dir = lines.next()?;
     if lines.next().is_some()

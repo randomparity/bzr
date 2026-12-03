@@ -21,6 +21,9 @@ process. Keep system, global and command-scope configuration and Git's ownership
 checks. Supplying an explicit git-dir to Git would bypass the discovery trust
 check. Keep Cargo's watches tied to source checkout metadata. Changing an
 ignored routing variable alone should leave a previously built package fresh.
+Retry discovery on the next build when Git cannot inspect an existing checkout.
+If Git returns a private or shared metadata directory that cannot fit Cargo's
+UTF-8 watch directives, refresh the SHA on each build.
 
 ## Failure model and verification
 
