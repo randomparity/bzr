@@ -19,8 +19,8 @@ custom-CA native-root path stays in its owner.
 
 Excluded by operator approval: probe/redirect behavior (#1032/#1011) and
 historical dependency-policy records (#1004/operator). No new dependencies,
-interfaces, config formats or toolchain floors. [ADR 0098](../../adr/0098-provider-signature-verification.md)
-records the ownership choice.
+interfaces, config formats or toolchain floors.
+[ADR 0098](../../adr/0098-provider-signature-verification.md) records the ownership choice.
 
 ## Success
 
@@ -60,5 +60,6 @@ records the ownership choice.
 
 ## Validation
 
-Use structural graph proof and signature regression/mutation proof. Run `make lint`, `make test`, `cargo deny check`, root/fuzz metadata checks,
+Use structural graph proof and signature regression/mutation proof. Run `make lint`,
+`make test`, `cargo deny check`, root/fuzz metadata checks,
 and Docker-only `make functional-test` with local target output before publication.
