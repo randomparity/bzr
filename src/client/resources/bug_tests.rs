@@ -229,6 +229,8 @@ async fn get_bug_falls_back_on_100500() {
         // Direct endpoint returns 100500 (server extension crash)
         Mock::given(method("GET"))
             .and(path(endpoint))
+            .and(query_param("include_fields", "id,summary,status"))
+            .and(query_param("exclude_fields", "description"))
             .respond_with(
                 ResponseTemplate::new(status).set_body_json(serde_json::json!({
                     "error": true,
