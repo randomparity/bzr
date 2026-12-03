@@ -5,7 +5,7 @@
 Issue #1108 identifies a Hybrid REST user-create error followed by XML-RPC
 `User.create`, even at retry zero. This can obscure the first error and replay
 a mutation whose outcome is unknown. Scope is frozen in
-https://github.com/randomparity/bzr/issues/1108#issuecomment-7384172341
+https://github.com/randomparity/bzr/issues/1108#issuecomment-7384940128
 (token `q1108-045eb299`). The operator approved all four campaign scopes.
 
 ## Scope and architecture
@@ -30,7 +30,7 @@ Other resource mutations remain unchanged. Correct the existing fallback warning
 - Ordinary Hybrid REST creation returns the original REST error; a plaintext
   429 from the REST helper retains its status and body with one REST POST and zero XML-RPC POSTs.
 - Mock coverage includes raw HTTP refusal classes, malformed success responses,
-  timeout after request receipt, and successful REST creation.
+  connection loss after full POST receipt, and successful REST creation.
 - Existing separate-login Hybrid routing and explicit protocol behavior remain
   covered by local fixtures and applicable ordinary container conformance.
 - The mock regression fails before removal of the fallback and passes after it.
@@ -57,8 +57,8 @@ Other resource mutations remain unchanged. Correct the existing fallback warning
 - Controls: select the protocol once at the resource boundary; existing transport
   retains auth, bounded response parsing, timeout and secret redaction controls.
   Tests use inert mock IDs and no real account-creation failure/attack probe.
-- Out of scope: server-side idempotency and other transport/replay mechanisms
-  remain with the named issue owners; no claim of duplicate live accounts.
+- Out of scope: server-side idempotency. Other transport/replay mechanisms remain
+  with the named issue owners; no claim of duplicate live accounts.
 
 ## Global Constraints
 

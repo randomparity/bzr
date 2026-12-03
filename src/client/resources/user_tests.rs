@@ -3,9 +3,7 @@
 use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::client::test_helpers::{
-    test_client, test_client_hybrid, test_client_hybrid_with_timeout,
-};
+use crate::client::test_helpers::{test_client, test_client_hybrid};
 use crate::client::{encode_path, UserDetailLevel, USER_FIELDS_DETAILED};
 use crate::types::{CreateUserParams, UpdateUserParams};
 
@@ -368,35 +366,81 @@ async fn hybrid_create_user_malformed_success_does_not_fall_back() {
 }
 
 #[tokio::test]
-async fn hybrid_create_user_timeout_after_receipt_does_not_fall_back() {
+async fn hybrid_create_user_connection_loss_after_receipt_does_not_fall_back() {
+    use std::error::Error as _;
+    use std::io::Read as _;
+
     let mock = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/rest/user"))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_delay(std::time::Duration::from_secs(1))
-                .set_body_json(serde_json::json!({"id": 42})),
-        )
-        .expect(1)
-        .mount(&mock)
-        .await;
-    Mock::given(method("POST"))
         .and(path("/xmlrpc.cgi"))
-        .respond_with(ResponseTemplate::new(200))
+        .respond_with(ResponseTemplate::new(200).set_body_string(
+            "<?xml version=\"1.0\"?><methodResponse><params><param><value><struct>\
+                <member><name>id</name><value><int>4242</int></value></member>\
+            </struct></value></param></params></methodResponse>",
+        ))
         .expect(0)
         .mount(&mock)
         .await;
-    let client =
-        test_client_hybrid_with_timeout(&mock.uri(), std::time::Duration::from_millis(100));
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let mut client = test_client_hybrid(&mock.uri());
+    // Keep XML-RPC observable independently of the REST socket being closed.
+    client.base_url = format!("http://{}", listener.local_addr().unwrap());
     let params = CreateUserParams {
         email: "new@example.com".into(),
         login: None,
         full_name: None,
         password: None,
     };
-    let error = client.create_user(&params).await.unwrap_err();
+    let body = serde_json::to_vec(&params).unwrap();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "bounded test-only HTTP peer; bzr stays on the current-thread runtime"
+    )]
+    let peer = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + crate::http::REQUEST_TIMEOUT;
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) => {
+                    assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "REST POST never arrived"
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        stream
+            .set_read_timeout(Some(crate::http::REQUEST_TIMEOUT))
+            .unwrap();
+        let mut request = Vec::new();
+        let mut chunk = [0_u8; 1024];
+        loop {
+            let count = stream.read(&mut chunk).unwrap();
+            assert_ne!(count, 0, "REST socket closed before the full POST arrived");
+            request.extend_from_slice(&chunk[..count]);
+            if let Some(header_end) = request.windows(4).position(|bytes| bytes == b"\r\n\r\n") {
+                if request.len() >= header_end + 4 + body.len() {
+                    break;
+                }
+            }
+        }
+        assert!(request.starts_with(b"POST /rest/user HTTP/1.1\r\n"));
+        assert!(request.ends_with(&body));
+    });
+    let result = client.create_user(&params).await;
+    peer.join().unwrap();
+    let error = result.unwrap_err();
+    let request_error = error
+        .source()
+        .unwrap()
+        .downcast_ref::<reqwest::Error>()
+        .unwrap();
+    assert!(!request_error.is_timeout(), "{error}");
     assert_eq!(error.error_type(), "http");
-    assert!(error.to_string().contains("operation timed out"), "{error}");
 }
 
 #[tokio::test]
