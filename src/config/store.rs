@@ -467,6 +467,8 @@ pub(super) fn fsync_parent_dir(path: &std::path::Path) -> Result<()> {
     let Some(dir) = path.parent() else {
         return Ok(());
     };
+    #[cfg(test)]
+    tests::fail_parent_sync(dir)?;
     let handle = fs::File::open(dir).map_err(|e| {
         BzrError::config(format!(
             "failed to open config parent directory '{}' for fsync: {e}",

@@ -225,6 +225,8 @@ fn write_and_sync_failures_preserve_old_config_and_clean_temporary() {
 pub(super) enum TempIoFailure {
     Write,
     Sync,
+    #[cfg(unix)]
+    ParentSync,
 }
 
 thread_local! {
@@ -453,7 +455,9 @@ fn collision_worker_fixture() {
         let temporary_path: &Path = temporary.as_ref();
         assert_eq!(
             temporary_path.as_os_str(),
-            Path::new(&format!("./config.toml.{pid}.15.tmp")).as_os_str()
+            Path::new(".")
+                .join(format!("config.toml.{pid}.15.tmp"))
+                .as_os_str()
         );
         drop(temporary);
         atomic_write(Path::new("./config.toml"), "new").unwrap();
@@ -487,4 +491,32 @@ fn assert_worker_inert(name: &str) {
         b"keep config"
     );
     assert!(temp_siblings(&root.path().join("config.toml")).is_empty());
+    assert!(!root.path().join("basename-result").exists());
+    assert!(!root.path().join("collision-result").exists());
+}
+
+#[cfg(unix)]
+pub(super) fn fail_parent_sync(directory: &Path) -> crate::error::Result<()> {
+    fail_temp_io(TempIoFailure::ParentSync).map_err(|error| {
+        crate::error::BzrError::config(format!(
+            "failed to fsync config parent directory '{}': {error}",
+            directory.display()
+        ))
+    })
+}
+
+#[cfg(unix)]
+#[test]
+fn parent_sync_failure_reports_error_after_visible_replacement() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("config.toml");
+    atomic_write(&path, "old").unwrap();
+    FAIL_TEMP_IO.with(|failure| failure.set(Some(TempIoFailure::ParentSync)));
+    let result = atomic_write(&path, "new");
+    FAIL_TEMP_IO.with(|failure| failure.set(None));
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 3);
+    assert!(error.to_string().contains("fsync config parent directory"));
+    assert_eq!(fs::read(&path).unwrap(), b"new");
+    assert!(temp_siblings(&path).is_empty());
 }
