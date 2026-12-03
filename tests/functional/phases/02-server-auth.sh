@@ -227,6 +227,21 @@ else
 fi
 unset _HIGH_BACKEND_PORT _TLS_DEFAULT_PORT _REDHAT_DEFAULT_PORT
 
+test_begin "credentialless-server-extension-order" "credentialless server info sorts two extensions"
+if BZR_FUNC_REDHAT_MODE=server-capabilities redhat_shape_start "$BZ_PORT"; then
+    trap 'cleanup; redhat_shape_stop' EXIT
+    run_bzr_raw --output table --server-url "http://127.0.0.1:${REDHAT_SHAPE_PORT}" server info
+    redhat_shape_stop
+    trap cleanup EXIT
+    printf '%s\n' 'Bugzilla version: 5.2+' '' 'Extensions:' \
+        '  AlphaOrder (1.0)' '  ZuluOrder (2.0)' >"$FUNC_CONFIG_DIR/server-info.expected"
+    if assert_success && assert_stdout_equals_file "$FUNC_CONFIG_DIR/server-info.expected"; then
+        test_pass
+    fi
+else
+    test_fail "extension order fixture did not become ready: $REDHAT_SHAPE_LOG"
+fi
+
 test_begin "production-shaped-server-capabilities" "production-shaped server capabilities"
 export BZR_FUNC_REDHAT_MODE=server-capabilities
 if redhat_shape_start "$BZ_PORT"; then
