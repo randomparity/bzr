@@ -10,6 +10,9 @@ use crate::error::{BzrError, Result};
 use crate::xmlrpc::protocol::fault::fault_to_error;
 use crate::xmlrpc::protocol::Value;
 
+// Value depth counts recursive children, not the XML envelope or container wrappers.
+const MAX_XMLRPC_DEPTH: usize = 128;
+
 /// Convert an XML parse error to a `BzrError::XmlRpc`.
 fn xml_parse_err(e: &quick_xml::Error) -> BzrError {
     BzrError::XmlRpc(format!("XML parse error: {e}"))
@@ -75,7 +78,7 @@ pub fn parse_response(xml: &str) -> Result<Value> {
     loop {
         match next_event(&mut reader, "in methodResponse")? {
             Event::Start(ref e) if e.name().as_ref() == "fault" => {
-                let value = parse_value(&mut reader)?;
+                let value = parse_value(&mut reader, 0)?;
                 return Err(fault_to_error(&value));
             }
             Event::Start(ref e) if e.name().as_ref() == "params" => {
@@ -90,7 +93,7 @@ fn parse_first_param(reader: &mut Reader<&[u8]>) -> Result<Value> {
     loop {
         match next_event(reader, "in params")? {
             Event::Start(ref e) if e.name().as_ref() == "param" => {
-                return parse_value(reader);
+                return parse_value(reader, 0);
             }
             Event::End(ref e) if e.name().as_ref() == "params" => {
                 return Err(BzrError::XmlRpc("empty params in response".into()));
@@ -101,7 +104,7 @@ fn parse_first_param(reader: &mut Reader<&[u8]>) -> Result<Value> {
 }
 
 /// Parse a `<value>` element. Advances the reader past the closing `</value>`.
-fn parse_value(reader: &mut Reader<&[u8]>) -> Result<Value> {
+fn parse_value(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value> {
     loop {
         match next_event(reader, "looking for value")? {
             Event::Start(ref e) if e.name().as_ref() == "value" => break,
@@ -109,7 +112,7 @@ fn parse_value(reader: &mut Reader<&[u8]>) -> Result<Value> {
         }
     }
 
-    parse_value_content(reader)
+    parse_value_content(reader, depth)
 }
 
 /// True iff `name` is the `</value>` end-tag.
@@ -123,7 +126,12 @@ fn is_value_end(name: &str) -> bool {
 }
 
 /// Parse the content inside a `<value>` element (after the opening tag).
-fn parse_value_content(reader: &mut Reader<&[u8]>) -> Result<Value> {
+fn parse_value_content(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value> {
+    if depth > MAX_XMLRPC_DEPTH {
+        return Err(BzrError::XmlRpc(format!(
+            "XML-RPC nesting depth exceeded maximum ({MAX_XMLRPC_DEPTH})"
+        )));
+    }
     loop {
         match next_event(reader, "in value")? {
             Event::Start(ref e) => {
@@ -140,7 +148,13 @@ fn parse_value_content(reader: &mut Reader<&[u8]>) -> Result<Value> {
                     }
                     "boolean" => {
                         let text = read_text_content(reader, "boolean", None)?;
-                        Value::Bool(text == "1" || text.eq_ignore_ascii_case("true"))
+                        if text == "1" || text.eq_ignore_ascii_case("true") {
+                            Value::Bool(true)
+                        } else if text == "0" || text.eq_ignore_ascii_case("false") {
+                            Value::Bool(false)
+                        } else {
+                            return Err(BzrError::XmlRpc("invalid XML-RPC boolean".into()));
+                        }
                     }
                     "double" => {
                         let text = read_text_content(reader, "double", None)?;
@@ -161,8 +175,8 @@ fn parse_value_content(reader: &mut Reader<&[u8]>) -> Result<Value> {
                         .map_err(|e| BzrError::XmlRpc(format!("invalid base64: {e}")))?;
                         Value::Base64(bytes)
                     }
-                    "array" => parse_array(reader)?,
-                    "struct" => parse_struct(reader)?,
+                    "array" => parse_array(reader, depth)?,
+                    "struct" => parse_struct(reader, depth)?,
                     other => {
                         return Err(BzrError::XmlRpc(format!("unknown value type: {other}")));
                     }
@@ -289,7 +303,7 @@ pub(crate) fn read_text_content(
     }
 }
 
-fn parse_array(reader: &mut Reader<&[u8]>) -> Result<Value> {
+fn parse_array(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value> {
     // Expect <data>, then values, then </data>, then </array>
     let mut items = Vec::new();
 
@@ -308,7 +322,7 @@ fn parse_array(reader: &mut Reader<&[u8]>) -> Result<Value> {
     loop {
         match next_event(reader, "in array data")? {
             Event::Start(ref e) if e.name().as_ref() == "value" => {
-                items.push(parse_value_content(reader)?);
+                items.push(parse_value_content(reader, depth + 1)?);
             }
             Event::End(ref e) if e.name().as_ref() == "data" => break,
             _ => {}
@@ -320,13 +334,13 @@ fn parse_array(reader: &mut Reader<&[u8]>) -> Result<Value> {
     Ok(Value::Array(items))
 }
 
-fn parse_struct(reader: &mut Reader<&[u8]>) -> Result<Value> {
+fn parse_struct(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value> {
     let mut members = BTreeMap::new();
 
     loop {
         match next_event(reader, "in struct")? {
             Event::Start(ref e) if e.name().as_ref() == "member" => {
-                let (name, value) = parse_member(reader)?;
+                let (name, value) = parse_member(reader, depth)?;
                 members.insert(name, value);
             }
             Event::End(ref e) if e.name().as_ref() == "struct" => {
@@ -337,7 +351,7 @@ fn parse_struct(reader: &mut Reader<&[u8]>) -> Result<Value> {
     }
 }
 
-fn parse_member(reader: &mut Reader<&[u8]>) -> Result<(String, Value)> {
+fn parse_member(reader: &mut Reader<&[u8]>, depth: usize) -> Result<(String, Value)> {
     let mut name = None;
     let mut value = None;
 
@@ -348,7 +362,7 @@ fn parse_member(reader: &mut Reader<&[u8]>) -> Result<(String, Value)> {
                 if tag.as_ref() == "name" {
                     name = Some(read_text_content(reader, "name", None)?);
                 } else if tag.as_ref() == "value" {
-                    value = Some(parse_value_content(reader)?);
+                    value = Some(parse_value_content(reader, depth + 1)?);
                 }
             }
             Event::End(ref e) if e.name().as_ref() == "member" => {

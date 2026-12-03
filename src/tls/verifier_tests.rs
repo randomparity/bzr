@@ -15,18 +15,113 @@ fn gen_self_signed_cert() -> Vec<u8> {
 
 #[test]
 fn pinned_verifier_advertises_default_signature_schemes() {
-    // The verifier delegates `supported_verify_schemes` to the inner
-    // signature verifier, which must return rustls's default scheme set
-    // (an empty vec would silently break TLS handshakes by claiming we
-    // support no signatures).
     use rustls::client::danger::ServerCertVerifier;
     let der = gen_self_signed_cert();
     let fp = compute_fingerprint(&der);
     let verifier = PinnedCertVerifier::new(&fp, None, "localhost").unwrap();
     let schemes = verifier.supported_verify_schemes();
-    assert!(
-        !schemes.is_empty(),
-        "verifier should advertise at least one signature scheme"
+    assert_eq!(
+        schemes,
+        crate::tls::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+    );
+}
+
+const HANDSHAKE_MESSAGE: &[u8] = b"pinned TLS handshake signature";
+
+fn signed_handshake() -> (CertificateDer<'static>, Vec<u8>) {
+    let key = rcgen::KeyPair::generate().unwrap();
+    let cert = rcgen::CertificateParams::new(vec!["localhost".to_owned()])
+        .unwrap()
+        .self_signed(&key)
+        .unwrap();
+    let signing_key = crate::tls::default_provider()
+        .key_provider
+        .load_private_key(rustls::pki_types::PrivatePkcs8KeyDer::from(key.serialize_der()).into())
+        .unwrap();
+    let signer = signing_key
+        .choose_scheme(&[SignatureScheme::ECDSA_NISTP256_SHA256])
+        .unwrap();
+    (cert.der().clone(), signer.sign(HANDSHAKE_MESSAGE).unwrap())
+}
+
+fn handshake_signature(scheme: SignatureScheme, signature: &[u8]) -> DigitallySignedStruct {
+    // rustls 0.23 has no public constructor; use its codec as tofu_tests does.
+    use rustls::internal::msgs::codec::Codec;
+    let mut encoded = Vec::new();
+    encoded.extend_from_slice(&u16::from(scheme).to_be_bytes());
+    encoded.extend_from_slice(&u16::try_from(signature.len()).unwrap().to_be_bytes());
+    encoded.extend_from_slice(signature);
+    DigitallySignedStruct::read_bytes(&encoded).unwrap()
+}
+
+#[test]
+fn pinned_verifier_accepts_valid_handshake_signatures() {
+    let (cert, signature) = signed_handshake();
+    let verifier = PinnedCertVerifier::new(&compute_fingerprint(&cert), None, "localhost").unwrap();
+    let dss = handshake_signature(SignatureScheme::ECDSA_NISTP256_SHA256, &signature);
+
+    assert!(verifier
+        .verify_tls12_signature(HANDSHAKE_MESSAGE, &cert, &dss)
+        .is_ok());
+    assert!(verifier
+        .verify_tls13_signature(HANDSHAKE_MESSAGE, &cert, &dss)
+        .is_ok());
+}
+
+#[test]
+fn pinned_verifier_rejects_invalid_handshake_signatures() {
+    let (cert, signature) = signed_handshake();
+    let verifier = PinnedCertVerifier::new(&compute_fingerprint(&cert), None, "localhost").unwrap();
+    let dss = handshake_signature(SignatureScheme::ECDSA_NISTP256_SHA256, &signature);
+    let mut damaged_signature = signature;
+    damaged_signature[0] ^= 1;
+    let damaged_dss =
+        handshake_signature(SignatureScheme::ECDSA_NISTP256_SHA256, &damaged_signature);
+    let wrong_cert = CertificateDer::from(gen_self_signed_cert());
+    let malformed_cert = CertificateDer::from(b"not a certificate".to_vec());
+
+    for (case, message, cert, dss) in [
+        ("changed message", b"changed".as_slice(), &cert, &dss),
+        ("damaged signature", HANDSHAKE_MESSAGE, &cert, &damaged_dss),
+        ("wrong key", HANDSHAKE_MESSAGE, &wrong_cert, &dss),
+        (
+            "malformed certificate",
+            HANDSHAKE_MESSAGE,
+            &malformed_cert,
+            &dss,
+        ),
+    ] {
+        assert!(
+            verifier.verify_tls12_signature(message, cert, dss).is_err(),
+            "TLS 1.2 accepted {case}"
+        );
+        assert!(
+            verifier.verify_tls13_signature(message, cert, dss).is_err(),
+            "TLS 1.3 accepted {case}"
+        );
+    }
+}
+
+#[test]
+fn pinned_verifier_applies_protocol_specific_signature_rules() {
+    let (cert, signature) = signed_handshake();
+    let verifier = PinnedCertVerifier::new(&compute_fingerprint(&cert), None, "localhost").unwrap();
+    let dss = handshake_signature(SignatureScheme::RSA_PKCS1_SHA256, &signature);
+    let tls13_error = verifier
+        .verify_tls13_signature(HANDSHAKE_MESSAGE, &cert, &dss)
+        .unwrap_err();
+
+    assert_eq!(
+        tls13_error,
+        TlsError::PeerMisbehaved(rustls::PeerMisbehaved::SignedHandshakeWithUnadvertisedSigScheme)
+    );
+    assert_ne!(
+        verifier
+            .verify_tls12_signature(HANDSHAKE_MESSAGE, &cert, &dss)
+            .unwrap_err(),
+        tls13_error
     );
 }
 
