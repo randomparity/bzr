@@ -213,11 +213,12 @@ fn edit_file_reports_invalid_utf8_in_saved_draft() {
     std::fs::write(&draft, [0xff]).unwrap();
 
     #[cfg(unix)]
-    let contents = "#!/bin/sh\nexit 0\n";
+    let editor = "true";
     #[cfg(windows)]
-    let contents = "@echo off\r\nexit /b 0\r\n";
-    let (_script_dir, script) = install_fake_editor(contents);
-    let err = super::edit_file(script.to_str().unwrap(), &draft).unwrap_err();
+    let (_script_dir, script) = install_fake_editor("@echo off\r\nexit /b 0\r\n");
+    #[cfg(windows)]
+    let editor = script.to_str().unwrap();
+    let err = super::edit_file(editor, &draft).unwrap_err();
     assert!(matches!(&err, crate::error::BzrError::Io(cause)
         if cause.kind() == std::io::ErrorKind::InvalidData));
     let message = err.to_string();
