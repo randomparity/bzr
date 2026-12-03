@@ -98,16 +98,16 @@ Modules are tackled highest-leverage first:
 
 ## Disposition of missed mutants
 
-### Excluded as equivalent or unreachable
+### Equivalent mutants and documented exclusions
 
-These mutants cannot be killed by any feasible unit test, or are
-observationally equivalent to the original. Each has a justification comment in
+These mutants are observationally equivalent or outside the current baseline
+fixtures. Each has a justification comment in
 [`.cargo/mutants.toml`](../../.cargo/mutants.toml):
 
-| Category | Examples | Why unkillable |
+| Category | Examples | Reason excluded |
 |----------|----------|----------------|
 | `#[cfg]`-gated dead code | `fuzz::*` (`cfg(fuzzing)`), non-Unix `open_lock_file`/`create_new_private`, non-macOS `has_display` | Never compiled on the platform the baseline runs on; `cargo-mutants` ignores `#[cfg]`. |
-| `reqwest::Error` classifiers | `should_retry_transport`, `is_transient`, `pin_failure::classify` | `reqwest::Error` has no public constructor; wiremock returns HTTP responses, not transport errors. |
+| `reqwest::Error` classifier call sites | `is_transient`, `pin_failure::classify` | Current fixtures do not supply the required errors to these call sites; the shared `should_retry_transport` helper now has direct connect, post-connect timeout, and builder-error coverage and is not excluded. |
 | Tracing / stderr-only side effects | `log_probe_send_error`, `detect_auth_method` non-HTTPS warn, the `warn_*` family, `fetch_all_pages` paginate cap | Emit only `tracing`/stderr with no return-value or `Writers` impact. |
 | Interactive TTY / stdin readers | `read_comment_body`, `read_stdin_to_string`, TOFU/PIN prompts | Require a pty; in tests stdin is never a terminal. |
 | OS keyring setup | `ensure_default_store`, `native_store` | Talk to the platform secret service, absent in CI. |
@@ -115,13 +115,19 @@ observationally equivalent to the original. Each has a justification comment in
 
 ### Documented residual gaps
 
-`src/client/transport.rs` retains **6** unique missed mutants in the
-transport-error retry branch (`&&`/`<`/`+=` inside `BugzillaClient::send` at
-the `is_transient` arm). Killing them needs a real `reqwest` connect/timeout
-error, which has no public constructor, plus real backoff timing; the
-status-retry branch (429/5xx) is fully covered by wiremock tests. These are
-left visible rather than excluded so the gap stays honest; close them if a
-transport-error test seam is added.
+The historical baseline recorded **6** unique missed mutants in the transport-error
+retry branch of `src/client/transport.rs` (`&&`/`<`/`+=` inside
+`BugzillaClient::send` at the `is_transient` arm). The direct classifier regression
+added for #1016 obtains real connect, post-connect read-timeout and builder
+errors without a public error constructor. It does not drive the send loop's
+transport-error budget/backoff arm,
+so it does not close those historical gaps. The status-retry branch remains covered
+by wiremock tests. The historical numbers above are unchanged; no full mutation
+re-baseline was run for #1016.
+
+A focused `cargo-mutants` 27.1.0 run for #1016 caught all four
+`should_retry_transport` mutations using the `retry_transport` test filter.
+The unmutated focused baseline passed; the run took 61 seconds on macOS arm64.
 
 ### Killed by new tests (this PR)
 

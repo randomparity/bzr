@@ -69,22 +69,37 @@ fn capabilities_table_shows_unknown_for_absent_attachment_size() {
 }
 
 #[test]
-fn server_info_text_format_with_extensions() {
-    let info = super::ServerInfo {
-        version: "5.0.4",
-        extensions: &{
-            let mut m = std::collections::HashMap::new();
-            m.insert(
-                "BmpConvert".into(),
-                crate::types::ExtensionInfo {
-                    version: Some("1.0".into()),
-                },
-            );
-            m
-        },
-    };
-    assert_eq!(info.version, "5.0.4");
-    assert!(info.extensions.contains_key("BmpConvert"));
+fn server_info_sorts_extensions_by_displayed_name() {
+    let entries = [("Zulu", "5"), ("\\n", "4"), ("\n", "3"), ("Alpha", "2")];
+    let mut reversed = entries;
+    reversed.reverse();
+    for order in [entries, reversed] {
+        let extensions = order
+            .into_iter()
+            .map(|(name, version)| {
+                (
+                    name.to_string(),
+                    crate::types::ExtensionInfo {
+                        version: Some(version.to_string()),
+                    },
+                )
+            })
+            .collect();
+        let response = crate::types::server_info::ServerInfoResponse {
+            version: ServerVersion {
+                version: "5.0.4".into(),
+            },
+            extensions: ServerExtensions { extensions },
+        };
+        let mut out = Vec::new();
+        super::write_server_info(&response, OutputFormat::Table, &mut out);
+        let text = String::from_utf8(out).unwrap();
+        let rows: Vec<_> = text.lines().filter(|line| line.starts_with("  ")).collect();
+        assert_eq!(
+            rows,
+            ["  Alpha (2)", "  Zulu (5)", "  \\n (3)", "  \\n (4)"]
+        );
+    }
 }
 
 #[test]

@@ -148,12 +148,10 @@ exclude_re = [
     # compiled in test builds, so no test can ever catch them. Each is a thin
     # wrapper over a parser that is itself unit-tested.
     'replace fuzz::\w+ with \(\)',
-    # Transport-error retry helpers in client/transport.rs and the
-    # `should_retry_transport` classifier in http.rs operate on `reqwest::Error`
-    # (is_connect/is_timeout), which has no public constructor; wiremock yields
-    # real HTTP responses, not transport errors. The status-retry branch (429/5xx)
-    # IS covered by tests; only the transport-error branch is unreachable here.
-    'should_retry_transport',
+    # The shared should_retry_transport classifier has real connect, read-timeout
+    # and builder-error regressions in http_tests.rs; keep its mutations visible.
+    # These outer-loop helpers/guards still lack transport-error loop fixtures;
+    # direct classifier coverage does not close the send-loop budget/timing gap.
     'replace BugzillaClient::is_transient -> bool with (true|false)',
     'replace BugzillaClient::sleep_before_retry with \(\)',
     'match guard attempt < self.retry_max && Self::is_transient.* in BugzillaClient::send',
