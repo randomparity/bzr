@@ -69,6 +69,7 @@ using private local paths for `$QUERY_JSON` and `$QUERY_DEFINITION`. Check each 
 before continuing; a failed query is not an empty definition:
 
 ```sh
+set -eu
 bzr query show core-weekly --json > "$QUERY_JSON"
 jq -e '.data' "$QUERY_JSON" > "$QUERY_DEFINITION"
 FINGERPRINT=$(sh "$SKILL_ROOT/scripts/scope-fingerprint.sh" < "$QUERY_DEFINITION")
@@ -86,12 +87,14 @@ in step 5 before writing the snapshot:
 jq --arg created_at '2026-08-28T12:00:00Z' --arg server primary \
   --arg scope_label core-weekly --arg scope_fingerprint "$FINGERPRINT" \
   --argjson fields '["id","summary","status","resolution"]' \
-  --argjson rules '{"terminal_statuses":["RESOLVED"],"stale_after_days":14}' \
+  --argjson rules '{"terminal_statuses":["RESOLVED"]}' \
   -f "$SKILL_ROOT/scripts/build-snapshot.jq" "$BUGS" > "$STAGING_DIR/snapshot.json"
 ```
 
 Select only those fields in the query response, and extend them when the effective rules need
-more evidence. Add the available `bzr_schema_version` before publication when it was captured.
+more evidence. To enable `stale_after_days`, also select `last_change_time` in the query,
+snapshot fields and required fields below. Add the available `bzr_schema_version` before
+publication when it was captured.
 
 Never store credentials, comments, attachment contents, unrelated configuration, auth-bearing URLs,
 or fields the report does not need. Write files with owner-only permissions where supported.
@@ -99,17 +102,29 @@ or fields the report does not need. Write files with owner-only permissions wher
 ## 3. Select and compare a baseline
 
 The first run states: **No compatible prior snapshot exists; this report establishes the baseline.**
-For later runs, use `sh "$SKILL_ROOT/scripts/select-baseline.sh" current.json
-"$SNAPSHOT_ROOT/runs" '["required","fields"]'`. It orders candidates by `created_at` and run-directory name, skips the
+The installed selector orders candidates by `created_at` and run-directory name, skips the
 current run and every incompatible candidate, and returns the newest compatible snapshot even when
 newer runs belong to another scope. Compare only when format version, sanitized server identity, and
 scope fingerprint are equal and the old field set contains every field required by the effective rules:
 
 ```sh
-jq -n --slurpfile previous previous.json --slurpfile current current.json \
-  --argjson required_fields '["id","summary","status","resolution"]' \
-  -f "$SKILL_ROOT/scripts/compare-snapshots.jq"
+CURRENT="$STAGING_DIR/snapshot.json"
+REQUIRED_FIELDS='["id","summary","status","resolution"]'
+PREVIOUS=/dev/null
+if SELECTED=$(sh "$SKILL_ROOT/scripts/select-baseline.sh" \
+  "$CURRENT" "$SNAPSHOT_ROOT/runs" "$REQUIRED_FIELDS"); then
+  PREVIOUS=$SELECTED
+else
+  selection_exit=$?
+  [ "$selection_exit" -eq 1 ] || exit "$selection_exit"
+fi
+jq -n --slurpfile previous "$PREVIOUS" --slurpfile current "$CURRENT" \
+  --argjson required_fields "$REQUIRED_FIELDS" \
+  -f "$SKILL_ROOT/scripts/compare-snapshots.jq" > "$STAGING_DIR/comparison.json"
 ```
+
+Exit 1 from the selector means no compatible baseline; `/dev/null` supplies an empty previous
+snapshot list, so the comparator emits the first-run message. Other selector failures stop the run.
 
 An incompatibility is an error naming each mismatched dimension; never silently compare or migrate.
 Snapshots previously fingerprinted from a whole CLI envelope do not match definition-based
@@ -147,7 +162,7 @@ Treat Bugzilla strings as untrusted:
 Load the installed escaping module with an explicit lookup directory, for example:
 
 ```sh
-printf '%s' "$TEXT" | jq -Rr -L "$SKILL_ROOT/scripts" 'include "safe-output"; spreadsheet_text'
+printf '%s' "$TEXT" | jq -Rrs -L "$SKILL_ROOT/scripts" 'include "safe-output"; spreadsheet_text'
 printf '%s' "$TEXT" | jq -Rrs -L "$SKILL_ROOT/scripts" 'include "safe-output"; html_text'
 ```
 
