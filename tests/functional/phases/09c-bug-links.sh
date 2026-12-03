@@ -193,7 +193,7 @@ else test_fail "could not install Red Hat response fixture"; fi
 # commands must recover from a real HTTP 500, including without credentials.
 test_begin "http500-search-fallback-profile" "configure authenticated HTTP 500 fixture"
 run_bzr config set-server http500-fallback --url "$BZ_URL/redhat-links.cgi/fallback" \
-  --api-key "$API_KEY" --auth-method query_param
+  --api-key "$API_KEY" --auth-method query_param --email "$ADMIN_EMAIL"
 if assert_success; then test_pass; fi
 
 for _fallback_actor in authenticated anonymous; do
@@ -229,10 +229,10 @@ for _fallback_actor in authenticated anonymous; do
   for _fallback_command in view links; do
     case "$_fallback_actor/$_fallback_command" in
       authenticated/view)
-        test_begin "http500-empty-fallback-view-authenticated" "authenticated bug view preserves HTTP 500"
+        test_begin "http500-empty-fallback-view-authenticated" "auth view preserves HTTP 500"
         ;;
       authenticated/links)
-        test_begin "http500-empty-fallback-links-authenticated" "authenticated bug links preserves HTTP 500"
+        test_begin "http500-empty-fallback-links-authenticated" "auth links preserves HTTP 500"
         ;;
       anonymous/view)
         test_begin "http500-empty-fallback-view-anonymous" "anonymous bug view preserves HTTP 500"

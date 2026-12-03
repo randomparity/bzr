@@ -10,10 +10,11 @@ if ($path =~ m{^/fallback/rest/bug/\d+$}) {
     print '{"error":true,"code":100500,"message":"Extension crash fixture"}';
     exit 0;
 }
-if ($path eq '/fallback/rest/bug') {
+if ($path =~ m{^/fallback(/rest/(?:bug|version|whoami|valid_login|user))$}) {
+    my $target = $1;
     my $query = $ENV{QUERY_STRING} // '';
     print "Status: 307 Temporary Redirect\r\n";
-    print "Location: /rest/bug?$query\r\n\r\n";
+    print "Location: $target?$query\r\n\r\n";
     exit 0;
 }
 print "Content-Type: application/json\r\n\r\n";
