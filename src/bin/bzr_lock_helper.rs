@@ -2,6 +2,10 @@
 use std::fs::{File, OpenOptions};
 use std::path::Path;
 
+/// How long either mode holds its lock before giving up on the release file,
+/// so an abandoned helper cannot outlive its test run indefinitely.
+const DEFAULT_HOLD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "skills") {
@@ -11,10 +15,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn run_skills_mode(args: &[String]) -> bzr::error::Result<()> {
-    let [mode, destination, ready, release] = args else {
-        return Err(bzr::error::BzrError::input(
-            "usage: bzr_lock_helper skills <destination> <ready-file> <release-file>".into(),
-        ));
+    let usage = || {
+        bzr::error::BzrError::input(
+            "usage: bzr_lock_helper skills <destination> <ready-file> <release-file> \
+             [<timeout-ms>]"
+                .into(),
+        )
+    };
+    let (mode, destination, ready, release, timeout) = match args {
+        [mode, destination, ready, release] => {
+            (mode, destination, ready, release, DEFAULT_HOLD_TIMEOUT)
+        }
+        [mode, destination, ready, release, timeout_ms] => {
+            let millis = timeout_ms.parse().map_err(|_| usage())?;
+            let timeout = std::time::Duration::from_millis(millis);
+            (mode, destination, ready, release, timeout)
+        }
+        _ => return Err(usage()),
     };
     if mode != "skills" {
         return Err(bzr::error::BzrError::input(
@@ -25,6 +42,7 @@ fn run_skills_mode(args: &[String]) -> bzr::error::Result<()> {
         Path::new(destination),
         Path::new(ready),
         Path::new(release),
+        timeout,
     )
 }
 
@@ -46,7 +64,7 @@ fn run_config_mode(args: &[String]) -> std::io::Result<()> {
     File::create(ready_path)?;
 
     let step = std::time::Duration::from_millis(10);
-    let mut remaining = std::time::Duration::from_secs(30);
+    let mut remaining = DEFAULT_HOLD_TIMEOUT;
     while !Path::new(release_path).exists() {
         if remaining.is_zero() {
             return Ok(());
