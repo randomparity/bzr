@@ -18,7 +18,9 @@ trap 'exit 1' HUP INT TERM
 unset BZR_SKILL_REF BZR_SKILL_TARBALL_URL
 pwsh_bin=$(command -v pwsh)
 mkdir "$fx/native-tools"
-ln -s "$(command -v mkdir)" "$fx/native-tools/mkdir"
+for tool in mkdir id stat; do
+  ln -s "$(command -v "$tool")" "$fx/native-tools/$tool"
+done
 
 run_ps() {
   PS_RC=0
