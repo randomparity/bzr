@@ -46,10 +46,13 @@ SemVer correctly orders `0.4.5-dev < 0.5.0`. `publish-crates.yml` gates
 anything containing `-` out of crates.io publishes, so dev builds cannot
 accidentally publish.
 
-Each binary additionally embeds the current git short SHA via
-`build.rs`, so `bzr --version` prints `bzr 0.4.0-dev (97e0d35)` —
-two dev builds at different commits show different versions.
-Release builds also carry the SHA (`bzr 0.4.0 (a1b2c3d)`); this is
+Each binary embeds the short SHA of the source checkout via
+`build.rs`, so `bzr --version` prints `bzr 0.4.0-dev (97e0d35a)` —
+two dev builds at different commits show different versions. Linked worktrees
+use their own HEAD. An exported source tree or a checkout Git cannot verify
+reports `unknown`. Inherited Git repository and object routing does not select
+the build identity.
+Release builds also carry the SHA (`bzr 0.4.0 (a1b2c3d4)`); this is
 purely additional traceability and breaks no automation, since
 `installer-smoke` does substring matching and `preflight` reads
 `Cargo.toml` directly.
