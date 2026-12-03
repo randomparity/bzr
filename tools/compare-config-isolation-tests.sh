@@ -9,11 +9,18 @@ command -v jq >/dev/null || {
 }
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=tests/functional/compare-sha256.sh
+source "$ROOT/tests/functional/compare-sha256.sh"
+CHECKSUM_TOOL=$(comparison_sha256_tool)
+export CHECKSUM_NATIVE
+CHECKSUM_NATIVE=$(command -v "$CHECKSUM_TOOL")
 FIXTURES=$(mktemp -d)
 trap 'rm -r "$FIXTURES"' EXIT
 export FIXTURE_CAPTURE_DIR="$FIXTURES/captures"
 mkdir -p "$FIXTURE_CAPTURE_DIR"
 : "${BZR_BIN:?Run via make test-one T=comparison_runners_isolate_inherited_config}"
+ln -s "$BZR_BIN" "$FIXTURES/selected\binary"
+BZR_BIN="$FIXTURES/selected\binary"
 export CALLER_CONFIG="$FIXTURES/caller config.toml"
 export CALLER_EXPECTED="$FIXTURES/expected.toml"
 printf '# Caller sentinel: preserve exact bytes.\n[servers.caller]\nurl = "http://caller.invalid"\n' \
@@ -22,7 +29,9 @@ cp "$CALLER_CONFIG" "$CALLER_EXPECTED"
 
 RUNNER="$FIXTURES/checkout/tests/functional"
 mkdir -p "$RUNNER/compare/rhbz"
-cp "$ROOT/tests/functional/"{run-compare.sh,run-rhbz-compare.sh,lib.sh,container-env.sh} "$RUNNER/"
+for file in run-compare.sh run-rhbz-compare.sh compare-sha256.sh lib.sh container-env.sh; do
+  cp "$ROOT/tests/functional/$file" "$RUNNER/"
+done
 cp "$ROOT/tests/functional/compare/python-bugzilla-adapter.py" "$RUNNER/compare/"
 # Keep real config writes and CLI execution; replace container/proxy boundaries only.
 cat >>"$RUNNER/lib.sh" <<'LIB'
@@ -34,7 +43,17 @@ BZR_STDERR="$FIXTURE_CAPTURE_DIR/stderr"
 container_runtime() { printf 'unused-container-runtime\n'; }
 bugzilla_container_name() { printf 'unused-container\n'; }
 bugzilla_container_port() { printf '1234\n'; }
-pybz_sidecar_start() { :; }
+pybz_sidecar_start() {
+    [[ $BZ_VERSION != rhbz ]] || PYBZ_RUNTIME=unused-container-runtime
+}
+pybz_sidecar_stop() { return "${FIXTURE_CLEANUP_FAILURE:-0}"; }
+rm() {
+    if [[ ${FIXTURE_REMOVE_FAILURE:-0} -eq 1 && $* == "-rf $FUNC_CONFIG_DIR" ]]; then
+        command rm "$@"
+        return 1
+    fi
+    command rm "$@"
+}
 pybz_stage_proxy() { :; }
 redhat_shape_stop() { :; }
 _tls_cleanup() { :; }
@@ -49,14 +68,34 @@ set -euo pipefail
 printf '0000000000000000000000000000000000000000\n'
 RUNTIME
 cp "$FIXTURES/bin/unused-container-runtime" "$FIXTURES/bin/git"
-cat >"$FIXTURES/bin/sha256sum" <<'CHECKSUM'
-#!/usr/bin/env bash
+# Restrict PATH so neither real runner can accidentally use host sha256sum.
+for tool in bash dirname mkdir mktemp cp chmod rm jq cksum cut cat grep sed awk cmp tr; do
+  ln -s "$(command -v "$tool")" "$FIXTURES/bin/$tool"
+done
+if [[ ${CHECKSUM_NATIVE##*/} == shasum ]]; then
+  EXPECTED_CHECKSUM=$("$CHECKSUM_NATIVE" -a 256 <"$BZR_BIN")
+else
+  EXPECTED_CHECKSUM=$("$CHECKSUM_NATIVE" <"$BZR_BIN")
+fi
+EXPECTED_CHECKSUM=${EXPECTED_CHECKSUM%% *}
+cat >"$FIXTURES/bin/shasum" <<'CHECKSUM'
+#!/bin/bash
 set -euo pipefail
-printf '%064d\n' 0
+[[ $* == '-a 256' ]]
+if [[ ${CHECKSUM_FAILURE:-0} -eq 1 ]]; then
+  printf '%064d  -\n' 0
+  exit 42
+fi
+if [[ ${CHECKSUM_NATIVE##*/} == shasum ]]; then
+  exec "$CHECKSUM_NATIVE" -a 256
+fi
+exec "$CHECKSUM_NATIVE"
 CHECKSUM
-chmod +x "$FIXTURES/bin/"*
+chmod +x "$FIXTURES/bin/"{unused-container-runtime,git,shasum}
 cat >"$RUNNER/compare/00-products.sh" <<'PHASE'
 # shellcheck shell=bash
+: >"$FIXTURE_CAPTURE_DIR/phase-ran"
+printf '%s\n' "$BZR_BIN" >"$FIXTURE_CAPTURE_DIR/bound-binary"
 cmp "$CALLER_CONFIG" "$CALLER_EXPECTED" || {
     echo 'inherited BZR_CONFIG caller sentinel was changed by resource_init' >&2
     exit 1
@@ -86,7 +125,7 @@ cp "$RUNNER/compare/00-products.sh" "$RUNNER/compare/rhbz/07-rhbz-smoke.sh"
 for entry in run-compare.sh run-rhbz-compare.sh; do
   version=bz53
   [[ $entry != run-rhbz-compare.sh ]] || version=rhbz
-  if ! PATH="$FIXTURES/bin:$PATH" BZR_CONFIG="$CALLER_CONFIG" \
+  if ! PATH="$FIXTURES/bin" BZR_CONFIG="$CALLER_CONFIG" \
     BZR_COMPARE_BIN="$BZR_BIN" BZR_FUNC_PORT=1234 BZR_BZ_VERSION="$version" \
     bash "$RUNNER/$entry" >"$FIXTURES/out" 2>"$FIXTURES/err"; then
     printf '%s config isolation failed:\n' "$entry" >&2
@@ -94,5 +133,127 @@ for entry in run-compare.sh run-rhbz-compare.sh; do
     exit 1
   fi
   cmp "$CALLER_CONFIG" "$CALLER_EXPECTED"
+  if [[ $version == rhbz ]]; then
+    grep -Fq "RHBZ binary SHA-256: $EXPECTED_CHECKSUM" "$FIXTURES/out"
+  fi
   printf '%s config isolation passed (real resource_init and explicit --config).\n' "$entry"
 done
+
+mkdir -p "$FIXTURES/identity-cwd" "$FIXTURES/identity-path"
+ln -s "$BZR_BIN" "$FIXTURES/identity-cwd/bzr"
+export FIXTURE_REAL_BZR="$BZR_BIN"
+cat >"$FIXTURES/identity-path/bzr" <<'EXECUTABLE'
+#!/bin/bash
+set -euo pipefail
+printf '%s\n' "$0" >"$FIXTURE_CAPTURE_DIR/executed-binary"
+exec "$FIXTURE_REAL_BZR" "$@"
+EXECUTABLE
+chmod +x "$FIXTURES/identity-path/bzr"
+if [[ ${CHECKSUM_NATIVE##*/} == shasum ]]; then
+  identity_checksum=$("$CHECKSUM_NATIVE" -a 256 <"$FIXTURES/identity-path/bzr")
+else
+  identity_checksum=$("$CHECKSUM_NATIVE" <"$FIXTURES/identity-path/bzr")
+fi
+identity_checksum=${identity_checksum%% *}
+[[ $identity_checksum != "$EXPECTED_CHECKSUM" ]]
+for entry in run-compare.sh run-rhbz-compare.sh; do
+  version=bz53
+  [[ $entry != run-rhbz-compare.sh ]] || version=rhbz
+  (
+    cd "$FIXTURES/identity-cwd"
+    PATH="$FIXTURES/identity-path:$FIXTURES/bin" BZR_CONFIG="$CALLER_CONFIG" \
+      BZR_COMPARE_BIN=bzr BZR_FUNC_PORT=1234 BZR_BZ_VERSION="$version" \
+      bash "$RUNNER/$entry"
+  ) >"$FIXTURES/out" 2>"$FIXTURES/err"
+  [[ $(<"$FIXTURE_CAPTURE_DIR/executed-binary") == "$FIXTURES/identity-path/bzr" ]]
+  [[ $(<"$FIXTURE_CAPTURE_DIR/bound-binary") == "$FIXTURES/identity-path/bzr" ]] || {
+    printf '%s retained an ambiguous executable name\n' "$entry" >&2
+    exit 1
+  }
+  if [[ $version == rhbz ]]; then
+    grep -Fq "RHBZ binary SHA-256: $identity_checksum" "$FIXTURES/out"
+  fi
+done
+printf 'PATH executable is bound once for invocation and provenance.\n'
+newline_name=$'bzr\n'
+newline_binary="$FIXTURES/identity-path/$newline_name"
+cp "$FIXTURES/identity-path/bzr" "$newline_binary"
+printf '# Distinct newline-suffixed executable.\n' >>"$newline_binary"
+printf '%s\n' "$newline_binary" >"$FIXTURES/expected-newline-binary"
+if [[ ${CHECKSUM_NATIVE##*/} == shasum ]]; then
+  newline_checksum=$("$CHECKSUM_NATIVE" -a 256 <"$newline_binary")
+else
+  newline_checksum=$("$CHECKSUM_NATIVE" <"$newline_binary")
+fi
+newline_checksum=${newline_checksum%% *}
+for entry in run-compare.sh run-rhbz-compare.sh; do
+  version=bz53
+  [[ $entry != run-rhbz-compare.sh ]] || version=rhbz
+  (
+    cd "$FIXTURES/identity-cwd"
+    PATH="$FIXTURES/identity-path:$FIXTURES/bin" BZR_CONFIG="$CALLER_CONFIG" \
+      BZR_COMPARE_BIN="$newline_name" BZR_FUNC_PORT=1234 BZR_BZ_VERSION="$version" \
+      bash "$RUNNER/$entry"
+  ) >"$FIXTURES/out" 2>"$FIXTURES/err"
+  cmp "$FIXTURES/expected-newline-binary" "$FIXTURE_CAPTURE_DIR/executed-binary"
+  cmp "$FIXTURES/expected-newline-binary" "$FIXTURE_CAPTURE_DIR/bound-binary"
+  if [[ $version == rhbz ]]; then
+    grep -Fq "RHBZ binary SHA-256: $newline_checksum" "$FIXTURES/out"
+  fi
+done
+printf 'Newline-suffixed executable names retain their full identity.\n'
+for entry in run-compare.sh run-rhbz-compare.sh; do
+  status=0
+  version=bz53
+  [[ $entry != run-rhbz-compare.sh ]] || version=rhbz
+  PATH="$FIXTURES/bin" BZR_COMPARE_BIN=missing-comparison-executable BZR_FUNC_PORT=1234 \
+    BZR_BZ_VERSION="$version" \
+    bash "$RUNNER/$entry" >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+  [[ $status -eq 1 ]]
+  grep -Fq 'executable not found on PATH: missing-comparison-executable' "$FIXTURES/err"
+  grep -Fq 'Use an executable pathname or put it on PATH.' "$FIXTURES/err"
+done
+
+rm "$FIXTURE_CAPTURE_DIR/phase-ran"
+status=0
+PATH="$FIXTURES/bin" CHECKSUM_FAILURE=1 BZR_CONFIG="$CALLER_CONFIG" \
+  BZR_COMPARE_BIN="$BZR_BIN" BZR_FUNC_PORT=1234 BZR_BZ_VERSION=rhbz \
+  bash "$RUNNER/run-rhbz-compare.sh" >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+[[ $status -eq 42 && ! -e $FIXTURE_CAPTURE_DIR/phase-ran ]]
+if grep -Fq 'RHBZ binary SHA-256:' "$FIXTURES/out"; then
+  printf 'RHBZ provenance accepted a failed checksum command\n' >&2
+  exit 1
+fi
+printf 'RHBZ shasum-only provenance and checksum failure passed.\n'
+
+status=0
+PATH="$FIXTURES/bin" CHECKSUM_FAILURE=1 FIXTURE_CLEANUP_FAILURE=1 \
+  BZR_COMPARE_BIN="$BZR_BIN" BZR_FUNC_PORT=1234 BZR_BZ_VERSION=rhbz \
+  bash "$RUNNER/run-rhbz-compare.sh" >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+[[ $status -eq 42 && ! -e $FIXTURE_CAPTURE_DIR/phase-ran ]] || {
+  printf 'RHBZ cleanup replaced primary checksum status: %s\n' "$status" >&2
+  exit 1
+}
+printf 'RHBZ primary checksum status survives a cleanup failure.\n'
+
+status=0
+PATH="$FIXTURES/bin" FIXTURE_CLEANUP_FAILURE=1 \
+  BZR_COMPARE_BIN="$BZR_BIN" BZR_FUNC_PORT=1234 BZR_BZ_VERSION=rhbz \
+  bash "$RUNNER/run-rhbz-compare.sh" >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+[[ $status -eq 1 && -e $FIXTURE_CAPTURE_DIR/phase-ran ]]
+printf 'RHBZ cleanup failure after successful hashing remains a failure.\n'
+
+status=0
+PATH="$FIXTURES/bin" CHECKSUM_FAILURE=1 FIXTURE_REMOVE_FAILURE=1 \
+  BZR_COMPARE_BIN="$BZR_BIN" BZR_FUNC_PORT=1234 BZR_BZ_VERSION=rhbz \
+  bash "$RUNNER/run-rhbz-compare.sh" >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+[[ $status -eq 42 ]] || {
+  printf 'RHBZ removal replaced primary checksum status: %s\n' "$status" >&2
+  exit 1
+}
+status=0
+PATH="$FIXTURES/bin" FIXTURE_REMOVE_FAILURE=1 \
+  BZR_COMPARE_BIN="$BZR_BIN" BZR_FUNC_PORT=1234 BZR_BZ_VERSION=rhbz \
+  bash "$RUNNER/run-rhbz-compare.sh" >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+[[ $status -eq 1 ]]
+printf 'RHBZ removal failure preserves a primary error and fails a successful run.\n'
