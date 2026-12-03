@@ -85,3 +85,9 @@ The functional phase proves C1/C3 against real Bugzilla via a dedicated proxy;
 intentionally restore the old predicate to demonstrate the new phase fails, then
 restore and run green. Run make lint, make test and make functional-test.
 Public prose gets manual source comparison; no prose snapshot assertions.
+
+The direct connect/builder-error regression also keeps the classifier's four
+mutation candidates visible in `.cargo/mutants.toml`. Update the matching coverage
+rationale without changing the historical mutation totals or claiming send-loop
+transport-error coverage. The operator approved this evidence dependency in
+[WORK:SCOPE](https://github.com/randomparity/bzr/issues/1016#issuecomment-7376379641).

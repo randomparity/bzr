@@ -43,16 +43,18 @@ _retry_status_case() (
     run_bzr "${options[@]}" --server-api-key-env BZR_RETRY_STATUS_KEY bug create \
       --product FuncTestProd --component Backend --op-sys Linux --platform PC \
       --summary "$marker" --description "retry regression"
-    [[ $BZR_EXIT == 5 ]] && jq -e -R 'fromjson? | .error.message | contains("429")' "$BZR_STDERR" || return 1
-    curl -fsSG -H "X-BUGZILLA-API-KEY: $API_KEY" --data-urlencode "summary=$marker" \
+    [[ $BZR_EXIT == 5 ]] && jq -e -R 'fromjson? | .error.status == 429 and
+      (.error.message | contains("post-application rate limit"))' "$BZR_STDERR" || return 1
+    curl --max-time 30 -fsSG -H "X-BUGZILLA-API-KEY: $API_KEY" --data-urlencode "summary=$marker" \
       "$BZ_URL/rest/bug" | jq -e --arg marker "$marker" \
       '[.bugs[] | select(.summary == $marker)] | length == 1' || return 1
     ;;
   PUT)
     run_bzr "${options[@]}" --server-api-key-env BZR_RETRY_STATUS_KEY \
       bug update "$BUG1" --comment "$marker"
-    [[ $BZR_EXIT == 5 ]] && jq -e -R 'fromjson? | .error.message | contains("429")' "$BZR_STDERR" || return 1
-    curl -fsS -H "X-BUGZILLA-API-KEY: $API_KEY" "$BZ_URL/rest/bug/$BUG1/comment" |
+    [[ $BZR_EXIT == 5 ]] && jq -e -R 'fromjson? | .error.status == 429 and
+      (.error.message | contains("post-application rate limit"))' "$BZR_STDERR" || return 1
+    curl --max-time 30 -fsS -H "X-BUGZILLA-API-KEY: $API_KEY" "$BZ_URL/rest/bug/$BUG1/comment" |
       jq -e --arg marker "$marker" --arg id "$BUG1" \
         '[.bugs[$id].comments[] | select(.text == $marker)] | length == 1' || return 1
     ;;

@@ -297,10 +297,12 @@ async fn retry_transport_keeps_direct_connect_failures_separate_from_statuses() 
     // and another test cannot take the port before the connect attempt.
     let socket = tokio::net::TcpSocket::new_v4().unwrap();
     socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    let error = reqwest::Client::builder()
+    let client = reqwest::Client::builder()
         .no_proxy()
+        .connect_timeout(std::time::Duration::from_secs(1))
         .build()
-        .unwrap()
+        .unwrap();
+    let error = client
         .post(format!("http://{}/", socket.local_addr().unwrap()))
         .send()
         .await
@@ -308,4 +310,9 @@ async fn retry_transport_keeps_direct_connect_failures_separate_from_statuses() 
     assert!(error.is_connect());
     assert!(should_retry_transport(&error, false));
     assert!(should_retry_transport(&error, true));
+
+    let error = client.get("not an absolute URL").send().await.unwrap_err();
+    assert!(error.is_builder());
+    assert!(!should_retry_transport(&error, false));
+    assert!(!should_retry_transport(&error, true));
 }
