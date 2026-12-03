@@ -591,18 +591,18 @@ async fn credential_command_success_releases_background_service() {
     let deadline = Instant::now() + Duration::from_secs(3);
     let heartbeat = fixture.marker.with_extension("heartbeat");
     while !heartbeat.exists() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
     let before = fs::read(&heartbeat).unwrap();
     let mut after = before.clone();
     while (after.is_empty() || after == before) && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
+        tokio::time::sleep(Duration::from_millis(10)).await;
         after = fs::read(&heartbeat).unwrap();
     }
     fs::write(stop, []).unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     while !fixture.marker.with_extension("done").exists() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(
         fixture.marker.with_extension("done").exists(),
