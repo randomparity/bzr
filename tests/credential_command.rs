@@ -1,5 +1,10 @@
 #![expect(clippy::unwrap_used)]
 
+// Exercise the platform guard's private startup-error path in the native Windows test job.
+#[cfg(windows)]
+#[path = "../src/credentials/command/lifecycle/mod.rs"]
+mod lifecycle;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

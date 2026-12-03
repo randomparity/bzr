@@ -15,7 +15,17 @@ fn credential_command_suspended_setup_failure_reaps_child_before_execution() {
     command
         .current_dir(directory.path())
         .args(["/d", "/c", "echo ran>entered"]);
-    assert!(command.status().unwrap().success());
+    let mut control = super::super::RunningChild::spawn(&mut command).unwrap();
+    let started = std::time::Instant::now();
+    loop {
+        if let Some(status) = control.status().unwrap() {
+            assert!(status.success());
+            break;
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    control.finish(false).unwrap();
     std::fs::remove_file(&marker).unwrap();
 
     for failure in ["assign", "discover", "resume"] {
