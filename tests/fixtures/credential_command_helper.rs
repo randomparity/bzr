@@ -12,6 +12,24 @@ fn publish_pid(path: &std::path::Path) -> std::io::Result<()> {
     std::fs::rename(temporary, path)
 }
 
+// Redirection to NUL leaves other inheritable handles open in a Windows child.
+#[cfg(windows)]
+fn detach_service_stdout() -> std::io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetHandleInformation(handle: *mut std::ffi::c_void, mask: u32, flags: u32) -> i32;
+    }
+    const HANDLE_FLAG_INHERIT: u32 = 1;
+    // SAFETY: stdout owns a live handle; only its inheritance flag is cleared.
+    if unsafe { SetHandleInformation(std::io::stdout().as_raw_handle(), HANDLE_FLAG_INHERIT, 0) }
+        == 0
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut args = env::args().skip(1);
     let mode = args.next().ok_or("missing fixture mode")?;
@@ -37,6 +55,10 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     if ["hold", "service", "cancel"].contains(&mode.as_str()) {
         let marker = std::path::Path::new(&marker);
         publish_pid(&marker.with_extension("parent"))?;
+        #[cfg(windows)]
+        if mode == "service" {
+            detach_service_stdout()?;
+        }
         Command::new(env::current_exe()?)
             .arg("hold-open")
             .arg(marker.with_extension("stop"))

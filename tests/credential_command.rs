@@ -563,17 +563,31 @@ async fn cancel_lookup(marker: &Path) {
     assert!(windows_process_exited(&descendant, 2000));
 }
 
-#[test]
-fn credential_command_success_releases_background_service() {
+#[tokio::test]
+async fn credential_command_success_releases_background_service() {
+    use std::process::Stdio;
     use std::time::{Duration, Instant};
+    let server = authenticated_server().await;
     let fixture = Fixture::new();
-    fixture.config(
-        &fixture.standard,
-        &fixture.helper,
-        "service",
-        "http://127.0.0.1:1",
+    fixture.config(&fixture.standard, &fixture.helper, "service", &server.uri());
+    let stderr = fixture.root.path().join("stderr");
+    let stop = fixture.marker.with_extension("stop");
+    // File capture makes CLI exit observable even if a service inherits other handles.
+    let status = tokio::process::Command::from(fixture.cli())
+        .arg("whoami")
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&stderr).unwrap())
+        .status()
+        .await
+        .unwrap();
+    if !status.success() {
+        fs::write(&stop, []).unwrap();
+    }
+    assert!(
+        status.success(),
+        "whoami: {}",
+        fs::read_to_string(stderr).unwrap()
     );
-    let output = fixture.cli().arg("whoami").output().unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     let heartbeat = fixture.marker.with_extension("heartbeat");
     while !heartbeat.exists() && Instant::now() < deadline {
@@ -585,7 +599,8 @@ fn credential_command_success_releases_background_service() {
         std::thread::sleep(Duration::from_millis(10));
         after = fs::read(&heartbeat).unwrap();
     }
-    fs::write(fixture.marker.with_extension("stop"), []).unwrap();
+    fs::write(stop, []).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
     while !fixture.marker.with_extension("done").exists() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -594,5 +609,4 @@ fn credential_command_success_releases_background_service() {
         "service did not stop"
     );
     assert_ne!(before, after, "successful lookup killed its service");
-    assert!(!String::from_utf8_lossy(&output.stderr).contains("credential helper"));
 }
