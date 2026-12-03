@@ -157,15 +157,20 @@ impl BugzillaClient {
     /// (issues #133, #714). XML-RPC carries the key in the request
     /// body, so it is unaffected. REST is the fallback when the server
     /// doesn't expose `xmlrpc.cgi`. The REST arm also omits `data` by
-    /// design (`exclude_fields`) — a payload optimisation, not
-    /// filtering. ADR-0059 records the per-version measurement.
+    /// design (`exclude_fields`). Both protocols request metadata only.
+    /// ADR-0059 records the per-version visibility measurement.
     pub async fn get_attachments(&self, bug_id: u64) -> Result<Vec<Attachment>> {
-        self.dispatch_xmlrpc_first(
-            &format!("attachment list (bug {bug_id})"),
-            || self.get_attachments_rest(bug_id),
-            || async { self.xmlrpc_client().get_attachments(bug_id).await },
-        )
-        .await
+        let mut attachments = self
+            .dispatch_xmlrpc_first(
+                &format!("attachment list (bug {bug_id})"),
+                || self.get_attachments_rest(bug_id),
+                || async { self.xmlrpc_client().get_attachments(bug_id).await },
+            )
+            .await?;
+        for attachment in &mut attachments {
+            attachment.data = None;
+        }
+        Ok(attachments)
     }
 
     async fn get_attachments_rest(&self, bug_id: u64) -> Result<Vec<Attachment>> {
@@ -199,25 +204,6 @@ impl BugzillaClient {
             .await?;
         attachment.data = None;
         Ok(attachment)
-    }
-
-    /// List metadata for downloads without fetching any attachment payloads.
-    pub async fn get_attachments_metadata(&self, bug_id: u64) -> Result<Vec<Attachment>> {
-        let mut attachments = self
-            .dispatch_xmlrpc_first(
-                "attachment list metadata",
-                || self.get_attachments_rest(bug_id),
-                || async {
-                    self.xmlrpc_client()
-                        .get_attachments_fields(bug_id, true)
-                        .await
-                },
-            )
-            .await?;
-        for attachment in &mut attachments {
-            attachment.data = None;
-        }
-        Ok(attachments)
     }
 
     async fn get_attachment_metadata_rest(&self, attachment_id: u64) -> Result<Attachment> {
