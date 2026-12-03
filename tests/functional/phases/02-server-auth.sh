@@ -630,7 +630,7 @@ _credential_terminal() {
   local mode program argv
   printf '%s\n' '#!/bzr-fixture-missing-interpreter' >"$_CC_DIR/broken"
   chmod 700 "$_CC_DIR/broken"
-  for mode in foreign prompt spawn-failure timeout; do
+  for mode in foreign prompt spawn-failure suspend; do
     program=$_CC_HELPER
     if [[ $mode == spawn-failure ]]; then program=$_CC_DIR/broken; fi
     argv=$(jq -cn --arg exe "$program" --arg marker "$_CC_DIR/terminal" '[$exe,$marker,"prompt"]')

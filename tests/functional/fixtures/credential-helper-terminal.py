@@ -7,6 +7,7 @@ import select
 import signal
 import subprocess
 import sys
+import termios
 import time
 
 binary, marker, mode = sys.argv[1:]
@@ -32,7 +33,7 @@ if pid == 0:
         os._exit(0 if kept and lookup.returncode == 3 else 1)
     result = subprocess.run(
         [binary, "--server", "dynamic", "whoami"],
-        timeout=35 if mode == "timeout" else 6,
+        timeout=35 if mode == "suspend" else 6,
     )
     restored = os.tcgetpgrp(0) == os.getpgrp()
     os._exit(0 if result.returncode == 3 and restored else 1)
@@ -40,7 +41,7 @@ transcript = b""
 handed = mode in ("spawn-failure", "foreign")
 answered = False
 status = None
-end = time.monotonic() + (40 if mode == "timeout" else 8)
+end = time.monotonic() + (40 if mode == "suspend" else 8)
 while time.monotonic() < end:
     ready, _, _ = select.select([fd], [], [], 0.05)
     if ready:
@@ -53,7 +54,19 @@ while time.monotonic() < end:
         with open(marker) as stream:
             helper = int(stream.read())
         handed = os.tcgetpgrp(fd) == helper
-        if mode != "timeout":
+        if mode == "suspend":
+            os.write(fd, termios.tcgetattr(fd)[6][termios.VSUSP])
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                state = subprocess.check_output(
+                    ["ps", "-o", "stat=", "-p", str(helper)]
+                )
+                if state.strip().startswith(b"T"):
+                    break
+                time.sleep(0.02)
+            else:
+                raise AssertionError("Ctrl-Z did not suspend the foreground helper")
+        else:
             os.write(fd, b"hello fixture\n")
         answered = True
     done, status = os.waitpid(pid, os.WNOHANG)
@@ -69,7 +82,7 @@ assert status == 0, transcript.decode(errors="replace")
 assert handed, "helper did not own foreground: " + transcript.decode(errors="replace")
 if mode in ("prompt", "foreign"):
     assert b"prompt read: hello fixture" in transcript
-elif mode == "timeout":
+elif mode == "suspend":
     assert b"timed out" in transcript
 else:
     assert b"start program" in transcript
