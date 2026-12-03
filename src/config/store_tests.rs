@@ -206,10 +206,21 @@ fn windows_long_unprefixed_path_supports_creation_and_replacement() {
     let dir = unprefixed_windows_fixture_root(root.path());
     assert!(
         dir.is_some(),
-        "long-path fixture cannot unprefix '{}'; set TEMP to a drive-letter directory",
+        "cannot unprefix fixture root '{}'; set both TMP and TEMP to a drive-letter directory",
         root.path().display()
     );
     let mut dir = dir.unwrap();
+    let root_identity = fs::canonicalize(root.path()).unwrap();
+    let converted_identity = fs::canonicalize(&dir);
+    assert!(
+        converted_identity
+            .as_ref()
+            .is_ok_and(|identity| identity == &root_identity),
+        "fixture root '{}' differs from '{}': {converted_identity:?}; \
+         set both TMP and TEMP to the same writable drive-letter directory",
+        root.path().display(),
+        dir.display()
+    );
     for _ in 0..6 {
         dir.push("long-config-component-012345678901234567890123456789");
     }
