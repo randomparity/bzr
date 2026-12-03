@@ -4,7 +4,7 @@
 # Run one installer at a time per destination, including bzr skills install.
 [CmdletBinding()]
 param(
-    [ValidateSet('standard', 'bob', 'codex', 'claude', 'all', '--Help')]
+    [ValidateSet('standard', 'bob', 'codex', 'claude', 'all')]
     [string]$Agent,
     [switch]$DryRun,
     [switch]$Force,
@@ -154,11 +154,10 @@ function Assert-NoSymlinkPath {
     param([string]$Dir)
     $d = $Dir
     $root = [IO.Path]::GetPathRoot($d)
-    while ($d) {
+    while ($d -and $d -ne $DestRoot -and $d -ne $root) {
         if (Test-IsSymlink $d) {
             throw "refusing ${Dir}: '$d' is a symlink/reparse-point (escape guard)"
         }
-        if ($d -eq $DestRoot -or $d -eq $root) { break }
         $d = Split-Path -Parent $d
     }
 }
@@ -186,12 +185,55 @@ function Protect-ReplacementWorkspace {
         $acl = Get-Acl -LiteralPath $Path
         $acl.SetAccessRuleProtection($true, $false)
         $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
-        $rule = [Security.AccessControl.FileSystemAccessRule]::new($owner, 'FullControl', 'Allow')
+        $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+            $owner, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')
         $acl.AddAccessRule($rule)
         Set-Acl -LiteralPath $Path -AclObject $acl
+        $actual = Get-Acl -LiteralPath $Path
+        $rules = $actual.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+        if (-not $actual.AreAccessRulesProtected -or $rules.Count -ne 1 -or
+            $rules[0].IdentityReference -ne $owner -or $rules[0].FileSystemRights -ne 'FullControl' -or
+            $rules[0].AccessControlType -ne 'Allow' -or $rules[0].InheritanceFlags -ne $rule.InheritanceFlags) {
+            throw "cannot confirm private workspace permissions on '$Path'"
+        }
     } else {
         & chmod 700 $Path
         if ($LASTEXITCODE -ne 0) { throw "chmod 700 '$Path' exited $LASTEXITCODE" }
+    }
+}
+
+function Set-InstalledInheritance {
+    param([string]$Path)
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return }
+    $ErrorActionPreference = 'Stop'
+
+    # A directory DACL update can propagate to its children. Check the whole
+    # installed tree first, while the installer is the sole writer.
+    $entries = [Collections.Generic.List[IO.FileSystemInfo]]::new()
+    $entries.Add([IO.DirectoryInfo]::new($Path))
+    for ($i = 0; $i -lt $entries.Count; $i++) {
+        $entry = $entries[$i]
+        if ([IO.File]::GetAttributes($entry.FullName) -band [IO.FileAttributes]::ReparsePoint) {
+            throw "cannot reset inheritance across reparse point '$($entry.FullName)'"
+        }
+        if ($entry -is [IO.DirectoryInfo]) {
+            $entries.AddRange($entry.GetFileSystemInfos())
+        }
+    }
+
+    foreach ($entry in $entries) {
+        $acl = if ($entry -is [IO.DirectoryInfo]) {
+            [Security.AccessControl.DirectorySecurity]::new()
+        } else {
+            [Security.AccessControl.FileSecurity]::new()
+        }
+        # An empty, unprotected DACL makes Windows derive the ACEs from this parent.
+        $acl.SetAccessRuleProtection($false, $false)
+        if ($PSVersionTable.PSEdition -eq 'Core') {
+            [IO.FileSystemAclExtensions]::SetAccessControl($entry, $acl)
+        } else {
+            $entry.SetAccessControl($acl)
+        }
     }
 }
 
@@ -213,7 +255,9 @@ function Test-ReplacementCandidate {
         $Context.Diagnostics.Add("refusing non-directory '$Path'")
         return 'failed'
     }
-    if (-not $Force -and $null -eq (Get-EntryAttributes (Join-Path $Path $Sentinel))) {
+    $marker = Get-EntryAttributes (Join-Path $Path $Sentinel)
+    $invalid = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
+    if (-not $Force -and ($null -eq $marker -or ($marker -band $invalid))) {
         $Context.Diagnostics.Add("refusing foreign folder '$Path' (no sentinel); use -Force")
         return 'failed'
     }
@@ -270,6 +314,15 @@ function Invoke-ReplacementOperation {
             { $_ -in 'activate_new', 'activate_existing' } {
                 return Invoke-ReplacementMove $Context $Context.Stage $Context.Target
             }
+            { $_ -in 'inherit_new', 'inherit_old' } {
+                try {
+                    Set-InstalledInheritance $Context.Target
+                    return 'ok'
+                } catch {
+                    $Context.Diagnostics.Add("apply destination permissions to '$($Context.Target)': $_")
+                    return 'failed'
+                }
+            }
             'restore' { return Invoke-ReplacementMove $Context $Context.Aside $Context.Target }
             { $_ -in 'clean_stage', 'discard_aside' } {
                 $path = if ($State -eq 'clean_stage') { $Context.Stage } else { $Context.Aside }
@@ -316,10 +369,16 @@ function Get-ReplacementNext {
         'detach:failed' { return 'clean_stage' }
         'recheck:ok' { return 'activate_existing' }
         'recheck:failed' { return 'restore' }
-        'activate_new:ok' { return 'success' }
+        'activate_new:ok' { return 'inherit_new' }
         'activate_new:failed' { return 'clean_stage' }
-        'activate_existing:ok' { return 'discard_aside' }
+        'activate_existing:ok' { return 'inherit_old' }
         'activate_existing:failed' { return 'restore' }
+        'inherit_new:ok' { return 'success' }
+        'inherit_new:failed' { return 'success' }
+        'inherit_new:unknown' { return 'success' }
+        'inherit_old:ok' { return 'discard_aside' }
+        'inherit_old:failed' { return 'discard_aside' }
+        'inherit_old:unknown' { return 'discard_aside' }
         'restore:ok' { return 'clean_stage' }
         'restore:failed' { return 'preserve' }
         'clean_stage:ok' { return 'failure' }
@@ -408,9 +467,7 @@ function Invoke-Install {
     param([string[]]$Dests)
 
     if (-not (Get-Command bzr -ErrorAction SilentlyContinue)) {
-        [Console]::Error.WriteLine(
-            'install: WARNING bzr not found on PATH; install it from https://github.com/randomparity/bzr'
-        )
+        Write-Warning 'bzr not found on PATH; install it from https://github.com/randomparity/bzr'
     }
 
     foreach ($dest in $Dests) {
@@ -511,7 +568,7 @@ function Invoke-List {
 }
 
 # Entry point
-if ($Help -or $Agent -eq '--Help' -or (-not $Agent -and -not $List)) {
+if ($Help -or (-not $Agent -and -not $List)) {
     Show-Usage
     return
 }

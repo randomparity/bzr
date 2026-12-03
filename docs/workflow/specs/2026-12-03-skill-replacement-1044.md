@@ -1,7 +1,8 @@
 # One activation transaction for skill installers
 
 Approved for #1044. The operator selected sequential installation and unconditional
-refusal of regular-file targets, including when standalone force is requested.
+refusal of regular-file targets, including when standalone force is requested. Windows
+installations apply normal destination inheritance after confirmed activation.
 
 ## Existing contract
 
@@ -34,6 +35,11 @@ transitions. No executable snippets may come from skill contents or archive meta
 
 ## Commit boundary and recovery
 
+Staging and retained recovery paths remain private. After confirmed activation on Windows,
+apply the destination’s normal inherited access rules to the installed root and descendants.
+An adjustment failure warns with the installed path and preserves its committed bytes.
+Backup cleanup still runs. Never adjust access after an uncertain move.
+
 One skill in one destination is a transaction. The commit point is successful movement
 of the verified stage into the target name. Earlier successfully installed skills retain
 their current outcome. The proposed transition table is the generator's complete remit.
@@ -43,7 +49,8 @@ their current outcome. The proposed transition table is the generator's complete
 | Inspect destination without following links | Absent goes to activate. Existing candidate goes to detach | Fail and clean owned stage |
 | Detach eligible target into previously unused aside | Recheck detached object | Fail and clean owned stage |
 | Recheck detached object using caller's ownership and force policy | Activate | Restore aside |
-| Activate staged directory at exact target name | Commit, then discard aside if one exists | Restore aside if held, otherwise fail and clean owned stage |
+| Activate staged directory at exact target name | Commit, apply destination inheritance, then discard aside if one exists | Restore aside if held, otherwise fail and clean owned stage |
+| Apply destination inheritance after commit | Discard aside if present, otherwise finish installed | Warn with the installed path and still discard any aside. If disposal also fails, report both warnings |
 | Restore aside at exact target name | Fail with original cause and clean owned stage | Fail and preserve aside and stage, naming both and reporting the restoration error |
 | Discard owned aside after commit | Success | Installed with warning naming remaining aside |
 | Clean owned stage on an uncommitted failure | Report initiating error | Report initiating error and cleanup error with remaining path |

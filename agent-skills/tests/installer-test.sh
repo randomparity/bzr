@@ -244,13 +244,16 @@ rm -rf "$root" "$tmpd"
 
 # Historical archives remain supported for an explicitly pinned pre-migration ref.
 root=$(newroot)
-out=$(BZR_SKILL_DEST_ROOT="$root" BZR_SKILL_TARBALL_URL="$fxroot/historical.tgz" \
-  "$INSTALL" --agent standard 2>&1) && rc=0 || rc=$?
+mkdir "$root/raw"
+out=$(cd "$root/raw" && BZR_SKILL_DEST_ROOT="$root" BZR_SKILL_REF=pinned-old \
+  BZR_SKILL_TARBALL_URL="$fxroot/historical.tgz" sh -s -- --agent standard <"$INSTALL" 2>&1) &&
+  rc=0 || rc=$?
 assert_eq "historical-layout remote install exits 0" "0" "$rc"
 marker=$(cat "$root/.agents/skills/bzr-reference/SKILL.md" 2>/dev/null || true)
 assert_contains "historical-layout remote installs fallback payload" "$marker" "HISTORICAL-ONLY"
 sv=$(cat "$root/.agents/skills/bzr-reference/$SENTINEL")
 assert_contains "historical-layout remote uses fallback version" "$sv" "HISTORICAL-9.9.2"
+assert_contains "raw piped installer stamps pinned ref" "$sv" "source-commit: remote:pinned-old"
 rm -rf "$root"
 
 # During the transition, the canonical payload must win over the legacy copy.

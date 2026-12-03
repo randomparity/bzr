@@ -35,9 +35,11 @@ enum Failure {
     LinkAtDetach,
     Activate,
     Restore,
+    ApplyPermissions,
     RemoveAside,
     RemoveStage,
     FinalCheck,
+    LaterSkillAfterWarning,
     ReleaseLock,
     ReleaseHandoff,
     RaceForeign,
@@ -102,6 +104,11 @@ impl TestOps {
 }
 
 impl FileOperations for TestOps {
+    fn apply_destination_permissions(&mut self, target: &Path) -> std::io::Result<()> {
+        self.fail_once(Failure::ApplyPermissions)?;
+        super::StdFileOperations.apply_destination_permissions(target)
+    }
+
     fn create_dir(&mut self, path: &Path) -> std::io::Result<()> {
         let race = [
             Failure::DestinationCreateRace,
@@ -221,6 +228,9 @@ impl FileOperations for TestOps {
 
     fn before_final_target_check(&mut self, target: &Path) -> std::io::Result<()> {
         self.fail_once(Failure::FinalCheck)?;
+        if self.triggered.contains(&Failure::RemoveAside) {
+            self.fail_once(Failure::LaterSkillAfterWarning)?;
+        }
         if self.failures.contains(&Failure::RaceForeign)
             && self.triggered.insert(Failure::RaceForeign)
             && target.ends_with(SKILL)
@@ -1085,6 +1095,54 @@ fn aside_cleanup_failure_keeps_new_target_and_old_aside_bytes() {
 }
 
 #[test]
+fn permission_warnings_preserve_installation_and_independent_backup_cleanup() {
+    for (existing, cleanup_fails) in [(false, false), (true, false), (true, true)] {
+        let temp = tempfile::tempdir().unwrap();
+        if existing {
+            create_owned(temp.path(), SKILL);
+        }
+        let mut ops = TestOps::new(Failure::ApplyPermissions);
+        if cleanup_fails {
+            ops.failures.insert(Failure::RemoveAside);
+        }
+        let outcome =
+            install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops).unwrap();
+        assert_installed_skill_bytes(temp.path(), SKILL);
+        assert_eq!(outcome.warnings.len(), 1 + usize::from(cleanup_fails));
+        let dest = destination(temp.path());
+        assert!(outcome.warnings[0].contains(&dest.join(SKILL).display().to_string()));
+        assert!(outcome.warnings[0].contains("injected ApplyPermissions"));
+        if cleanup_fails {
+            let backup = residual_workspace(&dest).join("aside");
+            assert!(outcome.warnings[1].contains(&backup.display().to_string()));
+            assert_eq!(fs::read(backup.join("old.txt")).unwrap(), b"old bytes");
+        } else {
+            assert!(fs::read_dir(&dest).unwrap().all(|entry| {
+                !entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".bzr-skill.")
+            }));
+        }
+    }
+}
+
+#[test]
+fn failure_after_committed_cleanup_warning_reports_both() {
+    let temp = tempfile::tempdir().unwrap();
+    create_owned(temp.path(), SKILL);
+    let mut ops = TestOps::with_failures(&[Failure::RemoveAside, Failure::LaterSkillAfterWarning]);
+    let error = install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops)
+        .unwrap_err()
+        .to_string();
+    let backup = residual_workspace(&destination(temp.path())).join("aside");
+    assert!(error.contains("injected LaterSkillAfterWarning"));
+    assert!(error.contains(&backup.display().to_string()));
+    assert_eq!(fs::read(backup.join("old.txt")).unwrap(), b"old bytes");
+}
+
+#[test]
 fn lock_release_failure_keeps_installed_target_and_owned_detached_lock() {
     let temp = tempfile::TempDir::new().unwrap();
     let outcome = run(temp.path(), Failure::ReleaseLock).unwrap();
@@ -1433,4 +1491,58 @@ fn unreadable_source_after_rename_error_preserves_even_if_a_later_read_succeeds(
     );
     assert!(!workspace.join("aside").exists());
     assert_eq!((ops.renames, ops.payload_removals), (1, 0));
+}
+
+#[cfg(windows)]
+#[test]
+fn workspace_reservation_blocks_inherited_group_grants_on_windows() {
+    let temp = tempfile::tempdir().unwrap();
+    let parent = temp.path().join("destination with spaces");
+    fs::create_dir(&parent).unwrap();
+    let check_acl = |script: &str| {
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .current_dir(&parent)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    check_acl(
+        r"$ErrorActionPreference = 'Stop'
+        $users = [Security.Principal.SecurityIdentifier]'S-1-5-32-545'
+        $acl = Get-Acl -LiteralPath .
+        $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+            $users, 'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow')
+        $acl.AddAccessRule($rule)
+        Set-Acl -LiteralPath . -AclObject $acl",
+    );
+
+    fs::create_dir(parent.join("ordinary")).unwrap();
+    let workspace = parent.join("reserved");
+    super::transaction::reserve_workspace(&workspace).unwrap();
+    assert!(fs::read_dir(&workspace).unwrap().next().is_none());
+    fs::write(workspace.join("fixture"), b"fixture").unwrap();
+    check_acl(
+        r"$ErrorActionPreference = 'Stop'
+        $sid = [Security.Principal.SecurityIdentifier]
+        $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $ordinary = (Get-Acl -LiteralPath ordinary).GetAccessRules($true, $true, $sid)
+        if (!($ordinary | Where-Object {
+            $_.IsInherited -and $_.IdentityReference.Value -eq 'S-1-5-32-545'
+        })) { throw 'ordinary directory did not inherit the fixture group grant' }
+        $acl = Get-Acl -LiteralPath reserved
+        if (!$acl.AreAccessRulesProtected) { throw 'workspace DACL is unprotected' }
+        foreach ($path in 'reserved', 'reserved/fixture') {
+            $rules = (Get-Acl -LiteralPath $path).GetAccessRules($true, $true, $sid)
+            if ($rules.Count -ne 1 -or $rules[0].IdentityReference -ne $user -or
+                $rules[0].AccessControlType -ne 'Allow' -or
+                $rules[0].FileSystemRights -ne 'FullControl') {
+                throw ('expected one full-control grant for the installing user on ' + $path)
+            }
+        }",
+    );
 }

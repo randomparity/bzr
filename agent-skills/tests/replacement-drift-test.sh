@@ -16,9 +16,9 @@ python3 "$tool" --check
 for file in $outputs; do
   case "$file" in
   *.rs) sed 's/State::DiscardAside),/State::Restore),/' "$ROOT/$file" >"$scratch/$file" ;;
-  *.sh) sed 's/activate_existing:ok) echo discard_aside/activate_existing:ok) echo restore/' \
+  *.sh) sed 's/inherit_old:ok) echo discard_aside/inherit_old:ok) echo restore/' \
     "$ROOT/$file" >"$scratch/$file" ;;
-  *.ps1) sed "s/'activate_existing:ok' { return 'discard_aside' }/'activate_existing:ok' { return 'restore' }/" \
+  *.ps1) sed "s/'inherit_old:ok' { return 'discard_aside' }/'inherit_old:ok' { return 'restore' }/" \
     "$ROOT/$file" >"$scratch/$file" ;;
   esac
   if python3 "$tool" --check >"$scratch/result" 2>&1; then

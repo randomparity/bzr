@@ -24,6 +24,9 @@ Activating the staged directory commits the installation. Before commit, a
 known failure restores the previous directory when possible. An uncertain
 move retains recoverable content and reports its locations. After commit,
 failure to remove a backup produces a warning and leaves the new skill active.
+On Windows, apply the normal destination inheritance to installed directories and
+files after confirmed activation. A permission adjustment failure warns while
+leaving the committed skill active.
 
 ## Consequences
 

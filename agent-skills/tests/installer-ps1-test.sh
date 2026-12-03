@@ -42,13 +42,11 @@ assert_file "ps1 foreign content kept" "$root/.agents/skills/bzr-reference/keep.
 # Execute the documented ScriptBlock entry from a directory with only the raw script.
 cp "$PS1" "$fx/install.ps1"
 cd "$fx"
-for help in -Help --Help; do
-  PS_RC=0
-  pwsh -NoProfile -Command "& ([scriptblock]::Create((Get-Content -Raw ./install.ps1))) $help" \
-    >output 2>error || PS_RC=$?
-  assert_eq "pathless $help exits 0" "0" "$PS_RC"
-  assert_contains "pathless $help prints usage" "$(cat output)" 'Usage: install.ps1'
-done
+PS_RC=0
+pwsh -NoProfile -Command '& ([scriptblock]::Create((Get-Content -Raw ./install.ps1))) -Help' \
+  >output 2>error || PS_RC=$?
+assert_eq "pathless -Help exits 0" "0" "$PS_RC"
+assert_contains "pathless -Help prints usage" "$(cat output)" 'Usage: install.ps1'
 
 write_skills() {
   for skill in \
@@ -85,7 +83,7 @@ archive_install() {
       PATH="$fx/native-tools" "$pwsh_bin" -NoProfile -Command \
       '& ([scriptblock]::Create((Get-Content -Raw ./install.ps1))) -Agent standard' \
       >output 2>error || PS_RC=$?
-    assert_contains "pathless install bootstraps without bzr" "$(cat error)" 'bzr not found on PATH'
+    assert_contains "pathless install bootstraps without bzr" "$(cat output)" 'bzr not found on PATH'
     commit=remote:pinned-old
   else
     BZR_SKILL_TARBALL_URL="$archive" run_ps "$root"

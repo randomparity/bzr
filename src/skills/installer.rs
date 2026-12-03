@@ -52,7 +52,18 @@ struct ResolvedDestination {
     path: PathBuf,
 }
 
+#[cfg(windows)]
+#[path = "windows_inheritance.rs"]
+mod windows_inheritance;
+
 trait FileOperations {
+    fn apply_destination_permissions(&mut self, _target: &Path) -> std::io::Result<()> {
+        #[cfg(windows)]
+        return windows_inheritance::apply(_target);
+        #[cfg(not(windows))]
+        Ok(())
+    }
+
     fn symlink_metadata(&mut self, path: &Path) -> std::io::Result<fs::Metadata> {
         fs::symlink_metadata(path)
     }
@@ -119,6 +130,9 @@ fn install_with_ops<O: FileOperations>(
         let mut installed = Vec::new();
         for skill in &skills {
             if let Err(error) = transaction::install_skill(destination, skill, ops, &mut warnings) {
+                let error = warnings
+                    .iter()
+                    .fold(error, |error, warning| append_detail(error, warning));
                 let error = append_installed(error, &installed_pairs);
                 return Err(release_after_error(error, &mut locks, ops));
             }
@@ -196,10 +210,7 @@ fn authoritative_preflight(
     skills: &[&str],
 ) -> Result<()> {
     for destination in destinations {
-        validate_components(root, &destination.path)?;
-        for skill in skills {
-            inspect_target(&destination.path.join(skill), skill, &mut StdFileOperations)?;
-        }
+        preflight_destination(root, &destination.path, skills)?;
     }
     Ok(())
 }

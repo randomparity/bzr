@@ -10,6 +10,10 @@ use super::{
 };
 use crate::error::{BzrError, Result};
 
+#[cfg(windows)]
+#[path = "windows_workspace.rs"]
+mod windows_workspace;
+
 pub(super) fn install_skill(
     destination: &ResolvedDestination,
     skill: &str,
@@ -38,16 +42,16 @@ pub(super) fn install_skill(
 }
 
 pub(super) fn reserve_workspace(workspace: &Path) -> Result<()> {
-    let mut directory = fs::DirBuilder::new();
+    #[cfg(windows)]
+    let reservation = windows_workspace::create(workspace);
     #[cfg(unix)]
-    {
+    let reservation = {
         use std::os::unix::fs::DirBuilderExt as _;
-        directory.mode(0o700);
-    }
-    directory
-        .recursive(false)
-        .create(workspace)
-        .map_err(|error| io_error("reserve private skill workspace", workspace, error))
+        fs::DirBuilder::new().mode(0o700).create(workspace)
+    };
+    #[cfg(not(any(unix, windows)))]
+    let reservation = fs::create_dir(workspace);
+    reservation.map_err(|error| io_error("reserve private skill workspace", workspace, error))
 }
 
 // Keep secondary diagnostics in the original installer's message format and retain
@@ -96,6 +100,17 @@ impl Transaction<'_> {
                 State::Recheck => self.recheck(ops),
                 State::ActivateNew | State::ActivateExisting => {
                     move_entry("activate staged skill", &self.stage, &self.target, ops)
+                }
+                State::InheritNew | State::InheritOld => {
+                    if let Err(error) = ops.apply_destination_permissions(&self.target) {
+                        warnings.push(format!(
+                            "apply destination permissions to '{}': {error}",
+                            self.target.display()
+                        ));
+                        Ok(Outcome::Failed)
+                    } else {
+                        Ok(Outcome::Ok)
+                    }
                 }
                 State::Restore => self.restore(ops),
                 State::CleanStage => self

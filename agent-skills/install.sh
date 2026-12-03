@@ -248,7 +248,7 @@ entry_kind() {
     echo file
   elif [ -e "$1" ]; then
     echo other
-  elif entry=$(CDPATH='' cd -P -- "${1%/*}" && find . ! -name . -prune -name "${1##*/}" -print) &&
+  elif entry=$(find "${1%/*}/." ! -name . -prune -name "${1##*/}" -print) &&
     [ -z "$entry" ]; then
     echo absent
   else
@@ -269,10 +269,9 @@ inspect_candidate() {
     case "$(entry_kind "$1/$SENTINEL")" in
     file) outcome=ok ;;
     unknown)
-      outcome=unknown
+      if [ "$state" = recheck ]; then outcome=unknown; fi
       replacement_error "cannot inspect $1/$SENTINEL"
       ;;
-    symlink) replacement_error "REFUSE $1: sentinel is a symlink" ;;
     *)
       if [ "$FORCE" -eq 1 ]; then
         outcome=ok
@@ -291,7 +290,7 @@ inspect_candidate() {
     fi
     ;;
   unknown)
-    outcome=unknown
+    if [ "$state" = recheck ]; then outcome=unknown; fi
     replacement_error "cannot inspect $1"
     ;;
   *) replacement_error "REFUSE $1: target is a $kind" ;;
@@ -372,6 +371,7 @@ replacement_operation() {
   activate_new | activate_existing) move_entry "$stage" "$target" ;;
   restore) move_entry "$aside" "$target" ;;
   clean_stage) remove_entry "$stage" ;;
+  inherit_new | inherit_old) outcome=ok ;;
   discard_aside) remove_entry "$aside" ;;
   *)
     outcome=unknown
@@ -390,10 +390,16 @@ replacement_next() {
   detach:failed) echo clean_stage ;;
   recheck:ok) echo activate_existing ;;
   recheck:failed) echo restore ;;
-  activate_new:ok) echo success ;;
+  activate_new:ok) echo inherit_new ;;
   activate_new:failed) echo clean_stage ;;
-  activate_existing:ok) echo discard_aside ;;
+  activate_existing:ok) echo inherit_old ;;
   activate_existing:failed) echo restore ;;
+  inherit_new:ok) echo success ;;
+  inherit_new:failed) echo success ;;
+  inherit_new:unknown) echo success ;;
+  inherit_old:ok) echo discard_aside ;;
+  inherit_old:failed) echo discard_aside ;;
+  inherit_old:unknown) echo discard_aside ;;
   restore:ok) echo clean_stage ;;
   restore:failed) echo preserve ;;
   clean_stage:ok) echo failure ;;

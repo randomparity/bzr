@@ -1,13 +1,13 @@
 #Requires -Version 5
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$BzrBin)
+param([Parameter(Mandatory)][string]$BzrBin, [string]$ShellPath = (Get-Command pwsh).Source)
 
 $ErrorActionPreference = 'Stop'
 # The assertions below check native exit codes, including expected failures.
 $PSNativeCommandUseErrorActionPreference = $false
 $installer = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../install.ps1')).Path
 $bzr = (Get-Item -LiteralPath $BzrBin).FullName
-$pwsh = (Get-Command pwsh -CommandType Application | Select-Object -First 1).Source
+$pwsh = $ShellPath
 $skill = 'bzr-reference'
 $sentinel = '.bzr-skill-managed'
 $repo = Split-Path -Parent (Split-Path -Parent $installer)
@@ -58,6 +58,25 @@ function Set-StalePayload {
     [IO.File]::WriteAllText((Join-Path $target $nested), 'stale bytes')
 }
 
+function Assert-InstalledInheritance {
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return }
+    $file = Join-Path $target $nested
+    foreach ($path in $target, (Split-Path -Parent $file), $file) {
+        $acl = Get-Acl -LiteralPath $path
+        $sidType = [Security.Principal.SecurityIdentifier]
+        $inherited = $acl.GetAccessRules($false, $true, $sidType)
+        $matching = @($inherited | Where-Object {
+            $_.IdentityReference -eq $grant.IdentityReference -and
+            $_.FileSystemRights -eq $grant.FileSystemRights -and
+            $_.AccessControlType -eq $grant.AccessControlType -and
+            $_.PropagationFlags -eq 'None'
+        })
+        Assert-Equal ($matching.Count -gt 0) $true "inherited destination read grant on '$path'"
+        Assert-Equal $acl.AreAccessRulesProtected $false "inheritance enabled on '$path'"
+        Assert-Equal $acl.GetAccessRules($true, $false, $sidType).Count 0 "explicit grants on '$path'"
+    }
+}
+
 function Test-NativeReplacement {
     $project = (New-Item -ItemType Directory -Path (Join-Path $testRoot 'project space')).FullName
     $env:BZR_SKILL_DEST_ROOT = $project
@@ -65,13 +84,31 @@ function Test-NativeReplacement {
     $target = Join-Path $dest $skill
     $installArgs = @('skills', 'install', '--agent', 'standard', '--project', $project)
 
+    $windows = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+    if ($windows) {
+        [void][IO.Directory]::CreateDirectory($dest)
+        $guests = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-546')
+        $grant = [Security.AccessControl.FileSystemAccessRule]::new(
+            $guests, 'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow')
+        $acl = Get-Acl -LiteralPath $dest
+        $acl.AddAccessRule($grant)
+        Set-Acl -LiteralPath $dest -AclObject $acl
+        # Check the destination policy on ordinary objects before either installer runs.
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent (Join-Path $target $nested)))
+        [IO.File]::WriteAllText((Join-Path $target $nested), 'control')
+        Assert-InstalledInheritance
+        [IO.Directory]::Delete($target, $true)
+    }
     Invoke-Standalone $installer 0
+    Assert-InstalledInheritance
     Set-StalePayload
     Invoke-CheckedProcess $bzr $installArgs 0
     Assert-Payload
+    Assert-InstalledInheritance
     Set-StalePayload
     Invoke-Standalone $installer 0
     Assert-Payload
+    Assert-InstalledInheritance
     Assert-Equal @(Get-ChildItem -Force -LiteralPath $dest -Filter '.bzr-skill.*').Count 0 'cleanup'
 
     [IO.Directory]::Delete($target, $true)
@@ -81,6 +118,9 @@ function Test-NativeReplacement {
     [IO.File]::Delete($target)
     [void][IO.Directory]::CreateDirectory($target)
     [IO.File]::WriteAllText((Join-Path $target 'obsolete'), 'foreign folder')
+    [void][IO.Directory]::CreateDirectory((Join-Path $target $sentinel))
+    Invoke-Standalone $installer 1
+    Assert-Equal ([IO.File]::ReadAllText((Join-Path $target 'obsolete'))) 'foreign folder' 'marker directory grants no ownership'
     Invoke-Standalone $installer 0 -Force
     Assert-Payload
 
@@ -130,6 +170,7 @@ $faultStubs = {
     $SkillNames = @('bzr-reference')
     $realMove = ${function:Move-ReplacementEntry}
     $realRead = ${function:Get-EntryAttributes}
+    $realInheritance = ${function:Set-InstalledInheritance}
     $realRemove = ${function:Remove-ReplacementTree}
     $realOperation = ${function:Invoke-ReplacementOperation}
 
@@ -183,10 +224,15 @@ $faultStubs = {
         & $realMove $From $To $Attributes
         if ($fault -eq "$State-unknown") { throw "injected $State lost acknowledgement" }
     }
+    function Set-InstalledInheritance {
+        param($Path)
+        if ($fault -like 'inherit_*') { throw 'injected permission adjustment failure' }
+        & $realInheritance $Path
+    }
     function Remove-ReplacementTree {
         param($Path)
         if (($fault -eq 'cleanup' -and $State -eq 'clean_stage') -or
-            ($fault -eq 'discard' -and $State -eq 'discard_aside')) {
+            ($fault -in 'discard', 'inherit_both' -and $State -eq 'discard_aside')) {
             throw "injected cleanup failure"
         }
         & $realRemove $Path
@@ -218,7 +264,20 @@ function Test-Staging {
             param($LiteralPath, $Destination, [switch]$Recurse, [switch]$Force)
             [void][IO.Directory]::CreateDirectory($Destination)
             [IO.File]::WriteAllText((Join-Path $Destination 'partial'), 'partial')
-            if ($fault -eq 'partial-copy') { throw 'injected copy failure' }
+            if ($fault -eq 'partial-copy') {
+                if ($env:OS -eq 'Windows_NT') {
+                    $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
+                    foreach ($path in $Destination, (Join-Path $Destination 'partial')) {
+                        $acl = Get-Acl -LiteralPath $path
+                        $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+                        if ($rules.Count -ne 1 -or $rules[0].IdentityReference -ne $owner -or
+                            $rules[0].FileSystemRights -ne 'FullControl' -or -not $rules[0].IsInherited) {
+                            throw "expected private staging permissions on '$path'"
+                        }
+                    }
+                }
+                throw 'injected copy failure'
+            }
         }
     }
     $fixture = Join-Path $fixtureDir 'install.ps1'
@@ -262,7 +321,7 @@ function Test-Fault {
     $env:BZR_SKILL_DEST_ROOT = $case
     $dest = Join-Path $case '.agents/skills'
     $target = Join-Path $dest $skill
-    if ($FaultName -notlike 'activate_new-*') {
+    if ($FaultName -notlike 'activate_new-*' -and $FaultName -ne 'inherit_new') {
         [void][IO.Directory]::CreateDirectory($target)
         [IO.File]::WriteAllText((Join-Path $target 'SKILL.md'), 'old')
         [IO.File]::WriteAllText((Join-Path $target $sentinel), 'managed')
@@ -270,12 +329,14 @@ function Test-Fault {
     $fixture = Join-Path $fixtureDir 'install.ps1'
     $body = "`$fault = '$FaultName'`n" + $faultStubs.ToString() + "`n# Entry point"
     [IO.File]::WriteAllText($fixture, $source.Replace('# Entry point', $body))
-    $warning = $FaultName -in 'discard', 'discard_aside-unknown'
+    $warning = $FaultName -like 'inherit_*' -or $FaultName -in 'discard', 'discard_aside-unknown'
     $exitCode = if ($warning) { 0 } else { 1 }
     Invoke-Standalone $fixture $exitCode -Force:($FaultName -in 'recheck-file', 'recheck-link')
     Assert-Contains $diagnostic $Message
     Assert-Equal ($output.Contains("install: ok   $skill")) $warning "$FaultName success stream"
     Assert-Equal ($output.Contains($Message)) $false "$FaultName diagnostic stream"
+    if ($FaultName -like 'inherit_*') { Assert-Contains $diagnostic $target }
+    if ($FaultName -eq 'inherit_both') { Assert-Contains $diagnostic 'injected cleanup failure' }
     $operations = [IO.File]::ReadAllLines((Join-Path $case 'operations'))
     Assert-Equal $operations[-1] $LastOp "$FaultName last operation"
     Assert-Tree $target $TargetTree
@@ -348,6 +409,9 @@ try {
     Test-Fault restore-failed restore absent new old 'injected restore failure'
     Test-Fault restore-unknown restore old new absent 'lost acknowledgement'
     Test-Fault cleanup clean_stage old new absent 'injected cleanup failure'
+    Test-Fault inherit_new inherit_new new absent absent 'injected permission adjustment failure'
+    Test-Fault inherit_old discard_aside new absent absent 'injected permission adjustment failure'
+    Test-Fault inherit_both discard_aside new absent old 'injected permission adjustment failure'
     Test-Fault discard discard_aside new absent old 'WARNING'
     Test-Fault discard_aside-unknown discard_aside new absent absent 'lost acknowledgement'
     Test-Fault clean_stage-unknown clean_stage old absent absent 'lost acknowledgement'

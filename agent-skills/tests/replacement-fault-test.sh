@@ -38,8 +38,8 @@ run_fixture() (
     command cat "$@"
   }
   find() {
-    case "$fault:$PWD" in
-    metadata:*/.agents/skills | recheck_metadata:*/aside)
+    case "$fault:$1" in
+    metadata:*/.agents/skills/. | recheck_metadata:*/aside/.)
       echo 'injected directory read error' >&2
       return 1
       ;;
@@ -224,9 +224,9 @@ no_scratch
 exercise metadata absent --force
 failed
 assert_contains "metadata error propagates" "$out" "injected directory read error"
-assert_contains "metadata error reports unknown target" "$out" "$target (unknown)"
-assert_eq "metadata error makes no move or removal" "" "$ops"
-assert_file "metadata error retains stage" "$scratch/stage/SKILL.md"
+assert_contains "metadata error reports inspection failure" "$out" "cannot inspect $target"
+assert_contains "metadata error cleans stage before any move" "$ops" "clean_stage"
+no_scratch
 
 exercise recheck_metadata existing --force
 failed

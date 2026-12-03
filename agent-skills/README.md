@@ -73,7 +73,9 @@ terminal is required; the piped form must pass `--agent`). Other flags:
 Run one installer at a time per destination. Force only permits replacing a foreign
 directory. Regular files and symlinks are refused. If a move has an uncertain
 outcome, the installer preserves recoverable bytes and reports their locations.
-A backup cleanup warning leaves the installed skill active.
+On Windows the installed skill and its contents inherit destination permissions after
+activation. Permission and backup cleanup failures each produce a warning and leave
+the installed skill active.
 
 The skills call the real `bzr` binary — install it from
 <https://github.com/randomparity/bzr> if you have not.
