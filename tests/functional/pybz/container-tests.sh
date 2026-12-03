@@ -2888,6 +2888,20 @@ run_attachment_phase_fixture() (
         return 1
     fi
     printf 'controlled red: attachment download command failure counted once\n'
+
+    sha256sum() { printf '%064d  -\n' 0; return 42; }
+    shasum() { printf '%064d  -\n' 0; return 42; }
+    reset_attachment_fixture
+    source "$phase" >"$fixture_output" 2>"$COMPARE_EXCHANGE_DIR/checksum.err"
+    _render_test_result >>"$fixture_output"
+    assert_equals 3 "$FAIL_COUNT" "attachment checksum failure count"
+    for slug in download-content private-attachments-rest private-attachments-xmlrpc; do
+        if ! grep -Eq "\[compare/03-attachments/${slug}\].* \.\.\. FAIL" "$fixture_output"; then
+            printf 'failed checksum accepted by attachment case %s\n' "$slug" >&2
+            return 1
+        fi
+    done
+    printf 'controlled red: checksum command failure rejects all attachment content cases\n'
 )
 
 run_attachment_seed_fixture() (

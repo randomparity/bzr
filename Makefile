@@ -2,7 +2,7 @@ CARGO ?= cargo
 RUST_MIN_VERSION := 1.89.0
 BZR_COMPARE_BIN ?= $(CURDIR)/target/release/bzr
 
-.PHONY: setup check-rust ensure-components ensure-coverage-prereqs ensure-mutants-prereq install-hooks \
+.PHONY: setup check-rust ensure-components ensure-coverage-prereqs ensure-checksum-prereq ensure-mutants-prereq install-hooks \
         check-commit build release test test-verbose test-fast test-one coverage fmt clippy lint check-build-script check-test-layout check-functional-test-ids \
         check-no-spawn check-release-security-notes check-shell clean help man \
         skills-test \
@@ -13,7 +13,7 @@ BZR_COMPARE_BIN ?= $(CURDIR)/target/release/bzr
 
 ## Setup & Environment
 
-setup: check-rust ensure-components ensure-coverage-prereqs install-hooks build ## Set up the development environment
+setup: check-rust ensure-components ensure-coverage-prereqs ensure-checksum-prereq install-hooks build ## Set up the development environment
 	@echo
 	@echo "Setup complete. You're ready to develop bzr."
 
@@ -58,6 +58,9 @@ ensure-coverage-prereqs:
 		rustup component add llvm-tools-preview; \
 	}
 	@printf "Checking for llvm-tools-preview... ok\n"
+
+ensure-checksum-prereq:
+	@bash -c 'source "$$1"; comparison_sha256_tool >/dev/null' _ "$(CURDIR)/tests/functional/compare-sha256.sh"
 
 install-hooks: ## Install git pre-commit and pre-push hooks
 	@echo "Installing git hooks..."
@@ -147,19 +150,20 @@ check-release-security-notes: ## Validate release-note security assessments
 	bash tools/check-release-security-notes-tests.sh
 
 check-shell: ## Lint shell scripts (shellcheck + shfmt, POSIX and bash)
+	bash tools/compare-sha256-tests.sh
 	bash tools/functional-build-tests.sh
 	bash tools/functional-runtime-env-tests.sh
 	@command -v shellcheck >/dev/null || { echo "ERROR: shellcheck is required for this guard"; echo "  Install: brew install shellcheck  |  apt-get install shellcheck"; exit 1; }
 	@command -v shfmt >/dev/null || { echo "ERROR: shfmt is required for this guard"; echo "  Install: brew install shfmt  |  https://github.com/mvdan/sh/releases"; exit 1; }
 	shellcheck -s sh install.sh tests/installer/smoke.sh
-	shellcheck -s bash tools/*.sh
+	shellcheck -s bash tools/*.sh tests/functional/compare-sha256.sh
 	# container-env.sh must stay in the shellcheck list below: lib.sh and
 	# setup-bugzilla.sh `source` it, and shellcheck only follows that
 	# (SC1091, info-only) when the sourced file is a listed input.
 	# record-demo.sh's sources are silenced by their own disable=SC1091
 	# directives, so listing container-env.sh never changes its result.
-	shellcheck -s bash tests/functional/lib.sh tests/functional/run-tests.sh tests/functional/run-compare.sh tests/functional/run-rhbz-compare.sh tests/functional/run-compare-all.sh tests/functional/run-all-versions.sh tests/functional/setup-bugzilla.sh tests/functional/container-env.sh tests/functional/keyring-test.sh tests/functional/phases/*.sh tests/functional/compare/*.sh tests/functional/compare/rhbz/*.sh tests/functional/pybz/*.sh tests/functional/versions/*/entrypoint.sh
-	bash -n tools/record-demo.sh tests/functional/lib.sh tests/functional/run-tests.sh tests/functional/run-compare.sh tests/functional/run-rhbz-compare.sh tests/functional/run-compare-all.sh tests/functional/run-all-versions.sh tests/functional/setup-bugzilla.sh tests/functional/container-env.sh tests/functional/keyring-test.sh tests/functional/phases/*.sh tests/functional/compare/*.sh tests/functional/compare/rhbz/*.sh tests/functional/pybz/*.sh tests/functional/versions/*/entrypoint.sh
+	shellcheck -s bash tests/functional/lib.sh tests/functional/run-tests.sh tests/functional/run-compare.sh tests/functional/run-rhbz-compare.sh tests/functional/compare-sha256.sh tests/functional/run-compare-all.sh tests/functional/run-all-versions.sh tests/functional/setup-bugzilla.sh tests/functional/container-env.sh tests/functional/keyring-test.sh tests/functional/phases/*.sh tests/functional/compare/*.sh tests/functional/compare/rhbz/*.sh tests/functional/pybz/*.sh tests/functional/versions/*/entrypoint.sh
+	bash -n tools/record-demo.sh tests/functional/lib.sh tests/functional/run-tests.sh tests/functional/run-compare.sh tests/functional/run-rhbz-compare.sh tests/functional/compare-sha256.sh tests/functional/run-compare-all.sh tests/functional/run-all-versions.sh tests/functional/setup-bugzilla.sh tests/functional/container-env.sh tests/functional/keyring-test.sh tests/functional/phases/*.sh tests/functional/compare/*.sh tests/functional/compare/rhbz/*.sh tests/functional/pybz/*.sh tests/functional/versions/*/entrypoint.sh
 	shfmt -d -ln posix -i 2 install.sh tests/installer/smoke.sh
 	shfmt -d -ln bash -i 2 tools/*.sh
 

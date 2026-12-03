@@ -3,6 +3,8 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
+source "$SCRIPT_DIR/compare-sha256.sh"
+comparison_sha256_tool >/dev/null
 [[ $BZ_VERSION == rhbz ]] || { echo "ERROR: requires BZR_BZ_VERSION=rhbz" >&2; exit 2; }
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 runtime=$(container_runtime)
@@ -36,7 +38,7 @@ pybz_sidecar_start "$runtime" "$container"
 resource_init
 server_revision=$("$runtime" exec "$container" git -C /var/www/html/bugzilla rev-parse HEAD)
 binary_revision=$(git -C "$REPO_ROOT" rev-parse HEAD)
-binary_checksum=$(sha256sum "$BZR_BIN" | awk '{print $1}')
+binary_checksum=$(comparison_sha256 "$BZR_BIN")
 if [[ ! $server_revision =~ ^[0-9a-f]{40}$ ]] ||
     [[ ! $binary_revision =~ ^[0-9a-f]{40}$ ]] ||
     [[ ! $binary_checksum =~ ^[0-9a-f]{64}$ ]]; then

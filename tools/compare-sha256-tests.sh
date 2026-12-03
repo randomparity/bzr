@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Isolate comparison checksum availability and execution from the host PATH.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+FIXTURES=$(mktemp -d)
+trap 'rm -r "$FIXTURES"' EXIT
+# shellcheck source=tests/functional/compare-sha256.sh
+source "$ROOT/tests/functional/compare-sha256.sh"
+MAKE=$(command -v make)
+NATIVE=$(command -v sha256sum || command -v shasum)
+EXPECTED=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+printf abc >"$FIXTURES/input file"
+printf abcd >"$FIXTURES/different"
+
+write_tool() {
+  local directory=$1 tool=$2
+  mkdir -p "$directory"
+  {
+    printf '#!/bin/bash\nset -euo pipefail\n'
+    if [[ $tool == shasum ]]; then
+      printf '[[ $* == "-a 256" ]] || exit 99\n'
+    else
+      printf '[[ $# -eq 0 ]] || exit 99\n'
+    fi
+    printf 'exec %q' "$NATIVE"
+    [[ ${NATIVE##*/} != shasum ]] || printf ' -a 256'
+    printf '\n'
+  } >"$directory/$tool"
+  chmod +x "$directory/$tool"
+}
+
+expect_failure() {
+  local directory=$1 expected=$2 status=0
+  PATH="$directory" comparison_sha256 "$FIXTURES/input file" \
+    >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+  [[ $status -eq $expected && ! -s $FIXTURES/out && -s $FIXTURES/err ]] || {
+    printf 'expected checksum failure %s, got %s\n' "$expected" "$status" >&2
+    return 1
+  }
+}
+
+for tool in sha256sum shasum; do
+  directory="$FIXTURES/$tool"
+  write_tool "$directory" "$tool"
+  actual=$(PATH="$directory" comparison_sha256 "$FIXTURES/input file")
+  [[ $actual == "$EXPECTED" ]]
+  different=$(PATH="$directory" comparison_sha256 "$FIXTURES/different")
+  [[ $actual != "$different" ]]
+  ln -s /bin/bash "$directory/bash"
+  PATH="$directory" "$MAKE" -s -C "$ROOT" ensure-checksum-prereq
+  printf '#!/bin/bash\nprintf "%%064d  -\\n" 0\nexit 42\n' >"$directory/$tool"
+  expect_failure "$directory" 42
+  printf '#!/bin/bash\nprintf "invalid  -\\n"\n' >"$directory/$tool"
+  expect_failure "$directory" 1
+  printf '#!/bin/bash\nexit 0\n' >"$directory/$tool"
+  expect_failure "$directory" 1
+  printf 'checksum %s-only: digest, unequal bytes, setup, failures passed\n' "$tool"
+done
+
+write_tool "$FIXTURES/both" sha256sum
+printf '#!/bin/bash\nexit 99\n' >"$FIXTURES/both/shasum"
+chmod +x "$FIXTURES/both/shasum"
+[[ $(PATH="$FIXTURES/both" comparison_sha256 "$FIXTURES/input file") == "$EXPECTED" ]]
+printf '#!/bin/bash\nexit 42\n' >"$FIXTURES/both/sha256sum"
+write_tool "$FIXTURES/both" shasum
+expect_failure "$FIXTURES/both" 42
+mkdir -p "$FIXTURES/neither"
+ln -s /bin/bash "$FIXTURES/neither/bash"
+expect_failure "$FIXTURES/neither" 1
+grep -Fq sha256sum "$FIXTURES/err"
+grep -Fq shasum "$FIXTURES/err"
+if PATH="$FIXTURES/neither" "$MAKE" -s -C "$ROOT" ensure-checksum-prereq \
+  >"$FIXTURES/out" 2>"$FIXTURES/err"; then
+  printf 'setup accepted missing checksum tools\n' >&2
+  exit 1
+fi
+grep -Fq sha256sum "$FIXTURES/err"
+grep -Fq shasum "$FIXTURES/err"
+status=0
+PATH="$FIXTURES/both" comparison_sha256 "$FIXTURES/missing" \
+  >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+[[ $status -ne 0 && ! -s $FIXTURES/out ]]
+grep -Fq "$FIXTURES/missing" "$FIXTURES/err"
+printf 'Comparison SHA-256 matrix passed.\n'

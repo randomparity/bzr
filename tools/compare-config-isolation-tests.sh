@@ -22,7 +22,9 @@ cp "$CALLER_CONFIG" "$CALLER_EXPECTED"
 
 RUNNER="$FIXTURES/checkout/tests/functional"
 mkdir -p "$RUNNER/compare/rhbz"
-cp "$ROOT/tests/functional/"{run-compare.sh,run-rhbz-compare.sh,lib.sh,container-env.sh} "$RUNNER/"
+for file in run-compare.sh run-rhbz-compare.sh compare-sha256.sh lib.sh container-env.sh; do
+  cp "$ROOT/tests/functional/$file" "$RUNNER/"
+done
 cp "$ROOT/tests/functional/compare/python-bugzilla-adapter.py" "$RUNNER/compare/"
 # Keep real config writes and CLI execution; replace container/proxy boundaries only.
 cat >>"$RUNNER/lib.sh" <<'LIB'
@@ -49,14 +51,35 @@ set -euo pipefail
 printf '0000000000000000000000000000000000000000\n'
 RUNTIME
 cp "$FIXTURES/bin/unused-container-runtime" "$FIXTURES/bin/git"
-cat >"$FIXTURES/bin/sha256sum" <<'CHECKSUM'
-#!/usr/bin/env bash
+# Restrict PATH so neither real runner can accidentally use host sha256sum.
+for tool in bash dirname mkdir mktemp cp chmod rm jq cksum cut cat grep sed awk cmp; do
+  ln -s "$(command -v "$tool")" "$FIXTURES/bin/$tool"
+done
+export CHECKSUM_NATIVE
+CHECKSUM_NATIVE=$(command -v sha256sum || command -v shasum)
+if [[ ${CHECKSUM_NATIVE##*/} == shasum ]]; then
+  EXPECTED_CHECKSUM=$("$CHECKSUM_NATIVE" -a 256 "$BZR_BIN")
+else
+  EXPECTED_CHECKSUM=$("$CHECKSUM_NATIVE" "$BZR_BIN")
+fi
+EXPECTED_CHECKSUM=${EXPECTED_CHECKSUM%% *}
+cat >"$FIXTURES/bin/shasum" <<'CHECKSUM'
+#!/bin/bash
 set -euo pipefail
-printf '%064d\n' 0
+[[ $* == '-a 256' ]]
+if [[ ${CHECKSUM_FAILURE:-0} -eq 1 ]]; then
+  printf '%064d  -\n' 0
+  exit 42
+fi
+if [[ ${CHECKSUM_NATIVE##*/} == shasum ]]; then
+  exec "$CHECKSUM_NATIVE" -a 256
+fi
+exec "$CHECKSUM_NATIVE"
 CHECKSUM
 chmod +x "$FIXTURES/bin/"*
 cat >"$RUNNER/compare/00-products.sh" <<'PHASE'
 # shellcheck shell=bash
+: >"$FIXTURE_CAPTURE_DIR/phase-ran"
 cmp "$CALLER_CONFIG" "$CALLER_EXPECTED" || {
     echo 'inherited BZR_CONFIG caller sentinel was changed by resource_init' >&2
     exit 1
@@ -86,7 +109,7 @@ cp "$RUNNER/compare/00-products.sh" "$RUNNER/compare/rhbz/07-rhbz-smoke.sh"
 for entry in run-compare.sh run-rhbz-compare.sh; do
   version=bz53
   [[ $entry != run-rhbz-compare.sh ]] || version=rhbz
-  if ! PATH="$FIXTURES/bin:$PATH" BZR_CONFIG="$CALLER_CONFIG" \
+  if ! PATH="$FIXTURES/bin" BZR_CONFIG="$CALLER_CONFIG" \
     BZR_COMPARE_BIN="$BZR_BIN" BZR_FUNC_PORT=1234 BZR_BZ_VERSION="$version" \
     bash "$RUNNER/$entry" >"$FIXTURES/out" 2>"$FIXTURES/err"; then
     printf '%s config isolation failed:\n' "$entry" >&2
@@ -94,5 +117,20 @@ for entry in run-compare.sh run-rhbz-compare.sh; do
     exit 1
   fi
   cmp "$CALLER_CONFIG" "$CALLER_EXPECTED"
+  if [[ $version == rhbz ]]; then
+    grep -Fq "RHBZ binary SHA-256: $EXPECTED_CHECKSUM" "$FIXTURES/out"
+  fi
   printf '%s config isolation passed (real resource_init and explicit --config).\n' "$entry"
 done
+
+rm "$FIXTURE_CAPTURE_DIR/phase-ran"
+status=0
+PATH="$FIXTURES/bin" CHECKSUM_FAILURE=1 BZR_CONFIG="$CALLER_CONFIG" \
+  BZR_COMPARE_BIN="$BZR_BIN" BZR_FUNC_PORT=1234 BZR_BZ_VERSION=rhbz \
+  bash "$RUNNER/run-rhbz-compare.sh" >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+[[ $status -eq 42 && ! -e $FIXTURE_CAPTURE_DIR/phase-ran ]]
+if grep -Fq 'RHBZ binary SHA-256:' "$FIXTURES/out"; then
+  printf 'RHBZ provenance accepted a failed checksum command\n' >&2
+  exit 1
+fi
+printf 'RHBZ shasum-only provenance and checksum failure passed.\n'

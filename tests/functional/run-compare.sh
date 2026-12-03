@@ -9,6 +9,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 source "$SCRIPT_DIR/lib.sh"
+source "$SCRIPT_DIR/compare-sha256.sh"
+comparison_sha256_tool >/dev/null
 
 TEST_ID_PREFIX=compare
 BZR_BIN="${BZR_COMPARE_BIN:-$REPO_ROOT/target/release/bzr}"
