@@ -93,4 +93,5 @@ rejected.
 | [0088](0088-shared-keyring-removal.md) | Preserve shared keyring entries on profile removal | Accepted |
 | [0089](0089-shared-keyring-unset-rename.md) | Preserve shared keyring entries on unset and rename | Accepted |
 | [0090](0090-windows-native-keyring-identity.md) | Preserve existing Windows keyring addressing pending native identity work | Accepted |
+| [0091](0091-bounded-xmlrpc-values.md) | Bound XML-RPC value recursion | Accepted |
 | [0098](0098-provider-signature-verification.md) | Verify pinned TLS signatures through the crypto provider | Accepted |
