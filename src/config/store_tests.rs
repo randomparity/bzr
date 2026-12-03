@@ -56,6 +56,7 @@ fn failed_replacement_preserves_target_and_cleans_temporary() {
     fs::create_dir(&path).unwrap();
     fs::write(path.join("sentinel"), "keep").unwrap();
     let error = atomic_write(&path, "new content").unwrap_err();
+    assert_eq!(error.exit_code(), 6);
     assert!(error.to_string().contains("rename config temp file"));
     assert!(error.to_string().contains(&path.display().to_string()));
     assert_eq!(fs::read(path.join("sentinel")).unwrap(), b"keep");
@@ -164,12 +165,51 @@ fn killed_writer_fixture() {
 }
 
 #[cfg(windows)]
+fn unprefixed_windows_fixture_root(path: &Path) -> Option<std::path::PathBuf> {
+    use std::path::{Component, Prefix};
+
+    if !path.is_absolute() {
+        return None;
+    }
+    let mut components = path.components();
+    let Component::Prefix(prefix) = components.next()? else {
+        return None;
+    };
+    match prefix.kind() {
+        Prefix::VerbatimDisk(drive) => Some(
+            std::path::PathBuf::from(format!("{}:", char::from(drive))).join(components.as_path()),
+        ),
+        Prefix::Disk(_) | Prefix::UNC(_, _) => Some(path.to_path_buf()),
+        Prefix::Verbatim(_) | Prefix::VerbatimUNC(_, _) | Prefix::DeviceNS(_) => None,
+    }
+}
+
+#[cfg(windows)]
 #[test]
 fn windows_long_unprefixed_path_supports_creation_and_replacement() {
+    assert_eq!(
+        unprefixed_windows_fixture_root(Path::new(r"\\?\C:\Temp\fixture")),
+        Some(std::path::PathBuf::from(r"C:\Temp\fixture"))
+    );
+    for unsupported in [
+        r"\\?\Volume{00000000-0000-0000-0000-000000000000}\Temp\fixture",
+        r"\\?\UNC\server\share\fixture",
+        r"\\.\fixture",
+        r"relative\fixture",
+    ] {
+        assert!(
+            unprefixed_windows_fixture_root(Path::new(unsupported)).is_none(),
+            "unsupported fixture root must be rejected before filesystem writes: {unsupported}"
+        );
+    }
     let root = tempfile::tempdir().unwrap();
-    let root_path = root.path().to_string_lossy();
-    let root_path = root_path.strip_prefix(r"\\?\").unwrap_or(&root_path);
-    let mut dir = std::path::PathBuf::from(root_path);
+    let dir = unprefixed_windows_fixture_root(root.path());
+    assert!(
+        dir.is_some(),
+        "long-path fixture cannot unprefix '{}'; set TEMP to a drive-letter directory",
+        root.path().display()
+    );
+    let mut dir = dir.unwrap();
     for _ in 0..6 {
         dir.push("long-config-component-012345678901234567890123456789");
     }
