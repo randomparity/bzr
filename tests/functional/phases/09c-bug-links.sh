@@ -191,11 +191,15 @@ else test_fail "could not install Red Hat response fixture"; fi
 
 # Crash only the direct lookup; search redirects to the live Bugzilla. Both
 # commands must recover from a real HTTP 500, including without credentials.
+test_begin "http500-search-fallback-profile" "configure authenticated HTTP 500 fixture"
+run_bzr config set-server http500-fallback --url "$BZ_URL/redhat-links.cgi/fallback" \
+  --api-key "$API_KEY" --auth-method query_param
+if assert_success; then test_pass; fi
+
 for _fallback_actor in authenticated anonymous; do
   _FALLBACK_ARGS=(--server-url "$BZ_URL/redhat-links.cgi/fallback" --api rest --retry 0)
   if [[ $_fallback_actor == authenticated ]]; then
-    export BZR_FALLBACK_TEST_KEY="$API_KEY"
-    _FALLBACK_ARGS+=(--server-api-key-env BZR_FALLBACK_TEST_KEY)
+    _FALLBACK_ARGS=(--server http500-fallback --api rest --retry 0)
   fi
   if [[ $_fallback_actor == authenticated ]]; then
     test_begin "http500-search-fallback-view-authenticated" "bug view HTTP 500 fallback with auth"
@@ -246,7 +250,6 @@ for _fallback_actor in authenticated anonymous; do
       fi
     else test_fail "search fallback fixture unavailable"; fi
   done
-  unset BZR_FALLBACK_TEST_KEY
 done
 unset _FALLBACK_ARGS _fallback_actor _fallback_command
 
