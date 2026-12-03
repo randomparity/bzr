@@ -279,7 +279,7 @@ impl BugzillaClient {
         &self,
         resp: reqwest::Response,
     ) -> Result<T> {
-        let safe_url = Self::safe_url(resp.url());
+        let safe_url = Self::diagnostic_url(&resp);
         let body = crate::http::read_body_bounded(resp, "response body").await?;
         let value = Self::parse_body_to_value(&body, &safe_url)?;
         serde_json::from_value(value).map_err(|e| {

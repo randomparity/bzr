@@ -204,13 +204,139 @@ async fn get_bug_default_fields_include_bug_json_fields() {
 }
 
 #[tokio::test]
+async fn get_bug_alias_parse_error_uses_lookup_label() {
+    use crate::client::test_helpers::test_client_anon;
+
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug/diagnosticMarker"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("malformed JSON"))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let error = test_client_anon(&mock.uri())
+        .get_bug("diagnosticMarker", None, None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.error_type(), "deserialize");
+    let message = error.to_string();
+    assert!(message.contains("REST bug lookup"));
+    assert!(!message.contains("diagnosticMarker"));
+}
+
+#[tokio::test]
+async fn get_bug_alias_auth_retry_keeps_lookup_label() {
+    use wiremock::matchers::header_exists;
+
+    let mock = MockServer::start().await;
+    Mock::given(header_exists(crate::bugzilla_auth::AUTH_HEADER_NAME))
+        .and(path("/rest/bug/diagnosticMarker"))
+        .respond_with(ResponseTemplate::new(401))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    Mock::given(query_param(
+        crate::bugzilla_auth::AUTH_QUERY_PARAM,
+        "test-key",
+    ))
+    .and(path("/rest/bug/diagnosticMarker"))
+    .respond_with(ResponseTemplate::new(200).set_body_string("malformed JSON"))
+    .expect(1)
+    .mount(&mock)
+    .await;
+    let error = test_client(&mock.uri())
+        .get_bug("diagnosticMarker", None, None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.error_type(), "deserialize");
+    assert!(error.to_string().contains("REST bug lookup"));
+    assert!(!error.to_string().contains("diagnosticMarker"));
+}
+
+#[tokio::test]
+async fn get_bug_alias_transport_error_omits_request_url() {
+    use crate::client::test_helpers::test_client_anon;
+
+    for endpoint in ["/rest/bug/diagnosticMarker", "/rest/bug"] {
+        let mock = MockServer::start().await;
+        if endpoint == "/rest/bug" {
+            Mock::given(path("/rest/bug/diagnosticMarker"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "error": true, "code": BUGZILLA_INTERNAL_ERROR, "message": "retry lookup"
+                })))
+                .expect(1)
+                .mount(&mock)
+                .await;
+        }
+        Mock::given(method("GET"))
+            .and(path(endpoint))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(10)))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let mut client = test_client_anon(&mock.uri());
+        client.http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(1))
+            .build()
+            .unwrap();
+        let error = client
+            .get_bug("diagnosticMarker", None, None)
+            .await
+            .unwrap_err();
+        assert!(matches!(&error, BzrError::Http(e) if e.is_timeout() && e.url().is_none()));
+        assert!(!error.to_string().contains("diagnosticMarker"));
+    }
+}
+
+#[tokio::test]
+async fn get_bug_rejects_dot_aliases_before_rest_or_hybrid_requests() {
+    let mock = MockServer::start().await;
+    for client in [test_client(&mock.uri()), test_client_hybrid(&mock.uri())] {
+        for alias in [".", ".."] {
+            let error = client.get_bug(alias, None, None).await.unwrap_err();
+            assert_eq!(error.error_type(), "input");
+            let detail = error.structured_detail();
+            assert_eq!(detail["field"], "id");
+            assert_eq!(detail["value"], alias);
+        }
+    }
+    assert!(mock.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn get_bug_xmlrpc_preserves_dot_aliases() {
+    use crate::client::test_helpers::test_client_xmlrpc;
+    use wiremock::matchers::body_string_contains;
+
+    let mock = MockServer::start().await;
+    let client = test_client_xmlrpc(&mock.uri());
+    for alias in [".", ".."] {
+        let ids = format!("<name>ids</name><value><array><data><value><string>{alias}</string>");
+        Mock::given(method("POST"))
+            .and(path("/xmlrpc.cgi"))
+            .and(body_string_contains("<methodName>Bug.get</methodName>"))
+            .and(body_string_contains(ids))
+            .respond_with(ResponseTemplate::new(200).set_body_string(xmlrpc_bug_response(42, "x")))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        assert_eq!(client.get_bug(alias, None, None).await.unwrap().id, 42);
+    }
+}
+
+#[tokio::test]
 async fn get_bug_falls_back_on_100500() {
-    for status in [200, 500] {
+    for (status, alias, endpoint) in [
+        (200, "release-2.1", "/rest/bug/release%2D2%2E1"),
+        (500, "May/June? #1", "/rest/bug/May%2FJune%3F%20%231"),
+    ] {
         let mock = MockServer::start().await;
 
         // Direct endpoint returns 100500 (server extension crash)
         Mock::given(method("GET"))
-            .and(path("/rest/bug/99"))
+            .and(path(endpoint))
+            .and(query_param("include_fields", "id,summary,status"))
+            .and(query_param("exclude_fields", "description"))
             .respond_with(
                 ResponseTemplate::new(status).set_body_json(serde_json::json!({
                     "error": true,
@@ -225,7 +351,7 @@ async fn get_bug_falls_back_on_100500() {
         // Search endpoint returns the bug successfully
         Mock::given(method("GET"))
             .and(path("/rest/bug"))
-            .and(query_param("id", "99"))
+            .and(query_param("id", alias))
             .and(query_param("include_fields", "id,summary,status"))
             .and(query_param("exclude_fields", "description"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -237,7 +363,7 @@ async fn get_bug_falls_back_on_100500() {
 
         let client = test_client(&mock.uri());
         let bug = client
-            .get_bug("99", Some("id,summary,status"), Some("description"))
+            .get_bug(alias, Some("id,summary,status"), Some("description"))
             .await
             .unwrap();
         assert_eq!(bug.id, 99);

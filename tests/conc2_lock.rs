@@ -224,6 +224,7 @@ fn skills_mode_timeout_exits_nonzero_and_removes_its_lock() {
         .arg(&destination)
         .arg(&ready)
         .arg(&release)
+        .arg("200")
         .spawn()
         .expect("spawn timeout lock helper");
     wait_for_or_stop(&ready, &mut child);

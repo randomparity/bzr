@@ -553,7 +553,7 @@ async fn view_multi_permissive_with_alias_preserves_id_string() {
         .mount(&mock)
         .await;
     Mock::given(method("GET"))
-        .and(path("/rest/bug/my-alias"))
+        .and(path("/rest/bug/my%2Dalias"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(api_error_body(100, "Invalid Bug Alias")),
         )

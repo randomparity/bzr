@@ -10,6 +10,10 @@ use crate::error::{BzrError, Result};
 
 use super::{BugzillaClient, PreparedAuth};
 
+/// Replacement for an address whose path contains caller-supplied private text.
+#[derive(Clone, Copy)]
+struct DiagnosticLabel(&'static str);
+
 /// What the 401 alternate-auth retry established about the original refusal.
 enum AlternateAuth {
     /// The retry's response replaces the original 401.
@@ -81,6 +85,14 @@ impl BugzillaClient {
     /// also performs the 401 alternate-auth fallback (see [`Self::send_raw`]).
     /// The final attempt keeps the usual response/error classification.
     pub(super) async fn send(&self, builder: RequestBuilder) -> Result<reqwest::Response> {
+        self.send_with_diagnostic_label(builder, None).await
+    }
+
+    pub(super) async fn send_with_diagnostic_label(
+        &self,
+        builder: RequestBuilder,
+        label: Option<&'static str>,
+    ) -> Result<reqwest::Response> {
         // A write must not be replayed after 429, 5xx or a read timeout: the server
         // may have already applied it, so a retry would duplicate the effect.
         // We gate on `is_safe()` (GET/HEAD), not `is_idempotent()`, because
@@ -99,10 +111,10 @@ impl BugzillaClient {
             // be replayed, so send it once without retry.
             let Some(this) = builder.try_clone() else {
                 return self
-                    .check_response_status(self.send_raw(builder).await?)
+                    .check_response_status(self.send_raw(builder, label).await?)
                     .await;
             };
-            match self.send_raw(this).await {
+            match self.send_raw(this, label).await {
                 Ok(resp)
                     if attempt < self.retry_max
                         && crate::http::should_retry_status(resp.status().as_u16(), safe) =>
@@ -151,16 +163,20 @@ impl BugzillaClient {
     /// One request attempt: send, log, and perform the 401 alternate-auth
     /// fallback. Returns the raw response without status-checking so the caller
     /// ([`Self::send`]) can decide whether a retryable status warrants a retry.
-    async fn send_raw(&self, builder: RequestBuilder) -> Result<reqwest::Response> {
+    async fn send_raw(
+        &self,
+        builder: RequestBuilder,
+        label: Option<&'static str>,
+    ) -> Result<reqwest::Response> {
         let retry_builder = builder.try_clone();
-        let resp = builder.send().await?;
+        let resp = Self::send_once(builder, label).await?;
         tracing::debug!(
-            url = Self::safe_url(resp.url()),
+            url = Self::diagnostic_url(&resp),
             status = %resp.status(),
             "API response"
         );
         if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
-            match self.retry_with_alternate_auth(retry_builder).await? {
+            match self.retry_with_alternate_auth(retry_builder, label).await? {
                 AlternateAuth::Replace(retried) => return Ok(retried),
                 AlternateAuth::Refused(err) => return Err(err),
                 AlternateAuth::Original => {}
@@ -177,6 +193,7 @@ impl BugzillaClient {
     async fn retry_with_alternate_auth(
         &self,
         retry_builder: Option<RequestBuilder>,
+        label: Option<&'static str>,
     ) -> Result<AlternateAuth> {
         if !matches!(
             self.auth,
@@ -188,10 +205,10 @@ impl BugzillaClient {
             return Ok(AlternateAuth::Original);
         };
         tracing::debug!("401 received, retrying with alternate auth method");
-        let retried = self.apply_alternate_auth(clone)?.send().await?;
+        let retried = Self::send_once(self.apply_alternate_auth(clone)?, label).await?;
         let status = retried.status();
         tracing::debug!(
-            url = Self::safe_url(retried.url()),
+            url = Self::diagnostic_url(&retried),
             status = %status,
             "auth fallback response"
         );
@@ -257,6 +274,30 @@ impl BugzillaClient {
                 Ok(builder.header(AUTH_HEADER_NAME, value))
             }
             _ => Ok(builder),
+        }
+    }
+
+    async fn send_once(
+        builder: RequestBuilder,
+        label: Option<&'static str>,
+    ) -> Result<reqwest::Response> {
+        let mut response = builder.send().await.map_err(|error| {
+            if label.is_some() {
+                error.without_url()
+            } else {
+                error
+            }
+        })?;
+        if let Some(label) = label {
+            response.extensions_mut().insert(DiagnosticLabel(label));
+        }
+        Ok(response)
+    }
+
+    pub(super) fn diagnostic_url(response: &reqwest::Response) -> String {
+        match response.extensions().get::<DiagnosticLabel>() {
+            Some(label) => label.0.to_owned(),
+            None => Self::safe_url(response.url()),
         }
     }
 
