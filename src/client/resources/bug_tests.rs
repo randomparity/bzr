@@ -228,9 +228,9 @@ async fn get_bug_falls_back_on_100500() {
             .and(query_param("id", "99"))
             .and(query_param("include_fields", "id,summary,status"))
             .and(query_param("exclude_fields", "description"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(
-                serde_json::json!({"bugs": [{"id": 99, "summary": "fallback bug", "status": "NEW"}]}),
-            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "bugs": [{"id": 99, "summary": "fallback bug", "status": "NEW"}]
+            })))
             .expect(1)
             .mount(&mock)
             .await;

@@ -198,25 +198,29 @@ for _fallback_actor in authenticated anonymous; do
     _FALLBACK_ARGS+=(--server-api-key-env BZR_FALLBACK_TEST_KEY)
   fi
   if [[ $_fallback_actor == authenticated ]]; then
-    test_begin "http500-search-fallback-view-authenticated" "authenticated bug view recovers from HTTP 500"
+    test_begin "http500-search-fallback-view-authenticated" "bug view HTTP 500 fallback with auth"
   else
-    test_begin "http500-search-fallback-view-anonymous" "anonymous bug view recovers from HTTP 500"
+    test_begin "http500-search-fallback-view-anonymous" "bug view HTTP 500 fallback anonymously"
   fi
   if [[ $_RH_READY -eq 1 ]] && [[ -n "$LINK_A" ]]; then
     run_bzr "${_FALLBACK_ARGS[@]}" bug view "$LINK_A"
     if assert_success && assert_json '.id' "$LINK_A"; then test_pass; fi
-  else test_skip "search fallback fixture or link root unavailable"; fi
+  else
+    test_skip "search fallback fixture or link root unavailable"
+  fi
 
   if [[ $_fallback_actor == authenticated ]]; then
-    test_begin "http500-search-fallback-links-authenticated" "authenticated bug links recovers from HTTP 500"
+    test_begin "http500-search-fallback-links-authenticated" "bug links HTTP 500 fallback with auth"
   else
-    test_begin "http500-search-fallback-links-anonymous" "anonymous bug links recovers from HTTP 500"
+    test_begin "http500-search-fallback-links-anonymous" "bug links HTTP 500 fallback anonymously"
   fi
   if [[ $_RH_READY -eq 1 ]] && [[ -n "$LINK_B" ]]; then
     run_bzr "${_FALLBACK_ARGS[@]}" bug links "$LINK_A"
     if assert_success && assert_json '.[0].id' "$LINK_B" &&
       assert_json '.[0].relation' "depends_on"; then test_pass; fi
-  else test_skip "search fallback fixture or link nodes unavailable"; fi
+  else
+    test_skip "search fallback fixture or link nodes unavailable"
+  fi
 
   for _fallback_command in view links; do
     case "$_fallback_actor/$_fallback_command" in
