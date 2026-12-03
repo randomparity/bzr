@@ -189,6 +189,90 @@ if [[ $_RH_READY -eq 1 ]]; then
     fi
 else test_fail "could not install Red Hat response fixture"; fi
 
+# Crash only the direct lookup; search redirects to the live Bugzilla. Both
+# commands must recover from a real HTTP 500, including without credentials.
+test_begin "http500-search-fallback-profile" "configure authenticated HTTP 500 fixture"
+run_bzr config set-server http500-fallback --url "$BZ_URL/redhat-links.cgi/fallback" \
+  --api-key "$API_KEY" --auth-method query_param --email "$ADMIN_EMAIL"
+if assert_success; then test_pass; fi
+
+for _fallback_actor in authenticated anonymous; do
+  _FALLBACK_ARGS=(--server-url "$BZ_URL/redhat-links.cgi/fallback" --api rest --retry 0)
+  if [[ $_fallback_actor == authenticated ]]; then
+    _FALLBACK_ARGS=(--server http500-fallback --api rest --retry 0)
+  fi
+  if [[ $_fallback_actor == authenticated ]]; then
+    test_begin "http500-search-fallback-view-authenticated" "bug view HTTP 500 fallback with auth"
+  else
+    test_begin "http500-search-fallback-view-anonymous" "bug view HTTP 500 fallback anonymously"
+  fi
+  if [[ $_RH_READY -eq 1 ]] && [[ -n "$LINK_A" ]]; then
+    run_bzr "${_FALLBACK_ARGS[@]}" bug view "$LINK_A"
+    if assert_success && assert_json '.id' "$LINK_A"; then test_pass; fi
+  else
+    test_skip "search fallback fixture or link root unavailable"
+  fi
+
+  if [[ $_fallback_actor == authenticated ]]; then
+    test_begin "http500-search-fallback-links-authenticated" "bug links HTTP 500 fallback with auth"
+  else
+    test_begin "http500-search-fallback-links-anonymous" "bug links HTTP 500 fallback anonymously"
+  fi
+  if [[ $_RH_READY -eq 1 ]] && [[ -n "$LINK_B" ]]; then
+    run_bzr "${_FALLBACK_ARGS[@]}" bug links "$LINK_A"
+    if assert_success && assert_json '.[0].id' "$LINK_B" &&
+      assert_json '.[0].relation' "depends_on"; then test_pass; fi
+  else
+    test_skip "search fallback fixture or link nodes unavailable"
+  fi
+
+  if [[ $_fallback_actor == authenticated ]]; then
+    test_begin "http500-restricted-authenticated" "HTTP 500 fallback keeps read credentials"
+  else
+    test_begin "http500-restricted-anonymous" "HTTP 500 fallback respects visibility"
+  fi
+  if [[ $_RH_READY -eq 1 ]] && [[ -n "${RESTRICTED_BUG:-}" ]]; then
+    run_bzr "${_FALLBACK_ARGS[@]}" bug view "$RESTRICTED_BUG"
+    if [[ $_fallback_actor == authenticated ]]; then
+      if assert_success && assert_json '.id' "$RESTRICTED_BUG"; then
+        run_bzr "${_FALLBACK_ARGS[@]}" bug links "$RESTRICTED_BUG"
+        if assert_success; then test_pass; fi
+      fi
+    elif assert_exit_code 4 && assert_stderr_json '.error.api_code' "100500"; then
+      run_bzr "${_FALLBACK_ARGS[@]}" bug links "$RESTRICTED_BUG"
+      if assert_exit_code 4 && assert_stderr_json '.error.api_code' "100500"; then
+        test_pass
+      fi
+    fi
+  else test_skip "no restricted bug or fallback fixture"; fi
+
+  for _fallback_command in view links; do
+    case "$_fallback_actor/$_fallback_command" in
+      authenticated/view)
+        test_begin "http500-empty-fallback-view-authenticated" "auth view preserves HTTP 500"
+        ;;
+      authenticated/links)
+        test_begin "http500-empty-fallback-links-authenticated" "auth links preserves HTTP 500"
+        ;;
+      anonymous/view)
+        test_begin "http500-empty-fallback-view-anonymous" "anonymous bug view preserves HTTP 500"
+        ;;
+      anonymous/links)
+        test_begin "http500-empty-fallback-links-anonymous" "anonymous bug links preserves HTTP 500"
+        ;;
+    esac
+    if [[ $_RH_READY -eq 1 ]]; then
+      run_bzr "${_FALLBACK_ARGS[@]}" bug "$_fallback_command" 999999999
+      if assert_exit_code 4 && assert_stderr_json '.error.api_code' "100500" &&
+        assert_stderr_json '.error.message | contains("Extension crash fixture")' "true" &&
+        assert_stderr_json '.error.message | contains("search fallback")' "true"; then
+        test_pass
+      fi
+    else test_fail "search fallback fixture unavailable"; fi
+  done
+done
+unset _FALLBACK_ARGS _fallback_actor _fallback_command
+
 if [[ $_RH_READY -eq 1 ]]; then
     with_runtime_environment "$_RH_RUNTIME" exec "$_RH_CONTAINER" rm -f "$_RH_REMOTE"
 fi
