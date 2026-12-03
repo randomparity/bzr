@@ -5,12 +5,19 @@ use std::io::Write;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
+fn publish_pid(path: &std::path::Path) -> std::io::Result<()> {
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".tmp");
+    std::fs::write(&temporary, std::process::id().to_string())?;
+    std::fs::rename(temporary, path)
+}
+
 fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut args = env::args().skip(1);
     let mode = args.next().ok_or("missing fixture mode")?;
     if mode == "hold-open" {
         let stop = std::path::PathBuf::from(args.next().ok_or("missing stop file")?);
-        std::fs::write(stop.with_extension("pid"), std::process::id().to_string())?;
+        publish_pid(&stop.with_extension("pid"))?;
         let start = Instant::now();
         while !stop.is_file() && start.elapsed() < Duration::from_secs(45) {
             std::fs::write(
@@ -29,10 +36,7 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     )?;
     if ["hold", "service", "cancel"].contains(&mode.as_str()) {
         let marker = std::path::Path::new(&marker);
-        std::fs::write(
-            marker.with_extension("parent"),
-            std::process::id().to_string(),
-        )?;
+        publish_pid(&marker.with_extension("parent"))?;
         Command::new(env::current_exe()?)
             .arg("hold-open")
             .arg(marker.with_extension("stop"))
@@ -60,11 +64,6 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
         ["two words", "--flag", "", "$literal"]
     );
     if mode == "prompt" {
-        std::fs::write(
-            std::path::Path::new(&marker).with_extension("pid"),
-            std::process::id().to_string(),
-        )?;
-        writeln!(std::io::stderr(), "fixture ready")?;
         let mut line = String::new();
         std::io::stdin().read_line(&mut line)?;
         write!(std::io::stderr(), "prompt read: {line}")?;
