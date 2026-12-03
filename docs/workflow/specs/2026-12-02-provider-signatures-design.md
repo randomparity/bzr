@@ -12,7 +12,10 @@ Replace the signature delegate with the existing default provider's
 `WebPkiSupportedAlgorithms`. Its three direct callers use rustls crypto helpers
 and the ordered scheme mapping. Remove `webpki-roots` from the manifest and
 regenerate root and fuzz locks; remove its license exception only after graph
-inspection proves it unused. The custom-CA native-root path stays in its owner.
+inspection proves it unused. Correct only the current cryptographic component
+inventory in .bestpractices.json if that graph proves the entry obsolete, under
+the documentation-accuracy rule clarified by the campaign coordinator. The
+custom-CA native-root path stays in its owner.
 
 Excluded by operator approval: probe/redirect behavior (#1032/#1011) and
 historical dependency-policy records (#1004/operator). No new dependencies,

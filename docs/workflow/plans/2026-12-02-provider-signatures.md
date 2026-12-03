@@ -8,7 +8,9 @@ unit because verifier replacement and dependency deletion are tightly coupled.
 ## Task 1 — Verify signatures directly and delete unused roots
 
 Files: src/tls/verifier.rs, src/tls/verifier_tests.rs, Cargo.toml, Cargo.lock,
-fuzz/Cargo.lock, deny.toml. C1–C3 own this complete surface.
+fuzz/Cargo.lock, deny.toml, and only .bestpractices.json crypto_floss_justification.
+C1–C3 own this complete surface; current inventory accuracy follows the repository
+documentation rule, clarified by the campaign coordinator.
 
 ### Interfaces
 
@@ -38,6 +40,9 @@ by the custom CA/pinned-config builders. No compatibility path is retained.
   run the same tomllib structural assertion with a verified Python 3.11+ interpreter
   (`python3.15` is available locally) plus `cargo metadata --locked
   --format-version 1` for both manifests. Then run `cargo deny check`.
+- Current cryptography inventory prose, Mode: task-test-not-applicable. Its text
+  describes the graph for human readers; no executable interprets the component list.
+  Inspect graph evidence and JSON syntax; remove only the unused crate reference.
 - Design prose, Mode: task-test-not-applicable. No executable consumer interprets
   the prose; independent review checks scope, correctness and evidence.
 
@@ -67,6 +72,9 @@ self.supported_algs.supported_schemes()
 3. Delete the `webpki-roots = "=1.0.12"` dependency. Regenerate locks using Cargo
    metadata without --locked, inspect their diffs for unrelated upgrades, then
    run metadata with --locked. Delete only its unused deny.toml license exception.
+   Once both graphs prove it absent, remove only webpki-roots from the current
+   crypto_floss_justification inventory in .bestpractices.json; retain the entry
+   if the resolved graph still includes it.
 4. Run focused tests green. Deliberately replace the two verification results with
    HandshakeSignatureValid::assertion, observe the new tests failing, restore exact
    implementation bytes and run focused tests green. Change scheme ordering and
