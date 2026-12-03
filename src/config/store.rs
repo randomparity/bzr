@@ -544,3 +544,7 @@ fn warn_if_path_permissions_too_open(path: &std::path::Path, mask: u32, kind: &s
 fn warn_security(message: &str) {
     let _ = writeln!(std::io::stderr(), "warning: {message}");
 }
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod tests;

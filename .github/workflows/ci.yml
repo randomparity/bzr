@@ -273,6 +273,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --features test-helpers --lib $composition --quiet -- --exact `
             --include-ignored
+      - name: Test native config persistence
+        shell: pwsh
+        run: |
+          $listed = cargo test --locked --features test-helpers --lib -- --list
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $module = "config::store::tests::"
+          $expected = @(
+            "temporary_names_are_unique_and_content_is_complete",
+            "failed_replacement_preserves_target_and_cleans_temporary",
+            "atomic_write_creates_then_replaces_complete_content",
+            "process_death_preserves_old_config_and_reaps_orphan",
+            "windows_long_unprefixed_path_supports_creation_and_replacement"
+          )
+          foreach ($test in $expected) {
+            if ($listed -cnotcontains "${module}${test}: test") {
+              throw "Missing portable config test: ${module}${test}"
+            }
+          }
+          cargo test --locked --features test-helpers --lib $module --quiet
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test native credential helper lifecycle
         run: cargo test --locked --features test-helpers --test credential_command
 
