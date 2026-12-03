@@ -205,33 +205,44 @@ async fn get_bug_default_fields_include_bug_json_fields() {
 
 #[tokio::test]
 async fn get_bug_falls_back_on_100500() {
-    let mock = MockServer::start().await;
+    for status in [200, 500] {
+        let mock = MockServer::start().await;
 
-    // Direct endpoint returns 100500 (server extension crash)
-    Mock::given(method("GET"))
-        .and(path("/rest/bug/99"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "error": true,
-            "code": BUGZILLA_INTERNAL_ERROR,
-            "message": "Extension crash"
-        })))
-        .mount(&mock)
-        .await;
+        // Direct endpoint returns 100500 (server extension crash)
+        Mock::given(method("GET"))
+            .and(path("/rest/bug/99"))
+            .respond_with(
+                ResponseTemplate::new(status).set_body_json(serde_json::json!({
+                    "error": true,
+                    "code": BUGZILLA_INTERNAL_ERROR,
+                    "message": "Extension crash"
+                })),
+            )
+            .expect(1)
+            .mount(&mock)
+            .await;
 
-    // Search endpoint returns the bug successfully
-    Mock::given(method("GET"))
-        .and(path("/rest/bug"))
-        .and(query_param("id", "99"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(
-            serde_json::json!({"bugs": [{"id": 99, "summary": "fallback bug", "status": "NEW"}]}),
-        ))
-        .mount(&mock)
-        .await;
+        // Search endpoint returns the bug successfully
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .and(query_param("id", "99"))
+            .and(query_param("include_fields", "id,summary,status"))
+            .and(query_param("exclude_fields", "description"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "bugs": [{"id": 99, "summary": "fallback bug", "status": "NEW"}]
+            })))
+            .expect(1)
+            .mount(&mock)
+            .await;
 
-    let client = test_client(&mock.uri());
-    let bug = client.get_bug("99", None, None).await.unwrap();
-    assert_eq!(bug.id, 99);
-    assert_eq!(bug.summary.as_deref(), Some("fallback bug"));
+        let client = test_client(&mock.uri());
+        let bug = client
+            .get_bug("99", Some("id,summary,status"), Some("description"))
+            .await
+            .unwrap();
+        assert_eq!(bug.id, 99);
+        assert_eq!(bug.summary.as_deref(), Some("fallback bug"));
+    }
 }
 
 #[tokio::test]
@@ -1523,31 +1534,43 @@ async fn get_bug_links_root_node_surfaces_the_servers_access_error() {
 // stops working on the deployments ADR 0015 exists to keep working.
 #[tokio::test]
 async fn get_bug_links_root_node_falls_back_to_search_on_100500() {
-    let mock = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/rest/bug/1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "error": true,
-            "code": BUGZILLA_INTERNAL_ERROR,
-            "message": "Extension crash"
-        })))
-        .mount(&mock)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/rest/bug"))
-        .and(query_param("id", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "bugs": [{"id": 1, "summary": "root", "status": "NEW",
-                      "depends_on": [2], "duplicates": [3]}]
-        })))
-        .mount(&mock)
-        .await;
+    for status in [200, 500] {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug/1"))
+            .respond_with(
+                ResponseTemplate::new(status).set_body_json(serde_json::json!({
+                    "error": true,
+                    "code": BUGZILLA_INTERNAL_ERROR,
+                    "message": "Extension crash"
+                })),
+            )
+            .expect(1)
+            .mount(&mock)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .and(query_param("id", "1"))
+            .and(query_param("include_fields", LINKS_INCLUDE_FIELDS))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "bugs": [{"id": 1, "summary": "root", "status": "NEW",
+                          "depends_on": [2], "blocks": [3], "dupe_of": 4,
+                          "duplicates": [5], "regressed_by": [6], "regressions": [7]}]
+            })))
+            .expect(1)
+            .mount(&mock)
+            .await;
 
-    let client = test_client(&mock.uri());
-    let node = client.get_bug_links_root_node(1).await.unwrap();
-    assert_eq!(node.id, 1);
-    assert_eq!(node.depends_on, vec![2]);
-    assert_eq!(node.duplicates, vec![3]);
+        let client = test_client(&mock.uri());
+        let node = client.get_bug_links_root_node(1).await.unwrap();
+        assert_eq!(node.id, 1);
+        assert_eq!(node.depends_on, vec![2]);
+        assert_eq!(node.blocks, vec![3]);
+        assert_eq!(node.dupe_of, Some(4));
+        assert_eq!(node.duplicates, vec![5]);
+        assert_eq!(node.regressed_by, vec![6]);
+        assert_eq!(node.regressions, vec![7]);
+    }
 }
 
 // ADR 0015's rule travels with the fallback: search omits rows the caller
@@ -1555,36 +1578,45 @@ async fn get_bug_links_root_node_falls_back_to_search_on_100500() {
 // re-surface the original error rather than becoming `NotFound`.
 #[tokio::test]
 async fn get_bug_links_root_node_empty_search_fallback_keeps_the_original_error() {
-    let mock = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/rest/bug/1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "error": true,
-            "code": BUGZILLA_INTERNAL_ERROR,
-            "message": "Extension crash"
-        })))
-        .mount(&mock)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/rest/bug"))
-        .and(query_param("id", "1"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "bugs": [] })))
-        .mount(&mock)
-        .await;
+    for status in [200, 500] {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug/1"))
+            .respond_with(
+                ResponseTemplate::new(status).set_body_json(serde_json::json!({
+                    "error": true,
+                    "code": BUGZILLA_INTERNAL_ERROR,
+                    "message": "Extension crash"
+                })),
+            )
+            .expect(1)
+            .mount(&mock)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .and(query_param("id", "1"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "bugs": [] })),
+            )
+            .expect(1)
+            .mount(&mock)
+            .await;
 
-    let client = test_client(&mock.uri());
-    let err = client.get_bug_links_root_node(1).await.unwrap_err();
-    assert!(
-        matches!(
-            err,
-            BzrError::Api {
-                code: BUGZILLA_INTERNAL_ERROR,
-                ..
-            }
-        ),
-        "{err:?}"
-    );
-    assert!(err.to_string().contains("search fallback"), "{err}");
+        let client = test_client(&mock.uri());
+        let err = client.get_bug_links_root_node(1).await.unwrap_err();
+        assert!(
+            matches!(
+                err,
+                BzrError::Api {
+                    code: BUGZILLA_INTERNAL_ERROR,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        assert!(err.to_string().contains("Extension crash"), "{err}");
+        assert!(err.to_string().contains("search fallback"), "{err}");
+    }
 }
 
 #[tokio::test]
@@ -1620,45 +1652,52 @@ async fn get_bug_links_nodes_empty_ids_makes_no_request() {
 
 #[tokio::test]
 async fn search_fallback_empty_preserves_original_100500() {
-    let mock = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/rest/bug/216593"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "error": true,
-            "code": BUGZILLA_INTERNAL_ERROR,
-            "message": "Extension crash",
-        })))
-        .mount(&mock)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/rest/bug"))
-        .and(query_param("id", "216593"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs": []})))
-        .mount(&mock)
-        .await;
+    for status in [200, 500] {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug/216593"))
+            .respond_with(
+                ResponseTemplate::new(status).set_body_json(serde_json::json!({
+                    "error": true,
+                    "code": BUGZILLA_INTERNAL_ERROR,
+                    "message": "Extension crash",
+                })),
+            )
+            .expect(1)
+            .mount(&mock)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .and(query_param("id", "216593"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs": []})))
+            .expect(1)
+            .mount(&mock)
+            .await;
 
-    let client = test_client(&mock.uri());
-    let err = client.get_bug("216593", None, None).await.unwrap_err();
+        let client = test_client(&mock.uri());
+        let err = client.get_bug("216593", None, None).await.unwrap_err();
 
-    assert!(
-        matches!(
-            err,
-            BzrError::Api {
-                code: BUGZILLA_INTERNAL_ERROR,
-                ..
-            }
-        ),
-        "expected the original 100500 to survive the fallback, got {err:?}"
-    );
-    let msg = err.to_string();
-    assert!(
-        msg.contains("Extension crash"),
-        "server message must be relayed: {msg}"
-    );
-    assert!(
-        !msg.contains("not found"),
-        "must not be masked as not-found: {msg}"
-    );
+        assert!(
+            matches!(
+                err,
+                BzrError::Api {
+                    code: BUGZILLA_INTERNAL_ERROR,
+                    ..
+                }
+            ),
+            "expected the original 100500 to survive the fallback, got {err:?}"
+        );
+        let msg = err.to_string();
+        assert!(
+            msg.contains("Extension crash"),
+            "server message must be relayed: {msg}"
+        );
+        assert!(
+            !msg.contains("not found"),
+            "must not be masked as not-found: {msg}"
+        );
+        assert!(err.to_string().contains("search fallback"), "{err}");
+    }
 }
 
 #[tokio::test]

@@ -2,9 +2,22 @@
 use strict;
 use warnings;
 
-print "Content-Type: application/json\r\n\r\n";
-
 my $path = $ENV{PATH_INFO} // '';
+# Inject an extension crash while leaving search data and permissions to Bugzilla.
+if ($path =~ m{^/fallback/rest/bug/\d+$}) {
+    print "Status: 500 Internal Server Error\r\n";
+    print "Content-Type: application/json\r\n\r\n";
+    print '{"error":true,"code":100500,"message":"Extension crash fixture"}';
+    exit 0;
+}
+if ($path =~ m{^/fallback(/rest/(?:bug|version|whoami|valid_login|user))$}) {
+    my $target = $1;
+    my $query = $ENV{QUERY_STRING} // '';
+    print "Status: 307 Temporary Redirect\r\n";
+    print "Location: $target?$query\r\n\r\n";
+    exit 0;
+}
+print "Content-Type: application/json\r\n\r\n";
 if ($path eq '/rest/version') {
     print '{"version":"5.0.0"}';
     exit 0;
