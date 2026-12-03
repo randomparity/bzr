@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Proposed — delivery retained; shared-validation contract awaits operator implementation choice.
 
 ## Context
 
@@ -45,11 +45,29 @@ constructed input and a strict fixture at the Bugzilla command boundary. This pr
 depend on test files being installed. #1065 separately owns classification of test payloads;
 #1047 owns demo lifecycle. A future payload move needs a separately approved delivery contract.
 
+Propose one weekly-owned `report-contract.jq` for field, snapshot and compatibility predicates,
+shared by the existing builder, comparator, selector and publisher. The selector owns checked
+filesystem discovery and distinguishes selected (0), genuine no-match (1), invalid data (2),
+I/O/access (3) and validation unavailable (4). jq filters retain jq error conventions; publisher
+keeps explicit rejection 2 and propagated native nonzero operational statuses. The comparator uses scalar
+`null` for deliberate first-run, distinct from every real-file slurp, including a file containing null.
+Existing `query run --exclude-fields ""` makes requested reporting fields override saved exclusions
+for that invocation without mutating the saved query. No Rust field parser is duplicated.
+
+This proposal intentionally rejects empty/damaged records, impossible calendar dates, duplicate stored
+rules and untruthful field metadata which weak prior validation accepted. Valid unique rule reordering
+stays compatible. Field transitions and unchanged-state attention use jointly observed fields; a dropped
+projection is not an observed null. Skipped incompatibilities require a bounded dimension diagnostic. It retains v1 persistence with no rewrite/fallback. Callers must use statuses,
+not stderr emptiness; benign incompatible-history summaries may appear on stderr. Program paths, result shapes and same-projection factual outputs stay; false projected transitions
+are corrected as stated above. The full proposed boundary, external caller inventory and proof plan are in the
+[design](../workflow/specs/2026-12-03-embedded-reporting-runtime-design.md).
+
 ## Consequences
 
 The binary retains the reporting payload size and release coupling. Installed skills remain
 self-contained apart from their documented interpreters/tools and the bzr executable.
-No public command, schema, bootstrap option, runtime path or package dependency changes.
+No Rust command, persisted key, bootstrap option, existing runtime path or package dependency changes.
+One shared module is added; helper error/sentinel semantics require the explicit choice above.
 The smoke proof covers installed delivery; live API compatibility still needs functional tests.
 
 ## Considered & rejected
@@ -60,3 +78,9 @@ The smoke proof covers installed delivery; live API compatibility still needs fu
   distribution boundary, while a fresh offline install already needs the programs available locally.
 - **Move reporting into Rust CLI commands.** judgment: expands the public CLI and reimplements
   working skill-owned behavior without helping the requested ownership and delivery proof.
+
+- **Keep validation in each recipe.** verified: two branch reviews and a security pass reproduced
+  indistinguishable empty/invalid/inaccessible history under the existing selector; documented stderr
+  guards could not recover the lost state. Shared helper ownership removes the repeated interpretation.
+- **Add a Python or Rust reporting entry point.** judgment: existing jq predicates and selector-owned
+  filesystem checks are the narrower boundary and do not add a runtime requirement or CLI surface.
