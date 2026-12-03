@@ -11,19 +11,21 @@ use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{LocalFree, ERROR_SUCCESS};
 use windows_sys::Win32::Security::Authorization::{
-    BuildSecurityDescriptorW, EXPLICIT_ACCESS_W, SET_ACCESS, TRUSTEE_IS_SID, TRUSTEE_IS_USER,
-    TRUSTEE_W,
+    SetEntriesInAclW, EXPLICIT_ACCESS_W, SET_ACCESS, TRUSTEE_IS_SID, TRUSTEE_IS_USER, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::{
-    GetTokenInformation, SetSecurityDescriptorControl, TokenUser, PSECURITY_DESCRIPTOR,
-    SECURITY_ATTRIBUTES, SECURITY_MAX_SID_SIZE, SE_DACL_PROTECTED,
-    SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY, TOKEN_USER,
+    GetTokenInformation, InitializeSecurityDescriptor, SetSecurityDescriptorControl,
+    SetSecurityDescriptorDacl, TokenUser, ACL, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR,
+    SECURITY_MAX_SID_SIZE, SE_DACL_PROTECTED, SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY,
+    TOKEN_USER,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateDirectoryW, GetVolumeInformationByHandleW, FILE_ALL_ACCESS, FILE_FLAG_BACKUP_SEMANTICS,
     FILE_READ_ATTRIBUTES,
 };
-use windows_sys::Win32::System::SystemServices::FILE_PERSISTENT_ACLS;
+use windows_sys::Win32::System::SystemServices::{
+    FILE_PERSISTENT_ACLS, SECURITY_DESCRIPTOR_REVISION,
+};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 pub(super) fn create(workspace: &Path) -> io::Result<()> {
@@ -51,15 +53,31 @@ pub(super) fn create(workspace: &Path) -> io::Result<()> {
     }
     path.push(0);
 
-    let descriptor = private_descriptor().map_err(|error| {
+    let acl = private_acl().map_err(|error| {
         io::Error::new(
             error.kind(),
             format!("build protected workspace DACL: {error}"),
         )
     })?;
+    let mut descriptor = SECURITY_DESCRIPTOR::default();
+    let ptr = (&raw mut descriptor).cast();
+    // SAFETY: this absolute descriptor and its protected DACL outlive CreateDirectoryW.
+    // Leave the owner, group and audit ACL at the operating system defaults.
+    unsafe {
+        check(InitializeSecurityDescriptor(
+            ptr,
+            SECURITY_DESCRIPTOR_REVISION,
+        ))?;
+        check(SetSecurityDescriptorDacl(ptr, 1, acl.0, 0))?;
+        check(SetSecurityDescriptorControl(
+            ptr,
+            SE_DACL_PROTECTED,
+            SE_DACL_PROTECTED,
+        ))?;
+    }
     let attributes = SECURITY_ATTRIBUTES {
         nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).map_err(io::Error::other)?,
-        lpSecurityDescriptor: descriptor.0,
+        lpSecurityDescriptor: ptr,
         bInheritHandle: 0,
     };
     // SAFETY: the terminated path and the descriptor referenced by attributes outlive the call.
@@ -94,12 +112,12 @@ fn require_persistent_acls(parent: &Path) -> io::Result<()> {
     Ok(())
 }
 
-struct Descriptor(PSECURITY_DESCRIPTOR);
+struct PrivateAcl(*mut ACL);
 
-impl Drop for Descriptor {
+impl Drop for PrivateAcl {
     fn drop(&mut self) {
-        // SAFETY: BuildSecurityDescriptorW allocated this descriptor for release with LocalFree.
-        unsafe { LocalFree(self.0) };
+        // SAFETY: SetEntriesInAclW allocated this ACL for release with LocalFree.
+        unsafe { LocalFree(self.0.cast()) };
     }
 }
 
@@ -110,7 +128,7 @@ struct TokenUserBuffer {
     sid_storage: [u8; SECURITY_MAX_SID_SIZE as usize],
 }
 
-fn private_descriptor() -> io::Result<Descriptor> {
+fn private_acl() -> io::Result<PrivateAcl> {
     let mut token = null_mut();
     // SAFETY: the process pseudo-handle is valid and token is a writable out-parameter.
     check(unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) })?;
@@ -122,7 +140,7 @@ fn private_descriptor() -> io::Result<Descriptor> {
     };
     let mut token_size = 0;
     // SAFETY: the aligned buffer holds a TOKEN_USER and the largest legal SID. It stays
-    // in place until BuildSecurityDescriptorW has copied the SID into the descriptor.
+    // in place until SetEntriesInAclW has copied the SID into the DACL.
     check(unsafe {
         GetTokenInformation(
             token.as_raw_handle(),
@@ -144,31 +162,13 @@ fn private_descriptor() -> io::Result<Descriptor> {
         grfInheritance: SUB_CONTAINERS_AND_OBJECTS_INHERIT,
         Trustee: user,
     };
-    let mut descriptor = null_mut();
-    let mut descriptor_size = 0;
-    // SAFETY: the owner and sole grant reference the live SID, with no old ACL or audit entries.
-    let status = unsafe {
-        BuildSecurityDescriptorW(
-            &raw const user,
-            null(),
-            1,
-            &raw const grant,
-            0,
-            null(),
-            null_mut(),
-            &raw mut descriptor_size,
-            &raw mut descriptor,
-        )
-    };
+    let mut acl = null_mut();
+    // SAFETY: the sole grant references the live user SID; the returned ACL owns its copy.
+    let status = unsafe { SetEntriesInAclW(1, &raw const grant, null(), &raw mut acl) };
     if status != ERROR_SUCCESS {
         return Err(io::Error::from_raw_os_error(status.cast_signed()));
     }
-    let descriptor = Descriptor(descriptor);
-    // SAFETY: this is our newly allocated descriptor. Protect it before passing it to the OS.
-    check(unsafe {
-        SetSecurityDescriptorControl(descriptor.0, SE_DACL_PROTECTED, SE_DACL_PROTECTED)
-    })?;
-    Ok(descriptor)
+    Ok(PrivateAcl(acl))
 }
 
 fn check(success: i32) -> io::Result<()> {

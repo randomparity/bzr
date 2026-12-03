@@ -102,7 +102,11 @@ exit zero unless a different skill fails. Pre-commit failures retain the caller'
 aggregation and must not print an installation success for the failed skill.
 
 The three entry points lack a shared writer exclusion protocol. POSIX checks a PID;
-Rust on Unix tests an advisory lock on the marker; PowerShell takes no equivalent lock.
+Rust locks the PID marker; PowerShell takes no equivalent lock. Windows checks the file
+identity of the held marker before moving it into an exclusively reserved private directory.
+It removes the empty canonical directory while still holding the marker lock, then closes
+the handle and cleans the detached directory. A successor can claim the canonical name
+independently of detached cleanup.
 A portable pre-check followed by a rename cannot guarantee the destination stays vacant.
 The supported shared contract assumes one writer at a time per destination. Check
 occupancy immediately before each move, refuse a known occupancy, and test detected

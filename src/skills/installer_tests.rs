@@ -805,6 +805,44 @@ fn lock_protocol_handles_absent_transient_live_dead_and_malformed_pid_files() {
     guard.release(&mut ops).unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn releasing_an_old_marker_leaves_the_current_windows_generation_untouched() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let mut old = acquire_destination_lock(temp.path()).unwrap();
+    let marker = old.path().join("pid");
+    fs::rename(&marker, temp.path().join("detached-marker")).unwrap();
+    fs::write(&marker, b"current marker").unwrap();
+
+    let err = old.release(&mut TestOps::new(Failure::None)).unwrap_err();
+
+    assert!(err.to_string().contains("changed"));
+    assert_eq!(fs::read(marker).unwrap(), b"current marker");
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_release_preserves_nonempty_canonical_lock_and_detached_marker() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let mut guard = acquire_destination_lock(temp.path()).unwrap();
+    let extra = guard.path().join("extra");
+    fs::write(&extra, b"extra bytes").unwrap();
+
+    let err = guard.release(&mut TestOps::new(Failure::None)).unwrap_err();
+
+    assert!(err.to_string().contains("old marker retained"));
+    assert_eq!(fs::read(extra).unwrap(), b"extra bytes");
+    let cleanup = fs::read_dir(temp.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path != guard.path())
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(cleanup.join("pid")).unwrap().trim_end(),
+        std::process::id().to_string()
+    );
+}
+
 #[test]
 fn oversized_pid_markers_are_refused_without_changing_the_lock_tree() {
     // Unix extends this fixture sparsely. NTFS can allocate the entire file.
@@ -1543,6 +1581,7 @@ fn original_permissions_and_nested_bytes_survive_restore_and_retention() {
             .join("agent-skills/tests/original-permissions.ps1");
         let mut command = std::process::Command::new("powershell.exe");
         command
+            .env_remove("PSModulePath")
             .args(["-NoProfile", "-NonInteractive", "-File"])
             .arg(script)
             .arg("-Root")
@@ -1590,6 +1629,7 @@ fn workspace_reservation_blocks_inherited_group_grants_on_windows() {
     fs::create_dir(&parent).unwrap();
     let check_acl = |script: &str| {
         let output = std::process::Command::new("powershell.exe")
+            .env_remove("PSModulePath")
             .args(["-NoProfile", "-NonInteractive", "-Command", script])
             .current_dir(&parent)
             .output()

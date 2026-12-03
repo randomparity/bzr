@@ -56,6 +56,14 @@ struct ResolvedDestination {
 #[path = "windows_inheritance.rs"]
 mod windows_inheritance;
 
+#[cfg(windows)]
+#[path = "windows_workspace.rs"]
+mod windows_workspace;
+
+#[cfg(windows)]
+#[path = "windows_lock.rs"]
+mod windows_lock;
+
 trait FileOperations {
     fn apply_destination_permissions(&mut self, target: &Path) -> std::io::Result<()> {
         #[cfg(windows)]
@@ -486,7 +494,6 @@ fn required_sentinel_value_is_valid(fields: &BTreeMap<&str, &str>, key: &str) ->
 struct DestinationLock {
     path: PathBuf,
     pid_file: Option<File>,
-    owned: bool,
 }
 
 impl DestinationLock {
@@ -496,38 +503,31 @@ impl DestinationLock {
     }
 
     fn release<O: FileOperations>(&mut self, ops: &mut O) -> std::io::Result<()> {
-        let cleanup = lock_cleanup_path(&self.path)?;
-        if let Err(error) = fs::rename(&self.path, &cleanup) {
-            self.pid_file.take();
-            self.owned = false;
-            return Err(error);
-        }
-        self.path = cleanup;
-        self.pid_file.take();
-        self.owned = false;
+        let Some(file) = self.pid_file.take() else {
+            return Ok(());
+        };
+        self.path = detach_destination_lock(&self.path, &file)?;
+        drop(file);
         ops.remove_dir_all(&self.path)
     }
 }
 
 impl Drop for DestinationLock {
     fn drop(&mut self) {
-        if self.owned {
-            let cleanup = lock_cleanup_path(&self.path);
-            if let Ok(cleanup) = cleanup {
-                if fs::rename(&self.path, &cleanup).is_ok() {
-                    self.path = cleanup;
-                }
-            }
-            self.pid_file.take();
-            self.owned = false;
-            if self.path.file_name().is_some_and(|name| {
-                name.to_string_lossy()
-                    .starts_with(".bzr-skill.lock.release.")
-            }) {
-                let _ = fs::remove_dir_all(&self.path);
-            }
-        }
+        let _ = self.release(&mut StdFileOperations);
     }
+}
+
+fn detach_destination_lock(path: &Path, file: &File) -> std::io::Result<PathBuf> {
+    let cleanup = lock_cleanup_path(path)?;
+    #[cfg(windows)]
+    windows_lock::detach(path, file, &cleanup)?;
+    #[cfg(not(windows))]
+    {
+        let _ = file;
+        fs::rename(path, &cleanup)?;
+    }
+    Ok(cleanup)
 }
 
 fn lock_cleanup_path(lock_path: &Path) -> std::io::Result<PathBuf> {
@@ -571,7 +571,6 @@ fn create_lock_file(lock_path: PathBuf) -> Result<DestinationLock> {
         Ok(pid_file) => Ok(DestinationLock {
             path: lock_path,
             pid_file: Some(pid_file),
-            owned: true,
         }),
         Err(error) => {
             let _ = fs::remove_dir_all(&lock_path);
@@ -642,9 +641,7 @@ fn recover_or_refuse_existing_lock(lock_path: &Path) -> Result<()> {
         }
         Ok(()) => {
             validate_stale_lock_entries(lock_path)?;
-            let cleanup = lock_cleanup_path(lock_path)
-                .map_err(|error| io_error("prepare stale-lock cleanup", lock_path, error))?;
-            fs::rename(lock_path, &cleanup)
+            let cleanup = detach_destination_lock(lock_path, &file)
                 .map_err(|error| io_error("detach stale destination lock", lock_path, error))?;
             drop(file);
             validate_stale_lock_entries(&cleanup)?;

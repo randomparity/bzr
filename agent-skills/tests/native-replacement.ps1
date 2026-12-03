@@ -356,6 +356,7 @@ function Test-Fault {
         Assert-Tree $stage $StageTree
         Assert-Tree $aside $AsideTree
         if ($warning) {
+            Assert-Contains $diagnostic "install: WARNING"
             Assert-Contains $diagnostic $aside
         } elseif ($FaultName -eq 'cleanup') {
             Assert-Contains $diagnostic $stage
@@ -422,7 +423,7 @@ try {
     Test-Fault inherit_new inherit_new new absent absent 'injected permission adjustment failure'
     Test-Fault inherit_old discard_aside new absent absent 'injected permission adjustment failure'
     Test-Fault inherit_both discard_aside new absent old 'injected permission adjustment failure'
-    Test-Fault discard discard_aside new absent old 'WARNING'
+    Test-Fault discard discard_aside new absent old 'injected cleanup failure'
     Test-Fault discard_aside-unknown discard_aside new absent absent 'lost acknowledgement'
     Test-Fault clean_stage-unknown clean_stage old absent absent 'lost acknowledgement'
 } finally {

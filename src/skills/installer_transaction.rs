@@ -10,10 +10,6 @@ use super::{
 };
 use crate::error::{BzrError, Result};
 
-#[cfg(windows)]
-#[path = "windows_workspace.rs"]
-mod windows_workspace;
-
 pub(super) fn install_skill(
     destination: &ResolvedDestination,
     skill: &str,
@@ -43,7 +39,7 @@ pub(super) fn install_skill(
 
 pub(super) fn reserve_workspace(workspace: &Path) -> Result<()> {
     #[cfg(windows)]
-    let reservation = windows_workspace::create(workspace);
+    let reservation = super::windows_workspace::create(workspace);
     #[cfg(unix)]
     let reservation = {
         use std::os::unix::fs::DirBuilderExt as _;
