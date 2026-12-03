@@ -59,10 +59,16 @@ pub(super) fn reserve_workspace(workspace: &Path) -> Result<()> {
 
 #[cfg(target_os = "linux")]
 pub(super) fn verify_linux_reservation(workspace: &Path, owner: u32) -> Result<()> {
+    use rustix::fs::Mode;
     use std::os::unix::fs::MetadataExt as _;
 
+    let non_owner = Mode::RWXG | Mode::RWXO;
     let reason = match fs::symlink_metadata(workspace) {
-        Ok(meta) if meta.is_dir() && meta.uid() == owner && meta.mode() & 0o077 == 0 => {
+        Ok(meta)
+            if meta.is_dir()
+                && meta.uid() == owner
+                && !Mode::from_raw_mode(meta.mode()).intersects(non_owner) =>
+        {
             return Ok(());
         }
         Ok(_) => "unexpected directory owner, mode, or file type".to_owned(),
