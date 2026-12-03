@@ -11,11 +11,30 @@ command -v jq >/dev/null || {
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=tests/functional/compare-sha256.sh
 source "$ROOT/tests/functional/compare-sha256.sh"
+
+# All fixture tool names have fixed basenames. A relative PATH result belongs
+# to the discovery directory, even when a wrapper or symlink uses it later.
+fixture_tool_path() {
+  local resolved
+  resolved=$(command -v -- "$1") || return 1
+  [[ $resolved == /* ]] || resolved="$PWD/$resolved"
+  printf '%s\n' "$resolved"
+}
+
 CHECKSUM_TOOL=$(comparison_sha256_tool)
 export CHECKSUM_NATIVE
-CHECKSUM_NATIVE=$(command -v "$CHECKSUM_TOOL")
+CHECKSUM_NATIVE=$(fixture_tool_path "$CHECKSUM_TOOL")
 FIXTURES=$(mktemp -d)
 trap 'rm -r "$FIXTURES"' EXIT
+# Exercise the complete runners with a provider found through a relative PATH.
+provider_name=${CHECKSUM_NATIVE##*/}
+provider_directory=$'native tools\n"quoted"'
+mkdir "$FIXTURES/$provider_directory"
+ln -s "$CHECKSUM_NATIVE" "$FIXTURES/$provider_directory/$provider_name"
+CHECKSUM_NATIVE=$(
+  cd "$FIXTURES"
+  PATH="$provider_directory" fixture_tool_path "$provider_name"
+)
 export FIXTURE_CAPTURE_DIR="$FIXTURES/captures"
 mkdir -p "$FIXTURE_CAPTURE_DIR"
 : "${BZR_BIN:?Run via make test-one T=comparison_runners_isolate_inherited_config}"
@@ -70,7 +89,7 @@ RUNTIME
 cp "$FIXTURES/bin/unused-container-runtime" "$FIXTURES/bin/git"
 # Restrict PATH so neither real runner can accidentally use host sha256sum.
 for tool in bash dirname mkdir mktemp cp chmod rm jq cksum cut cat grep sed awk cmp tr; do
-  ln -s "$(command -v "$tool")" "$FIXTURES/bin/$tool"
+  ln -s "$(fixture_tool_path "$tool")" "$FIXTURES/bin/$tool"
 done
 if [[ ${CHECKSUM_NATIVE##*/} == shasum ]]; then
   EXPECTED_CHECKSUM=$("$CHECKSUM_NATIVE" -a 256 <"$BZR_BIN")
