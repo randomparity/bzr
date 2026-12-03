@@ -95,6 +95,7 @@ filter (the variable values below are examples). Create the private staging dire
 in step 5 before writing the snapshot:
 
 ```sh
+set -eu
 jq -Rse -L "$SKILL_ROOT/scripts" 'include "report-contract"; parse_document' \
   "$BUGS" > "$STAGING_DIR/.verified-bugs.json"
 jq -e --arg created_at '2026-08-28T12:00:00Z' --arg server primary \
@@ -126,6 +127,7 @@ newer runs belong to another scope. Compare only when format version, sanitized 
 scope fingerprint are equal and the old field set contains every field required by the effective rules:
 
 ```sh
+set -eu
 CURRENT="$STAGING_DIR/snapshot.json"
 REQUIRED_FIELDS='["id","summary","status","resolution"]'
 selection_exit=0
