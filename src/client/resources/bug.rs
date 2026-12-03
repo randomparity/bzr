@@ -491,6 +491,15 @@ impl BugzillaClient {
         }
     }
 
+    async fn send_bug_lookup(
+        &self,
+        request: reqwest::RequestBuilder,
+        id: &str,
+    ) -> Result<reqwest::Response> {
+        let label = (!id.bytes().all(|b| b.is_ascii_digit())).then_some("REST bug lookup");
+        self.send_with_diagnostic_label(request, label).await
+    }
+
     async fn get_bug_rest(
         &self,
         id: &str,
@@ -513,12 +522,10 @@ impl BugzillaClient {
             req_builder = req_builder.query(&[("exclude_fields", fields)]);
         }
         let req = self.apply_auth(req_builder);
-        let label = (!id.bytes().all(|b| b.is_ascii_digit())).then_some("REST bug lookup");
-        let result: Result<BugListResponse> =
-            match self.send_with_diagnostic_label(req, label).await {
-                Ok(resp) => self.parse_json(resp).await,
-                Err(error) => Err(error),
-            };
+        let result: Result<BugListResponse> = match self.send_bug_lookup(req, id).await {
+            Ok(resp) => self.parse_json(resp).await,
+            Err(error) => Err(error),
+        };
 
         // If the direct endpoint fails with a server internal error (100500),
         // retry via the search endpoint (/rest/bug?id=X). Some Bugzilla
@@ -572,7 +579,7 @@ impl BugzillaClient {
             req_builder = req_builder.query(&[("exclude_fields", fields)]);
         }
         let req = self.apply_auth(req_builder);
-        let resp = self.send(req).await?;
+        let resp = self.send_bug_lookup(req, id).await?;
         let data: BugListResponse = self.parse_json(resp).await?;
         data.bugs.into_iter().next().ok_or_else(|| {
             tracing::debug!("search fallback returned no accessible row; surfacing original error");

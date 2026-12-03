@@ -257,23 +257,35 @@ async fn get_bug_alias_auth_retry_keeps_lookup_label() {
 async fn get_bug_alias_transport_error_omits_request_url() {
     use crate::client::test_helpers::test_client_anon;
 
-    let mock = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/rest/bug/diagnosticMarker"))
-        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(10)))
-        .mount(&mock)
-        .await;
-    let mut client = test_client_anon(&mock.uri());
-    client.http = reqwest::Client::builder()
-        .timeout(Duration::from_millis(100))
-        .build()
-        .unwrap();
-    let error = client
-        .get_bug("diagnosticMarker", None, None)
-        .await
-        .unwrap_err();
-    assert!(matches!(&error, BzrError::Http(e) if e.is_timeout() && e.url().is_none()));
-    assert!(!error.to_string().contains("diagnosticMarker"));
+    for endpoint in ["/rest/bug/diagnosticMarker", "/rest/bug"] {
+        let mock = MockServer::start().await;
+        if endpoint == "/rest/bug" {
+            Mock::given(path("/rest/bug/diagnosticMarker"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "error": true, "code": BUGZILLA_INTERNAL_ERROR, "message": "retry lookup"
+                })))
+                .expect(1)
+                .mount(&mock)
+                .await;
+        }
+        Mock::given(method("GET"))
+            .and(path(endpoint))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(10)))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let mut client = test_client_anon(&mock.uri());
+        client.http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(1))
+            .build()
+            .unwrap();
+        let error = client
+            .get_bug("diagnosticMarker", None, None)
+            .await
+            .unwrap_err();
+        assert!(matches!(&error, BzrError::Http(e) if e.is_timeout() && e.url().is_none()));
+        assert!(!error.to_string().contains("diagnosticMarker"));
+    }
 }
 
 #[tokio::test]
