@@ -67,6 +67,7 @@ cmp "$WORK/fingerprint-before" "$WORK/fingerprint-after"
 fingerprint=$(cat "$WORK/fingerprint-before")
 snapshot_root="$PWD/snapshots"
 mkdir -p "$snapshot_root/.staging"
+required_fields='["id","summary","status","resolution"]'
 
 snapshot() {
   local stage="$snapshot_root/.staging/$1"
@@ -76,35 +77,58 @@ snapshot() {
   }]}' >"$WORK/bugs.json"
   jq --arg created_at "$2" --arg server primary --arg scope_label weekly \
     --arg scope_fingerprint "$fingerprint" \
-    --argjson fields '["id","summary","status","resolution"]' \
+    --argjson fields "$required_fields" \
     --argjson rules '{"terminal_statuses":["RESOLVED"]}' \
     -f "$weekly/build-snapshot.jq" "$WORK/bugs.json" >"$stage/snapshot.json"
+  jq -e '.fields == (.bugs["1"] | keys | sort)' "$stage/snapshot.json" >/dev/null
   printf '# Weekly report\n' >"$stage/report.md"
 }
 
+compare_snapshot() {
+  local current=$1 output=$2 previous=/dev/null selected selection_exit=0
+  local diagnostics="${current%/*}/.baseline-errors"
+  selected=$(sh "$weekly/select-baseline.sh" "$current" "$snapshot_root/runs" \
+    "$required_fields" 2>"$diagnostics") || selection_exit=$?
+  if [[ -s "$diagnostics" ]]; then
+    return 1
+  fi
+  [[ "$selection_exit" -le 1 ]] || return "$selection_exit"
+  [[ "$selection_exit" -ne 0 ]] || previous=$selected
+  rm -- "$diagnostics"
+  jq -n --slurpfile previous "$previous" --slurpfile current "$current" \
+    --argjson required_fields "$required_fields" \
+    -f "$weekly/compare-snapshots.jq" >"$output"
+}
+
 snapshot before 2026-08-21T12:00:00Z NEW ''
-current="$snapshot_root/.staging/before/snapshot.json"
-if sh "$weekly/select-baseline.sh" "$current" "$snapshot_root/runs" \
-  '["id","summary","status","resolution"]'; then
-  printf 'unexpected baseline in fresh installation\n' >&2
-  exit 1
-else
-  [[ $? -eq 1 ]]
-fi
-jq -n --slurpfile previous /dev/null --slurpfile current "$current" \
-  --argjson required_fields '["id","summary","status","resolution"]' \
-  -f "$weekly/compare-snapshots.jq" >"$WORK/baseline.json"
+compare_snapshot "$snapshot_root/.staging/before/snapshot.json" "$WORK/baseline.json"
 jq -e '.baseline == true' "$WORK/baseline.json" >/dev/null
 sh "$weekly/publish-run.sh" "$snapshot_root" before "$snapshot_root/.staging/before"
 snapshot after 2026-08-28T12:00:00Z RESOLVED FIXED
 current="$snapshot_root/.staging/after/snapshot.json"
-previous=$(sh "$weekly/select-baseline.sh" "$current" "$snapshot_root/runs" \
-  '["id","summary","status","resolution"]')
-[[ "$previous" == "$snapshot_root/runs/before/snapshot.json" ]]
-jq -n --slurpfile previous "$previous" --slurpfile current "$current" \
-  --argjson required_fields '["id","summary","status","resolution"]' \
-  -f "$weekly/compare-snapshots.jq" >"$WORK/comparison.json"
+compare_snapshot "$current" "$WORK/comparison.json"
 jq -e '.baseline == false and .newly_resolved == ["1"]' "$WORK/comparison.json" >/dev/null
+
+mkdir "$snapshot_root/runs/broken"
+printf '{"truncated":' >"$snapshot_root/runs/broken/snapshot.json"
+for history in readable-and-malformed malformed-only; do
+  if [[ "$history" == malformed-only ]]; then
+    mv "$snapshot_root/runs/before" "$WORK/readable-baseline"
+  fi
+  if compare_snapshot "$current" "$WORK/invalid-comparison.json"; then
+    printf 'malformed history allowed publication\n' >&2
+    exit 1
+  else
+    [[ $? -eq 1 ]]
+  fi
+  [[ -s "${current%/*}/.baseline-errors" ]]
+  [[ ! -e "$WORK/invalid-comparison.json" ]]
+  [[ ! -e "$snapshot_root/runs/after" ]]
+  [[ $(readlink "$snapshot_root/latest") == runs/before ]]
+done
+mv "$WORK/readable-baseline" "$snapshot_root/runs/before"
+mv "$snapshot_root/runs/broken" "$WORK/malformed-baseline"
+compare_snapshot "$current" "$WORK/comparison.json"
 sh "$weekly/publish-run.sh" "$snapshot_root" after "$snapshot_root/.staging/after"
 [[ $(readlink "$snapshot_root/latest") == runs/after ]]
 [[ -f "$snapshot_root/latest/report.md" ]]
