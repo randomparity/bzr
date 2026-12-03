@@ -90,15 +90,15 @@ async fn xmlrpc_get_attachments_parses_full_response() {
     assert_eq!(attachments[0].file_name.as_deref(), Some("public.txt"));
     assert_eq!(attachments[0].is_private, Some(false));
     assert_eq!(attachments[0].size, Some(11));
-    assert_eq!(attachments[0].data.as_deref(), Some("aGVsbG8gd29ybGQK"));
+    assert!(attachments[0].data.is_none());
     assert_eq!(attachments[1].id, 2002);
     assert_eq!(attachments[1].file_name.as_deref(), Some("private.bin"));
     assert_eq!(attachments[1].is_private, Some(true));
-    assert_eq!(attachments[1].data.as_deref(), Some("YmVlZg=="));
+    assert!(attachments[1].data.is_none());
 }
 
 #[tokio::test]
-async fn xmlrpc_get_attachments_requests_inline_data_and_flags_fields() {
+async fn xmlrpc_get_attachments_requests_metadata_including_flags() {
     let mock = MockServer::start().await;
     let response_xml = xmlrpc_bugs_envelope(42, "");
 
@@ -109,7 +109,7 @@ async fn xmlrpc_get_attachments_requests_inline_data_and_flags_fields() {
         .and(body_string_contains("<string>id</string>"))
         .and(body_string_contains("<string>bug_id</string>"))
         .and(body_string_contains("<string>file_name</string>"))
-        .and(body_string_contains("<string>data</string>"))
+        .and(NotBodyContains("<string>data</string>"))
         .and(body_string_contains("<string>flags</string>"))
         .and(NotBodyContains("exclude_fields"))
         .respond_with(ResponseTemplate::new(200).set_body_string(response_xml))
@@ -162,6 +162,7 @@ async fn xmlrpc_download_request_body_omits_exclude_fields() {
         .and(path("/xmlrpc.cgi"))
         .and(body_string_contains("attachment_ids"))
         .and(NotBodyContains("exclude_fields"))
+        .and(NotBodyContains("include_fields"))
         .respond_with(ResponseTemplate::new(200).set_body_string(response_xml))
         .expect(1)
         .mount(&mock)
