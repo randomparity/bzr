@@ -19,6 +19,8 @@ trap 'rm -r "$FIXTURES"' EXIT
 export FIXTURE_CAPTURE_DIR="$FIXTURES/captures"
 mkdir -p "$FIXTURE_CAPTURE_DIR"
 : "${BZR_BIN:?Run via make test-one T=comparison_runners_isolate_inherited_config}"
+ln -s "$BZR_BIN" "$FIXTURES/selected\binary"
+BZR_BIN="$FIXTURES/selected\binary"
 export CALLER_CONFIG="$FIXTURES/caller config.toml"
 export CALLER_EXPECTED="$FIXTURES/expected.toml"
 printf '# Caller sentinel: preserve exact bytes.\n[servers.caller]\nurl = "http://caller.invalid"\n' \
@@ -41,7 +43,17 @@ BZR_STDERR="$FIXTURE_CAPTURE_DIR/stderr"
 container_runtime() { printf 'unused-container-runtime\n'; }
 bugzilla_container_name() { printf 'unused-container\n'; }
 bugzilla_container_port() { printf '1234\n'; }
-pybz_sidecar_start() { :; }
+pybz_sidecar_start() {
+    [[ $BZ_VERSION != rhbz ]] || PYBZ_RUNTIME=unused-container-runtime
+}
+pybz_sidecar_stop() { return "${FIXTURE_CLEANUP_FAILURE:-0}"; }
+rm() {
+    if [[ ${FIXTURE_REMOVE_FAILURE:-0} -eq 1 && $* == "-rf $FUNC_CONFIG_DIR" ]]; then
+        command rm "$@"
+        return 1
+    fi
+    command rm "$@"
+}
 pybz_stage_proxy() { :; }
 redhat_shape_stop() { :; }
 _tls_cleanup() { :; }
@@ -61,9 +73,9 @@ for tool in bash dirname mkdir mktemp cp chmod rm jq cksum cut cat grep sed awk 
   ln -s "$(command -v "$tool")" "$FIXTURES/bin/$tool"
 done
 if [[ ${CHECKSUM_NATIVE##*/} == shasum ]]; then
-  EXPECTED_CHECKSUM=$("$CHECKSUM_NATIVE" -a 256 "$BZR_BIN")
+  EXPECTED_CHECKSUM=$("$CHECKSUM_NATIVE" -a 256 <"$BZR_BIN")
 else
-  EXPECTED_CHECKSUM=$("$CHECKSUM_NATIVE" "$BZR_BIN")
+  EXPECTED_CHECKSUM=$("$CHECKSUM_NATIVE" <"$BZR_BIN")
 fi
 EXPECTED_CHECKSUM=${EXPECTED_CHECKSUM%% *}
 cat >"$FIXTURES/bin/shasum" <<'CHECKSUM'
@@ -137,3 +149,35 @@ if grep -Fq 'RHBZ binary SHA-256:' "$FIXTURES/out"; then
   exit 1
 fi
 printf 'RHBZ shasum-only provenance and checksum failure passed.\n'
+
+status=0
+PATH="$FIXTURES/bin" CHECKSUM_FAILURE=1 FIXTURE_CLEANUP_FAILURE=1 \
+  BZR_COMPARE_BIN="$BZR_BIN" BZR_FUNC_PORT=1234 BZR_BZ_VERSION=rhbz \
+  bash "$RUNNER/run-rhbz-compare.sh" >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+[[ $status -eq 42 && ! -e $FIXTURE_CAPTURE_DIR/phase-ran ]] || {
+  printf 'RHBZ cleanup replaced primary checksum status: %s\n' "$status" >&2
+  exit 1
+}
+printf 'RHBZ primary checksum status survives a cleanup failure.\n'
+
+status=0
+PATH="$FIXTURES/bin" FIXTURE_CLEANUP_FAILURE=1 \
+  BZR_COMPARE_BIN="$BZR_BIN" BZR_FUNC_PORT=1234 BZR_BZ_VERSION=rhbz \
+  bash "$RUNNER/run-rhbz-compare.sh" >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+[[ $status -eq 1 && -e $FIXTURE_CAPTURE_DIR/phase-ran ]]
+printf 'RHBZ cleanup failure after successful hashing remains a failure.\n'
+
+status=0
+PATH="$FIXTURES/bin" CHECKSUM_FAILURE=1 FIXTURE_REMOVE_FAILURE=1 \
+  BZR_COMPARE_BIN="$BZR_BIN" BZR_FUNC_PORT=1234 BZR_BZ_VERSION=rhbz \
+  bash "$RUNNER/run-rhbz-compare.sh" >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+[[ $status -eq 42 ]] || {
+  printf 'RHBZ removal replaced primary checksum status: %s\n' "$status" >&2
+  exit 1
+}
+status=0
+PATH="$FIXTURES/bin" FIXTURE_REMOVE_FAILURE=1 \
+  BZR_COMPARE_BIN="$BZR_BIN" BZR_FUNC_PORT=1234 BZR_BZ_VERSION=rhbz \
+  bash "$RUNNER/run-rhbz-compare.sh" >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+[[ $status -eq 1 ]]
+printf 'RHBZ removal failure preserves a primary error and fails a successful run.\n'

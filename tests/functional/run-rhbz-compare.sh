@@ -29,8 +29,12 @@ cp "$SCRIPT_DIR/compare/python-bugzilla-adapter.py" "$COMPARE_EXCHANGE_DIR/"
 chmod 600 "$COMPARE_EXCHANGE_DIR/python-bugzilla-adapter.py"
 cleanup() {
     local status=$?
-    [[ -z ${PYBZ_RUNTIME:-} ]] || pybz_sidecar_stop "$runtime" || status=1
-    rm -rf "$FUNC_CONFIG_DIR"
+    if [[ -n ${PYBZ_RUNTIME:-} ]] && ! pybz_sidecar_stop "$runtime"; then
+        [[ $status -ne 0 ]] || status=1
+    fi
+    if ! rm -rf "$FUNC_CONFIG_DIR"; then
+        [[ $status -ne 0 ]] || status=1
+    fi
     exit "$status"
 }
 trap cleanup EXIT

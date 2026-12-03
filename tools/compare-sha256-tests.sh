@@ -101,4 +101,16 @@ for fixture in compare-sha256-tests.sh compare-config-isolation-tests.sh; do
   grep -Fq sha256sum "$FIXTURES/err"
   grep -Fq shasum "$FIXTURES/err"
 done
+mkdir -p "$FIXTURES/directory-tool"
+printf '#!/bin/bash\nprintf "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  -\\n"\n' \
+  >"$FIXTURES/directory-tool/shasum"
+chmod +x "$FIXTURES/directory-tool/shasum"
+status=0
+PATH="$FIXTURES/directory-tool" comparison_sha256 "$FIXTURES" \
+  >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+[[ $status -ne 0 && ! -s $FIXTURES/out ]] || {
+  printf 'directory input was accepted as a digest\n' >&2
+  exit 1
+}
+grep -Fq "$FIXTURES" "$FIXTURES/err"
 printf 'Comparison SHA-256 matrix passed.\n'
