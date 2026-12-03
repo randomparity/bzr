@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use crate::client::BugzillaClient;
+use crate::client::{encode_path, BugzillaClient};
 use crate::error::{BzrError, Result, BUGZILLA_INTERNAL_ERROR};
 use crate::http::XMLRPC_FALLBACK_TIMEOUT;
 use crate::types::bug::{
@@ -491,22 +491,38 @@ impl BugzillaClient {
         }
     }
 
+    async fn send_bug_lookup(
+        &self,
+        request: reqwest::RequestBuilder,
+        id: &str,
+    ) -> Result<reqwest::Response> {
+        let label = (!id.bytes().all(|b| b.is_ascii_digit())).then_some("REST bug lookup");
+        self.send_with_diagnostic_label(request, label).await
+    }
+
     async fn get_bug_rest(
         &self,
         id: &str,
         include_fields: Option<&str>,
         exclude_fields: Option<&str>,
     ) -> Result<Bug> {
+        if matches!(id, "." | "..") {
+            return Err(BzrError::input_field(
+                format!("Cannot look up alias '{id}' via REST. Use the numeric bug ID."),
+                "id",
+                Some(id.to_owned()),
+            ));
+        }
         let fields = include_fields.unwrap_or(BUG_VIEW_DEFAULT_FIELDS);
         let mut req_builder = self
             .http
-            .get(self.url(&format!("bug/{id}")))
+            .get(self.url(&format!("bug/{}", encode_path(id))))
             .query(&[("include_fields", fields)]);
         if let Some(fields) = exclude_fields {
             req_builder = req_builder.query(&[("exclude_fields", fields)]);
         }
         let req = self.apply_auth(req_builder);
-        let result: Result<BugListResponse> = match self.send(req).await {
+        let result: Result<BugListResponse> = match self.send_bug_lookup(req, id).await {
             Ok(resp) => self.parse_json(resp).await,
             Err(error) => Err(error),
         };
@@ -563,7 +579,7 @@ impl BugzillaClient {
             req_builder = req_builder.query(&[("exclude_fields", fields)]);
         }
         let req = self.apply_auth(req_builder);
-        let resp = self.send(req).await?;
+        let resp = self.send_bug_lookup(req, id).await?;
         let data: BugListResponse = self.parse_json(resp).await?;
         data.bugs.into_iter().next().ok_or_else(|| {
             tracing::debug!("search fallback returned no accessible row; surfacing original error");

@@ -948,7 +948,12 @@ fn io_error(operation: &str, path: &Path, error: std::io::Error) -> BzrError {
 }
 
 #[cfg(feature = "test-helpers")]
-pub(crate) fn hold_destination_lock(path: &Path, ready: &Path, release: &Path) -> Result<()> {
+pub(crate) fn hold_destination_lock(
+    path: &Path,
+    ready: &Path,
+    release: &Path,
+    timeout: std::time::Duration,
+) -> Result<()> {
     let _guard = acquire_destination_lock(path)?;
     let ready_stage = ready.with_extension(format!("tmp.{}", std::process::id()));
     fs::write(&ready_stage, b"ready\n")
@@ -956,7 +961,7 @@ pub(crate) fn hold_destination_lock(path: &Path, ready: &Path, release: &Path) -
     fs::rename(&ready_stage, ready)
         .map_err(|error| io_error("publish lock-helper readiness", ready, error))?;
     let step = std::time::Duration::from_millis(10);
-    let mut remaining = std::time::Duration::from_secs(30);
+    let mut remaining = timeout;
     while !release.exists() {
         if remaining.is_zero() {
             return Err(BzrError::Io(std::io::Error::new(
