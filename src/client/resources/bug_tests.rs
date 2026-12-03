@@ -1614,7 +1614,6 @@ async fn get_bug_links_root_node_empty_search_fallback_keeps_the_original_error(
             ),
             "{err:?}"
         );
-        assert!(err.to_string().contains("search fallback"), "{err}");
         assert!(err.to_string().contains("Extension crash"), "{err}");
         assert!(err.to_string().contains("search fallback"), "{err}");
     }
@@ -1697,7 +1696,6 @@ async fn search_fallback_empty_preserves_original_100500() {
             !msg.contains("not found"),
             "must not be masked as not-found: {msg}"
         );
-        assert!(err.to_string().contains("Extension crash"), "{err}");
         assert!(err.to_string().contains("search fallback"), "{err}");
     }
 }

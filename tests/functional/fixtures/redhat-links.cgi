@@ -18,7 +18,7 @@ if ($path =~ m{^/fallback(/rest/(?:bug|version|whoami|valid_login|user))$}) {
     exit 0;
 }
 print "Content-Type: application/json\r\n\r\n";
-if ($path eq '/rest/version' || $path eq '/fallback/rest/version') {
+if ($path eq '/rest/version') {
     print '{"version":"5.0.0"}';
     exit 0;
 }
