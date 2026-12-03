@@ -90,6 +90,12 @@ command -v jq >/dev/null || {
 }
 repo_root=$(cd "$SCRIPT_DIR/.." && pwd)
 semantic=$(new_fixture semantic)
+if ! (cd "$repo_root" && cargo metadata --locked --format-version 1) \
+  >"$semantic/metadata.json" 2>"$semantic/metadata.log"; then
+  cat "$semantic/metadata.log" >&2
+  echo "update Cargo.lock with the intended dependency change before running semantic probes" >&2
+  exit 1
+fi
 cp "$repo_root/Cargo.lock" "$semantic/Cargo.lock"
 {
   printf '[package]\nname = "no-spawn-policy-probe"\nversion = "0.0.0"\nedition = "2021"\n'
@@ -132,13 +138,15 @@ if [[ $(wc -l <"$semantic/guards") -ne 20 ]] ||
 fi
 
 if ! jq -rse '
-  [.[] | select(.reason == "compiler-message" and .message.level == "error") | .message]
+  if .[-1].reason != "build-finished" or .[-1].success != false
+    then error("missing unsuccessful Cargo build-finished event") else . end
+  | [.[] | select(.reason == "compiler-message" and .message.level == "error") | .message]
   | if length > 0 and all(.[];
       (.code.code == "clippy::disallowed_methods" or
        .code.code == "clippy::disallowed_types" or
        .code.code == "clippy::disallowed_macros") and
-      (.message | test("^use of a disallowed (method|type|macro) `[^`]+`$")))
-    then .[].message | capture("`(?<path>[^`]+)`$").path
+      (.message | test("^use of a disallowed (method|type|macro) `[^`\r\n]+`$")))
+    then .[].message | capture("`(?<path>[^`\r\n]+)`$").path
     else error("unexpected compiler errors in semantic fixture") end
 ' "$semantic/messages.json" >"$semantic/rejected"; then
   cat "$semantic/clippy.log" >&2
