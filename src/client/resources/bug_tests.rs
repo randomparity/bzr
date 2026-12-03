@@ -219,6 +219,27 @@ async fn get_bug_rejects_dot_aliases_before_rest_or_hybrid_requests() {
 }
 
 #[tokio::test]
+async fn get_bug_xmlrpc_preserves_dot_aliases() {
+    use crate::client::test_helpers::test_client_xmlrpc;
+    use wiremock::matchers::body_string_contains;
+
+    let mock = MockServer::start().await;
+    let client = test_client_xmlrpc(&mock.uri());
+    for alias in [".", ".."] {
+        let ids = format!("<name>ids</name><value><array><data><value><string>{alias}</string>");
+        Mock::given(method("POST"))
+            .and(path("/xmlrpc.cgi"))
+            .and(body_string_contains("<methodName>Bug.get</methodName>"))
+            .and(body_string_contains(ids))
+            .respond_with(ResponseTemplate::new(200).set_body_string(xmlrpc_bug_response(42, "x")))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        assert_eq!(client.get_bug(alias, None, None).await.unwrap().id, 42);
+    }
+}
+
+#[tokio::test]
 async fn get_bug_falls_back_on_100500() {
     for (status, alias, endpoint) in [
         (200, "release-2.1", "/rest/bug/release%2D2%2E1"),
