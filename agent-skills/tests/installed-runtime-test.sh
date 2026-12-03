@@ -138,17 +138,22 @@ snapshot_root="$PWD/snapshots"
 mkdir -p "$snapshot_root/.staging"
 required_fields='["id","summary","status","resolution"]'
 
+build_snapshot() {
+  jq -e --arg created_at "$2" --arg server primary --arg scope_label weekly \
+    --arg scope_fingerprint "$fingerprint" \
+    --argjson fields "$required_fields" \
+    --argjson rules '{"terminal_statuses":["RESOLVED"]}' \
+    -f "$weekly/build-snapshot.jq" "$1"
+}
+
 snapshot() {
   local stage="$snapshot_root/.staging/$1"
   mkdir "$stage"
   jq -n --arg status "$3" --arg resolution "$4" '{schema_version:"3.0.10",data:[{
     id:1,summary:"=formula",status:$status,resolution:$resolution
   }]}' >"$WORK/bugs.json"
-  jq -e --arg created_at "$2" --arg server primary --arg scope_label weekly \
-    --arg scope_fingerprint "$fingerprint" \
-    --argjson fields "$required_fields" \
-    --argjson rules '{"terminal_statuses":["RESOLVED"]}' \
-    -f "$weekly/build-snapshot.jq" "$WORK/bugs.json" >"$stage/snapshot.json"
+  build_snapshot "$WORK/bugs.json" "$2" >"$stage/snapshot.json"
+  [[ -s "$stage/snapshot.json" ]] || return 2
   jq -e '.fields == (.bugs["1"] | keys | sort)' "$stage/snapshot.json" >/dev/null
   printf '# Weekly report\n' >"$stage/report.md"
 }
@@ -234,6 +239,26 @@ compare_snapshot "$current" "$WORK/invalid-comparison.json" || selection_exit=$?
 [[ "$selection_exit" -eq 4 ]]
 mv "$WORK/report-contract.jq" "$weekly/report-contract.jq"
 compare_snapshot "$current" "$WORK/comparison.json"
+# jq 1.6 can return 0 on EOF despite -e; no file reader may treat it as data or absence.
+: >"$WORK/empty-producer.json"
+build_exit=0
+build_snapshot "$WORK/empty-producer.json" 2026-08-28T12:00:00Z \
+  >"$WORK/empty-snapshot.json" || build_exit=$?
+[[ ! -s "$WORK/empty-snapshot.json" ]]
+if jq -ne --argjson previous null --slurpfile current "$WORK/empty-snapshot.json" \
+  --argjson required_fields "$required_fields" -f "$weekly/compare-snapshots.jq" \
+  >"$WORK/empty-result.json" 2>"$WORK/empty-errors"; then
+  printf 'empty producer output became a baseline\n' >&2
+  exit 1
+fi
+mkdir "$snapshot_root/.staging/empty-output"
+cp "$WORK/empty-snapshot.json" "$snapshot_root/.staging/empty-output/snapshot.json"
+publication_exit=0
+sh "$weekly/publish-run.sh" "$snapshot_root" empty-output "$snapshot_root/.staging/empty-output" \
+  >"$WORK/empty-publish.out" 2>"$WORK/empty-publish.err" || publication_exit=$?
+[[ "$publication_exit" -eq 2 && ! -e "$snapshot_root/runs/empty-output" ]]
+[[ $(readlink "$snapshot_root/latest") == runs/.before ]]
+printf 'installed-runtime: jq EOF status %s rejected by recipe/readers\n' "$build_exit"
 sh "$weekly/publish-run.sh" "$snapshot_root" after "$snapshot_root/.staging/after"
 [[ $(readlink "$snapshot_root/latest") == runs/after ]]
 [[ -f "$snapshot_root/latest/report.md" ]]

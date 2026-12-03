@@ -45,7 +45,7 @@ Rust remains the owner of field aliases and include/exclude precedence; do not r
 The shared validator requires each returned bug object to contain exactly the declared canonical keys;
 it rejects missing and extra keys instead of silently trimming or inventing evidence. An empty bug array
 is valid. Builder input retains the verified CLI envelope with a `.data` array; bare arrays are not added. Its output remains a
-normal jq stream (one snapshot per input value); canonical callers use `jq -e`, and file consumers
+normal jq stream (one snapshot per input value); canonical callers use `jq -e` plus a nonempty-output check (jq 1.6 may exit 0 on EOF), and file consumers
 always require one complete snapshot value. A producer's empty file is never evidence of an empty bug set.
 
 ## Snapshot and compatibility contract
