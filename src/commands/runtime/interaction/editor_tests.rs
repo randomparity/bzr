@@ -102,6 +102,7 @@ printf '%s' "$1" > "$0.draft-path"
         }
     }
     let draft = std::fs::read_to_string(script_dir.path().join("editor.draft-path")).unwrap();
+    // create_tempfile puts drafts directly in temp_dir; Rust preserves the Unicode root.
     #[cfg(windows)]
     let draft = std::env::temp_dir().join(draft);
     #[cfg(unix)]
@@ -157,6 +158,7 @@ fn launch_propagates_editor_failure_as_input_validation() {
 
     let result = super::launch("initial\n", "test fail");
     let draft = std::fs::read_to_string(script_dir.path().join("editor.draft-path")).unwrap();
+    // create_tempfile puts drafts directly in temp_dir; Rust preserves the Unicode root.
     #[cfg(windows)]
     let draft = std::env::temp_dir().join(draft);
     #[cfg(unix)]

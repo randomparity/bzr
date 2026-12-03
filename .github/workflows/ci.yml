@@ -252,13 +252,13 @@ jobs:
             "edit_file_reports_invalid_utf8_in_saved_draft"
           )
           foreach ($test in $expected) {
-            if ($listed -notcontains "${interaction}${test}: test") {
+            if ($listed -cnotcontains "${interaction}${test}: test") {
               throw "Missing portable editor test: ${interaction}${test}"
             }
           }
           $composition = "commands::bug::create::tests::" +
             "run_editor_flow_returns_parsed_editor_output"
-          if ($listed -notcontains "${composition}: test") {
+          if ($listed -cnotcontains "${composition}: test") {
             throw "Missing portable editor test: $composition"
           }
           $tempRoot = Join-Path $env:RUNNER_TEMP "bzr-éditeur"

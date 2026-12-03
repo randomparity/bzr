@@ -934,10 +934,14 @@ fn build_editor_template_includes_template_description_body() {
 
 /// Write a fake `$EDITOR` with a deterministic summary and description.
 fn install_fake_editor() -> (tempfile::TempDir, std::path::PathBuf) {
-    let dir = tempfile::Builder::new()
-        .prefix("bzr bug éditeur ")
-        .tempdir()
-        .unwrap();
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("bzr bug éditeur ");
+    #[cfg(unix)]
+    builder.permissions(std::fs::Permissions::from_mode(0o700));
+    let dir = builder.tempdir().unwrap();
     let script = dir.path().join(if cfg!(windows) {
         "editor.cmd"
     } else {
@@ -954,11 +958,18 @@ fn install_fake_editor() -> (tempfile::TempDir, std::path::PathBuf) {
     );
     std::fs::write(&script, contents).unwrap();
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
-    }
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
     (dir, script)
+}
+
+#[cfg(unix)]
+#[test]
+fn fake_editor_directory_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (dir, _script) = install_fake_editor();
+    let mode = std::fs::metadata(dir.path()).unwrap().permissions().mode();
+    assert_eq!(mode & 0o077, 0, "editor directory must be private");
 }
 
 /// At an interactive terminal with no `--description` / `--description-file`,

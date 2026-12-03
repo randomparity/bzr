@@ -12,7 +12,9 @@ Use platform-specific fixture scripts: POSIX shell on Unix, command scripts on
 Windows. Guard Unix permission imports and assertions, while keeping content,
 cleanup, launch errors, editor failure, invalid UTF-8, and parsed bug composition
 checks active on both platforms. Preserve Unix private-directory fixture setup,
-exact draft-path records, and successful replacement by rename.
+exact draft-path records, and successful replacement by rename. Windows records
+use the controlled ASCII filename; Rust rejoins the same `temp_dir` root used by
+`create_tempfile`. This relies on its current direct-child draft placement.
 No production caller migration or compatibility layer is needed.
 
 Extend the existing Windows CI job with a native library-test compilation step
