@@ -78,6 +78,9 @@ activation. Permission and backup cleanup failures each produce a warning and le
 the installed skill active.
 A restored or retained original keeps its previous permissions, including on Windows.
 Existing readers can retain access to the reported recovery path.
+On macOS, staging requires a destination whose inheritable ACL grants access only to
+the installing user. If another principal has an inheritable allow entry, use a private
+destination or adjust the destination’s inheritable grants before installing.
 
 The skills call the real `bzr` binary — install it from
 <https://github.com/randomparity/bzr> if you have not.

@@ -55,6 +55,18 @@ jobs:
       - name: Run agent-skills checks
         run: BZR_BIN="$PWD/target/debug/bzr" sh agent-skills/tests/run.sh
 
+  macos-staging-permissions:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify private staging through the three installers
+        run: |
+          command -v pwsh
+          cargo build --locked --bin bzr
+          BZR_BIN="$PWD/target/debug/bzr" sh agent-skills/tests/macos-staging-test.sh
+
   windows-skill-replacement:
     runs-on: windows-latest
     steps:

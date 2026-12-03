@@ -23,8 +23,9 @@ and Rust. These distinctions constrain which transaction guarantees can be share
 Propose a standard-library Python generator under tools/, with an explicit entry for
 its source and any other inputs in the skill CI workflow path filters. Python is a development-only tool. Encode
 the finite operation graph once as named states, operations and explicit outcome edges.
-Emit only this graph's control flow as one marked function in each standalone script and
-one Rust function consumed by the existing installer. Check all three outputs into git.
+Emit the graph as one function in each standalone script and one Rust function.
+The standalone regions also carry a verbatim copy of the macOS ACL preflight used by
+the compiled installer. Check all three distributed outputs into git.
 Require the generator and every input to trigger skill CI. Use deterministic generation. Cargo packages, downloaded
 scripts, old archives and end users consume the checked-in outputs directly.
 Use byte-for-byte regeneration checks in the existing skill CI job. Generate into scratch
@@ -37,14 +38,20 @@ transitions. No executable snippets may come from skill contents or archive meta
 
 The reservation and new stage remain owner-private. Detaching an original preserves its
 permissions and bytes through rollback or retention, including those of nested files.
-Existing readers can retain access to the original at its recovery path on Windows. After confirmed activation on Windows,
+Existing readers can retain access to the original at its recovery path on Windows.
+On macOS, staging requires a destination whose inheritable ACL grants access only to
+the installing user. If another principal has an inheritable allow entry, use a private
+destination or adjust the destination’s inheritable grants before installing. The macOS
+adapters run one read-only native ACL check through the system JavaScript for Automation
+interpreter. Rust embeds the source; the development tool copies it into each raw
+standalone script and checks those copies for drift. After confirmed activation on Windows,
 apply the destination’s normal inherited access rules to the installed root and descendants.
 An adjustment failure warns with the installed path and preserves its committed bytes.
 Backup cleanup still runs. Never adjust access after an uncertain move.
 
 One skill in one destination is a transaction. The commit point is successful movement
 of the verified stage into the target name. Earlier successfully installed skills retain
-their current outcome. The proposed transition table is the generator's complete remit.
+their current outcome. The table defines every generated transaction transition.
 
 | State / operation | Success | Failure |
 | --- | --- | --- |

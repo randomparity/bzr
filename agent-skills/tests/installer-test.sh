@@ -148,7 +148,7 @@ rm -rf "$root"
 root=$(newroot)
 toolbin="$root/.toolbin"
 mkdir -p "$toolbin"
-for t in sh dirname cp mkdir mv rm rmdir cat mktemp find; do
+for t in sh dirname cp mkdir mv rm rmdir cat mktemp find uname; do
   p=$(command -v "$t" 2>/dev/null) && ln -sf "$p" "$toolbin/$t"
 done
 out=$(PATH="$toolbin" BZR_SKILL_DEST_ROOT="$root" sh "$INSTALL" --agent standard 2>&1) && rc=0 || rc=$?

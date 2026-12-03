@@ -8,6 +8,7 @@ scratch=$(mktemp -d)
 trap 'rm -r "$scratch"' EXIT
 mkdir -p "$scratch/tools" "$scratch/agent-skills" "$scratch/src/skills"
 cp "$ROOT/tools/generate-skill-replacement.py" "$scratch/tools/"
+cp "$ROOT/src/skills/macos_staging.js" "$scratch/src/skills/"
 tool="$scratch/tools/generate-skill-replacement.py"
 outputs='agent-skills/install.sh agent-skills/install.ps1 src/skills/replacement.rs'
 for file in $outputs; do cp "$ROOT/$file" "$scratch/$file"; done
@@ -29,6 +30,16 @@ for file in $outputs; do
   python3 "$tool"
   cmp "$ROOT/$file" "$scratch/$file"
 done
+
+# A change to the canonical macOS preflight must invalidate both raw bootstraps.
+printf '%s\n' '// changed preflight fixture' >>"$scratch/src/skills/macos_staging.js"
+if python3 "$tool" --check >"$scratch/result" 2>&1; then
+  echo 'generator accepted stale macOS preflight embeds' >&2
+  exit 1
+fi
+grep -Fq 'agent-skills/install.sh' "$scratch/result"
+grep -Fq 'agent-skills/install.ps1' "$scratch/result"
+cp "$ROOT/src/skills/macos_staging.js" "$scratch/src/skills/"
 
 printf '%s\n' '# END GENERATED REPLACEMENT' >>"$scratch/agent-skills/install.sh"
 if python3 "$tool" >"$scratch/result" 2>&1; then

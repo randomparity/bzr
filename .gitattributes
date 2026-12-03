@@ -1,3 +1,4 @@
 agent-skills/install.sh text eol=lf
 agent-skills/install.ps1 text eol=lf
 src/skills/replacement.rs text eol=lf
+src/skills/macos_staging.js text eol=lf

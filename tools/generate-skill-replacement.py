@@ -36,11 +36,27 @@ def edges() -> Iterator[tuple[str, str, str]]:
             yield state, outcome, destination
 
 
+def macos_preflight() -> str:
+    return (
+        (ROOT / "src/skills/macos_staging.js").read_text(encoding="utf-8").rstrip("\n")
+    )
+
+
 def render_shell() -> str:
     lines = ["replacement_next() {", '  case "$1:$2" in']
     for state, outcome, dest in edges():
         lines.append(f"  {state}:{outcome}) echo {dest} ;;")
     lines.extend(["  *) echo preserve ;;", "  esac", "}"])
+    lines.extend(
+        [
+            "",
+            "macos_staging_acl() {",
+            "  /usr/bin/osascript -l JavaScript - \"$1\" <<'MACOS_STAGING_ACL'",
+            macos_preflight(),
+            "MACOS_STAGING_ACL",
+            "}",
+        ]
+    )
     return "\n".join(lines) + "\n"
 
 
@@ -53,6 +69,16 @@ def render_powershell() -> str:
     for state, outcome, dest in edges():
         lines.append(f"        '{state}:{outcome}' {{ return '{dest}' }}")
     lines.extend(["        default { return 'preserve' }", "    }", "}"])
+    lines.extend(
+        [
+            "",
+            "function Get-MacStagingAclProgram {",
+            "    @'",
+            macos_preflight(),
+            "'@",
+            "}",
+        ]
+    )
     return "\n".join(lines) + "\n"
 
 

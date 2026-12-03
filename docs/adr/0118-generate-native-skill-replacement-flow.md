@@ -29,12 +29,16 @@ files after confirmed activation. A permission adjustment failure warns while
 leaving the committed skill active. A detached original keeps its previous permissions
 and bytes throughout restoration or retention, including on its descendants. The
 reservation and new stage use owner-private permissions.
+On macOS, staging requires a destination whose inheritable ACL grants access only to
+the installing user. If another principal has an inheritable allow entry, use a private
+destination or adjust the destination’s inheritable grants before installing.
 
 ## Consequences
 
 The standalone scripts continue to run without a binary or generator, including
 when fetching historical refs. The binary continues to use its embedded
-payload. Maintainers regenerate outputs when editing the table. CI checks for
+payload. Maintainers regenerate outputs when editing the table or the embedded macOS
+ACL preflight. CI checks for
 drift and exercises sequential replacement through the native entry points.
 A shared locking protocol would require a separate decision.
 
