@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
-canonical=$(jq -cS '
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+canonical=$(jq -RscS -L "$script_dir" '
+  include "report-contract";
+  parse_document |
   del(.name, .source_url, .created_at, .updated_at) |
   ["product", "component", "status", "assignee", "creator", "priority", "severity",
    "whiteboard", "target_milestone", "version", "op_sys", "platform", "resolution",

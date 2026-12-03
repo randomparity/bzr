@@ -46,9 +46,12 @@ depend on test files being installed. #1065 separately owns classification of te
 #1047 owns demo lifecycle. A future payload move needs a separately approved delivery contract.
 
 Use one weekly-owned `report-contract.jq` for field, snapshot and compatibility predicates,
-shared by the existing builder, comparator, selector and publisher. The selector owns checked
+shared by the existing builder, comparator, selector and publisher. Its complete-JSON decoder also serves fingerprint input and the owned file-capture recipes;
+the structured builder still receives verified values. Raw NUL suffixes cannot become partial evidence.
+The selector owns checked
 filesystem discovery and distinguishes selected (0), genuine no-match (1), invalid data (2),
-I/O/access (3) and validation unavailable (4). jq filters retain jq error conventions; publisher
+I/O/access (3) and validation unavailable (4), including unresolved current/history links
+and history-root arguments with trailing separators. jq filters retain jq error conventions; publisher
 keeps explicit rejection 2 and propagated native nonzero operational statuses. The comparator uses scalar
 `null` for deliberate first-run, distinct from every real-file slurp, including a file containing null.
 Existing `query run --exclude-fields ""` makes requested reporting fields override saved exclusions

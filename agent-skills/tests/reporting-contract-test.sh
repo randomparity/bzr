@@ -28,10 +28,12 @@ compare() {
 }
 
 build() {
+  jq -Rse -L "$SCRIPTS" 'include "report-contract"; parse_document' \
+    "$1" >"$WORK/verified-bugs.json" || return $?
   jq -e --arg created_at 2026-08-28T12:00:00Z --arg server primary --arg scope_label weekly \
     --arg scope_fingerprint aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
     --argjson fields '["id","priority"]' --argjson rules '{}' \
-    -f "$SCRIPTS/build-snapshot.jq" "$1"
+    -f "$SCRIPTS/build-snapshot.jq" "$WORK/verified-bugs.json"
 }
 
 jq -n '{data:[{id:1}]}' >"$WORK/missing-field.json"
@@ -48,6 +50,12 @@ jq -n '{data:[{id:1,priority:null},{id:1,priority:"P1"}]}' >"$WORK/duplicate-row
 expect_status nonzero build "$WORK/duplicate-rows.json"
 jq -n '{data:[{id:1,priority:null}]}' >"$WORK/rows.json"
 build "$WORK/rows.json" >"$WORK/current.json"
+{
+  cat "$WORK/rows.json"
+  printf '\0truncated envelope'
+} >"$WORK/rows-nul.json"
+expect_status nonzero build "$WORK/rows-nul.json"
+[[ ! -s "$WORK/stdout" ]]
 build <(printf '{"data":[]}') >"$WORK/empty-bugs.json"
 expect_status nonzero jq -e --arg created_at 2026-08-28T12:00:00Z --arg server primary \
   --arg scope_label weekly \
@@ -77,8 +85,8 @@ for optional in null typed absent; do
 done
 
 fingerprint_capture() {
-  jq -se 'if length == 1 and (.[0] | type == "object") and
-    (.[0].data | type == "object") then .[0].data
+  jq -Rse -L "$SCRIPTS" 'include "report-contract"; parse_document |
+    if type == "object" and (.data | type == "object") then .data
     else error("query show must contain exactly one definition object") end' \
     "$1" >"$WORK/definition.json" || return $?
   sh "$SCRIPTS/scope-fingerprint.sh" <"$WORK/definition.json"
@@ -86,12 +94,16 @@ fingerprint_capture() {
 printf '{"data":{"kind":"list","name":"weekly"}}\n' >"$WORK/query.json"
 expect_status 0 fingerprint_capture "$WORK/query.json"
 [[ $(cat "$WORK/stdout") =~ ^[a-f0-9]{64}$ ]]
-for capture in empty whitespace multiple null wrong-type; do
+for capture in empty whitespace multiple null wrong-type nul; do
   case "$capture" in
   empty) : >"$WORK/capture.json" ;;
   whitespace) printf ' \n' >"$WORK/capture.json" ;;
   multiple) cat "$WORK/query.json" "$WORK/query.json" >"$WORK/capture.json" ;;
   null) printf 'null\n' >"$WORK/capture.json" ;;
+  nul) {
+    cat "$WORK/query.json"
+    printf '\0truncated envelope'
+  } >"$WORK/capture.json" ;;
   wrong-type) printf '{"data":[]}\n' >"$WORK/capture.json" ;;
   esac
   expect_status nonzero fingerprint_capture "$WORK/capture.json"
@@ -100,8 +112,16 @@ done
 
 mkdir -p "$WORK/root/.staging" "$WORK/runs/old"
 cp "$WORK/current.json" "$WORK/runs/old/snapshot.json"
+{
+  printf '{"kind":"list"}'
+  printf '\0truncated definition'
+} >"$WORK/definition-nul.json"
+expect_status nonzero sh "$SCRIPTS/scope-fingerprint.sh" <"$WORK/definition-nul.json"
+[[ ! -s "$WORK/stdout" ]]
+
 for kind in empty whitespace null malformed multiple shape fields extra duplicate date \
-  rule null-status null-stale false-version false-id newline-fingerprint newline-field; do
+  rule null-status null-stale nul nul-incompatible \
+  false-version false-id newline-fingerprint newline-field; do
   input="$WORK/$kind.json"
   case "$kind" in
   empty) : >"$input" ;;
@@ -115,6 +135,18 @@ for kind in empty whitespace null malformed multiple shape fields extra duplicat
   duplicate) jq '.rules.terminal_statuses=["NEW","NEW"] | .fields += ["status"] | .bugs[].status="NEW"' \
     "$WORK/current.json" >"$input" ;;
   date) jq '.created_at="2026-02-30T00:00:00Z"' "$WORK/current.json" >"$input" ;;
+  nul) {
+    cat "$WORK/current.json"
+    printf '\0truncated second record'
+  } >"$input" ;;
+  nul-incompatible)
+    {
+      jq '.scope_fingerprint=
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' \
+        "$WORK/current.json"
+      printf '\0truncated second record'
+    } >"$input"
+    ;;
   false-version) jq '.bzr_schema_version=false' "$WORK/current.json" >"$input" ;;
   false-id) jq '.limitations=[{id:false,reason:"unknown"}]' "$WORK/current.json" >"$input" ;;
   newline-fingerprint) jq '.scope_fingerprint += "\n"' "$WORK/current.json" >"$input" ;;
@@ -149,7 +181,8 @@ expect_status 1 sh "$SCRIPTS/select-baseline.sh" "$WORK/runs/old/snapshot.json" 
 ln "$WORK/runs/old/snapshot.json" "$WORK/same-current.json"
 expect_status 1 sh "$SCRIPTS/select-baseline.sh" "$WORK/same-current.json" "$WORK/runs" '["id"]'
 
-jq '.scope_fingerprint="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' \
+jq '.scope_fingerprint=
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' \
   "$WORK/current.json" >"$WORK/runs/old/snapshot.json"
 expect_status 1 sh "$SCRIPTS/select-baseline.sh" "$WORK/current.json" "$WORK/runs" '["id"]'
 grep -q 'scope' "$WORK/stderr"
@@ -193,7 +226,8 @@ mv "$WORK/runs/z-tie" "$WORK/tie-removed"
 expect_status nonzero sh "$SCRIPTS/publish-run.sh" /dev/null native "$WORK/root/.staging/shape"
 
 mkdir -p "$WORK/diagnostics/a" "$WORK/diagnostics/z"
-jq '.scope_fingerprint="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' \
+jq '.scope_fingerprint=
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' \
   "$WORK/current.json" >"$WORK/diagnostics/a/snapshot.json"
 printf '{' >"$WORK/diagnostics/z/snapshot.json"
 expect_status 2 sh "$SCRIPTS/select-baseline.sh" "$WORK/current.json" "$WORK/diagnostics" '["id"]'
@@ -215,6 +249,21 @@ select_closed_stdout() {
 expect_status 3 select_closed_stdout
 
 if [[ $(id -u) -ne 0 ]]; then
+  mkdir -p "$WORK/root-private/history/run"
+  cp "$WORK/current.json" "$WORK/root-private/history/run/snapshot.json"
+  ln -s "$WORK/root-private/history" "$WORK/history-root"
+  ln -s "$WORK/root-private/history/run/snapshot.json" "$WORK/current-link"
+  expect_status 0 sh "$SCRIPTS/select-baseline.sh" "$WORK/current.json" "$WORK/history-root/" \
+    '["id"]'
+  expect_status 1 sh "$SCRIPTS/select-baseline.sh" "$WORK/current-link" "$WORK/empty" '["id"]'
+  chmod 0600 "$WORK/root-private"
+  for history_root in "$WORK/history-root" "$WORK/history-root/"; do
+    expect_status 3 sh "$SCRIPTS/select-baseline.sh" "$WORK/current.json" "$history_root" '["id"]'
+    [[ ! -s "$WORK/stdout" ]]
+  done
+  expect_status 3 sh "$SCRIPTS/select-baseline.sh" "$WORK/current-link" "$WORK/empty" '["id"]'
+  chmod 0700 "$WORK/root-private"
+  expect_status 1 sh "$SCRIPTS/select-baseline.sh" "$WORK/current.json" "$WORK/absent/" '["id"]'
   mkdir -p "$WORK/linked-history" "$WORK/blocked-target/run"
   cp "$WORK/current.json" "$WORK/blocked-target/run/snapshot.json"
   ln -s "$WORK/blocked-target/run" "$WORK/linked-history/linked"

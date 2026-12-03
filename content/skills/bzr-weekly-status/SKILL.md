@@ -71,8 +71,8 @@ before continuing; a failed query is not an empty definition:
 ```sh
 set -eu
 bzr query show core-weekly --json > "$QUERY_JSON"
-jq -se 'if length == 1 and (.[0] | type == "object") and
-  (.[0].data | type == "object") then .[0].data
+jq -Rse -L "$SKILL_ROOT/scripts" 'include "report-contract"; parse_document |
+  if type == "object" and (.data | type == "object") then .data
   else error("query show must contain exactly one definition object") end' \
   "$QUERY_JSON" > "$QUERY_DEFINITION"
 FINGERPRINT=$(sh "$SKILL_ROOT/scripts/scope-fingerprint.sh" < "$QUERY_DEFINITION")
@@ -95,15 +95,18 @@ filter (the variable values below are examples). Create the private staging dire
 in step 5 before writing the snapshot:
 
 ```sh
+jq -Rse -L "$SKILL_ROOT/scripts" 'include "report-contract"; parse_document' \
+  "$BUGS" > "$STAGING_DIR/.verified-bugs.json"
 jq -e --arg created_at '2026-08-28T12:00:00Z' --arg server primary \
   --arg scope_label core-weekly --arg scope_fingerprint "$FINGERPRINT" \
   --argjson fields '["id","summary","status","resolution"]' \
   --argjson rules '{"terminal_statuses":["RESOLVED"]}' \
-  -f "$SKILL_ROOT/scripts/build-snapshot.jq" "$BUGS" > "$STAGING_DIR/snapshot.json"
+  -f "$SKILL_ROOT/scripts/build-snapshot.jq" "$STAGING_DIR/.verified-bugs.json" > "$STAGING_DIR/snapshot.json"
 [ -s "$STAGING_DIR/snapshot.json" ] || {
   printf 'Snapshot builder produced no snapshot; check query output.\n' >&2
   exit 2
 }
+rm -- "$STAGING_DIR/.verified-bugs.json"
 ```
 
 Select only those fields in the query response, and extend them when the effective rules need
@@ -147,7 +150,10 @@ on status 0 or 1; stderr emptiness does not classify the outcome.
 
 Snapshot files must each contain exactly one valid object. Empty/whitespace, null, malformed or
 multiple-value files never mean first-run; only the deliberately supplied scalar-null argument does.
-All four helpers share `scripts/report-contract.jq`; keep it beside file-based filters when copying
+JSON file reads use complete raw input and the shared parser before validation; a raw NUL suffix
+is invalid. The builder filter consumes the verified structured values, and the comparator uses
+complete `--slurpfile` bindings. Do not pass an unverified capture directly to the builder.
+The reporting helpers share `scripts/report-contract.jq`; keep it beside file-based filters when copying
 programs. The builder validates each CLI envelope and its declared row keys; The explicit nonempty-output check catches absent producer output even on jq 1.6;
 file readers then validate exact cardinality. Readers reject misleading fields, duplicate stored rules and impossible dates.
 Legitimate present-null field values remain valid. Comparisons use jointly observed fields, so adding
