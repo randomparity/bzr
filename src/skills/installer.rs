@@ -57,11 +57,16 @@ struct ResolvedDestination {
 mod windows_inheritance;
 
 trait FileOperations {
-    fn apply_destination_permissions(&mut self, _target: &Path) -> std::io::Result<()> {
+    fn apply_destination_permissions(&mut self, target: &Path) -> std::io::Result<()> {
         #[cfg(windows)]
-        return windows_inheritance::apply(_target);
+        {
+            windows_inheritance::apply(target)
+        }
         #[cfg(not(windows))]
-        Ok(())
+        {
+            let _ = target;
+            Ok(())
+        }
     }
 
     fn symlink_metadata(&mut self, path: &Path) -> std::io::Result<fs::Metadata> {

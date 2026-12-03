@@ -40,14 +40,16 @@ for producer in $installers; do
     mkdir "$root"
     install_with "$producer" "$root" >/dev/null
     printf 'obsolete bytes\n' >"$target/obsolete.txt"
+    printf 'stale command reference\n' >"$target/reference/commands.md"
     install_with "$consumer" "$root" >/dev/null
     assert_no_path "$pair removed stale files" "$target/obsolete.txt"
-    assert_file "$pair installed nested bytes" "$target/reference/commands.md"
-    if cmp -s "$HERE/../../content/skills/bzr-reference/SKILL.md" "$target/SKILL.md"; then
-      _pass "$pair installed canonical bytes"
-    else
-      _fail "$pair installed canonical bytes" "Content differed at $target/SKILL.md"
-    fi
+    for relative in SKILL.md reference/commands.md; do
+      if cmp -s "$HERE/../../content/skills/bzr-reference/$relative" "$target/$relative"; then
+        _pass "$pair installed canonical $relative"
+      else
+        _fail "$pair installed canonical $relative" "Content differed at $target/$relative"
+      fi
+    done
     assert_contains "$pair sentinel manager" "$(cat "$target/$SENTINEL")" "managed-by: bzr-skill"
     assert_contains "$pair sentinel version" "$(cat "$target/$SENTINEL")" "source-version:"
     assert_contains "$pair sentinel commit" "$(cat "$target/$SENTINEL")" "source-commit:"

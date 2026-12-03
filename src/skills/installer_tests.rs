@@ -806,9 +806,13 @@ fn lock_protocol_handles_absent_transient_live_dead_and_malformed_pid_files() {
 
 #[test]
 fn oversized_pid_markers_are_refused_without_changing_the_lock_tree() {
-    const LARGE_SPARSE_PID_BYTES: u64 = 1 << 40;
+    // Unix extends this fixture sparsely. NTFS can allocate the entire file.
+    #[cfg(unix)]
+    let oversized = 1 << 40;
+    #[cfg(not(unix))]
+    let oversized = 64 * 1024;
 
-    for marker_size in [PID_MARKER_MAX_BYTES as u64 + 1, LARGE_SPARSE_PID_BYTES] {
+    for marker_size in [PID_MARKER_MAX_BYTES as u64 + 1, oversized] {
         let temp = tempfile::TempDir::new().unwrap();
         let destination = temp.path().join("skills");
         let lock = destination.join(".bzr-skill.lock");

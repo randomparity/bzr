@@ -179,26 +179,72 @@ function Write-InstallError {
     [Console]::Error.WriteLine("install: ERROR $Message")
 }
 
-function Protect-ReplacementWorkspace {
+function New-ReplacementWorkspace {
     param([string]$Path)
-    if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
-        $acl = Get-Acl -LiteralPath $Path
-        $acl.SetAccessRuleProtection($true, $false)
-        $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
-        $rule = [Security.AccessControl.FileSystemAccessRule]::new(
-            $owner, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')
-        $acl.AddAccessRule($rule)
-        Set-Acl -LiteralPath $Path -AclObject $acl
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+        & mkdir -m 700 -- $Path
+        if ($LASTEXITCODE -ne 0) { throw "mkdir '$Path' exited $LASTEXITCODE" }
+        return
+    }
+
+    # DirectoryInfo.Create succeeds on a pre-existing directory. CreateDirectoryW
+    # installs the DACL at creation and reports a collision without claiming it.
+    if (-not ('BzrSkillWorkspace' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+public static class BzrSkillWorkspace {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SecurityAttributes {
+        public int Length;
+        public IntPtr Descriptor;
+        public int InheritHandle;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern bool CreateDirectoryW(string path, ref SecurityAttributes attributes);
+
+    public static void Create(string path, byte[] descriptor) {
+        GCHandle pin = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
+        try {
+            var attributes = new SecurityAttributes {
+                Length = Marshal.SizeOf(typeof(SecurityAttributes)),
+                Descriptor = pin.AddrOfPinnedObject()
+            };
+            if (!CreateDirectoryW(path, ref attributes))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+        } finally {
+            pin.Free();
+        }
+    }
+}
+'@
+    }
+    $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $inheritance = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $acl = [Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetSecurityDescriptorSddlForm("D:P(A;OICI;FA;;;$($owner.Value))")
+    $nativePath = $Path
+    if (-not $Path.StartsWith('\\?\')) {
+        $nativePath = if ($Path.StartsWith('\\')) { '\\?\UNC\' + $Path.Substring(2) }
+        else { '\\?\' + $Path }
+    }
+    [BzrSkillWorkspace]::Create($nativePath, $acl.GetSecurityDescriptorBinaryForm())
+    try {
         $actual = Get-Acl -LiteralPath $Path
         $rules = $actual.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
         if (-not $actual.AreAccessRulesProtected -or $rules.Count -ne 1 -or
             $rules[0].IdentityReference -ne $owner -or $rules[0].FileSystemRights -ne 'FullControl' -or
-            $rules[0].AccessControlType -ne 'Allow' -or $rules[0].InheritanceFlags -ne $rule.InheritanceFlags) {
+            $rules[0].AccessControlType -ne 'Allow' -or $rules[0].InheritanceFlags -ne $inheritance) {
             throw "cannot confirm private workspace permissions on '$Path'"
         }
-    } else {
-        & chmod 700 $Path
-        if ($LASTEXITCODE -ne 0) { throw "chmod 700 '$Path' exited $LASTEXITCODE" }
+    } catch {
+        $cause = $_
+        try { [IO.Directory]::Delete($Path) }
+        catch { throw "$cause. Could not remove empty workspace '$Path': $_" }
+        throw $cause
     }
 }
 
@@ -404,15 +450,13 @@ function Install-Skill {
         Diagnostics = [Collections.Generic.List[string]]::new()
     }
     try {
-        # New-Item without -Force rejects a collision. Only the creator may clean it.
-        New-Item -ItemType Directory -Path $workspace -ErrorAction Stop | Out-Null
+        New-ReplacementWorkspace $workspace
     } catch {
         Write-InstallError "reserve '$workspace': $_"
         return $false
     }
 
     try {
-        Protect-ReplacementWorkspace $workspace
         Copy-Item -LiteralPath $src -Destination $context.Stage -Recurse -Force -ErrorAction Stop
         $invalid = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
         $staged = Get-EntryAttributes $context.Stage

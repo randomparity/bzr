@@ -250,14 +250,14 @@ function Test-Staging {
     $stubs = {
         $SkillNames = @('bzr-reference')
         $script:SourceCommitOverride = 'fixture'
-        function New-Item {
-            [CmdletBinding()]
-            param($Path, $ItemType)
+        $realReserve = ${function:New-ReplacementWorkspace}
+        function New-ReplacementWorkspace {
+            param($Path)
             if ($fault -eq 'collision') {
                 [void][IO.Directory]::CreateDirectory($Path)
                 [IO.File]::WriteAllText((Join-Path $Path 'keep'), 'other owner')
             }
-            Microsoft.PowerShell.Management\New-Item @PSBoundParameters
+            & $realReserve $Path
         }
         function Copy-Item {
             [CmdletBinding()]
@@ -421,3 +421,6 @@ try {
     $env:BZR_SKILL_REF = $savedRef
     [IO.Directory]::Delete($testRoot, $true)
 }
+
+# The final child process deliberately fails. The assertions above own the fixture result.
+exit 0
