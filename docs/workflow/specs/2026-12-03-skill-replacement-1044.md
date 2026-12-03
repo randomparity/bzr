@@ -1,0 +1,115 @@
+# One activation transaction for skill installers
+
+Approved for #1044. The operator selected sequential installation and unconditional
+refusal of regular-file targets, including when standalone force is requested.
+
+## Existing contract
+
+ADR 0018 governs payload selection. Piped POSIX and PowerShell scripts must run with
+their native tools before bzr exists, including from a checkout or a selected archive
+with the historical layout. The compiled command installs its embedded bytes offline.
+Standalone list, uninstall, force, interactive selection and dry run stay in the scripts.
+The target scope and managed sentinel written by each entry point remain compatible.
+
+The existing POSIX and PowerShell install functions stage, detach, activate and restore.
+Rust repeats this sequence in src/skills/installer.rs and revalidates the detached
+target before activation. The scripts currently treat sentinel presence as ownership.
+Rust parses and checks its fields. PowerShell lacks the destination lock used by POSIX
+and Rust. These distinctions constrain which transaction guarantees can be shared.
+
+## Proposed owner and distribution
+
+Propose a standard-library Python generator under tools/, with an explicit entry for
+its source and any other inputs in the skill CI workflow path filters. Python is a development-only tool. Encode
+the finite operation graph once as named states, operations and explicit outcome edges.
+Emit only this graph's control flow as one marked function in each standalone script and
+one Rust function consumed by the existing installer. Check all three outputs into git.
+Require the generator and every input to trigger skill CI. Use deterministic generation. Cargo packages, downloaded
+scripts, old archives and end users consume the checked-in outputs directly.
+Use byte-for-byte regeneration checks in the existing skill CI job. Generate into scratch
+for checking and verify exactly one unambiguous replacement region per target.
+Keep rendered path handling and error propagation in ordinary reviewed native functions.
+Adapters report operation outcomes. They must never select rollback, retry, or policy
+transitions. No executable snippets may come from skill contents or archive metadata.
+
+## Commit boundary and recovery
+
+One skill in one destination is a transaction. The commit point is successful movement
+of the verified stage into the target name. Earlier successfully installed skills retain
+their current outcome. The proposed transition table is the generator's complete remit.
+
+| State / operation | Success | Failure |
+| --- | --- | --- |
+| Inspect destination without following links | Absent goes to activate. Existing candidate goes to detach | Fail and clean owned stage |
+| Detach eligible target into previously unused aside | Recheck detached object | Fail and clean owned stage |
+| Recheck detached object using caller's ownership and force policy | Activate | Restore aside |
+| Activate staged directory at exact target name | Commit, then discard aside if one exists | Restore aside if held, otherwise fail and clean owned stage |
+| Restore aside at exact target name | Fail with original cause and clean owned stage | Fail and preserve aside and stage, naming both and reporting the restoration error |
+| Discard owned aside after commit | Success | Installed with warning naming remaining aside |
+| Clean owned stage on an uncommitted failure | Report initiating error | Report initiating error and cleanup error with remaining path |
+
+Every move (detach, activate or restore) has a third result, indeterminate. This result
+enters a terminal state immediately; perform no more recovery moves or recursive cleanup.
+Report the initiating operation, all candidate locations and which objects are confirmed
+present. A missing or uninspectable aside after a successful detach is indeterminate.
+A confirmed ineligible detached object enters restoration. Failure edges in the table
+apply only when it is known the operation did not move anything.
+
+Inputs to the graph are the caller's verified stage, destination and ownership policy.
+The caller guards destination ancestors and stages content on the destination filesystem.
+A leaf symlink or Windows reparse point is refused unconditionally, including with force.
+Distinguish genuine absence from a metadata error. Force may admit a foreign directory
+only where the existing entry point supports it. Recheck the DETACHED entry with the
+same policy, including link checks, before using or discarding it. A directory appearing
+at a supposedly vacant target during activation or rollback must never become a parent
+for a nested move. An ambiguous move result must preserve recoverable artifacts and
+report their paths. POSIX mv, PowerShell Move-Item and Rust rename have different
+existing-target behavior. Exercise native primitives and record their preconditions.
+Initial inspection, detached recheck, and restoration must distinguish symlinks, including
+dangling links, from missing paths. Neither a caller nor an EXIT trap may clean a retained
+artifact. Reserve scratch names in a private workspace under the target filesystem;
+reject existing foreign scratch entries without deletion. Each caller reserves this workspace
+before copying any bytes. It passes stage and aside paths to the graph and honors the graph’s
+retain decision through outer cleanup. Include the standalone staging prologues in the change. For a changed or occupied
+destination, if it is unsafe to restore the original, preserve and report all locations.
+
+## Implementation and validation decision
+
+Adopt the Rust distinction between pre-commit failure and post-commit cleanup warnings
+across the standalone install paths. A cleanup warning means successful installation and
+exit zero unless a different skill fails. Pre-commit failures retain the caller's failure
+aggregation and must not print an installation success for the failed skill.
+
+The three entry points lack a shared writer exclusion protocol. POSIX checks a PID;
+Rust on Unix tests an advisory lock on the marker; PowerShell takes no equivalent lock.
+A portable pre-check followed by a rename cannot guarantee the destination stays vacant.
+The supported shared contract assumes one writer at a time per destination. Check
+occupancy immediately before each move, refuse a known occupancy, and test detected
+changes. No additional coordinated-writer behavior is promised. Document the precondition
+at the script entry points and CLI. Existing lock protocols retain their current behavior.
+
+Reject non-directory targets unconditionally, including with standalone force. Check the
+initial target and the detached aside. Refusal must preserve foreign bytes.
+A guarantee against unrelated processes that arbitrarily mutate a destination would
+need a separate filesystem design. Failure to meet the selected contract holds shipment.
+
+A future implementation should land the graph, all outputs and native adapters together,
+replacing the three inline activation flows in the same change. Extend the existing
+installer compatibility tests with a producer/consumer matrix for POSIX, PowerShell and
+Rust. Seed valid but stale content and check replacement of obsolete files, intact nested
+payloads and readable sentinels in both directions. Exercise absent, foreign and linked
+targets, force eligibility, and paths containing spaces. Retain historical archive and
+no-binary bootstrap tests. Assert actual bytes and directory locations after failures.
+Use injected filesystem operations in native test harnesses to trigger detach, recheck,
+activation, restore, cleanup and post-commit discard failures. Keep test controls outside
+published command flags and environment. Run actual stages and renames for success and
+recovery cases on supported POSIX and Windows hosts. Exercise actual scripts and the
+matching executable in a native windows-latest skill job, covering junction refusal
+with force, a blocked restoration, retained bytes and exit status. Ubuntu pwsh alone
+cannot prove Windows behavior. Check a generator-only change triggers the drift gate. Tamper with one generated outcome
+edge and verify the drift gate fails; independently break a recovery transition and verify
+its semantic test fails. Run skills-test and existing installer/functional guardrails.
+Assert every indeterminate outcome invokes no further move or removal and reports
+the observed objects faithfully. Check the generated Rust module against Cargo's
+package file list and build the packaged source. Exercise both raw standalone
+scripts from a directory without the generator using local fixture archives.
