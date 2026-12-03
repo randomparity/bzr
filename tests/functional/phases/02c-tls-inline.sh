@@ -130,7 +130,8 @@ for _redirect in same scheme port; do
     --server-tls-ca-cert "$TLS_CA_CERT" server info </dev/null
   if [[ "$_redirect" == same ]]; then
     if assert_success && assert_json_exists '.version'; then test_pass; fi
-  elif assert_failure && assert_stderr_contains 'cross-origin redirect'; then
+  elif assert_failure && assert_stderr_contains 'cross-origin redirect' &&
+    assert_stderr_not_contains 'redirect-probe'; then
     test_pass
   fi
 done

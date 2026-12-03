@@ -3,15 +3,18 @@
 ## Problem and scope
 The TLS client factory currently compares hostnames, leaving scheme and effective
 port outside its redirect boundary. Restore that boundary in the existing owner.
-C1–C4 and exclusions are frozen in issue #1011, scope q1011-8534f617.
+The frozen charter is issue #1011, scope q1011-8534f617. C1/C2 derive from
+that issue; C3/C4 derive from campaign dispatch and project instructions.
+The operator approved the three exclusions listed under Covered elsewhere.
 Only ordinary API redirects change; strict/probe clients continue refusing redirects.
 
 ## Design
 Rename the private policy to `same_origin_redirect_policy`. A private validator
 consumes the history and target URL, requires an initial tuple origin, and compares
-`Url::origin()` values. The validator retains the ten-history-entry limit;
-the callback adapts its result into follow/error actions. Display the target through the
-existing credential redactor. Keep client construction and TLS trust modes intact.
+`Url::origin()` values. The validator retains the ten-history-entry limit.
+The callback adapts its result into follow/error actions. Rejection reasons report
+only the destination origin, omitting target user-info, path, query and fragment.
+Keep client construction and TLS trust modes intact.
 No ownership transition, dependency, persisted format, or public interface is needed.
 No ADR is warranted: this restores the already intended credential boundary.
 The TLS proxy fixture gains three reserved path prefixes: same-origin, downgrade,
@@ -19,12 +22,14 @@ and cross-port. Anonymous CLI server-info requests exercise the resulting policy
 against the existing real Bugzilla backend; rejected redirects need no destination.
 
 ## Success
-C1: scheme, host and effective-port differences refuse ordinary redirects.
+C1: scheme, host and effective-port differences refuse ordinary redirects;
+missing initial history and opaque origins also reject.
 C2: path changes and normalized default ports remain eligible; initial history
 wins over later entries and the existing redirect bound remains intact.
-C3: missing/opaque origins reject; marked credentials in rejection diagnostics
-remain redacted; strict/probe client policy remains disabled.
-C4: isolated assertions and real-container tests cover the changed boundary.
+C3: marked credentials in the target query are omitted from rejection reasons;
+strict/probe client policies remain disabled.
+C4: isolated assertions and real-container tests cover the changed boundary,
+and repository lint/test guards pass.
 The guarantees concern HTTP(S) redirects processed by this factory only.
 
 ## Failure model
@@ -43,8 +48,8 @@ The guarantees concern HTTP(S) redirects processed by this factory only.
   no new production boundary is added or widened.
 - Actors: configured Bugzilla/reverse proxy controls Location; it is trusted only
   for destinations within the initial tuple origin.
-- Control: tuple-origin equality before follow, existing hop cap, credential
-  redaction on errors; rejection returns a redirect transport error.
+- Control: tuple-origin equality before follow, existing hop cap, origin-only
+  rejection reasons; rejection returns a redirect transport error.
 - Out of scope: DNS changes and compromised same-origin services (existing trust);
   retry/auth replay remain with the named excluded issues.
 

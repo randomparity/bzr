@@ -51,8 +51,11 @@ def _make_handler(backend_host, backend_port):  # noqa: C901
             }
             for prefix, target in redirects.items():
                 if self.path.startswith(prefix):
+                    location = target + self.path[len(prefix) :]
+                    if prefix != "/redirect-same":
+                        location += "?redirect-probe=harmless(value)"
                     self.send_response(302)
-                    self.send_header("Location", target + self.path[len(prefix) :])
+                    self.send_header("Location", location)
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return

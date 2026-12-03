@@ -268,12 +268,13 @@ fn redirect_origin_policy_limit() {
 fn redirect_origin_policy_redacts_rejection() {
     let previous = [reqwest::Url::parse("https://example.com/").unwrap()];
     let target = reqwest::Url::parse(
-        "http://other.example/?Bugzilla_api_key=synthetic-key&Bugzilla_token=synthetic-token",
+        "http://user:password@other.example/private?Bugzilla_api_key=synthetic-key)tail\
+         &Bugzilla_token=synthetic-token)tail#fragment",
     )
     .unwrap();
     let error = validate_redirect(&previous, &target).unwrap_err();
-    assert!(!error.contains("synthetic-key"));
-    assert!(!error.contains("synthetic-token"));
-    assert!(error.contains("cross-origin redirect"));
-    assert!(error.contains("[REDACTED]"));
+    assert_eq!(
+        error,
+        "refusing to follow cross-origin redirect to http://other.example (would leak credentials)"
+    );
 }

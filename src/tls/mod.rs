@@ -74,7 +74,7 @@ const MAX_REDIRECTS: usize = 10;
 fn validate_redirect(previous: &[reqwest::Url], target: &reqwest::Url) -> Result<(), String> {
     let origin = previous.first().map(reqwest::Url::origin);
     if !origin.as_ref().is_some_and(url::Origin::is_tuple) || origin != Some(target.origin()) {
-        let target = crate::bugzilla_auth::redact_api_key(target.as_str());
+        let target = target.origin().ascii_serialization();
         return Err(format!(
             "refusing to follow cross-origin redirect to {target} (would leak credentials)"
         ));
