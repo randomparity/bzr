@@ -1,0 +1,157 @@
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::os::fd::AsFd;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::process::{Child, Command, ExitStatus};
+
+use rustix::process::{self, Pid, Signal, WaitId, WaitIdOptions};
+use rustix::termios::{tcgetpgrp, tcsetpgrp};
+
+pub(super) struct Containment {
+    group: Pid,
+    terminal: Option<Terminal>,
+}
+
+struct Terminal {
+    file: File,
+    original: Pid,
+}
+
+impl Terminal {
+    fn capture() -> io::Result<Option<Self>> {
+        let input = io::stdin();
+        let output = io::stdout();
+        let error = io::stderr();
+        for fd in [input.as_fd(), output.as_fd(), error.as_fd()] {
+            match tcgetpgrp(fd) {
+                Ok(original) => {
+                    return Ok(Self::owned_foreground(
+                        File::from(rustix::io::fcntl_dupfd_cloexec(fd, 0)?),
+                        original,
+                    ));
+                }
+                Err(rustix::io::Errno::NOTTY) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        // Helpers may open /dev/tty even with redirected standard streams. If that
+        // device is unavailable to this invocation, there is no accessible tty to hand off.
+        let file = match OpenOptions::new().read(true).write(true).open("/dev/tty") {
+            Ok(file) => file,
+            Err(error)
+                if [
+                    rustix::io::Errno::NXIO,
+                    rustix::io::Errno::NODEV,
+                    rustix::io::Errno::NOTTY,
+                    rustix::io::Errno::ACCESS,
+                    rustix::io::Errno::PERM,
+                ]
+                .iter()
+                .any(|errno| Some(errno.raw_os_error()) == error.raw_os_error()) =>
+            {
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        let original = tcgetpgrp(&file)?;
+        Ok(Self::owned_foreground(file, original))
+    }
+
+    fn owned_foreground(file: File, original: Pid) -> Option<Self> {
+        if original != process::getpgrp() {
+            return None;
+        }
+        Some(Self { file, original })
+    }
+
+    fn restore(&self) -> io::Result<()> {
+        transfer_foreground(&self.file, self.original)
+    }
+}
+
+pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, Containment)> {
+    let terminal = Terminal::capture()?;
+    let foreground = terminal
+        .as_ref()
+        .map(|tty| tty.file.try_clone())
+        .transpose()?;
+    // SAFETY: the closure uses only async-signal-safe process/terminal/signal syscalls.
+    // The captured descriptor is owned and remains open throughout spawn.
+    unsafe {
+        command.pre_exec(move || {
+            process::setpgid(None, None)?;
+            if let Some(file) = &foreground {
+                transfer_foreground(file, process::getpid())?;
+            }
+            Ok(())
+        });
+    }
+    match command.spawn() {
+        Ok(child) => {
+            let group = Pid::from_child(&child);
+            Ok((child, Containment { group, terminal }))
+        }
+        Err(error) => {
+            // exec can fail after pre_exec transferred the terminal; no Child is returned.
+            if let Some(terminal) = terminal {
+                terminal.restore()?;
+            }
+            Err(error)
+        }
+    }
+}
+
+impl Containment {
+    pub(super) fn status(&self, _: &mut Child) -> io::Result<Option<ExitStatus>> {
+        let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+        let status = process::waitid(WaitId::Pid(self.group), options)?;
+        Ok(status.map(|status| {
+            let raw = status.exit_status().map_or_else(
+                || status.terminating_signal().unwrap_or(0) | if status.dumped() { 128 } else { 0 },
+                |code| code << 8,
+            );
+            ExitStatus::from_raw(raw)
+        }))
+    }
+
+    pub(super) fn terminate(&self) -> io::Result<()> {
+        // The direct child has never been reaped, so this is still our group identity.
+        match process::kill_process_group(self.group, Signal::KILL) {
+            Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(super) fn restore(&self) -> io::Result<()> {
+        self.terminal.as_ref().map_or(Ok(()), Terminal::restore)
+    }
+}
+
+fn transfer_foreground(file: &File, group: Pid) -> io::Result<()> {
+    // SAFETY: both signal sets are initialized before use. pthread_sigmask changes
+    // only this thread's mask, and the exact previous mask is restored on both paths.
+    unsafe {
+        let mut blocked = std::mem::zeroed();
+        let mut previous = std::mem::zeroed();
+        if libc::sigemptyset(&raw mut blocked) != 0
+            || libc::sigaddset(&raw mut blocked, libc::SIGTTOU) != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let result = libc::pthread_sigmask(libc::SIG_BLOCK, &raw const blocked, &raw mut previous);
+        if result != 0 {
+            return Err(io::Error::from_raw_os_error(result));
+        }
+        let transfer = tcsetpgrp(file, group).map_err(io::Error::from);
+        let result =
+            libc::pthread_sigmask(libc::SIG_SETMASK, &raw const previous, std::ptr::null_mut());
+        if result != 0 {
+            return Err(io::Error::from_raw_os_error(result));
+        }
+        transfer
+    }
+}
+
+#[cfg(test)]
+#[path = "unix_tests.rs"]
+mod tests;

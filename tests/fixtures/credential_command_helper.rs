@@ -10,10 +10,13 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mode = args.next().ok_or("missing fixture mode")?;
     if mode == "hold-open" {
         let stop = std::path::PathBuf::from(args.next().ok_or("missing stop file")?);
+        std::fs::write(stop.with_extension("pid"), std::process::id().to_string())?;
         let start = Instant::now();
-        while !stop.is_file() && start.elapsed() < Duration::from_secs(90) {
+        while !stop.is_file() && start.elapsed() < Duration::from_secs(45) {
+            std::fs::write(stop.with_extension("heartbeat"), start.elapsed().as_nanos().to_string())?;
             std::thread::sleep(Duration::from_millis(50));
         }
+        std::fs::write(stop.with_extension("done"), [])?;
         return Ok(ExitCode::SUCCESS);
     }
     let marker = args.next().ok_or("missing marker path")?;
@@ -21,14 +24,15 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
         OpenOptions::new().create(true).append(true).open(&marker)?,
         "run"
     )?;
-    if mode == "hold" {
+    if mode == "hold" || mode == "service" {
         Command::new(env::current_exe()?)
             .arg("hold-open")
             .arg(std::path::Path::new(&marker).with_extension("stop"))
             .stdin(Stdio::null())
-            .stdout(Stdio::inherit())
+            .stdout(if mode == "hold" { Stdio::inherit() } else { Stdio::null() })
             .stderr(Stdio::null())
             .spawn()?;
+        if mode == "service" { writeln!(std::io::stdout(), "synthetic-key-950")?; }
         return Ok(ExitCode::SUCCESS);
     }
     assert_eq!(
@@ -36,6 +40,8 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
         ["two words", "--flag", "", "$literal"]
     );
     if mode == "prompt" {
+        std::fs::write(std::path::Path::new(&marker).with_extension("pid"), std::process::id().to_string())?;
+        writeln!(std::io::stderr(), "fixture ready")?;
         let mut line = String::new();
         std::io::stdin().read_line(&mut line)?;
         write!(std::io::stderr(), "prompt read: {line}")?;

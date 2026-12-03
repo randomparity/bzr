@@ -548,6 +548,77 @@ if assert_success; then
         if [[ $(wc -l <"$_CC_CALLS") -eq 2 ]]; then test_pass; else test_fail "failed helper retried"; fi
     fi
 fi
+# Bounded benign service, with independent stop files for each test invocation.
+_CC_LIFETIME="$_CC_DIR/lifetime.py"
+cat >"$_CC_LIFETIME" <<'PYTHON'
+import os
+import pathlib
+import subprocess
+import sys
+import time
+
+mode, marker = sys.argv[1:]
+marker = pathlib.Path(marker)
+if mode == "child":
+    marker.with_suffix(".pid").write_text(str(os.getpid()))
+    end = time.monotonic() + 45
+    tick = 0
+    while not marker.with_suffix(".stop").exists() and time.monotonic() < end:
+        marker.with_suffix(".heartbeat").write_text(str(tick))
+        tick += 1
+        time.sleep(0.05)
+else:
+    subprocess.Popen([sys.executable, __file__, "child", str(marker)],
+                     stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     stdout=None if mode == "hold" else subprocess.DEVNULL)
+    ready = time.monotonic() + 3
+    while not marker.with_suffix(".pid").exists() and time.monotonic() < ready:
+        time.sleep(0.01)
+    if not marker.with_suffix(".pid").exists():
+        raise RuntimeError("bounded lifetime fixture did not start")
+    if mode == "service":
+        print(os.environ["BZR_FUNCTIONAL_COMMAND_KEY"])
+PYTHON
+
+_credential_lifetime() {
+  local mode="$1" marker="$_CC_DIR/$1" argv alive=0 attempt
+  argv=$(jq -cn --arg script "$_CC_LIFETIME" --arg mode "$mode" --arg marker "$marker" \
+    '["python3",$script,$mode,$marker]')
+  _run_credential_fixture config set-server dynamic --url "$BZ_URL" \
+    --email "$ADMIN_EMAIL" --api-key-command "$argv"
+  assert_success || return 1
+  _run_credential_fixture --server dynamic whoami
+  # Observe actual process existence, independently of the CLI's bounded return.
+  for ((attempt = 0; attempt < 100; attempt++)); do
+    alive=0
+    if [[ -s $marker.pid ]] && kill -0 "$(cat "$marker.pid")" 2>/dev/null; then alive=1; fi
+    if [[ $mode == service || $alive -eq 0 ]]; then break; fi
+    sleep 0.01
+  done
+  touch "$marker.stop"
+  if [[ $mode == service ]]; then
+    assert_success && assert_json '.auth_mode' api_key || return 1
+    [[ $alive -eq 1 ]] || {
+      test_fail "successful lookup terminated its service"
+      return 1
+    }
+  else
+    assert_exit_code 3 && assert_stderr_contains 'timed out' || return 1
+    [[ $alive -eq 0 ]] || {
+      test_fail "timeout left its stdout-holding descendant alive"
+      return 1
+    }
+  fi
+}
+
+test_begin "credential-command-service-survives" "successful helper leaves its service running"
+if _credential_lifetime service; then test_pass; fi
+
+test_begin "credential-command-descendant-timeout" "timeout terminates an exited helper's attached descendant"
+if _credential_lifetime hold; then test_pass; fi
+unset -f _credential_lifetime
+unset _CC_LIFETIME
+
 _credential_query_selection() {
     _run_credential_fixture config set-server dynamic --url "$BZ_URL" --email "$ADMIN_EMAIL" --api-key-command "$_CC_OK"
     assert_success || return 1

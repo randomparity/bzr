@@ -50,6 +50,12 @@ impl Fixture {
             "$literal"
         ]);
         fs::write(path, format!("default_server = 'work'\n[servers.work]\nurl = '{url}'\napi_key_command = {argv}\n")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(path.parent().unwrap(), fs::Permissions::from_mode(0o700)).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
     }
 
     fn cli(&self) -> Command {
@@ -120,8 +126,6 @@ fn credential_command_standard_and_alias_execute_but_copy_is_inert() {
 #[cfg(windows)]
 #[test]
 fn credential_command_windows_lookup_and_process_exit_are_bounded() {
-    use std::process::Stdio;
-    use std::time::{Duration, Instant};
     let fixture = Fixture::new();
     let separator_paths = std::env::var_os("PATH").unwrap_or_default();
     let mut dirs = vec![fixture.root.path().to_owned()];
@@ -161,24 +165,49 @@ fn credential_command_windows_lookup_and_process_exit_are_bounded() {
         .output()
         .unwrap();
     Fixture::assert_refused(&output, "native .exe");
-    fixture.config(&fixture.standard, program, "hold", "http://127.0.0.1:1");
+}
+
+#[cfg(windows)]
+#[test]
+fn credential_command_windows_job_terminates_descendant_after_direct_exit() {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+    let fixture = Fixture::new();
+    fixture.config(
+        &fixture.standard,
+        &fixture.helper,
+        "hold",
+        "http://127.0.0.1:1",
+    );
     let start = Instant::now();
     let mut child = fixture
         .cli()
-        .env("PATH", path)
         .arg("whoami")
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    let pid_file = fixture.marker.with_extension("pid");
+    while !pid_file.exists() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let descendant = windows_fixture_process(&pid_file);
     while child.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(55) {
         std::thread::sleep(Duration::from_millis(80));
     }
     let returned_in_time = child.try_wait().unwrap().is_some();
+    let descendant_dead = {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+        use windows_sys::Win32::System::Threading::WaitForSingleObject;
+        // SAFETY: hold the fixture process handle across timeout, preventing ID reuse.
+        unsafe { WaitForSingleObject(descendant.as_raw_handle(), 1000) == WAIT_OBJECT_0 }
+    };
     if !returned_in_time {
         child.kill().unwrap();
     }
     fs::write(fixture.marker.with_extension("stop"), []).unwrap();
+    drop(descendant);
     let output = child.wait_with_output().unwrap();
     let cleanup = Instant::now();
     while let Err(error) = fs::remove_file(&fixture.helper) {
@@ -189,6 +218,7 @@ fn credential_command_windows_lookup_and_process_exit_are_bounded() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(returned_in_time, "CLI waited for the descendant");
+    assert!(descendant_dead, "Windows job descendant survived timeout");
     Fixture::assert_refused(&output, "timed out");
 }
 
@@ -419,4 +449,133 @@ fn credential_command_inherits_the_callers_stdin_and_stderr() {
     let output = child.wait_with_output().unwrap();
     Fixture::assert_refused(&output, "17");
     assert!(String::from_utf8_lossy(&output.stderr).contains("prompt read: hello fixture"));
+}
+
+#[cfg(windows)]
+fn windows_fixture_process(pid_file: &Path) -> std::os::windows::io::OwnedHandle {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
+    let pid = fs::read_to_string(pid_file)
+        .unwrap()
+        .parse::<u32>()
+        .unwrap();
+    // SAFETY: query only the live fixture's process, retain the handle until observation ends.
+    let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    assert!(
+        !process.is_null(),
+        "open live fixture: {}",
+        std::io::Error::last_os_error()
+    );
+    // SAFETY: OpenProcess returned a new valid handle, closed once by OwnedHandle.
+    unsafe { OwnedHandle::from_raw_handle(process) }
+}
+
+#[test]
+fn credential_command_success_releases_background_service() {
+    use std::time::{Duration, Instant};
+    let fixture = Fixture::new();
+    fixture.config(
+        &fixture.standard,
+        &fixture.helper,
+        "service",
+        "http://127.0.0.1:1",
+    );
+    let output = fixture.cli().arg("whoami").output().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let heartbeat = fixture.marker.with_extension("heartbeat");
+    while !heartbeat.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let before = fs::read(&heartbeat).unwrap();
+    let mut after = before.clone();
+    while (after.is_empty() || after == before) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+        after = fs::read(&heartbeat).unwrap();
+    }
+    fs::write(fixture.marker.with_extension("stop"), []).unwrap();
+    while !fixture.marker.with_extension("done").exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        fixture.marker.with_extension("done").exists(),
+        "service did not stop"
+    );
+    assert_ne!(before, after, "successful lookup killed its service");
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("credential helper"));
+}
+
+#[cfg(unix)]
+#[test]
+fn credential_command_terminal_handoff_and_spawn_failure_restore_foreground() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new();
+    let broken = fixture.root.path().join("broken");
+    fs::write(&broken, "#!/bzr-fixture-missing-interpreter\n").unwrap();
+    fs::set_permissions(&broken, fs::Permissions::from_mode(0o700)).unwrap();
+    for (program, mode) in [
+        (&fixture.helper, "prompt"),
+        (&broken, "spawn-failure"),
+        (&fixture.helper, "timeout"),
+    ] {
+        fixture.config(
+            &fixture.standard,
+            program,
+            if mode == "timeout" { "prompt" } else { mode },
+            "http://127.0.0.1:1",
+        );
+        let output = Command::new("python3")
+            .args([
+                "-c",
+                r"
+import os, pty, select, subprocess, sys, time
+binary, root, marker, mode = sys.argv[1:]
+pid, fd = pty.fork()
+if pid == 0:
+    result = subprocess.run([binary, 'whoami'], timeout=35 if mode == 'timeout' else 6)
+    restored = os.tcgetpgrp(0) == os.getpgrp()
+    os._exit(0 if result.returncode == 3 and restored else 1)
+transcript = b''
+handed = mode == 'spawn-failure'
+answered = False
+status = None
+end = time.monotonic() + (40 if mode == 'timeout' else 8)
+while time.monotonic() < end:
+    ready, _, _ = select.select([fd], [], [], .05)
+    if ready:
+        try: transcript += os.read(fd, 4096)
+        except OSError: pass
+    if b'fixture ready' in transcript and not answered:
+        with open(marker) as stream: helper = int(stream.read())
+        handed = os.tcgetpgrp(fd) == helper
+        if mode != 'timeout': os.write(fd, b'hello fixture\n')
+        answered = True
+    done, status = os.waitpid(pid, os.WNOHANG)
+    if done: break
+else:
+    # This is our unreaped PTY harness, never an unowned numeric process.
+    os.kill(pid, 9)
+    os.waitpid(pid, 0)
+    raise AssertionError('PTY fixture exceeded its deadline')
+os.close(fd)
+assert status == 0, transcript.decode(errors='replace')
+assert handed, 'helper did not own foreground: ' + transcript.decode(errors='replace')
+if mode == 'prompt': assert b'prompt read: hello fixture' in transcript
+elif mode == 'timeout': assert b'timed out' in transcript
+else: assert b'start program' in transcript
+",
+            ])
+            .arg(env!("CARGO_BIN_EXE_bzr"))
+            .arg(fixture.root.path())
+            .arg(fixture.marker.with_extension("pid"))
+            .arg(mode)
+            .env("XDG_CONFIG_HOME", fixture.root.path())
+            .env_remove("BZR_CONFIG")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 }
