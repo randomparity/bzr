@@ -182,32 +182,29 @@ fn package(dir: &Path) {
 }
 
 fn assert_build(dir: &Path, target: &Path, vars: &[(&str, &Path)], sha: &str, fresh: bool) {
-    let cargo = |verb| {
-        let mut cmd = command(dir, "cargo");
-        // Launch from the project so rustup selects its pinned toolchain.
-        cmd.current_dir(std::env::current_dir().expect("get project directory"))
-            .arg(verb)
-            .arg("--manifest-path")
-            .arg(dir.join("Cargo.toml"))
-            .arg("--offline")
-            .arg("--target-dir")
-            .arg(target);
-        for &(key, value) in vars {
-            cmd.env(key, value);
-        }
-        cmd
-    };
-    let messages = stdout(cargo("build").arg("--message-format=json"));
+    let mut cargo = command(dir, "cargo");
+    // Launch from the project so rustup selects its pinned toolchain.
+    cargo
+        .current_dir(std::env::current_dir().expect("get project directory"))
+        .args([
+            "run",
+            "--message-format=json",
+            "--offline",
+            "--manifest-path",
+        ])
+        .arg(dir.join("Cargo.toml"))
+        .arg("--target-dir")
+        .arg(target);
+    for &(key, value) in vars {
+        cargo.env(key, value);
+    }
+    let messages = stdout(&mut cargo);
     let binary = messages
         .lines()
         .find(|line| line.contains("\"kind\":[\"bin\"]"))
         .expect("Cargo emitted a binary artifact");
+    assert_eq!(messages.lines().last(), Some(sha), "{vars:?}");
     assert_eq!(binary.contains("\"fresh\":true"), fresh, "{binary}");
-    assert_eq!(
-        stdout(cargo("run").arg("--quiet")).trim_end(),
-        sha,
-        "{vars:?}"
-    );
 }
 
 #[test]
@@ -291,6 +288,58 @@ fn cargo_uses_the_source_checkout_across_routing_changes() {
     assert_build(&export, &exported, &[], "unknown", true);
     fs::create_dir(export.join(".git")).expect("create invalid nested Git directory");
     assert_build(&export, &root.join("invalid"), &[], "unknown", false);
+}
+
+#[cfg(unix)]
+#[test]
+fn entry_inspection_errors_do_not_identify_an_export() {
+    let fixture = Fixture::new("git-entry-error");
+    let file = fixture.path().join("file");
+    fs::write(&file, []).expect("create non-directory fixture");
+    assert!(!super::checkout_entry_absent(&file));
+}
+
+#[cfg(unix)]
+#[test]
+fn cargo_recovers_after_access_to_a_symlinked_git_directory_returns() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    let fixture = Fixture::new("git-access");
+    let root = fixture.path();
+    let checkout = root.join("source");
+    package(&checkout);
+    git(&checkout, &["init", "-q"]);
+    let sha = commit(&checkout, "source");
+    let link = checkout.join(".git");
+    let parent = root.join("private");
+    let admin = parent.join("admin");
+    let hidden = root.join("hidden");
+    fs::create_dir(&parent).expect("create Git directory parent");
+    fs::rename(&link, &admin).expect("move Git directory");
+    symlink(&admin, &link).expect("link checkout to its Git directory");
+
+    let warm = root.join("warm");
+    let original = fs::metadata(&parent).expect("inspect parent").permissions();
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0)).expect("deny traversal");
+    let denied = std::panic::catch_unwind(|| {
+        match fs::metadata(&link) {
+            // Privileged processes bypass mode bits. Hide the same target instead.
+            Ok(_) => fs::rename(&admin, &hidden).expect("hide Git directory"),
+            Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied),
+        }
+        assert_build(&checkout, &warm, &[], "unknown", false);
+    });
+    fs::set_permissions(&parent, original).expect("restore parent traversal");
+    if hidden.exists() {
+        fs::rename(hidden, &admin).expect("restore Git directory");
+    }
+    if let Err(panic) = denied {
+        std::panic::resume_unwind(panic);
+    }
+
+    assert_build(&checkout, &warm, &[], &sha, false);
+    assert_build(&checkout, &root.join("clean"), &[], &sha, false);
+    assert_build(&checkout, &warm, &[], &sha, true);
 }
 
 #[test]
