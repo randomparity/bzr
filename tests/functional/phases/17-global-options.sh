@@ -8,6 +8,16 @@
 # ══════════════════════════════════════════════════════════════════════
 echo "── Phase 16: Global Options ────────────────────────────────"
 
+test_begin "build-source-version" "--version includes the compiled source identity"
+run_bzr_raw --version
+if assert_success; then
+    if grep -Eq '^bzr [^ ]+ \(([0-9a-f]{8,64}|unknown)\)$' "$BZR_STDOUT"; then
+        test_pass
+    else
+        test_fail "expected a version followed by a Git SHA or unknown"
+    fi
+fi
+
 test_begin "output-table" "--output table"
 if [[ -n "$BUG1" ]]; then
     run_bzr_raw --output table bug view "$BUG1"
