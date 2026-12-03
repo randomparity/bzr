@@ -23,7 +23,10 @@ Manual config edits remain indistinguishable from cached detection, and their
 transport values remain unchanged.
 Never retry quicksearch through XML-RPC, including after an empty REST result
 with structured filters. Preserve the REST error when REST is unavailable.
-Other searches retain their configured transport policy.
+Other searches retain their configured transport policy. This amends ADR 0032
+only for raw URL parameters consisting of quicksearch alone: they use the same
+explicit-only warning policy as typed quicksearch. Other raw parameters retain
+the existing generic warning, including when combined with quicksearch.
 
 ## Consequences
 

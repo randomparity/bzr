@@ -23,7 +23,8 @@ selects REST for typed quicksearch or a raw `quicksearch` URL parameter,
 including an empty value, without
 rewriting the query or any REST parameters. Store a pending warning reason on
 that invocation and consume it once across pages. Only XML-RPC mode gains a
-quicksearch warning; existing raw-parameter warnings retain their behavior.
+quicksearch warning; raw-only quicksearch follows that same policy. Other raw keys retain the
+existing generic warning and its precedence, once per invocation.
 `BugSearch::execute(&SearchParams)` keeps projection normalization and invokes
 `search_bugs_rest` directly for these searches. Hybrid's fallback also refuses
 to retry any quicksearch, even when called directly with structured filters.

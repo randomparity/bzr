@@ -49,7 +49,7 @@ Verification:
 
 ```rust
 pub(crate) fn begin_bug_search(&self, params: &SearchParams) -> BugSearch<'_> {
-    let raw = !params.raw_params.is_empty();
+    let raw = params.raw_params.iter().any(|(key, _)| key != "quicksearch");
     let quicksearch = params.has_quicksearch();
     let force_rest = (raw || quicksearch) && self.api_mode != ApiMode::Rest;
     let warning = if raw && self.api_mode != ApiMode::Rest {
@@ -137,7 +137,10 @@ Implement by adapting the existing raw-parameter paging tests: use
 `quicksearch=summary:marker`, no raw parameters, limit2 and include_fields summary,
 exclude_fields id. Three REST pages at offsets0,2,3 yield IDs1,2,3. For explicit
 XML-RPC count the substring `quicksearch requires REST API` once. For REST and
-Hybrid count it zero. Received requests must all be GET /rest/bug. Deliberately
+Hybrid count it zero. Repeat for raw-only `quicksearch` in REST, Hybrid,
+automatically resolved XML-RPC and explicit XML-RPC. A mixed raw chart plus
+quicksearch keeps one generic raw warning. The generic raw warning requires an
+independent raw key other than `quicksearch`. Received requests must all be GET /rest/bug. Deliberately
 break the warning policy after the initial green run, observe the focused test
 failure, and restore. Run `cargo fmt -- --check` and focused tests green.
 
