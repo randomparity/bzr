@@ -258,17 +258,17 @@ fn atomic_write(path: &std::path::Path, content: &str) -> Result<()> {
     if FAIL_AFTER_TEMP.with(std::cell::Cell::get) {
         return Err(BzrError::config("injected post-temp failure (test)"));
     }
-    fs::rename(&tmp, path).map_err(|e| {
+    fs::rename(&tmp.path, path).map_err(|e| {
         io_with_context(
             format!(
                 "rename config temp file '{}' to '{}'",
-                tmp.display(),
+                tmp.path.display(),
                 path.display()
             ),
             &e,
         )
     })?;
-    tmp.disable_cleanup(true);
+    tmp.cleanup = false;
     fsync_parent_dir(path)
 }
 
@@ -347,55 +347,97 @@ fn acquire_exclusive_lock(file: &fs::File, lock_path: &Path) -> Result<()> {
     }
 }
 
-/// Shared prefix for both current random names and legacy PID/counter orphans.
-fn temp_prefix(path: &Path) -> String {
+#[derive(Debug)]
+struct ConfigTempPath {
+    path: PathBuf,
+    cleanup: bool,
+}
+
+impl AsRef<Path> for ConfigTempPath {
+    fn as_ref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for ConfigTempPath {
+    fn drop(&mut self) {
+        if self.cleanup {
+            // Preserve the original error; the stale-temp sweep can retry cleanup later.
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Max attempts to find an unused temp name. A collision only happens
+/// against a stale same-pid orphan younger than the reaper's age gate, so
+/// a few retries with fresh counter values is always enough.
+const TEMP_CREATE_ATTEMPTS: u32 = 16;
+
+/// The shared filename prefix for this config's sibling temp files:
+/// `<config-file-name>.` (e.g. `config.toml.`). Both the temp **creator**
+/// ([`candidate_temp_path`]) and the temp **reaper** ([`reap_stale_temps`])
+/// derive their match from this one helper, so the two sides cannot drift:
+/// every name the creator can produce is one the reaper will recognize.
+fn temp_prefix(path: &std::path::Path) -> String {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     format!("{name}.")
 }
 
-/// Own the sibling through write and sync, then close its handle before replacement.
-fn write_unique_temp(path: &Path, content: &str) -> Result<tempfile::TempPath> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    // Keep the existing Windows attributes and std path handling; delegate names and ownership.
-    let mut file = tempfile::Builder::new()
-        .prefix(&temp_prefix(path))
-        .suffix(".tmp")
-        .make_in(dir, |tmp| {
-            create_new_private(tmp).map_err(|e| {
-                std::io::Error::new(
-                    e.kind(),
+/// A candidate sibling temp path: `config.toml.<pid>.<counter>.tmp`. The
+/// counter is process-global and monotonic, so each call yields a fresh
+/// name; combined with the pid this is unique across concurrent writers.
+fn candidate_temp_path(path: &std::path::Path) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let name = format!("{}{pid}.{n}.tmp", temp_prefix(path));
+    match path.parent() {
+        Some(dir) => dir.join(name),
+        None => PathBuf::from(name),
+    }
+}
+
+/// Return an owned original-spelling sibling after closing its synced file.
+fn write_unique_temp(path: &Path, content: &str) -> Result<ConfigTempPath> {
+    for _ in 0..TEMP_CREATE_ATTEMPTS {
+        let tmp = candidate_temp_path(path);
+        let mut file = match create_new_private(&tmp) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(io_with_context(
                     format!(
-                        "create config temp file '{}' for '{}': {e}",
+                        "create config temp file '{}' for '{}'",
                         tmp.display(),
                         path.display()
                     ),
-                )
-            })
-        })
-        .map_err(|e| temp_creation_error(path, e))?;
-    write_temp_contents(file.as_file_mut(), content).map_err(|e| {
-        io_with_context(
-            format!("write config temp file '{}'", file.path().display()),
-            &e,
-        )
-    })?;
-    sync_temp_contents(file.as_file()).map_err(|e| {
-        io_with_context(
-            format!("fsync config temp file '{}'", file.path().display()),
-            &e,
-        )
-    })?;
-    Ok(file.into_temp_path())
-}
-
-fn temp_creation_error(path: &Path, error: std::io::Error) -> BzrError {
-    if error.kind() == std::io::ErrorKind::AlreadyExists {
-        return BzrError::config(format!(
-            "could not create a unique config temp file for '{}' after repeated attempts",
-            path.display()
-        ));
+                    &e,
+                ))
+            }
+        };
+        let tmp = ConfigTempPath {
+            path: tmp,
+            cleanup: true,
+        };
+        write_temp_contents(&mut file, content).map_err(|e| {
+            io_with_context(
+                format!("write config temp file '{}'", tmp.path.display()),
+                &e,
+            )
+        })?;
+        sync_temp_contents(&file).map_err(|e| {
+            io_with_context(
+                format!("fsync config temp file '{}'", tmp.path.display()),
+                &e,
+            )
+        })?;
+        return Ok(tmp);
     }
-    BzrError::Io(error)
+    Err(BzrError::config(format!(
+        "could not create a unique config temp file for '{}' after repeated attempts",
+        path.display()
+    )))
 }
 
 fn write_temp_contents(file: &mut fs::File, content: &str) -> std::io::Result<()> {

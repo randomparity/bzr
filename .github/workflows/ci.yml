@@ -286,7 +286,10 @@ jobs:
             "process_death_preserves_old_config_and_reaps_orphan",
             "windows_long_unprefixed_path_supports_creation_and_replacement",
             "temp_creation_failure_names_attempted_sibling_and_target",
-            "exhausted_temp_creation_keeps_config_error_classification",
+            "basename_limit_preserves_the_original_first_sibling",
+            "collision_retry_succeeds_on_the_sixteenth_candidate",
+            "collision_exhaustion_preserves_occupied_siblings_and_target",
+            "worker_discovery_cannot_activate_inherited_fixture_environment",
             "write_and_sync_failures_preserve_old_config_and_clean_temporary"
           )
           foreach ($test in $expected) {
