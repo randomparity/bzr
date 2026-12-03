@@ -14,13 +14,20 @@ Retain current embedded delivery. `build.rs` packages reporting programs with th
 the installed instructions own their orchestration, and the programs own deterministic
 collection/analysis/rendering or snapshot handling. No program moves or becomes Rust CLI code.
 [ADR 0119](../../adr/0119-embedded-reporting-runtime.md) records the alternatives and callers.
-Runtime prerequisites remain external: Python 3 standard library for dependency analysis;
+Runtime prerequisites remain external: Python 3.9+ standard library for dependency analysis;
 POSIX shell, jq, standard filesystem tools and SHA-256 utility for weekly status.
 No package manager or third-party Python module is needed.
 
 The dependency instructions already use an absolute `SKILL_ROOT`. Explain that this is the
 installed skill directory. Weekly instructions must similarly qualify helper paths, because
-the report project's working directory need not be the skill directory. The binary's offline
+the report project's working directory need not be the skill directory. Invoke the three weekly
+shell helpers through `sh`, because extracted files need not have executable permissions.
+Document the snapshot builder's six jq bindings and use `-L` for the escaping module.
+Extract `.data` from `query show --json` before fingerprinting; a renamed query definition
+with otherwise equal scope retains its baseline when both runs fingerprint the extracted definition.
+Histories made from whole envelopes remain incompatible and establish a new baseline; do not migrate
+or accept a second fingerprint form. The smoke fixture starts with two CLI
+envelopes differing only in display name and exercises that exact extraction pipeline. The binary's offline
 installer delivers helpers; executing collection against Bugzilla still requires connectivity.
 
 Add one installed-runtime smoke test to the existing agent-skills runner. Copy the compiled
