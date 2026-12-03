@@ -261,9 +261,14 @@ jobs:
           if ($listed -notcontains "${composition}: test") {
             throw "Missing portable editor test: $composition"
           }
-          cargo test --locked --features test-helpers --lib $interaction --quiet
+          $tempRoot = Join-Path $env:RUNNER_TEMP "bzr-éditeur"
+          New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
+          $env:TMP = $tempRoot
+          $env:TEMP = $tempRoot
+          cargo test --locked --features test-helpers --lib $interaction --quiet -- --include-ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked --features test-helpers --lib $composition --quiet -- --exact
+          cargo test --locked --features test-helpers --lib $composition --quiet -- --exact `
+            --include-ignored
       - name: Test native credential helper lifecycle
         run: cargo test --locked --features test-helpers --test credential_command
 

@@ -45,7 +45,7 @@ fn tempfile_create_error_names_temp_path() {
 
 fn install_fake_editor(contents: &str) -> (tempfile::TempDir, PathBuf) {
     let mut builder = tempfile::Builder::new();
-    builder.prefix("bzr editor fixture ");
+    builder.prefix("bzr éditeur fixture ");
     #[cfg(unix)]
     builder.permissions(std::fs::Permissions::from_mode(0o700));
     let dir = builder.tempdir().unwrap();
@@ -70,12 +70,13 @@ printf 'edited content\n' > "$0.edited"
 mv "$0.edited" "$1"
 printf '%s' "$1" > "$0.draft-path"
 "#;
+    // The controlled ASCII draft filename avoids cmd's output code page.
     #[cfg(windows)]
     let contents = concat!(
         "@echo off\r\n",
         "> \"%~dp0editor.edited\" echo edited content\r\n",
         "move /y \"%~dp0editor.edited\" \"%~1\" >nul\r\n",
-        "> \"%~dp0editor.draft-path\" <nul set /p \"=%~1\"\r\n",
+        "> \"%~dp0editor.draft-path\" <nul set /p \"=%~nx1\"\r\n",
         "exit /b 0\r\n",
     );
     let (script_dir, script) = install_fake_editor(contents);
@@ -101,7 +102,11 @@ printf '%s' "$1" > "$0.draft-path"
         }
     }
     let draft = std::fs::read_to_string(script_dir.path().join("editor.draft-path")).unwrap();
-    assert!(!std::path::Path::new(&draft).exists());
+    #[cfg(windows)]
+    let draft = std::env::temp_dir().join(draft);
+    #[cfg(unix)]
+    let draft = PathBuf::from(draft);
+    assert!(!draft.exists());
 }
 
 #[test]
@@ -141,7 +146,7 @@ fn launch_propagates_editor_failure_as_input_validation() {
     #[cfg(windows)]
     let contents = concat!(
         "@echo off\r\n",
-        "> \"%~dp0editor.draft-path\" <nul set /p \"=%~1\"\r\n",
+        "> \"%~dp0editor.draft-path\" <nul set /p \"=%~nx1\"\r\n",
         "exit /b 1\r\n",
     );
     let (script_dir, script) = install_fake_editor(contents);
@@ -152,6 +157,10 @@ fn launch_propagates_editor_failure_as_input_validation() {
 
     let result = super::launch("initial\n", "test fail");
     let draft = std::fs::read_to_string(script_dir.path().join("editor.draft-path")).unwrap();
+    #[cfg(windows)]
+    let draft = std::env::temp_dir().join(draft);
+    #[cfg(unix)]
+    let draft = PathBuf::from(draft);
 
     #[cfg(unix)]
     let contents = "#!/bin/sh\nrm \"$1\"\nexit 1\n";
@@ -175,7 +184,7 @@ fn launch_propagates_editor_failure_as_input_validation() {
             std::env::remove_var("EDITOR");
         }
     }
-    assert!(!std::path::Path::new(&draft).exists());
+    assert!(!draft.exists());
     for result in [result, cleanup_failure] {
         let err = result.unwrap_err();
         assert!(

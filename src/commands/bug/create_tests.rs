@@ -935,7 +935,7 @@ fn build_editor_template_includes_template_description_body() {
 /// Write a fake `$EDITOR` with a deterministic summary and description.
 fn install_fake_editor() -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::Builder::new()
-        .prefix("bzr bug editor ")
+        .prefix("bzr bug éditeur ")
         .tempdir()
         .unwrap();
     let script = dir.path().join(if cfg!(windows) {
