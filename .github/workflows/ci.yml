@@ -238,6 +238,41 @@ jobs:
           key: aarch64-pc-windows-msvc
       - name: Check
         run: cargo check --locked --target aarch64-pc-windows-msvc
+      - name: Compile native library tests
+        run: cargo test --locked --features test-helpers --lib --no-run
+      - name: Test native editor fixtures
+        shell: pwsh
+        run: |
+          $listed = cargo test --locked --features test-helpers --lib -- --list
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $interaction = "commands::runtime::interaction::editor::tests::"
+          $expected = @(
+            "tempfile_writes_initial_content_and_cleans_up_on_drop",
+            "tempfile_uses_unique_paths_for_live_files_with_same_prefix",
+            "tempfile_create_error_names_temp_path",
+            "launch_returns_post_edit_content_via_fake_editor",
+            "launch_error_names_editor_command",
+            "launch_propagates_editor_failure_as_input_validation",
+            "edit_file_reports_invalid_utf8_in_saved_draft"
+          )
+          foreach ($test in $expected) {
+            if ($listed -cnotcontains "${interaction}${test}: test") {
+              throw "Missing portable editor test: ${interaction}${test}"
+            }
+          }
+          $composition = "commands::bug::create::tests::" +
+            "run_editor_flow_returns_parsed_editor_output"
+          if ($listed -cnotcontains "${composition}: test") {
+            throw "Missing portable editor test: $composition"
+          }
+          $tempRoot = Join-Path $env:RUNNER_TEMP "bzr-éditeur"
+          New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
+          $env:TMP = $tempRoot
+          $env:TEMP = $tempRoot
+          cargo test --locked --features test-helpers --lib $interaction --quiet -- --include-ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --features test-helpers --lib $composition --quiet -- --exact `
+            --include-ignored
       - name: Test native credential helper lifecycle
         run: cargo test --locked --features test-helpers --test credential_command
 
