@@ -261,6 +261,19 @@ else
   [[ $FAIL_COUNT -gt 0 ]] || test_fail "foreign skill changed during refusal"
 fi
 
+SKILLS_FILE="$FUNC_CONFIG_DIR/skills-regular-file"
+mkdir -p "$SKILLS_FILE/.agents/skills"
+printf 'preserve me\n' >"$SKILLS_FILE/.agents/skills/bzr-reference"
+test_begin "skills-install-preserves-regular-file-target" "skills install preserves a regular-file target"
+run_bzr skills install --agent codex --project "$SKILLS_FILE"
+if assert_failure &&
+  [[ -f "$SKILLS_FILE/.agents/skills/bzr-reference" ]] &&
+  [[ $(cat "$SKILLS_FILE/.agents/skills/bzr-reference") == "preserve me" ]]; then
+  test_pass
+else
+  [[ $FAIL_COUNT -gt 0 ]] || test_fail "regular-file target changed during refusal"
+fi
+
 SKILLS_SYMLINK="$FUNC_CONFIG_DIR/skills-symlink"
 SKILLS_SYMLINK_TARGET="$FUNC_CONFIG_DIR/skills-symlink-target"
 mkdir "$SKILLS_SYMLINK" "$SKILLS_SYMLINK_TARGET"

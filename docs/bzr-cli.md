@@ -2763,6 +2763,10 @@ destination component; there is no force flag. Successful table output names eac
 skill and destination. JSON uses the normal envelope, while NDJSON emits one bare
 compact result object.
 
+Run one installer at a time per destination. A failed restore reports the locations
+of recoverable files. After successful activation, a backup cleanup warning leaves
+the installed skill active.
+
 For a machine without `bzr`, the standalone installers in
 [`agent-skills/`](../agent-skills/) fetch `main` by default. Set `BZR_SKILL_REF` to a
 tag or commit for a pinned standalone payload. That path is intentionally independent

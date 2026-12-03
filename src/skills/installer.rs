@@ -1,5 +1,10 @@
 //! Safe installation of the skill payload embedded in the running binary.
 
+#[path = "replacement.rs"]
+mod replacement;
+#[path = "installer_transaction.rs"]
+mod transaction;
+
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::hash::BuildHasher as _;
@@ -48,6 +53,10 @@ struct ResolvedDestination {
 }
 
 trait FileOperations {
+    fn symlink_metadata(&mut self, path: &Path) -> std::io::Result<fs::Metadata> {
+        fs::symlink_metadata(path)
+    }
+
     fn create_dir(&mut self, path: &Path) -> std::io::Result<()>;
     fn write_new(&mut self, path: &Path, bytes: &[u8]) -> std::io::Result<()>;
     fn rename(&mut self, from: &Path, to: &Path) -> std::io::Result<()>;
@@ -109,7 +118,7 @@ fn install_with_ops<O: FileOperations>(
     for destination in &destinations {
         let mut installed = Vec::new();
         for skill in &skills {
-            if let Err(error) = install_skill(destination, skill, ops, &mut warnings) {
+            if let Err(error) = transaction::install_skill(destination, skill, ops, &mut warnings) {
                 let error = append_installed(error, &installed_pairs);
                 return Err(release_after_error(error, &mut locks, ops));
             }
@@ -175,11 +184,8 @@ fn destinations_for(
 
 fn preflight_destination(root: &Path, destination: &Path, skills: &[&str]) -> Result<()> {
     validate_components(root, destination)?;
-    if !destination.exists() {
-        return Ok(());
-    }
     for skill in skills {
-        validate_target(&destination.join(skill), skill)?;
+        inspect_target(&destination.join(skill), skill, &mut StdFileOperations)?;
     }
     Ok(())
 }
@@ -192,7 +198,7 @@ fn authoritative_preflight(
     for destination in destinations {
         validate_components(root, &destination.path)?;
         for skill in skills {
-            validate_target(&destination.path.join(skill), skill)?;
+            inspect_target(&destination.path.join(skill), skill, &mut StdFileOperations)?;
         }
     }
     Ok(())
@@ -216,9 +222,10 @@ fn validate_components(root: &Path, destination: &Path) -> Result<()> {
         };
         current.push(component);
         match fs::symlink_metadata(&current) {
-            Ok(metadata) if metadata.file_type().is_symlink() => {
+            Ok(metadata) if is_link(&metadata) => {
                 return Err(BzrError::DataIntegrity(format!(
-                    "refusing skill destination '{}': component '{}' is a symbolic link",
+                    "refusing skill destination '{}': component '{}' is a symbolic link \
+                     or reparse point",
                     destination.display(),
                     current.display()
                 )));
@@ -259,7 +266,7 @@ fn ensure_destination<O: FileOperations>(
         };
         current.push(component);
         match fs::symlink_metadata(&current) {
-            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            Ok(metadata) if is_link(&metadata) || !metadata.is_dir() => {
                 return Err(BzrError::DataIntegrity(format!(
                     "refusing destination component changed during creation: '{}'",
                     current.display()
@@ -286,9 +293,9 @@ fn ensure_destination<O: FileOperations>(
 fn validate_concurrently_created_directory(path: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|error| io_error("inspect concurrently created directory", path, error))?;
-    if metadata.file_type().is_symlink() {
+    if is_link(&metadata) {
         return Err(BzrError::DataIntegrity(format!(
-            "refusing concurrently created destination '{}': path is a symbolic link",
+            "refusing concurrently created destination '{}': symbolic link or reparse point",
             path.display()
         )));
     }
@@ -301,51 +308,76 @@ fn validate_concurrently_created_directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn validate_target(target: &Path, skill: &str) -> Result<()> {
-    let metadata = match fs::symlink_metadata(target) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(io_error("inspect skill target", target, error)),
+// Windows directory junctions and other reparse points need not be symbolic links.
+fn is_link(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.file_type().is_symlink()
+    }
+}
+
+fn entry_metadata(
+    path: &Path,
+    ops: &mut impl FileOperations,
+) -> std::io::Result<Option<fs::Metadata>> {
+    match ops.symlink_metadata(path) {
+        Ok(metadata) => Ok(Some(metadata)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// True for a managed directory, false for a genuinely absent target.
+fn inspect_target(target: &Path, skill: &str, ops: &mut impl FileOperations) -> Result<bool> {
+    let Some(metadata) = entry_metadata(target, ops)
+        .map_err(|error| io_error("inspect skill target", target, error))?
+    else {
+        return Ok(false);
     };
-    if metadata.file_type().is_symlink() {
+    if is_link(&metadata) {
         return Err(BzrError::DataIntegrity(format!(
-            "refusing skill target '{}': target is a symbolic link",
+            "refusing skill target '{}': target is a symbolic link or reparse point",
             target.display()
         )));
     }
-    if !metadata.is_dir() || !has_valid_sentinel(target, skill) {
+    if !metadata.is_dir() {
+        return Err(BzrError::DataIntegrity(format!(
+            "refusing foreign skill target '{}': target is not a directory",
+            target.display()
+        )));
+    }
+    if !has_valid_sentinel(target, skill, ops)? {
         return Err(BzrError::DataIntegrity(format!(
             "refusing foreign skill target '{}': ownership sentinel is invalid",
             target.display()
         )));
     }
-    Ok(())
+    Ok(true)
 }
 
-fn has_valid_sentinel(target: &Path, skill: &str) -> bool {
+fn has_valid_sentinel(target: &Path, skill: &str, ops: &mut impl FileOperations) -> Result<bool> {
     let path = target.join(SENTINEL);
-    let Ok(metadata) = fs::symlink_metadata(&path) else {
-        return false;
+    let Some(metadata) = entry_metadata(&path, ops)
+        .map_err(|error| io_error("inspect ownership sentinel", &path, error))?
+    else {
+        return Ok(false);
     };
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return false;
+    if is_link(&metadata) || !metadata.is_file() || metadata.len() > SENTINEL_MAX_BYTES as u64 {
+        return Ok(false);
     }
-    if metadata.len() > SENTINEL_MAX_BYTES as u64 {
-        return false;
-    }
-    let Ok(file) = File::open(path) else {
-        return false;
-    };
+    let file =
+        File::open(&path).map_err(|error| io_error("open ownership sentinel", &path, error))?;
     let mut bytes = Vec::with_capacity(SENTINEL_MAX_BYTES + 1);
-    if file
-        .take((SENTINEL_MAX_BYTES + 1) as u64)
+    file.take((SENTINEL_MAX_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
-        .is_err()
-        || bytes.len() > SENTINEL_MAX_BYTES
-    {
-        return false;
-    }
-    parse_sentinel(&bytes, skill)
+        .map_err(|error| io_error("read ownership sentinel", &path, error))?;
+    Ok(bytes.len() <= SENTINEL_MAX_BYTES && parse_sentinel(&bytes, skill))
 }
 
 fn parse_sentinel(bytes: &[u8], skill: &str) -> bool {
@@ -665,28 +697,6 @@ fn acquire_all_locks<O: FileOperations>(
     Ok(locks)
 }
 
-fn install_skill<O: FileOperations>(
-    destination: &ResolvedDestination,
-    skill: &str,
-    ops: &mut O,
-    warnings: &mut Vec<String>,
-) -> Result<()> {
-    let target = destination.path.join(skill);
-    let stage = temporary_path(&destination.path, "stage", skill);
-    fs::create_dir(&stage).map_err(|error| io_error("create skill stage", &stage, error))?;
-    if let Err(error) = write_staged_skill(&stage, skill, ops) {
-        return Err(clean_stage_after_error(error, &stage, ops));
-    }
-    if let Err(error) = ops.before_final_target_check(&target) {
-        let error = io_error("prepare final skill target check", &target, error);
-        return Err(clean_stage_after_error(error, &stage, ops));
-    }
-    if let Err(error) = validate_target(&target, skill) {
-        return Err(clean_stage_after_error(error, &stage, ops));
-    }
-    replace_target(&target, &stage, skill, ops, warnings)
-}
-
 fn write_staged_skill<O: FileOperations>(stage: &Path, skill: &str, ops: &mut O) -> Result<()> {
     for file in embedded::files() {
         let Some(relative) = file.relative_path.strip_prefix(skill) else {
@@ -713,7 +723,7 @@ fn write_staged_skill<O: FileOperations>(stage: &Path, skill: &str, ops: &mut O)
     let entrypoint = stage.join("SKILL.md");
     let metadata = fs::symlink_metadata(&entrypoint)
         .map_err(|error| io_error("verify staged SKILL.md", &entrypoint, error))?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
+    if is_link(&metadata) || !metadata.is_file() {
         return Err(BzrError::DataIntegrity(format!(
             "staged skill is missing a regular SKILL.md: '{}'",
             entrypoint.display()
@@ -740,7 +750,7 @@ fn ensure_stage_parent(stage: &Path, parent: &Path) -> Result<()> {
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 let metadata = fs::symlink_metadata(&current)
                     .map_err(|error| io_error("inspect staged directory", &current, error))?;
-                if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                if is_link(&metadata) || !metadata.is_dir() {
                     return Err(BzrError::DataIntegrity(format!(
                         "staged path is not a directory: '{}'",
                         current.display()
@@ -751,114 +761,6 @@ fn ensure_stage_parent(stage: &Path, parent: &Path) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn replace_target<O: FileOperations>(
-    target: &Path,
-    stage: &Path,
-    skill: &str,
-    ops: &mut O,
-    warnings: &mut Vec<String>,
-) -> Result<()> {
-    let exists = fs::symlink_metadata(target).is_ok();
-    if !exists {
-        return ops
-            .rename(stage, target)
-            .map_err(|error| io_error("activate staged skill", target, error))
-            .map_err(|error| clean_stage_after_error(error, stage, ops));
-    }
-
-    let parent = target.parent().ok_or_else(|| {
-        BzrError::DataIntegrity(format!(
-            "skill target has no parent: '{}'",
-            target.display()
-        ))
-    })?;
-    let aside = temporary_path(parent, "old", skill);
-    if let Err(error) = ops.rename(target, &aside) {
-        let error = io_error("move existing skill aside", target, error);
-        return Err(clean_stage_after_error(error, stage, ops));
-    }
-    if let Err(error) = validate_target(&aside, skill) {
-        return Err(restore_detached_target(
-            error,
-            &DetachedTarget {
-                target,
-                stage,
-                aside: &aside,
-            },
-            "restored foreign content",
-            ops,
-        ));
-    }
-    if let Err(error) = ops.rename(stage, target) {
-        let activation = io_error("activate staged skill", target, error);
-        return Err(restore_detached_target(
-            activation,
-            &DetachedTarget {
-                target,
-                stage,
-                aside: &aside,
-            },
-            "restored previous content",
-            ops,
-        ));
-    }
-    if let Err(error) = ops.remove_dir_all(&aside) {
-        warnings.push(format!(
-            "installed '{skill}' at '{}' but could not remove residual aside '{}': {error}; \
-             verify the installed target, then remove the aside",
-            target.display(),
-            aside.display()
-        ));
-    }
-    Ok(())
-}
-
-struct DetachedTarget<'a> {
-    target: &'a Path,
-    stage: &'a Path,
-    aside: &'a Path,
-}
-
-fn restore_detached_target<O: FileOperations>(
-    failure: BzrError,
-    detached: &DetachedTarget<'_>,
-    restored_detail: &str,
-    ops: &mut O,
-) -> BzrError {
-    match ops.rename(detached.aside, detached.target) {
-        Ok(()) => {
-            let error = append_detail(failure, restored_detail);
-            clean_stage_after_error(error, detached.stage, ops)
-        }
-        Err(restore_error) => append_detail(
-            failure,
-            &format!(
-                "restore failed: {restore_error}; detached content remains at '{}'; staged \
-                 content remains at '{}'",
-                detached.aside.display(),
-                detached.stage.display()
-            ),
-        ),
-    }
-}
-
-fn clean_stage_after_error<O: FileOperations>(
-    error: BzrError,
-    stage: &Path,
-    ops: &mut O,
-) -> BzrError {
-    match ops.remove_dir_all(stage) {
-        Ok(()) => error,
-        Err(cleanup_error) => append_detail(
-            error,
-            &format!(
-                "could not remove residual stage '{}': {cleanup_error}",
-                stage.display()
-            ),
-        ),
-    }
 }
 
 fn temporary_path(parent: &Path, kind: &str, skill: &str) -> PathBuf {

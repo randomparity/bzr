@@ -70,6 +70,11 @@ terminal is required; the piped form must pass `--agent`). Other flags:
 `--dry-run`, `--force` (overwrite a foreign same-named folder), `--uninstall`,
 `--list`. Windows: `install.ps1` with the same options.
 
+Run one installer at a time per destination. Force only permits replacing a foreign
+directory. Regular files and symlinks are refused. If a move has an uncertain
+outcome, the installer preserves recoverable bytes and reports their locations.
+A backup cleanup warning leaves the installed skill active.
+
 The skills call the real `bzr` binary — install it from
 <https://github.com/randomparity/bzr> if you have not.
 

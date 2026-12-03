@@ -17,27 +17,44 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
-assert_current_binary_sentinel() {
-  path=$1
-  assert_contains "binary sentinel manager" "$(cat "$path")" "managed-by: bzr-skill"
-  assert_contains "binary sentinel version" "$(cat "$path")" "source-version:"
-  assert_contains "binary sentinel commit" "$(cat "$path")" "source-commit:"
+install_with() {
+  case "$1" in
+  rust) "$BZR_BIN" skills install --agent standard --project "$2" ;;
+  posix) BZR_SKILL_DEST_ROOT="$2" "$INSTALL_SH" --agent standard ;;
+  powershell) BZR_SKILL_DEST_ROOT="$2" pwsh -NoProfile -File "$INSTALL_PS1" -Agent standard ;;
+  esac
 }
 
-# A real POSIX standalone install is accepted and replaced by the binary.
-root="$TEST_ROOT/posix"
-mkdir "$root"
-BZR_SKILL_DEST_ROOT="$root" "$INSTALL_SH" --agent standard >/dev/null 2>&1
-printf 'standalone marker\n' >"$root/.agents/skills/bzr-reference/standalone-only.txt"
-"$BZR_BIN" skills install --agent standard --project "$root" >/dev/null
-assert_no_path "binary replaced POSIX standalone payload" \
-  "$root/.agents/skills/bzr-reference/standalone-only.txt"
-assert_file "binary replacement kept nested content" \
-  "$root/.agents/skills/bzr-reference/reference/commands.md"
-assert_current_binary_sentinel \
-  "$root/.agents/skills/bzr-reference/$SENTINEL"
+installers="rust posix"
+if command -v pwsh >/dev/null 2>&1; then
+  installers="$installers powershell"
+else
+  printf 'skip: pwsh unavailable; exercising BOM+CRLF sentinel separately\n'
+fi
 
-# Always exercise the exact PowerShell byte grammar, even without pwsh.
+for producer in $installers; do
+  for consumer in $installers; do
+    pair="$producer-to-$consumer"
+    root="$TEST_ROOT/$pair with spaces"
+    target="$root/.agents/skills/bzr-reference"
+    mkdir "$root"
+    install_with "$producer" "$root" >/dev/null
+    printf 'obsolete bytes\n' >"$target/obsolete.txt"
+    install_with "$consumer" "$root" >/dev/null
+    assert_no_path "$pair removed stale files" "$target/obsolete.txt"
+    assert_file "$pair installed nested bytes" "$target/reference/commands.md"
+    if cmp -s "$HERE/../../content/skills/bzr-reference/SKILL.md" "$target/SKILL.md"; then
+      _pass "$pair installed canonical bytes"
+    else
+      _fail "$pair installed canonical bytes" "Content differed at $target/SKILL.md"
+    fi
+    assert_contains "$pair sentinel manager" "$(cat "$target/$SENTINEL")" "managed-by: bzr-skill"
+    assert_contains "$pair sentinel version" "$(cat "$target/$SENTINEL")" "source-version:"
+    assert_contains "$pair sentinel commit" "$(cat "$target/$SENTINEL")" "source-commit:"
+  done
+done
+
+# Windows PowerShell 5.1 writes a BOM and CRLF, even when pwsh 7 is absent.
 printf '%b%b%b%b' \
   '\357\273\277managed-by: bzr-skill\r\n' \
   'installed-skill: bzr-reference\r\n' \
@@ -45,21 +62,6 @@ printf '%b%b%b%b' \
   'source-commit: fixture\r\n' \
   >"$root/.agents/skills/bzr-reference/$SENTINEL"
 "$BZR_BIN" skills install --agent standard --project "$root" >/dev/null
-assert_current_binary_sentinel \
-  "$root/.agents/skills/bzr-reference/$SENTINEL"
-
-# When PowerShell is available, exercise its real writer too.
-if command -v pwsh >/dev/null 2>&1; then
-  root="$TEST_ROOT/powershell"
-  mkdir "$root"
-  BZR_SKILL_DEST_ROOT="$root" pwsh -NoProfile -File "$INSTALL_PS1" -Agent standard \
-    >/dev/null
-  printf 'powershell marker\n' >"$root/.agents/skills/bzr-reference/powershell-only.txt"
-  "$BZR_BIN" skills install --agent standard --project "$root" >/dev/null
-  assert_no_path "binary replaced PowerShell standalone payload" \
-    "$root/.agents/skills/bzr-reference/powershell-only.txt"
-  assert_current_binary_sentinel \
-    "$root/.agents/skills/bzr-reference/$SENTINEL"
-else
-  printf 'skip: pwsh unavailable; checked BOM+CRLF fixture covered\n'
-fi
+assert_contains "binary replaced BOM+CRLF sentinel" "$(cat "$target/$SENTINEL")" "source-version:"
+assert_not_contains "binary refreshed BOM+CRLF sentinel" "$(cat "$target/$SENTINEL")" "fixture"
+report "installer-cli-compat-test"

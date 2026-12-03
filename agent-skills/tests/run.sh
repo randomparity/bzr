@@ -20,6 +20,10 @@ else
   rc=1
 fi
 
+# Generated native installer flows
+python3 "$HERE/../../tools/generate-skill-replacement.py" --check || rc=1
+run "replacement-drift-test.sh"
+
 # Content checks
 sh "$HERE/validate-skills.sh" || rc=1
 sh "$HERE/drift-check.sh" || rc=1

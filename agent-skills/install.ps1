@@ -1,14 +1,10 @@
 #Requires -Version 5
 # bzr-skill installer (PowerShell). Copies skill folders into agent skill directories.
 #
-# PARITY GAP: Unlike install.sh, this script does NOT take a mkdir-based concurrency lock.
-# Windows installs are assumed to be single-user/interactive, so concurrent runs are not
-# expected. The POSIX version uses mkdir-based locking to guard against races. If this
-# script is ever invoked from automation or CI that may run it in parallel, add a
-# mutex-based lock here.
+# Run one installer at a time per destination, including bzr skills install.
 [CmdletBinding()]
 param(
-    [ValidateSet('standard', 'bob', 'codex', 'claude', 'all')]
+    [ValidateSet('standard', 'bob', 'codex', 'claude', 'all', '--Help')]
     [string]$Agent,
     [switch]$DryRun,
     [switch]$Force,
@@ -19,9 +15,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $script:Failed = $false
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$SkillsSrc = Join-Path (Split-Path -Parent $ScriptDir) 'content/skills'
-$VersionFile = Join-Path $ScriptDir 'VERSION'
+$ScriptDir = if ($MyInvocation.MyCommand -is [Management.Automation.ExternalScriptInfo]) {
+    Split-Path -Parent $MyInvocation.MyCommand.Path
+}
+$script:SkillsSrc = if ($ScriptDir) { Join-Path (Split-Path -Parent $ScriptDir) 'content/skills' }
+$script:VersionFile = if ($ScriptDir) { Join-Path $ScriptDir 'VERSION' }
 $Sentinel = '.bzr-skill-managed'
 $SkillNames = @('bzr-reference', 'bzr-setup', 'bzr-file-bug', 'bzr-triage-bug', 'bzr-search-report', 'bzr-bulk-triage')
 $DestRoot = if ($env:BZR_SKILL_DEST_ROOT) { $env:BZR_SKILL_DEST_ROOT } else { $HOME }
@@ -64,8 +62,8 @@ function Get-Destinations {
 }
 
 function Get-SourceVersion {
-    if (Test-Path $VersionFile) {
-        (Get-Content $VersionFile -First 1).Trim()
+    if ($VersionFile -and (Test-Path -LiteralPath $VersionFile)) {
+        (Get-Content -LiteralPath $VersionFile -First 1).Trim()
     } else {
         'unknown'
     }
@@ -84,7 +82,7 @@ function Resolve-SkillsSrc {
     $url = if ($env:BZR_SKILL_TARBALL_URL) { $env:BZR_SKILL_TARBALL_URL } `
         else { "https://codeload.github.com/randomparity/bzr/zip/$ref" }
 
-    if (-not $env:BZR_SKILL_TARBALL_URL -and -not $env:BZR_SKILL_REF) {
+    if ($SkillsSrc -and -not $env:BZR_SKILL_TARBALL_URL -and -not $env:BZR_SKILL_REF) {
         if (Test-Path (Join-Path $SkillsSrc 'bzr-reference') -PathType Container) { return }
     }
 
@@ -130,11 +128,22 @@ function Test-Owned {
     Test-Path (Join-Path $Folder $Sentinel)
 }
 
+# Read the directory entry itself, including dangling links. Permission and I/O
+# errors propagate to the caller, which knows whether the old tree is detached.
+function Get-EntryAttributes {
+    param([string]$Path)
+    try {
+        return [IO.File]::GetAttributes($Path)
+    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+        return $null
+    }
+}
+
 function Test-IsSymlink {
     param([string]$Path)
-    $item = Get-Item $Path -Force -ErrorAction SilentlyContinue
-    if (-not $item) { return $false }
-    return [bool]($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
+    $nativePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $attributes = Get-EntryAttributes $nativePath
+    return [bool]($attributes -band [IO.FileAttributes]::ReparsePoint)
 }
 
 # SECURITY GUARD: Refuse if the destination dir or any ancestor down from DestRoot is a
@@ -145,15 +154,12 @@ function Assert-NoSymlinkPath {
     param([string]$Dir)
     $d = $Dir
     $root = [IO.Path]::GetPathRoot($d)
-    while ($d -and $d -ne $DestRoot -and $d -ne $root) {
+    while ($d) {
         if (Test-IsSymlink $d) {
-            throw "refusing ${Dir}: ancestor '$d' is a symlink/reparse-point (escape guard)"
+            throw "refusing ${Dir}: '$d' is a symlink/reparse-point (escape guard)"
         }
+        if ($d -eq $DestRoot -or $d -eq $root) { break }
         $d = Split-Path -Parent $d
-    }
-    # Also check the directory itself (leaf guard)
-    if (Test-IsSymlink $Dir) {
-        throw "refusing ${Dir}: destination itself is a symlink/reparse-point (escape guard)"
     }
 }
 
@@ -164,7 +170,7 @@ function Write-Sentinel {
         "installed-skill: $Skill",
         "source-version: $(Get-SourceVersion)",
         "source-commit: $(Get-SourceCommit)"
-    ) | Set-Content -Path (Join-Path $Folder $Sentinel) -Encoding UTF8
+    ) | Set-Content -LiteralPath (Join-Path $Folder $Sentinel) -Encoding UTF8
 }
 
 function Write-InstallError {
@@ -174,70 +180,237 @@ function Write-InstallError {
     [Console]::Error.WriteLine("install: ERROR $Message")
 }
 
+function Protect-ReplacementWorkspace {
+    param([string]$Path)
+    if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
+        $acl = Get-Acl -LiteralPath $Path
+        $acl.SetAccessRuleProtection($true, $false)
+        $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $rule = [Security.AccessControl.FileSystemAccessRule]::new($owner, 'FullControl', 'Allow')
+        $acl.AddAccessRule($rule)
+        Set-Acl -LiteralPath $Path -AclObject $acl
+    } else {
+        & chmod 700 $Path
+        if ($LASTEXITCODE -ne 0) { throw "chmod 700 '$Path' exited $LASTEXITCODE" }
+    }
+}
+
+function Test-ReplacementCandidate {
+    param($Context, [string]$Path, [switch]$Detached)
+    $attributes = Get-EntryAttributes $Path
+    if ($null -eq $attributes) {
+        if ($Detached) {
+            $Context.Diagnostics.Add("detached entry missing at '$Path'")
+            return 'unknown'
+        }
+        return 'absent'
+    }
+    if ($attributes -band [IO.FileAttributes]::ReparsePoint) {
+        $Context.Diagnostics.Add("refusing symlink/reparse-point '$Path'")
+        return 'failed'
+    }
+    if (-not ($attributes -band [IO.FileAttributes]::Directory)) {
+        $Context.Diagnostics.Add("refusing non-directory '$Path'")
+        return 'failed'
+    }
+    if (-not $Force -and $null -eq (Get-EntryAttributes (Join-Path $Path $Sentinel))) {
+        $Context.Diagnostics.Add("refusing foreign folder '$Path' (no sentinel); use -Force")
+        return 'failed'
+    }
+    return 'ok'
+}
+
+function Move-ReplacementEntry {
+    param([string]$From, [string]$To, [IO.FileAttributes]$Attributes)
+    # Unlike Move-Item, these primitives always use the exact destination name.
+    if ($Attributes -band [IO.FileAttributes]::Directory) {
+        [IO.Directory]::Move($From, $To)
+    } else {
+        [IO.File]::Move($From, $To)
+    }
+}
+
+function Invoke-ReplacementMove {
+    param($Context, [string]$From, [string]$To)
+    $source = Get-EntryAttributes $From
+    if ($null -eq $source) {
+        $Context.Diagnostics.Add("move '$From' to '$To': source missing")
+        return 'unknown'
+    }
+    if ($null -ne (Get-EntryAttributes $To)) {
+        $Context.Diagnostics.Add("move '$From' to '$To': destination occupied")
+        return 'failed'
+    }
+    try {
+        Move-ReplacementEntry $From $To $source
+        return 'ok'
+    } catch {
+        $Context.Diagnostics.Add("move '$From' to '$To': $_")
+        if ($null -ne (Get-EntryAttributes $From) -and $null -eq (Get-EntryAttributes $To)) {
+            return 'failed'
+        }
+        return 'unknown'
+    }
+}
+
+function Remove-ReplacementTree {
+    param([string]$Path)
+    # Directory.Delete removes nested directory reparse points as entries, including
+    # on Windows PowerShell 5, where recursive provider removal can follow them.
+    [IO.Directory]::Delete($Path, $true)
+}
+
+function Invoke-ReplacementOperation {
+    param($Context, [string]$State)
+    try {
+        switch ($State) {
+            'inspect' { return Test-ReplacementCandidate $Context $Context.Target }
+            'detach' { return Invoke-ReplacementMove $Context $Context.Target $Context.Aside }
+            'recheck' { return Test-ReplacementCandidate $Context $Context.Aside -Detached }
+            { $_ -in 'activate_new', 'activate_existing' } {
+                return Invoke-ReplacementMove $Context $Context.Stage $Context.Target
+            }
+            'restore' { return Invoke-ReplacementMove $Context $Context.Aside $Context.Target }
+            { $_ -in 'clean_stage', 'discard_aside' } {
+                $path = if ($State -eq 'clean_stage') { $Context.Stage } else { $Context.Aside }
+                try {
+                    Remove-ReplacementTree $path
+                    return 'ok'
+                } catch {
+                    $Context.Diagnostics.Add("remove '$path': $_")
+                    if ($null -eq (Get-EntryAttributes $path)) { return 'unknown' }
+                    return 'failed'
+                }
+            }
+            default { throw "unexpected operation '$State'" }
+        }
+    } catch {
+        $Context.Diagnostics.Add("${State}: $_")
+        if ($State -eq 'inspect') { return 'failed' }
+        return 'unknown'
+    }
+}
+
+function Format-ReplacementLocations {
+    param($Context)
+    foreach ($name in 'Target', 'Stage', 'Aside') {
+        $path = $Context[$name]
+        try {
+            $attributes = Get-EntryAttributes $path
+            $status = if ($null -eq $attributes) { 'absent' } else { "present ($attributes)" }
+        } catch {
+            $status = "uninspectable ($_)"
+        }
+        "${name} '$path' $status"
+    }
+}
+
+# BEGIN GENERATED REPLACEMENT
+function Get-ReplacementNext {
+    param([string]$State, [string]$Outcome)
+    switch ("${State}:$Outcome") {
+        'inspect:absent' { return 'activate_new' }
+        'inspect:ok' { return 'detach' }
+        'inspect:failed' { return 'clean_stage' }
+        'detach:ok' { return 'recheck' }
+        'detach:failed' { return 'clean_stage' }
+        'recheck:ok' { return 'activate_existing' }
+        'recheck:failed' { return 'restore' }
+        'activate_new:ok' { return 'success' }
+        'activate_new:failed' { return 'clean_stage' }
+        'activate_existing:ok' { return 'discard_aside' }
+        'activate_existing:failed' { return 'restore' }
+        'restore:ok' { return 'clean_stage' }
+        'restore:failed' { return 'preserve' }
+        'clean_stage:ok' { return 'failure' }
+        'clean_stage:failed' { return 'failure' }
+        'discard_aside:ok' { return 'success' }
+        'discard_aside:failed' { return 'warning' }
+        'discard_aside:unknown' { return 'warning' }
+        default { return 'preserve' }
+    }
+}
+# END GENERATED REPLACEMENT
+
 function Install-Skill {
     param([string]$Skill, [string]$Dest)
 
     $src = Join-Path $SkillsSrc $Skill
-    $target = Join-Path $Dest $Skill
-
-    if (-not (Test-Path $src -PathType Container)) {
-        Write-InstallError "source skill missing: $src"
+    $destPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Dest)
+    $workspace = Join-Path $destPath (".bzr-skill.$Skill." + [Guid]::NewGuid())
+    $context = @{
+        Target = Join-Path $destPath $Skill
+        Stage = Join-Path $workspace 'stage'
+        Aside = Join-Path $workspace 'aside'
+        Diagnostics = [Collections.Generic.List[string]]::new()
+    }
+    try {
+        # New-Item without -Force rejects a collision. Only the creator may clean it.
+        New-Item -ItemType Directory -Path $workspace -ErrorAction Stop | Out-Null
+    } catch {
+        Write-InstallError "reserve '$workspace': $_"
         return $false
     }
 
-    # Leaf symlink guard — unconditional, -Force does NOT bypass.
-    if (Test-IsSymlink $target) {
-        Write-InstallError "REFUSE ${target}: destination is a symlink/reparse-point (unconditional guard)"
-        return $false
-    }
-
-    # Foreign folder guard — bypassed by -Force.
-    if ((Test-Path $target) -and -not (Test-Owned $target) -and -not $Force) {
-        Write-InstallError "REFUSE ${target}: foreign folder (no sentinel); use -Force to overwrite"
-        return $false
-    }
-
-    $stage = Join-Path $Dest (".bzr-skill.stage.$Skill.$PID")
-    if (Test-Path $stage) {
-        Remove-Item $stage -Recurse -Force
-    }
-
-    Copy-Item $src $stage -Recurse
-    Write-Sentinel $stage $Skill
-
-    # Verify staged copy BEFORE touching original.
-    if (-not (Test-Path (Join-Path $stage 'SKILL.md'))) {
-        Remove-Item $stage -Recurse -Force
-        Write-InstallError "REFUSE ${Skill}: staged copy missing SKILL.md; aborting (original untouched)"
-        return $false
-    }
-
-    if (Test-Path $target) {
-        $aside = Join-Path $Dest (".bzr-skill.old.$Skill.$PID")
-        if (Test-Path $aside) { Remove-Item $aside -Recurse -Force }
-        Move-Item $target $aside
-        try {
-            Move-Item $stage $target
-            Remove-Item $aside -Recurse -Force
-        } catch {
-            # Restore original if the swap fails.
-            Move-Item $aside $target
-            if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-            Write-InstallError "ERROR replacing ${target}; restored original: $_"
-            return $false
+    try {
+        Protect-ReplacementWorkspace $workspace
+        Copy-Item -LiteralPath $src -Destination $context.Stage -Recurse -Force -ErrorAction Stop
+        $invalid = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
+        $staged = Get-EntryAttributes $context.Stage
+        if ($null -eq $staged -or -not ($staged -band [IO.FileAttributes]::Directory) -or
+            ($staged -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'staged copy requires a directory'
         }
-    } else {
-        Move-Item $stage $target
+        $marker = Get-EntryAttributes (Join-Path $context.Stage $Sentinel)
+        if ($null -ne $marker -and ($marker -band $invalid)) {
+            throw 'staged ownership sentinel must be a regular file'
+        }
+        Write-Sentinel $context.Stage $Skill
+        $entry = Get-EntryAttributes (Join-Path $context.Stage 'SKILL.md')
+        if ($null -eq $entry -or ($entry -band $invalid)) {
+            throw 'staged copy requires a regular SKILL.md'
+        }
+    } catch {
+        Write-InstallError "stage '$src' in '$workspace': $_"
+        try { Remove-ReplacementTree $workspace }
+        catch { Write-InstallError "clean staging workspace '$workspace': $_" }
+        return $false
     }
 
-    return (Test-Path (Join-Path $target 'SKILL.md'))
+    $state = 'inspect'
+    while ($state -notin 'success', 'failure', 'warning', 'preserve') {
+        $outcome = Invoke-ReplacementOperation $context $state
+        $next = Get-ReplacementNext $state ([string]$outcome)
+        if ($next -eq 'preserve') { $context.Diagnostics.Add("${state}: outcome '$outcome'") }
+        $state = $next
+    }
+    if ($state -eq 'preserve') {
+        $context.Diagnostics.Add((@(Format-ReplacementLocations $context) -join ', '))
+    } elseif ($state -ne 'warning') {
+        # Delete only an empty reservation. Failed cleanup can leave recoverable bytes.
+        try { [IO.Directory]::Delete($workspace) }
+        catch {
+            $context.Diagnostics.Add("remove empty workspace '$workspace': $_")
+        }
+    }
+    $message = $context.Diagnostics -join '; '
+    if ($state -in 'failure', 'preserve') {
+        Write-InstallError "replace '$($context.Target)': $message"
+        return $false
+    }
+    if ($message) {
+        [Console]::Error.WriteLine("install: WARNING installed '$($context.Target)': $message")
+    }
+    return $true
 }
 
 function Invoke-Install {
     param([string[]]$Dests)
 
     if (-not (Get-Command bzr -ErrorAction SilentlyContinue)) {
-        Write-Warning 'bzr not found on PATH; install it from https://github.com/randomparity/bzr'
+        [Console]::Error.WriteLine(
+            'install: WARNING bzr not found on PATH; install it from https://github.com/randomparity/bzr'
+        )
     }
 
     foreach ($dest in $Dests) {
@@ -249,9 +422,8 @@ function Invoke-Install {
             continue
         }
 
-        if (-not (Test-Path $dest)) {
-            New-Item -ItemType Directory -Path $dest -Force | Out-Null
-        }
+        $destPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dest)
+        [void][IO.Directory]::CreateDirectory($destPath)
 
         foreach ($s in $SkillNames) {
             if (Install-Skill $s $dest) {
@@ -339,7 +511,7 @@ function Invoke-List {
 }
 
 # Entry point
-if ($Help -or (-not $Agent -and -not $List)) {
+if ($Help -or $Agent -eq '--Help' -or (-not $Agent -and -not $List)) {
     Show-Usage
     return
 }

@@ -25,6 +25,8 @@ bzr-skill installer
 
 Usage: install.sh [--agent <target>] [--dry-run] [--force] [--uninstall] [--list] [--help]
 
+Run one installer at a time per destination.
+
 Targets (--agent):
   standard | bob | codex   -> $AGENTS_DIR
   claude                   -> $CLAUDE_DIR
@@ -235,54 +237,216 @@ source-commit: $(source_commit)
 EOF
 }
 
-# Install one skill folder into one destination. Returns non-zero on refusal/error.
-install_skill() {
-  skill="$1"
-  dest="$2"
-  src="$SKILLS_SRC/$skill"
-  target="$dest/$skill"
-  [ -d "$src" ] || die "source skill missing: $src"
-
-  if [ -L "$target" ]; then
-    printf 'install: REFUSE %s: destination is a symlink (unconditional guard)\n' "$target" >&2
-    return 1
-  fi
-  if [ -e "$target" ] && ! is_owned "$target"; then
-    if [ "$FORCE" -ne 1 ]; then
-      printf 'install: REFUSE %s: foreign folder (no sentinel); use --force to overwrite\n' "$target" >&2
-      return 1
-    fi
-  fi
-
-  stage="$dest/.bzr-skill.stage.$skill.$$"
-  rm -rf "$stage"
-  cp -R "$src" "$stage"
-  write_sentinel "$stage" "$skill"
-
-  # Verify the staged copy BEFORE touching the original; abort if incomplete.
-  if [ ! -f "$stage/SKILL.md" ]; then
-    rm -rf "$stage"
-    printf 'install: ERROR staged copy for %s missing SKILL.md; aborting (original untouched)\n' "$skill" >&2
-    return 1
-  fi
-
-  if [ -e "$target" ]; then
-    aside="$dest/.bzr-skill.old.$skill.$$"
-    rm -rf "$aside"
-    mv "$target" "$aside"
-    if mv "$stage" "$target"; then
-      rm -rf "$aside"
-    else
-      mv "$aside" "$target"
-      rm -rf "$stage"
-      printf 'install: ERROR replacing %s; restored original\n' "$target" >&2
-      return 1
-    fi
+# All leaf names passed here are fixed installer names, never find patterns.
+# test(1) alone cannot distinguish a missing entry from a failed metadata read.
+entry_kind() {
+  if [ -L "$1" ]; then
+    echo symlink
+  elif [ -d "$1" ]; then
+    echo directory
+  elif [ -f "$1" ]; then
+    echo file
+  elif [ -e "$1" ]; then
+    echo other
+  elif entry=$(CDPATH='' cd -P -- "${1%/*}" && find . ! -name . -prune -name "${1##*/}" -print) &&
+    [ -z "$entry" ]; then
+    echo absent
   else
-    mv "$stage" "$target"
+    echo unknown
   fi
-  return 0
 }
+
+replacement_error() {
+  detail="${detail:+$detail
+}$state: $1"
+}
+
+inspect_candidate() {
+  kind=$(entry_kind "$1")
+  outcome=failed
+  case "$kind" in
+  directory)
+    case "$(entry_kind "$1/$SENTINEL")" in
+    file) outcome=ok ;;
+    unknown)
+      outcome=unknown
+      replacement_error "cannot inspect $1/$SENTINEL"
+      ;;
+    symlink) replacement_error "REFUSE $1: sentinel is a symlink" ;;
+    *)
+      if [ "$FORCE" -eq 1 ]; then
+        outcome=ok
+      else
+        replacement_error "REFUSE $1: foreign folder (no sentinel); use --force to overwrite"
+      fi
+      ;;
+    esac
+    ;;
+  absent)
+    if [ "$state" = inspect ]; then
+      outcome=absent
+    else
+      outcome=unknown
+      replacement_error "detached entry missing: $1"
+    fi
+    ;;
+  unknown)
+    outcome=unknown
+    replacement_error "cannot inspect $1"
+    ;;
+  *) replacement_error "REFUSE $1: target is a $kind" ;;
+  esac
+}
+
+# mv treats an existing directory as a parent. Check the exact name immediately
+# before the move; the supported precondition is one writer per destination.
+move_entry() {
+  outcome=unknown
+  before=$(entry_kind "$1")
+  case "$before" in
+  unknown | absent)
+    replacement_error "move source $1 is $before"
+    return
+    ;;
+  esac
+  to_kind=$(entry_kind "$2")
+  case "$to_kind" in
+  absent) ;;
+  unknown)
+    replacement_error "cannot inspect move destination $2"
+    return
+    ;;
+  *)
+    outcome=failed
+    replacement_error "move destination $2 is occupied ($to_kind)"
+    return
+    ;;
+  esac
+
+  if mv "$1" "$2"; then
+    outcome=ok
+  else
+    replacement_error "mv $1 to $2 exited $?"
+    if [ "$(entry_kind "$1")" = "$before" ] && [ "$(entry_kind "$2")" = absent ]; then
+      outcome=failed
+    fi
+  fi
+}
+
+prepare_stage() {
+  if [ ! -d "$src" ] || [ -L "$src" ]; then
+    replacement_error "expected a readable source directory at $src"
+  elif ! cp -R "$src" "$stage"; then
+    replacement_error "cannot copy $src to $stage"
+  else
+    kind=$(entry_kind "$stage/SKILL.md")
+    if [ "$kind" != file ]; then
+      replacement_error "expected regular file at $stage/SKILL.md, observed $kind"
+      return 1
+    fi
+    case "$(entry_kind "$stage/$SENTINEL")" in
+    absent | file)
+      if write_sentinel "$stage" "$skill"; then return 0; fi
+      replacement_error "cannot write $stage/$SENTINEL"
+      ;;
+    *) replacement_error "invalid staged sentinel at $stage/$SENTINEL" ;;
+    esac
+  fi
+  return 1
+}
+
+remove_entry() {
+  if rm -rf "$1"; then
+    outcome=ok
+  else
+    outcome=failed
+    replacement_error "cannot remove $1"
+  fi
+}
+
+replacement_operation() {
+  case "$state" in
+  inspect) inspect_candidate "$target" ;;
+  detach) move_entry "$target" "$aside" ;;
+  recheck) inspect_candidate "$aside" ;;
+  activate_new | activate_existing) move_entry "$stage" "$target" ;;
+  restore) move_entry "$aside" "$target" ;;
+  clean_stage) remove_entry "$stage" ;;
+  discard_aside) remove_entry "$aside" ;;
+  *)
+    outcome=unknown
+    replacement_error "unrecognized replacement operation"
+    ;;
+  esac
+}
+
+# BEGIN GENERATED REPLACEMENT
+replacement_next() {
+  case "$1:$2" in
+  inspect:absent) echo activate_new ;;
+  inspect:ok) echo detach ;;
+  inspect:failed) echo clean_stage ;;
+  detach:ok) echo recheck ;;
+  detach:failed) echo clean_stage ;;
+  recheck:ok) echo activate_existing ;;
+  recheck:failed) echo restore ;;
+  activate_new:ok) echo success ;;
+  activate_new:failed) echo clean_stage ;;
+  activate_existing:ok) echo discard_aside ;;
+  activate_existing:failed) echo restore ;;
+  restore:ok) echo clean_stage ;;
+  restore:failed) echo preserve ;;
+  clean_stage:ok) echo failure ;;
+  clean_stage:failed) echo failure ;;
+  discard_aside:ok) echo success ;;
+  discard_aside:failed) echo warning ;;
+  discard_aside:unknown) echo warning ;;
+  *) echo preserve ;;
+  esac
+}
+# END GENERATED REPLACEMENT
+
+# Install one skill folder into one destination. Returns non-zero on refusal/error.
+install_skill() (
+  skill="$1"
+  src="$SKILLS_SRC/$skill"
+  target="$2/$skill"
+  scratch=$(mktemp -d "$2/.bzr-skill.work.XXXXXXXXXX") || {
+    printf 'install: cannot reserve private scratch under %s\n' "$2" >&2
+    return 1
+  }
+  stage="$scratch/stage"
+  aside="$scratch/aside"
+  detail=""
+  state=stage
+  if prepare_stage; then state=inspect; else state=clean_stage; fi
+  while :; do
+    case "$state" in
+    success | warning | failure) break ;;
+    preserve)
+      printf 'install: preserving scratch after %s returned %s\n' "$operation" "$outcome" >&2
+      if [ -n "$detail" ]; then printf 'install: %s\n' "$detail" >&2; fi
+      for path in "$target" "$stage" "$aside"; do
+        printf 'install: preserved transaction: %s (%s)\n' "$path" "$(entry_kind "$path")" >&2
+      done
+      return 1
+      ;;
+    esac
+    operation=$state
+    replacement_operation
+    state=$(replacement_next "$state" "$outcome")
+  done
+
+  if [ -n "$detail" ]; then
+    printf 'install: %s: %s\n' "$state" "$detail" >&2
+  fi
+  # Only remove the empty reservation. A failed cleanup can leave recoverable
+  # entries, and neither this finalizer nor the lock trap owns their removal.
+  if ! rmdir "$scratch"; then
+    printf 'install: warning: scratch remains at %s\n' "$scratch" >&2
+  fi
+  [ "$state" != failure ]
+)
 
 reject_symlink_path() {
   # $1 = a destination dir under DEST_ROOT. Die if it, or any ancestor down

@@ -6,6 +6,7 @@ on:
       - "agent-skills/**"
       - "content/skills/**"
       - "src/**"
+      - "tools/generate-skill-replacement.py"
       - "docs/bzr-cli.md"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -15,6 +16,7 @@ on:
       - "agent-skills/**"
       - "content/skills/**"
       - "src/**"
+      - "tools/generate-skill-replacement.py"
       - "docs/bzr-cli.md"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -50,3 +52,25 @@ jobs:
         run: cargo build --locked
       - name: Run agent-skills checks
         run: BZR_BIN="$PWD/target/debug/bzr" sh agent-skills/tests/run.sh
+
+  windows-skill-replacement:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the packaged binary
+        shell: pwsh
+        run: |
+          cargo package --locked --no-verify -p bzr
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $archive = Get-Item target/package/bzr-*.crate
+          $source = Join-Path $env:RUNNER_TEMP 'bzr-package'
+          New-Item -ItemType Directory -Path $source | Out-Null
+          tar -xf $archive.FullName -C $source
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $manifest = Get-Item "$source/bzr-*/Cargo.toml"
+          cargo build --locked --manifest-path $manifest.FullName --target-dir target/packaged --bin bzr
+      - name: Exercise native skill replacement
+        shell: pwsh
+        run: ./agent-skills/tests/native-replacement.ps1 -BzrBin (Resolve-Path target/packaged/debug/bzr.exe)
