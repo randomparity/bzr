@@ -26,7 +26,8 @@ by the custom CA/pinned-config builders. No compatibility path is retained.
 - C1, Mode: focused-test. Extend verifier_tests with signed ECDSA messages using
   the existing rcgen key plus provider signer. Exercise both signature methods,
   changed message, damaged signature, wrong key, malformed DER, and TLS 1.3's
-  disallowed RSA-PKCS1 scheme. Assert exact provider scheme order. Existing delegate
+  disallowed RSA-PKCS1 scheme with the exact PeerMisbehaved error; compare its
+  TLS 1.2 error and prove swapping helpers fails. Assert exact provider scheme order. Existing delegate
   can pass preservation tests; deliberate signature-acceptance bypass must fail
   the rejection assertions. Green command: `make test-one T=tls::verifier::tests`.
 - C2, Mode: focused-test. Existing pin/issuer tests cover this unchanged contract;
@@ -34,7 +35,8 @@ by the custom CA/pinned-config builders. No compatibility path is retained.
 - C3, Mode: focused-test. Capture root and fuzz metadata/lock package graphs.
   Assert neither lock nor Cargo manifest names webpki-roots and no exception remains;
   expected red before implementation is the existing manifest dependency. Green:
-  run the same Python tomllib structural assertion plus `cargo metadata --locked
+  run the same tomllib structural assertion with a verified Python 3.11+ interpreter
+  (`python3.15` is available locally) plus `cargo metadata --locked
   --format-version 1` for both manifests. Then run `cargo deny check`.
 - Design prose, Mode: task-test-not-applicable. No executable consumer interprets
   the prose; independent review checks scope, correctness and evidence.
@@ -68,17 +70,24 @@ self.supported_algs.supported_schemes()
 4. Run focused tests green. Deliberately replace the two verification results with
    HandshakeSignatureValid::assertion, observe the new tests failing, restore exact
    implementation bytes and run focused tests green. Change scheme ordering and
-   prove the equality case fails, restore and rerun. Existing pin tests supply
+   prove the equality case fails; swap the TLS 1.3 helper and observe its exact
+   protocol error assertion fail; restore and rerun. Existing pin tests supply
    preservation proof; no pin policy edit is authorized.
 5. Run make lint and make test before committing. Use conventional scoped commit.
    Run full default-version functional test against Docker with PATH excluding
-   /opt/podman/bin and local target output. Record exact tree, commands and durations.
+   the Podman directory and local target output. Build the release binary from
+   the current candidate explicitly, then pass its absolute local target/release/bzr
+   path as BZR_BIN; record tree, binary SHA-256, commands and durations.
    No user-facing change requires a new phase; existing pinned TLS phases exercise
-   the runtime path. Complete all phases and retain harness cleanup evidence.
+   the runtime path. Require explicit PASS for server-tls-pin-sha256-accepts-the-correct-pin
+   and server-tls-pin-sha256-rejects-a-wrong-pin. Complete all phases and retain
+   harness cleanup evidence.
 
 ## Acceptance and delivery
 
 C1–C4 map to the spec and checks above. Independent full-branch and security
-reviews follow; the pre-push full make test covers the final candidate. Keep
+reviews follow; the pre-push full make test covers the final candidate. The existing
+delivery workflow opens the PR, verifies its exact reviewed head, green hosted
+checks and CLEAN/MERGEABLE status, then hands it back open for operator merge. Keep
 private evidence in .agent/sdd/progress.md; ADR index row pending for campaign.
 Rollback is a normal revert; there is no persisted-data migration. No deferrals.

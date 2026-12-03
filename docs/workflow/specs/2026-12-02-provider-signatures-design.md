@@ -28,7 +28,9 @@ records the ownership choice.
 - C3: Neither current Cargo graph includes webpki-roots; deny policy has no unused
   webpki-roots exception. Historical mentions are preserved by the approved exclusion.
 - C4: Focused proof, lint, full tests, real-container functional tests and independent
-  branch/security review cover the delivered candidate.
+  branch/security review cover the delivered candidate. Delivery ends with an open
+  PR for that reviewed head, green hosted checks and CLEAN/MERGEABLE status;
+  the operator owns merging.
 
 ## Failure model
 
