@@ -505,6 +505,13 @@ cat >"$_CC_HELPER" <<'HELPER'
 #!/bin/sh
 set -eu
 printf 'run\n' >>"$1"
+if [ "$2" = prompt ]; then
+  printf '%s\n' "$$" >"$1.pid"
+  printf 'fixture ready\n' >&2
+  IFS= read -r response
+  printf 'prompt read: %s\n' "$response" >&2
+  exit 17
+fi
 if [ "$2" = fail ]; then
   printf 'SYNTHETIC_PRIVATE_STDOUT\n'
   exit 17
@@ -618,6 +625,29 @@ test_begin "credential-command-descendant-timeout" "timeout terminates an exited
 if _credential_lifetime hold; then test_pass; fi
 unset -f _credential_lifetime
 unset _CC_LIFETIME
+
+_credential_terminal() {
+  local mode program argv
+  printf '%s\n' '#!/bzr-fixture-missing-interpreter' >"$_CC_DIR/broken"
+  chmod 700 "$_CC_DIR/broken"
+  for mode in foreign prompt spawn-failure timeout; do
+    program=$_CC_HELPER
+    if [[ $mode == spawn-failure ]]; then program=$_CC_DIR/broken; fi
+    argv=$(jq -cn --arg exe "$program" --arg marker "$_CC_DIR/terminal" '[$exe,$marker,"prompt"]')
+    _run_credential_fixture config set-server dynamic --url "$BZ_URL" --email "$ADMIN_EMAIL" \
+      --api-key-command "$argv"
+    assert_success || return 1
+    XDG_CONFIG_HOME="$_CC_DIR" BZR_CONFIG='' python3 "$SCRIPT_DIR/fixtures/credential-helper-terminal.py" \
+      "$BZR_BIN" "$_CC_DIR/terminal.pid" "$mode" || {
+      test_fail "credential helper terminal ownership failed in $mode"
+      return 1
+    }
+  done
+}
+
+test_begin "credential-command-terminal" "interactive helpers respect terminal ownership"
+if _credential_terminal; then test_pass; fi
+unset -f _credential_terminal
 
 _credential_query_selection() {
     _run_credential_fixture config set-server dynamic --url "$BZ_URL" --email "$ADMIN_EMAIL" --api-key-command "$_CC_OK"

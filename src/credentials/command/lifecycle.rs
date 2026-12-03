@@ -42,12 +42,12 @@ impl RunningChild {
         } else {
             Ok(())
         };
-        let child = terminate_direct(&mut self.child);
         #[cfg(unix)]
         let terminal = self.containment.restore();
         #[cfg(windows)]
         let terminal = Ok(());
-        group.and(child).and(terminal)
+        let child = terminate_direct(&mut self.child);
+        group.and(terminal).and(child)
     }
 }
 

@@ -64,13 +64,25 @@ impl Terminal {
         Some(Self { file, original })
     }
 
-    fn restore(&self) -> io::Result<()> {
+    fn restore(&self, helper_group: Option<Pid>) -> io::Result<()> {
+        match tcgetpgrp(&self.file) {
+            Ok(owner) if Some(owner) == helper_group => {}
+            // A failed exec has already reaped the group leader before spawn returns.
+            Ok(owner)
+                if helper_group.is_none()
+                    && process::test_kill_process_group(owner) == Err(rustix::io::Errno::SRCH) => {}
+            // Some terminals report no foreground group once the last member exits.
+            Err(rustix::io::Errno::OPNOTSUPP) => {}
+            Ok(_) => return Ok(()),
+            Err(error) => return Err(error.into()),
+        }
         transfer_foreground(&self.file, self.original)
     }
 }
 
 pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, Containment)> {
     let terminal = Terminal::capture()?;
+    let original = process::getpgrp();
     let foreground = terminal
         .as_ref()
         .map(|tty| tty.file.try_clone())
@@ -81,7 +93,9 @@ pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, Containment)> {
         command.pre_exec(move || {
             process::setpgid(None, None)?;
             if let Some(file) = &foreground {
-                transfer_foreground(file, process::getpid())?;
+                if tcgetpgrp(file)? == original {
+                    transfer_foreground(file, process::getpid())?;
+                }
             }
             Ok(())
         });
@@ -94,7 +108,7 @@ pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, Containment)> {
         Err(error) => {
             // exec can fail after pre_exec transferred the terminal; no Child is returned.
             if let Some(terminal) = terminal {
-                terminal.restore()?;
+                terminal.restore(None)?;
             }
             Err(error)
         }
@@ -123,7 +137,9 @@ impl Containment {
     }
 
     pub(super) fn restore(&self) -> io::Result<()> {
-        self.terminal.as_ref().map_or(Ok(()), Terminal::restore)
+        self.terminal
+            .as_ref()
+            .map_or(Ok(()), |tty| tty.restore(Some(self.group)))
     }
 }
 
