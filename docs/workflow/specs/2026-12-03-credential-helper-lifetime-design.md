@@ -4,7 +4,7 @@
 
 Issue #1025 extends the existing credential command runner and preserves the direct argv,
 stdin, stderr, output limit, deadline, diagnostics and once-per-invocation result cache.
-ADR 0114 defines ownership of attached descendants. ADR 0085 still governs trust and
+ADR 0135 defines ownership of attached descendants. ADR 0085 still governs trust and
 successful wrapper services.
 
 ## Design
