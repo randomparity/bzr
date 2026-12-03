@@ -76,7 +76,7 @@ if [[ ${CHECKSUM_NATIVE##*/} == shasum ]]; then
 fi
 exec "$CHECKSUM_NATIVE"
 CHECKSUM
-chmod +x "$FIXTURES/bin/"*
+chmod +x "$FIXTURES/bin/"{unused-container-runtime,git,shasum}
 cat >"$RUNNER/compare/00-products.sh" <<'PHASE'
 # shellcheck shell=bash
 : >"$FIXTURE_CAPTURE_DIR/phase-ran"
