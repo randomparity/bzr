@@ -4,7 +4,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use super::{git_rerun_paths, validate_skill_name};
+use super::{checkout_dirs, git_rerun_paths, validate_skill_name};
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
@@ -61,7 +61,7 @@ fn watches_head_and_symbolic_branch_ref_in_a_normal_checkout() {
     fs::write(git_dir.join("HEAD"), "ref: refs/heads/topic\n").expect("write HEAD");
 
     assert_eq!(
-        git_rerun_paths(fixture.path()),
+        git_rerun_paths(&git_dir, &git_dir),
         vec![git_dir.join("HEAD"), git_dir.join("refs/heads/topic")]
     );
 }
@@ -73,26 +73,35 @@ fn watches_only_head_in_a_detached_checkout() {
     fs::create_dir(&git_dir).expect("create git directory");
     fs::write(git_dir.join("HEAD"), "0123456789abcdef\n").expect("write HEAD");
 
-    assert_eq!(git_rerun_paths(fixture.path()), vec![git_dir.join("HEAD")]);
+    assert_eq!(
+        git_rerun_paths(&git_dir, &git_dir),
+        vec![git_dir.join("HEAD")]
+    );
 }
 
 #[test]
 fn resolves_worktree_head_and_shared_symbolic_ref() {
     let fixture = Fixture::new("worktree");
     let checkout = fixture.path().join("checkout");
-    let common = fixture.path().join("admin");
-    let git_dir = common.join("worktrees/topic");
-    fs::create_dir_all(checkout.as_path()).expect("create checkout");
-    fs::create_dir_all(git_dir.as_path()).expect("create worktree git directory");
-    fs::create_dir_all(common.join("refs/heads")).expect("create shared refs directory");
-    fs::write(checkout.join(".git"), "gitdir: ../admin/worktrees/topic\n")
-        .expect("write gitdir pointer");
-    fs::write(git_dir.join("commondir"), "../..\n").expect("write commondir pointer");
-    fs::write(git_dir.join("HEAD"), "ref: refs/heads/topic\n").expect("write HEAD");
-
+    git(fixture.path(), &["init", "-q"]);
+    commit(fixture.path(), "initial commit");
+    git(
+        fixture.path(),
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "topic",
+            checkout.to_str().expect("UTF-8 fixture path"),
+        ],
+    );
+    let (git_dir, common_dir) = checkout_dirs(&checkout).expect("resolve linked worktree");
     assert_eq!(
-        git_rerun_paths(&checkout),
-        vec![git_dir.join("HEAD"), common.join("refs/heads/topic")]
+        git_rerun_paths(&git_dir, &common_dir),
+        vec![
+            fixture.path().join(".git/worktrees/checkout/HEAD"),
+            fixture.path().join(".git/refs/heads/topic")
+        ]
     );
 }
 
@@ -100,5 +109,213 @@ fn resolves_worktree_head_and_shared_symbolic_ref() {
 fn package_tree_without_git_metadata_has_no_git_watch_paths() {
     let fixture = Fixture::new("package");
 
-    assert!(git_rerun_paths(fixture.path()).is_empty());
+    assert!(checkout_dirs(fixture.path()).is_none());
+}
+
+fn command(dir: &Path, program: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    cmd.current_dir(dir);
+    for (name, _) in std::env::vars_os() {
+        if name
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("GIT_")
+        {
+            cmd.env_remove(name);
+        }
+    }
+    cmd.env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", dir.join("empty.gitconfig"));
+    cmd
+}
+
+fn stdout(cmd: &mut std::process::Command) -> String {
+    let output = cmd.output().expect("launch fixture command");
+    assert!(
+        output.status.success(),
+        "{cmd:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).expect("fixture command UTF-8 output")
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    stdout(command(dir, "git").args(args)).trim_end().to_owned()
+}
+
+fn commit(dir: &Path, message: &str) -> String {
+    git(
+        dir,
+        &[
+            "-c",
+            "user.name=fixture",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-m",
+            message,
+        ],
+    );
+    git(dir, &["rev-parse", "--short=8", "HEAD"])
+}
+
+fn package(dir: &Path) {
+    fs::create_dir_all(dir.join("src")).expect("create fixture sources");
+    fs::create_dir_all(dir.join("content/skills/example")).expect("create fixture skill directory");
+    fs::write(dir.join("content/skills/example/SKILL.md"), "fixture").expect("write fixture skill");
+    fs::write(dir.join("build.rs"), include_bytes!("build.rs"))
+        .expect("copy production build script");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname='sha-probe'\nversion='0.1.0'\nedition='2021'\n",
+    )
+    .expect("write fixture Cargo manifest");
+    fs::write(
+        dir.join("src/main.rs"),
+        r#"fn main() { println!("{}", env!("BZR_GIT_SHA")); }"#,
+    )
+    .expect("write fixture entry point");
+}
+
+fn assert_build(dir: &Path, target: &Path, vars: &[(&str, &Path)], sha: &str, fresh: bool) {
+    let cargo = |verb| {
+        let mut cmd = command(dir, "cargo");
+        // Launch from the project so rustup selects its pinned toolchain.
+        cmd.current_dir(std::env::current_dir().expect("get project directory"))
+            .arg(verb)
+            .arg("--manifest-path")
+            .arg(dir.join("Cargo.toml"))
+            .arg("--offline")
+            .arg("--target-dir")
+            .arg(target);
+        for &(key, value) in vars {
+            cmd.env(key, value);
+        }
+        cmd
+    };
+    let messages = stdout(cargo("build").arg("--message-format=json"));
+    let binary = messages
+        .lines()
+        .find(|line| line.contains("\"kind\":[\"bin\"]"))
+        .expect("Cargo emitted a binary artifact");
+    assert_eq!(binary.contains("\"fresh\":true"), fresh, "{binary}");
+    assert_eq!(
+        stdout(cargo("run").arg("--quiet")).trim_end(),
+        sha,
+        "{vars:?}"
+    );
+}
+
+#[test]
+fn cargo_uses_the_source_checkout_across_routing_changes() {
+    let fixture = Fixture::new("checkout-identity");
+    let root = fixture.path();
+    let source = root.join("source");
+    let foreign = root.join("foreign");
+    let warm = root.join("warm");
+    package(&source);
+    fs::create_dir(&foreign).expect("create foreign repository");
+    git(&source, &["init", "-q"]);
+    git(&foreign, &["init", "-q"]);
+    let source_sha = commit(&source, "source");
+    assert_ne!(source_sha, commit(&foreign, "foreign"));
+    let foreign_git = foreign.join(".git");
+    let route = [("GIT_DIR", foreign_git.as_path())];
+    assert_build(&source, &warm, &[], &source_sha, false);
+    assert_build(&source, &warm, &route, &source_sha, true);
+    assert_build(&source, &root.join("clean"), &route, &source_sha, false);
+    commit(&foreign, "foreign advances");
+    assert_build(&source, &warm, &route, &source_sha, true);
+    let updated = commit(&source, "source advances");
+    assert_build(&source, &warm, &route, &updated, false);
+    assert_build(
+        &source,
+        &root.join("clean-updated"),
+        &route,
+        &updated,
+        false,
+    );
+
+    let absent = root.join("missing");
+    for key in ["GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_WORK_TREE"] {
+        assert_build(&source, &root.join(key), &[(key, &absent)], &updated, false);
+    }
+    let backend = [("GIT_REFERENCE_BACKEND", Path::new("reftable"))];
+    assert_build(&source, &warm, &backend, &updated, true);
+    assert_build(
+        &source,
+        &root.join("ref-backend"),
+        &backend,
+        &updated,
+        false,
+    );
+
+    let linked = root.join("linked");
+    git(
+        &source,
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            linked.to_str().expect("UTF-8 fixture path"),
+            "HEAD",
+        ],
+    );
+    package(&linked);
+    assert_build(
+        &linked,
+        &root.join("linked-target"),
+        &route,
+        &updated,
+        false,
+    );
+
+    let linked_sha = commit(&linked, "distinct linked HEAD");
+    assert_ne!(linked_sha, updated);
+    assert_build(
+        &linked,
+        &root.join("linked-target"),
+        &route,
+        &linked_sha,
+        false,
+    );
+
+    let export = foreign.join("export");
+    package(&export);
+    let exported = root.join("exported-target");
+    assert_build(&export, &exported, &route, "unknown", false);
+    assert_build(&export, &exported, &[], "unknown", true);
+    fs::create_dir(export.join(".git")).expect("create invalid nested Git directory");
+    assert_build(&export, &root.join("invalid"), &[], "unknown", false);
+}
+
+#[test]
+fn cargo_build_keeps_gits_protected_ownership_policy() {
+    let fixture = Fixture::new("checkout-ownership");
+    let root = fixture.path();
+    let source = root.join("source");
+    package(&source);
+    git(&source, &["init", "-q"]);
+    let sha = commit(&source, "source");
+    assert_build(
+        &source,
+        &root.join("untrusted"),
+        &[("GIT_TEST_ASSUME_DIFFERENT_OWNER", Path::new("1"))],
+        "unknown",
+        false,
+    );
+
+    assert_build(
+        &source,
+        &root.join("trusted"),
+        &[
+            ("GIT_TEST_ASSUME_DIFFERENT_OWNER", Path::new("1")),
+            ("GIT_CONFIG_COUNT", Path::new("1")),
+            ("GIT_CONFIG_KEY_0", Path::new("safe.directory")),
+            ("GIT_CONFIG_VALUE_0", source.as_path()),
+        ],
+        &sha,
+        false,
+    );
 }

@@ -24,9 +24,12 @@ ignored routing variable alone should leave a previously built package fresh.
 
 ## Failure model and verification
 
-Unavailable Git, an untrusted or malformed checkout, an unborn branch, and
-failed lookup yield unknown. A missing or invalid .git entry must never cause
-the build to embed an enclosing repository's SHA. Real Git fixtures cover
+Unavailable Git, failed checkout discovery, an unborn branch, and failed
+HEAD lookup yield unknown. Git supplies the private and common metadata
+directories after checking ownership. Retain Git’s abbreviation of HEAD.
+An existing binary continues to describe the checkout used to compile it.
+A missing or invalid .git entry must never cause the build to embed an
+enclosing repository's SHA. Real Git fixtures cover
 ordinary and linked checkout roots, an enclosing repository and trust rejection.
 Use two repositories with distinct commits and a minimal Cargo package running
 the actual build script. Compare warm and fresh builds with inherited routing,
@@ -40,4 +43,5 @@ reports a fresh artifact. The cache checks concern builds of a checkout or
 export with stable repository layout. If a previously built export becomes a
 checkout through git init alone, use a fresh target for that conversion. Cargo
 treats missing watch paths as dirty on every build, so watching a nonexistent
-.git would discard caching for ordinary exports.
+.git would discard caching for ordinary exports. Issue #1129 tracks conversion
+of an already-built export.

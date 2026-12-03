@@ -8,6 +8,22 @@
 # ══════════════════════════════════════════════════════════════════════
 echo "── Phase 16: Global Options ────────────────────────────────"
 
+test_begin "build-source-version" "--version reports the compiled checkout SHA"
+_build_sha=unknown
+if [[ -e "$REPO_ROOT/.git" ]]; then
+    _build_sha=$(
+        # Select the checkout under test even if launched from an unrelated Git hook.
+        while IFS= read -r name; do
+            case "$name" in GIT_CONFIG*) continue ;; esac
+            unset "$name"
+        done < <(git rev-parse --local-env-vars)
+        unset GIT_REFERENCE_BACKEND GIT_NAMESPACE
+        git -C "$REPO_ROOT" rev-parse --short=8 HEAD
+    ) || _build_sha=unknown
+fi
+run_bzr_raw --version
+if assert_success && assert_stdout_contains "($_build_sha)"; then test_pass; fi
+
 test_begin "output-table" "--output table"
 if [[ -n "$BUG1" ]]; then
     run_bzr_raw --output table bug view "$BUG1"
