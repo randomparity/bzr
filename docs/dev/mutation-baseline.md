@@ -4,7 +4,7 @@ This file tracks mutation-testing coverage per source file. It is the ratchet
 target — every PR should leave a file's score ≥ the value listed here. New
 sweeps update the numbers; never drop them silently.
 
-- **Tool:** `cargo-mutants` (currently `27.0.0`)
+- **Full-sweep tool:** `cargo-mutants` 27.0.0
 - **Config:** [`.cargo/mutants.toml`](../../.cargo/mutants.toml)
 - **Baseline date:** 2026-06-24
 - **Source files mutated:** 166
@@ -50,6 +50,32 @@ mutant is resolved in the [Disposition](#disposition-of-missed-mutants)
 section (killed by a test added in this PR, or excluded in `mutants.toml`, or
 listed as a documented gap). A future full sweep will re-measure missed → 0
 for the fixed files.
+
+## Ownership and weekly pilot
+
+Maintainers use mutation tests to check whether a regression test detects a
+specific change in behavior. PR #1118 used the two `retry_transport` library
+tests to catch four mutations in `should_retry_transport` in 61 seconds on
+macOS arm64. The full-crate refresh commissioned in #417 took about 18 hours
+at eight jobs on an 18-core host. Both timings describe their original runs.
+[Focused regression](https://github.com/randomparity/bzr/pull/1118) ·
+[Full refresh](https://github.com/randomparity/bzr/pull/440)
+
+The **Weekly mutation pilot** runs on Tuesdays at 07:23 UTC and supports manual
+dispatch from Actions. It has a 30-minute job limit. The fixed file and function
+selector works on the scheduled default-branch checkout. The summary gives the
+unmodified baseline result and the outcome of each of the two constant-return
+and two Boolean-operator replacements. Success requires all four to be caught.
+On failure, the maintainer reviewing the run checks the build and test logs,
+investigates surviving mutants, or updates the expected set when a deliberate
+classifier change justifies it. A job timeout warrants inspecting the last step
+to see whether setup, compilation or testing exhausted the budget.
+
+For other scopes, maintainers can use `make mutants-fast` for changes since the
+merge base with `origin/main`, `make mutants-list` to enumerate candidates, and
+`make audit-mutant-skips` to inspect exemptions. Use `make mutants` for an
+explicitly commissioned full refresh. Record focused results with their change
+and update the historical inventory when a comparable sweep is measured.
 
 ## Workflow for a single file
 
