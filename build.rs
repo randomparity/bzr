@@ -38,6 +38,7 @@ fn checkout_sha(manifest_dir: &Path) -> Option<String> {
         return None;
     };
     if root != "true\n\n" && root != "true\r\n\r\n" {
+        retry_git_lookup();
         return None;
     }
     if let Some((git_dir, common_dir)) = checkout_dirs(manifest_dir) {

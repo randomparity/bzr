@@ -406,10 +406,33 @@ fn cargo_retries_a_failed_head_lookup_after_the_ref_recovers() {
     let warm = fixture.path().join("warm");
     assert_build(&source, &warm, &[], "unknown", false);
     fs::write(&reference, valid).expect("restore ref");
-    fs::File::open(&reference)
-        .expect("open restored ref")
+    fs::File::options()
+        .write(true)
+        .open(&reference)
+        .expect("open restored ref for timestamp update")
         .set_modified(mtime)
         .expect("restore ref time");
     assert_build(&source, &warm, &[], &sha, false);
     assert_build(&source, &fixture.path().join("fresh"), &[], &sha, false);
+}
+
+#[test]
+fn cargo_recovers_a_nested_checkouts_restored_head() {
+    let fixture = Fixture::new("nested-head-recovery");
+    let outer = fixture.path();
+    let inner = outer.join("inner");
+    package(&inner);
+    git(outer, &["init", "-q"]);
+    commit(outer, "outer");
+    git(&inner, &["init", "-q"]);
+    let sha = commit(&inner, "inner");
+    let head = inner.join(".git/HEAD");
+    let valid = fs::read(&head).expect("read inner HEAD");
+    fs::write(&head, b"invalid HEAD\n").expect("invalidate inner HEAD");
+    let warm = outer.join("warm");
+    assert_build(&inner, &warm, &[], "unknown", false);
+    fs::write(head, valid).expect("restore inner HEAD");
+    assert_build(&inner, &warm, &[], &sha, false);
+    assert_build(&inner, &outer.join("fresh"), &[], &sha, false);
+    assert_build(&inner, &warm, &[], &sha, true);
 }
