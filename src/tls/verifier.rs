@@ -26,8 +26,7 @@ pub(crate) struct PinnedCertVerifier {
     pin_issuer_der: Option<Vec<u8>>,
     /// The server name this verifier was created for (for errors).
     server_name: String,
-    /// Delegate for cryptographic signature verification.
-    sig_verifier: Arc<dyn ServerCertVerifier>,
+    supported_algs: rustls::crypto::WebPkiSupportedAlgorithms,
 }
 
 impl PinnedCertVerifier {
@@ -43,7 +42,7 @@ impl PinnedCertVerifier {
         server_name: &str,
     ) -> Result<Self> {
         let pin_hash = crate::validation::parse_sha256_pin(pin_sha256)?;
-        let provider = super::default_provider();
+        let supported_algs = super::default_provider().signature_verification_algorithms;
 
         let pin_issuer_der = pin_issuer_der_b64
             .map(|b64| {
@@ -55,22 +54,12 @@ impl PinnedCertVerifier {
             })
             .transpose()?;
 
-        let mut root_store = RootCertStore::empty();
-        root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-
-        let sig_verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
-            Arc::new(root_store),
-            provider,
-        )
-        .build()
-        .map_err(|e| BzrError::config(format!("failed to build signature verifier: {e}")))?;
-
         Ok(Self {
             pin_hash,
             pin_str: pin_sha256.to_owned(),
             pin_issuer_der,
             server_name: server_name.to_owned(),
-            sig_verifier,
+            supported_algs,
         })
     }
 
@@ -128,7 +117,7 @@ impl ServerCertVerifier for PinnedCertVerifier {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> std::result::Result<HandshakeSignatureValid, TlsError> {
-        self.sig_verifier.verify_tls12_signature(message, cert, dss)
+        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.supported_algs)
     }
 
     fn verify_tls13_signature(
@@ -137,11 +126,11 @@ impl ServerCertVerifier for PinnedCertVerifier {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> std::result::Result<HandshakeSignatureValid, TlsError> {
-        self.sig_verifier.verify_tls13_signature(message, cert, dss)
+        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.supported_algs)
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.sig_verifier.supported_verify_schemes()
+        self.supported_algs.supported_schemes()
     }
 }
 
