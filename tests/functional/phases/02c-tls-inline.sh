@@ -143,13 +143,14 @@ if assert_failure && assert_stderr_contains 'HTTP 404'; then test_pass; fi
 
 test_begin "tls-redirect-body-closes-connection" "TLS redirect closes an unread body connection"
 _tls_redirect_headers="${TLS_FIXTURE_DIR}/redirect.headers"
-if curl --disable --noproxy '*' --silent --show-error --max-time 10 \
+if _tls_redirect_status=$(curl --disable --noproxy '*' --silent --show-error --max-time 10 \
   --cacert "$TLS_CA_CERT" --dump-header "$_tls_redirect_headers" --output /dev/null \
-  --data 'fixture' "${TLS_URL}/redirect-same/rest/version"; then
-  if grep -Fqx $'Connection: close\r' "$_tls_redirect_headers"; then
+  --write-out '%{http_code}' --data 'fixture' "${TLS_URL}/redirect-same/rest/version"); then
+  if [[ "$_tls_redirect_status" == 302 ]] &&
+    grep -Fqx $'Connection: close\r' "$_tls_redirect_headers"; then
     test_pass
   else
-    test_fail "TLS redirect did not close the body-bearing connection"
+    test_fail "Expected HTTP 302 with a closed body-bearing connection"
   fi
 else
   test_fail "TLS fixture POST request failed"
