@@ -23,7 +23,8 @@ make functional-build
 # The run reclaims its container on exit; BZR_FUNC_KEEP=1 keeps it warm.
 make functional-test
 
-# Run the same suite across all supported Bugzilla versions
+# Run the same suite across all supported Bugzilla versions, concurrently.
+# Each version's output is buffered and printed when that version finishes.
 make functional-test-all
 
 # Run the isolated RHBZ catalogue and core-behavior comparison.
