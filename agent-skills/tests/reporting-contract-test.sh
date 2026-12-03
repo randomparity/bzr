@@ -48,6 +48,9 @@ build_nonempty() {
 expect_status nonzero build_nonempty "$WORK/no-output.json"
 jq -n '{data:[{id:1,priority:null},{id:1,priority:"P1"}]}' >"$WORK/duplicate-rows.json"
 expect_status nonzero build "$WORK/duplicate-rows.json"
+jq -n '{data:[{id:1,priority:"\u0000"}]}' >"$WORK/escaped-nul-rows.json"
+build "$WORK/escaped-nul-rows.json" >"$WORK/escaped-nul-snapshot.json"
+compare "$WORK/escaped-nul-snapshot.json" "$WORK/escaped-nul-snapshot.json" >/dev/null
 jq -n '{data:[{id:1,priority:null}]}' >"$WORK/rows.json"
 build "$WORK/rows.json" >"$WORK/current.json"
 {
