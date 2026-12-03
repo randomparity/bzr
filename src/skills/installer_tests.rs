@@ -36,6 +36,8 @@ enum Failure {
     Activate,
     Restore,
     ApplyPermissions,
+    #[cfg(windows)]
+    SecondVolumeWithoutAcls,
     RemoveAside,
     RemoveStage,
     FinalCheck,
@@ -104,6 +106,14 @@ impl TestOps {
 }
 
 impl FileOperations for TestOps {
+    #[cfg(windows)]
+    fn require_persistent_acls(&mut self, destination: &Path) -> std::io::Result<()> {
+        if destination.ends_with(Path::new(".claude/skills")) {
+            self.fail_once(Failure::SecondVolumeWithoutAcls)?;
+        }
+        super::StdFileOperations.require_persistent_acls(destination)
+    }
+
     fn apply_destination_permissions(&mut self, target: &Path) -> std::io::Result<()> {
         self.fail_once(Failure::ApplyPermissions)?;
         super::StdFileOperations.apply_destination_permissions(target)
@@ -841,6 +851,41 @@ fn windows_release_preserves_nonempty_canonical_lock_and_detached_marker() {
         fs::read_to_string(cleanup.join("pid")).unwrap().trim_end(),
         std::process::id().to_string()
     );
+}
+
+#[test]
+fn stale_pid_validation_reads_the_locked_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let pid = temp.path().join("pid");
+    fs::write(&pid, b"123\n").unwrap();
+    let empty = tempfile::tempfile().unwrap();
+    empty.lock().unwrap();
+
+    let err = super::validate_locked_pid(&empty, &pid, temp.path()).unwrap_err();
+
+    assert!(err.to_string().contains("empty or malformed PID"));
+    assert_eq!(fs::read(pid).unwrap(), b"123\n");
+}
+
+#[cfg(windows)]
+#[test]
+fn all_windows_volumes_are_checked_before_any_destination_lock() {
+    let temp = tempfile::tempdir().unwrap();
+    let original = create_owned(temp.path(), SKILL);
+    let before = snapshot(&original);
+    let existing = destination(temp.path()).join(super::LOCK_DIRECTORY);
+    fs::create_dir(&existing).unwrap();
+    fs::write(existing.join("pid"), b"123\n").unwrap();
+    let second = temp.path().join(".claude/skills");
+    let mut ops = TestOps::new(Failure::SecondVolumeWithoutAcls);
+
+    let error = install_with_ops(request(temp.path(), AgentTarget::All), &mut ops).unwrap_err();
+
+    assert!(error.to_string().contains("check destination ACL support"));
+    assert!(error.to_string().contains(&second.display().to_string()));
+    assert_eq!(fs::read(existing.join("pid")).unwrap(), b"123\n");
+    assert!(fs::read_dir(second).unwrap().next().is_none());
+    assert_eq!(snapshot(&original), before);
 }
 
 #[test]

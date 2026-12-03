@@ -65,6 +65,11 @@ mod windows_workspace;
 mod windows_lock;
 
 trait FileOperations {
+    #[cfg(windows)]
+    fn require_persistent_acls(&mut self, destination: &Path) -> std::io::Result<()> {
+        windows_workspace::require_persistent_acls(destination)
+    }
+
     fn apply_destination_permissions(&mut self, target: &Path) -> std::io::Result<()> {
         #[cfg(windows)]
         {
@@ -129,6 +134,9 @@ fn install_with_ops<O: FileOperations>(
     }
     for destination in &destinations {
         ensure_destination(root, &destination.path, ops)?;
+        #[cfg(windows)]
+        ops.require_persistent_acls(&destination.path)
+            .map_err(|error| io_error("check destination ACL support", &destination.path, error))?;
         #[cfg(target_os = "macos")]
         check_macos_staging_permissions(&destination.path)?;
     }
@@ -608,7 +616,43 @@ fn recover_or_refuse_existing_lock(lock_path: &Path) -> Result<()> {
             pid_path.display()
         )));
     }
-    let bytes = read_pid_marker(&pid_path, lock_path, pid_metadata.len())?;
+    if pid_metadata.len() > PID_MARKER_MAX_BYTES as u64 {
+        return Err(BzrError::DataIntegrity(format!(
+            "destination lock '{}' PID marker exceeds the maximum of {} bytes",
+            lock_path.display(),
+            PID_MARKER_MAX_BYTES
+        )));
+    }
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&pid_path)
+        .map_err(|error| io_error("inspect destination lock", &pid_path, error))?;
+    match file.try_lock() {
+        Err(TryLockError::WouldBlock) => Err(BzrError::DataIntegrity(format!(
+            "destination is locked at '{}' by a live bzr process",
+            lock_path.display()
+        ))),
+        Err(TryLockError::Error(error)) => {
+            Err(io_error("inspect destination lock", &pid_path, error))
+        }
+        Ok(()) => {
+            validate_locked_pid(&file, &pid_path, lock_path)?;
+            validate_stale_lock_entries(lock_path)?;
+            let cleanup = detach_destination_lock(lock_path, &file)
+                .map_err(|error| io_error("detach stale destination lock", lock_path, error))?;
+            drop(file);
+            validate_stale_lock_entries(&cleanup)?;
+            fs::remove_file(cleanup.join("pid"))
+                .map_err(|error| io_error("remove stale destination lock PID", &cleanup, error))?;
+            fs::remove_dir(&cleanup)
+                .map_err(|error| io_error("remove stale destination lock", &cleanup, error))
+        }
+    }
+}
+
+fn validate_locked_pid(file: &File, pid_path: &Path, lock_path: &Path) -> Result<()> {
+    let bytes = read_pid_bytes(file, pid_path, lock_path)?;
     let pid = std::str::from_utf8(&bytes)
         .ok()
         .map(str::trim_end)
@@ -626,51 +670,7 @@ fn recover_or_refuse_existing_lock(lock_path: &Path) -> Result<()> {
             lock_path.display()
         ))
     })?;
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&pid_path)
-        .map_err(|error| io_error("inspect destination lock", &pid_path, error))?;
-    match file.try_lock() {
-        Err(TryLockError::WouldBlock) => Err(BzrError::DataIntegrity(format!(
-            "destination is locked at '{}' by a live bzr process",
-            lock_path.display()
-        ))),
-        Err(TryLockError::Error(error)) => {
-            Err(io_error("inspect destination lock", &pid_path, error))
-        }
-        Ok(()) => {
-            validate_stale_lock_entries(lock_path)?;
-            let cleanup = detach_destination_lock(lock_path, &file)
-                .map_err(|error| io_error("detach stale destination lock", lock_path, error))?;
-            drop(file);
-            validate_stale_lock_entries(&cleanup)?;
-            fs::remove_file(cleanup.join("pid"))
-                .map_err(|error| io_error("remove stale destination lock PID", &cleanup, error))?;
-            fs::remove_dir(&cleanup)
-                .map_err(|error| io_error("remove stale destination lock", &cleanup, error))
-        }
-    }
-}
-
-fn read_pid_marker(pid_path: &Path, lock_path: &Path, marker_len: u64) -> Result<Vec<u8>> {
-    if marker_len > PID_MARKER_MAX_BYTES as u64 {
-        return Err(BzrError::DataIntegrity(format!(
-            "destination lock '{}' PID marker exceeds the maximum of {} bytes",
-            lock_path.display(),
-            PID_MARKER_MAX_BYTES
-        )));
-    }
-
-    let file = File::open(pid_path).map_err(|error| {
-        BzrError::DataIntegrity(format!(
-            "destination is locked at '{}'; PID file '{}' is missing or unreadable: {error}; \
-             remove the lock only after verifying no bzr skills install process is using it",
-            lock_path.display(),
-            pid_path.display()
-        ))
-    })?;
-    read_pid_bytes(file, pid_path, lock_path)
+    Ok(())
 }
 
 fn read_pid_bytes<R: std::io::Read>(

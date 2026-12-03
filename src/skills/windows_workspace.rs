@@ -84,7 +84,7 @@ pub(super) fn create(workspace: &Path) -> io::Result<()> {
     check(unsafe { CreateDirectoryW(path.as_ptr(), &raw const attributes) })
 }
 
-fn require_persistent_acls(parent: &Path) -> io::Result<()> {
+pub(super) fn require_persistent_acls(parent: &Path) -> io::Result<()> {
     let directory = OpenOptions::new()
         .access_mode(FILE_READ_ATTRIBUTES)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)

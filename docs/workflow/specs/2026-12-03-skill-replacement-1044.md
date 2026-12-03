@@ -102,7 +102,9 @@ exit zero unless a different skill fails. Pre-commit failures retain the caller'
 aggregation and must not print an installation success for the failed skill.
 
 The three entry points lack a shared writer exclusion protocol. POSIX checks a PID;
-Rust locks the PID marker; PowerShell takes no equivalent lock. Windows checks the file
+Rust locks the PID marker and validates stale PID contents through that handle. PowerShell
+takes no equivalent lock. Windows checks every destination for persistent ACL support
+before acquiring locks and checks again when creating private space. Windows checks the file
 identity of the held marker before moving it into an exclusively reserved private directory.
 It removes the empty canonical directory while still holding the marker lock, then closes
 the handle and cleans the detached directory. A successor can claim the canonical name
