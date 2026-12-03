@@ -1,6 +1,6 @@
 # Pin the local toolchain to the project MSRV so local `cargo`/`make lint`
-# match CI's SHA-pinned dtolnay/rust-toolchain action, which hardcodes
-# 1.89.0. Keeping local on 1.89 catches MSRV-only lint and
+# match main CI's explicit toolchain input to the SHA-pinned
+# dtolnay/rust-toolchain action. Keeping local on 1.89 catches MSRV-only lint and
 # build failures before push. Keep this in sync with `rust-version` in
 # Cargo.toml. The fuzz job overrides this with `cargo +nightly`.
 [toolchain]
