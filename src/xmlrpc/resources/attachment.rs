@@ -22,27 +22,17 @@ const ATTACHMENT_LIST_FIELDS: &[&str] = &[
     "is_obsolete",
     "is_private",
     "is_patch",
-    "data",
     "flags",
 ];
 
 impl XmlRpcClient {
     pub async fn get_attachments(&self, bug_id: u64) -> Result<Vec<Attachment>> {
-        self.get_attachments_fields(bug_id, false).await
-    }
-
-    pub(crate) async fn get_attachments_fields(
-        &self,
-        bug_id: u64,
-        metadata: bool,
-    ) -> Result<Vec<Attachment>> {
         let mut rpc_params = BTreeMap::new();
         let bug_id_value = xmlrpc_id(bug_id, "bug ID")?;
         rpc_params.insert("ids".into(), Value::Array(vec![bug_id_value]));
         let include_fields = ATTACHMENT_LIST_FIELDS
             .iter()
             .copied()
-            .filter(|field| !metadata || *field != "data")
             .map(Value::from)
             .collect();
         rpc_params.insert("include_fields".into(), Value::Array(include_fields));
@@ -122,15 +112,8 @@ fn extract_attachment_by_id(response: &Value, attachment_id: u64) -> Result<Atta
             id: attachment_id.to_string(),
         })?;
 
-    value_to_attachment(entry)
-}
-
-fn value_to_attachment(val: &Value) -> Result<Attachment> {
-    let m = val
-        .as_struct()
-        .ok_or_else(|| BzrError::XmlRpc("expected struct for attachment".into()))?;
-
-    let data = match m.get("data") {
+    let mut attachment = value_to_attachment(entry)?;
+    attachment.data = match entry.as_struct().and_then(|fields| fields.get("data")) {
         Some(Value::Base64(bytes)) => Some(base64::Engine::encode(
             &base64::engine::general_purpose::STANDARD,
             bytes,
@@ -138,6 +121,13 @@ fn value_to_attachment(val: &Value) -> Result<Attachment> {
         Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
         _ => None,
     };
+    Ok(attachment)
+}
+
+fn value_to_attachment(val: &Value) -> Result<Attachment> {
+    let m = val
+        .as_struct()
+        .ok_or_else(|| BzrError::XmlRpc("expected struct for attachment".into()))?;
 
     Ok(Attachment {
         id: require_u64(m, "id", "attachment")?,
@@ -153,7 +143,7 @@ fn value_to_attachment(val: &Value) -> Result<Attachment> {
         is_private: get_optional_bool_flag(m, "is_private"),
         is_patch: get_optional_bool_flag(m, "is_patch"),
         flags: get_flags(m, "flags"),
-        data,
+        data: None,
     })
 }
 
