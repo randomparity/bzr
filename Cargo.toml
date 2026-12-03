@@ -166,6 +166,11 @@ source = "LICENSE"
 dest = "/usr/share/licenses/bzr/LICENSE"
 mode = "644"
 
+# Each test that builds a TLS client parses the system trust store. Unoptimized,
+# that PEM decoding was most of the unit suite CPU time.
+[profile.dev.package.rustls-pki-types]
+opt-level = 3
+
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 unwrap_used = "deny"
