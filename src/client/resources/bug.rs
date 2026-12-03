@@ -506,8 +506,10 @@ impl BugzillaClient {
             req_builder = req_builder.query(&[("exclude_fields", fields)]);
         }
         let req = self.apply_auth(req_builder);
-        let resp = self.send(req).await?;
-        let result: Result<BugListResponse> = self.parse_json(resp).await;
+        let result: Result<BugListResponse> = match self.send(req).await {
+            Ok(resp) => self.parse_json(resp).await,
+            Err(error) => Err(error),
+        };
 
         // If the direct endpoint fails with a server internal error (100500),
         // retry via the search endpoint (/rest/bug?id=X). Some Bugzilla
@@ -613,7 +615,10 @@ impl BugzillaClient {
             .get(self.url(&format!("bug/{id}")))
             .query(&[("include_fields", LINKS_INCLUDE_FIELDS)]);
         let req = self.apply_auth(req_builder);
-        let resp = self.send(req).await?;
+        let result: Result<BugLinksResponse> = match self.send(req).await {
+            Ok(resp) => self.parse_json(resp).await,
+            Err(error) => Err(error),
+        };
 
         // The direct endpoint is the one some Bugzilla extensions hook and
         // crash on with 100500, which is why `get_bug_rest` retries through
@@ -623,7 +628,7 @@ impl BugzillaClient {
         // the retry: search omits rows the caller cannot see, so an empty
         // retry is "the fallback could not answer", never `NotFound`
         // (issue #504, ADR 0015).
-        let data: BugLinksResponse = match self.parse_json(resp).await {
+        let data = match result {
             Err(
                 original @ BzrError::Api {
                     code: BUGZILLA_INTERNAL_ERROR,
