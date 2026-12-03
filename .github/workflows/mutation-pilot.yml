@@ -58,6 +58,12 @@ jobs:
               [.scenario.Mutant.genre, .scenario.Mutant.replacement]] | sort) ==
                 [["BinaryOperator", "&&"], ["BinaryOperator", "||"], ["FnValue", "false"], ["FnValue", "true"]]
           ' "$report"; then
-            echo 'Expected one passing baseline and all four classifier mutants caught.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Expected one passing baseline and all four classifier mutants caught.' \
+              >> "$GITHUB_STEP_SUMMARY"
+            jq -r '.outcomes[] |
+              select(.summary != "Success" and .summary != "CaughtMutant") | .log_path' "$report" |
+              while IFS= read -r log; do
+                cat "$RUNNER_TEMP/mutants.out/log/${log##*/}"
+              done
             exit 1
           fi
