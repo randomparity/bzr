@@ -261,7 +261,7 @@ async fn download_bug_target(
     out_dir: &str,
     ignore_obsolete: bool,
 ) -> BugDownloadResult {
-    let atts = match client.get_attachments_metadata(bug_id).await {
+    let atts = match client.get_attachments(bug_id).await {
         Ok(atts) => atts,
         Err(e) => {
             return BugDownloadResult {

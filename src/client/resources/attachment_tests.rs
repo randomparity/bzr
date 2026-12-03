@@ -30,6 +30,7 @@ fn rest_attachments_response_json(ids: &[u64]) -> serde_json::Value {
                 "creation_time": "2026-01-01T00:00:00Z",
                 "last_change_time": "2026-01-01T00:00:00Z",
                 "size": 1,
+                "data": "YQ==",
                 "is_obsolete": false,
                 "is_private": false
             })
@@ -90,11 +91,13 @@ async fn hybrid_uses_xmlrpc_directly_for_attachment_list() {
     let attachments = client.get_attachments(42).await.unwrap();
     assert_eq!(attachments.len(), 3);
     assert_eq!(attachments[0].file_name.as_deref(), Some("xmlrpc-1.txt"));
-    assert_eq!(attachments[0].data.as_deref(), Some("aW5saW5lLWRhdGE="));
+    assert!(attachments
+        .iter()
+        .all(|attachment| attachment.data.is_none()));
 }
 
 #[tokio::test]
-async fn xmlrpc_mode_attachment_list_preserves_inline_data() {
+async fn xmlrpc_mode_attachment_list_omits_unsolicited_data() {
     let mock = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/xmlrpc.cgi"))
@@ -108,7 +111,9 @@ async fn xmlrpc_mode_attachment_list_preserves_inline_data() {
 
     assert_eq!(attachments.len(), 1);
     assert_eq!(attachments[0].id, 7);
-    assert_eq!(attachments[0].data.as_deref(), Some("aW5saW5lLWRhdGE="));
+    assert!(attachments
+        .iter()
+        .all(|attachment| attachment.data.is_none()));
 }
 
 #[tokio::test]
@@ -132,6 +137,9 @@ async fn hybrid_xmlrpc_transport_error_falls_back_to_rest_for_attachment_list() 
     let attachments = client.get_attachments(42).await.unwrap();
     assert_eq!(attachments.len(), 2);
     assert_eq!(attachments[0].file_name.as_deref(), Some("rest-10.txt"));
+    assert!(attachments
+        .iter()
+        .all(|attachment| attachment.data.is_none()));
 }
 
 #[tokio::test]
@@ -190,6 +198,9 @@ async fn rest_mode_uses_rest_only_for_attachment_list() {
     let attachments = client.get_attachments(42).await.unwrap();
     assert_eq!(attachments.len(), 1);
     assert_eq!(attachments[0].id, 5);
+    assert!(attachments
+        .iter()
+        .all(|attachment| attachment.data.is_none()));
 }
 
 fn xmlrpc_attachment_by_id_response(id: u64, is_private: bool) -> String {
