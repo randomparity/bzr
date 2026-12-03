@@ -153,21 +153,7 @@ unset _FLAG_SQL
 
 test_begin "credentialless-named-server-info" "credentialless named server info"
 run_bzr_raw --json --server public server info
-if assert_success && assert_json_exists '.version'; then
-  # Compare ordinary fixture names independently of version text and terminal escapes.
-  jq -r '.extensions | keys[] | select(test("\\A[A-Za-z0-9_]+\\z"))' "$BZR_STDOUT" \
-    >"$FUNC_CONFIG_DIR/extension-names.txt"
-  run_bzr_raw --output table --server public server info
-  if assert_success && assert_stdout_contains 'Bugzilla version:'; then
-    sed -En 's/^  ([A-Za-z0-9_]+) \(.*\)$/\1/p' "$BZR_STDOUT" \
-      >"$FUNC_CONFIG_DIR/table-extension-names.txt"
-    if cmp -s "$FUNC_CONFIG_DIR/extension-names.txt" "$FUNC_CONFIG_DIR/table-extension-names.txt"; then
-      test_pass
-    else
-      test_fail "extension names differ from the sorted server response"
-    fi
-  fi
-fi
+if assert_success && assert_json_exists '.version'; then test_pass; fi
 
 test_begin "credentialless-named-server-capabilities-attachment-size-null" "credentialless named server capabilities (attachment size null)"
 run_bzr_raw --json --server public server capabilities
@@ -240,6 +226,21 @@ else
     test_fail "derived proxy ports must be valid and distinct"
 fi
 unset _HIGH_BACKEND_PORT _TLS_DEFAULT_PORT _REDHAT_DEFAULT_PORT
+
+test_begin "credentialless-server-extension-order" "credentialless server info sorts two extensions"
+if BZR_FUNC_REDHAT_MODE=server-capabilities redhat_shape_start "$BZ_PORT"; then
+    trap 'cleanup; redhat_shape_stop' EXIT
+    run_bzr_raw --output table --server-url "http://127.0.0.1:${REDHAT_SHAPE_PORT}" server info
+    redhat_shape_stop
+    trap cleanup EXIT
+    printf '%s\n' 'Bugzilla version: 5.2+' '' 'Extensions:' \
+        '  AlphaOrder (1.0)' '  ZuluOrder (2.0)' >"$FUNC_CONFIG_DIR/server-info.expected"
+    if assert_success && assert_stdout_equals_file "$FUNC_CONFIG_DIR/server-info.expected"; then
+        test_pass
+    fi
+else
+    test_fail "extension order fixture did not become ready: $REDHAT_SHAPE_LOG"
+fi
 
 test_begin "production-shaped-server-capabilities" "production-shaped server capabilities"
 export BZR_FUNC_REDHAT_MODE=server-capabilities
