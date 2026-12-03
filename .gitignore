@@ -32,3 +32,13 @@ docs/superpowers/plans/
 
 # Git worktrees
 .worktrees/
+
+# Repository-local agent state
+/.agent/
+/.superpowers/
+/.codex/
+/.claude/settings.local.json
+/.claude/campaigns/
+
+# Local Python environment
+/.venv/
