@@ -235,7 +235,10 @@ jobs:
       - name: Check
         run: cargo check --locked --target aarch64-pc-windows-msvc
       - name: Test native credential helper lifecycle
-        run: cargo test --locked --features test-helpers --test credential_command
+        run: |
+          cargo test --locked --features test-helpers --lib credential_command_suspended_setup_failure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --features test-helpers --test credential_command
 
   macos-keyring:
     name: macOS keychain

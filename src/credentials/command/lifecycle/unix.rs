@@ -116,7 +116,7 @@ pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, Containment)> {
 }
 
 impl Containment {
-    pub(super) fn status(&self, _: &mut Child) -> io::Result<Option<ExitStatus>> {
+    pub(super) fn status(&self) -> io::Result<Option<ExitStatus>> {
         let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
         let status = process::waitid(WaitId::Pid(self.group), options)?;
         Ok(status.map(|status| {

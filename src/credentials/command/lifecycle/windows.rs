@@ -1,7 +1,7 @@
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
-use std::process::{Child, Command, ExitStatus};
+use std::process::{Child, Command};
 use std::ptr::null;
 
 use windows_sys::Win32::Foundation::{ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE};
@@ -19,6 +19,13 @@ use windows_sys::Win32::System::Threading::{
 pub(super) struct Containment(OwnedHandle);
 
 pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, Containment)> {
+    spawn_with_setup(command, Containment::attach_and_resume)
+}
+
+fn spawn_with_setup(
+    command: &mut Command,
+    setup: impl FnOnce(&Containment, &Child) -> io::Result<()>,
+) -> io::Result<(Child, Containment)> {
     // SAFETY: null security attributes make this unnamed job handle non-inheritable.
     let job = unsafe { CreateJobObjectW(null(), null()) };
     if job.is_null() {
@@ -27,7 +34,7 @@ pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, Containment)> {
     // SAFETY: CreateJobObjectW returned a new, valid handle owned here.
     let containment = Containment(unsafe { OwnedHandle::from_raw_handle(job) });
     let mut child = command.creation_flags(CREATE_SUSPENDED).spawn()?;
-    if let Err(error) = containment.attach_and_resume(&child) {
+    if let Err(error) = setup(&containment, &child) {
         // Assignment/resumption failed: the suspended child must never escape cleanup.
         let group = containment.terminate();
         let direct = super::terminate_direct(&mut child);
@@ -43,10 +50,7 @@ pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, Containment)> {
 
 impl Containment {
     fn attach_and_resume(&self, child: &Child) -> io::Result<()> {
-        // SAFETY: both handles are live and owned throughout assignment.
-        if unsafe { AssignProcessToJobObject(self.0.as_raw_handle(), child.as_raw_handle()) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
+        self.assign(child)?;
         let thread = primary_thread(child.id())?;
         // SAFETY: the handle was checked against the still-owned suspended child.
         let previous = unsafe { ResumeThread(thread.as_raw_handle()) };
@@ -61,8 +65,12 @@ impl Containment {
         Ok(())
     }
 
-    pub(super) fn status(&self, child: &mut Child) -> io::Result<Option<ExitStatus>> {
-        child.try_wait()
+    fn assign(&self, child: &Child) -> io::Result<()> {
+        // SAFETY: both handles are live and owned throughout assignment.
+        if unsafe { AssignProcessToJobObject(self.0.as_raw_handle(), child.as_raw_handle()) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 
     pub(super) fn terminate(&self) -> io::Result<()> {
@@ -139,3 +147,7 @@ fn open_verified_thread(thread_id: u32, child_id: u32) -> io::Result<OwnedHandle
     }
     Ok(thread)
 }
+
+#[cfg(test)]
+#[path = "windows_tests.rs"]
+mod tests;

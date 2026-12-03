@@ -28,7 +28,14 @@ impl RunningChild {
     }
 
     pub(super) fn status(&mut self) -> io::Result<Option<ExitStatus>> {
-        self.containment.status(&mut self.child)
+        #[cfg(unix)]
+        {
+            self.containment.status()
+        }
+        #[cfg(windows)]
+        {
+            self.child.try_wait()
+        }
     }
 
     pub(super) fn finish(&mut self, terminate_group: bool) -> io::Result<()> {
