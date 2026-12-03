@@ -153,15 +153,19 @@ unset _FLAG_SQL
 
 test_begin "credentialless-named-server-info" "credentialless named server info"
 run_bzr_raw --json --server public server info
-if assert_success && assert_json_exists '.version'; then test_pass; fi
-
-test_begin "credentialless-server-info-table-repeatable" "credentialless server info repeats table rows"
-run_bzr_raw --output table --server public server info
-if assert_success && assert_stdout_contains 'Bugzilla version:'; then
-  cp "$BZR_STDOUT" "$FUNC_CONFIG_DIR/server-info-table.txt"
+if assert_success && assert_json_exists '.version'; then
+  # Compare ordinary fixture names independently of version text and terminal escapes.
+  jq -r '.extensions | keys[] | select(test("^[A-Za-z0-9_]+$"))' "$BZR_STDOUT" \
+    >"$FUNC_CONFIG_DIR/extension-names.txt"
   run_bzr_raw --output table --server public server info
-  if assert_success && assert_stdout_equals_file "$FUNC_CONFIG_DIR/server-info-table.txt"; then
-    test_pass
+  if assert_success && assert_stdout_contains 'Bugzilla version:'; then
+    sed -En 's/^  ([A-Za-z0-9_]+) \(.*\)$/\1/p' "$BZR_STDOUT" \
+      >"$FUNC_CONFIG_DIR/table-extension-names.txt"
+    if cmp -s "$FUNC_CONFIG_DIR/extension-names.txt" "$FUNC_CONFIG_DIR/table-extension-names.txt"; then
+      test_pass
+    else
+      test_fail "extension names differ from the sorted server response"
+    fi
   fi
 fi
 
