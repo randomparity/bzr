@@ -215,6 +215,24 @@ if [[ -n "$BUG1" ]]; then
     if assert_success; then test_pass; fi
 else test_skip "no BUG1"; fi
 
+test_begin "bug-view-rest-alias" "REST alias lookup returns the fixture bug with or without credentials"
+if [[ -n "$BUG1" ]]; then
+    _AS_OK=1
+    for _AS_SERVER in test public; do
+        run_bzr -vv --api rest --server "$_AS_SERVER" bug view "$_AS_ALIAS" --fields id
+        if ! { assert_success && assert_json '.id' "$BUG1" &&
+            assert_stderr_contains "REST bug lookup" &&
+            assert_stderr_not_contains "$_AS_ALIAS" &&
+            assert_stderr_not_contains "projection%2D$BUG1"; }; then _AS_OK=0; fi
+    done
+    if [[ $_AS_OK -eq 1 ]]; then test_pass; fi
+else test_skip "no BUG1"; fi
+
+test_begin "bug-view-rest-ambiguous-alias" "REST rejects an ambiguous alias with its original value"
+run_bzr --api rest --server public bug view .
+if assert_exit_code 7 && assert_stderr_json '.error.field' id &&
+    assert_stderr_json '.error.value' .; then test_pass; fi
+
 test_begin "bug-alias-see-also-read-projection" "REST/XML-RPC public and authenticated alias/see-also reads"
 if [[ -n "$BUG1" ]]; then
     _AS_OK=1
