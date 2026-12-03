@@ -89,7 +89,29 @@ if [[ -n "$BUG1" && -n "$BUG2" && -n "$_QS_EARLIER" ]]; then
     done
     if [[ $_QS_OK -eq 1 ]]; then test_pass; fi
 else test_skip "quicksearch fixtures unavailable"; fi
-unset _QS_API _QS_SERVER _QS_QUERY _QS_ARGS _QS_OK _QS_EARLIER _QS_MARKER
+test_begin "bug-quicksearch-open-default-and-all" "quicksearch defaults to open and ALL includes closed"
+if [[ -n "$_QS_EARLIER" ]]; then
+    _QS_CLOSED="${_QS_MARKER}closed"
+    run_bzr --api rest bug update "$_QS_EARLIER" --summary "$_QS_CLOSED" \
+        --status RESOLVED --resolution FIXED
+    if assert_success; then
+        _QS_OK=1
+        for _QS_API in rest xmlrpc hybrid; do
+            for _QS_SERVER in test public; do
+                run_bzr --api "$_QS_API" --server "$_QS_SERVER" bug search "$_QS_CLOSED" \
+                    --fields id
+                if ! { assert_success && assert_json '.' '[]'; }; then _QS_OK=0; fi
+                run_bzr --api "$_QS_API" --server "$_QS_SERVER" bug search "ALL $_QS_CLOSED" \
+                    --fields id
+                if ! { assert_success && assert_json "map(.id) == [$_QS_EARLIER]" true; }; then
+                    _QS_OK=0
+                fi
+            done
+        done
+        if [[ $_QS_OK -eq 1 ]]; then test_pass; fi
+    fi
+else test_skip "no unrelated fixture"; fi
+unset _QS_API _QS_SERVER _QS_QUERY _QS_ARGS _QS_OK _QS_EARLIER _QS_MARKER _QS_CLOSED
 
 test_begin "bug-list-assignee-substring-positive" "bug list assignee substring includes its match"
 if [[ -n "$BUG1" ]]; then
