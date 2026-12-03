@@ -77,12 +77,24 @@ snapshot() {
   jq --arg created_at "$2" --arg server primary --arg scope_label weekly \
     --arg scope_fingerprint "$fingerprint" \
     --argjson fields '["id","summary","status","resolution"]' \
-    --argjson rules '{"terminal_statuses":["RESOLVED"],"stale_after_days":14}' \
+    --argjson rules '{"terminal_statuses":["RESOLVED"]}' \
     -f "$weekly/build-snapshot.jq" "$WORK/bugs.json" >"$stage/snapshot.json"
   printf '# Weekly report\n' >"$stage/report.md"
 }
 
 snapshot before 2026-08-21T12:00:00Z NEW ''
+current="$snapshot_root/.staging/before/snapshot.json"
+if sh "$weekly/select-baseline.sh" "$current" "$snapshot_root/runs" \
+  '["id","summary","status","resolution"]'; then
+  printf 'unexpected baseline in fresh installation\n' >&2
+  exit 1
+else
+  [[ $? -eq 1 ]]
+fi
+jq -n --slurpfile previous /dev/null --slurpfile current "$current" \
+  --argjson required_fields '["id","summary","status","resolution"]' \
+  -f "$weekly/compare-snapshots.jq" >"$WORK/baseline.json"
+jq -e '.baseline == true' "$WORK/baseline.json" >/dev/null
 sh "$weekly/publish-run.sh" "$snapshot_root" before "$snapshot_root/.staging/before"
 snapshot after 2026-08-28T12:00:00Z RESOLVED FIXED
 current="$snapshot_root/.staging/after/snapshot.json"
@@ -96,8 +108,14 @@ jq -e '.baseline == false and .newly_resolved == ["1"]' "$WORK/comparison.json" 
 sh "$weekly/publish-run.sh" "$snapshot_root" after "$snapshot_root/.staging/after"
 [[ $(readlink "$snapshot_root/latest") == runs/after ]]
 [[ -f "$snapshot_root/latest/report.md" ]]
-[[ $(printf '=formula' | jq -Rr -L "$weekly" \
+[[ $(printf '=formula' | jq -Rrs -L "$weekly" \
   'include "safe-output"; spreadsheet_text') == "'=formula" ]]
+text=$'line one\n=two'
+[[ $(printf '%s' "$text" | jq -Rrs -L "$weekly" \
+  'include "safe-output"; spreadsheet_text') == "$text" ]]
+text=$'\n=value'
+[[ $(printf '%s' "$text" | jq -Rrs -L "$weekly" \
+  'include "safe-output"; spreadsheet_text') == "'$text" ]]
 [[ $(printf '<b>&' | jq -Rrs -L "$weekly" \
   'include "safe-output"; html_text') == '&lt;b&gt;&amp;' ]]
 printf 'installed-runtime: dependency pipeline and six weekly helpers passed outside checkout\n'
