@@ -14,7 +14,7 @@ if upstream.hostname is None:
 upstream_host = upstream.hostname
 target_method, target_path = sys.argv[2:4]
 port_file, counts_file = map(Path, sys.argv[4:6])
-attempts: list[int] = []
+attempts: "list[int]" = []
 
 
 class Handler(http.server.BaseHTTPRequestHandler):

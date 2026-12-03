@@ -63,12 +63,16 @@ See [ADR 0104](../../adr/0104-method-safe-status-retries.md).
 
 ## Threat model
 
-- Boundary inventory: existing remote HTTP response controls local retry choice;
-  no boundary is added or widened.
+- Boundary inventory: existing remote HTTP responses control local retry choice.
+  The test fixture adds a temporary loopback HTTP proxy carrying harness requests,
+  credentials and Bugzilla responses; it is not a production entry point.
 - Actor model: remote Bugzilla server/proxy may emit 429 after a mutation; operator
   chooses --retry and credentials. Trust connect classification to locked reqwest.
 - Control per boundary: shared status predicate requires safe method; retry budget
   and backoff bound attempts and waiting. Existing status checks report refusal.
+  The proxy binds loopback, uses the harness-selected upstream, suppresses request
+  logs, bounds upstream waits and process lifetime, and is killed/reaped on exit.
+  Its private temporary directory is removed after the case.
 - Out of scope: none added; existing credential and TLS controls retain ownership.
 
 ## Global Constraints
@@ -86,8 +90,8 @@ intentionally restore the old predicate to demonstrate the new phase fails, then
 restore and run green. Run make lint, make test and make functional-test.
 Public prose gets manual source comparison; no prose snapshot assertions.
 
-The direct connect/builder-error regression also keeps the classifier's four
-mutation candidates visible in `.cargo/mutants.toml`. Update the matching coverage
+Direct connect, post-connect read-timeout and builder-error regressions keep the
+classifier's four mutation candidates visible in `.cargo/mutants.toml`. Update the matching coverage
 rationale without changing the historical mutation totals or claiming send-loop
 transport-error coverage. The operator approved this evidence dependency in
 [WORK:SCOPE](https://github.com/randomparity/bzr/issues/1016#issuecomment-7376379641).

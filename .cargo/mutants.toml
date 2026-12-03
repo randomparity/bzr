@@ -148,8 +148,8 @@ exclude_re = [
     # compiled in test builds, so no test can ever catch them. Each is a thin
     # wrapper over a parser that is itself unit-tested.
     'replace fuzz::\w+ with \(\)',
-    # The shared should_retry_transport classifier has real connect and builder
-    # error regressions in http_tests.rs, so keep its mutations visible.
+    # The shared should_retry_transport classifier has real connect, read-timeout
+    # and builder-error regressions in http_tests.rs; keep its mutations visible.
     # These outer-loop helpers/guards still lack transport-error loop fixtures;
     # direct classifier coverage does not close the send-loop budget/timing gap.
     'replace BugzillaClient::is_transient -> bool with (true|false)',

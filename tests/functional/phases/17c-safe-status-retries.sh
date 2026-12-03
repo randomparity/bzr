@@ -43,20 +43,26 @@ _retry_status_case() (
     run_bzr "${options[@]}" --server-api-key-env BZR_RETRY_STATUS_KEY bug create \
       --product FuncTestProd --component Backend --op-sys Linux --platform PC \
       --summary "$marker" --description "retry regression"
-    [[ $BZR_EXIT == 5 ]] && jq -e -R 'fromjson? | .error.status == 429 and
-      (.error.message | contains("post-application rate limit"))' "$BZR_STDERR" || return 1
+    [[ $BZR_EXIT == 5 ]] && jq -e -R -s '
+      split("\n") | map(fromjson? | .error? | select(.status == 429) |
+        select(.message | contains("post-application rate limit"))) | length == 1
+    ' "$BZR_STDERR" || return 1
     curl --max-time 30 -fsSG -H "X-BUGZILLA-API-KEY: $API_KEY" --data-urlencode "summary=$marker" \
-      "$BZ_URL/rest/bug" | jq -e --arg marker "$marker" \
-      '[.bugs[] | select(.summary == $marker)] | length == 1' || return 1
+      "$BZ_URL/rest/bug" | jq -e -s --arg marker "$marker" \
+      'if length == 1 then [.[0].bugs[] | select(.summary == $marker)] | length == 1
+       else false end' || return 1
     ;;
   PUT)
     run_bzr "${options[@]}" --server-api-key-env BZR_RETRY_STATUS_KEY \
       bug update "$BUG1" --comment "$marker"
-    [[ $BZR_EXIT == 5 ]] && jq -e -R 'fromjson? | .error.status == 429 and
-      (.error.message | contains("post-application rate limit"))' "$BZR_STDERR" || return 1
+    [[ $BZR_EXIT == 5 ]] && jq -e -R -s '
+      split("\n") | map(fromjson? | .error? | select(.status == 429) |
+        select(.message | contains("post-application rate limit"))) | length == 1
+    ' "$BZR_STDERR" || return 1
     curl --max-time 30 -fsS -H "X-BUGZILLA-API-KEY: $API_KEY" "$BZ_URL/rest/bug/$BUG1/comment" |
-      jq -e --arg marker "$marker" --arg id "$BUG1" \
-        '[.bugs[$id].comments[] | select(.text == $marker)] | length == 1' || return 1
+      jq -e -s --arg marker "$marker" --arg id "$BUG1" \
+        'if length == 1 then [.[0].bugs[$id].comments[] | select(.text == $marker)] | length == 1
+         else false end' || return 1
     ;;
   GET)
     run_bzr "${options[@]}" bug view "$BUG1"
@@ -65,16 +71,17 @@ _retry_status_case() (
   esac
   local expected=1
   [[ $verb != GET ]] || expected=2
-  jq -e --argjson expected "$expected" \
-    'length == $expected and all(.[]; . >= 200 and . < 300)' "$directory/counts"
+  jq -e -s --argjson expected "$expected" \
+    'if length == 1 then .[0] | length == $expected and all(.[]; . >= 200 and . < 300)
+     else false end' "$directory/counts"
 )
 
-test_begin "post-429-does-not-replay-applied-create" "POST 429 preserves one applied create"
+test_begin "post-429-does-not-replay-applied-create" "POST 429 applies create once"
 if _retry_status_case POST; then test_pass; else test_fail "POST retry regression"; fi
 
-test_begin "put-429-does-not-replay-applied-comment" "PUT 429 preserves one applied comment"
+test_begin "put-429-does-not-replay-applied-comment" "PUT 429 applies comment once"
 if _retry_status_case PUT; then test_pass; else test_fail "PUT retry regression"; fi
 
-test_begin "credentialless-get-recovers-after-429" "credentialless GET retries one 429"
+test_begin "credentialless-get-recovers-after-429" "GET retries 429 without credentials"
 if _retry_status_case GET; then test_pass; else test_fail "GET retry regression"; fi
 unset -f _retry_status_case

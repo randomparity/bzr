@@ -316,3 +316,28 @@ async fn retry_transport_keeps_direct_connect_failures_separate_from_statuses() 
     assert!(!should_retry_transport(&error, false));
     assert!(!should_retry_transport(&error, true));
 }
+
+#[tokio::test]
+async fn retry_transport_distinguishes_safe_and_unsafe_read_timeouts() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .connect_timeout(std::time::Duration::from_secs(1))
+        .read_timeout(std::time::Duration::from_millis(250))
+        .timeout(std::time::Duration::from_secs(3))
+        .build()
+        .unwrap();
+    // The listening socket completes TCP establishment but sends no HTTP reply.
+    // Accept afterward without blocking to confirm this reached the listener.
+    let error = client
+        .post(format!("http://{}/", listener.local_addr().unwrap()))
+        .send()
+        .await
+        .unwrap_err();
+    let (_connection, _peer) = listener.accept().unwrap();
+    assert!(error.is_timeout());
+    assert!(!error.is_connect());
+    assert!(should_retry_transport(&error, true));
+    assert!(!should_retry_transport(&error, false));
+}
