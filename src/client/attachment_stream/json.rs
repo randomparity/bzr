@@ -119,11 +119,17 @@ impl Reader {
             if byte == b'"' || byte == b'\\' || byte < 0x20 {
                 break;
             }
-            result = decoder.push(byte, self);
+            match decoder.push_quartets(&chunk[self.position..], self) {
+                Ok(0) => {
+                    result = decoder.push(byte, self);
+                    self.position += 1;
+                }
+                Ok(consumed) => self.position += consumed,
+                Err(error) => result = Err(error),
+            }
             if result.is_err() {
                 break;
             }
-            self.position += 1;
         }
         self.chunk = chunk;
         result
