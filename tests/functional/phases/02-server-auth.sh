@@ -10,7 +10,19 @@ echo "── Phase 2: Server & Auth ──────────────�
 
 test_begin "server-info" "server info"
 run_bzr server info
-if assert_success && assert_json_exists '.version'; then test_pass; fi
+if assert_success && assert_json_exists '.version'; then
+  _SA_EXPECTED_ROWS=$(jq -r '.extensions | to_entries | sort_by(.key)[] |
+    "  \(.key) (\(.value.version // "unknown"))"' "$BZR_STDOUT")
+  run_bzr_raw --output table server info
+  if assert_success; then
+    if [[ $(sed -n '/^  /p' "$BZR_STDOUT") == "$_SA_EXPECTED_ROWS" ]]; then
+      test_pass
+    else
+      test_fail "extension table rows differ from the sorted server extensions"
+    fi
+  fi
+  unset _SA_EXPECTED_ROWS
+fi
 
 test_begin "server-capabilities" "server capabilities"
 run_bzr server capabilities
