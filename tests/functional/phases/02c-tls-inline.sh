@@ -141,6 +141,19 @@ run_bzr_raw --json --api rest --server-url "${TLS_URL}/redirect-same-extra" \
   --server-tls-ca-cert "$TLS_CA_CERT" server info </dev/null
 if assert_failure && assert_stderr_contains 'HTTP 404'; then test_pass; fi
 
+test_begin "tls-redirect-body-closes-connection" "TLS redirect closes an unread body connection"
+_tls_redirect_headers="${TLS_FIXTURE_DIR}/redirect.headers"
+if curl --disable --noproxy '*' --silent --show-error --max-time 10 \
+  --cacert "$TLS_CA_CERT" --dump-header "$_tls_redirect_headers" --output /dev/null \
+  --data 'fixture' "${TLS_URL}/redirect-same/rest/version"; then
+  if grep -Fqx $'Connection: close\r' "$_tls_redirect_headers"; then
+    test_pass
+  else
+    test_fail "TLS redirect did not close the body-bearing connection"
+  fi
+else
+  test_fail "TLS fixture POST request failed"
+fi
 # Use a separate saved config so these replacement tests cannot alter later phases.
 _tls_ack_config="${TLS_FIXTURE_DIR}/ack.toml"
 test_begin "saved-tls-default-warning" "saved insecure server warns without acknowledgment"

@@ -59,6 +59,7 @@ def _make_handler(backend_host, backend_port):  # noqa: C901
                     path_suffix = request_path[len(prefix) :] or "/"
                     location = target + path_suffix + query_suffix
                     self.send_response(302)
+                    self.send_header("Connection", "close")
                     self.send_header("Location", location)
                     self.send_header("Content-Length", "0")
                     self.end_headers()
