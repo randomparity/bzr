@@ -114,6 +114,47 @@ if assert_failure &&
     test_pass
 fi
 
+for _redirect in same scheme port; do
+  case "$_redirect" in
+  same)
+    test_begin "tls-redirect-same-origin" "TLS redirect stays within origin"
+    ;;
+  scheme)
+    test_begin "tls-redirect-rejects-scheme-change" "TLS redirect rejects scheme change"
+    ;;
+  port)
+    test_begin "tls-redirect-rejects-port-change" "TLS redirect rejects port change"
+    ;;
+  esac
+  run_bzr_raw --json --api rest --server-url "${TLS_URL}/redirect-${_redirect}" \
+    --server-tls-ca-cert "$TLS_CA_CERT" server info </dev/null
+  if [[ "$_redirect" == same ]]; then
+    if assert_success && assert_json_exists '.version'; then test_pass; fi
+  elif assert_failure && assert_stderr_contains 'cross-origin redirect' &&
+    assert_stderr_not_contains 'redirect-probe'; then
+    test_pass
+  fi
+done
+
+test_begin "tls-redirect-prefix-segment-boundary" "Similar TLS route names reach the backend"
+run_bzr_raw --json --api rest --server-url "${TLS_URL}/redirect-same-extra" \
+  --server-tls-ca-cert "$TLS_CA_CERT" server info </dev/null
+if assert_failure && assert_stderr_contains 'HTTP 404'; then test_pass; fi
+
+test_begin "tls-redirect-body-closes-connection" "TLS redirect closes an unread body connection"
+_tls_redirect_headers="${TLS_FIXTURE_DIR}/redirect.headers"
+if _tls_redirect_status=$(curl --disable --noproxy '*' --silent --show-error --max-time 10 \
+  --cacert "$TLS_CA_CERT" --dump-header "$_tls_redirect_headers" --output /dev/null \
+  --write-out '%{http_code}' --data 'fixture' "${TLS_URL}/redirect-same/rest/version"); then
+  if [[ "$_tls_redirect_status" == 302 ]] &&
+    grep -Fqx $'Connection: close\r' "$_tls_redirect_headers"; then
+    test_pass
+  else
+    test_fail "Expected HTTP 302 with a closed body-bearing connection"
+  fi
+else
+  test_fail "TLS fixture POST request failed"
+fi
 # Use a separate saved config so these replacement tests cannot alter later phases.
 _tls_ack_config="${TLS_FIXTURE_DIR}/ack.toml"
 test_begin "saved-tls-default-warning" "saved insecure server warns without acknowledgment"
