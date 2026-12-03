@@ -226,6 +226,26 @@ for _fallback_actor in authenticated anonymous; do
     test_skip "search fallback fixture or link nodes unavailable"
   fi
 
+  if [[ $_fallback_actor == authenticated ]]; then
+    test_begin "http500-restricted-authenticated" "HTTP 500 fallback keeps read credentials"
+  else
+    test_begin "http500-restricted-anonymous" "HTTP 500 fallback respects visibility"
+  fi
+  if [[ $_RH_READY -eq 1 ]] && [[ -n "${RESTRICTED_BUG:-}" ]]; then
+    run_bzr "${_FALLBACK_ARGS[@]}" bug view "$RESTRICTED_BUG"
+    if [[ $_fallback_actor == authenticated ]]; then
+      if assert_success && assert_json '.id' "$RESTRICTED_BUG"; then
+        run_bzr "${_FALLBACK_ARGS[@]}" bug links "$RESTRICTED_BUG"
+        if assert_success; then test_pass; fi
+      fi
+    elif assert_exit_code 4 && assert_stderr_json '.error.api_code' "100500"; then
+      run_bzr "${_FALLBACK_ARGS[@]}" bug links "$RESTRICTED_BUG"
+      if assert_exit_code 4 && assert_stderr_json '.error.api_code' "100500"; then
+        test_pass
+      fi
+    fi
+  else test_skip "no restricted bug or fallback fixture"; fi
+
   for _fallback_command in view links; do
     case "$_fallback_actor/$_fallback_command" in
       authenticated/view)
