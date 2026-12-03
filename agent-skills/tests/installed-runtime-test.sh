@@ -147,7 +147,8 @@ for capture in empty whitespace multiple null wrong-type; do
   null) printf 'null\n' >"$WORK/capture.json" ;;
   wrong-type) printf '{"data":[]}\n' >"$WORK/capture.json" ;;
   esac
-  if fingerprint_capture "$WORK/capture.json" >"$WORK/rejected-fingerprint" 2>"$WORK/capture.err"; then
+  if fingerprint_capture "$WORK/capture.json" >"$WORK/rejected-fingerprint" \
+    2>"$WORK/capture.err"; then
     printf 'invalid query capture became a scope identity: %s\n' "$capture" >&2
     exit 1
   fi
@@ -205,7 +206,8 @@ current="$snapshot_root/.staging/after/snapshot.json"
 compare_snapshot "$current" "$WORK/comparison.json"
 jq -e '.baseline == false and .newly_resolved == ["1"]' "$WORK/comparison.json" >/dev/null
 
-for kind in malformed empty whitespace null multiple fields duplicate date rule false-version false-id newline-fingerprint newline-field; do
+for kind in malformed empty whitespace null multiple fields duplicate date \
+  rule false-version false-id newline-fingerprint newline-field; do
   mkdir "$snapshot_root/runs/.broken"
   broken="$snapshot_root/runs/.broken/snapshot.json"
   case "$kind" in

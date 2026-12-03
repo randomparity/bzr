@@ -111,7 +111,8 @@ for directory in "$runs"/* "$runs"/.[!.]* "$runs"/..?*; do
     dimensions=$joined
     continue
   fi
-  created_at=$(printf '%s\n' "$result" | jq -r '.created_at') || fail 4 validation-unavailable result
+  created_at=$(printf '%s\n' "$result" | jq -r '.created_at') ||
+    fail 4 validation-unavailable result
   key=$created_at/${directory##*/}
   newer=$(jq -nr --arg candidate "$key" --arg current "$best_key" '$candidate > $current') ||
     fail 4 validation-unavailable order
