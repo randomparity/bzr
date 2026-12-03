@@ -60,6 +60,5 @@ records the ownership choice.
 
 ## Validation
 
-The plan inventories structural graph proof and signature regression/mutation
-proof. Run `make lint`, `make test`, `cargo deny check`, root/fuzz metadata checks,
+Use structural graph proof and signature regression/mutation proof. Run `make lint`, `make test`, `cargo deny check`, root/fuzz metadata checks,
 and Docker-only `make functional-test` with local target output before publication.
