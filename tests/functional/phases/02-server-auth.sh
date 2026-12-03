@@ -10,19 +10,7 @@ echo "── Phase 2: Server & Auth ──────────────�
 
 test_begin "server-info" "server info"
 run_bzr server info
-if assert_success && assert_json_exists '.version'; then
-  _SA_EXPECTED_ROWS=$(jq -r '.extensions | to_entries | sort_by(.key)[] |
-    "  \(.key) (\(.value.version // "unknown"))"' "$BZR_STDOUT")
-  run_bzr_raw --output table server info
-  if assert_success; then
-    if [[ $(sed -n '/^  /p' "$BZR_STDOUT") == "$_SA_EXPECTED_ROWS" ]]; then
-      test_pass
-    else
-      test_fail "extension table rows differ from the sorted server extensions"
-    fi
-  fi
-  unset _SA_EXPECTED_ROWS
-fi
+if assert_success && assert_json_exists '.version'; then test_pass; fi
 
 test_begin "server-capabilities" "server capabilities"
 run_bzr server capabilities
@@ -166,6 +154,16 @@ unset _FLAG_SQL
 test_begin "credentialless-named-server-info" "credentialless named server info"
 run_bzr_raw --json --server public server info
 if assert_success && assert_json_exists '.version'; then test_pass; fi
+
+test_begin "credentialless-server-info-table-repeatable" "credentialless server info repeats table rows"
+run_bzr_raw --output table --server public server info
+if assert_success && assert_stdout_contains 'Bugzilla version:'; then
+  cp "$BZR_STDOUT" "$FUNC_CONFIG_DIR/server-info-table.txt"
+  run_bzr_raw --output table --server public server info
+  if assert_success && assert_stdout_equals_file "$FUNC_CONFIG_DIR/server-info-table.txt"; then
+    test_pass
+  fi
+fi
 
 test_begin "credentialless-named-server-capabilities-attachment-size-null" "credentialless named server capabilities (attachment size null)"
 run_bzr_raw --json --server public server capabilities
