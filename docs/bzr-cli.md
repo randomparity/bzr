@@ -2763,6 +2763,21 @@ destination component; there is no force flag. Successful table output names eac
 skill and destination. JSON uses the normal envelope, while NDJSON emits one bare
 compact result object.
 
+Run one installer at a time per destination. A failed restore reports the locations of
+recoverable files. On Windows the installed skill and its contents inherit destination
+permissions after activation. A permission adjustment failure warns with the installed
+path. A backup cleanup warning leaves the installed skill active.
+A restored or retained original keeps its previous permissions, including on Windows.
+Existing readers can retain access to the reported recovery path.
+On Linux, the installer verifies that its empty reservation is a directory owned by the
+effective user, with no group or other access, before writing payloads. If that check
+fails, it attempts to remove the empty reservation and reports any cleanup error.
+Select a destination that supports private, user-owned directories.
+On macOS, staging requires an ownership-enabled volume and a destination whose
+inheritable ACL grants access only to the installing user. If volume ownership cannot
+be verified, select an ownership-enabled volume. If another principal has an inheritable
+allow entry, use a private destination or adjust its inheritable grants before installing.
+
 For a machine without `bzr`, the standalone installers in
 [`agent-skills/`](../agent-skills/) fetch `main` by default. Set `BZR_SKILL_REF` to a
 tag or commit for a pinned standalone payload. That path is intentionally independent

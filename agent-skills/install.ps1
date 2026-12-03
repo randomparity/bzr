@@ -1,11 +1,7 @@
 #Requires -Version 5
 # bzr-skill installer (PowerShell). Copies skill folders into agent skill directories.
 #
-# PARITY GAP: Unlike install.sh, this script does NOT take a mkdir-based concurrency lock.
-# Windows installs are assumed to be single-user/interactive, so concurrent runs are not
-# expected. The POSIX version uses mkdir-based locking to guard against races. If this
-# script is ever invoked from automation or CI that may run it in parallel, add a
-# mutex-based lock here.
+# Run one installer at a time per destination, including bzr skills install.
 [CmdletBinding()]
 param(
     [ValidateSet('standard', 'bob', 'codex', 'claude', 'all')]
@@ -19,9 +15,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $script:Failed = $false
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$SkillsSrc = Join-Path (Split-Path -Parent $ScriptDir) 'content/skills'
-$VersionFile = Join-Path $ScriptDir 'VERSION'
+$ScriptDir = if ($MyInvocation.MyCommand -is [Management.Automation.ExternalScriptInfo]) {
+    Split-Path -Parent $MyInvocation.MyCommand.Path
+}
+$script:SkillsSrc = if ($ScriptDir) { Join-Path (Split-Path -Parent $ScriptDir) 'content/skills' }
+$script:VersionFile = if ($ScriptDir) { Join-Path $ScriptDir 'VERSION' }
 $Sentinel = '.bzr-skill-managed'
 $SkillNames = @('bzr-reference', 'bzr-setup', 'bzr-file-bug', 'bzr-triage-bug', 'bzr-search-report', 'bzr-bulk-triage')
 $DestRoot = if ($env:BZR_SKILL_DEST_ROOT) { $env:BZR_SKILL_DEST_ROOT } else { $HOME }
@@ -64,8 +62,8 @@ function Get-Destinations {
 }
 
 function Get-SourceVersion {
-    if (Test-Path $VersionFile) {
-        (Get-Content $VersionFile -First 1).Trim()
+    if ($VersionFile -and (Test-Path -LiteralPath $VersionFile)) {
+        (Get-Content -LiteralPath $VersionFile -First 1).Trim()
     } else {
         'unknown'
     }
@@ -84,7 +82,7 @@ function Resolve-SkillsSrc {
     $url = if ($env:BZR_SKILL_TARBALL_URL) { $env:BZR_SKILL_TARBALL_URL } `
         else { "https://codeload.github.com/randomparity/bzr/zip/$ref" }
 
-    if (-not $env:BZR_SKILL_TARBALL_URL -and -not $env:BZR_SKILL_REF) {
+    if ($SkillsSrc -and -not $env:BZR_SKILL_TARBALL_URL -and -not $env:BZR_SKILL_REF) {
         if (Test-Path (Join-Path $SkillsSrc 'bzr-reference') -PathType Container) { return }
     }
 
@@ -130,11 +128,22 @@ function Test-Owned {
     Test-Path (Join-Path $Folder $Sentinel)
 }
 
+# Read the directory entry itself, including dangling links. Permission and I/O
+# errors propagate to the caller, which knows whether the old tree is detached.
+function Get-EntryAttributes {
+    param([string]$Path)
+    try {
+        return [IO.File]::GetAttributes($Path)
+    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+        return $null
+    }
+}
+
 function Test-IsSymlink {
     param([string]$Path)
-    $item = Get-Item $Path -Force -ErrorAction SilentlyContinue
-    if (-not $item) { return $false }
-    return [bool]($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
+    $nativePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $attributes = Get-EntryAttributes $nativePath
+    return [bool]($attributes -band [IO.FileAttributes]::ReparsePoint)
 }
 
 # SECURITY GUARD: Refuse if the destination dir or any ancestor down from DestRoot is a
@@ -147,13 +156,9 @@ function Assert-NoSymlinkPath {
     $root = [IO.Path]::GetPathRoot($d)
     while ($d -and $d -ne $DestRoot -and $d -ne $root) {
         if (Test-IsSymlink $d) {
-            throw "refusing ${Dir}: ancestor '$d' is a symlink/reparse-point (escape guard)"
+            throw "refusing ${Dir}: '$d' is a symlink/reparse-point (escape guard)"
         }
         $d = Split-Path -Parent $d
-    }
-    # Also check the directory itself (leaf guard)
-    if (Test-IsSymlink $Dir) {
-        throw "refusing ${Dir}: destination itself is a symlink/reparse-point (escape guard)"
     }
 }
 
@@ -164,7 +169,7 @@ function Write-Sentinel {
         "installed-skill: $Skill",
         "source-version: $(Get-SourceVersion)",
         "source-commit: $(Get-SourceCommit)"
-    ) | Set-Content -Path (Join-Path $Folder $Sentinel) -Encoding UTF8
+    ) | Set-Content -LiteralPath (Join-Path $Folder $Sentinel) -Encoding UTF8
 }
 
 function Write-InstallError {
@@ -174,63 +179,431 @@ function Write-InstallError {
     [Console]::Error.WriteLine("install: ERROR $Message")
 }
 
+function New-ReplacementWorkspace {
+    param([string]$Path)
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+        & mkdir -m 700 -- $Path
+        if ($LASTEXITCODE -ne 0) { throw "mkdir '$Path' exited $LASTEXITCODE" }
+        if ($IsLinux) {
+            try {
+                $owner = & id -u
+                if ($LASTEXITCODE -ne 0) { throw "id exited $LASTEXITCODE" }
+                $metadata = & stat -c '%u:%a:%A' -- $Path
+                if ($LASTEXITCODE -ne 0 -or $metadata -cnotmatch "^${owner}:(0|[0-7]?[0-7]00):d") {
+                    throw 'unexpected directory owner, mode, or file type'
+                }
+            } catch {
+                $reason = "cannot verify private reservation '$Path': $_; select a destination supporting private user-owned directories"
+                try { [IO.Directory]::Delete($Path) }
+                catch { throw "$reason; cannot remove empty reservation: $_" }
+                throw $reason
+            }
+        }
+        return
+    }
+
+    # DirectoryInfo.Create succeeds on a pre-existing directory. CreateDirectoryW
+    # installs the DACL at creation and reports a collision without claiming it.
+    if (-not ('BzrSkillWorkspace' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+public static class BzrSkillWorkspace {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SecurityAttributes {
+        public int Length;
+        public IntPtr Descriptor;
+        public int InheritHandle;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern bool CreateDirectoryW(string path, ref SecurityAttributes attributes);
+
+    public static void Create(string path, byte[] descriptor) {
+        GCHandle pin = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
+        try {
+            var attributes = new SecurityAttributes {
+                Length = Marshal.SizeOf(typeof(SecurityAttributes)),
+                Descriptor = pin.AddrOfPinnedObject()
+            };
+            if (!CreateDirectoryW(path, ref attributes))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+        } finally {
+            pin.Free();
+        }
+    }
+}
+'@
+    }
+    $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $inheritance = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $acl = [Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetSecurityDescriptorSddlForm("D:P(A;OICI;FA;;;$($owner.Value))")
+    $nativePath = $Path
+    if (-not $Path.StartsWith('\\?\')) {
+        $nativePath = if ($Path.StartsWith('\\')) { '\\?\UNC\' + $Path.Substring(2) }
+        else { '\\?\' + $Path }
+    }
+    [BzrSkillWorkspace]::Create($nativePath, $acl.GetSecurityDescriptorBinaryForm())
+    try {
+        $actual = Get-Acl -LiteralPath $Path
+        $rules = $actual.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+        if (-not $actual.AreAccessRulesProtected -or $rules.Count -ne 1 -or
+            $rules[0].IdentityReference -ne $owner -or $rules[0].FileSystemRights -ne 'FullControl' -or
+            $rules[0].AccessControlType -ne 'Allow' -or $rules[0].InheritanceFlags -ne $inheritance) {
+            throw "cannot confirm private workspace permissions on '$Path'"
+        }
+    } catch {
+        $cause = $_
+        try { [IO.Directory]::Delete($Path) }
+        catch { throw "$cause. Could not remove empty workspace '$Path': $_" }
+        throw $cause
+    }
+}
+
+function Set-InstalledInheritance {
+    param([string]$Path)
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return }
+    $ErrorActionPreference = 'Stop'
+
+    # A directory DACL update can propagate to its children. Check the whole
+    # installed tree first, while the installer is the sole writer.
+    $entries = [Collections.Generic.List[IO.FileSystemInfo]]::new()
+    $entries.Add([IO.DirectoryInfo]::new($Path))
+    for ($i = 0; $i -lt $entries.Count; $i++) {
+        $entry = $entries[$i]
+        if ([IO.File]::GetAttributes($entry.FullName) -band [IO.FileAttributes]::ReparsePoint) {
+            throw "cannot reset inheritance across reparse point '$($entry.FullName)'"
+        }
+        if ($entry -is [IO.DirectoryInfo]) {
+            $entries.AddRange($entry.GetFileSystemInfos())
+        }
+    }
+
+    foreach ($entry in $entries) {
+        $acl = if ($entry -is [IO.DirectoryInfo]) {
+            [Security.AccessControl.DirectorySecurity]::new()
+        } else {
+            [Security.AccessControl.FileSecurity]::new()
+        }
+        # An empty, unprotected DACL makes Windows derive the ACEs from this parent.
+        $acl.SetAccessRuleProtection($false, $false)
+        if ($PSVersionTable.PSEdition -eq 'Core') {
+            [IO.FileSystemAclExtensions]::SetAccessControl($entry, $acl)
+        } else {
+            $entry.SetAccessControl($acl)
+        }
+    }
+}
+
+function Test-ReplacementCandidate {
+    param($Context, [string]$Path, [switch]$Detached)
+    $attributes = Get-EntryAttributes $Path
+    if ($null -eq $attributes) {
+        if ($Detached) {
+            $Context.Diagnostics.Add("detached entry missing at '$Path'")
+            return 'unknown'
+        }
+        return 'absent'
+    }
+    if ($attributes -band [IO.FileAttributes]::ReparsePoint) {
+        $Context.Diagnostics.Add("refusing symlink/reparse-point '$Path'")
+        return 'failed'
+    }
+    if (-not ($attributes -band [IO.FileAttributes]::Directory)) {
+        $Context.Diagnostics.Add("refusing non-directory '$Path'")
+        return 'failed'
+    }
+    $marker = Get-EntryAttributes (Join-Path $Path $Sentinel)
+    $invalid = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
+    if (-not $Force -and ($null -eq $marker -or ($marker -band $invalid))) {
+        $Context.Diagnostics.Add("refusing foreign folder '$Path' (no sentinel); use -Force")
+        return 'failed'
+    }
+    return 'ok'
+}
+
+function Move-ReplacementEntry {
+    param([string]$From, [string]$To, [IO.FileAttributes]$Attributes)
+    # Unlike Move-Item, these primitives always use the exact destination name.
+    if ($Attributes -band [IO.FileAttributes]::Directory) {
+        [IO.Directory]::Move($From, $To)
+    } else {
+        [IO.File]::Move($From, $To)
+    }
+}
+
+function Invoke-ReplacementMove {
+    param($Context, [string]$From, [string]$To)
+    $source = Get-EntryAttributes $From
+    if ($null -eq $source) {
+        $Context.Diagnostics.Add("move '$From' to '$To': source missing")
+        return 'unknown'
+    }
+    if ($null -ne (Get-EntryAttributes $To)) {
+        $Context.Diagnostics.Add("move '$From' to '$To': destination occupied")
+        return 'failed'
+    }
+    try {
+        Move-ReplacementEntry $From $To $source
+        return 'ok'
+    } catch {
+        $Context.Diagnostics.Add("move '$From' to '$To': $_")
+        if ($null -ne (Get-EntryAttributes $From) -and $null -eq (Get-EntryAttributes $To)) {
+            return 'failed'
+        }
+        return 'unknown'
+    }
+}
+
+function Remove-ReplacementTree {
+    param([string]$Path)
+    # Directory.Delete removes nested directory reparse points as entries, including
+    # on Windows PowerShell 5, where recursive provider removal can follow them.
+    [IO.Directory]::Delete($Path, $true)
+}
+
+function Invoke-ReplacementOperation {
+    param($Context, [string]$State)
+    try {
+        switch ($State) {
+            'inspect' { return Test-ReplacementCandidate $Context $Context.Target }
+            'detach' { return Invoke-ReplacementMove $Context $Context.Target $Context.Aside }
+            'recheck' { return Test-ReplacementCandidate $Context $Context.Aside -Detached }
+            { $_ -in 'activate_new', 'activate_existing' } {
+                return Invoke-ReplacementMove $Context $Context.Stage $Context.Target
+            }
+            { $_ -in 'inherit_new', 'inherit_old' } {
+                try {
+                    Set-InstalledInheritance $Context.Target
+                    return 'ok'
+                } catch {
+                    $Context.Diagnostics.Add("apply destination permissions to '$($Context.Target)': $_")
+                    return 'failed'
+                }
+            }
+            'restore' { return Invoke-ReplacementMove $Context $Context.Aside $Context.Target }
+            { $_ -in 'clean_stage', 'discard_aside' } {
+                $path = if ($State -eq 'clean_stage') { $Context.Stage } else { $Context.Aside }
+                try {
+                    Remove-ReplacementTree $path
+                    return 'ok'
+                } catch {
+                    $Context.Diagnostics.Add("remove '$path': $_")
+                    if ($null -eq (Get-EntryAttributes $path)) { return 'unknown' }
+                    return 'failed'
+                }
+            }
+            default { throw "unexpected operation '$State'" }
+        }
+    } catch {
+        $Context.Diagnostics.Add("${State}: $_")
+        if ($State -eq 'inspect') { return 'failed' }
+        return 'unknown'
+    }
+}
+
+function Format-ReplacementLocations {
+    param($Context)
+    foreach ($name in 'Target', 'Stage', 'Aside') {
+        $path = $Context[$name]
+        try {
+            $attributes = Get-EntryAttributes $path
+            $status = if ($null -eq $attributes) { 'absent' } else { "present ($attributes)" }
+        } catch {
+            $status = "uninspectable ($_)"
+        }
+        "${name} '$path' $status"
+    }
+}
+
+# BEGIN GENERATED REPLACEMENT
+function Get-ReplacementNext {
+    param([string]$State, [string]$Outcome)
+    switch ("${State}:$Outcome") {
+        'inspect:absent' { return 'activate_new' }
+        'inspect:ok' { return 'detach' }
+        'inspect:failed' { return 'clean_stage' }
+        'detach:ok' { return 'recheck' }
+        'detach:failed' { return 'clean_stage' }
+        'recheck:ok' { return 'activate_existing' }
+        'recheck:failed' { return 'restore' }
+        'activate_new:ok' { return 'inherit_new' }
+        'activate_new:failed' { return 'clean_stage' }
+        'activate_existing:ok' { return 'inherit_old' }
+        'activate_existing:failed' { return 'restore' }
+        'inherit_new:ok' { return 'success' }
+        'inherit_new:failed' { return 'success' }
+        'inherit_new:unknown' { return 'success' }
+        'inherit_old:ok' { return 'discard_aside' }
+        'inherit_old:failed' { return 'discard_aside' }
+        'inherit_old:unknown' { return 'discard_aside' }
+        'restore:ok' { return 'clean_stage' }
+        'restore:failed' { return 'preserve' }
+        'clean_stage:ok' { return 'failure' }
+        'clean_stage:failed' { return 'failure' }
+        'discard_aside:ok' { return 'success' }
+        'discard_aside:failed' { return 'warning' }
+        'discard_aside:unknown' { return 'warning' }
+        default { return 'preserve' }
+    }
+}
+
+function Get-MacStagingAclProgram {
+    @'
+// Read the destination ACL using macOS JavaScript for Automation and libSystem.
+// The standalone installers embed this same program so a raw download can run it.
+function run(argv) {
+    ObjC.bindFunction("chdir", ["int", ["string"]]);
+    ObjC.bindFunction("__error", ["int *", []]);
+    ObjC.bindFunction("geteuid", ["unsigned int", []]);
+    ObjC.bindFunction("acl_get_file", ["void *", ["string", "int"]]);
+    ObjC.bindFunction("acl_to_text", ["void *", ["void *", "long *"]]);
+    ObjC.bindFunction("acl_free", ["int", ["void *"]]);
+
+    if ($.chdir(argv[0]) !== 0) throw Error("cannot enter destination");
+    const errno = $.__error();
+    const nil = $.NSValue.valueWithPointer(null);
+    checkVolumeOwnership(nil);
+    const acl = $.acl_get_file(".", 0x100); // ACL_TYPE_EXTENDED
+    const readError = errno[0];
+    if ($.NSValue.valueWithPointer(acl).isEqualToValue(nil)) {
+        // Darwin returns ENOENT for an existing directory without an extended ACL.
+        if (readError === 2) return;
+        throw Error("cannot read destination ACL (errno " + readError + ")");
+    }
+    try {
+        const length = Ref();
+        const text = $.acl_to_text(acl, length);
+        if ($.NSValue.valueWithPointer(text).isEqualToValue(nil)) throw Error("cannot read ACL entries");
+        try {
+            const bytes = $.NSData.dataWithBytesLength(text, length[0]);
+            const entries = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(bytes, 4)).trim().split("\n");
+            checkEntries(entries, String($.geteuid()));
+        } finally {
+            $.acl_free(text);
+        }
+    } finally {
+        $.acl_free(acl);
+    }
+}
+
+// Darwin's attrlist contains a bitmap count and five 32-bit attribute sets.
+// ATTR_VOL_INFO | ATTR_VOL_MOUNTFLAGS returns the byte length and one flags word.
+function checkVolumeOwnership(nil) {
+    ObjC.bindFunction("calloc", ["unsigned int *", ["unsigned long", "unsigned long"]]);
+    ObjC.bindFunction("free", ["void", ["void *"]]);
+    ObjC.bindFunction("getattrlist", ["int", ["string", "void *", "void *", "unsigned long", "unsigned long"]]);
+    const request = $.calloc(6, 4);
+    const result = $.calloc(2, 4);
+    try {
+        if ($.NSValue.valueWithPointer(request).isEqualToValue(nil)
+            || $.NSValue.valueWithPointer(result).isEqualToValue(nil)) {
+            throw Error("cannot reserve memory for the volume ownership check");
+        }
+        request[0] = 5; // ATTR_BIT_MAP_COUNT, followed by a zero reserved field
+        request[2] = 0x80004000; // ATTR_VOL_INFO | ATTR_VOL_MOUNTFLAGS
+        if ($.getattrlist(".", request, result, 8, 0) !== 0 || result[0] !== 8) {
+            throw Error("cannot read destination volume ownership flags; select an ownership-enabled volume");
+        }
+        if ((result[1] & 0x00200000) !== 0) { // MNT_IGNORE_OWNERSHIP
+            throw Error("destination volume ignores ownership; select an ownership-enabled volume");
+        }
+    } finally {
+        $.free(result);
+        $.free(request);
+    }
+}
+
+function checkEntries(entries, owner) {
+    if (entries.shift() !== "!#acl 1") throw Error("unrecognized ACL format");
+    for (const line of entries) {
+        const fields = line.split(":");
+        const rights = fields.pop();
+        const flags = fields.pop().split(",");
+        if (flags[0] !== "allow" && flags[0] !== "deny") throw Error("unrecognized ACL entry");
+        const inheritable = flags.includes("file_inherit") || flags.includes("directory_inherit");
+        const own = fields[0] === "user" && fields[fields.length - 1] === owner;
+        if (rights && flags[0] === "allow" && inheritable && !own) {
+            throw Error("an inheritable ACL grants access to another principal; " +
+                "use a private destination or adjust its inheritable ACL");
+        }
+    }
+}
+'@
+}
+# END GENERATED REPLACEMENT
+
 function Install-Skill {
     param([string]$Skill, [string]$Dest)
 
     $src = Join-Path $SkillsSrc $Skill
-    $target = Join-Path $Dest $Skill
-
-    if (-not (Test-Path $src -PathType Container)) {
-        Write-InstallError "source skill missing: $src"
+    $destPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Dest)
+    $workspace = Join-Path $destPath (".bzr-skill.$Skill." + [Guid]::NewGuid())
+    $context = @{
+        Target = Join-Path $destPath $Skill
+        Stage = Join-Path $workspace 'stage'
+        Aside = Join-Path $workspace 'aside'
+        Diagnostics = [Collections.Generic.List[string]]::new()
+    }
+    try {
+        New-ReplacementWorkspace $workspace
+    } catch {
+        Write-InstallError "reserve '$workspace': $_"
         return $false
     }
 
-    # Leaf symlink guard — unconditional, -Force does NOT bypass.
-    if (Test-IsSymlink $target) {
-        Write-InstallError "REFUSE ${target}: destination is a symlink/reparse-point (unconditional guard)"
-        return $false
-    }
-
-    # Foreign folder guard — bypassed by -Force.
-    if ((Test-Path $target) -and -not (Test-Owned $target) -and -not $Force) {
-        Write-InstallError "REFUSE ${target}: foreign folder (no sentinel); use -Force to overwrite"
-        return $false
-    }
-
-    $stage = Join-Path $Dest (".bzr-skill.stage.$Skill.$PID")
-    if (Test-Path $stage) {
-        Remove-Item $stage -Recurse -Force
-    }
-
-    Copy-Item $src $stage -Recurse
-    Write-Sentinel $stage $Skill
-
-    # Verify staged copy BEFORE touching original.
-    if (-not (Test-Path (Join-Path $stage 'SKILL.md'))) {
-        Remove-Item $stage -Recurse -Force
-        Write-InstallError "REFUSE ${Skill}: staged copy missing SKILL.md; aborting (original untouched)"
-        return $false
-    }
-
-    if (Test-Path $target) {
-        $aside = Join-Path $Dest (".bzr-skill.old.$Skill.$PID")
-        if (Test-Path $aside) { Remove-Item $aside -Recurse -Force }
-        Move-Item $target $aside
-        try {
-            Move-Item $stage $target
-            Remove-Item $aside -Recurse -Force
-        } catch {
-            # Restore original if the swap fails.
-            Move-Item $aside $target
-            if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-            Write-InstallError "ERROR replacing ${target}; restored original: $_"
-            return $false
+    try {
+        Copy-Item -LiteralPath $src -Destination $context.Stage -Recurse -Force -ErrorAction Stop
+        $invalid = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
+        $staged = Get-EntryAttributes $context.Stage
+        if ($null -eq $staged -or -not ($staged -band [IO.FileAttributes]::Directory) -or
+            ($staged -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'staged copy requires a directory'
         }
-    } else {
-        Move-Item $stage $target
+        $marker = Get-EntryAttributes (Join-Path $context.Stage $Sentinel)
+        if ($null -ne $marker -and ($marker -band $invalid)) {
+            throw 'staged ownership sentinel must be a regular file'
+        }
+        Write-Sentinel $context.Stage $Skill
+        $entry = Get-EntryAttributes (Join-Path $context.Stage 'SKILL.md')
+        if ($null -eq $entry -or ($entry -band $invalid)) {
+            throw 'staged copy requires a regular SKILL.md'
+        }
+    } catch {
+        Write-InstallError "stage '$src' in '$workspace': $_"
+        try { Remove-ReplacementTree $workspace }
+        catch { Write-InstallError "clean staging workspace '$workspace': $_" }
+        return $false
     }
 
-    return (Test-Path (Join-Path $target 'SKILL.md'))
+    $state = 'inspect'
+    while ($state -notin 'success', 'failure', 'warning', 'preserve') {
+        $outcome = Invoke-ReplacementOperation $context $state
+        $next = Get-ReplacementNext $state ([string]$outcome)
+        if ($next -eq 'preserve') { $context.Diagnostics.Add("${state}: outcome '$outcome'") }
+        $state = $next
+    }
+    if ($state -eq 'preserve') {
+        $context.Diagnostics.Add((@(Format-ReplacementLocations $context) -join ', '))
+    } elseif ($state -ne 'warning') {
+        # Delete only an empty reservation. Failed cleanup can leave recoverable bytes.
+        try { [IO.Directory]::Delete($workspace) }
+        catch {
+            $context.Diagnostics.Add("remove empty workspace '$workspace': $_")
+        }
+    }
+    $message = $context.Diagnostics -join '; '
+    if ($state -in 'failure', 'preserve') {
+        Write-InstallError "replace '$($context.Target)': $message"
+        return $false
+    }
+    if ($message) {
+        [Console]::Error.WriteLine("install: WARNING installed '$($context.Target)': $message")
+    }
+    return $true
 }
 
 function Invoke-Install {
@@ -249,8 +622,15 @@ function Invoke-Install {
             continue
         }
 
-        if (-not (Test-Path $dest)) {
-            New-Item -ItemType Directory -Path $dest -Force | Out-Null
+        $destPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dest)
+        [void][IO.Directory]::CreateDirectory($destPath)
+        if ($PSVersionTable.PSEdition -eq 'Core' -and $IsMacOS) {
+            & /usr/bin/osascript -l JavaScript -e (Get-MacStagingAclProgram) -- $destPath
+            if ($LASTEXITCODE -ne 0) {
+                Write-InstallError "cannot stage privately in '$destPath'; select a private destination on an ownership-enabled volume"
+                $script:Failed = $true
+                continue
+            }
         }
 
         foreach ($s in $SkillNames) {
