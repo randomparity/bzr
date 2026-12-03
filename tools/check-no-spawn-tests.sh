@@ -84,6 +84,10 @@ expect_allowed "test and documentation examples" "$ignored"
 
 # Run Cargo from the repository so rust-toolchain.toml selects the same Clippy
 # used for production. Reuse its locked dependency versions, including Tokio.
+command -v jq >/dev/null || {
+  echo "ERROR: jq is required for semantic guard probes; install with brew or apt-get" >&2
+  exit 1
+}
 repo_root=$(cd "$SCRIPT_DIR/.." && pwd)
 semantic=$(new_fixture semantic)
 cp "$repo_root/Cargo.lock" "$semantic/Cargo.lock"
@@ -102,13 +106,14 @@ check_semantic_fixture() {
     export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--cfg tokio_unstable"
     CLIPPY_CONF_DIR="$semantic" cargo clippy --manifest-path "$semantic/Cargo.toml" \
       --target-dir "${CARGO_TARGET_DIR:-$repo_root/target}/no-spawn" \
-      --message-format=short -- -D warnings
-  ) >"$semantic/clippy.log" 2>&1
+      --message-format=json -- -D warnings
+  ) >"$semantic/messages.json" 2>"$semantic/clippy.log"
 }
 
 printf 'pub async fn sequential() { std::future::ready(()).await; }\n' >"$semantic/src/lib.rs"
 if ! check_semantic_fixture; then
   cat "$semantic/clippy.log" >&2
+  cat "$semantic/messages.json" >&2
   echo "expected Clippy to allow sequential code; check the pinned toolchain and dependencies" >&2
   exit 1
 fi
@@ -119,10 +124,34 @@ if check_semantic_fixture; then
   exit 1
 fi
 
+sed -n 's/^[[:space:]]*\/\/ guard: //p' "$SCRIPT_DIR/fixtures/no-spawn.rs" >"$semantic/guards"
+if [[ $(wc -l <"$semantic/guards") -ne 20 ]] ||
+  [[ $(sort -u "$semantic/guards" | wc -l) -ne 20 ]]; then
+  echo "expected 20 distinct semantic guard probes; restore missing or duplicate markers" >&2
+  exit 1
+fi
+
+if ! jq -rse '
+  [.[] | select(.reason == "compiler-message" and .message.level == "error") | .message]
+  | if length > 0 and all(.[];
+      (.code.code == "clippy::disallowed_methods" or
+       .code.code == "clippy::disallowed_types" or
+       .code.code == "clippy::disallowed_macros") and
+      (.message | test("^use of a disallowed (method|type|macro) `[^`]+`$")))
+    then .[].message | capture("`(?<path>[^`]+)`$").path
+    else error("unexpected compiler errors in semantic fixture") end
+' "$semantic/messages.json" >"$semantic/rejected"; then
+  cat "$semantic/clippy.log" >&2
+  cat "$semantic/messages.json" >&2
+  echo "semantic probes must fail only with configured Clippy concurrency diagnostics" >&2
+  exit 1
+fi
+
 while IFS= read -r guard; do
-  if ! rg -Fq "\`$guard\`" "$semantic/clippy.log"; then
+  if ! rg -Fxq "$guard" "$semantic/rejected"; then
     cat "$semantic/clippy.log" >&2
+    cat "$semantic/messages.json" >&2
     echo "expected Clippy to reject $guard; restore its disallow entry or repair the probe" >&2
     exit 1
   fi
-done < <(sed -n 's/^[[:space:]]*\/\/ guard: //p' "$SCRIPT_DIR/fixtures/no-spawn.rs")
+done <"$semantic/guards"

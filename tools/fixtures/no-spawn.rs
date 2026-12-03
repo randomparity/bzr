@@ -59,9 +59,7 @@ pub async fn combinators() {
     // guard: tokio::join
     join_tasks!(async {}, async {});
     // guard: tokio::try_join
-    drop(tokio::try_join!(async { Ok::<_, ()>(()) }, async {
-        Ok::<_, ()>(())
-    }));
+    let _ = tokio::try_join!(async { Ok::<_, ()>(()) }, async { Ok::<_, ()>(()) });
     // guard: tokio::select
     tokio::select! { _ = async {} => {} }
 }
