@@ -52,9 +52,14 @@ jq -ne --slurpfile current "$WORK/current.json" --argjson previous null \
   --argjson required_fields '["id"]' -f "$SCRIPTS/compare-snapshots.jq" >"$WORK/baseline.json"
 jq -e '.baseline' "$WORK/baseline.json" >/dev/null
 
+jq '.fields=["summary"]' "$WORK/empty-bugs.json" >"$WORK/empty-projection.json"
+jq -ne --slurpfile current "$WORK/empty-projection.json" \
+  --slurpfile previous "$WORK/empty-projection.json" --argjson required_fields '[]' \
+  -f "$SCRIPTS/compare-snapshots.jq" >/dev/null
+
 mkdir -p "$WORK/root/.staging" "$WORK/runs/old"
 cp "$WORK/current.json" "$WORK/runs/old/snapshot.json"
-for kind in empty whitespace null malformed multiple shape fields extra duplicate date rule; do
+for kind in empty whitespace null malformed multiple shape fields extra duplicate date rule null-status null-stale; do
   input="$WORK/$kind.json"
   case "$kind" in
   empty) : >"$input" ;;
@@ -67,6 +72,8 @@ for kind in empty whitespace null malformed multiple shape fields extra duplicat
   extra) jq ' .bugs[].summary="extra"' "$WORK/current.json" >"$input" ;;
   duplicate) jq '.rules.terminal_statuses=["NEW","NEW"] | .fields += ["status"] | .bugs[].status="NEW"' "$WORK/current.json" >"$input" ;;
   date) jq '.created_at="2026-02-30T00:00:00Z"' "$WORK/current.json" >"$input" ;;
+  null-status) jq '.rules.terminal_statuses=null' "$WORK/current.json" >"$input" ;;
+  null-stale) jq '.rules.stale_after_days=null' "$WORK/current.json" >"$input" ;;
   rule) jq '.rules.stale_after_days=10' "$WORK/current.json" >"$input" ;;
   esac
   expect_status nonzero compare "$WORK/current.json" "$input"
