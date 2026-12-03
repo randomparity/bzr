@@ -137,9 +137,11 @@ if [[ $(wc -l <"$semantic/guards") -ne 20 ]] ||
   exit 1
 fi
 
-if ! jq -rse '
-  if .[-1].reason != "build-finished" or .[-1].success != false
-    then error("missing unsuccessful Cargo build-finished event") else . end
+semantic_errors() {
+  jq -rse '
+  if ([.[] | select(.reason == "build-finished")] | length) != 1 or
+     .[-1].reason != "build-finished" or .[-1].success != false
+    then error("expected exactly one final unsuccessful Cargo build-finished event") else . end
   | [.[] | select(.reason == "compiler-message" and .message.level == "error") | .message]
   | if length > 0 and all(.[];
       (.code.code == "clippy::disallowed_methods" or
@@ -148,7 +150,10 @@ if ! jq -rse '
       (.message | test("^use of a disallowed (method|type|macro) `[^`\r\n]+`$")))
     then .[].message | capture("`(?<path>[^`\r\n]+)`$").path
     else error("unexpected compiler errors in semantic fixture") end
-' "$semantic/messages.json" >"$semantic/rejected"; then
+  ' "$1"
+}
+
+if ! semantic_errors "$semantic/messages.json" >"$semantic/rejected"; then
   cat "$semantic/clippy.log" >&2
   cat "$semantic/messages.json" >&2
   echo "semantic probes must fail only with configured Clippy concurrency diagnostics" >&2
@@ -163,3 +168,19 @@ while IFS= read -r guard; do
     exit 1
   fi
 done <"$semantic/guards"
+
+# Split genuine diagnostics by API so neither component proves every guard.
+jq -sc '
+  . as $stream
+  | [.[] | select(.reason == "compiler-message" and .message.level == "error")]
+  | group_by(.message.message) as $groups
+  | $groups[0][], $stream[-1], ($groups[1:][][]), $stream[-1]
+' "$semantic/messages.json" >"$semantic/concatenated.json"
+jq -sc '.[:-1][]' "$semantic/messages.json" >"$semantic/truncated.json"
+
+for invalid in concatenated truncated; do
+  if semantic_errors "$semantic/$invalid.json" >"$semantic/oracle.out" 2>"$semantic/oracle.err"; then
+    echo "expected diagnostic oracle to reject $invalid Cargo stream" >&2
+    exit 1
+  fi
+done
