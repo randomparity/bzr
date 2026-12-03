@@ -82,6 +82,20 @@ else
 	return 1
 fi
 
+large_lists_match() {
+	local mode
+	for mode in rest hybrid xmlrpc; do
+		run_bzr --api "$mode" attachment list "$LARGE_BUG"
+		assert_success && assert_json_array_length '.' 2 &&
+			assert_json 'all(.[]; has("data") | not)' true || return 1
+		run_bzr --server-url "$BZ_URL" --api "$mode" attachment list "$LARGE_BUG" --fields data
+		assert_success && assert_json '. == [{}]' true || return 1
+	done
+}
+
+test_begin "large-attachment-list-metadata" "large attachment lists return only visible metadata in all modes"
+if large_lists_match; then test_pass; fi
+
 test_begin "large-attachment-files" "large public/private file downloads in REST, Hybrid and XML-RPC"
 if large_downloads_match file; then test_pass; fi
 
