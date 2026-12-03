@@ -52,7 +52,7 @@
   "crypto_call_status": "Met",
   "crypto_call_justification": "bzr does not re-implement cryptography; it calls dedicated implementations: rustls (via reqwest, Cargo.toml features rustls-tls-native-roots) for TLS and sha2 for hashing.",
   "crypto_floss_status": "Met",
-  "crypto_floss_justification": "All cryptographic functionality uses FLOSS components: rustls, sha2, rustls-native-certs, webpki-roots (Apache-2.0/MIT licensed crates).",
+  "crypto_floss_justification": "All cryptographic functionality uses FLOSS components: rustls, sha2, rustls-native-certs (Apache-2.0/MIT licensed crates).",
   "crypto_keylength_status": "Met",
   "crypto_keylength_justification": "rustls enforces NIST-minimum key lengths by default and cannot be configured below them; certificate pins use SHA-256 (224+ bit). No smaller keylengths are configurable.",
   "crypto_working_status": "Met",
