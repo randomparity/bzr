@@ -568,7 +568,11 @@ fn refuses_a_large_sparse_sentinel_without_changing_it_or_its_target() {
         .open(&sentinel_path)
         .unwrap();
     file.write_all(b"managed-by: bzr-skill\n").unwrap();
-    file.set_len(1024 * 1024 * 1024).unwrap();
+    #[cfg(unix)]
+    let oversized = 1024 * 1024 * 1024;
+    #[cfg(not(unix))]
+    let oversized = 64 * 1024;
+    file.set_len(oversized).unwrap();
     file.seek(SeekFrom::End(-1)).unwrap();
     file.write_all(b"z").unwrap();
     drop(file);
@@ -576,10 +580,7 @@ fn refuses_a_large_sparse_sentinel_without_changing_it_or_its_target() {
     let error = run(temp.path(), Failure::None).unwrap_err();
 
     assert!(error.to_string().contains("foreign"));
-    assert_eq!(
-        fs::metadata(&sentinel_path).unwrap().len(),
-        1024 * 1024 * 1024
-    );
+    assert_eq!(fs::metadata(&sentinel_path).unwrap().len(), oversized);
     let mut file = File::open(sentinel_path).unwrap();
     file.seek(SeekFrom::End(-1)).unwrap();
     let mut last = [0_u8; 1];
