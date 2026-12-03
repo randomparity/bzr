@@ -76,6 +76,22 @@ assert_eq "symlink refused even with force" "1" "$rc"
 assert_no_path "nothing written through symlink" "$root/elsewhere/SKILL.md"
 rm -rf "$root"
 
+root=$(newroot)
+dest="$root/.agents/skills"
+mkdir -p "$dest/.bzr-skill.work.foreign"
+printf 'unrelated scratch\n' >"$dest/.bzr-skill.work.foreign/keep"
+printf 'foreign bytes\n' >"$dest/bzr-reference"
+ln -s "$root/missing" "$dest/bzr-setup"
+out=$(BZR_SKILL_DEST_ROOT="$root" "$INSTALL" --agent standard --force 2>&1) && rc=0 || rc=$?
+assert_eq "force refuses regular files and dangling links" "1" "$rc"
+assert_eq "regular file keeps its bytes" "foreign bytes" "$(cat "$dest/bzr-reference")"
+assert_eq "dangling link keeps its destination" "$root/missing" "$(readlink "$dest/bzr-setup")"
+assert_eq "foreign scratch keeps its bytes" "unrelated scratch" \
+  "$(cat "$dest/.bzr-skill.work.foreign/keep")"
+assert_not_contains "refusal does not announce success" "$out" "ok   bzr-reference"
+assert_file "later skills still install" "$dest/bzr-file-bug/SKILL.md"
+rm -rf "$root"
+
 # a held lock blocks a second run; stale (dead-pid) lock is broken
 root=$(newroot)
 ensure_lockdir="$root/.agents/skills/.bzr-skill.lock"
@@ -94,6 +110,7 @@ printf '%s\n' "$$" >"$livelock/pid"
 out=$(BZR_SKILL_DEST_ROOT="$root" "$INSTALL" --agent standard 2>&1) && rc=0 || rc=$?
 assert_eq "live lock blocks" "1" "$rc"
 assert_contains "live lock message" "$out" "locked"
+assert_file "existing lock still has its pid" "$livelock/pid"
 rm -rf "$root"
 
 # uninstall removes owned folders, leaves a foreign same-named folder alone
@@ -132,7 +149,7 @@ rm -rf "$root"
 root=$(newroot)
 toolbin="$root/.toolbin"
 mkdir -p "$toolbin"
-for t in sh dirname cp mkdir mv rm cat; do
+for t in sh dirname cp mkdir mv rm rmdir cat mktemp find uname id stat; do
   p=$(command -v "$t" 2>/dev/null) && ln -sf "$p" "$toolbin/$t"
 done
 out=$(PATH="$toolbin" BZR_SKILL_DEST_ROOT="$root" sh "$INSTALL" --agent standard 2>&1) && rc=0 || rc=$?
@@ -165,6 +182,7 @@ printf '%s\n' "$$" >"$root/.claude/skills/.bzr-skill.lock/pid"
 out=$(BZR_SKILL_DEST_ROOT="$root" "$INSTALL" --agent all 2>&1) && rc=0 || rc=$?
 assert_eq "all aborts when claude locked" "1" "$rc"
 assert_no_path "agents lock not leaked" "$root/.agents/skills/.bzr-skill.lock"
+assert_file "other installer retains its Claude lock" "$root/.claude/skills/.bzr-skill.lock/pid"
 rm -rf "$root"
 
 # FIX M5: empty pid file is treated as live (fail-closed), not stale
@@ -228,13 +246,16 @@ rm -rf "$root" "$tmpd"
 
 # Historical archives remain supported for an explicitly pinned pre-migration ref.
 root=$(newroot)
-out=$(BZR_SKILL_DEST_ROOT="$root" BZR_SKILL_TARBALL_URL="$fxroot/historical.tgz" \
-  "$INSTALL" --agent standard 2>&1) && rc=0 || rc=$?
+mkdir "$root/raw"
+out=$(cd "$root/raw" && BZR_SKILL_DEST_ROOT="$root" BZR_SKILL_REF=pinned-old \
+  BZR_SKILL_TARBALL_URL="$fxroot/historical.tgz" sh -s -- --agent standard <"$INSTALL" 2>&1) &&
+  rc=0 || rc=$?
 assert_eq "historical-layout remote install exits 0" "0" "$rc"
 marker=$(cat "$root/.agents/skills/bzr-reference/SKILL.md" 2>/dev/null || true)
 assert_contains "historical-layout remote installs fallback payload" "$marker" "HISTORICAL-ONLY"
 sv=$(cat "$root/.agents/skills/bzr-reference/$SENTINEL")
 assert_contains "historical-layout remote uses fallback version" "$sv" "HISTORICAL-9.9.2"
+assert_contains "raw piped installer stamps pinned ref" "$sv" "source-commit: remote:pinned-old"
 rm -rf "$root"
 
 # During the transition, the canonical payload must win over the legacy copy.
@@ -267,3 +288,4 @@ rm -rf "$root"
 rm -rf "$fxroot"
 
 report "installer-test"
+sh "$HERE/replacement-fault-test.sh"
