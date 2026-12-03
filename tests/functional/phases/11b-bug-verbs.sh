@@ -88,6 +88,9 @@ TGT=$(make_bug "${_VERB_CREATE[@]}" --summary "verb dup guarded target")
 run_bzr bug view "$SRC"
 if assert_success; then
     LCT=$(jq -r '.last_change_time' "$BZR_STDOUT" 2>/dev/null || true)
+    # last_change_time is second-granular: an update in the same second as the
+    # create leaves it equal to $LCT, so cross a second boundary first.
+    sleep 1
     run_bzr bug update "$SRC" --whiteboard "verb-guard-touch"
     if wait_for_changed "$SRC" "$LCT"; then
         run_bzr bug dup "$SRC" "$TGT" --expect-unchanged-since "$LCT"
