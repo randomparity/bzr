@@ -84,6 +84,22 @@ RUN sed -i 's|DocumentRoot "/var/www/html"|DocumentRoot "/var/www/html/bugzilla"
 RUN echo "LoadModule rewrite_module modules/mod_rewrite.so" \
     >> /etc/httpd/conf.modules.d/00-rewrite.conf 2>/dev/null || true
 
+# ── Serve Bugzilla through mod_perl ─────────────────────────────────
+# Plain CGI recompiles Bugzilla on every request (~0.4s each, which dominated
+# functional-test wall time); mod_perl.pl preloads it once per worker and
+# overrides the cgi-script handler above. Bugzilla's mod_perl support needs the
+# prefork MPM. mod_perl.pl's default unshared-size limit recycles a worker
+# after nearly every request in this container, so raise it.
+RUN echo 'LoadModule mpm_prefork_module modules/mod_mpm_prefork.so' \
+        > /etc/httpd/conf.modules.d/00-mpm.conf \
+    && printf '%s\n' \
+        'PerlSwitches -w -T' \
+        'PerlConfigRequire /var/www/html/bugzilla/mod_perl.pl' \
+        '<Perl>' \
+        'Apache2::SizeLimit->set_max_unshared_size(1_000_000);' \
+        '</Perl>' \
+        >> /etc/httpd/conf.d/bugzilla.conf
+
 # ── checksetup answers file ─────────────────────────────────────────
 RUN printf '%s\n' \
       "\$answer{'ADMIN_EMAIL'} = 'admin@test.bzr';" \
