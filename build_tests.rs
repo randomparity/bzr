@@ -355,3 +355,61 @@ fn cargo_tracks_a_worktree_with_unrepresentable_git_watch_paths() {
     let second = commit(&checkout, "advance linked HEAD");
     assert_build(&checkout, &warm, &[], &second, false);
 }
+
+#[cfg(unix)]
+#[test]
+fn carriage_return_at_end_of_git_dir_does_not_select_a_sibling_watch() {
+    let fixture = Fixture::new("carriage-return");
+    let root = fixture.path();
+    let source = root.join("source");
+    package(&source);
+    git(&source, &["init", "-q"]);
+    let first = commit(&source, "first");
+    let admin = root.join("admin\r");
+    fs::rename(source.join(".git"), &admin).expect("move Git directory");
+    // A final slash keeps Git from interpreting the directory's CR as CRLF.
+    fs::write(
+        source.join(".git"),
+        format!("gitdir: {}/\n", admin.display()),
+    )
+    .expect("write gitfile");
+    let sibling = root.join("admin");
+    let branch = git(&source, &["symbolic-ref", "HEAD"]);
+    let watch = sibling.join(&branch);
+    fs::create_dir_all(watch.parent().expect("sibling branch parent"))
+        .expect("create sibling refs");
+    fs::copy(admin.join("HEAD"), sibling.join("HEAD")).expect("copy sibling HEAD");
+    fs::copy(admin.join(&branch), watch).expect("copy sibling branch");
+    let warm = root.join("target");
+    assert_build(&source, &warm, &[], &first, false);
+    let next = commit(&source, "advance after build");
+    assert_build(&source, &warm, &[], &next, false);
+    assert_build(&source, &root.join("fresh"), &[], &next, false);
+}
+
+#[test]
+fn cargo_retries_a_failed_head_lookup_after_the_ref_recovers() {
+    let fixture = Fixture::new("head-recovery");
+    let source = fixture.path().join("source");
+    package(&source);
+    git(&source, &["init", "-q"]);
+    let sha = commit(&source, "source");
+    let reference = source
+        .join(".git")
+        .join(git(&source, &["symbolic-ref", "HEAD"]));
+    let valid = fs::read(&reference).expect("read valid ref");
+    fs::write(&reference, b"unreadable revision\n").expect("invalidate ref");
+    let mtime = fs::metadata(&reference)
+        .expect("stat failed ref")
+        .modified()
+        .expect("read ref time");
+    let warm = fixture.path().join("warm");
+    assert_build(&source, &warm, &[], "unknown", false);
+    fs::write(&reference, valid).expect("restore ref");
+    fs::File::open(&reference)
+        .expect("open restored ref")
+        .set_modified(mtime)
+        .expect("restore ref time");
+    assert_build(&source, &warm, &[], &sha, false);
+    assert_build(&source, &fixture.path().join("fresh"), &[], &sha, false);
+}

@@ -52,9 +52,14 @@ fn checkout_sha(manifest_dir: &Path) -> Option<String> {
     } else {
         retry_git_lookup();
     }
-    let output = git_rev_parse(manifest_dir, &["--short=8", "HEAD"])?;
+    let output = git_rev_parse(manifest_dir, &["--short=8", "HEAD"]).unwrap_or_default();
     let sha = output.trim_end();
-    (sha.len() >= 8 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then(|| sha.to_owned())
+    if sha.len() >= 8 && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(sha.to_owned())
+    } else {
+        retry_git_lookup();
+        None
+    }
 }
 
 fn retry_git_lookup() {
@@ -65,6 +70,10 @@ fn retry_git_lookup() {
 
 fn checkout_dirs(manifest_dir: &Path) -> Option<(PathBuf, PathBuf)> {
     let output = git_rev_parse(manifest_dir, &["--git-dir", "--git-common-dir"])?;
+    // On Unix a CR before Git's LF can be the final byte of a directory name.
+    #[cfg(unix)]
+    let mut lines = output.split_terminator('\n');
+    #[cfg(not(unix))]
     let mut lines = output.lines();
     let git_dir = lines.next()?;
     let common_dir = lines.next()?;
