@@ -370,6 +370,8 @@ async fn hybrid_create_user_connection_loss_after_receipt_does_not_fall_back() {
     use std::error::Error as _;
     use std::io::Read as _;
 
+    const MAX_HEADER_BYTES: usize = 16 * 1024;
+
     let mock = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/xmlrpc.cgi"))
@@ -413,21 +415,39 @@ async fn hybrid_create_user_connection_loss_after_receipt_does_not_fall_back() {
             }
         };
         stream.set_nonblocking(false).unwrap();
-        stream
-            .set_read_timeout(Some(crate::http::REQUEST_TIMEOUT))
-            .unwrap();
+        let request_limit = MAX_HEADER_BYTES + body.len();
         let mut request = Vec::new();
         let mut chunk = [0_u8; 1024];
         loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            assert!(!remaining.is_zero(), "REST fixture deadline expired");
+            stream.set_read_timeout(Some(remaining)).unwrap();
             let count = stream.read(&mut chunk).unwrap();
             assert_ne!(count, 0, "REST socket closed before the full POST arrived");
+            assert!(
+                request.len() + count <= request_limit,
+                "REST request exceeds fixture limit"
+            );
             request.extend_from_slice(&chunk[..count]);
             if let Some(header_end) = request.windows(4).position(|bytes| bytes == b"\r\n\r\n") {
+                assert!(
+                    header_end + 4 <= MAX_HEADER_BYTES,
+                    "REST fixture header too large"
+                );
                 if request.len() >= header_end + 4 + body.len() {
                     break;
                 }
+            } else {
+                assert!(
+                    request.len() <= MAX_HEADER_BYTES,
+                    "REST fixture header too large"
+                );
             }
         }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "REST fixture deadline expired"
+        );
         assert!(request.starts_with(b"POST /rest/user HTTP/1.1\r\n"));
         assert!(request.ends_with(&body));
     });

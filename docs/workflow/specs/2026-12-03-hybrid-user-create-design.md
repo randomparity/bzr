@@ -5,7 +5,7 @@
 Issue #1108 identifies a Hybrid REST user-create error followed by XML-RPC
 `User.create`, even at retry zero. This can obscure the first error and replay
 a mutation whose outcome is unknown. Scope is frozen in
-https://github.com/randomparity/bzr/issues/1108#issuecomment-7384940128
+https://github.com/randomparity/bzr/issues/1108#issuecomment-7387975267
 (token `q1108-045eb299`). The operator approved all four campaign scopes.
 
 ## Scope and architecture
@@ -50,13 +50,18 @@ Other resource mutations remain unchanged. Correct the existing fallback warning
 
 ## Threat model
 
-- Boundary inventory: unchanged caller parameters flow into REST or XML-RPC;
-  untrusted server responses control errors. No boundary is added or widened.
+- Boundary inventory: production caller parameters flow into REST or XML-RPC;
+  untrusted server responses control errors. Production boundaries are unchanged.
+  The test-only loopback peer receives bytes from local clients.
 - Actor model: a server or intermediary may fail after accepting a mutation;
-  the local operator controls protocol mode and parameters.
+  the local operator controls protocol mode and parameters. Tests expect their
+  own client, while bounding an unexpected local process connecting first.
 - Controls: select the protocol once at the resource boundary; existing transport
   retains auth, bounded response parsing, timeout and secret redaction controls.
   Tests use inert mock IDs and no real account-creation failure/attack probe.
+  The test-only loopback peer caps headers at 16 KiB and total request bytes at
+  that limit plus the known body size. One request-timeout deadline covers accept
+  and reads, and the peer is joined before result assertions. Unexpected local peer bytes face the same limits.
 - Out of scope: server-side idempotency. Other transport/replay mechanisms remain
   with the named issue owners; no claim of duplicate live accounts.
 
