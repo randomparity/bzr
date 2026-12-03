@@ -6,6 +6,8 @@
 //! template and any post-edit parsing/filtering rules.
 
 use std::io::Write;
+use std::path::Path;
+
 use tempfile::{Builder, TempPath};
 
 use crate::error::{io_with_context, BzrError, Result};
@@ -54,14 +56,22 @@ pub(crate) fn launch(initial: &str, prefix: &str) -> Result<String> {
     let editor = std::env::var("EDITOR").unwrap_or_else(|_| "vi".into());
     let tmpfile = create_tempfile(prefix, initial)?;
 
-    let status = std::process::Command::new(&editor)
-        .arg(&tmpfile)
+    let result = edit_file(&editor, &tmpfile);
+    if let Err(e) = tmpfile.close() {
+        tracing::debug!("failed to remove editor temp file: {e}");
+    }
+    result
+}
+
+fn edit_file(editor: &str, path: &Path) -> Result<String> {
+    let status = std::process::Command::new(editor)
+        .arg(path)
         .status()
         .map_err(|e| {
             io_with_context(
                 format!(
                     "failed to launch editor '{editor}' for '{}'",
-                    tmpfile.display()
+                    path.display()
                 ),
                 &e,
             )
@@ -70,17 +80,16 @@ pub(crate) fn launch(initial: &str, prefix: &str) -> Result<String> {
     if !status.success() {
         return Err(BzrError::input(format!(
             "{editor} exited with error while editing '{}'",
-            tmpfile.display()
+            path.display()
         )));
     }
 
-    let content = std::fs::read_to_string(&tmpfile).map_err(|e| {
+    std::fs::read_to_string(path).map_err(|e| {
         io_with_context(
-            format!("failed to read editor temp file '{}'", tmpfile.display()),
+            format!("failed to read editor temp file '{}'", path.display()),
             &e,
         )
-    })?;
-    Ok(content)
+    })
 }
 
 #[cfg(test)]

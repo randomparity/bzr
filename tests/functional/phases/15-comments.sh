@@ -43,7 +43,8 @@ import sys
 master, slave = os.openpty()
 try:
     os.umask(0o022)
-    subprocess.run([sys.argv[1], "--json", "comment", "add", sys.argv[2]], stdin=slave, check=True)
+    command = [sys.argv[1], "--json", "comment", "add", sys.argv[2]]
+    subprocess.run(command, stdin=slave, check=True, timeout=90)
 finally:
     os.close(slave)
     os.close(master)
