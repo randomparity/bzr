@@ -42,10 +42,19 @@ pub fn write_server_info<W: Write + ?Sized>(
             let _ = writeln!(out, "\nNo extensions installed.");
         } else {
             let _ = writeln!(out, "\n{}:", "Extensions".bold());
-            for (name, ext) in info.extensions {
-                let name = escape_terminal_controls(name);
-                let ver = escape_terminal_controls(ext.version.as_deref().unwrap_or("unknown"));
-                let _ = writeln!(out, "  {name} ({ver})");
+            let mut rows: Vec<_> = info
+                .extensions
+                .iter()
+                .map(|(name, ext)| {
+                    (
+                        escape_terminal_controls(name),
+                        escape_terminal_controls(ext.version.as_deref().unwrap_or("unknown")),
+                    )
+                })
+                .collect();
+            rows.sort_unstable();
+            for (name, version) in rows {
+                let _ = writeln!(out, "  {name} ({version})");
             }
         }
     });
