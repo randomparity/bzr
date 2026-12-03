@@ -8,7 +8,7 @@ def field_name:
 def field_set:
   type == "array" and all(.[]; field_name) and (unique | length) == length;
 def require_rows($rows; $fields):
-  if (try ($fields | field_set and length > 0 and index("id") != null) catch false) and
+  if (try ($fields | field_set and length > 0) catch false) and
      (try ($rows | type == "array" and all(.[];
        type == "object" and (keys | sort) == ($fields | sort) and
        (.id | type == "number" and floor == . and . >= 1))) catch false)
@@ -18,10 +18,11 @@ def canonical_rules:
 def valid_rules:
   type == "object" and
   (keys - ["stale_after_days", "terminal_statuses"] | length) == 0 and
-  ((.terminal_statuses // []) | type == "array") and
+  ((has("terminal_statuses") | not) or (.terminal_statuses | type == "array")) and
   all((.terminal_statuses // [])[]; type == "string" and length > 0) and
   (((.terminal_statuses // []) | unique | length) == ((.terminal_statuses // []) | length)) and
-  ((.stale_after_days // 1) | type == "number" and . >= 1 and floor == .);
+  ((has("stale_after_days") | not) or
+    (.stale_after_days | type == "number" and . >= 1 and floor == .));
 def rule_fields:
   [if ((.terminal_statuses // []) | length) > 0 then "status" else empty end,
    if .stale_after_days != null then "last_change_time" else empty end];
@@ -37,7 +38,7 @@ def valid_snapshot:
   (.server | type == "string" and length > 0) and
   (.scope_label | type == "string" and length > 0) and
   (.scope_fingerprint | type == "string" and test("^[0-9a-f]{64}$")) and
-  (.fields | field_set and length > 0 and index("id") != null) and
+  (.fields | field_set and length > 0) and
   (.rules | valid_rules) and
   (((.rules | rule_fields) - $fields) | length) == 0 and
   ((.bzr_schema_version // null) | type == "null" or type == "string") and
