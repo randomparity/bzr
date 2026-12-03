@@ -97,6 +97,19 @@ allow entry, use a private destination or adjust its inheritable grants before i
 The skills call the real `bzr` binary — install it from
 <https://github.com/randomparity/bzr> if you have not.
 
+## Reporting runtimes
+
+Dependency analysis ships `collect.py`, `analyze.py`, and `render.py` inside its skill;
+they require Python 3.9+ and only its standard library. Weekly status ships six shell/jq
+helpers for fingerprints, snapshots, baselines, comparisons, publication and output escaping.
+They require a POSIX environment, `sh`, `jq`, filesystem utilities, and `sha256sum` or `shasum`.
+Use the installed skill's absolute root and explicit interpreters as shown in its instructions.
+The installer provides the programs, while the operator provides these runtimes. Live collection
+requires Bugzilla connectivity; processing existing evidence does not need a checkout or download.
+[ADR 0119](../docs/adr/0119-embedded-reporting-runtime.md) records ownership and the retained
+offline delivery contract. `make skills-test` exercises the nine installed runtime files from
+a fresh project outside the checkout, using local evidence at the Bugzilla boundary.
+
 ## Updating
 
 Pull the repo and re-run `./install.sh`. `./install.sh --list` shows which
