@@ -199,6 +199,35 @@ struct Decoder {
 }
 
 impl Decoder {
+    /// Decode the leading run of complete, unpadded quartets in `input` with
+    /// one decode and one write, returning the bytes consumed. Returns 0 when
+    /// the decoder is mid-quartet or stopped, or when `input` starts with
+    /// anything `push` must judge byte by byte (padding, invalid symbols).
+    fn push_quartets(&mut self, input: &[u8], reader: &mut Reader) -> Result<usize> {
+        const BLOCK: usize = 8192;
+        if self.length != 0 || self.padded || self.error.is_some() {
+            return Ok(0);
+        }
+        let block = &input[..input.len().min(BLOCK)];
+        let symbols = block
+            .iter()
+            .position(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/')))
+            .unwrap_or(block.len());
+        let quartets = &block[..symbols - symbols % 4];
+        let mut decoded = [0; BLOCK / 4 * 3];
+        let Ok(length) =
+            base64::engine::general_purpose::STANDARD.decode_slice(quartets, &mut decoded)
+        else {
+            return Ok(0);
+        };
+        reader
+            .output
+            .write_all(&decoded[..length])
+            .map_err(staging_io)?;
+        reader.written += length as u64;
+        Ok(quartets.len())
+    }
+
     fn push(&mut self, byte: u8, reader: &mut Reader) -> Result<()> {
         if self.error.is_some() {
             return Ok(());

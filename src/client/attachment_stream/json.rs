@@ -108,11 +108,39 @@ impl Reader {
             .map_err(|_| invalid("invalid attachment JSON string"))
     }
 
+    /// Decode the plain payload bytes already buffered, stopping before the
+    /// first byte `json_payload` must interpret itself (quote, escape, or
+    /// control) or at the end of the chunk. Awaiting once per byte dominates
+    /// large downloads.
+    fn json_payload_run(&mut self, decoder: &mut Decoder) -> Result<()> {
+        let chunk = std::mem::take(&mut self.chunk);
+        let mut result = Ok(());
+        while let Some(&byte) = chunk.get(self.position) {
+            if byte == b'"' || byte == b'\\' || byte < 0x20 {
+                break;
+            }
+            match decoder.push_quartets(&chunk[self.position..], self) {
+                Ok(0) => {
+                    result = decoder.push(byte, self);
+                    self.position += 1;
+                }
+                Ok(consumed) => self.position += consumed,
+                Err(error) => result = Err(error),
+            }
+            if result.is_err() {
+                break;
+            }
+        }
+        self.chunk = chunk;
+        result
+    }
+
     async fn json_payload(&mut self) -> Result<()> {
         self.take().await?;
         let offset = self.written;
         let mut decoder = Decoder::default();
         loop {
+            self.json_payload_run(&mut decoder)?;
             match self.required(false).await? {
                 b'"' => break,
                 b'\\' => {

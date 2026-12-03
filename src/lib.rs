@@ -56,9 +56,15 @@ pub mod skills_test_helpers {
 
     use std::path::Path;
 
-    /// Hold the production destination lock until `release` appears.
-    pub fn hold_destination_lock(path: &Path, ready: &Path, release: &Path) -> error::Result<()> {
-        crate::skills::installer::hold_destination_lock(path, ready, release)
+    /// Hold the production destination lock until `release` appears, failing
+    /// with a timeout error once `timeout` elapses without it.
+    pub fn hold_destination_lock(
+        path: &Path,
+        ready: &Path,
+        release: &Path,
+        timeout: std::time::Duration,
+    ) -> error::Result<()> {
+        crate::skills::installer::hold_destination_lock(path, ready, release, timeout)
     }
 
     use crate::error;
