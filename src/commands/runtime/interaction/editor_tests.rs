@@ -8,8 +8,12 @@ fn tempfile_writes_initial_content_and_cleans_up_on_drop() {
     let path: PathBuf;
     {
         let tf = super::create_tempfile("test-tempfile", "hello\n").unwrap();
-        path = tf.path.clone();
-        let content = std::fs::read_to_string(&tf.path).unwrap();
+        path = tf.to_path_buf();
+        assert_eq!(
+            std::fs::metadata(&tf).unwrap().permissions().mode() & 0o077,
+            0
+        );
+        let content = std::fs::read_to_string(&tf).unwrap();
         assert_eq!(content, "hello\n");
     }
     assert!(!path.exists(), "tempfile should be removed on drop");
@@ -20,9 +24,9 @@ fn tempfile_uses_unique_paths_for_live_files_with_same_prefix() {
     let first = super::create_tempfile("test-tempfile-unique", "first\n").unwrap();
     let second = super::create_tempfile("test-tempfile-unique", "second\n").unwrap();
 
-    assert_ne!(first.path, second.path);
-    assert_eq!(std::fs::read_to_string(&first.path).unwrap(), "first\n");
-    assert_eq!(std::fs::read_to_string(&second.path).unwrap(), "second\n");
+    assert_ne!(first.to_path_buf(), second.to_path_buf());
+    assert_eq!(std::fs::read_to_string(&first).unwrap(), "first\n");
+    assert_eq!(std::fs::read_to_string(&second).unwrap(), "second\n");
 }
 
 #[test]
@@ -40,9 +44,18 @@ fn tempfile_create_error_names_temp_path() {
 #[test]
 fn launch_returns_post_edit_content_via_fake_editor() {
     let _guard = crate::ENV_LOCK.blocking_lock();
-    let script_dir = std::env::temp_dir();
-    let script = script_dir.join(format!("bzr-fake-editor-{}.sh", std::process::id()));
-    std::fs::write(&script, "#!/bin/sh\nprintf 'edited content\\n' > \"$1\"\n").unwrap();
+    let script_dir = tempfile::tempdir().unwrap();
+    let script = script_dir.path().join("editor");
+    std::fs::write(
+        &script,
+        r#"#!/bin/sh
+set -eu
+printf 'edited content\n' > "$0.edited"
+mv "$0.edited" "$1"
+printf '%s' "$1" > "$0.draft-path"
+"#,
+    )
+    .unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let prev = std::env::var("EDITOR").ok();
@@ -60,7 +73,8 @@ fn launch_returns_post_edit_content_via_fake_editor() {
             std::env::remove_var("EDITOR");
         }
     }
-    let _ = std::fs::remove_file(&script);
+    let draft = std::fs::read_to_string(script_dir.path().join("editor.draft-path")).unwrap();
+    assert!(!std::path::Path::new(&draft).exists());
 }
 
 #[test]
@@ -95,9 +109,13 @@ fn launch_error_names_editor_command() {
 #[test]
 fn launch_propagates_editor_failure_as_input_validation() {
     let _guard = crate::ENV_LOCK.blocking_lock();
-    let script_dir = std::env::temp_dir();
-    let script = script_dir.join(format!("bzr-fail-editor-{}.sh", std::process::id()));
-    std::fs::write(&script, "#!/bin/sh\nexit 1\n").unwrap();
+    let script_dir = tempfile::tempdir().unwrap();
+    let script = script_dir.path().join("editor");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\nprintf '%s' \"$1\" > \"$0.draft-path\"\nexit 1\n",
+    )
+    .unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let prev = std::env::var("EDITOR").ok();
@@ -118,5 +136,6 @@ fn launch_propagates_editor_failure_as_input_validation() {
             std::env::remove_var("EDITOR");
         }
     }
-    let _ = std::fs::remove_file(&script);
+    let draft = std::fs::read_to_string(script_dir.path().join("editor.draft-path")).unwrap();
+    assert!(!std::path::Path::new(&draft).exists());
 }
