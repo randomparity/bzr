@@ -534,6 +534,81 @@ async fn retry_recovers_after_429_with_retry_after() {
 }
 
 #[tokio::test]
+async fn no_retry_on_post_and_put_429_preserves_error_details() {
+    for verb in [reqwest::Method::POST, reqwest::Method::PUT] {
+        for (response_body, exit_code) in [
+            ("mutation may already be applied", 5),
+            (
+                r#"{"error":true,"code":123,"message":"quota reached after mutation"}"#,
+                4,
+            ),
+        ] {
+            let mock = MockServer::start().await;
+            Mock::given(method(verb.as_str()))
+                .and(path("/rest/bug/1"))
+                .respond_with(
+                    ResponseTemplate::new(429)
+                        .insert_header("Retry-After", "0")
+                        .set_body_string(response_body),
+                )
+                .expect(1)
+                .mount(&mock)
+                .await;
+            let mut client = test_client(&mock.uri());
+            client.set_retry_max(1);
+            let error =
+                client
+                    .send(client.http.request(verb.clone(), client.url("bug/1")).json(
+                        &serde_json::json!({"comment": {"body": "one comment"}, "work_time": 1}),
+                    ))
+                    .await
+                    .unwrap_err();
+            assert_eq!(error.exit_code(), exit_code);
+            if exit_code == 5 {
+                let BzrError::HttpStatus { status, body } = error else {
+                    panic!("expected the original HTTP refusal");
+                };
+                assert_eq!(status, 429);
+                assert_eq!(body, response_body);
+            } else {
+                let BzrError::Api { code, message } = error else {
+                    panic!("expected the original Bugzilla refusal");
+                };
+                assert_eq!(code, 123);
+                assert_eq!(message, "quota reached after mutation");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn retry_recovers_head_after_429() {
+    let mock = MockServer::start().await;
+    Mock::given(method("HEAD"))
+        .and(path("/rest/bug/1"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "0"))
+        .up_to_n_times(1)
+        .expect(1)
+        .with_priority(1)
+        .mount(&mock)
+        .await;
+    Mock::given(method("HEAD"))
+        .and(path("/rest/bug/1"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .with_priority(2)
+        .mount(&mock)
+        .await;
+    let mut client = test_client(&mock.uri());
+    client.set_retry_max(1);
+    let response = client
+        .send(client.http.head(client.url("bug/1")))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+}
+
+#[tokio::test]
 async fn retry_exhausted_surfaces_http_error() {
     let mock = MockServer::start().await;
     // Always 500; with retry_max=1 the endpoint is hit exactly twice
