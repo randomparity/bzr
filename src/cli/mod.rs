@@ -308,7 +308,7 @@ pub struct Cli {
     /// write may already have been applied. Connect failures retain separate
     /// retries for any operation; failure on a later redirect/auth hop does
     /// not prove the original write was never received. Default 0; max 10.
-    /// The final response keeps its usual error classification.
+    /// The final response keeps its usual error type and details.
     #[arg(long, value_name = "N", global = true, value_parser = clap::value_parser!(u32).range(0..=10))]
     pub retry: Option<u32>,
 
