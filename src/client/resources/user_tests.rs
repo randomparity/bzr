@@ -3,7 +3,9 @@
 use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::client::test_helpers::{test_client, test_client_hybrid};
+use crate::client::test_helpers::{
+    test_client, test_client_hybrid, test_client_hybrid_with_timeout,
+};
 use crate::client::{encode_path, UserDetailLevel, USER_FIELDS_DETAILED};
 use crate::types::{CreateUserParams, UpdateUserParams};
 
@@ -271,37 +273,130 @@ async fn hybrid_create_user_with_login_uses_xmlrpc_directly() {
 }
 
 #[tokio::test]
-async fn hybrid_create_user_falls_back_to_xmlrpc_on_transport_failure() {
+async fn hybrid_create_user_http_errors_do_not_fall_back() {
+    for status in [429, 500, 503, 404, 405] {
+        let mock = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/rest/user"))
+            .respond_with(ResponseTemplate::new(status).set_body_string("creation refused"))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/xmlrpc.cgi"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                "<?xml version=\"1.0\"?><methodResponse><params><param><value><struct>\
+                    <member><name>id</name><value><int>4242</int></value></member>\
+                </struct></value></param></params></methodResponse>",
+            ))
+            .expect(0)
+            .mount(&mock)
+            .await;
+
+        let client = test_client_hybrid(&mock.uri());
+        let params = CreateUserParams {
+            email: "new@example.com".into(),
+            login: None,
+            full_name: None,
+            password: None,
+        };
+        let error = client.create_user(&params).await.unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!("HTTP {status}: creation refused")
+        );
+        assert_eq!(error.exit_code(), 5);
+    }
+}
+
+#[tokio::test]
+async fn hybrid_create_user_rest_success_does_not_call_xmlrpc() {
     let mock = MockServer::start().await;
-    // A REST 500 is a transport failure; in hybrid mode it must trigger the
-    // XML-RPC fallback rather than propagating. A guard that never treats the
-    // error as a transport failure would surface the 500 instead.
     Mock::given(method("POST"))
         .and(path("/rest/user"))
-        .respond_with(ResponseTemplate::new(500).set_body_string("upstream down"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": 42})))
         .expect(1)
         .mount(&mock)
         .await;
     Mock::given(method("POST"))
         .and(path("/xmlrpc.cgi"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(
-            "<?xml version=\"1.0\"?><methodResponse><params><param><value><struct>\
-                <member><name>id</name><value><int>4242</int></value></member>\
-            </struct></value></param></params></methodResponse>",
-        ))
-        .expect(1)
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
         .mount(&mock)
         .await;
-
-    let client = test_client_hybrid(&mock.uri());
     let params = CreateUserParams {
         email: "new@example.com".into(),
         login: None,
-        full_name: Some("New".into()),
+        full_name: None,
         password: None,
     };
-    let id = client.create_user(&params).await.unwrap();
-    assert_eq!(id, 4242);
+    assert_eq!(
+        test_client_hybrid(&mock.uri())
+            .create_user(&params)
+            .await
+            .unwrap(),
+        42
+    );
+}
+
+#[tokio::test]
+async fn hybrid_create_user_malformed_success_does_not_fall_back() {
+    let mock = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/rest/user"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("not JSON"))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&mock)
+        .await;
+    let params = CreateUserParams {
+        email: "new@example.com".into(),
+        login: None,
+        full_name: None,
+        password: None,
+    };
+    let error = test_client_hybrid(&mock.uri())
+        .create_user(&params)
+        .await
+        .unwrap_err();
+    assert_eq!(error.error_type(), "deserialize");
+}
+
+#[tokio::test]
+async fn hybrid_create_user_timeout_after_receipt_does_not_fall_back() {
+    let mock = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/rest/user"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(std::time::Duration::from_secs(1))
+                .set_body_json(serde_json::json!({"id": 42})),
+        )
+        .expect(1)
+        .mount(&mock)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&mock)
+        .await;
+    let client =
+        test_client_hybrid_with_timeout(&mock.uri(), std::time::Duration::from_millis(100));
+    let params = CreateUserParams {
+        email: "new@example.com".into(),
+        login: None,
+        full_name: None,
+        password: None,
+    };
+    let error = client.create_user(&params).await.unwrap_err();
+    assert_eq!(error.error_type(), "http");
+    assert!(error.to_string().contains("operation timed out"), "{error}");
 }
 
 #[tokio::test]

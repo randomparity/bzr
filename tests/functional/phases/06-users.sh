@@ -18,6 +18,16 @@ else
   assert_success
 fi
 
+test_begin "hybrid-user-create-duplicate-refusal" "Hybrid user create duplicate refusal"
+# The admin fixture already exists; this conformance arm creates no account.
+run_bzr --api rest --retry 0 user create --email "$ADMIN_EMAIL"
+if assert_exit_code 4 && assert_stderr_contains "already" &&
+  assert_stderr_json '.error.api_code' "500"; then
+  run_bzr --api hybrid --retry 0 user create --email "$ADMIN_EMAIL"
+  if assert_exit_code 4 && assert_stderr_contains "already" &&
+    assert_stderr_json '.error.api_code' "500"; then test_pass; fi
+fi
+
 # Re-enable testuser in case it was disabled by a prior run (test 24 sets disable_login=true)
 test_begin "user-re-enable-idempotent-fix" "user re-enable (idempotent fix)"
 run_bzr user update testuser@test.bzr --disable-login false --login-denied-text ""
