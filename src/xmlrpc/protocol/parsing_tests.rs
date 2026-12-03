@@ -460,3 +460,139 @@ fn parse_self_closing_array_is_empty_array() {
         "expected empty array, got {value:?}"
     );
 }
+
+fn value_response(content: &str) -> String {
+    format!(
+        "<methodResponse><params><param><value>{content}</value></param></params></methodResponse>"
+    )
+}
+
+#[test]
+fn rejects_malformed_boolean_without_reflecting_text() {
+    for text in ["2", "yes", "tru", "", " ", "-1", "10", "true false"] {
+        let xml = value_response(&format!("<boolean>{text}</boolean>"));
+        let result = parse_response(&xml).map_err(|error| error.to_string());
+        assert_eq!(result, Err("XML-RPC error: invalid XML-RPC boolean".into()));
+    }
+}
+
+#[test]
+fn rejects_value_entry_after_depth_budget() {
+    let mut reader = quick_xml::Reader::from_str("<value><int>7</int></value>");
+    reader.read_event().unwrap();
+    let result = super::parse_value_content(&mut reader, 129).map_err(|error| error.to_string());
+    assert_eq!(
+        result,
+        Err("XML-RPC error: XML-RPC nesting depth exceeded maximum (128)".into())
+    );
+}
+
+#[test]
+fn preserves_supported_boolean_spellings_and_text_normalization() {
+    for (text, expected) in [
+        ("1", true),
+        ("0", false),
+        ("true", true),
+        ("false", false),
+        ("TrUe", true),
+        ("FaLsE", false),
+        (" 1 ", true),
+        (" false ", false),
+        ("&#49;", true),
+        ("&#x30;", false),
+        ("<![CDATA[true]]>", true),
+    ] {
+        let xml = value_response(&format!("<boolean>{text}</boolean>"));
+        assert_eq!(parse_response(&xml).unwrap(), Value::Bool(expected));
+    }
+}
+
+fn nested_content(depth: usize, shape: &str, leaf: &str) -> String {
+    let mut content = leaf.to_string();
+    for level in 0..depth {
+        content = if shape == "array" || (shape == "mixed" && level % 2 == 0) {
+            format!("<array><data><value>{content}</value></data></array>")
+        } else {
+            format!("<struct><member><name>child</name><value>{content}</value></member></struct>")
+        };
+    }
+    content
+}
+
+#[test]
+fn accepts_value_depth_boundary_for_arrays_structs_and_mixed_values() {
+    for shape in ["array", "struct", "mixed"] {
+        let xml = value_response(&nested_content(128, shape, "<int>7</int>"));
+        let value = parse_response(&xml).unwrap();
+        let mut leaf = &value;
+        for _ in 0..128 {
+            leaf = if let Some([first, ..]) = leaf.as_array() {
+                first
+            } else {
+                leaf.as_struct().unwrap().get("child").unwrap()
+            };
+        }
+        assert_eq!(leaf, &Value::Int(7));
+    }
+}
+
+#[test]
+fn rejects_first_value_beyond_depth_boundary_including_empty_leaves() {
+    for shape in ["array", "struct", "mixed"] {
+        for leaf in ["<int>7</int>", "bare", "", "<array/>", "<struct/>"] {
+            let xml = value_response(&nested_content(129, shape, leaf));
+            let error = parse_response(&xml).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                "XML-RPC error: XML-RPC nesting depth exceeded maximum (128)"
+            );
+        }
+    }
+}
+
+#[test]
+fn accepts_empty_value_forms_at_depth_boundary() {
+    for leaf in ["", "<array/>", "<struct/>"] {
+        let xml = value_response(&nested_content(128, "mixed", leaf));
+        assert!(parse_response(&xml).is_ok());
+    }
+}
+
+#[test]
+fn sibling_values_have_independent_depth_budgets() {
+    let child = nested_content(127, "mixed", "<boolean>1</boolean>");
+    let xml = value_response(&format!(
+        "<array><data><value>{child}</value><value>{child}</value></data></array>"
+    ));
+    let value = parse_response(&xml).unwrap();
+    assert_eq!(value.as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn fault_values_use_the_same_depth_budget() {
+    for shape in ["array", "struct", "mixed"] {
+        let content = nested_content(129, shape, "<int>7</int>");
+        let xml =
+            format!("<methodResponse><fault><value>{content}</value></fault></methodResponse>");
+        assert_eq!(
+            parse_response(&xml).unwrap_err().to_string(),
+            "XML-RPC error: XML-RPC nesting depth exceeded maximum (128)"
+        );
+    }
+}
+
+#[test]
+fn nested_and_fault_booleans_propagate_validation_errors() {
+    for shape in ["array", "struct", "mixed"] {
+        let content = nested_content(2, shape, "<boolean/>");
+        for xml in [
+            value_response(&content),
+            format!("<methodResponse><fault><value>{content}</value></fault></methodResponse>"),
+        ] {
+            assert_eq!(
+                parse_response(&xml).unwrap_err().to_string(),
+                "XML-RPC error: invalid XML-RPC boolean"
+            );
+        }
+    }
+}
