@@ -4,7 +4,7 @@ set -euo pipefail
 
 BZR_BIN=${BZR_BIN:?installed runtime test requires an absolute BZR_BIN}
 WORK=$(mktemp -d /tmp/bzr-installed-runtime.XXXXXX)
-trap 'rm -r "$WORK"' EXIT
+trap 'chmod -R u+rwx "$WORK"; rm -r "$WORK"' EXIT
 umask 077
 export RUST_LOG=off
 cp "$BZR_BIN" "$WORK/bzr"
@@ -55,6 +55,75 @@ python3 "$dependency/render.py" --input "$WORK/analysis.json" \
 grep -F '```text' "$WORK/report.md" >/dev/null
 grep -F 'Installed &lt;runtime&gt;' "$WORK/graph.mmd" >/dev/null
 
+# Exercise the copied CLI projection; only the HTTP boundary is mocked.
+python3 - "$WORK/bzr" "$WORK/projection.toml" <<'PYTHON'
+import json
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if path == "/rest/version":
+            data = {"version": "5.2"}
+        elif path == "/rest/bug":
+            data = {"bugs": [{"id": 1, "summary": "Projection", "status": "NEW",
+                              "resolution": "", "cf_release": "1.0"}]}
+        else:
+            self.send_error(500, "unexpected fixture request")
+            return
+        payload = json.dumps(data).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, *_args):
+        pass
+
+
+binary, config = sys.argv[1:]
+server = HTTPServer(("127.0.0.1", 0), Handler)
+thread = threading.Thread(target=server.serve_forever, daemon=True)
+thread.start()
+Path(config).write_text(
+    f'default_server="fixture"\n[servers.fixture]\nurl="http://127.0.0.1:{server.server_port}"\n'
+    'api_mode="rest"\nserver_version="5.2"\n', encoding="utf-8")
+
+
+def cli(*args):
+    result = subprocess.run([binary, "--config", config, "--json", *args],
+                            check=True, capture_output=True, text=True, timeout=15)
+    return json.loads(result.stdout)["data"]
+
+
+try:
+    for index, (exclusion, omitted_keys) in enumerate((
+            ("status", {"status"}), ("assignee,cf_release", {"assigned_to", "cf_release"}))):
+        name = f"excluded-{index}"
+        subprocess.run([binary, "--config", config, "query", "save", name,
+                        "--product", "Example", "--exclude-fields", exclusion],
+                       check=True, capture_output=True, timeout=15)
+        before = cli("query", "show", name)
+        fields = "id,summary,status,resolution,assigned_to,cf_release"
+        omitted = cli("query", "run", name, "--fields", fields, "--paginate")
+        assert not omitted_keys.intersection(omitted[0]), omitted
+        rows = cli("query", "run", name, "--fields", fields,
+                   "--exclude-fields", "", "--paginate")
+        assert set(rows[0]) == set(fields.split(",")), rows
+        assert cli("query", "show", name) == before
+finally:
+    server.shutdown()
+    thread.join()
+    server.server_close()
+PYTHON
+
 # Local real CLI output exercises the envelope boundary without contacting Bugzilla.
 for name in before after; do
   "$WORK/bzr" --config "$WORK/config.toml" query save "$name" \
@@ -75,7 +144,7 @@ snapshot() {
   jq -n --arg status "$3" --arg resolution "$4" '{schema_version:"3.0.10",data:[{
     id:1,summary:"=formula",status:$status,resolution:$resolution
   }]}' >"$WORK/bugs.json"
-  jq --arg created_at "$2" --arg server primary --arg scope_label weekly \
+  jq -e --arg created_at "$2" --arg server primary --arg scope_label weekly \
     --arg scope_fingerprint "$fingerprint" \
     --argjson fields "$required_fields" \
     --argjson rules '{"terminal_statuses":["RESOLVED"]}' \
@@ -85,49 +154,85 @@ snapshot() {
 }
 
 compare_snapshot() {
-  local current=$1 output=$2 previous=/dev/null selected selection_exit=0
+  local current=$1 output=$2 selected selection_exit=0
   local diagnostics="${current%/*}/.baseline-errors"
   selected=$(sh "$weekly/select-baseline.sh" "$current" "$snapshot_root/runs" \
     "$required_fields" 2>"$diagnostics") || selection_exit=$?
-  if [[ -s "$diagnostics" ]]; then
-    return 1
-  fi
-  [[ "$selection_exit" -le 1 ]] || return "$selection_exit"
-  [[ "$selection_exit" -ne 0 ]] || previous=$selected
+  case "$selection_exit" in
+  0) set -- --slurpfile previous "$selected" ;;
+  1) set -- --argjson previous null ;;
+  *) return "$selection_exit" ;;
+  esac
   rm -- "$diagnostics"
-  jq -n --slurpfile previous "$previous" --slurpfile current "$current" \
+  jq -ne "$@" --slurpfile current "$current" \
     --argjson required_fields "$required_fields" \
     -f "$weekly/compare-snapshots.jq" >"$output"
 }
 
-snapshot before 2026-08-21T12:00:00Z NEW ''
-compare_snapshot "$snapshot_root/.staging/before/snapshot.json" "$WORK/baseline.json"
+cd /
+snapshot .before 2026-08-21T12:00:00Z NEW ''
+compare_snapshot "$snapshot_root/.staging/.before/snapshot.json" "$WORK/baseline.json"
 jq -e '.baseline == true' "$WORK/baseline.json" >/dev/null
-sh "$weekly/publish-run.sh" "$snapshot_root" before "$snapshot_root/.staging/before"
+sh "$weekly/publish-run.sh" "$snapshot_root" .before "$snapshot_root/.staging/.before"
 snapshot after 2026-08-28T12:00:00Z RESOLVED FIXED
 current="$snapshot_root/.staging/after/snapshot.json"
 compare_snapshot "$current" "$WORK/comparison.json"
 jq -e '.baseline == false and .newly_resolved == ["1"]' "$WORK/comparison.json" >/dev/null
 
-mkdir "$snapshot_root/runs/broken"
-printf '{"truncated":' >"$snapshot_root/runs/broken/snapshot.json"
-for history in readable-and-malformed malformed-only; do
-  if [[ "$history" == malformed-only ]]; then
-    mv "$snapshot_root/runs/before" "$WORK/readable-baseline"
-  fi
-  if compare_snapshot "$current" "$WORK/invalid-comparison.json"; then
-    printf 'malformed history allowed publication\n' >&2
-    exit 1
-  else
-    [[ $? -eq 1 ]]
-  fi
-  [[ -s "${current%/*}/.baseline-errors" ]]
-  [[ ! -e "$WORK/invalid-comparison.json" ]]
-  [[ ! -e "$snapshot_root/runs/after" ]]
-  [[ $(readlink "$snapshot_root/latest") == runs/before ]]
+for kind in malformed empty whitespace null multiple fields duplicate date rule; do
+  mkdir "$snapshot_root/runs/.broken"
+  broken="$snapshot_root/runs/.broken/snapshot.json"
+  case "$kind" in
+  malformed) printf '{"truncated":' >"$broken" ;;
+  empty) : >"$broken" ;;
+  whitespace) printf ' \n' >"$broken" ;;
+  null) printf 'null\n' >"$broken" ;;
+  multiple) cat "$current" "$current" >"$broken" ;;
+  fields) jq '.fields += ["priority"]' "$current" >"$broken" ;;
+  duplicate) jq '.rules.terminal_statuses=["NEW","NEW"]' "$current" >"$broken" ;;
+  date) jq '.created_at="2026-02-30T00:00:00Z"' "$current" >"$broken" ;;
+  rule) jq '.rules.stale_after_days=10' "$current" >"$broken" ;;
+  esac
+  for history in mixed damaged-only; do
+    [[ "$history" != damaged-only ]] || mv "$snapshot_root/runs/.before" "$WORK/readable-baseline"
+    if compare_snapshot "$current" "$WORK/invalid-comparison.json"; then
+      printf 'damaged history allowed publication: %s\n' "$kind" >&2
+      exit 1
+    else
+      [[ $? -eq 2 ]]
+    fi
+    [[ -s "${current%/*}/.baseline-errors" ]]
+    [[ ! -e "$WORK/invalid-comparison.json" && ! -e "$snapshot_root/runs/after" ]]
+    [[ $(readlink "$snapshot_root/latest") == runs/.before ]]
+  done
+  mv "$WORK/readable-baseline" "$snapshot_root/runs/.before"
+  mv "$snapshot_root/runs/.broken" "$WORK/damaged-$kind"
 done
-mv "$WORK/readable-baseline" "$snapshot_root/runs/before"
-mv "$snapshot_root/runs/broken" "$WORK/malformed-baseline"
+if [[ $(id -u) -ne 0 ]]; then
+  for inaccessible in root child snapshot; do
+    case "$inaccessible" in
+    root) chmod 0300 "$snapshot_root/runs" ;;
+    child) chmod 0600 "$snapshot_root/runs/.before" ;;
+    snapshot) chmod 0000 "$snapshot_root/runs/.before/snapshot.json" ;;
+    esac
+    if compare_snapshot "$current" "$WORK/invalid-comparison.json"; then
+      printf 'inaccessible history allowed comparison: %s\n' "$inaccessible" >&2
+      exit 1
+    else
+      [[ $? -eq 3 ]]
+    fi
+    chmod 0700 "$snapshot_root/runs" "$snapshot_root/runs/.before"
+    chmod 0600 "$snapshot_root/runs/.before/snapshot.json"
+    [[ $(readlink "$snapshot_root/latest") == runs/.before ]]
+  done
+else
+  printf 'installed-runtime: root skips effective permission denial cases\n' >&2
+fi
+mv "$weekly/report-contract.jq" "$WORK/report-contract.jq"
+selection_exit=0
+compare_snapshot "$current" "$WORK/invalid-comparison.json" || selection_exit=$?
+[[ "$selection_exit" -eq 4 ]]
+mv "$WORK/report-contract.jq" "$weekly/report-contract.jq"
 compare_snapshot "$current" "$WORK/comparison.json"
 sh "$weekly/publish-run.sh" "$snapshot_root" after "$snapshot_root/.staging/after"
 [[ $(readlink "$snapshot_root/latest") == runs/after ]]

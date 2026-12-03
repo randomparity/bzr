@@ -108,7 +108,7 @@ else
   [[ $FAIL_COUNT -gt 0 ]] || test_fail "nested bundled files were not installed"
 fi
 
-test_begin "reporting-runtimes-outside-checkout" "installed reporting runtimes work offline"
+test_begin "reporting-runtimes-outside-checkout" "installed reporting validation and runtimes work offline"
 if BZR_BIN="$BZR_BIN" bash "$REPO_ROOT/agent-skills/tests/installed-runtime-test.sh"; then
   test_pass
 else

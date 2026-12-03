@@ -7,15 +7,14 @@ WORK=$(CDPATH='' cd -- "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$WORK"' EXIT
 
 snapshot() {
-	jq -n --arg server "$1" --arg fingerprint "$2" --argjson bugs "$3" '{format_version:1,created_at:"2026-08-28T00:00:00Z",server:$server,scope_label:"core-weekly",scope_fingerprint:$fingerprint,fields:["assigned_to","blocks","deadline","depends_on","id","last_change_time","priority","resolution","severity","status","summary","target_milestone","whiteboard"],rules:{terminal_statuses:["RESOLVED","CLOSED"],stale_after_days:10},bugs:$bugs,limitations:[]}'
+  jq -n --arg server "$1" --arg fingerprint "$2" --argjson bugs "$3" '{format_version:1,created_at:"2026-08-28T00:00:00Z",server:$server,scope_label:"core-weekly",scope_fingerprint:$fingerprint,fields:["assigned_to","blocks","deadline","depends_on","id","last_change_time","priority","resolution","severity","status","summary","target_milestone","whiteboard"],rules:{terminal_statuses:["RESOLVED","CLOSED"],stale_after_days:10},bugs:$bugs,limitations:[]} | .fields as $fields | .bugs |= map_values(. as $bug | reduce $fields[] as $field ({}; .[$field]=$bug[$field]))'
 }
 
 fp=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 snapshot server-a "$fp" '{"1":{"id":1,"summary":"old","status":"NEW","resolution":""}}' >"$WORK/old.json"
 snapshot server-a "$fp" '{"1":{"id":1,"summary":"new","status":"RESOLVED","resolution":"FIXED"},"2":{"id":2,"summary":"=formula","status":"NEW","resolution":""}}' >"$WORK/new.json"
 
-: >"$WORK/no-previous.json"
-jq -n --slurpfile previous "$WORK/no-previous.json" --slurpfile current "$WORK/new.json" --argjson required_fields '["id","summary","status","resolution"]' -f "$FILTER" >"$WORK/baseline.json"
+jq -n --argjson previous null --slurpfile current "$WORK/new.json" --argjson required_fields '["id","summary","status","resolution"]' -f "$FILTER" >"$WORK/baseline.json"
 [ "$(jq -r '.baseline' "$WORK/baseline.json")" = true ]
 
 jq -n --slurpfile previous "$WORK/old.json" --slurpfile current "$WORK/new.json" --argjson required_fields '["id","summary","status","resolution"]' -f "$FILTER" >"$WORK/changed.json"
@@ -33,29 +32,29 @@ jq -n --slurpfile previous "$WORK/old.json" --slurpfile current "$WORK/limited.j
 [ "$(jq -r '.limitations[0].reason' "$WORK/limited-result.json")" = inaccessible ]
 
 if jq -n --slurpfile previous "$WORK/old.json" --slurpfile current "$WORK/new.json" --argjson required_fields '["custom_missing"]' -f "$FILTER" >/dev/null 2>&1; then
-	echo 'expected incompatible fields failure' >&2
-	exit 1
+  echo 'expected incompatible fields failure' >&2
+  exit 1
 fi
 
 jq '.server="server-b"' "$WORK/new.json" >"$WORK/wrong-server.json"
 if jq -n --slurpfile previous "$WORK/old.json" --slurpfile current "$WORK/wrong-server.json" --argjson required_fields '["id"]' -f "$FILTER" >/dev/null 2>&1; then
-	echo 'expected incompatible server failure' >&2
-	exit 1
+  echo 'expected incompatible server failure' >&2
+  exit 1
 fi
 
 jq '.scope_fingerprint="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' "$WORK/new.json" >"$WORK/wrong-scope.json"
 if jq -n --slurpfile previous "$WORK/old.json" --slurpfile current "$WORK/wrong-scope.json" --argjson required_fields '["id"]' -f "$FILTER" >/dev/null 2>&1; then
-	echo 'expected changed effective query failure' >&2
-	exit 1
+  echo 'expected changed effective query failure' >&2
+  exit 1
 fi
 
 jq '.rules.stale_after_days=14' "$WORK/new.json" >"$WORK/wrong-rules.json"
 if jq -n --slurpfile previous "$WORK/old.json" --slurpfile current "$WORK/wrong-rules.json" --argjson required_fields '["id"]' -f "$FILTER" >/dev/null 2>&1; then
-	echo 'expected incompatible rules failure' >&2
-	exit 1
+  echo 'expected incompatible rules failure' >&2
+  exit 1
 fi
 
-jq '.rules.terminal_statuses=["CLOSED","RESOLVED","CLOSED"]' "$WORK/old.json" >"$WORK/reordered-rules.json"
+jq '.rules.terminal_statuses=["CLOSED","RESOLVED"]' "$WORK/old.json" >"$WORK/reordered-rules.json"
 jq -n --slurpfile previous "$WORK/reordered-rules.json" --slurpfile current "$WORK/new.json" --argjson required_fields '["id"]' -f "$FILTER" >"$WORK/reordered-result.json"
 [ "$(jq -r '.baseline' "$WORK/reordered-result.json")" = false ]
 
@@ -85,8 +84,8 @@ mkdir "$stage"
 cp "$WORK/new.json" "$stage/snapshot.json"
 if PATH="$WORK/link-failure-bin:$PATH" "$HERE/../scripts/publish-run.sh" "$root" run-link-failure "$stage" \
   >"$WORK/link-failure.out" 2>"$WORK/link-failure.err"; then
-	echo 'expected temporary pointer creation failure' >&2
-	exit 1
+  echo 'expected temporary pointer creation failure' >&2
+  exit 1
 fi
 grep -q "could not update latest; new run retained: $root/runs/run-link-failure" \
   "$WORK/link-failure.err"
@@ -94,26 +93,28 @@ grep -q "could not update latest; new run retained: $root/runs/run-link-failure"
 [ -f "$root/runs/run-link-failure/snapshot.json" ]
 
 mkdir "$WORK/race-bin"
-printf '%s\n' '#!/bin/sh' \
-  'case "$3" in' \
-  '*/latest) case "$2" in */.latest.*) rm "$3"; mkdir "$3";; esac;;' \
-  'esac' \
-  'exec /bin/mv "$@"' >"$WORK/race-bin/mv"
+cat >"$WORK/race-bin/mv" <<'SH'
+#!/bin/sh
+case "$3" in
+*/latest) case "$2" in */.latest.*) rm "$3"; mkdir "$3";; esac;;
+esac
+exec /bin/mv "$@"
+SH
 chmod +x "$WORK/race-bin/mv"
 stage="$root/.staging/stage-race"
 mkdir "$stage"
 cp "$WORK/new.json" "$stage/snapshot.json"
 if PATH="$WORK/race-bin:$PATH" "$HERE/../scripts/publish-run.sh" "$root" run-race "$stage" \
   >"$WORK/race.out" 2>"$WORK/race.err"; then
-	echo 'expected pointer replacement race failure' >&2
-	exit 1
+  echo 'expected pointer replacement race failure' >&2
+  exit 1
 fi
 [ -d "$root/latest" ]
 grep -q "new run retained: $root/runs/run-race" "$WORK/race.err"
 [ -f "$root/runs/run-race/snapshot.json" ]
 if find "$root/latest" -name '.latest.run-race.*' -print -quit | grep -q .; then
-	echo 'expected temporary pointer cleanup after replacement race' >&2
-	exit 1
+  echo 'expected temporary pointer cleanup after replacement race' >&2
+  exit 1
 fi
 
 stage="$root/.staging/stage-fail"
@@ -121,8 +122,8 @@ mkdir "$stage"
 cp "$WORK/new.json" "$stage/snapshot.json"
 if "$HERE/../scripts/publish-run.sh" "$root" run-3 "$stage" \
   >"$WORK/pointer-failure.out" 2>"$WORK/pointer-failure.err"; then
-	echo 'expected pointer replacement failure' >&2
-	exit 1
+  echo 'expected pointer replacement failure' >&2
+  exit 1
 fi
 [ -d "$root/latest" ]
 grep -q 'latest is a directory' "$WORK/pointer-failure.err"
@@ -135,8 +136,8 @@ invalid_stage="$root/.staging/invalid"
 mkdir "$invalid_stage"
 jq '.unexpected=true' "$WORK/new.json" >"$invalid_stage/snapshot.json"
 if "$HERE/../scripts/publish-run.sh" "$root" invalid "$invalid_stage" >/dev/null 2>&1; then
-	echo 'expected schema allowlist rejection' >&2
-	exit 1
+  echo 'expected schema allowlist rejection' >&2
+  exit 1
 fi
 [ ! -e "$root/runs/invalid" ]
 
@@ -144,16 +145,16 @@ sensitive_stage="$root/.staging/sensitive"
 mkdir "$sensitive_stage"
 jq '.rules.token="secret"' "$WORK/new.json" >"$sensitive_stage/snapshot.json"
 if "$HERE/../scripts/publish-run.sh" "$root" sensitive "$sensitive_stage" >/dev/null 2>&1; then
-	echo 'expected sensitive key rejection' >&2
-	exit 1
+  echo 'expected sensitive key rejection' >&2
+  exit 1
 fi
 
 typed_stage="$root/.staging/typed"
 mkdir "$typed_stage"
 jq '.created_at="not-a-date" | .bzr_schema_version=7 | .rules.terminal_statuses=[7] | .rules.stale_after_days=1.5 | .limitations=[{"id":"wrong","reason":"bad"}]' "$WORK/new.json" >"$typed_stage/snapshot.json"
 if "$HERE/../scripts/publish-run.sh" "$root" typed "$typed_stage" >/dev/null 2>&1; then
-	echo 'expected schema type rejection' >&2
-	exit 1
+  echo 'expected schema type rejection' >&2
+  exit 1
 fi
 [ ! -e "$root/runs/typed" ]
 
@@ -161,8 +162,8 @@ fractional_stage="$root/.staging/fractional"
 mkdir "$fractional_stage"
 jq '.created_at="2026-08-28T00:00:00.123Z"' "$WORK/new.json" >"$fractional_stage/snapshot.json"
 if "$HERE/../scripts/publish-run.sh" "$root" fractional "$fractional_stage" >"$WORK/fractional.out" 2>"$WORK/fractional.err"; then
-	echo 'expected fractional timestamp rejection' >&2
-	exit 1
+  echo 'expected fractional timestamp rejection' >&2
+  exit 1
 fi
 grep -q 'snapshot-v1.schema.json' "$WORK/fractional.err"
 
@@ -171,8 +172,8 @@ mkdir "$symlink_stage"
 cp "$WORK/new.json" "$WORK/external-snapshot.json"
 ln -s "$WORK/external-snapshot.json" "$symlink_stage/snapshot.json"
 if "$HERE/../scripts/publish-run.sh" "$root" symlink "$symlink_stage" >/dev/null 2>&1; then
-	echo 'expected staged symlink rejection' >&2
-	exit 1
+  echo 'expected staged symlink rejection' >&2
+  exit 1
 fi
 [ ! -e "$root/runs/symlink" ]
 
@@ -180,8 +181,8 @@ outside="$WORK/outside-stage"
 mkdir "$outside"
 cp "$WORK/new.json" "$outside/snapshot.json"
 if "$HERE/../scripts/publish-run.sh" "$root" run-3 "$outside" >/dev/null 2>&1; then
-	echo 'expected outside staging rejection' >&2
-	exit 1
+  echo 'expected outside staging rejection' >&2
+  exit 1
 fi
 
 query_a='{"name":"core-weekly","product":["B","A"],"status":["NEW"],"source_url":"https://u:p@example.invalid/?api_key=secret","updated_at":"one"}'
@@ -203,12 +204,12 @@ jq '.created_at="2026-08-03T00:00:00Z"' "$WORK/new.json" >"$runs/run-c/snapshot.
 selected=$("$HERE/../scripts/select-baseline.sh" "$runs/run-c/snapshot.json" "$runs" '["id","status"]')
 [ "$selected" = "$runs/run-a/snapshot.json" ]
 
-jq '.created_at="2026-08-01T00:00:00Z" | .rules.terminal_statuses=["CLOSED","RESOLVED","CLOSED"]' "$WORK/old.json" >"$runs/run-a/snapshot.json"
+jq '.created_at="2026-08-01T00:00:00Z" | .rules.terminal_statuses=["CLOSED","RESOLVED"]' "$WORK/old.json" >"$runs/run-a/snapshot.json"
 selected=$("$HERE/../scripts/select-baseline.sh" "$runs/run-c/snapshot.json" "$runs" '["id","status"]')
 [ "$selected" = "$runs/run-a/snapshot.json" ]
 
-jq '.created_at="2026-08-01T00:00:00Z" | .bugs={"9":{"id":9,"summary":"idle","status":"NEW","resolution":"","last_change_time":"2026-07-25T00:00:00Z"}}' "$WORK/old.json" >"$WORK/stale-old.json"
-jq '.created_at="2026-08-08T00:00:00Z" | .bugs={"9":{"id":9,"summary":"idle","status":"NEW","resolution":"","last_change_time":"2026-07-25T00:00:00Z"}}' "$WORK/new.json" >"$WORK/stale-new.json"
+jq '.created_at="2026-08-01T00:00:00Z" | .bugs={"9":{"id":9,"summary":"idle","status":"NEW","resolution":"","last_change_time":"2026-07-25T00:00:00Z"}} | .fields=(.bugs["9"] | keys)' "$WORK/old.json" >"$WORK/stale-old.json"
+jq '.created_at="2026-08-08T00:00:00Z" | .bugs={"9":{"id":9,"summary":"idle","status":"NEW","resolution":"","last_change_time":"2026-07-25T00:00:00Z"}} | .fields=(.bugs["9"] | keys)' "$WORK/new.json" >"$WORK/stale-new.json"
 jq -n --slurpfile previous "$WORK/stale-old.json" --slurpfile current "$WORK/stale-new.json" --argjson required_fields '["id","last_change_time"]' -f "$FILTER" >"$WORK/stale-result.json"
 [ "$(jq -r '.stale_crossed[0]' "$WORK/stale-result.json")" = 9 ]
 [ "$(jq -r '.attention_unchanged[0]' "$WORK/stale-result.json")" = 9 ]
@@ -221,8 +222,11 @@ printf '\n=cmd' | jq -Rse -L "$HERE/../scripts" 'include "safe-output"; spreadsh
 
 grep -q 'WS-10' "$HERE/../reference/eval-cases.md"
 if grep -Eq 'bzr (bug|comment|attachment) (create|update|close|resolve|reopen|dup|add|upload|delete)' "$HERE/../SKILL.md"; then
-	echo 'skill documents a forbidden mutation command' >&2
-	exit 1
+  echo 'skill documents a forbidden mutation command' >&2
+  exit 1
 fi
 
 printf '%s\n' 'weekly-status fixtures: ok'
+
+shellcheck "$HERE"/*.sh "$HERE/../scripts/"*.sh
+shfmt -i 2 -d "$HERE"/*.sh "$HERE/../scripts/"*.sh
