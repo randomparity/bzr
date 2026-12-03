@@ -72,7 +72,10 @@ See [ADR 0104](../../adr/0104-method-safe-status-retries.md).
   and backoff bound attempts and waiting. Existing status checks report refusal.
   The proxy binds loopback, uses the harness-selected upstream, suppresses request
   logs, bounds upstream waits and process lifetime, and is killed/reaped on exit.
-  Its private temporary directory is removed after the case.
+  Request lengths must be nonnegative and at most 1 MiB; upstream responses are
+  read at most 1 MiB plus one byte to detect overflow before forwarding or JSON
+  parsing. Invalid lengths and overflows fail the fixture. Its private temporary
+  directory is removed after the case.
 - Out of scope: none added; existing credential and TLS controls retain ownership.
 
 ## Global Constraints

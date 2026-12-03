@@ -15,12 +15,24 @@ upstream_host = upstream.hostname
 target_method, target_path = sys.argv[2:4]
 port_file, counts_file = map(Path, sys.argv[4:6])
 attempts: "list[int]" = []
+MAX_BODY_BYTES = 1024 * 1024
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def forward(self) -> None:
         """Record successful upstream execution before returning an injected error."""
-        body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.send_error(400, "invalid fixture request length")
+            return
+        if length < 0:
+            self.send_error(400, "negative fixture request length")
+            return
+        if length > MAX_BODY_BYTES:
+            self.send_error(413, "fixture request body exceeds limit")
+            return
+        body = self.rfile.read(length)
         headers = dict(self.headers)
         headers.pop("Host", None)
         connection = http.client.HTTPConnection(
@@ -29,7 +41,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             connection.request(self.command, self.path, body, headers)
             response = connection.getresponse()
-            data = response.read()
+            data = response.read(MAX_BODY_BYTES + 1)
+            if len(data) > MAX_BODY_BYTES:
+                self.send_error(502, "fixture upstream body exceeds limit")
+                return
             status = response.status
             content_type = response.getheader("Content-Type", "application/json")
         finally:
