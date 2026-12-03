@@ -17,6 +17,7 @@ printf abcd >"$FIXTURES/different"
 write_tool() {
   local directory=$1 tool=$2
   mkdir -p "$directory"
+  [[ -e $directory/tr ]] || ln -s "$(command -v tr)" "$directory/tr"
   {
     printf '#!/bin/bash\nset -euo pipefail\n'
     if [[ $tool == shasum ]]; then
@@ -56,6 +57,8 @@ for tool in sha256sum shasum; do
   expect_failure "$directory" 1
   printf '#!/bin/bash\nexit 0\n' >"$directory/$tool"
   expect_failure "$directory" 1
+  printf '#!/bin/bash\nprintf "%%064d  -\\n\\0" 0\n' >"$directory/$tool"
+  expect_failure "$directory" 1
   printf 'checksum %s-only: digest, unequal bytes, setup, failures passed\n' "$tool"
 done
 
@@ -66,8 +69,29 @@ chmod +x "$FIXTURES/both/shasum"
 printf '#!/bin/bash\nexit 42\n' >"$FIXTURES/both/sha256sum"
 write_tool "$FIXTURES/both" shasum
 expect_failure "$FIXTURES/both" 42
+(
+  set +o pipefail
+  expect_failure "$FIXTURES/both" 42
+)
+mkdir -p "$FIXTURES/filter-failure"
+printf '#!/bin/bash\n/bin/cat >/dev/null\nexit 43\n' >"$FIXTURES/filter-failure/tr"
+chmod +x "$FIXTURES/filter-failure/tr"
+write_tool "$FIXTURES/filter-failure" sha256sum
+expect_failure "$FIXTURES/filter-failure" 43
+printf '#!/bin/bash\nexit 42\n' >"$FIXTURES/filter-failure/sha256sum"
+expect_failure "$FIXTURES/filter-failure" 42
 mkdir -p "$FIXTURES/neither"
 ln -s /bin/bash "$FIXTURES/neither/bash"
+# Exported stale wrappers must be ignored rather than invoked by discovery.
+# shellcheck disable=SC2329
+sha256sum() { return 0; }
+# shellcheck disable=SC2329
+shasum() { return 0; }
+export -f sha256sum shasum
+if PATH="$FIXTURES/neither" comparison_sha256_tool >"$FIXTURES/out" 2>"$FIXTURES/err"; then
+  printf 'checksum functions satisfied the executable prerequisite\n' >&2
+  exit 1
+fi
 expect_failure "$FIXTURES/neither" 1
 grep -Fq sha256sum "$FIXTURES/err"
 grep -Fq shasum "$FIXTURES/err"
@@ -78,6 +102,9 @@ if PATH="$FIXTURES/neither" "$MAKE" -s -C "$ROOT" ensure-checksum-prereq \
 fi
 grep -Fq sha256sum "$FIXTURES/err"
 grep -Fq shasum "$FIXTURES/err"
+write_tool "$FIXTURES/function-shadow" shasum
+[[ $(PATH="$FIXTURES/function-shadow" comparison_sha256 "$FIXTURES/input file") == "$EXPECTED" ]]
+unset -f sha256sum shasum
 status=0
 PATH="$FIXTURES/both" comparison_sha256 "$FIXTURES/missing" \
   >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
@@ -102,6 +129,7 @@ for fixture in compare-sha256-tests.sh compare-config-isolation-tests.sh; do
   grep -Fq shasum "$FIXTURES/err"
 done
 mkdir -p "$FIXTURES/directory-tool"
+ln -s "$(command -v tr)" "$FIXTURES/directory-tool/tr"
 printf '#!/bin/bash\nprintf "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  -\\n"\n' \
   >"$FIXTURES/directory-tool/shasum"
 chmod +x "$FIXTURES/directory-tool/shasum"
@@ -116,6 +144,7 @@ grep -Fq "$FIXTURES" "$FIXTURES/err"
 for tool in sha256sum shasum; do
   directory="$FIXTURES/multiple-$tool"
   mkdir -p "$directory"
+  [[ -e $directory/tr ]] || ln -s "$(command -v tr)" "$directory/tr"
   {
     printf '#!/bin/bash\nset -euo pipefail\n'
     printf '%q' "$NATIVE"

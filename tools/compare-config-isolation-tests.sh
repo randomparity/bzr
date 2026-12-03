@@ -69,7 +69,7 @@ printf '0000000000000000000000000000000000000000\n'
 RUNTIME
 cp "$FIXTURES/bin/unused-container-runtime" "$FIXTURES/bin/git"
 # Restrict PATH so neither real runner can accidentally use host sha256sum.
-for tool in bash dirname mkdir mktemp cp chmod rm jq cksum cut cat grep sed awk cmp; do
+for tool in bash dirname mkdir mktemp cp chmod rm jq cksum cut cat grep sed awk cmp tr; do
   ln -s "$(command -v "$tool")" "$FIXTURES/bin/$tool"
 done
 if [[ ${CHECKSUM_NATIVE##*/} == shasum ]]; then
@@ -175,6 +175,33 @@ for entry in run-compare.sh run-rhbz-compare.sh; do
   fi
 done
 printf 'PATH executable is bound once for invocation and provenance.\n'
+newline_name=$'bzr\n'
+newline_binary="$FIXTURES/identity-path/$newline_name"
+cp "$FIXTURES/identity-path/bzr" "$newline_binary"
+printf '# Distinct newline-suffixed executable.\n' >>"$newline_binary"
+printf '%s\n' "$newline_binary" >"$FIXTURES/expected-newline-binary"
+if [[ ${CHECKSUM_NATIVE##*/} == shasum ]]; then
+  newline_checksum=$("$CHECKSUM_NATIVE" -a 256 <"$newline_binary")
+else
+  newline_checksum=$("$CHECKSUM_NATIVE" <"$newline_binary")
+fi
+newline_checksum=${newline_checksum%% *}
+for entry in run-compare.sh run-rhbz-compare.sh; do
+  version=bz53
+  [[ $entry != run-rhbz-compare.sh ]] || version=rhbz
+  (
+    cd "$FIXTURES/identity-cwd"
+    PATH="$FIXTURES/identity-path:$FIXTURES/bin" BZR_CONFIG="$CALLER_CONFIG" \
+      BZR_COMPARE_BIN="$newline_name" BZR_FUNC_PORT=1234 BZR_BZ_VERSION="$version" \
+      bash "$RUNNER/$entry"
+  ) >"$FIXTURES/out" 2>"$FIXTURES/err"
+  cmp "$FIXTURES/expected-newline-binary" "$FIXTURE_CAPTURE_DIR/executed-binary"
+  cmp "$FIXTURES/expected-newline-binary" "$FIXTURE_CAPTURE_DIR/bound-binary"
+  if [[ $version == rhbz ]]; then
+    grep -Fq "RHBZ binary SHA-256: $newline_checksum" "$FIXTURES/out"
+  fi
+done
+printf 'Newline-suffixed executable names retain their full identity.\n'
 for entry in run-compare.sh run-rhbz-compare.sh; do
   status=0
   version=bz53

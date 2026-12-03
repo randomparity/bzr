@@ -5,9 +5,10 @@ set -euo pipefail
 comparison_sha256_tool() {
   local tool resolved
   for tool in sha256sum shasum; do
-    resolved=$(command -v "$tool") || continue
-    if declare -F "$tool" >/dev/null || [[ -f $resolved && -x $resolved ]]; then
-      printf '%s\n' "$tool"
+    resolved=$(type -P -- "$tool" && printf .) || continue
+    resolved=${resolved%$'\n.'}
+    if [[ -f $resolved && -x $resolved ]]; then
+      printf '%s\n' "$resolved"
       return 0
     fi
   done
@@ -17,9 +18,9 @@ comparison_sha256_tool() {
 }
 
 comparison_sha256() {
-  local tool output status
+  local LC_ALL=C tool output status
   local stdin_record=$'^([0-9a-f]{64}) [ *]-\n$'
-  local -a digest_command
+  local -a digest_command pipeline_status
   if [[ ! -f $1 ]]; then
     printf '%s\n' "ERROR: comparison SHA-256 requires a regular file: $1" \
       'Select a file and retry.' >&2
@@ -27,8 +28,14 @@ comparison_sha256() {
   fi
   tool=$(comparison_sha256_tool) || return $?
   digest_command=("$tool")
-  [[ $tool != shasum ]] || digest_command+=(-a 256)
-  if output=$("${digest_command[@]}" <"$1" && printf .); then
+  [[ ${tool##*/} != shasum ]] || digest_command+=(-a 256)
+  if output=$(
+    "${digest_command[@]}" <"$1" | command tr '\000' '?'
+    pipeline_status=("${PIPESTATUS[@]}")
+    [[ ${pipeline_status[0]} -eq 0 ]] || exit "${pipeline_status[0]}"
+    [[ ${pipeline_status[1]} -eq 0 ]] || exit "${pipeline_status[1]}"
+    printf .
+  ); then
     output=${output%.}
   else
     status=$?
