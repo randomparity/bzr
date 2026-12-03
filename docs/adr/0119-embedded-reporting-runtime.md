@@ -11,10 +11,10 @@ At `f403f20c`, the runtime inventory and direct callers are:
 
 | Skill-owned programs | Responsibility | Direct callers |
 | --- | --- | --- |
-| dependency-analysis `scripts/collect.py` | bounded reads through structured bzr commands | installed `SKILL.md`; collector tests; functional dependency phase |
-| dependency-analysis `scripts/analyze.py` | deterministic snapshot analysis | installed `SKILL.md`; analyzer tests; functional dependency phase |
-| dependency-analysis `scripts/render.py` | escaped Markdown and Mermaid | installed `SKILL.md`; renderer tests; functional dependency phase |
-| weekly-status `scripts/build-snapshot.jq` | version-1 snapshot construction | weekly instructions' snapshot workflow; `tools/run-weekly-status-demo.sh` |
+| dependency-analysis `scripts/collect.py` | bounded reads through structured bzr commands | installed `SKILL.md`; collector tests; functional dependency phase; installed replay; dependency demo |
+| dependency-analysis `scripts/analyze.py` | deterministic snapshot analysis | installed `SKILL.md`; analyzer tests; functional dependency phase; installed replay; dependency demo |
+| dependency-analysis `scripts/render.py` | escaped Markdown and Mermaid | installed `SKILL.md`; renderer tests; functional dependency phase; installed replay; dependency demo |
+| weekly-status `scripts/build-snapshot.jq` | version-1 snapshot construction | `tools/run-weekly-status-demo.sh` (instructions describe the snapshot, without a builder recipe) |
 | weekly-status `scripts/compare-snapshots.jq` | compatible-snapshot comparison | installed `SKILL.md`; weekly tests; weekly demo driver |
 | weekly-status `scripts/safe-output.jq` | spreadsheet/HTML text escaping | installed `SKILL.md`; weekly tests |
 | weekly-status `scripts/scope-fingerprint.sh` | canonical query identity | installed `SKILL.md`; weekly tests; weekly demo driver |
@@ -29,9 +29,14 @@ The scripts are therefore runtime dependencies of installed instructions, not bu
 
 Keep these programs at their current skill-relative paths in the embedded payload.
 Each skill owns its programs and documented invocation; `build.rs` owns delivery, not execution.
-Rust continues to provide structured Bugzilla reads and offline extraction. Python 3 with its
+Rust continues to provide structured Bugzilla reads and offline extraction. Python 3.9+ with its
 standard library supplies the dependency pipeline. Weekly status uses a POSIX environment,
 jq, standard filesystem utilities, and `sha256sum` or `shasum` for query fingerprints.
+The existing Python minimum follows `collect.py`'s `str.removeprefix` error path.
+Invoke weekly shell files through `sh`; extraction does not promise execute bits. The instructions
+supply the snapshot builder bindings and jq module lookup, and unwrap query JSON before fingerprinting.
+Snapshots previously fingerprinted as whole CLI envelopes remain incompatible with definition-based
+snapshots and establish a fresh baseline under the existing compatibility rule; no migration is added.
 Installing skills does not install these external runtimes. Live retrieval needs Bugzilla
 connectivity; analysis, rendering and snapshot handling can run on local evidence offline.
 
