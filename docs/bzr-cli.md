@@ -2767,6 +2767,8 @@ Run one installer at a time per destination. A failed restore reports the locati
 recoverable files. On Windows the installed skill and its contents inherit destination
 permissions after activation. A permission adjustment failure warns with the installed
 path. A backup cleanup warning leaves the installed skill active.
+A restored or retained original keeps its previous permissions, including on Windows.
+Existing readers can retain access to the reported recovery path.
 
 For a machine without `bzr`, the standalone installers in
 [`agent-skills/`](../agent-skills/) fetch `main` by default. Set `BZR_SKILL_REF` to a

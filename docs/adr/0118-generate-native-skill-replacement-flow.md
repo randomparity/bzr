@@ -26,7 +26,9 @@ move retains recoverable content and reports its locations. After commit,
 failure to remove a backup produces a warning and leaves the new skill active.
 On Windows, apply the normal destination inheritance to installed directories and
 files after confirmed activation. A permission adjustment failure warns while
-leaving the committed skill active.
+leaving the committed skill active. A detached original keeps its previous permissions
+and bytes throughout restoration or retention, including on its descendants. The
+reservation and new stage use owner-private permissions.
 
 ## Consequences
 

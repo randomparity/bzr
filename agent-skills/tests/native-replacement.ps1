@@ -326,6 +326,11 @@ function Test-Fault {
         [IO.File]::WriteAllText((Join-Path $target 'SKILL.md'), 'old')
         [IO.File]::WriteAllText((Join-Path $target $sentinel), 'managed')
     }
+    $aclFixture = Join-Path $PSScriptRoot 'original-permissions.ps1'
+    $checkOriginal = $env:OS -eq 'Windows_NT' -and $FaultName -in 'activate_existing-failed', 'restore-failed'
+    if ($checkOriginal) {
+        $original = @(& $aclFixture -Root $target -Prepare) -join "`n"
+    }
     $fixture = Join-Path $fixtureDir 'install.ps1'
     $body = "`$fault = '$FaultName'`n" + $faultStubs.ToString() + "`n# Entry point"
     [IO.File]::WriteAllText($fixture, $source.Replace('# Entry point', $body))
@@ -365,6 +370,11 @@ function Test-Fault {
                 Assert-Contains $diagnostic "'$($location[0])' $status"
             }
         }
+    }
+    if ($checkOriginal) {
+        $location = if ($FaultName -eq 'restore-failed') { $aside } else { $target }
+        $observed = @(& $aclFixture -Root $location) -join "`n"
+        Assert-Equal $observed $original "$FaultName original DACLs and nested bytes"
     }
     if ($FaultName -in 'missing', 'recheck-file', 'recheck-link') {
         Assert-Tree (Join-Path $case 'relocated') old

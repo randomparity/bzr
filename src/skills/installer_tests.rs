@@ -1499,6 +1499,53 @@ fn unreadable_source_after_rename_error_preserves_even_if_a_later_read_succeeds(
 
 #[cfg(windows)]
 #[test]
+fn original_permissions_and_nested_bytes_survive_restore_and_retention() {
+    fn observe(root: &Path, prepare: bool) -> Vec<u8> {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("agent-skills/tests/original-permissions.ps1");
+        let mut command = std::process::Command::new("powershell.exe");
+        command
+            .args(["-NoProfile", "-NonInteractive", "-File"])
+            .arg(script)
+            .arg("-Root")
+            .arg(root);
+        if prepare {
+            command.arg("-Prepare");
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!output.stdout.is_empty());
+        output.stdout
+    }
+
+    for retained in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let original = create_owned(temp.path(), SKILL);
+        let before = observe(&original, true);
+        let mut ops = TestOps::new(Failure::Activate);
+        if retained {
+            ops.failures.insert(Failure::Restore);
+        }
+        let error =
+            install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops).unwrap_err();
+        let location = if retained {
+            let aside = residual_workspace(&destination(temp.path())).join("aside");
+            assert!(error.to_string().contains(&aside.display().to_string()));
+            aside
+        } else {
+            assert!(error.to_string().contains("restored previous content"));
+            original
+        };
+        assert_eq!(observe(&location, false), before);
+    }
+}
+
+#[cfg(windows)]
+#[test]
 fn workspace_reservation_blocks_inherited_group_grants_on_windows() {
     let temp = tempfile::tempdir().unwrap();
     let parent = temp.path().join("destination with spaces");

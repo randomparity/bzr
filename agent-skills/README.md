@@ -76,6 +76,8 @@ outcome, the installer preserves recoverable bytes and reports their locations.
 On Windows the installed skill and its contents inherit destination permissions after
 activation. Permission and backup cleanup failures each produce a warning and leave
 the installed skill active.
+A restored or retained original keeps its previous permissions, including on Windows.
+Existing readers can retain access to the reported recovery path.
 
 The skills call the real `bzr` binary — install it from
 <https://github.com/randomparity/bzr> if you have not.

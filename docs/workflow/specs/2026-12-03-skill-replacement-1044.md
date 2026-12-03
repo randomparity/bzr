@@ -35,7 +35,9 @@ transitions. No executable snippets may come from skill contents or archive meta
 
 ## Commit boundary and recovery
 
-Staging and retained recovery paths remain private. After confirmed activation on Windows,
+The reservation and new stage remain owner-private. Detaching an original preserves its
+permissions and bytes through rollback or retention, including those of nested files.
+Existing readers can retain access to the original at its recovery path on Windows. After confirmed activation on Windows,
 apply the destination’s normal inherited access rules to the installed root and descendants.
 An adjustment failure warns with the installed path and preserves its committed bytes.
 Backup cleanup still runs. Never adjust access after an uncertain move.
