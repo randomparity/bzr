@@ -932,20 +932,44 @@ fn build_editor_template_includes_template_description_body() {
     assert!(buf.contains("## Expected"));
 }
 
-/// Write a fake `$EDITOR` script that emits a deterministic
-/// summary+description payload. Returns the script path so the
-/// caller can clean it up after the test.
-fn install_fake_editor() -> std::path::PathBuf {
+/// Write a fake `$EDITOR` with a deterministic summary and description.
+fn install_fake_editor() -> (tempfile::TempDir, std::path::PathBuf) {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
-    let dir = std::env::temp_dir();
-    let script = dir.join(format!("bzr-bc-editor-{}.sh", std::process::id()));
-    std::fs::write(
-        &script,
-        "#!/bin/sh\nprintf 'Editor summary\\n\\nEditor description\\n' > \"$1\"\n",
-    )
-    .unwrap();
+
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("bzr bug éditeur ");
+    #[cfg(unix)]
+    builder.permissions(std::fs::Permissions::from_mode(0o700));
+    let dir = builder.tempdir().unwrap();
+    let script = dir.path().join(if cfg!(windows) {
+        "editor.cmd"
+    } else {
+        "editor"
+    });
+    #[cfg(unix)]
+    let contents = "#!/bin/sh\nprintf 'Editor summary\\n\\nEditor description\\n' > \"$1\"\n";
+    #[cfg(windows)]
+    let contents = concat!(
+        "@echo off\r\n",
+        "> \"%~1\" echo Editor summary\r\n",
+        ">> \"%~1\" echo(\r\n",
+        ">> \"%~1\" echo Editor description\r\n",
+    );
+    std::fs::write(&script, contents).unwrap();
+    #[cfg(unix)]
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
-    script
+    (dir, script)
+}
+
+#[cfg(unix)]
+#[test]
+fn fake_editor_directory_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (dir, _script) = install_fake_editor();
+    let mode = std::fs::metadata(dir.path()).unwrap().permissions().mode();
+    assert_eq!(mode & 0o077, 0, "editor directory must be private");
 }
 
 /// At an interactive terminal with no `--description` / `--description-file`,
@@ -1530,7 +1554,7 @@ async fn run_editor_flow_returns_parsed_editor_output() {
     // (src/commands/runtime/interaction/editor.rs).
     let _lock = crate::ENV_LOCK.lock().await;
 
-    let script = install_fake_editor();
+    let (_script_dir, script) = install_fake_editor();
     let prev = std::env::var("EDITOR").ok();
     // SAFETY: this test holds ENV_LOCK (acquired above) for its whole body,
     // serializing this mutation against every other ENV_LOCK holder.
@@ -1565,7 +1589,6 @@ async fn run_editor_flow_returns_parsed_editor_output() {
             std::env::remove_var("EDITOR");
         }
     }
-    let _ = std::fs::remove_file(&script);
 
     let (summary, description) = result.unwrap();
     assert_eq!(summary, "Editor summary");
