@@ -21,6 +21,9 @@ fail() {
 [ "$#" -eq 3 ] || fail 2 invalid-input arguments
 current=$1
 runs=$2
+while [ "$runs" != / ] && [ "$runs" != // ] && [ "${runs%/}" != "$runs" ]; do
+  runs=${runs%/}
+done
 required_fields=$3
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P) ||
   fail 4 validation-unavailable script-directory
@@ -35,9 +38,9 @@ jq -en -L "$script_dir" --argjson required "$required_fields" '
 # jq main-file errors distinguish read failure (2), parse failure (4) and our validation errors (5).
 validate_current() {
   status=0
-  jq -es -L "$script_dir" --argjson required "$required_fields" '
+  jq -Rse -L "$script_dir" --argjson required "$required_fields" '
     include "report-contract";
-    one_document(.) | require_snapshot(.) | require_fields(.; $required) | true
+    parse_document | require_snapshot(.) | require_fields(.; $required) | true
   ' -- "$current" >/dev/null 2>&1 || status=$?
   case "$status" in
   0) ;;
@@ -53,7 +56,10 @@ while [ ! -e "$ancestor" ]; do
   ancestor=$(dirname -- "$ancestor")
 done
 [ -d "$ancestor" ] && [ -x "$ancestor" ] || fail 3 io-error current-parent
-[ -f "$current" ] || fail 2 invalid-input current-file
+if [ ! -f "$current" ]; then
+  [ ! -L "$current" ] || [ -e "$current" ] || fail 3 io-error current-target
+  fail 2 invalid-input current-file
+fi
 [ -r "$current" ] || fail 3 io-error current-read
 validate_current
 
@@ -88,10 +94,10 @@ for directory in "$runs"/* "$runs"/.[!.]* "$runs"/..?*; do
   [ "$candidate" -ef "$current" ] && continue
   [ -r "$candidate" ] || fail 3 io-error snapshot-read
   status=0
-  result=$(jq -cs -L "$script_dir" --slurpfile current "$current" \
+  result=$(jq -Rcs -L "$script_dir" --slurpfile current "$current" \
     --argjson required "$required_fields" '
       include "report-contract";
-      one_document(.) |
+      parse_document |
       (if unsupported_version then . else require_snapshot(.) end) as $old |
       {bad:incompatibilities($old; $current[0]; $required), created_at:$old.created_at}
     ' -- "$candidate" 2>/dev/null) || status=$?

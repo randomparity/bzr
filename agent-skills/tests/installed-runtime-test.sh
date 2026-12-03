@@ -125,8 +125,8 @@ finally:
 PYTHON
 
 fingerprint_capture() {
-  jq -se 'if length == 1 and (.[0] | type == "object") and
-    (.[0].data | type == "object") then .[0].data
+  jq -Rse -L "$weekly" 'include "report-contract"; parse_document |
+    if type == "object" and (.data | type == "object") then .data
     else error("query show must contain exactly one definition object") end' \
     "$1" >"$WORK/definition.json" || return $?
   sh "$weekly/scope-fingerprint.sh" <"$WORK/definition.json"
@@ -139,12 +139,16 @@ for name in before after; do
   "$WORK/bzr" --config "$WORK/config.toml" query show "$name" --json >"$WORK/query.json"
   fingerprint_capture "$WORK/query.json" >"$WORK/fingerprint-$name"
 done
-for capture in empty whitespace multiple null wrong-type; do
+for capture in empty whitespace multiple null wrong-type nul; do
   case "$capture" in
   empty) : >"$WORK/capture.json" ;;
   whitespace) printf ' \n' >"$WORK/capture.json" ;;
   multiple) cat "$WORK/query.json" "$WORK/query.json" >"$WORK/capture.json" ;;
   null) printf 'null\n' >"$WORK/capture.json" ;;
+  nul) {
+    cat "$WORK/query.json"
+    printf '\0truncated envelope'
+  } >"$WORK/capture.json" ;;
   wrong-type) printf '{"data":[]}\n' >"$WORK/capture.json" ;;
   esac
   if fingerprint_capture "$WORK/capture.json" >"$WORK/rejected-fingerprint" \
@@ -161,11 +165,13 @@ mkdir -p "$snapshot_root/.staging"
 required_fields='["id","summary","status","resolution"]'
 
 build_snapshot() {
+  jq -Rse -L "$weekly" 'include "report-contract"; parse_document' \
+    "$1" >"$WORK/verified-bugs.json" || return $?
   jq -e --arg created_at "$2" --arg server primary --arg scope_label weekly \
     --arg scope_fingerprint "$fingerprint" \
     --argjson fields "$required_fields" \
     --argjson rules '{"terminal_statuses":["RESOLVED"]}' \
-    -f "$weekly/build-snapshot.jq" "$1"
+    -f "$weekly/build-snapshot.jq" "$WORK/verified-bugs.json"
 }
 
 snapshot() {
@@ -207,7 +213,7 @@ compare_snapshot "$current" "$WORK/comparison.json"
 jq -e '.baseline == false and .newly_resolved == ["1"]' "$WORK/comparison.json" >/dev/null
 
 for kind in malformed empty whitespace null multiple fields duplicate date \
-  rule false-version false-id newline-fingerprint newline-field; do
+  rule nul nul-incompatible false-version false-id newline-fingerprint newline-field; do
   mkdir "$snapshot_root/runs/.broken"
   broken="$snapshot_root/runs/.broken/snapshot.json"
   case "$kind" in
@@ -219,6 +225,17 @@ for kind in malformed empty whitespace null multiple fields duplicate date \
   fields) jq '.fields += ["priority"]' "$current" >"$broken" ;;
   duplicate) jq '.rules.terminal_statuses=["NEW","NEW"]' "$current" >"$broken" ;;
   date) jq '.created_at="2026-02-30T00:00:00Z"' "$current" >"$broken" ;;
+  nul) {
+    cat "$current"
+    printf '\0truncated snapshot'
+  } >"$broken" ;;
+  nul-incompatible)
+    {
+      jq '.scope_fingerprint="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' \
+        "$current"
+      printf '\0truncated snapshot'
+    } >"$broken"
+    ;;
   false-version) jq '.bzr_schema_version=false' "$current" >"$broken" ;;
   false-id) jq '.limitations=[{id:false,reason:"unknown"}]' "$current" >"$broken" ;;
   newline-fingerprint) jq '.scope_fingerprint += "\n"' "$current" >"$broken" ;;
@@ -256,6 +273,27 @@ sh "$weekly/select-baseline.sh" "$current" "$WORK/error-history" "$required_fiel
 [[ $(readlink "$snapshot_root/latest") == runs/.before ]]
 
 if [[ $(id -u) -ne 0 ]]; then
+  mkdir -p "$WORK/root-private/history/run" "$WORK/empty-history"
+  cp "$snapshot_root/runs/.before/snapshot.json" "$WORK/root-private/history/run/snapshot.json"
+  ln -s "$WORK/root-private/history" "$WORK/history-root"
+  ln -s "$WORK/root-private/history/run/snapshot.json" "$WORK/current-link"
+  selection_exit=0
+  sh "$weekly/select-baseline.sh" "$WORK/current-link" "$WORK/empty-history" "$required_fields" \
+    >"$WORK/linked-root.out" 2>"$WORK/linked-root.err" || selection_exit=$?
+  [[ "$selection_exit" -eq 1 ]]
+  chmod 0600 "$WORK/root-private"
+  for history_root in "$WORK/history-root" "$WORK/history-root/"; do
+    selection_exit=0
+    sh "$weekly/select-baseline.sh" "$current" "$history_root" "$required_fields" \
+      >"$WORK/linked-root.out" 2>"$WORK/linked-root.err" || selection_exit=$?
+    [[ "$selection_exit" -eq 3 && ! -s "$WORK/linked-root.out" ]]
+    [[ $(readlink "$snapshot_root/latest") == runs/.before ]]
+  done
+  selection_exit=0
+  sh "$weekly/select-baseline.sh" "$WORK/current-link" "$WORK/empty-history" "$required_fields" \
+    >"$WORK/linked-current.out" 2>"$WORK/linked-current.err" || selection_exit=$?
+  [[ "$selection_exit" -eq 3 && ! -s "$WORK/linked-current.out" ]]
+  chmod 0700 "$WORK/root-private"
   mkdir -p "$WORK/blocked-target/run"
   cp "$snapshot_root/runs/.before/snapshot.json" "$WORK/blocked-target/run/snapshot.json"
   ln -s "$WORK/blocked-target/run" "$snapshot_root/runs/.linked"
@@ -302,11 +340,29 @@ if build_snapshot "$WORK/duplicate-rows.json" 2026-08-28T12:00:00Z \
   exit 1
 fi
 [[ ! -s "$WORK/duplicate-snapshot.json" ]]
-# jq 1.6 can return 0 on EOF despite -e; no file reader may treat it as data or absence.
+# The recipe validates complete captures before the structured builder consumes them.
+{
+  cat "$WORK/bugs.json"
+  printf '\0truncated envelope'
+} >"$WORK/producer-nul.json"
+if build_snapshot "$WORK/producer-nul.json" 2026-08-28T12:00:00Z \
+  >"$WORK/producer-nul-snapshot.json" 2>"$WORK/producer-nul.err"; then
+  printf 'incomplete producer capture became a snapshot\n' >&2
+  exit 1
+fi
+[[ ! -s "$WORK/producer-nul-snapshot.json" ]]
+{
+  printf '{"kind":"list"}'
+  printf '\0truncated definition'
+} >"$WORK/definition-nul.json"
+fingerprint_exit=0
+sh "$weekly/scope-fingerprint.sh" <"$WORK/definition-nul.json" \
+  >"$WORK/invalid-fingerprint" 2>"$WORK/invalid-fingerprint.err" || fingerprint_exit=$?
+[[ "$fingerprint_exit" -ne 0 && ! -s "$WORK/invalid-fingerprint" ]]
 : >"$WORK/empty-producer.json"
 build_exit=0
 build_snapshot "$WORK/empty-producer.json" 2026-08-28T12:00:00Z \
-  >"$WORK/empty-snapshot.json" || build_exit=$?
+  >"$WORK/empty-snapshot.json" 2>"$WORK/empty-producer.err" || build_exit=$?
 [[ ! -s "$WORK/empty-snapshot.json" ]]
 if jq -ne --argjson previous null --slurpfile current "$WORK/empty-snapshot.json" \
   --argjson required_fields "$required_fields" -f "$weekly/compare-snapshots.jq" \
@@ -321,7 +377,17 @@ sh "$weekly/publish-run.sh" "$snapshot_root" empty-output "$snapshot_root/.stagi
   >"$WORK/empty-publish.out" 2>"$WORK/empty-publish.err" || publication_exit=$?
 [[ "$publication_exit" -eq 2 && ! -e "$snapshot_root/runs/empty-output" ]]
 [[ $(readlink "$snapshot_root/latest") == runs/.before ]]
-printf 'installed-runtime: jq EOF status %s rejected by recipe/readers\n' "$build_exit"
+mkdir "$snapshot_root/.staging/nul-output"
+{
+  cat "$current"
+  printf '\0truncated snapshot'
+} >"$snapshot_root/.staging/nul-output/snapshot.json"
+publication_exit=0
+sh "$weekly/publish-run.sh" "$snapshot_root" nul-output "$snapshot_root/.staging/nul-output" \
+  >"$WORK/nul-publish.out" 2>"$WORK/nul-publish.err" || publication_exit=$?
+[[ "$publication_exit" -eq 2 && ! -e "$snapshot_root/runs/nul-output" ]]
+[[ $(readlink "$snapshot_root/latest") == runs/.before ]]
+printf 'installed-runtime: empty capture status %s rejected before snapshot use\n' "$build_exit"
 sh "$weekly/publish-run.sh" "$snapshot_root" after "$snapshot_root/.staging/after"
 [[ $(readlink "$snapshot_root/latest") == runs/after ]]
 [[ -f "$snapshot_root/latest/report.md" ]]

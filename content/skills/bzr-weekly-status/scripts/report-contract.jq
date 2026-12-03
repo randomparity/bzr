@@ -1,3 +1,7 @@
+# Decode the complete raw file, including bytes a jq main-input parser can treat as EOF.
+def parse_document:
+  try fromjson catch error("invalid JSON document");
+
 def one_document($values):
   if ($values | type) == "array" and ($values | length) == 1 then $values[0]
   else error("snapshot must contain exactly one object") end;
@@ -5,7 +9,8 @@ def one_document($values):
 def field_name:
   type == "string" and
   test("^(id|summary|status|resolution|assigned_to|priority|severity|" +
-       "target_milestone|deadline|last_change_time|whiteboard|blocks|depends_on|cf_[A-Za-z0-9_]+)\\z");
+       "target_milestone|deadline|last_change_time|whiteboard|" +
+       "blocks|depends_on|cf_[A-Za-z0-9_]+)\\z");
 def field_set:
   type == "array" and all(.[]; field_name) and (unique | length) == length;
 def require_rows($rows; $fields):

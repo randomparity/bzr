@@ -26,7 +26,12 @@ Rejected alternatives: continuing caller-side stderr/permission/JSON guards repe
 make selector status 1 trustworthy; a new Python reporting executable adds a weekly runtime dependency;
 a new Rust command expands the CLI instead of repairing the skill-owned boundary.
 
-Proposed internal module interfaces (no new public CLI): `one_document(values)` returns its sole
+Internal module interfaces (no new public CLI): `parse_document` decodes one complete raw JSON input
+with a fixed error; query-capture and builder recipes, the fingerprint helper, selector and publisher
+use it at their file/standard-input boundaries. The comparator already consumes complete slurpfile bindings.
+The [operator-approved residual repair](https://github.com/randomparity/bzr/issues/1045#issuecomment-7394790547)
+adds this shared byte boundary while preserving the structured builder stream and valid invocations.
+Other internal module interfaces: `one_document(values)` returns its sole
 value or fails; `require_rows(rows; fields)` checks array/object/key sets and positive integer IDs;
 `require_snapshot(document)` returns the unchanged valid v1 object; `incompatibilities(old; current;
 required)` returns the sorted mismatch dimensions. Existing consumers call these rather than copying
@@ -88,7 +93,8 @@ stay; false transitions/unchanged-state results caused by unequal projections ar
 ## History discovery and machine outcomes
 
 Validate current/required-field inputs before history selection. An absent runs directory, empty directory,
-or complete scan containing only valid incompatible records is genuine no-match. An existing runs path
+or complete scan containing only valid incompatible records is genuine no-match. Redundant trailing directory separators preserve the final component for unresolved-link checks.
+An existing runs path
 must be a readable/searchable directory. Every immediate run directory must be searchable; child read
 permission is unnecessary for its fixed snapshot filename. Each run's snapshot must be a readable regular
 file containing one value. A missing snapshot in an existing run is invalid history, not absence.
@@ -167,6 +173,9 @@ keys fail before publication. Test valid empty bug arrays separately from empty 
 
 For each current/prior reader cover zero-byte, whitespace, null, malformed, multiple-value, wrong-schema,
 field-metadata mismatch, duplicate rules, impossible calendar dates and missing-rule-field records.
+Reject a valid prefix followed by raw NUL and malformed bytes in snapshot, query-definition and producer
+captures; retain legitimate escaped-NUL values. Cover inaccessible RUNS links with both trailing-slash
+spellings and inaccessible final CURRENT links, with their accurate I/O category.
 Explicit `--argjson previous null` yields first-run; `--slurpfile previous` reading JSON null, empty or
 whitespace files fails. Reordered unique rules, a valid leap day and legitimate field nulls stay valid. Cover valid incompatible/unsupported histories, all-incompatible no-match,
 valid older plus damaged newer (must abort), current-in-history/current-only, and timestamp/name ties.
