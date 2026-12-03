@@ -95,3 +95,4 @@ rejected.
 | [0090](0090-windows-native-keyring-identity.md) | Preserve existing Windows keyring addressing pending native identity work | Accepted |
 | [0091](0091-bounded-xmlrpc-values.md) | Bound XML-RPC value recursion | Accepted |
 | [0098](0098-provider-signature-verification.md) | Verify pinned TLS signatures through the crypto provider | Accepted |
+| [0104](0104-method-safe-status-retries.md) | Require safe methods for HTTP status retries | Accepted |
