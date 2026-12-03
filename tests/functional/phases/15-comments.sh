@@ -23,6 +23,44 @@ if [[ -n "$BUG1" ]]; then
     if assert_success; then test_pass; fi
 else test_skip "no BUG1"; fi
 
+test_begin "comment-add-private-editor-draft" "comment add opens a private editor draft"
+if [[ -n "$BUG1" ]]; then
+    _DRAFT_EDITOR="$FUNC_CONFIG_DIR/check-editor"
+    cat >"$_DRAFT_EDITOR" <<'SH'
+#!/bin/sh
+set -eu
+test -n "$(find "$1" -prune -type f -perm 0600)"
+printf '%s\n' "$1" > "$DRAFT_PATH_RECORD"
+printf '%s\n' "Private editor fixture" > "$1"
+SH
+    chmod 700 "$_DRAFT_EDITOR"
+    if DRAFT_PATH_RECORD="$FUNC_CONFIG_DIR/draft-path" EDITOR="$_DRAFT_EDITOR" \
+        python3 - "$BZR_BIN" "$BUG1" <<'PYTHON'
+import os
+import subprocess
+import sys
+
+master, slave = os.openpty()
+try:
+    os.umask(0o022)
+    command = [sys.argv[1], "--json", "comment", "add", sys.argv[2]]
+    subprocess.run(command, stdin=slave, check=True, timeout=90)
+finally:
+    os.close(slave)
+    os.close(master)
+PYTHON
+    then
+        if [[ -s "$FUNC_CONFIG_DIR/draft-path" && ! -e "$(cat "$FUNC_CONFIG_DIR/draft-path")" ]]; then
+            run_bzr comment list "$BUG1"
+            if assert_success && assert_stdout_contains "Private editor fixture"; then test_pass; fi
+        else
+            test_fail "editor draft was missing during editing or remained after exit"
+        fi
+    else
+        test_fail "interactive comment add failed its editor permission check or submission"
+    fi
+else test_skip "no BUG1"; fi
+
 test_begin "comment-list-help-matches-output" "comment list --help matches write_comments output"
 run_bzr comment list --help
 if assert_success &&
