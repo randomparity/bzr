@@ -32,15 +32,6 @@ fn checkout_sha(manifest_dir: &Path) -> Option<String> {
     if !manifest_dir.join(".git").exists() {
         return None;
     }
-    let Some(root) = git_rev_parse(manifest_dir, &["--is-inside-work-tree", "--show-prefix"])
-    else {
-        retry_git_lookup();
-        return None;
-    };
-    if root != "true\n\n" && root != "true\r\n\r\n" {
-        retry_git_lookup();
-        return None;
-    }
     if let Some((git_dir, common_dir)) = checkout_dirs(manifest_dir) {
         for path in git_rerun_paths(&git_dir, &common_dir) {
             let watch = path.strip_prefix(manifest_dir).unwrap_or(&path);
@@ -113,14 +104,19 @@ fn git_rev_parse(manifest_dir: &Path, args: &[&str]) -> Option<String> {
     }
     let output = git
         .current_dir(manifest_dir)
-        .arg("rev-parse")
+        .args(["rev-parse", "--is-inside-work-tree", "--show-prefix"])
         .args(args)
         .output()
         .ok()?;
     if !output.status.success() {
         return None;
     }
-    String::from_utf8(output.stdout).ok()
+    let stdout = String::from_utf8(output.stdout).ok()?;
+    // Accept data only when this same Git process discovered the manifest root.
+    stdout
+        .strip_prefix("true\n\n")
+        .or_else(|| stdout.strip_prefix("true\r\n\r\n"))
+        .map(str::to_owned)
 }
 
 fn git_rerun_paths(git_dir: &Path, common_dir: &Path) -> Vec<PathBuf> {

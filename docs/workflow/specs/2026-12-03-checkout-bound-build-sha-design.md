@@ -13,9 +13,9 @@ unknown and emit no Git watches. This includes archives unpacked inside another
 repository. Retain the current handling of normal and linked worktrees,
 detached HEAD, and the short SHA produced by Git.
 
-Run Git from the manifest directory under ordinary repository discovery. Check
-that Git resolved the root of a worktree before accepting its SHA. Remove
-inherited Git variables that route discovery, private or shared metadata,
+Run Git from the manifest directory under ordinary repository discovery. Require
+each invocation to confirm the worktree root alongside its SHA or metadata
+directories. Remove inherited Git variables that route discovery, private or shared metadata,
 namespaces, replacement refs, objects or alternate object stores from this child
 process. Keep system, global and command-scope configuration and Git's ownership
 checks. Supplying an explicit git-dir to Git would bypass the discovery trust

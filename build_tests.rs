@@ -436,3 +436,14 @@ fn cargo_recovers_a_nested_checkouts_restored_head() {
     assert_build(&inner, &outer.join("fresh"), &[], &sha, false);
     assert_build(&inner, &warm, &[], &sha, true);
 }
+
+#[test]
+fn each_git_lookup_rejects_results_from_an_enclosing_checkout() {
+    let fixture = Fixture::new("enclosing-lookup");
+    git(fixture.path(), &["init", "-q"]);
+    commit(fixture.path(), "outer");
+    let inner = fixture.path().join("inner");
+    fs::create_dir(&inner).expect("create inner source directory");
+    assert!(super::git_rev_parse(&inner, &["--short=8", "HEAD"]).is_none());
+    assert!(checkout_dirs(&inner).is_none());
+}
