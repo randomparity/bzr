@@ -110,6 +110,7 @@ printf '%s\n' "$$" >"$livelock/pid"
 out=$(BZR_SKILL_DEST_ROOT="$root" "$INSTALL" --agent standard 2>&1) && rc=0 || rc=$?
 assert_eq "live lock blocks" "1" "$rc"
 assert_contains "live lock message" "$out" "locked"
+assert_file "existing lock still has its pid" "$livelock/pid"
 rm -rf "$root"
 
 # uninstall removes owned folders, leaves a foreign same-named folder alone
@@ -181,6 +182,7 @@ printf '%s\n' "$$" >"$root/.claude/skills/.bzr-skill.lock/pid"
 out=$(BZR_SKILL_DEST_ROOT="$root" "$INSTALL" --agent all 2>&1) && rc=0 || rc=$?
 assert_eq "all aborts when claude locked" "1" "$rc"
 assert_no_path "agents lock not leaked" "$root/.agents/skills/.bzr-skill.lock"
+assert_file "other installer retains its Claude lock" "$root/.claude/skills/.bzr-skill.lock/pid"
 rm -rf "$root"
 
 # FIX M5: empty pid file is treated as live (fail-closed), not stale

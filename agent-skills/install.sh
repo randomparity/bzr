@@ -12,6 +12,8 @@ DEST_ROOT="${BZR_SKILL_DEST_ROOT:-$HOME}"
 AGENTS_DIR="$DEST_ROOT/.agents/skills"
 CLAUDE_DIR="$DEST_ROOT/.claude/skills"
 TMP_FETCH_DIR=""
+AGENTS_LOCK_HELD=0
+CLAUDE_LOCK_HELD=0
 SOURCE_COMMIT_OVERRIDE=""
 
 AGENT=""
@@ -137,11 +139,10 @@ resolve_skills_src() {
   fi
 }
 
-# Consolidated cleanup: remove the fetch workdir and release both locks.
 cleanup() {
   [ -n "$TMP_FETCH_DIR" ] && rm -rf "$TMP_FETCH_DIR"
-  release_lock "$AGENTS_DIR"
-  release_lock "$CLAUDE_DIR"
+  if [ "$AGENTS_LOCK_HELD" -eq 1 ]; then release_lock "$AGENTS_DIR"; fi
+  if [ "$CLAUDE_LOCK_HELD" -eq 1 ]; then release_lock "$CLAUDE_DIR"; fi
 }
 
 # Echo the destination dir(s) for the chosen agent, one per line.
@@ -530,18 +531,19 @@ acquire_lock() {
   # $1 = destination dir. Lock dir: $1/.bzr-skill.lock
   lockdir="$1/.bzr-skill.lock"
   ensure_dir "$1"
-  if mkdir "$lockdir" 2>/dev/null; then
-    printf '%s\n' "$$" >"$lockdir/pid"
-    return 0
+  if ! mkdir "$lockdir" 2>/dev/null; then
+    # An empty pid is treated as live (fail-closed).
+    holder=$(cat "$lockdir/pid" 2>/dev/null || echo "")
+    if [ -z "$holder" ] || kill -0 "$holder" 2>/dev/null; then
+      die "destination locked ($lockdir); remove it if stale"
+    fi
+    rm -rf "$lockdir"
+    mkdir "$lockdir" 2>/dev/null || die "could not acquire lock $lockdir"
   fi
-  # Lock exists: check holder liveness. An empty pid is treated as live (fail-closed).
-  holder=$(cat "$lockdir/pid" 2>/dev/null || echo "")
-  if [ -z "$holder" ] || kill -0 "$holder" 2>/dev/null; then
-    die "destination locked ($lockdir); remove it if stale"
-  fi
-  # Stale: non-empty holder pid is dead — break and retake.
-  rm -rf "$lockdir"
-  mkdir "$lockdir" 2>/dev/null || die "could not acquire lock $lockdir"
+  case "$1" in
+  "$AGENTS_DIR") AGENTS_LOCK_HELD=1 ;;
+  "$CLAUDE_DIR") CLAUDE_LOCK_HELD=1 ;;
+  esac
   printf '%s\n' "$$" >"$lockdir/pid"
 }
 
@@ -660,14 +662,16 @@ main() {
     dests=$(resolve_destinations "$AGENT") || die "unknown agent: $AGENT"
     if [ "$DRY_RUN" -ne 1 ]; then
       probe_bzr
-      trap cleanup EXIT INT TERM
+      trap cleanup EXIT
+      trap 'exit 1' INT TERM
       resolve_skills_src
     fi
     ;;
   uninstall)
     [ -n "$AGENT" ] || die "no --agent given (try --help)"
     dests=$(resolve_destinations "$AGENT") || die "unknown agent: $AGENT"
-    trap cleanup EXIT INT TERM
+    trap cleanup EXIT
+    trap 'exit 1' INT TERM
     ;;
   list)
     [ -n "$AGENT" ] || AGENT="all"
