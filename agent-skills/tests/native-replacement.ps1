@@ -380,6 +380,10 @@ function Test-Fault {
     if ($FaultName -in 'missing', 'recheck-file', 'recheck-link') {
         Assert-Tree (Join-Path $case 'relocated') old
     }
+    if ($FaultName -eq 'recheck-link') {
+        [void][IO.Directory]::CreateDirectory((Join-Path $case 'backing'))
+        [IO.Directory]::Delete($target)
+    }
     Write-Output "ok - $FaultName"
 }
 

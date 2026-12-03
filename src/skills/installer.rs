@@ -598,14 +598,8 @@ fn recover_or_refuse_existing_lock(lock_path: &Path) -> Result<()> {
     }
     validate_stale_lock_entries(lock_path)?;
     let pid_path = lock_path.join("pid");
-    let pid_metadata = fs::symlink_metadata(&pid_path).map_err(|error| {
-        BzrError::DataIntegrity(format!(
-            "destination is locked at '{}'; PID file '{}' is missing or unreadable: {error}; \
-             remove the lock only after verifying no bzr skills install process is using it",
-            lock_path.display(),
-            pid_path.display()
-        ))
-    })?;
+    let pid_metadata = fs::symlink_metadata(&pid_path)
+        .map_err(|error| unreadable_pid(lock_path, &pid_path, &error))?;
     if pid_metadata.file_type().is_symlink() || !pid_metadata.is_file() {
         return Err(BzrError::DataIntegrity(format!(
             concat!(
@@ -627,7 +621,7 @@ fn recover_or_refuse_existing_lock(lock_path: &Path) -> Result<()> {
         .read(true)
         .write(true)
         .open(&pid_path)
-        .map_err(|error| io_error("inspect destination lock", &pid_path, error))?;
+        .map_err(|error| pid_open_error(lock_path, &pid_path, error))?;
     match file.try_lock() {
         Err(TryLockError::WouldBlock) => Err(BzrError::DataIntegrity(format!(
             "destination is locked at '{}' by a live bzr process",
@@ -649,6 +643,23 @@ fn recover_or_refuse_existing_lock(lock_path: &Path) -> Result<()> {
                 .map_err(|error| io_error("remove stale destination lock", &cleanup, error))
         }
     }
+}
+
+fn pid_open_error(lock_path: &Path, pid_path: &Path, error: std::io::Error) -> BzrError {
+    // Probe only to classify the failed open. Recovery uses the read/write handle it locks.
+    match File::open(pid_path) {
+        Ok(_) => io_error("inspect destination lock", pid_path, error),
+        Err(read_error) => unreadable_pid(lock_path, pid_path, &read_error),
+    }
+}
+
+fn unreadable_pid(lock_path: &Path, pid_path: &Path, error: &std::io::Error) -> BzrError {
+    BzrError::DataIntegrity(format!(
+        "destination is locked at '{}'; PID file '{}' is missing or unreadable: {error}; \
+         remove the lock only after verifying no bzr skills install process is using it",
+        lock_path.display(),
+        pid_path.display()
+    ))
 }
 
 fn validate_locked_pid(file: &File, pid_path: &Path, lock_path: &Path) -> Result<()> {
@@ -682,15 +693,7 @@ fn read_pid_bytes<R: std::io::Read>(
     reader
         .take((PID_MARKER_MAX_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
-        .map_err(|error| {
-            BzrError::DataIntegrity(format!(
-                "destination is locked at '{}'; PID file '{}' is missing or unreadable: \
-                 {error}; remove the lock only after verifying no bzr skills install process is \
-                 using it",
-                lock_path.display(),
-                pid_path.display()
-            ))
-        })?;
+        .map_err(|error| unreadable_pid(lock_path, pid_path, &error))?;
     if bytes.len() > PID_MARKER_MAX_BYTES {
         return Err(BzrError::DataIntegrity(format!(
             "destination lock PID marker '{}' exceeds the maximum of {} bytes",

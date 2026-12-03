@@ -800,7 +800,10 @@ fn lock_protocol_handles_absent_transient_live_dead_and_malformed_pid_files() {
 
     let mut guard = acquire_destination_lock(&destination).unwrap();
     assert!(guard.path().join("pid").is_file());
-    assert!(acquire_destination_lock(&destination).is_err());
+    let Err(contention) = acquire_destination_lock(&destination) else {
+        panic!("a live lock must prevent acquisition");
+    };
+    assert!(contention.to_string().contains("by a live bzr process"));
     guard.release(&mut ops).unwrap();
 
     let lock = destination.join(".bzr-skill.lock");
@@ -933,6 +936,22 @@ fn pid_marker_growth_during_read_is_bounded_and_preserves_the_lock_tree() {
     assert!(error.to_string().contains("exceeds the maximum"));
     assert!(lock.is_dir());
     assert_eq!(fs::read(&pid_path).unwrap(), exact_limit_marker);
+}
+
+#[test]
+fn pid_open_error_preserves_read_and_write_failure_classes() {
+    let temp = tempfile::tempdir().unwrap();
+    let marker = temp.path().join("pid");
+    let denied = || std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+
+    let unreadable = super::pid_open_error(temp.path(), &marker, denied());
+    assert!(matches!(unreadable, BzrError::DataIntegrity(_)));
+    assert!(unreadable.to_string().contains("only after verifying"));
+
+    fs::write(&marker, b"123\n").unwrap();
+    let unwritable = super::pid_open_error(temp.path(), &marker, denied());
+    assert!(matches!(unwritable, BzrError::Io(_)));
+    assert_eq!(fs::read(marker).unwrap(), b"123\n");
 }
 
 #[test]
@@ -1077,7 +1096,7 @@ fn later_lock_contention_releases_the_first_sorted_destination_lock() {
     )
     .unwrap_err();
 
-    assert!(error.to_string().contains("locked"));
+    assert!(error.to_string().contains("by a live bzr process"));
     assert!(!agents.join(".bzr-skill.lock").exists());
     assert!(held.path().exists());
 }
