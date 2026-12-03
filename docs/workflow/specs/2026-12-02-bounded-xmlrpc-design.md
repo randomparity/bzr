@@ -39,7 +39,8 @@ Existing callers propagate these errors; protocol types and public entry points 
   meaning, unchanged public parser API and valid response compatibility.
 - Accepted failure classes: none within the changed value-depth and boolean contracts.
 - Covered elsewhere: HTTP response size/time budgets in the client; attachment stream
-  format/depth validation in attachment_stream; unrelated transport/auth changes in #1002/#1011/#1019.
+  format/depth validation in attachment_stream; unrelated transport/auth changes
+  in #1002/#1011/#1019.
 
 ## Threat model
 - Boundary inventory: existing remote XML enters `parse_response`; no boundary is added or widened.

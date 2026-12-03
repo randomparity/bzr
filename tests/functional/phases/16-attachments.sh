@@ -463,10 +463,10 @@ else test_skip "XML-RPC attachment flag parity applies to bz50"; fi
 for _XP_SERVER in test public; do
     case "$_XP_SERVER" in
         test)
-            test_begin "xmlrpc-attachment-booleans-authenticated" "XML-RPC attachment booleans with credentials"
+            test_begin "xmlrpc-attachment-booleans-authenticated" "XML-RPC attachment booleans (auth)"
             ;;
         public)
-            test_begin "xmlrpc-attachment-booleans-public" "XML-RPC attachment booleans without credentials"
+            test_begin "xmlrpc-attachment-booleans-public" "XML-RPC attachment booleans (public)"
             ;;
     esac
     if [[ "$BZ_VERSION" == "bz50" ]] && [[ -n "${_AB:-}" ]] && [[ -n "${_AID:-}" ]]; then
