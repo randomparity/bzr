@@ -2099,3 +2099,45 @@ async fn quicksearch_rest_errors_never_fall_back() {
         }
     }
 }
+
+#[tokio::test]
+async fn quicksearch_transport_error_omits_query_from_error_and_retry_warning() {
+    for raw in [false, true] {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .and(query_param("quicksearch", "privateQuicksearchMarker"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(10)))
+            .expect(2)
+            .mount(&mock)
+            .await;
+        let mut client = crate::client::test_helpers::test_client_xmlrpc(&mock.uri());
+        client.http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(1))
+            .build()
+            .unwrap();
+        client.set_retry_max(1);
+        let params = if raw {
+            SearchParams {
+                raw_params: vec![("quicksearch".into(), "privateQuicksearchMarker".into())],
+                ..Default::default()
+            }
+        } else {
+            SearchParams {
+                quicksearch: Some("privateQuicksearchMarker".into()),
+                ..Default::default()
+            }
+        };
+        let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+        let error = client.search_bugs(&params).await.unwrap_err();
+        assert_eq!(error.exit_code(), 5);
+        assert!(
+            !error.to_string().contains("privateQuicksearchMarker"),
+            "{error}"
+        );
+        assert!(capture
+            .output()
+            .contains("transient failure; retrying after backoff"));
+        assert!(!capture.output().contains("privateQuicksearchMarker"));
+    }
+}

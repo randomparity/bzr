@@ -44,11 +44,22 @@ if [[ -n "$BUG1" && -n "$BUG2" && -n "$_QS_EARLIER" ]]; then
     fi
     for _QS_API in rest xmlrpc hybrid; do
         for _QS_SERVER in test public; do
-            for _QS_QUERY in "$BUG2" "$_QS_MARKER" "summary:$_QS_MARKER"; do
+            for _QS_QUERY in "$BUG2" "$_QS_MARKER" "summary:$_QS_MARKER" \
+                "$BZ_URL/buglist.cgi?quicksearch=$_QS_MARKER"; do
+                if [[ $_QS_QUERY == "$BZ_URL/"* ]]; then
+                    _QS_ARGS=(--from-url "$_QS_QUERY")
+                else
+                    _QS_ARGS=("$_QS_QUERY")
+                fi
                 run_bzr -vv --api "$_QS_API" --server "$_QS_SERVER" bug search \
-                    "$_QS_QUERY" --fields id
-                if ! { assert_success && assert_json "map(.id) == [$BUG2]" true &&
-                    observe_bzr_transport && [[ $BZR_TRANSPORT == REST ]]; }; then _QS_OK=0; fi
+                    "${_QS_ARGS[@]}" --fields id
+                if ! { assert_success && assert_json "map(.id) == [$BUG2]" true; }; then
+                    _QS_OK=0
+                fi
+                if ! observe_bzr_transport || [[ $BZR_TRANSPORT != REST ]]; then
+                    test_fail "quicksearch transport was not REST ($_QS_API, $_QS_SERVER)"
+                    _QS_OK=0
+                fi
                 if [[ $_QS_API == xmlrpc ]]; then
                     if ! assert_stderr_contains "quicksearch requires REST API"; then _QS_OK=0; fi
                 elif ! assert_stderr_not_contains "quicksearch requires REST API"; then _QS_OK=0; fi
@@ -78,7 +89,7 @@ if [[ -n "$BUG1" && -n "$BUG2" && -n "$_QS_EARLIER" ]]; then
     done
     if [[ $_QS_OK -eq 1 ]]; then test_pass; fi
 else test_skip "quicksearch fixtures unavailable"; fi
-unset _QS_API _QS_SERVER _QS_QUERY _QS_OK _QS_EARLIER _QS_MARKER
+unset _QS_API _QS_SERVER _QS_QUERY _QS_ARGS _QS_OK _QS_EARLIER _QS_MARKER
 
 test_begin "bug-list-assignee-substring-positive" "bug list assignee substring includes its match"
 if [[ -n "$BUG1" ]]; then

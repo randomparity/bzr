@@ -1,6 +1,6 @@
 # Quicksearch routing implementation (#1105)
 
-Expected implementation size: 280–520 changed lines, primarily request-boundary
+Expected implementation size: 280–580 changed lines, primarily request-boundary
 and real-server tests. The final range accounts for the reviewed raw-query and
 explicit-selection matrix, which exceeded the initial 460-line estimate; the
 code was not compressed to meet the estimate. Fixed denominator: M = 250 changed lines from approved
@@ -42,6 +42,12 @@ Verification:
   XML-RPC override, runs the resulting client against REST and checks warning
   absent/present. Red: default constructor wrongly warns for detected selection.
   Green: `make test-one T=quicksearch`.
+
+- Mode: focused-test. `quicksearch_transport_error_omits_query_from_error_and_retry_warning`
+  uses a delayed response and one retry for typed/raw queries. Red: transport
+  error and retry reason contain the private marker. Green: `make test-one T=quicksearch`.
+  Use the existing `send_with_diagnostic_label` with `REST bug quicksearch` only
+  for quicksearch; preserve other REST diagnostics and all error classifications.
 
 1. Write those tests against current code, run focused command, retain red output.
 2. Replace only the relevant production blocks with the following behavior.
@@ -181,7 +187,10 @@ summary with a per-run marker if needed); preserve consumers expecting the
 existing summary prefix. Exact matching uses `map(.id)` arrays, never a row-zero
 assumption. Update CLI search reference with REST routing, single XML-RPC warning,
 no Hybrid fallback and REST-unavailable error behavior. No new flags or examples
-that promise changed filtering or sort semantics.
+that promise changed filtering or sort semantics. Missing, ambiguous, or wrong
+transport observations explicitly call `test_fail`. A controlled local harness
+probe with a missing observation must return nonzero (before the fix it returned
+zero with no recorded case); retain the probe evidence outside the checkout.
 
 ## Integration and delivery
 

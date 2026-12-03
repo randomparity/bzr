@@ -441,7 +441,8 @@ impl BugzillaClient {
             req_builder = req_builder.query(&[("include_fields", BUG_SEARCH_DEFAULT_FIELDS)]);
         }
         let req = self.apply_auth(req_builder);
-        let resp = self.send(req).await?;
+        let label = params.has_quicksearch().then_some("REST bug quicksearch");
+        let resp = self.send_with_diagnostic_label(req, label).await?;
         let data: BugListResponse = self.parse_json(resp).await?;
         Ok(data.bugs)
     }
