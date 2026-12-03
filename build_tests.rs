@@ -324,7 +324,10 @@ fn cargo_recovers_after_access_to_a_symlinked_git_directory_returns() {
     let denied = std::panic::catch_unwind(|| {
         match fs::metadata(&link) {
             // Privileged processes bypass mode bits. Hide the same target instead.
-            Ok(_) => fs::rename(&admin, &hidden).expect("hide Git directory"),
+            Ok(_) => {
+                fs::set_permissions(&parent, original.clone()).expect("restore parent for rename");
+                fs::rename(&admin, &hidden).expect("hide Git directory");
+            }
             Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied),
         }
         assert_build(&checkout, &warm, &[], "unknown", false);
