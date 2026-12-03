@@ -1,11 +1,11 @@
-# Proposed shared validation for installed reporting helpers
+# Shared validation for installed reporting helpers
 
 ## Authority and scope
 
 Design only under [the frozen charter](https://github.com/randomparity/bzr/issues/1045#issuecomment-7392344830)
 (`q1045-9bf29704`, design cycle 2). The operator directed “Design shared reporting-helper validation”
 for effective projection, invalid/empty snapshots, and inaccessible history versus genuine no-match.
-The proposed contract below requires an implementation choice; neither this document nor review approves it.
+The operator subsequently [adopted this reviewed contract for implementation](https://github.com/randomparity/bzr/issues/1045#issuecomment-7393471232). The design review itself supplies no authority.
 Exclusions remain #1044 installer, #1065 fixture classification and #1047 demo implementation.
 Retain the installed programs/offline delivery under ADRs 0018/0023 and proposed ADR 0119.
 
@@ -138,7 +138,7 @@ v1 persisted keys and the publisher's actual explicit/native nonzero and atomic 
 Stored-definition fingerprinting retains the existing `.data`/rename fixes; this proposal adds no
 projection/limit normalization. Changing unused saved projection metadata can conservatively establish a
 new baseline. Explicit per-run field overrides are recorded in snapshot fields.
-These changes must be accepted explicitly; no implementation or publication is authorized by this draft.
+The operator explicitly adopted these compatibility changes in the implementation charter linked above.
 
 ## Failure and threat model
 

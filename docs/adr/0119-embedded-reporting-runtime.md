@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed — delivery retained; shared-validation contract awaits operator implementation choice.
+Accepted — operator adopted the shared-validation contract at f1b175ab.
 
 ## Context
 
@@ -45,7 +45,7 @@ constructed input and a strict fixture at the Bugzilla command boundary. This pr
 depend on test files being installed. #1065 separately owns classification of test payloads;
 #1047 owns demo lifecycle. A future payload move needs a separately approved delivery contract.
 
-Propose one weekly-owned `report-contract.jq` for field, snapshot and compatibility predicates,
+Use one weekly-owned `report-contract.jq` for field, snapshot and compatibility predicates,
 shared by the existing builder, comparator, selector and publisher. The selector owns checked
 filesystem discovery and distinguishes selected (0), genuine no-match (1), invalid data (2),
 I/O/access (3) and validation unavailable (4). jq filters retain jq error conventions; publisher
@@ -54,7 +54,7 @@ keeps explicit rejection 2 and propagated native nonzero operational statuses. T
 Existing `query run --exclude-fields ""` makes requested reporting fields override saved exclusions
 for that invocation without mutating the saved query. No Rust field parser is duplicated.
 
-This proposal intentionally rejects empty/damaged records, impossible calendar dates, duplicate stored
+This contract intentionally rejects empty/damaged records, impossible calendar dates, duplicate stored
 rules and untruthful field metadata which weak prior validation accepted. Valid unique rule reordering
 stays compatible. Field transitions and unchanged-state attention use jointly observed fields; a dropped
 projection is not an observed null. Skipped incompatibilities require a bounded dimension diagnostic. It retains v1 persistence with no rewrite/fallback. Callers must use statuses,
@@ -67,7 +67,7 @@ are corrected as stated above. The full proposed boundary, external caller inven
 The binary retains the reporting payload size and release coupling. Installed skills remain
 self-contained apart from their documented interpreters/tools and the bzr executable.
 No Rust command, persisted key, bootstrap option, existing runtime path or package dependency changes.
-One shared module is added; helper error/sentinel semantics require the explicit choice above.
+One shared module is added; helper error/sentinel semantics follow the adopted contract above.
 The smoke proof covers installed delivery; live API compatibility still needs functional tests.
 
 ## Considered & rejected

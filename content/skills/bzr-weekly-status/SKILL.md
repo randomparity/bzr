@@ -78,13 +78,21 @@ FINGERPRINT=$(sh "$SKILL_ROOT/scripts/scope-fingerprint.sh" < "$QUERY_DEFINITION
 The helper sorts object keys and membership arrays and omits volatile display metadata, the human name, and source URL. The agent never
 implements URL parsing itself.
 
-Save the successful `query run --json` response to `$BUGS`. After choosing the UTC timestamp,
+Collect canonical report fields, overriding saved exclusions for this invocation without changing
+its saved definition. Check success before building; a failed/empty output file is not an empty bug set:
+
+```sh
+bzr query run core-weekly --fields id,summary,status,resolution --exclude-fields "" \
+  --paginate --json > "$BUGS"
+```
+
+Save that successful response to `$BUGS`. After choosing the UTC timestamp,
 sanitized server label, scope label, field array and rules, build the snapshot with the shipped
 filter (the variable values below are examples). Create the private staging directory described
 in step 5 before writing the snapshot:
 
 ```sh
-jq --arg created_at '2026-08-28T12:00:00Z' --arg server primary \
+jq -e --arg created_at '2026-08-28T12:00:00Z' --arg server primary \
   --arg scope_label core-weekly --arg scope_fingerprint "$FINGERPRINT" \
   --argjson fields '["id","summary","status","resolution"]' \
   --argjson rules '{"terminal_statuses":["RESOLVED"]}' \
@@ -110,29 +118,34 @@ scope fingerprint are equal and the old field set contains every field required 
 ```sh
 CURRENT="$STAGING_DIR/snapshot.json"
 REQUIRED_FIELDS='["id","summary","status","resolution"]'
-PREVIOUS=/dev/null
-SELECTOR_ERRORS="$STAGING_DIR/.baseline-errors"
 selection_exit=0
 SELECTED=$(sh "$SKILL_ROOT/scripts/select-baseline.sh" \
-  "$CURRENT" "$SNAPSHOT_ROOT/runs" "$REQUIRED_FIELDS" \
-  2> "$SELECTOR_ERRORS") || selection_exit=$?
-if [ -s "$SELECTOR_ERRORS" ]; then
-  printf 'Baseline inspection failed; keep latest and inspect private diagnostics.\n' >&2
-  exit 1
-fi
-[ "$selection_exit" -le 1 ] || exit "$selection_exit"
-[ "$selection_exit" -ne 0 ] || PREVIOUS=$SELECTED
-rm -- "$SELECTOR_ERRORS"
-jq -n --slurpfile previous "$PREVIOUS" --slurpfile current "$CURRENT" \
+  "$CURRENT" "$SNAPSHOT_ROOT/runs" "$REQUIRED_FIELDS") || selection_exit=$?
+case "$selection_exit" in
+  0) set -- --slurpfile previous "$SELECTED" ;;
+  1) set -- --argjson previous null ;;
+  *) exit "$selection_exit" ;;
+esac
+jq -ne "$@" --slurpfile current "$CURRENT" \
   --argjson required_fields "$REQUIRED_FIELDS" \
   -f "$SKILL_ROOT/scripts/compare-snapshots.jq" > "$STAGING_DIR/comparison.json"
 ```
 
-The selector can return either a path or exit 1 while also reporting a failed history read/parse.
-Check its private diagnostics before consuming either result. Only exit 1 with no diagnostics means
-no compatible baseline; `/dev/null` then supplies an empty previous snapshot list, so the comparator
-emits the first-run message. On inspection failure, retain the diagnostic file in the fresh private
-staging directory and stop before publication. Other selector failures also stop the run.
+Selector outcomes are 0 (selected path), 1 (genuine no-match), 2 (invalid input/history),
+3 (I/O/access failure), and 4 (unavailable validation). Stop on 2–4 before publication. A missing
+runs root is no-match; an existing unreadable root, unsearchable run or unreadable snapshot fails.
+A run missing its snapshot is invalid history. Any damaged candidate aborts even when another valid
+baseline exists. Skipped incompatible history produces a bounded dimension summary on stderr, including
+on status 0 or 1; stderr emptiness does not classify the outcome.
+
+Snapshot files must each contain exactly one valid object. Empty/whitespace, null, malformed or
+multiple-value files never mean first-run; only the deliberately supplied scalar-null argument does.
+All four helpers share `scripts/report-contract.jq`; keep it beside file-based filters when copying
+programs. The builder validates each CLI envelope and its declared row keys; `jq -e` catches absent
+producer output. Readers reject misleading fields, duplicate stored rules and impossible dates.
+Legitimate present-null field values remain valid. Comparisons use jointly observed fields, so adding
+or dropping a projection cannot manufacture a Bugzilla transition. Restore damaged history from a
+known-good backup or choose a fresh report root while retaining the originals; no automatic rewrite.
 
 An incompatibility is an error naming each mismatched dimension; never silently compare or migrate.
 Snapshots previously fingerprinted from a whole CLI envelope do not match definition-based
