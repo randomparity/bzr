@@ -98,20 +98,22 @@ async fn xmlrpc_get_attachments_parses_full_response() {
 }
 
 #[tokio::test]
-async fn xmlrpc_get_attachments_requests_metadata_including_flags() {
+async fn xmlrpc_get_attachments_requests_all_metadata_fields() {
     let mock = MockServer::start().await;
     let response_xml = xmlrpc_bugs_envelope(42, "");
 
-    Mock::given(method("POST"))
+    let mut request = Mock::given(method("POST"))
         .and(path("/xmlrpc.cgi"))
         .and(body_string_contains("Bug.attachments"))
         .and(body_string_contains("include_fields"))
-        .and(body_string_contains("<string>id</string>"))
-        .and(body_string_contains("<string>bug_id</string>"))
-        .and(body_string_contains("<string>file_name</string>"))
         .and(NotBodyContains("<string>data</string>"))
-        .and(body_string_contains("<string>flags</string>"))
-        .and(NotBodyContains("exclude_fields"))
+        .and(NotBodyContains("exclude_fields"));
+    for field in crate::types::attachment::ATTACHMENT_FIELDS {
+        if *field != "data" {
+            request = request.and(body_string_contains(format!("<string>{field}</string>")));
+        }
+    }
+    request
         .respond_with(ResponseTemplate::new(200).set_body_string(response_xml))
         .expect(1)
         .mount(&mock)
