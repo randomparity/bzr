@@ -161,3 +161,16 @@ fn launch_propagates_editor_failure_as_input_validation() {
         .unwrap()
         .contains("failed to remove editor temp file"));
 }
+
+#[test]
+fn edit_file_reports_invalid_utf8_in_saved_draft() {
+    let draft = super::create_tempfile("invalid-utf8", "draft").unwrap();
+    std::fs::write(&draft, [0xff]).unwrap();
+
+    let err = super::edit_file("true", &draft).unwrap_err();
+    assert!(matches!(&err, crate::error::BzrError::Io(cause)
+        if cause.kind() == std::io::ErrorKind::InvalidData));
+    let message = err.to_string();
+    assert!(message.contains("failed to read editor temp file"));
+    assert!(message.contains(&*draft.to_string_lossy()));
+}
