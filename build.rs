@@ -15,66 +15,118 @@ struct PayloadFile {
 }
 
 fn main() -> io::Result<()> {
-    generate_embedded_skills()?;
-
-    let sha = Command::new("git")
-        .args(["rev-parse", "--short=8", "HEAD"])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|sha| sha.trim().to_string())
-        .filter(|sha| !sha.is_empty())
-        .unwrap_or_else(|| "unknown".to_string());
-
-    println!("cargo:rustc-env=BZR_GIT_SHA={sha}");
-
-    if let Some(manifest_dir) = env::var_os("CARGO_MANIFEST_DIR") {
-        for path in git_rerun_paths(Path::new(&manifest_dir)) {
-            println!("cargo:rerun-if-changed={}", path.display());
-        }
-    }
-
+    let manifest_dir =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or_else(|| {
+            io::Error::other("CARGO_MANIFEST_DIR is not set for the build script")
+        })?);
+    generate_embedded_skills(&manifest_dir)?;
+    let sha = checkout_sha(&manifest_dir);
+    println!(
+        "cargo:rustc-env=BZR_GIT_SHA={}",
+        sha.as_deref().unwrap_or("unknown")
+    );
     Ok(())
 }
 
-fn git_rerun_paths(manifest_dir: &Path) -> Vec<PathBuf> {
-    let Some(git_dir) = resolve_git_dir(manifest_dir) else {
-        return Vec::new();
-    };
+fn checkout_sha(manifest_dir: &Path) -> Option<String> {
+    if !manifest_dir.join(".git").exists() {
+        return None;
+    }
+    if let Some((git_dir, common_dir)) = checkout_dirs(manifest_dir) {
+        for path in git_rerun_paths(&git_dir, &common_dir) {
+            let watch = path.strip_prefix(manifest_dir).unwrap_or(&path);
+            if let Some(value) = watch.to_str().filter(|value| !value.contains(['\r', '\n'])) {
+                println!("cargo:rerun-if-changed={value}");
+            } else {
+                retry_git_lookup();
+            }
+        }
+    } else {
+        retry_git_lookup();
+    }
+    let output = git_rev_parse(manifest_dir, &["--short=8", "HEAD"]).unwrap_or_default();
+    let sha = output.trim_end();
+    if sha.len() >= 8 && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(sha.to_owned())
+    } else {
+        retry_git_lookup();
+        None
+    }
+}
+
+fn retry_git_lookup() {
+    // Cargo retries missing watch paths. The manifest is a file, so this path
+    // stays missing without probing an untrusted or unrepresentable Git path.
+    println!("cargo:rerun-if-changed=Cargo.toml/git-metadata");
+}
+
+fn checkout_dirs(manifest_dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let output = git_rev_parse(manifest_dir, &["--git-dir", "--git-common-dir"])?;
+    // On Unix a CR before Git's LF can be the final byte of a directory name.
+    #[cfg(unix)]
+    let mut lines = output.split_terminator('\n');
+    #[cfg(not(unix))]
+    let mut lines = output.lines();
+    let git_dir = lines.next()?;
+    let common_dir = lines.next()?;
+    if lines.next().is_some()
+        || git_dir.is_empty()
+        || common_dir.is_empty()
+        || git_dir.contains('\r')
+        || common_dir.contains('\r')
+    {
+        return None;
+    }
+    Some((manifest_dir.join(git_dir), manifest_dir.join(common_dir)))
+}
+
+fn git_rev_parse(manifest_dir: &Path, args: &[&str]) -> Option<String> {
+    // Let Git discover the checkout so it applies its configured ownership policy.
+    let mut git = Command::new("git");
+    for key in [
+        "GIT_DIR",
+        "GIT_COMMON_DIR",
+        "GIT_WORK_TREE",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+        "GIT_NAMESPACE",
+        "GIT_REFERENCE_BACKEND",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_QUARANTINE_PATH",
+        "GIT_REPLACE_REF_BASE",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_SHALLOW_FILE",
+        "GIT_GRAFT_FILE",
+    ] {
+        git.env_remove(key);
+    }
+    let output = git
+        .current_dir(manifest_dir)
+        .args(["rev-parse", "--is-inside-work-tree", "--show-prefix"])
+        .args(args)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8(output.stdout).ok()?;
+    // Accept data only when this same Git process discovered the manifest root.
+    stdout
+        .strip_prefix("true\n\n")
+        .or_else(|| stdout.strip_prefix("true\r\n\r\n"))
+        .map(str::to_owned)
+}
+
+fn git_rerun_paths(git_dir: &Path, common_dir: &Path) -> Vec<PathBuf> {
     let head = git_dir.join("HEAD");
     let mut paths = vec![head.clone()];
     let Some(reference) = read_symbolic_ref(&head) else {
         return paths;
     };
-    let Some(common_dir) = resolve_common_git_dir(&git_dir) else {
-        return paths;
-    };
     paths.push(common_dir.join(reference));
     paths
-}
-
-fn resolve_git_dir(manifest_dir: &Path) -> Option<PathBuf> {
-    let dot_git = manifest_dir.join(".git");
-    let metadata = fs::metadata(&dot_git).ok()?;
-    if metadata.is_dir() {
-        return fs::canonicalize(dot_git).ok();
-    }
-    if !metadata.is_file() {
-        return None;
-    }
-    let contents = fs::read_to_string(dot_git).ok()?;
-    let path = contents.strip_prefix("gitdir: ")?.trim_end();
-    if path.is_empty() || path.contains(['\n', '\r']) {
-        return None;
-    }
-    let path = Path::new(path);
-    let path = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        manifest_dir.join(path)
-    };
-    fs::canonicalize(path).ok()
 }
 
 fn read_symbolic_ref(head: &Path) -> Option<PathBuf> {
@@ -93,29 +145,7 @@ fn read_symbolic_ref(head: &Path) -> Option<PathBuf> {
     Some(path.to_path_buf())
 }
 
-fn resolve_common_git_dir(git_dir: &Path) -> Option<PathBuf> {
-    let commondir = git_dir.join("commondir");
-    let Ok(contents) = fs::read_to_string(commondir) else {
-        return Some(git_dir.to_path_buf());
-    };
-    let path = contents.trim_end();
-    if path.is_empty() || path.contains(['\n', '\r']) {
-        return None;
-    }
-    let path = Path::new(path);
-    let path = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        git_dir.join(path)
-    };
-    fs::canonicalize(path).ok()
-}
-
-fn generate_embedded_skills() -> io::Result<()> {
-    let manifest_dir =
-        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or_else(|| {
-            io::Error::other("CARGO_MANIFEST_DIR is not set for the build script")
-        })?);
+fn generate_embedded_skills(manifest_dir: &Path) -> io::Result<()> {
     let skills_dir = manifest_dir.join("content/skills");
     let files = collect_payload_files(&skills_dir)?;
     let manifest = render_manifest(&files)?;
