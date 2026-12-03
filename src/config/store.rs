@@ -231,6 +231,8 @@ impl Config {
     }
 
     fn warn_on_insecure_permissions(path: &std::path::Path) {
+        #[cfg(not(unix))]
+        let _ = path;
         #[cfg(unix)]
         {
             if let Some(parent) = path.parent() {
@@ -541,6 +543,7 @@ fn warn_if_path_permissions_too_open(path: &std::path::Path, mask: u32, kind: &s
     ));
 }
 
+#[cfg(unix)]
 fn warn_security(message: &str) {
     let _ = writeln!(std::io::stderr(), "warning: {message}");
 }
