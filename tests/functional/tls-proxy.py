@@ -17,6 +17,7 @@ import http.client
 import http.server
 import ssl
 import sys
+import typing
 
 # Hop-by-hop headers must not be forwarded across a proxy (RFC 7230 6.1).
 # Content-Length is recomputed; Transfer-Encoding/Connection are connection-scoped.
@@ -36,17 +37,37 @@ _HOP_BY_HOP = frozenset(
 )
 
 
-def _make_handler(backend_host, backend_port):
+# Ruff aggregates the nested handler methods; each method is within complexity 8.
+def _make_handler(backend_host, backend_port):  # noqa: C901
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
         def _forward(self, method):
+            server = typing.cast(http.server.HTTPServer, self.server)
+            request_path, query_separator, query = self.path.partition("?")
+            redirects = {
+                "/redirect-same": f"https://127.0.0.1:{server.server_port}",
+                "/redirect-scheme": f"http://127.0.0.1:{server.server_port}",
+                "/redirect-port": f"https://127.0.0.1:{backend_port}",
+            }
+            for prefix, target in redirects.items():
+                if request_path == prefix or request_path.startswith(prefix + "/"):
+                    if prefix != "/redirect-same":
+                        separator = "&" if query else ""
+                        query += separator + "redirect-probe=harmless(value)"
+                    query_suffix = f"?{query}" if query or query_separator else ""
+                    path_suffix = request_path[len(prefix) :] or "/"
+                    location = target + path_suffix + query_suffix
+                    self.send_response(302)
+                    self.send_header("Connection", "close")
+                    self.send_header("Location", location)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
             length = int(self.headers.get("Content-Length", 0) or 0)
             body = self.rfile.read(length) if length else None
             headers = {
-                k: v
-                for k, v in self.headers.items()
-                if k.lower() not in _HOP_BY_HOP
+                k: v for k, v in self.headers.items() if k.lower() not in _HOP_BY_HOP
             }
             conn = http.client.HTTPConnection(backend_host, backend_port, timeout=30)
             try:
@@ -77,7 +98,7 @@ def _make_handler(backend_host, backend_port):
         def do_PUT(self):
             self._forward("PUT")
 
-        def log_message(self, *args):
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
     return Handler
