@@ -63,23 +63,29 @@ impl TemplateFields {
     /// Return true when no template-update field flags were supplied.
     #[must_use]
     pub fn is_empty_change(&self) -> bool {
-        self.product.is_none()
-            && self.component.is_none()
-            && self.version.is_none()
-            && self.priority.is_none()
-            && self.severity.is_none()
-            && self.assignee.is_none()
-            && self.op_sys.is_none()
-            && self.rep_platform.is_none()
-            && self.description.is_none()
-            && self.url.is_none()
-            && self.whiteboard.is_none()
-            && self.target_milestone.is_none()
-            && self.deadline.is_none()
-            && self.cc.is_empty()
-            && self.keywords.is_empty()
-            && self.groups.is_empty()
-            && self.flag.is_empty()
+        let Self {
+            product: None,
+            component: None,
+            version: None,
+            priority: None,
+            severity: None,
+            assignee: None,
+            op_sys: None,
+            rep_platform: None,
+            description: None,
+            url: None,
+            whiteboard: None,
+            target_milestone: None,
+            deadline: None,
+            cc,
+            keywords,
+            groups,
+            flag,
+        } = self
+        else {
+            return false;
+        };
+        cc.is_empty() && keywords.is_empty() && groups.is_empty() && flag.is_empty()
     }
 
     /// Build a `BugTemplate` from these flags (used by `template save`).
