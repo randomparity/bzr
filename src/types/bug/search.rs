@@ -276,6 +276,10 @@ impl SearchParams {
         })
     }
 
+    pub(crate) fn has_quicksearch(&self) -> bool {
+        self.quicksearch.is_some() || self.raw_params.iter().any(|(key, _)| key == "quicksearch")
+    }
+
     fn has_mapped_filters(&self) -> bool {
         FIELD_MAPPINGS
             .iter()

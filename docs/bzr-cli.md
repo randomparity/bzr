@@ -566,6 +566,13 @@ bzr bug search --saved-search "team list" --sharer 112233
 
 > **Note:** Bugzilla's quicksearch defaults to OPEN bugs only. Prepend the bare token `ALL` to the query to include closed/resolved bugs. For a Summary-field-only substring match across all bug states with no quicksearch tokenization or status defaults at play, use [`bzr bug list --summary <text>`](#bzr-bug-list); quicksearch additionally searches description and comments, so `ALL <term>` is broader than `--summary <term>` against the same term.
 
+Quicksearch uses REST in every API mode, including queries imported from URLs or
+saved locally. With `--api xmlrpc`, bzr warns once per search invocation, including
+`--paginate`. Automatically detected/cached modes and ordinary Hybrid quicksearch
+do not emit this override warning. Other raw URL parameters retain their existing
+REST-routing warning. Empty results and REST errors remain authoritative; bzr
+never retries quicksearch through XML-RPC. A working REST endpoint is required.
+
 `--from-url` and the positional `<QUERY>` argument are mutually exclusive.
 
 `--saved-search` is a third, mutually exclusive query source: it runs a saved search stored in your Bugzilla account, which is unrelated to bzr's local saved queries (see [`bzr query`](#bzr-query----saved-query-management)).

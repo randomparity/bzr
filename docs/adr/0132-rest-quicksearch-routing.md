@@ -33,8 +33,8 @@ the existing generic warning, including when combined with quicksearch.
 Quicksearch requires a working REST endpoint even on an XML-RPC-configured
 server. The REST path retains server-owned parsing, visibility, projection,
 and paging semantics. The XML-RPC adapter rejects quicksearch if called
-directly, before network I/O, for both typed and raw URL quicksearch. No local quicksearch parser or discovery cache
-is introduced.
+directly, before network I/O, for both typed and raw URL quicksearch. No local
+quicksearch parser or discovery cache is introduced.
 
 ## Considered & rejected
 

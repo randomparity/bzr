@@ -552,3 +552,60 @@ fn persist_pin_update_propagates_unreadable_config() {
     assert!(result.is_err());
     assert!(!called);
 }
+
+#[tokio::test]
+async fn quicksearch_connection_preserves_explicit_selection() {
+    use crate::types::{ApiMode, OutputFormat, SearchParams};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    for (cached, explicit) in [(false, false), (true, false), (false, true)] {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/version"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&mock)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs": []})))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let mode_line = if cached { "api_mode = 'xmlrpc'" } else { "" };
+        let config = crate::test_helpers::write_config_to(
+            &tmp,
+            &format!(
+                "default_server = 'test'\n[servers.test]\nurl = '{}'\n{mode_line}\n",
+                mock.uri()
+            ),
+        );
+        let ctx = crate::commands::runtime::invocation::CommandContext::new(
+            None,
+            OutputFormat::Json,
+            explicit.then_some(ApiMode::XmlRpc),
+        )
+        .with_config_path_override(Some(config));
+        let client = super::super::connect_and_configure(&ctx).await.unwrap();
+        let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+        assert!(client
+            .search_bugs(&SearchParams {
+                quicksearch: Some("missing".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            capture.output().contains("quicksearch requires REST API"),
+            explicit
+        );
+        assert!(mock
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .all(|request| request.method.as_str() != "POST"));
+    }
+}

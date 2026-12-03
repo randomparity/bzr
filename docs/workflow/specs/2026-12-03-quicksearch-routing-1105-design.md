@@ -43,9 +43,11 @@ execution, and paging already use this shared search boundary.
 ## Success criteria
 
 1. Numeric, comma-separated IDs, plain text, field text, and no-match quicksearch
-   return REST results in Rest, XmlRpc, and Hybrid modes, using API-key profiles or public requests that pass connection validation.
+   return REST results in Rest, XmlRpc, and Hybrid modes, using API-key profiles
+   or public requests that pass connection validation.
    Login-token requests retain ADR 0076 mode restrictions.
-2. Explicit XML-RPC mode warns once per invocation, including `--paginate` paging; ordinary
+2. Explicit XML-RPC mode warns once per invocation, including `--paginate`
+   paging; ordinary
    REST and Hybrid quicksearch do not warn. No query contents enter the warning.
 3. REST empty results remain empty with structured filters; REST errors remain
    errors and never trigger an XML-RPC quicksearch request.
@@ -70,8 +72,9 @@ REST-disabled servers can execute quicksearch.
 ## Validation
 
 Focused wiremock tests cover route choice, untouched predicates/paging/projection,
-Hybrid empty and failed REST, warning cardinality across pages, explicit versus detected selection, auth
-credential presence/absence on routed requests, empty-query API errors, silence in other
+Hybrid empty and failed REST, warning cardinality across pages, explicit versus
+detected selection, credential presence/absence on routed requests, empty-query
+API errors, silence in other
 modes, and low-level rejection. Existing structured XML-RPC tests protect its
 unmodified path. Real Bugzilla phase 08 creates an unrelated earlier bug and
 checks exact ID arrays, no-match emptiness, ordinary text syntax, aliases,

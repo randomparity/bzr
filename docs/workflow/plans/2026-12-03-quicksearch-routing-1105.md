@@ -1,7 +1,9 @@
 # Quicksearch routing implementation (#1105)
 
-Expected implementation size: 280–460 changed lines, primarily request-boundary
-and real-server tests. Fixed denominator: M = 250 changed lines from approved
+Expected implementation size: 280–520 changed lines, primarily request-boundary
+and real-server tests. The final range accounts for the reviewed raw-query and
+explicit-selection matrix, which exceeded the initial 460-line estimate; the
+code was not compressed to meet the estimate. Fixed denominator: M = 250 changed lines from approved
 #1105 scope; this estimate does not change it. Branch:
 `fix/xmlrpc-quicksearch-1105`; base `main`. Full-spec, direct Cast implementation:
 all tasks concern the same query invocation and are tightly coupled.

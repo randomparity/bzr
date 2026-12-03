@@ -8,6 +8,17 @@
 # ══════════════════════════════════════════════════════════════════════
 echo "── Phase 8: Bugs ───────────────────────────────────────────"
 
+_QS_MARKER="qs$$x${RANDOM}"
+_QS_EARLIER=""
+test_begin "bug-quicksearch-earlier-unrelated" "create an unrelated bug before quicksearch targets"
+run_bzr --api rest bug create --product FuncTestProd --component Backend \
+    --summary "Earlier unrelated bug" --description "Quicksearch negative fixture" \
+    --op-sys All --platform All
+if assert_success && assert_json_exists '.id'; then
+    _QS_EARLIER=$(jq -r '.id' "$BZR_STDOUT")
+    test_pass
+fi
+
 test_begin "bug-create-bug-one" "bug create (bug one)"
 run_bzr bug create --product FuncTestProd --component Backend --summary "Bug one" --description "Description of bug one" --priority Normal --severity normal --op-sys Linux --platform PC
 if assert_success && assert_json_exists '.id'; then
@@ -17,12 +28,57 @@ fi
 
 test_begin "bug-create-bug-two" "bug create (bug two)"
 run_bzr bug create --product FuncTestProd --component Backend \
-    --summary "Bug two searchable" --description "Description of bug two" \
+    --summary "Bug two searchable $_QS_MARKER" --description "Description of bug two" \
     --op-sys All --platform All
 if assert_success && assert_json_exists '.id'; then
     BUG2=$(jq -r '.id' "$BZR_STDOUT")
     test_pass
 fi
+
+test_begin "bug-quicksearch-exact-and-empty" "quicksearch preserves REST results in every API mode"
+if [[ -n "$BUG1" && -n "$BUG2" && -n "$_QS_EARLIER" ]]; then
+    _QS_OK=1
+    if [[ $_QS_EARLIER -ge $BUG1 ]]; then
+        test_fail "unrelated fixture must precede the target"
+        _QS_OK=0
+    fi
+    for _QS_API in rest xmlrpc hybrid; do
+        for _QS_SERVER in test public; do
+            for _QS_QUERY in "$BUG2" "$_QS_MARKER" "summary:$_QS_MARKER"; do
+                run_bzr -vv --api "$_QS_API" --server "$_QS_SERVER" bug search \
+                    "$_QS_QUERY" --fields id
+                if ! { assert_success && assert_json "map(.id) == [$BUG2]" true &&
+                    observe_bzr_transport && [[ $BZR_TRANSPORT == REST ]]; }; then _QS_OK=0; fi
+                if [[ $_QS_API == xmlrpc ]]; then
+                    if ! assert_stderr_contains "quicksearch requires REST API"; then _QS_OK=0; fi
+                elif ! assert_stderr_not_contains "quicksearch requires REST API"; then _QS_OK=0; fi
+            done
+            run_bzr --api "$_QS_API" --server "$_QS_SERVER" bug search \
+                "${_QS_MARKER}missing" --fields id
+            if ! { assert_success && assert_json '.' '[]'; }; then _QS_OK=0; fi
+            run_bzr --api "$_QS_API" --server "$_QS_SERVER" bug search "" --fields id
+            if ! { assert_exit_code 4 && assert_stderr_json '.error.api_code' 1000; }; then
+                _QS_OK=0
+            fi
+            run_bzr --api "$_QS_API" --server "$_QS_SERVER" bug search "$BUG1,$BUG2" \
+                --fields id --limit 1 --offset 1
+            if ! { assert_success && assert_json "map(.id) == [$BUG2]" true; }; then _QS_OK=0; fi
+            run_bzr --api "$_QS_API" --server "$_QS_SERVER" bug search "$BUG1,$BUG2" \
+                --fields id --limit 1 --paginate
+            if ! { assert_success && assert_json "map(.id) == [$BUG1,$BUG2]" true; }; then
+                _QS_OK=0
+            fi
+            if [[ $_QS_API == xmlrpc ]]; then
+                if [[ $(grep -c 'quicksearch requires REST API' "$BZR_STDERR") != 1 ]]; then
+                    test_fail "paginated quicksearch must warn exactly once"
+                    _QS_OK=0
+                fi
+            fi
+        done
+    done
+    if [[ $_QS_OK -eq 1 ]]; then test_pass; fi
+else test_skip "quicksearch fixtures unavailable"; fi
+unset _QS_API _QS_SERVER _QS_QUERY _QS_OK _QS_EARLIER _QS_MARKER
 
 test_begin "bug-list-assignee-substring-positive" "bug list assignee substring includes its match"
 if [[ -n "$BUG1" ]]; then
@@ -236,19 +292,19 @@ if assert_exit_code 7 && assert_stderr_json '.error.field' id &&
 test_begin "bug-alias-see-also-read-projection" "REST/XML-RPC public and authenticated alias/see-also reads"
 if [[ -n "$BUG1" ]]; then
     _AS_OK=1
-    for _AS_API in rest xmlrpc; do
-        case "$_AS_API" in rest) _AS_TRANSPORT=REST ;; xmlrpc) _AS_TRANSPORT=XMLRPC ;; esac
+    for _AS_API in rest xmlrpc hybrid; do
+        _AS_TRANSPORT=REST
         for _AS_SERVER in test public; do
             run_bzr --api "$_AS_API" --server "$_AS_SERVER" bug view "$BUG1"
             if ! { assert_success && assert_json ".alias == [\"$_AS_ALIAS\"]" true &&
                 assert_json ".see_also == [\"$_AS_URL\"]" true; }; then _AS_OK=0; fi
             run_bzr -vv --api "$_AS_API" --server "$_AS_SERVER" bug search \
                 "$BUG1" --fields alias,see_also
-            if ! { assert_success && assert_json ".[0].alias == [\"$_AS_ALIAS\"]" true &&
-                assert_json ".[0].see_also == [\"$_AS_URL\"]" true &&
-                assert_json '.[0] | keys == ["alias","see_also"]' true; }; then _AS_OK=0; fi
+            if ! { assert_success && assert_json "map(.alias) == [[\"$_AS_ALIAS\"]]" true &&
+                assert_json "map(.see_also) == [[\"$_AS_URL\"]]" true &&
+                assert_json 'map(keys) == [["alias","see_also"]]' true; }; then _AS_OK=0; fi
             if ! observe_bzr_transport || [[ $BZR_TRANSPORT != "$_AS_TRANSPORT" ]]; then
-                test_fail "search did not use the selected transport"
+                test_fail "quicksearch did not use REST"
                 _AS_OK=0
             fi
             run_bzr_raw --output table --api "$_AS_API" --server "$_AS_SERVER" bug search \

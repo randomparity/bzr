@@ -1948,3 +1948,154 @@ async fn alias_see_also_default_rest_reads() {
         );
     }
 }
+
+#[tokio::test]
+async fn quicksearch_routes_all_modes_to_rest_preserving_request() {
+    for api_mode in [ApiMode::Rest, ApiMode::XmlRpc, ApiMode::Hybrid] {
+        for authenticated in [false, true] {
+            let mock = MockServer::start().await;
+            for query in ["42", "41,42", "needle", "summary:needle", "missing", ""] {
+                Mock::given(method("GET"))
+                    .and(path("/rest/bug"))
+                    .and(query_param("quicksearch", query))
+                    .and(query_param("product", "P"))
+                    .and(query_param("limit", "2"))
+                    .and(query_param("offset", "1"))
+                    .and(query_param("include_fields", "id,summary"))
+                    .and(query_param("exclude_fields", "cc"))
+                    .and(move |request: &wiremock::Request| {
+                        let key = request.headers.get("X-BUGZILLA-API-KEY");
+                        if authenticated {
+                            key.is_some_and(|key| key == "test-key")
+                        } else {
+                            key.is_none()
+                                && !request
+                                    .url
+                                    .query_pairs()
+                                    .any(|(key, _)| key == "Bugzilla_api_key")
+                        }
+                    })
+                    .respond_with(
+                        ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs": []})),
+                    )
+                    .expect(1)
+                    .mount(&mock)
+                    .await;
+            }
+            let client = BugzillaClient::new(crate::client::BugzillaClientConfig {
+                base_url: &mock.uri(),
+                credential: authenticated.then_some("test-key"),
+                token: None,
+                auth_method: authenticated.then_some(crate::types::AuthMethod::Header),
+                api_mode,
+                email_hint: None,
+                server_name: "test",
+                tls_config: &crate::tls::TlsConfig::default(),
+                request_timeout: crate::http::REQUEST_TIMEOUT,
+                retry_max: 0,
+            })
+            .unwrap();
+            for query in ["42", "41,42", "needle", "summary:needle", "missing", ""] {
+                let params = SearchParams {
+                    quicksearch: Some(query.into()),
+                    product: vec!["P".into()],
+                    limit: Some(2),
+                    offset: Some(1),
+                    include_fields: Some("summary".into()),
+                    exclude_fields: Some("id,cc".into()),
+                    ..Default::default()
+                };
+                assert!(client.search_bugs(&params).await.unwrap().is_empty());
+            }
+            let requests = mock.received_requests().await.unwrap();
+            assert_eq!(requests.len(), 6);
+            assert!(requests
+                .iter()
+                .all(|request| request.method.as_str() == "GET"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn quicksearch_hybrid_empty_with_structured_filters_stays_empty() {
+    for params in [
+        SearchParams {
+            quicksearch: Some("missing".into()),
+            product: vec!["P".into()],
+            ..Default::default()
+        },
+        SearchParams {
+            raw_params: vec![("quicksearch".into(), "missing".into())],
+            product: vec!["P".into()],
+            ..Default::default()
+        },
+    ] {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .and(query_param("quicksearch", "missing"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs": []})))
+            .expect(2)
+            .mount(&mock)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/xmlrpc.cgi"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(xmlrpc_bug_response(99, "Unrelated bug")),
+            )
+            .expect(0)
+            .mount(&mock)
+            .await;
+        let client = test_client_hybrid(&mock.uri());
+        assert!(client.search_bugs(&params).await.unwrap().is_empty());
+        assert!(client
+            .search_bugs_hybrid(&params, std::time::Duration::from_secs(1))
+            .await
+            .unwrap()
+            .is_empty());
+    }
+}
+
+#[tokio::test]
+async fn quicksearch_rest_errors_never_fall_back() {
+    for api_mode in [ApiMode::XmlRpc, ApiMode::Hybrid] {
+        for (response, expected_code, expected_message) in [
+            (
+                ResponseTemplate::new(404).set_body_string("REST unavailable"),
+                5,
+                "404",
+            ),
+            (
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "error": true, "code": 1000, "message": "invalid quicksearch"
+                })),
+                4,
+                "invalid quicksearch",
+            ),
+        ] {
+            let mock = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/rest/bug"))
+                .respond_with(response)
+                .expect(1)
+                .mount(&mock)
+                .await;
+            let mut client = test_client(&mock.uri());
+            client.api_mode = api_mode;
+            let error = client
+                .search_bugs(&SearchParams {
+                    quicksearch: Some("missing".into()),
+                    product: vec!["P".into()],
+                    ..Default::default()
+                })
+                .await
+                .unwrap_err();
+            assert_eq!(error.exit_code(), expected_code);
+            assert!(error.to_string().contains(expected_message), "{error}");
+            let requests = mock.received_requests().await.unwrap();
+            assert_eq!(requests.len(), 1);
+            assert_eq!(requests[0].method.as_str(), "GET");
+        }
+    }
+}

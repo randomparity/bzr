@@ -244,7 +244,7 @@ fn append_raw_params(
 pub(crate) struct BugSearch<'a> {
     client: &'a BugzillaClient,
     force_rest: bool,
-    warning_pending: bool,
+    warning: Option<&'static str>,
 }
 
 impl BugzillaClient {
@@ -289,11 +289,23 @@ impl BugzillaClient {
     }
 
     pub(crate) fn begin_bug_search(&self, params: &SearchParams) -> BugSearch<'_> {
-        let force_rest = !params.raw_params.is_empty() && self.api_mode != ApiMode::Rest;
+        let raw = params
+            .raw_params
+            .iter()
+            .any(|(key, _)| key != "quicksearch");
+        let quicksearch = params.has_quicksearch();
+        let force_rest = (raw || quicksearch) && self.api_mode != ApiMode::Rest;
+        let warning = if raw && self.api_mode != ApiMode::Rest {
+            Some("query contains raw URL parameters that require REST API")
+        } else if quicksearch && self.api_mode == ApiMode::XmlRpc && self.api_mode_explicit {
+            Some("quicksearch requires REST API")
+        } else {
+            None
+        };
         BugSearch {
             client: self,
             force_rest,
-            warning_pending: force_rest,
+            warning,
         }
     }
 
@@ -318,9 +330,9 @@ impl BugzillaClient {
     ///
     /// The retry exists to paper over Bugzilla extensions whose REST handlers
     /// misbehave for structured filters but whose XML-RPC handlers do not.
-    /// Free-text predicates (quicksearch, summary) are evaluated by the same
-    /// server-side parser regardless of transport, so empty results for those
-    /// are authoritative and skip the retry (issue #152).
+    /// Quicksearch must stay on REST: XML-RPC can ignore the predicate and
+    /// return unrelated bugs (issue #1105, ADR 0132). A summary-only search also
+    /// treats an empty REST result as authoritative (issue #152).
     ///
     /// The XML-RPC retry is capped at `fallback_timeout`; on cap-out the empty
     /// REST result is returned and a warning is logged. The cap is
@@ -332,7 +344,7 @@ impl BugzillaClient {
         fallback_timeout: Duration,
     ) -> Result<Vec<Bug>> {
         let rest_bugs = self.search_bugs_rest(params).await?;
-        if !rest_bugs.is_empty() || !params.has_structured_filters() {
+        if !rest_bugs.is_empty() || params.has_quicksearch() || !params.has_structured_filters() {
             return Ok(rest_bugs);
         }
         tracing::info!(
@@ -388,13 +400,11 @@ impl BugSearch<'_> {
                 ..params.clone()
             });
         let params = normalized.as_ref().unwrap_or(params);
-        if self.warning_pending {
+        if let Some(reason) = self.warning.take() {
             tracing::warn!(
-                "query contains raw URL parameters that require REST API; \
-                 ignoring configured {} mode",
+                "{reason}; ignoring configured {} mode",
                 self.client.api_mode
             );
-            self.warning_pending = false;
         }
         if self.force_rest {
             self.client.search_bugs_rest(params).await
