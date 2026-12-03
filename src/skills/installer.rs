@@ -121,6 +121,8 @@ fn install_with_ops<O: FileOperations>(
     }
     for destination in &destinations {
         ensure_destination(root, &destination.path, ops)?;
+        #[cfg(target_os = "macos")]
+        check_macos_staging_permissions(&destination.path)?;
     }
 
     let mut locks = acquire_all_locks(&destinations, ops)?;
@@ -215,15 +217,13 @@ fn authoritative_preflight(
     skills: &[&str],
 ) -> Result<()> {
     for destination in destinations {
-        #[cfg(target_os = "macos")]
-        check_macos_staging_acl(&destination.path)?;
         preflight_destination(root, &destination.path, skills)?;
     }
     Ok(())
 }
 
 #[cfg(target_os = "macos")]
-fn check_macos_staging_acl(destination: &Path) -> Result<()> {
+fn check_macos_staging_permissions(destination: &Path) -> Result<()> {
     let output = std::process::Command::new("/usr/bin/osascript")
         .args([
             "-l",
@@ -234,10 +234,10 @@ fn check_macos_staging_acl(destination: &Path) -> Result<()> {
         ])
         .arg(destination)
         .output()
-        .map_err(|error| io_error("inspect macOS staging ACL", destination, error))?;
+        .map_err(|error| io_error("inspect macOS staging permissions", destination, error))?;
     if !output.status.success() {
         return Err(BzrError::DataIntegrity(format!(
-            "cannot stage privately in '{}'; use a private destination or adjust its inheritable ACL ({})",
+            "cannot stage privately in '{}'; select a private destination on an ownership-enabled volume ({})",
             destination.display(),
             String::from_utf8_lossy(&output.stderr).trim()
         )));

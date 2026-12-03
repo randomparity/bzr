@@ -19,6 +19,42 @@ install() {
   esac
 }
 
+# Both controls use the same read-only disk image. Only the ownership mount flag changes.
+mkdir -p "$ROOT/empty-project/.agents/skills"
+hdiutil create -quiet -size 16m -fs HFS+ -volname BzrPolicyTest \
+  -srcfolder "$ROOT/empty-project" "$ROOT/policy.dmg"
+check_volume() (
+  owners=$1
+  mountpoint=$(mktemp -d)
+  if ! hdiutil attach -quiet -readonly -nobrowse -owners "$owners" \
+    -mountpoint "$mountpoint" "$ROOT/policy.dmg"; then
+    rmdir "$mountpoint"
+    exit 1
+  fi
+  trap 'hdiutil detach -quiet "$mountpoint" && rmdir "$mountpoint"' EXIT
+  if /usr/bin/osascript -l JavaScript "$HERE/../../src/skills/macos_staging.js" "$mountpoint" \
+    >"$ROOT/volume-out" 2>"$ROOT/volume-err"; then
+    [ "$owners" = on ]
+  else
+    [ "$owners" = off ]
+    grep -Fq 'destination volume ignores ownership; select an ownership-enabled volume' "$ROOT/volume-err"
+    for installer in $installers; do
+      if install "$installer" "$mountpoint" >"$ROOT/volume-out" 2>"$ROOT/volume-err"; then
+        echo "$installer accepted an ownership-disabled volume" >&2
+        exit 1
+      fi
+      if ! grep -Fq "$mountpoint/.agents/skills" "$ROOT/volume-err" ||
+        ! grep -Fq 'select an ownership-enabled volume' "$ROOT/volume-err"; then
+        cat "$ROOT/volume-err" >&2
+        exit 1
+      fi
+    done
+  fi
+)
+check_volume on
+check_volume off
+echo "ok - read-only macOS volume ownership controls"
+
 for installer in $installers; do
   for policy in ordinary owner deny local shared; do
     root="$ROOT/$installer $policy"

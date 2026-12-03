@@ -451,6 +451,7 @@ function run(argv) {
     if ($.chdir(argv[0]) !== 0) throw Error("cannot enter destination");
     const errno = $.__error();
     const nil = $.NSValue.valueWithPointer(null);
+    checkVolumeOwnership(nil);
     const acl = $.acl_get_file(".", 0x100); // ACL_TYPE_EXTENDED
     const readError = errno[0];
     if ($.NSValue.valueWithPointer(acl).isEqualToValue(nil)) {
@@ -474,6 +475,33 @@ function run(argv) {
     }
 }
 
+// Darwin's attrlist contains a bitmap count and five 32-bit attribute sets.
+// ATTR_VOL_INFO | ATTR_VOL_MOUNTFLAGS returns the byte length and one flags word.
+function checkVolumeOwnership(nil) {
+    ObjC.bindFunction("calloc", ["unsigned int *", ["unsigned long", "unsigned long"]]);
+    ObjC.bindFunction("free", ["void", ["void *"]]);
+    ObjC.bindFunction("getattrlist", ["int", ["string", "void *", "void *", "unsigned long", "unsigned long"]]);
+    const request = $.calloc(6, 4);
+    const result = $.calloc(2, 4);
+    try {
+        if ($.NSValue.valueWithPointer(request).isEqualToValue(nil)
+            || $.NSValue.valueWithPointer(result).isEqualToValue(nil)) {
+            throw Error("cannot reserve memory for the volume ownership check");
+        }
+        request[0] = 5; // ATTR_BIT_MAP_COUNT, followed by a zero reserved field
+        request[2] = 0x80004000; // ATTR_VOL_INFO | ATTR_VOL_MOUNTFLAGS
+        if ($.getattrlist(".", request, result, 8, 0) !== 0 || result[0] !== 8) {
+            throw Error("cannot read destination volume ownership flags; select an ownership-enabled volume");
+        }
+        if ((result[1] & 0x00200000) !== 0) { // MNT_IGNORE_OWNERSHIP
+            throw Error("destination volume ignores ownership; select an ownership-enabled volume");
+        }
+    } finally {
+        $.free(result);
+        $.free(request);
+    }
+}
+
 function checkEntries(entries, owner) {
     if (entries.shift() !== "!#acl 1") throw Error("unrecognized ACL format");
     for (const line of entries) {
@@ -484,7 +512,8 @@ function checkEntries(entries, owner) {
         const inheritable = flags.includes("file_inherit") || flags.includes("directory_inherit");
         const own = fields[0] === "user" && fields[fields.length - 1] === owner;
         if (rights && flags[0] === "allow" && inheritable && !own) {
-            throw Error("an inheritable ACL grants access to another principal");
+            throw Error("an inheritable ACL grants access to another principal; " +
+                "use a private destination or adjust its inheritable ACL");
         }
     }
 }
@@ -583,7 +612,7 @@ function Invoke-Install {
         if ($PSVersionTable.PSEdition -eq 'Core' -and $IsMacOS) {
             & /usr/bin/osascript -l JavaScript -e (Get-MacStagingAclProgram) -- $destPath
             if ($LASTEXITCODE -ne 0) {
-                Write-InstallError "cannot stage privately in '$destPath'; use a private destination or adjust its inheritable ACL"
+                Write-InstallError "cannot stage privately in '$destPath'; select a private destination on an ownership-enabled volume"
                 $script:Failed = $true
                 continue
             }

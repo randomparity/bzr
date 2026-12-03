@@ -39,9 +39,10 @@ transitions. No executable snippets may come from skill contents or archive meta
 The reservation and new stage remain owner-private. Detaching an original preserves its
 permissions and bytes through rollback or retention, including those of nested files.
 Existing readers can retain access to the original at its recovery path on Windows.
-On macOS, staging requires a destination whose inheritable ACL grants access only to
-the installing user. If another principal has an inheritable allow entry, use a private
-destination or adjust the destination’s inheritable grants before installing. The macOS
+On macOS, staging requires an ownership-enabled volume and a destination whose
+inheritable ACL grants access only to the installing user. If volume ownership cannot
+be verified, select an ownership-enabled volume. If another principal has an inheritable
+allow entry, use a private destination or adjust its inheritable grants before installing. The macOS
 adapters run one read-only native ACL check through the system JavaScript for Automation
 interpreter. Rust embeds the source; the development tool copies it into each raw
 standalone script and checks those copies for drift. After confirmed activation on Windows,

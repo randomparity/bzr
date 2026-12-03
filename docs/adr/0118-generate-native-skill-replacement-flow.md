@@ -29,9 +29,10 @@ files after confirmed activation. A permission adjustment failure warns while
 leaving the committed skill active. A detached original keeps its previous permissions
 and bytes throughout restoration or retention, including on its descendants. The
 reservation and new stage use owner-private permissions.
-On macOS, staging requires a destination whose inheritable ACL grants access only to
-the installing user. If another principal has an inheritable allow entry, use a private
-destination or adjust the destination’s inheritable grants before installing.
+On macOS, staging requires an ownership-enabled volume and a destination whose
+inheritable ACL grants access only to the installing user. If volume ownership cannot
+be verified, select an ownership-enabled volume. If another principal has an inheritable
+allow entry, use a private destination or adjust its inheritable grants before installing.
 
 ## Consequences
 
