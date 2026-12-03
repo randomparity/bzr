@@ -68,44 +68,41 @@ fn apply_tls_verification(
     Ok(builder)
 }
 
-/// Maximum redirect hops followed by the API client, matching reqwest's
-/// default limit.
+/// Redirect history length at which the API client refuses another hop.
 const MAX_REDIRECTS: usize = 10;
 
-/// A redirect policy that follows redirects only while the target host
-/// matches the host of the original request, refusing any cross-host hop.
-///
-/// reqwest strips its own known-sensitive headers (`Authorization`, `Cookie`,
-/// …) on a cross-host redirect but not custom ones, so without this the
-/// `X-BUGZILLA-API-KEY` header would be forwarded to a redirect-target host
-/// and leak the API key. Same-host redirects are still followed, up to
-/// [`MAX_REDIRECTS`].
-fn same_host_redirect_policy() -> reqwest::redirect::Policy {
+fn validate_redirect(previous: &[reqwest::Url], target: &reqwest::Url) -> Result<(), String> {
+    let origin = previous.first().map(reqwest::Url::origin);
+    if !origin.as_ref().is_some_and(url::Origin::is_tuple) || origin != Some(target.origin()) {
+        let target = target.origin().ascii_serialization();
+        return Err(format!(
+            "refusing to follow cross-origin redirect to {target} (would leak credentials)"
+        ));
+    }
+    if previous.len() >= MAX_REDIRECTS {
+        return Err(format!("exceeded {MAX_REDIRECTS} redirects"));
+    }
+    Ok(())
+}
+
+fn same_origin_redirect_policy() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
-        let origin_host = attempt.previous().first().and_then(|u| u.host_str());
-        let cross_host = origin_host != attempt.url().host_str();
-        let target = attempt.url().clone();
-        if cross_host {
-            return attempt.error(format!(
-                "refusing to follow cross-host redirect to {target} (would leak credentials)"
-            ));
+        match validate_redirect(attempt.previous(), attempt.url()) {
+            Ok(()) => attempt.follow(),
+            Err(error) => attempt.error(error),
         }
-        if attempt.previous().len() >= MAX_REDIRECTS {
-            return attempt.error(format!("exceeded {MAX_REDIRECTS} redirects"));
-        }
-        attempt.follow()
     })
 }
 
 /// Build a `reqwest::Client` with the configured TLS verification mode.
-/// Used for real API calls; follows only same-host redirects so the API
-/// key header cannot leak to a redirect-target host (see
-/// [`same_host_redirect_policy`]).
+/// Used for real API calls; follows only same-origin redirects so credentials
+/// cannot reach another origin (see
+/// [`same_origin_redirect_policy`]).
 pub fn build_tls_client(
     config: &TlsConfig,
     request_timeout: std::time::Duration,
 ) -> crate::error::Result<reqwest::Client> {
-    build_client(config, request_timeout, same_host_redirect_policy())
+    build_client(config, request_timeout, same_origin_redirect_policy())
 }
 
 /// Build a `reqwest::Client` with the configured TLS verification mode and
