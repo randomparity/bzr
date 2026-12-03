@@ -1,0 +1,69 @@
+name: Weekly mutation pilot
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 7 * * 2'
+
+permissions:
+  contents: read
+
+jobs:
+  retry-classifier:
+    name: Retry classifier (four mutants)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+
+      - name: Install cargo-mutants 27.1.0
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --output mutants.tar.gz \
+            https://github.com/sourcefrog/cargo-mutants/releases/download/v27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz
+          echo 'dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e  mutants.tar.gz' | sha256sum --check
+          mkdir -p mutant-bin
+          tar -xzf mutants.tar.gz -C mutant-bin cargo-mutants
+          echo "$RUNNER_TEMP/mutant-bin" >> "$GITHUB_PATH"
+
+      - name: Test the retry classifier
+        run: |
+          cargo mutants --file src/http.rs --re '\bshould_retry_transport\b' \
+            --no-shuffle --jobs 1 --baseline run --cargo-arg=--locked --cargo-arg=--lib \
+            --cargo-test-arg=retry_transport --output "$RUNNER_TEMP"
+
+      - name: Report and verify outcomes
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/mutants.out/outcomes.json"
+          if [[ ! -s "$report" ]]; then
+            echo 'No mutation results were produced. Inspect the preceding steps.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          jq -r '.outcomes[] | if .scenario == "Baseline" then "- Baseline — \(.summary)"
+            else "- `\(.scenario.Mutant.name)` — \(.summary | sub("Mutant$"; ""))" end' "$report" >> "$GITHUB_STEP_SUMMARY"
+          if ! jq -e '
+            [.outcomes[] | select(.scenario == "Baseline") | .summary] == ["Success"] and
+            ([.outcomes[] | select(.scenario != "Baseline") |
+              [.scenario.Mutant.file, .scenario.Mutant.function.function_name, .summary]] | unique) ==
+                [["src/http.rs", "should_retry_transport", "CaughtMutant"]] and
+            ([.outcomes[] | select(.scenario != "Baseline") |
+              [.scenario.Mutant.genre, .scenario.Mutant.replacement]] | sort) ==
+                [["BinaryOperator", "&&"], ["BinaryOperator", "||"], ["FnValue", "false"], ["FnValue", "true"]]
+          ' "$report"; then
+            echo 'Expected one passing baseline and all four classifier mutants caught.' \
+              >> "$GITHUB_STEP_SUMMARY"
+            jq -r '.outcomes[] |
+              select(.summary != "Success" and .summary != "CaughtMutant") | .log_path' "$report" |
+              while IFS= read -r log; do
+                cat "$RUNNER_TEMP/mutants.out/log/${log##*/}"
+              done
+            exit 1
+          fi
