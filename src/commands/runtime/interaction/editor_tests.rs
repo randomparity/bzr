@@ -44,7 +44,10 @@ fn tempfile_create_error_names_temp_path() {
 #[test]
 fn launch_returns_post_edit_content_via_fake_editor() {
     let _guard = crate::ENV_LOCK.blocking_lock();
-    let script_dir = tempfile::tempdir().unwrap();
+    let script_dir = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
     let script = script_dir.path().join("editor");
     std::fs::write(
         &script,
@@ -109,7 +112,10 @@ fn launch_error_names_editor_command() {
 #[test]
 fn launch_propagates_editor_failure_as_input_validation() {
     let _guard = crate::ENV_LOCK.blocking_lock();
-    let script_dir = tempfile::tempdir().unwrap();
+    let script_dir = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
     let script = script_dir.path().join("editor");
     std::fs::write(
         &script,
@@ -122,11 +128,18 @@ fn launch_propagates_editor_failure_as_input_validation() {
     // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
     unsafe { std::env::set_var("EDITOR", &script) };
 
-    let err = super::launch("initial\n", "test-fail").unwrap_err();
-    assert!(
-        matches!(&err, crate::error::BzrError::InputValidation { message: m, .. } if m.contains("exited with error")),
-        "got {err:?}"
-    );
+    let result = super::launch("initial\n", "test-fail");
+    let draft = std::fs::read_to_string(script_dir.path().join("editor.draft-path")).unwrap();
+
+    std::fs::write(&script, "#!/bin/sh\nrm \"$1\"\nexit 1\n").unwrap();
+    let log = script_dir.path().join("cleanup.log");
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_writer(std::fs::File::create(&log).unwrap())
+        .finish();
+    let cleanup_failure = tracing::subscriber::with_default(subscriber, || {
+        super::launch("initial\n", "test-failed-cleanup")
+    });
 
     // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
     unsafe {
@@ -136,6 +149,15 @@ fn launch_propagates_editor_failure_as_input_validation() {
             std::env::remove_var("EDITOR");
         }
     }
-    let draft = std::fs::read_to_string(script_dir.path().join("editor.draft-path")).unwrap();
     assert!(!std::path::Path::new(&draft).exists());
+    for result in [result, cleanup_failure] {
+        let err = result.unwrap_err();
+        assert!(
+            matches!(&err, crate::error::BzrError::InputValidation { message: m, .. } if m.contains("exited with error")),
+            "got {err:?}"
+        );
+    }
+    assert!(std::fs::read_to_string(log)
+        .unwrap()
+        .contains("failed to remove editor temp file"));
 }
