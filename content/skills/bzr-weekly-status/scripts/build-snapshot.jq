@@ -2,6 +2,7 @@ import "report-contract" as contract {search:"./"};
 
 def bug_map: map({(.id | tostring): .}) | add // {};
 ($fields | unique | sort) as $canonical_fields |
+if ($canonical_fields | index("id")) == null then error("report fields must include id") else . end |
 contract::require_rows(.data; $canonical_fields) as $rows |
 {
   format_version: 1,

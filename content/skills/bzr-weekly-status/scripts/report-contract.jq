@@ -4,14 +4,15 @@ def one_document($values):
 
 def field_name:
   type == "string" and
-  test("^(id|summary|status|resolution|assigned_to|priority|severity|target_milestone|deadline|last_change_time|whiteboard|blocks|depends_on|cf_[A-Za-z0-9_]+)$");
+  test("^(id|summary|status|resolution|assigned_to|priority|severity|target_milestone|deadline|last_change_time|whiteboard|blocks|depends_on|cf_[A-Za-z0-9_]+)\\z");
 def field_set:
   type == "array" and all(.[]; field_name) and (unique | length) == length;
 def require_rows($rows; $fields):
   if (try ($fields | field_set and length > 0) catch false) and
      (try ($rows | type == "array" and all(.[];
        type == "object" and (keys | sort) == ($fields | sort) and
-       (.id | type == "number" and floor == . and . >= 1))) catch false)
+       (.id | type == "number" and floor == . and . >= 1)) and
+       (map(.id) | unique | length) == length) catch false)
   then $rows else error("rows do not match declared fields") end;
 def canonical_rules:
   if (.terminal_statuses | type) == "array" then .terminal_statuses |= sort else . end;
@@ -37,18 +38,18 @@ def valid_snapshot:
     (fromdateiso8601 | todateiso8601) == .) and
   (.server | type == "string" and length > 0) and
   (.scope_label | type == "string" and length > 0) and
-  (.scope_fingerprint | type == "string" and test("^[0-9a-f]{64}$")) and
+  (.scope_fingerprint | type == "string" and test("^[0-9a-f]{64}\\z")) and
   (.fields | field_set and length > 0) and
   (.rules | valid_rules) and
   (((.rules | rule_fields) - $fields) | length) == 0 and
-  ((.bzr_schema_version // null) | type == "null" or type == "string") and
+  (.bzr_schema_version | type == "null" or type == "string") and
   (.bugs | type == "object") and
   (require_rows([.bugs[]]; $fields) | type == "array") and
   all(.bugs | to_entries[]; (.key | test("^[1-9][0-9]*$")) and
     (.value.id | tostring) == .key) and
   (.limitations | type == "array") and
   all(.limitations[]; type == "object" and (keys - ["id", "reason"] | length) == 0 and
-    ((.id // null) | type == "null" or (type == "number" and floor == . and . >= 1)) and
+    (.id | type == "null" or (type == "number" and floor == . and . >= 1)) and
     (.reason | type == "string" and length > 0)) and
   ([.. | objects | keys[] | ascii_downcase] |
     all(.[]; . != "api_key" and . != "bugzilla_api_key" and . != "token" and
