@@ -500,10 +500,9 @@ async fn hybrid_search_rest_empty_with_filters_falls_back_to_xmlrpc() {
 
 #[tokio::test]
 async fn hybrid_search_rest_empty_with_quicksearch_only_no_fallback() {
-    // Regression: issue #152. quicksearch is a free-text predicate evaluated
-    // by the same server-side parser for both REST and XML-RPC, so an empty
-    // REST result is authoritative. The fallback used to fire here and could
-    // hang for the full request timeout on servers with slow XML-RPC.
+    // Regression: issue #152. An empty quicksearch result stays authoritative.
+    // Besides risking unrelated results (#1105), an XML-RPC retry can hang for
+    // the full request timeout on servers with slow XML-RPC.
     let mock = MockServer::start().await;
 
     Mock::given(method("GET"))
