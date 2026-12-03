@@ -210,3 +210,71 @@ async fn same_host_redirect_is_followed_with_credentials() {
         "same-host redirect should reach /landed carrying the API key header"
     );
 }
+
+#[test]
+fn redirect_origin_policy() {
+    let mut failures = Vec::new();
+    for (initial, target, allowed) in [
+        (
+            "https://example.com:8443/start",
+            "http://example.com:8443/next",
+            false,
+        ),
+        (
+            "http://example.com:8000/",
+            "http://example.com:8001/",
+            false,
+        ),
+        ("https://example.com/", "https://other.example/", false),
+        ("http://example.com/", "https://example.com/", false),
+        ("https://example.com/", "https://example.com:443/next", true),
+        ("http://example.com/", "http://example.com:80/next", true),
+        ("https://EXAMPLE.com/", "https://example.com/next?q=x", true),
+        ("data:text/plain,a", "data:text/plain,b", false),
+    ] {
+        let previous = [reqwest::Url::parse(initial).unwrap()];
+        let target = reqwest::Url::parse(target).unwrap();
+        if validate_redirect(&previous, &target).is_ok() != allowed {
+            failures.push((initial, target, allowed));
+        }
+    }
+    let target = reqwest::Url::parse("https://example.com/").unwrap();
+    assert!(validate_redirect(&[], &target).is_err());
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+#[test]
+fn redirect_origin_policy_uses_initial_origin() {
+    let target = reqwest::Url::parse("https://example.com/").unwrap();
+    let previous = [
+        reqwest::Url::parse("http://example.com/").unwrap(),
+        target.clone(),
+    ];
+    assert!(validate_redirect(&previous, &target).is_err());
+}
+#[test]
+fn redirect_origin_policy_limit() {
+    let target = reqwest::Url::parse("https://example.com/").unwrap();
+    let previous = vec![target.clone(); MAX_REDIRECTS - 1];
+    assert!(validate_redirect(&previous, &target).is_ok());
+    let previous = vec![target.clone(); MAX_REDIRECTS];
+    assert_eq!(
+        validate_redirect(&previous, &target).unwrap_err(),
+        "exceeded 10 redirects"
+    );
+}
+
+#[test]
+fn redirect_origin_policy_redacts_rejection() {
+    let previous = [reqwest::Url::parse("https://example.com/").unwrap()];
+    let target = reqwest::Url::parse(
+        "http://user:password@other.example/private?Bugzilla_api_key=synthetic-key)tail\
+         &Bugzilla_token=synthetic-token)tail#fragment",
+    )
+    .unwrap();
+    let error = validate_redirect(&previous, &target).unwrap_err();
+    assert_eq!(
+        error,
+        "refusing to follow cross-origin redirect to http://other.example (would leak credentials)"
+    );
+}
