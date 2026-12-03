@@ -32,7 +32,7 @@ For a named query:
 ```sh
 bzr query show core-weekly --json
 bzr query run core-weekly \
-  --fields id,summary,status,resolution,assigned_to,priority,severity,target_milestone,deadline,last_change_time,whiteboard,blocks,depends_on \
+  --fields id,summary,status,resolution \
   --paginate --json
 ```
 
@@ -44,7 +44,7 @@ assigning the stable local query name:
 ```sh
 bzr query save core-weekly --from-url "$URL"
 bzr query run core-weekly \
-  --fields id,summary,status,resolution,assigned_to,priority,severity,target_milestone,deadline,last_change_time,whiteboard,blocks,depends_on \
+  --fields id,summary,status,resolution \
   --paginate --json
 ```
 
@@ -111,20 +111,28 @@ scope fingerprint are equal and the old field set contains every field required 
 CURRENT="$STAGING_DIR/snapshot.json"
 REQUIRED_FIELDS='["id","summary","status","resolution"]'
 PREVIOUS=/dev/null
-if SELECTED=$(sh "$SKILL_ROOT/scripts/select-baseline.sh" \
-  "$CURRENT" "$SNAPSHOT_ROOT/runs" "$REQUIRED_FIELDS"); then
-  PREVIOUS=$SELECTED
-else
-  selection_exit=$?
-  [ "$selection_exit" -eq 1 ] || exit "$selection_exit"
+SELECTOR_ERRORS="$STAGING_DIR/.baseline-errors"
+selection_exit=0
+SELECTED=$(sh "$SKILL_ROOT/scripts/select-baseline.sh" \
+  "$CURRENT" "$SNAPSHOT_ROOT/runs" "$REQUIRED_FIELDS" \
+  2> "$SELECTOR_ERRORS") || selection_exit=$?
+if [ -s "$SELECTOR_ERRORS" ]; then
+  printf 'Baseline inspection failed; keep latest and inspect private diagnostics.\n' >&2
+  exit 1
 fi
+[ "$selection_exit" -le 1 ] || exit "$selection_exit"
+[ "$selection_exit" -ne 0 ] || PREVIOUS=$SELECTED
+rm -- "$SELECTOR_ERRORS"
 jq -n --slurpfile previous "$PREVIOUS" --slurpfile current "$CURRENT" \
   --argjson required_fields "$REQUIRED_FIELDS" \
   -f "$SKILL_ROOT/scripts/compare-snapshots.jq" > "$STAGING_DIR/comparison.json"
 ```
 
-Exit 1 from the selector means no compatible baseline; `/dev/null` supplies an empty previous
-snapshot list, so the comparator emits the first-run message. Other selector failures stop the run.
+The selector can return either a path or exit 1 while also reporting a failed history read/parse.
+Check its private diagnostics before consuming either result. Only exit 1 with no diagnostics means
+no compatible baseline; `/dev/null` then supplies an empty previous snapshot list, so the comparator
+emits the first-run message. On inspection failure, retain the diagnostic file in the fresh private
+staging directory and stop before publication. Other selector failures also stop the run.
 
 An incompatibility is an error naming each mismatched dimension; never silently compare or migrate.
 Snapshots previously fingerprinted from a whole CLI envelope do not match definition-based
