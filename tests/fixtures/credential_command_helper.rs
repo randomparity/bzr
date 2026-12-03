@@ -13,7 +13,10 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
         std::fs::write(stop.with_extension("pid"), std::process::id().to_string())?;
         let start = Instant::now();
         while !stop.is_file() && start.elapsed() < Duration::from_secs(45) {
-            std::fs::write(stop.with_extension("heartbeat"), start.elapsed().as_nanos().to_string())?;
+            std::fs::write(
+                stop.with_extension("heartbeat"),
+                start.elapsed().as_nanos().to_string(),
+            )?;
             std::thread::sleep(Duration::from_millis(50));
         }
         std::fs::write(stop.with_extension("done"), [])?;
@@ -24,15 +27,32 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
         OpenOptions::new().create(true).append(true).open(&marker)?,
         "run"
     )?;
-    if mode == "hold" || mode == "service" {
+    if ["hold", "service", "cancel"].contains(&mode.as_str()) {
+        let marker = std::path::Path::new(&marker);
+        std::fs::write(
+            marker.with_extension("parent"),
+            std::process::id().to_string(),
+        )?;
         Command::new(env::current_exe()?)
             .arg("hold-open")
-            .arg(std::path::Path::new(&marker).with_extension("stop"))
+            .arg(marker.with_extension("stop"))
             .stdin(Stdio::null())
-            .stdout(if mode == "hold" { Stdio::inherit() } else { Stdio::null() })
+            .stdout(if mode == "service" {
+                Stdio::null()
+            } else {
+                Stdio::inherit()
+            })
             .stderr(Stdio::null())
             .spawn()?;
-        if mode == "service" { writeln!(std::io::stdout(), "synthetic-key-950")?; }
+        if mode == "cancel" {
+            let deadline = Instant::now() + Duration::from_secs(15);
+            while !marker.with_extension("release").exists() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        if mode == "service" {
+            writeln!(std::io::stdout(), "synthetic-key-950")?;
+        }
         return Ok(ExitCode::SUCCESS);
     }
     assert_eq!(
@@ -40,7 +60,10 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
         ["two words", "--flag", "", "$literal"]
     );
     if mode == "prompt" {
-        std::fs::write(std::path::Path::new(&marker).with_extension("pid"), std::process::id().to_string())?;
+        std::fs::write(
+            std::path::Path::new(&marker).with_extension("pid"),
+            std::process::id().to_string(),
+        )?;
         writeln!(std::io::stderr(), "fixture ready")?;
         let mut line = String::new();
         std::io::stdin().read_line(&mut line)?;

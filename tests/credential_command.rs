@@ -196,13 +196,7 @@ fn credential_command_windows_job_terminates_descendant_after_direct_exit() {
         std::thread::sleep(Duration::from_millis(80));
     }
     let returned_in_time = child.try_wait().unwrap().is_some();
-    let descendant_dead = {
-        use std::os::windows::io::AsRawHandle;
-        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
-        use windows_sys::Win32::System::Threading::WaitForSingleObject;
-        // SAFETY: hold the fixture process handle across timeout, preventing ID reuse.
-        unsafe { WaitForSingleObject(descendant.as_raw_handle(), 1000) == WAIT_OBJECT_0 }
-    };
+    let descendant_dead = windows_process_exited(&descendant, 1000);
     if !returned_in_time {
         child.kill().unwrap();
     }
@@ -468,6 +462,100 @@ fn windows_fixture_process(pid_file: &Path) -> std::os::windows::io::OwnedHandle
     );
     // SAFETY: OpenProcess returned a new valid handle, closed once by OwnedHandle.
     unsafe { OwnedHandle::from_raw_handle(process) }
+}
+
+#[cfg(windows)]
+fn windows_process_exited(process: &std::os::windows::io::OwnedHandle, timeout_ms: u32) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+    // SAFETY: the borrowed, owned process handle stays open throughout this wait.
+    let result = unsafe { WaitForSingleObject(process.as_raw_handle(), timeout_ms) };
+    assert!(
+        result == WAIT_OBJECT_0 || result == WAIT_TIMEOUT,
+        "wait for fixture process: {}",
+        std::io::Error::last_os_error()
+    );
+    result == WAIT_OBJECT_0
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn credential_command_windows_future_cancellation() {
+    const MARKER_ENV: &str = "BZR_TEST_CANCEL_HELPER_MARKER";
+    // A separate test process isolates the standard configuration from other tests.
+    if let Some(marker) = std::env::var_os(MARKER_ENV) {
+        cancel_lookup(Path::new(&marker)).await;
+        return;
+    }
+    let mut fixture = Fixture::new();
+    for state in ["parent-running", "parent-exited"] {
+        fixture.marker = fixture.root.path().join(state);
+        fixture.config(
+            &fixture.standard,
+            &fixture.helper,
+            "cancel",
+            "http://127.0.0.1:1",
+        );
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "credential_command_windows_future_cancellation",
+                "--nocapture",
+            ])
+            .env_remove("BZR_CONFIG")
+            .env("XDG_CONFIG_HOME", fixture.root.path())
+            .env(MARKER_ENV, &fixture.marker)
+            .output()
+            .unwrap();
+        fs::write(fixture.marker.with_extension("release"), []).unwrap();
+        fs::write(fixture.marker.with_extension("stop"), []).unwrap();
+        assert!(
+            output.status.success(),
+            "{state}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[cfg(windows)]
+async fn cancel_lookup(marker: &Path) {
+    use bzr::{cli::Cli, test_helpers::CapturedIo, types::OutputFormat};
+    use clap::Parser as _;
+    use std::time::Duration;
+
+    let cli = Cli::try_parse_from(["bzr", "whoami"]).unwrap();
+    let mut captured = CapturedIo::new();
+    let mut writers = captured.writers();
+    let mut lookup = Box::pin(bzr::dispatch(&cli, OutputFormat::Json, &mut writers));
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    while !marker.with_extension("heartbeat").exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "fixture failed to start"
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(10), &mut lookup)
+                .await
+                .is_err(),
+            "lookup returned before cancellation"
+        );
+    }
+    let parent = windows_fixture_process(&marker.with_extension("parent"));
+    let descendant = windows_fixture_process(&marker.with_extension("pid"));
+    if marker.ends_with("parent-exited") {
+        fs::write(marker.with_extension("release"), []).unwrap();
+        assert!(
+            windows_process_exited(&parent, 2000),
+            "direct helper is still running"
+        );
+        assert!(tokio::time::timeout(Duration::from_millis(30), &mut lookup)
+            .await
+            .is_err());
+    }
+    drop(lookup);
+    assert!(windows_process_exited(&parent, 2000));
+    assert!(windows_process_exited(&descendant, 2000));
 }
 
 #[test]
