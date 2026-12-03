@@ -227,7 +227,7 @@ After the first commit, select a new target directory once. In a POSIX shell:
 ```bash
 export CARGO_TARGET_DIR="$(mktemp -d)"
 cargo build --release --locked
-cargo run --release --locked -- --version
+cargo run --release --locked --bin bzr -- --version
 git rev-parse --short=8 HEAD
 ```
 
