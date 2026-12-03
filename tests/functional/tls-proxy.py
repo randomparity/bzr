@@ -44,16 +44,20 @@ def _make_handler(backend_host, backend_port):  # noqa: C901
 
         def _forward(self, method):
             server = typing.cast(http.server.HTTPServer, self.server)
+            request_path, query_separator, query = self.path.partition("?")
             redirects = {
                 "/redirect-same": f"https://127.0.0.1:{server.server_port}",
                 "/redirect-scheme": f"http://127.0.0.1:{server.server_port}",
                 "/redirect-port": f"https://127.0.0.1:{backend_port}",
             }
             for prefix, target in redirects.items():
-                if self.path.startswith(prefix):
-                    location = target + self.path[len(prefix) :]
+                if request_path == prefix or request_path.startswith(prefix + "/"):
                     if prefix != "/redirect-same":
-                        location += "?redirect-probe=harmless(value)"
+                        separator = "&" if query else ""
+                        query += separator + "redirect-probe=harmless(value)"
+                    query_suffix = f"?{query}" if query or query_separator else ""
+                    path_suffix = request_path[len(prefix) :] or "/"
+                    location = target + path_suffix + query_suffix
                     self.send_response(302)
                     self.send_header("Location", location)
                     self.send_header("Content-Length", "0")

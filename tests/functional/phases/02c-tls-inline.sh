@@ -136,6 +136,11 @@ for _redirect in same scheme port; do
   fi
 done
 
+test_begin "tls-redirect-prefix-segment-boundary" "Similar TLS route names reach the backend"
+run_bzr_raw --json --api rest --server-url "${TLS_URL}/redirect-same-extra" \
+  --server-tls-ca-cert "$TLS_CA_CERT" server info </dev/null
+if assert_failure && assert_stderr_contains 'HTTP 404'; then test_pass; fi
+
 # Use a separate saved config so these replacement tests cannot alter later phases.
 _tls_ack_config="${TLS_FIXTURE_DIR}/ack.toml"
 test_begin "saved-tls-default-warning" "saved insecure server warns without acknowledgment"
