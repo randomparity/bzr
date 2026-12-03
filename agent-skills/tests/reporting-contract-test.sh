@@ -39,7 +39,11 @@ expect_status nonzero build "$WORK/missing-field.json"
 jq -n '{data:[{id:1,priority:null,summary:"extra"}]}' >"$WORK/extra-field.json"
 expect_status nonzero build "$WORK/extra-field.json"
 : >"$WORK/no-output.json"
-expect_status nonzero build "$WORK/no-output.json"
+build_nonempty() {
+  build "$1" >"$WORK/built.json" || return $?
+  [[ -s "$WORK/built.json" ]]
+}
+expect_status nonzero build_nonempty "$WORK/no-output.json"
 jq -n '{data:[{id:1,priority:null}]}' >"$WORK/rows.json"
 build "$WORK/rows.json" >"$WORK/current.json"
 build <(printf '{"data":[]}') >"$WORK/empty-bugs.json"

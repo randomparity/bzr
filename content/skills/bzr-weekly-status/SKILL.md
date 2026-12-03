@@ -97,6 +97,10 @@ jq -e --arg created_at '2026-08-28T12:00:00Z' --arg server primary \
   --argjson fields '["id","summary","status","resolution"]' \
   --argjson rules '{"terminal_statuses":["RESOLVED"]}' \
   -f "$SKILL_ROOT/scripts/build-snapshot.jq" "$BUGS" > "$STAGING_DIR/snapshot.json"
+[ -s "$STAGING_DIR/snapshot.json" ] || {
+  printf 'Snapshot builder produced no snapshot; check query output.\n' >&2
+  exit 2
+}
 ```
 
 Select only those fields in the query response, and extend them when the effective rules need
@@ -141,8 +145,8 @@ on status 0 or 1; stderr emptiness does not classify the outcome.
 Snapshot files must each contain exactly one valid object. Empty/whitespace, null, malformed or
 multiple-value files never mean first-run; only the deliberately supplied scalar-null argument does.
 All four helpers share `scripts/report-contract.jq`; keep it beside file-based filters when copying
-programs. The builder validates each CLI envelope and its declared row keys; `jq -e` catches absent
-producer output. Readers reject misleading fields, duplicate stored rules and impossible dates.
+programs. The builder validates each CLI envelope and its declared row keys; The explicit nonempty-output check catches absent producer output even on jq 1.6;
+file readers then validate exact cardinality. Readers reject misleading fields, duplicate stored rules and impossible dates.
 Legitimate present-null field values remain valid. Comparisons use jointly observed fields, so adding
 or dropping a projection cannot manufacture a Bugzilla transition. Restore damaged history from a
 known-good backup or choose a fresh report root while retaining the originals; no automatic rewrite.
