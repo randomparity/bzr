@@ -1,5 +1,6 @@
 #![expect(clippy::unwrap_used)]
 
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
@@ -9,6 +10,7 @@ fn tempfile_writes_initial_content_and_cleans_up_on_drop() {
     {
         let tf = super::create_tempfile("test-tempfile", "hello\n").unwrap();
         path = tf.to_path_buf();
+        #[cfg(unix)]
         assert_eq!(
             std::fs::metadata(&tf).unwrap().permissions().mode() & 0o077,
             0
@@ -41,32 +43,54 @@ fn tempfile_create_error_names_temp_path() {
     );
 }
 
+fn install_fake_editor(contents: &str) -> (tempfile::TempDir, PathBuf) {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("bzr editor fixture ");
+    #[cfg(unix)]
+    builder.permissions(std::fs::Permissions::from_mode(0o700));
+    let dir = builder.tempdir().unwrap();
+    let script = dir.path().join(if cfg!(windows) {
+        "editor.cmd"
+    } else {
+        "editor"
+    });
+    std::fs::write(&script, contents).unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (dir, script)
+}
+
 #[test]
 fn launch_returns_post_edit_content_via_fake_editor() {
     let _guard = crate::ENV_LOCK.blocking_lock();
-    let script_dir = tempfile::Builder::new()
-        .permissions(std::fs::Permissions::from_mode(0o700))
-        .tempdir()
-        .unwrap();
-    let script = script_dir.path().join("editor");
-    std::fs::write(
-        &script,
-        r#"#!/bin/sh
+    #[cfg(unix)]
+    let contents = r#"#!/bin/sh
 set -eu
 printf 'edited content\n' > "$0.edited"
 mv "$0.edited" "$1"
 printf '%s' "$1" > "$0.draft-path"
-"#,
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+"#;
+    #[cfg(windows)]
+    let contents = concat!(
+        "@echo off\r\n",
+        "> \"%~dp0editor.edited\" echo edited content\r\n",
+        "move /y \"%~dp0editor.edited\" \"%~1\" >nul\r\n",
+        "> \"%~dp0editor.draft-path\" <nul set /p \"=%~1\"\r\n",
+        "exit /b 0\r\n",
+    );
+    let (script_dir, script) = install_fake_editor(contents);
 
     let prev = std::env::var("EDITOR").ok();
     // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
     unsafe { std::env::set_var("EDITOR", &script) };
 
-    let result = super::launch("initial body\n", "test-launch").unwrap();
-    assert_eq!(result, "edited content\n");
+    let result = super::launch("initial body\n", "test launch").unwrap();
+    let expected = if cfg!(windows) {
+        "edited content\r\n"
+    } else {
+        "edited content\n"
+    };
+    assert_eq!(result, expected);
 
     // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
     unsafe {
@@ -112,26 +136,28 @@ fn launch_error_names_editor_command() {
 #[test]
 fn launch_propagates_editor_failure_as_input_validation() {
     let _guard = crate::ENV_LOCK.blocking_lock();
-    let script_dir = tempfile::Builder::new()
-        .permissions(std::fs::Permissions::from_mode(0o700))
-        .tempdir()
-        .unwrap();
-    let script = script_dir.path().join("editor");
-    std::fs::write(
-        &script,
-        "#!/bin/sh\nprintf '%s' \"$1\" > \"$0.draft-path\"\nexit 1\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    #[cfg(unix)]
+    let contents = "#!/bin/sh\nprintf '%s' \"$1\" > \"$0.draft-path\"\nexit 1\n";
+    #[cfg(windows)]
+    let contents = concat!(
+        "@echo off\r\n",
+        "> \"%~dp0editor.draft-path\" <nul set /p \"=%~1\"\r\n",
+        "exit /b 1\r\n",
+    );
+    let (script_dir, script) = install_fake_editor(contents);
 
     let prev = std::env::var("EDITOR").ok();
     // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
     unsafe { std::env::set_var("EDITOR", &script) };
 
-    let result = super::launch("initial\n", "test-fail");
+    let result = super::launch("initial\n", "test fail");
     let draft = std::fs::read_to_string(script_dir.path().join("editor.draft-path")).unwrap();
 
-    std::fs::write(&script, "#!/bin/sh\nrm \"$1\"\nexit 1\n").unwrap();
+    #[cfg(unix)]
+    let contents = "#!/bin/sh\nrm \"$1\"\nexit 1\n";
+    #[cfg(windows)]
+    let contents = "@echo off\r\ndel \"%~1\"\r\nexit /b 1\r\n";
+    std::fs::write(&script, contents).unwrap();
     let log = script_dir.path().join("cleanup.log");
     let subscriber = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::DEBUG)
@@ -167,7 +193,12 @@ fn edit_file_reports_invalid_utf8_in_saved_draft() {
     let draft = super::create_tempfile("invalid-utf8", "draft").unwrap();
     std::fs::write(&draft, [0xff]).unwrap();
 
-    let err = super::edit_file("true", &draft).unwrap_err();
+    #[cfg(unix)]
+    let contents = "#!/bin/sh\nexit 0\n";
+    #[cfg(windows)]
+    let contents = "@echo off\r\nexit /b 0\r\n";
+    let (_script_dir, script) = install_fake_editor(contents);
+    let err = super::edit_file(script.to_str().unwrap(), &draft).unwrap_err();
     assert!(matches!(&err, crate::error::BzrError::Io(cause)
         if cause.kind() == std::io::ErrorKind::InvalidData));
     let message = err.to_string();
