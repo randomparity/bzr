@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use crate::client::BugzillaClient;
+use crate::client::{encode_path, BugzillaClient};
 use crate::error::{BzrError, Result, BUGZILLA_INTERNAL_ERROR};
 use crate::http::XMLRPC_FALLBACK_TIMEOUT;
 use crate::types::bug::{
@@ -497,10 +497,17 @@ impl BugzillaClient {
         include_fields: Option<&str>,
         exclude_fields: Option<&str>,
     ) -> Result<Bug> {
+        if matches!(id, "." | "..") {
+            return Err(BzrError::input_field(
+                format!("Cannot look up alias '{id}' via REST. Use the numeric bug ID."),
+                "id",
+                Some(id.to_owned()),
+            ));
+        }
         let fields = include_fields.unwrap_or(BUG_VIEW_DEFAULT_FIELDS);
         let mut req_builder = self
             .http
-            .get(self.url(&format!("bug/{id}")))
+            .get(self.url(&format!("bug/{}", encode_path(id))))
             .query(&[("include_fields", fields)]);
         if let Some(fields) = exclude_fields {
             req_builder = req_builder.query(&[("exclude_fields", fields)]);

@@ -204,13 +204,31 @@ async fn get_bug_default_fields_include_bug_json_fields() {
 }
 
 #[tokio::test]
+async fn get_bug_rejects_dot_aliases_before_rest_or_hybrid_requests() {
+    let mock = MockServer::start().await;
+    for client in [test_client(&mock.uri()), test_client_hybrid(&mock.uri())] {
+        for alias in [".", ".."] {
+            let error = client.get_bug(alias, None, None).await.unwrap_err();
+            assert_eq!(error.error_type(), "input");
+            let detail = error.structured_detail();
+            assert_eq!(detail["field"], "id");
+            assert_eq!(detail["value"], alias);
+        }
+    }
+    assert!(mock.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn get_bug_falls_back_on_100500() {
-    for status in [200, 500] {
+    for (status, alias, endpoint) in [
+        (200, "release-2.1", "/rest/bug/release%2D2%2E1"),
+        (500, "May/June? #1", "/rest/bug/May%2FJune%3F%20%231"),
+    ] {
         let mock = MockServer::start().await;
 
         // Direct endpoint returns 100500 (server extension crash)
         Mock::given(method("GET"))
-            .and(path("/rest/bug/99"))
+            .and(path(endpoint))
             .respond_with(
                 ResponseTemplate::new(status).set_body_json(serde_json::json!({
                     "error": true,
@@ -225,7 +243,7 @@ async fn get_bug_falls_back_on_100500() {
         // Search endpoint returns the bug successfully
         Mock::given(method("GET"))
             .and(path("/rest/bug"))
-            .and(query_param("id", "99"))
+            .and(query_param("id", alias))
             .and(query_param("include_fields", "id,summary,status"))
             .and(query_param("exclude_fields", "description"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -237,7 +255,7 @@ async fn get_bug_falls_back_on_100500() {
 
         let client = test_client(&mock.uri());
         let bug = client
-            .get_bug("99", Some("id,summary,status"), Some("description"))
+            .get_bug(alias, Some("id,summary,status"), Some("description"))
             .await
             .unwrap();
         assert_eq!(bug.id, 99);
