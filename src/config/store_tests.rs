@@ -496,16 +496,6 @@ fn assert_worker_inert(name: &str) {
 }
 
 #[cfg(unix)]
-pub(super) fn fail_parent_sync(directory: &Path) -> crate::error::Result<()> {
-    fail_temp_io(TempIoFailure::ParentSync).map_err(|error| {
-        crate::error::BzrError::config(format!(
-            "failed to fsync config parent directory '{}': {error}",
-            directory.display()
-        ))
-    })
-}
-
-#[cfg(unix)]
 #[test]
 fn parent_sync_failure_reports_error_after_visible_replacement() {
     let root = tempfile::tempdir().unwrap();

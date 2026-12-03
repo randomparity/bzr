@@ -467,15 +467,18 @@ pub(super) fn fsync_parent_dir(path: &std::path::Path) -> Result<()> {
     let Some(dir) = path.parent() else {
         return Ok(());
     };
-    #[cfg(test)]
-    tests::fail_parent_sync(dir)?;
     let handle = fs::File::open(dir).map_err(|e| {
         BzrError::config(format!(
             "failed to open config parent directory '{}' for fsync: {e}",
             dir.display()
         ))
     })?;
-    handle.sync_all().map_err(|e| {
+    #[cfg(test)]
+    let sync_result =
+        tests::fail_temp_io(tests::TempIoFailure::ParentSync).and_then(|()| handle.sync_all());
+    #[cfg(not(test))]
+    let sync_result = handle.sync_all();
+    sync_result.map_err(|e| {
         BzrError::config(format!(
             "failed to fsync config parent directory '{}': {e}",
             dir.display()
