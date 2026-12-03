@@ -113,4 +113,24 @@ PATH="$FIXTURES/directory-tool" comparison_sha256 "$FIXTURES" \
   exit 1
 }
 grep -Fq "$FIXTURES" "$FIXTURES/err"
+for tool in sha256sum shasum; do
+  directory="$FIXTURES/multiple-$tool"
+  mkdir -p "$directory"
+  {
+    printf '#!/bin/bash\nset -euo pipefail\n'
+    printf '%q' "$NATIVE"
+    [[ ${NATIVE##*/} != shasum ]] || printf ' -a 256'
+    printf ' </dev/null\nexec %q' "$NATIVE"
+    [[ ${NATIVE##*/} != shasum ]] || printf ' -a 256'
+    printf '\n'
+  } >"$directory/$tool"
+  chmod +x "$directory/$tool"
+  expect_failure "$directory" 1
+done
+ln -s /bin/bash "$FIXTURES/non-executable/bash"
+quoted_checkout="$FIXTURES"'/checkout "quoted"'
+mkdir -p "$quoted_checkout/tests/functional"
+cp "$ROOT/Makefile" "$quoted_checkout/"
+cp "$ROOT/tests/functional/compare-sha256.sh" "$quoted_checkout/tests/functional/"
+PATH="$FIXTURES/non-executable" "$MAKE" -s -C "$quoted_checkout" ensure-checksum-prereq
 printf 'Comparison SHA-256 matrix passed.\n'

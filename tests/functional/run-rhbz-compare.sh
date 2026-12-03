@@ -12,7 +12,16 @@ container=$(bugzilla_container_name)
 port=$(bugzilla_container_port "$runtime" "$container")
 export BZ_URL="http://127.0.0.1:${port}"
 export BZR_BIN="${BZR_COMPARE_BIN:-$REPO_ROOT/target/release/bzr}"
-[[ -x $BZR_BIN ]] || { echo "ERROR: bzr comparison binary is not executable: $BZR_BIN" >&2; exit 1; }
+if [[ $BZR_BIN != */* ]]; then
+    if ! _compare_binary_path=$(type -P -- "$BZR_BIN"); then
+        printf 'ERROR: bzr comparison executable not found on PATH: %s\n' "$BZR_BIN" >&2
+        printf 'Use an executable pathname or put it on PATH.\n' >&2
+        exit 1
+    fi
+    BZR_BIN=$_compare_binary_path
+fi
+[[ $BZR_BIN == /* ]] || BZR_BIN="$PWD/$BZR_BIN"
+[[ -f $BZR_BIN && -x $BZR_BIN ]] || { echo "ERROR: bzr comparison binary is not executable: $BZR_BIN" >&2; exit 1; }
 printf 'RHBZ comparison binary: %s\n' "$BZR_BIN"
 TEST_ID_PREFIX=compare
 umask 077

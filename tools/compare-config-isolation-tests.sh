@@ -95,6 +95,7 @@ chmod +x "$FIXTURES/bin/"{unused-container-runtime,git,shasum}
 cat >"$RUNNER/compare/00-products.sh" <<'PHASE'
 # shellcheck shell=bash
 : >"$FIXTURE_CAPTURE_DIR/phase-ran"
+printf '%s\n' "$BZR_BIN" >"$FIXTURE_CAPTURE_DIR/bound-binary"
 cmp "$CALLER_CONFIG" "$CALLER_EXPECTED" || {
     echo 'inherited BZR_CONFIG caller sentinel was changed by resource_init' >&2
     exit 1
@@ -136,6 +137,54 @@ for entry in run-compare.sh run-rhbz-compare.sh; do
     grep -Fq "RHBZ binary SHA-256: $EXPECTED_CHECKSUM" "$FIXTURES/out"
   fi
   printf '%s config isolation passed (real resource_init and explicit --config).\n' "$entry"
+done
+
+mkdir -p "$FIXTURES/identity-cwd" "$FIXTURES/identity-path"
+ln -s "$BZR_BIN" "$FIXTURES/identity-cwd/bzr"
+export FIXTURE_REAL_BZR="$BZR_BIN"
+cat >"$FIXTURES/identity-path/bzr" <<'EXECUTABLE'
+#!/bin/bash
+set -euo pipefail
+printf '%s\n' "$0" >"$FIXTURE_CAPTURE_DIR/executed-binary"
+exec "$FIXTURE_REAL_BZR" "$@"
+EXECUTABLE
+chmod +x "$FIXTURES/identity-path/bzr"
+if [[ ${CHECKSUM_NATIVE##*/} == shasum ]]; then
+  identity_checksum=$("$CHECKSUM_NATIVE" -a 256 <"$FIXTURES/identity-path/bzr")
+else
+  identity_checksum=$("$CHECKSUM_NATIVE" <"$FIXTURES/identity-path/bzr")
+fi
+identity_checksum=${identity_checksum%% *}
+[[ $identity_checksum != "$EXPECTED_CHECKSUM" ]]
+for entry in run-compare.sh run-rhbz-compare.sh; do
+  version=bz53
+  [[ $entry != run-rhbz-compare.sh ]] || version=rhbz
+  (
+    cd "$FIXTURES/identity-cwd"
+    PATH="$FIXTURES/identity-path:$FIXTURES/bin" BZR_CONFIG="$CALLER_CONFIG" \
+      BZR_COMPARE_BIN=bzr BZR_FUNC_PORT=1234 BZR_BZ_VERSION="$version" \
+      bash "$RUNNER/$entry"
+  ) >"$FIXTURES/out" 2>"$FIXTURES/err"
+  [[ $(<"$FIXTURE_CAPTURE_DIR/executed-binary") == "$FIXTURES/identity-path/bzr" ]]
+  [[ $(<"$FIXTURE_CAPTURE_DIR/bound-binary") == "$FIXTURES/identity-path/bzr" ]] || {
+    printf '%s retained an ambiguous executable name\n' "$entry" >&2
+    exit 1
+  }
+  if [[ $version == rhbz ]]; then
+    grep -Fq "RHBZ binary SHA-256: $identity_checksum" "$FIXTURES/out"
+  fi
+done
+printf 'PATH executable is bound once for invocation and provenance.\n'
+for entry in run-compare.sh run-rhbz-compare.sh; do
+  status=0
+  version=bz53
+  [[ $entry != run-rhbz-compare.sh ]] || version=rhbz
+  PATH="$FIXTURES/bin" BZR_COMPARE_BIN=missing-comparison-executable BZR_FUNC_PORT=1234 \
+    BZR_BZ_VERSION="$version" \
+    bash "$RUNNER/$entry" >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+  [[ $status -eq 1 ]]
+  grep -Fq 'executable not found on PATH: missing-comparison-executable' "$FIXTURES/err"
+  grep -Fq 'Use an executable pathname or put it on PATH.' "$FIXTURES/err"
 done
 
 rm "$FIXTURE_CAPTURE_DIR/phase-ran"

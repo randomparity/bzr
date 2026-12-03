@@ -14,6 +14,15 @@ comparison_sha256_tool >/dev/null
 
 TEST_ID_PREFIX=compare
 BZR_BIN="${BZR_COMPARE_BIN:-$REPO_ROOT/target/release/bzr}"
+if [[ $BZR_BIN != */* ]]; then
+    if ! _compare_binary_path=$(type -P -- "$BZR_BIN"); then
+        printf 'ERROR: bzr comparison executable not found on PATH: %s\n' "$BZR_BIN" >&2
+        printf 'Use an executable pathname or put it on PATH.\n' >&2
+        exit 1
+    fi
+    BZR_BIN=$_compare_binary_path
+fi
+[[ $BZR_BIN == /* ]] || BZR_BIN="$PWD/$BZR_BIN"
 BZ_PORT="${BZR_FUNC_PORT:-}"
 if [[ -z "$BZ_PORT" ]]; then
     _compare_runtime=$(container_runtime) || {
@@ -58,7 +67,7 @@ seed_server_saved_search() {
         "$login" "$name" "$query" <"$helper"
 }
 
-if [[ ! -x "$BZR_BIN" ]]; then
+if [[ ! -f "$BZR_BIN" || ! -x "$BZR_BIN" ]]; then
     echo "ERROR: bzr comparison binary is not executable: $BZR_BIN" >&2
     exit 1
 fi

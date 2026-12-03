@@ -60,7 +60,7 @@ ensure-coverage-prereqs:
 	@printf "Checking for llvm-tools-preview... ok\n"
 
 ensure-checksum-prereq:
-	@bash -c 'source "$$1"; comparison_sha256_tool >/dev/null' _ "$(CURDIR)/tests/functional/compare-sha256.sh"
+	@bash -c 'source ./tests/functional/compare-sha256.sh; comparison_sha256_tool >/dev/null'
 
 install-hooks: ## Install git pre-commit and pre-push hooks
 	@echo "Installing git hooks..."
