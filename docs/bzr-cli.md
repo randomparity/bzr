@@ -51,7 +51,7 @@ For installation and quick start, see [README.md](../README.md).
 | `--quiet` | Suppress stdout and tracing logs (exit code confirms success) |
 | `--api <MODE>` | Override preferred API transport: `rest`, `xmlrpc`, or `hybrid`. Some operations use transport-specific exceptions when one Bugzilla API cannot provide equivalent behavior. Auto-detected from server version if not set. |
 | `--timeout <SECS>` | Per-request timeout in seconds (default 30). Takes precedence over `BZR_TIMEOUT`. The 10s connect timeout is unaffected. |
-| `--retry <N>` | Retry transient failures up to N times with exponential backoff honoring `Retry-After`. 429 and connect failures are retried for any operation; 5xx and read timeouts only for safe reads (GET/HEAD), never for writes (create, update, comment) where a replay could duplicate the effect. Default 0 (disabled); max 10. Exhausted retries exit 5. |
+| `--retry <N>` | Retry transient failures up to N times with exponential backoff honoring `Retry-After`. HTTP 429/5xx responses and read timeouts are retried only for safe reads (GET/HEAD): a write may already have been applied. Connect failures retain separate retries for any operation; a later redirect/auth hop failure does not prove the original write was never received. Default 0 (disabled); max 10. The final response keeps its usual error classification. |
 | `--progress <FORMAT>` | Emit structured progress events on stderr for long operations. `ndjson` streams newline-delimited JSON (`page`/`batch`/`done`, and `error` on failure) during `bug list`/`search --paginate`, `query run --paginate`, and `bug create`/`update --from-json` array form. stdout is unaffected; absent the flag stderr stays silent (or `-v` logs). Only `ndjson` is supported. Intended for non-verbose runs, since `-v` log lines interleave on the same stream. |
 | `--dry-run` | Preview a supported mutation without writing. Resolves and validates the request, then prints the would-be payload and affected IDs as `{"resource":"bug","action":"dry-run","ids":[...],"changes":{...}}` instead of calling the write API. Exits 0 on a valid request. Supported for `bug create`, `update`, `clone`, `resolve`, `close`, `reopen`, `dup`; `product`, `user`, and `group` `create` and `update`; and `component create` and `update`. On any other command it exits 7. `bug clone` still reads the source bug to build the preview. |
 | `-y, --yes` | Skip the confirmation prompt for a large batch mutation. A `bug update`/`resolve`/`close`/`reopen` or `attachment upload` targeting more than 10 bugs prompts for confirmation at an interactive terminal; `--yes` bypasses it. Non-interactive runs (piped stdin, agents) never prompt, so this is only needed in an interactive session. |
@@ -960,9 +960,11 @@ Agent note: agent workflows should pass `--description` (or `--description-file`
 `bzr bug create` does not support a server-backed idempotency key. The Bugzilla
 REST create API returns the ID for a newly filed bug, and its documented create
 contract has no key, header, or token that `bzr` can replay after a transport
-failure. `--retry` therefore keeps the global write-safety rule: it may retry
-429/connect failures, but it does not replay `bug create` after a
-5xx/read-timeout failure where Bugzilla might already have filed the bug.
+failure. `--retry` does not replay `bug create` after HTTP 429/5xx or a read
+timeout, where Bugzilla might already have filed the bug. The separate connect
+failure rule remains: a directly refused initial connection is pre-dispatch,
+but a later redirect/auth hop can fail after the original write was received.
+Do not treat that error classification as whole-operation non-execution proof.
 
 Agent note: after an ambiguous create failure, do not blindly rerun the same
 command. Search for the intended bug first, using the summary/product/component

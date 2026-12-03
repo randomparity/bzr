@@ -5,11 +5,11 @@
 Issue #370 asks whether `bzr bug create` can safely support an idempotency key,
 or whether the limitation should be documented for agents.
 
-`bzr` already avoids automatic replay of ambiguous writes. `--retry` can retry
-429 responses and connect failures for any method, because those failures happen
-before Bugzilla processes the write. It does not replay creates, updates, or
-comments after 5xx responses or read timeouts where Bugzilla may already have
-applied the write.
+As corrected by [ADR 0104](../../adr/0104-method-safe-status-retries.md),
+`--retry` does not replay creates, updates or comments after 429/5xx responses
+or read timeouts, where Bugzilla may already have applied the write. The separate
+connect-error retry rule remains; a later redirect/auth hop failure does not
+prove the original operation was never received.
 
 The remaining risk is manual or agent-driven retry after an ambiguous
 `bug create` transport failure.
@@ -60,12 +60,12 @@ safe replacement:
 
 ## User-Facing Behavior
 
-Keep the current retry behavior unchanged:
+The current retry behavior (updated by #1016) is:
 
-- safe reads can retry 5xx/read-timeout failures;
-- writes are not automatically replayed after ambiguous 5xx/read-timeout
+- safe reads can retry 429/5xx/read-timeout failures;
+- writes are not automatically replayed after ambiguous 429/5xx/read-timeout
   failures;
-- 429/connect failures remain retryable for any method.
+- connect failures retain their separate per-hop retry rule for any method.
 
 Document that agents should not blindly rerun `bug create` after an ambiguous
 failure. The safe workflow is to search for likely matches using the intended

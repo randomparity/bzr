@@ -18,9 +18,8 @@ fn is_retryable_status_covers_429_and_5xx_only() {
 }
 
 #[test]
-fn should_retry_status_gates_5xx_on_safety() {
-    // 429 is always retryable (rate-limited, not processed).
-    assert!(should_retry_status(429, false));
+fn should_retry_status_gates_transient_statuses_on_safety() {
+    assert!(!should_retry_status(429, false));
     assert!(should_retry_status(429, true));
     // 5xx only for safe (GET/HEAD) requests; a write 500 may have been applied.
     assert!(should_retry_status(503, true));
@@ -290,4 +289,23 @@ fn no_unbounded_response_body_reads_outside_tests() {
         "response bodies must be read through crate::http::read_body_bounded, \
          or the attachment-only bounded extractor; these read unbounded: {offenders:?}",
     );
+}
+
+#[tokio::test]
+async fn retry_transport_keeps_direct_connect_failures_separate_from_statuses() {
+    // Reserve a local port without listening: no server can receive a request,
+    // and another test cannot take the port before the connect attempt.
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let error = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .unwrap()
+        .post(format!("http://{}/", socket.local_addr().unwrap()))
+        .send()
+        .await
+        .unwrap_err();
+    assert!(error.is_connect());
+    assert!(should_retry_transport(&error, false));
+    assert!(should_retry_transport(&error, true));
 }

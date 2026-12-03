@@ -79,17 +79,16 @@ impl BugzillaClient {
     /// Send a request, applying transient-failure retries (429 / 5xx / connect
     /// timeout) with exponential backoff when `--retry` is enabled. Each attempt
     /// also performs the 401 alternate-auth fallback (see [`Self::send_raw`]).
-    /// The status of the final attempt is checked normally, so exhausted retries
-    /// surface the usual `HttpStatus`/`Http` error (exit code 5).
+    /// The final attempt keeps the usual response/error classification.
     pub(super) async fn send(&self, builder: RequestBuilder) -> Result<reqwest::Response> {
-        // A write must not be replayed after a 5xx or read timeout: the server
+        // A write must not be replayed after 429, 5xx or a read timeout: the server
         // may have already applied it, so a retry would duplicate the effect.
         // We gate on `is_safe()` (GET/HEAD), not `is_idempotent()`, because
         // bzr's PUT `Bug.update` is not effect-idempotent — `--work-time` is
         // additive and `--comment` posts atomically, so a replayed PUT could
-        // double-count work or duplicate a comment. 429s and connect failures
-        // are provably un-processed and stay retryable for any method; an
-        // undeterminable method is treated as unsafe.
+        // double-count work or duplicate a comment. Connect errors keep their
+        // separate per-hop rule (see should_retry_transport); an undeterminable
+        // method is treated as unsafe.
         let safe = builder
             .try_clone()
             .and_then(|b| b.build().ok())
