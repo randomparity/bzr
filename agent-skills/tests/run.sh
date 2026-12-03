@@ -51,6 +51,7 @@ run "installer-test.sh"
 run "installer-ps1-test.sh"
 run "installer-cli-compat-test.sh"
 run "macos-staging-test.sh"
+run "linux-staging-test.sh"
 
 # Lint shell sources
 printf '\n== shellcheck/shfmt ==\n'

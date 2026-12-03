@@ -29,6 +29,10 @@ files after confirmed activation. A permission adjustment failure warns while
 leaving the committed skill active. A detached original keeps its previous permissions
 and bytes throughout restoration or retention, including on its descendants. The
 reservation and new stage use owner-private permissions.
+On Linux, the installer verifies that its empty reservation is a directory owned by the
+effective user, with no group or other access, before writing payloads. If that check
+fails, it attempts to remove the empty reservation and reports any cleanup error.
+Select a destination that supports private, user-owned directories.
 On macOS, staging requires an ownership-enabled volume and a destination whose
 inheritable ACL grants access only to the installing user. If volume ownership cannot
 be verified, select an ownership-enabled volume. If another principal has an inheritable

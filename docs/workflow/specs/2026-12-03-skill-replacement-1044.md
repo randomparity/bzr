@@ -39,6 +39,10 @@ transitions. No executable snippets may come from skill contents or archive meta
 The reservation and new stage remain owner-private. Detaching an original preserves its
 permissions and bytes through rollback or retention, including those of nested files.
 Existing readers can retain access to the original at its recovery path on Windows.
+On Linux, the installer verifies that its empty reservation is a directory owned by the
+effective user, with no group or other access, before writing payloads. If that check
+fails, it attempts to remove the empty reservation and reports any cleanup error.
+Select a destination that supports private, user-owned directories.
 On macOS, staging requires an ownership-enabled volume and a destination whose
 inheritable ACL grants access only to the installing user. If volume ownership cannot
 be verified, select an ownership-enabled volume. If another principal has an inheritable

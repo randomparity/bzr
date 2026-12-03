@@ -51,7 +51,30 @@ pub(super) fn reserve_workspace(workspace: &Path) -> Result<()> {
     };
     #[cfg(not(any(unix, windows)))]
     let reservation = fs::create_dir(workspace);
-    reservation.map_err(|error| io_error("reserve private skill workspace", workspace, error))
+    reservation.map_err(|error| io_error("reserve private skill workspace", workspace, error))?;
+    #[cfg(target_os = "linux")]
+    verify_linux_reservation(workspace, rustix::process::geteuid().as_raw())?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn verify_linux_reservation(workspace: &Path, owner: u32) -> Result<()> {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let reason = match fs::symlink_metadata(workspace) {
+        Ok(meta) if meta.is_dir() && meta.uid() == owner && meta.mode() & 0o077 == 0 => {
+            return Ok(());
+        }
+        Ok(_) => "unexpected directory owner, mode, or file type".to_owned(),
+        Err(error) => error.to_string(),
+    };
+    let error = BzrError::DataIntegrity(format!(
+        "cannot verify private reservation '{}': {reason}; select a destination supporting private user-owned directories",
+        workspace.display()
+    ));
+    let cleanup = fs::remove_dir(workspace)
+        .map_err(|cause| io_error("remove empty skill reservation", workspace, cause));
+    Err(with_cleanup_error(error, cleanup))
 }
 
 // Keep secondary diagnostics in the original installer's message format and retain

@@ -1283,6 +1283,43 @@ fn workspace_reservation_preserves_existing_entries() {
     assert_eq!(fs::read(workspace.join("keep")).unwrap(), b"original");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_reservation_requires_current_owner_and_no_group_or_other_access() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let temp = tempfile::tempdir().unwrap();
+    let workspace = temp.path().join("reservation");
+    let owner = rustix::process::geteuid().as_raw();
+    for mode in [0o700, 0o2700, 0] {
+        fs::create_dir(&workspace).unwrap();
+        fs::set_permissions(&workspace, fs::Permissions::from_mode(mode)).unwrap();
+        super::transaction::verify_linux_reservation(&workspace, owner).unwrap();
+        fs::remove_dir(&workspace).unwrap();
+    }
+    for (mode, expected_owner) in [(0o750, owner), (0o701, owner), (0o700, owner ^ 1)] {
+        fs::create_dir(&workspace).unwrap();
+        fs::set_permissions(&workspace, fs::Permissions::from_mode(mode)).unwrap();
+        let err = super::transaction::verify_linux_reservation(&workspace, expected_owner)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("select a destination supporting private user-owned directories"));
+        assert!(!workspace.exists());
+    }
+    fs::write(&workspace, b"ordinary fixture").unwrap();
+    let err = super::transaction::verify_linux_reservation(&workspace, owner)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("remove empty skill reservation"));
+    assert_eq!(fs::read(&workspace).unwrap(), b"ordinary fixture");
+    fs::remove_file(&workspace).unwrap();
+    let err = super::transaction::verify_linux_reservation(&workspace, owner)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("cannot verify private reservation"));
+    assert!(err.contains("remove empty skill reservation"));
+}
+
 #[test]
 fn unreadable_target_at_inspect_cleans_the_stage_and_preserves_the_original() {
     let temp = tempfile::tempdir().unwrap();

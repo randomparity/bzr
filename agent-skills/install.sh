@@ -497,6 +497,15 @@ MACOS_STAGING_ACL
 }
 # END GENERATED REPLACEMENT
 
+private_linux_reservation() {
+  owner=$(id -u) || return 1
+  metadata=$(stat -c '%u:%a:%A' -- "$1") || return 1
+  case "$metadata" in
+  "$owner":0:d* | "$owner":[0-7]00:d* | "$owner":[0-7][0-7]00:d*) return 0 ;;
+  *) return 1 ;;
+  esac
+}
+
 # Install one skill folder into one destination. Returns non-zero on refusal/error.
 install_skill() (
   skill="$1"
@@ -506,6 +515,11 @@ install_skill() (
     printf 'install: cannot reserve private scratch under %s\n' "$2" >&2
     return 1
   }
+  if [ "$platform" = Linux ] && ! private_linux_reservation "$scratch"; then
+    printf "install: cannot verify private reservation '%s'; select a destination supporting private user-owned directories\n" "$scratch" >&2
+    rmdir "$scratch" || printf "install: cannot remove empty reservation '%s'\n" "$scratch" >&2
+    return 1
+  fi
   stage="$scratch/stage"
   aside="$scratch/aside"
   detail=""

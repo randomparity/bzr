@@ -184,6 +184,21 @@ function New-ReplacementWorkspace {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
         & mkdir -m 700 -- $Path
         if ($LASTEXITCODE -ne 0) { throw "mkdir '$Path' exited $LASTEXITCODE" }
+        if ($IsLinux) {
+            try {
+                $owner = & id -u
+                if ($LASTEXITCODE -ne 0) { throw "id exited $LASTEXITCODE" }
+                $metadata = & stat -c '%u:%a:%A' -- $Path
+                if ($LASTEXITCODE -ne 0 -or $metadata -cnotmatch "^${owner}:(0|[0-7]?[0-7]00):d") {
+                    throw 'unexpected directory owner, mode, or file type'
+                }
+            } catch {
+                $reason = "cannot verify private reservation '$Path': $_; select a destination supporting private user-owned directories"
+                try { [IO.Directory]::Delete($Path) }
+                catch { throw "$reason; cannot remove empty reservation: $_" }
+                throw $reason
+            }
+        }
         return
     }
 
