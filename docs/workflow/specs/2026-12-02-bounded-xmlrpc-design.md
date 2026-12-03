@@ -21,7 +21,8 @@ Read boolean text with existing whitespace/entity handling. Accept `1` and
 case-insensitive `true` as true, and `0` and case-insensitive `false` as false.
 Reject other text as `BzrError::XmlRpc("invalid XML-RPC boolean")`.
 Depth failure is `BzrError::XmlRpc("XML-RPC nesting depth exceeded maximum (128)")`.
-Existing callers propagate these errors; protocol types and public entry points stay intact.
+The parser returns these errors to immediate callers. Hybrid XML-RPC-first reads
+retain their existing REST fallback; protocol types and public entry points stay intact.
 
 ## Success
 - Array, struct, mixed and fault paths reject the first value beyond the budget.
