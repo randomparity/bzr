@@ -124,13 +124,34 @@ finally:
     server.server_close()
 PYTHON
 
+fingerprint_capture() {
+  jq -se 'if length == 1 and (.[0] | type == "object") and
+    (.[0].data | type == "object") then .[0].data
+    else error("query show must contain exactly one definition object") end' \
+    "$1" >"$WORK/definition.json" || return $?
+  sh "$weekly/scope-fingerprint.sh" <"$WORK/definition.json"
+}
+
 # Local real CLI output exercises the envelope boundary without contacting Bugzilla.
 for name in before after; do
   "$WORK/bzr" --config "$WORK/config.toml" query save "$name" \
     --product Example --status NEW >"$WORK/save-$name.json"
   "$WORK/bzr" --config "$WORK/config.toml" query show "$name" --json >"$WORK/query.json"
-  jq -e '.data' "$WORK/query.json" >"$WORK/definition.json"
-  sh "$weekly/scope-fingerprint.sh" <"$WORK/definition.json" >"$WORK/fingerprint-$name"
+  fingerprint_capture "$WORK/query.json" >"$WORK/fingerprint-$name"
+done
+for capture in empty whitespace multiple null wrong-type; do
+  case "$capture" in
+  empty) : >"$WORK/capture.json" ;;
+  whitespace) printf ' \n' >"$WORK/capture.json" ;;
+  multiple) cat "$WORK/query.json" "$WORK/query.json" >"$WORK/capture.json" ;;
+  null) printf 'null\n' >"$WORK/capture.json" ;;
+  wrong-type) printf '{"data":[]}\n' >"$WORK/capture.json" ;;
+  esac
+  if fingerprint_capture "$WORK/capture.json" >"$WORK/rejected-fingerprint" 2>"$WORK/capture.err"; then
+    printf 'invalid query capture became a scope identity: %s\n' "$capture" >&2
+    exit 1
+  fi
+  [[ ! -s "$WORK/rejected-fingerprint" ]]
 done
 cmp "$WORK/fingerprint-before" "$WORK/fingerprint-after"
 fingerprint=$(cat "$WORK/fingerprint-before")
@@ -184,7 +205,7 @@ current="$snapshot_root/.staging/after/snapshot.json"
 compare_snapshot "$current" "$WORK/comparison.json"
 jq -e '.baseline == false and .newly_resolved == ["1"]' "$WORK/comparison.json" >/dev/null
 
-for kind in malformed empty whitespace null multiple fields duplicate date rule; do
+for kind in malformed empty whitespace null multiple fields duplicate date rule false-version false-id newline-fingerprint newline-field; do
   mkdir "$snapshot_root/runs/.broken"
   broken="$snapshot_root/runs/.broken/snapshot.json"
   case "$kind" in
@@ -196,6 +217,10 @@ for kind in malformed empty whitespace null multiple fields duplicate date rule;
   fields) jq '.fields += ["priority"]' "$current" >"$broken" ;;
   duplicate) jq '.rules.terminal_statuses=["NEW","NEW"]' "$current" >"$broken" ;;
   date) jq '.created_at="2026-02-30T00:00:00Z"' "$current" >"$broken" ;;
+  false-version) jq '.bzr_schema_version=false' "$current" >"$broken" ;;
+  false-id) jq '.limitations=[{id:false,reason:"unknown"}]' "$current" >"$broken" ;;
+  newline-fingerprint) jq '.scope_fingerprint += "\n"' "$current" >"$broken" ;;
+  newline-field) jq '.fields += ["cf_bad\n"] | .bugs[]["cf_bad\n"]=null' "$current" >"$broken" ;;
   rule) jq '.rules.stale_after_days=10' "$current" >"$broken" ;;
   esac
   for history in mixed damaged-only; do
@@ -213,7 +238,36 @@ for kind in malformed empty whitespace null multiple fields duplicate date rule;
   mv "$WORK/readable-baseline" "$snapshot_root/runs/.before"
   mv "$snapshot_root/runs/.broken" "$WORK/damaged-$kind"
 done
+mkdir -p "$WORK/error-history/a" "$WORK/error-history/z"
+jq '.scope_fingerprint="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' \
+  "$current" >"$WORK/error-history/a/snapshot.json"
+printf '{' >"$WORK/error-history/z/snapshot.json"
+selection_exit=0
+sh "$weekly/select-baseline.sh" "$current" "$WORK/error-history" "$required_fields" \
+  >"$WORK/early-error.out" 2>"$WORK/early-error.err" || selection_exit=$?
+[[ "$selection_exit" -eq 2 && ! -s "$WORK/early-error.out" ]]
+grep -q 'incompatible-history: scope' "$WORK/early-error.err"
+selection_exit=0
+sh "$weekly/select-baseline.sh" "$current" "$WORK/error-history" "$required_fields" \
+  >"$WORK/closed-stderr.out" 2>&- || selection_exit=$?
+[[ "$selection_exit" -eq 3 && ! -s "$WORK/closed-stderr.out" ]]
+[[ $(readlink "$snapshot_root/latest") == runs/.before ]]
+
 if [[ $(id -u) -ne 0 ]]; then
+  mkdir -p "$WORK/blocked-target/run"
+  cp "$snapshot_root/runs/.before/snapshot.json" "$WORK/blocked-target/run/snapshot.json"
+  ln -s "$WORK/blocked-target/run" "$snapshot_root/runs/.linked"
+  chmod 0600 "$WORK/blocked-target"
+  for linked in mixed only; do
+    [[ "$linked" != only ]] || mv "$snapshot_root/runs/.before" "$WORK/readable-baseline"
+    selection_exit=0
+    compare_snapshot "$current" "$WORK/invalid-comparison.json" || selection_exit=$?
+    [[ "$selection_exit" -eq 3 && ! -e "$WORK/invalid-comparison.json" ]]
+  done
+  chmod 0700 "$WORK/blocked-target"
+  compare_snapshot "$current" "$WORK/linked-comparison.json"
+  mv "$WORK/readable-baseline" "$snapshot_root/runs/.before"
+  mv "$snapshot_root/runs/.linked" "$WORK/linked-entry"
   for inaccessible in root child snapshot; do
     case "$inaccessible" in
     root) chmod 0300 "$snapshot_root/runs" ;;
@@ -239,6 +293,13 @@ compare_snapshot "$current" "$WORK/invalid-comparison.json" || selection_exit=$?
 [[ "$selection_exit" -eq 4 ]]
 mv "$WORK/report-contract.jq" "$weekly/report-contract.jq"
 compare_snapshot "$current" "$WORK/comparison.json"
+jq '.data += [.data[0] | .status="NEW"]' "$WORK/bugs.json" >"$WORK/duplicate-rows.json"
+if build_snapshot "$WORK/duplicate-rows.json" 2026-08-28T12:00:00Z \
+  >"$WORK/duplicate-snapshot.json" 2>"$WORK/duplicate.err"; then
+  printf 'conflicting duplicate rows became a snapshot\n' >&2
+  exit 1
+fi
+[[ ! -s "$WORK/duplicate-snapshot.json" ]]
 # jq 1.6 can return 0 on EOF despite -e; no file reader may treat it as data or absence.
 : >"$WORK/empty-producer.json"
 build_exit=0

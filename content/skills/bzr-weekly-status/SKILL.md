@@ -32,7 +32,7 @@ For a named query:
 ```sh
 bzr query show core-weekly --json
 bzr query run core-weekly \
-  --fields id,summary,status,resolution \
+  --fields id,summary,status,resolution --exclude-fields "" \
   --paginate --json
 ```
 
@@ -44,7 +44,7 @@ assigning the stable local query name:
 ```sh
 bzr query save core-weekly --from-url "$URL"
 bzr query run core-weekly \
-  --fields id,summary,status,resolution \
+  --fields id,summary,status,resolution --exclude-fields "" \
   --paginate --json
 ```
 
@@ -71,7 +71,10 @@ before continuing; a failed query is not an empty definition:
 ```sh
 set -eu
 bzr query show core-weekly --json > "$QUERY_JSON"
-jq -e '.data' "$QUERY_JSON" > "$QUERY_DEFINITION"
+jq -se 'if length == 1 and (.[0] | type == "object") and
+  (.[0].data | type == "object") then .[0].data
+  else error("query show must contain exactly one definition object") end' \
+  "$QUERY_JSON" > "$QUERY_DEFINITION"
 FINGERPRINT=$(sh "$SKILL_ROOT/scripts/scope-fingerprint.sh" < "$QUERY_DEFINITION")
 ```
 

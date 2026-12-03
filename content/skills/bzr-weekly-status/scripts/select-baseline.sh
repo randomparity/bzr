@@ -1,11 +1,20 @@
 #!/bin/sh
 set -eu
 
+trap 'exit 3' PIPE
+dimensions=
+report_skipped() {
+  [ -n "$dimensions" ] || return 0
+  printf 'select-baseline: incompatible-history: %s\n' "$dimensions" >&2 || exit 3
+  dimensions=
+}
+
 fail() {
   code=$1
   category=$2
   reason=$3
-  printf 'select-baseline: %s: %s\n' "$category" "$reason" >&2
+  report_skipped
+  printf 'select-baseline: %s: %s\n' "$category" "$reason" >&2 || exit 3
   exit "$code"
 }
 
@@ -66,10 +75,16 @@ best_path=
 best_key=
 skipped='[]'
 for directory in "$runs"/* "$runs"/.[!.]* "$runs"/..?*; do
-  [ -d "$directory" ] || continue
+  if [ ! -d "$directory" ]; then
+    [ ! -L "$directory" ] || [ -e "$directory" ] || fail 3 io-error run-target
+    continue
+  fi
   [ -x "$directory" ] || fail 3 io-error run-search
   candidate=$directory/snapshot.json
-  [ -f "$candidate" ] || fail 2 invalid-input missing-snapshot
+  if [ ! -f "$candidate" ]; then
+    [ ! -L "$candidate" ] || [ -e "$candidate" ] || fail 3 io-error snapshot-target
+    fail 2 invalid-input missing-snapshot
+  fi
   [ "$candidate" -ef "$current" ] && continue
   [ -r "$candidate" ] || fail 3 io-error snapshot-read
   status=0
@@ -88,8 +103,12 @@ for directory in "$runs"/* "$runs"/.[!.]* "$runs"/..?*; do
   esac
   bad=$(printf '%s\n' "$result" | jq -c '.bad') || fail 4 validation-unavailable result
   if [ "$bad" != '[]' ]; then
-    skipped=$(jq -nc --argjson old "$skipped" --argjson new "$bad" \
+    updated=$(jq -nc --argjson old "$skipped" --argjson new "$bad" \
       '$old + $new | unique | sort') || fail 4 validation-unavailable result
+    joined=$(printf '%s\n' "$updated" | jq -r 'join(",")') ||
+      fail 4 validation-unavailable result
+    skipped=$updated
+    dimensions=$joined
     continue
   fi
   created_at=$(printf '%s\n' "$result" | jq -r '.created_at') || fail 4 validation-unavailable result
@@ -101,11 +120,6 @@ for directory in "$runs"/* "$runs"/.[!.]* "$runs"/..?*; do
     best_path=$candidate
   fi
 done
-if [ "$skipped" != '[]' ]; then
-  dimensions=$(printf '%s\n' "$skipped" | jq -r 'join(",")') ||
-    fail 4 validation-unavailable result
-  printf 'select-baseline: incompatible-history: %s\n' "$dimensions" >&2 ||
-    fail 3 io-error diagnostic-write
-fi
+report_skipped
 [ -n "$best_path" ] || exit 1
 printf '%s\n' "$best_path" || fail 3 io-error selected-write
