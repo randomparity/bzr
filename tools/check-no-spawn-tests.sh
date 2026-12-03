@@ -42,9 +42,9 @@ wrong_main=$(new_fixture wrong-main)
 printf '#[tokio::main(flavor = "multi_thread")]\nasync fn main() {}\n' >"$wrong_main/src/main.rs"
 expect_rejected "multi-thread runtime" "$wrong_main"
 
-missing_semantic_guard=$(new_fixture missing-semantic-guard)
-sed -i.bak '/"tokio::task::spawn",/d' "$missing_semantic_guard/clippy.toml"
-expect_rejected "missing semantic spawn guard" "$missing_semantic_guard"
+standalone=$(new_fixture standalone)
+rm "$standalone/clippy.toml"
+expect_allowed "standalone source scan without semantic configuration" "$standalone"
 
 forbidden=(
   'tokio::spawn(async {})'
@@ -81,3 +81,48 @@ ignored=$(new_fixture ignored-paths)
   printf '%s\n' "${forbidden[@]}"
 } >"$ignored/docs/example.md"
 expect_allowed "test and documentation examples" "$ignored"
+
+# Run Cargo from the repository so rust-toolchain.toml selects the same Clippy
+# used for production. Reuse its locked dependency versions, including Tokio.
+repo_root=$(cd "$SCRIPT_DIR/.." && pwd)
+semantic=$(new_fixture semantic)
+cp "$repo_root/Cargo.lock" "$semantic/Cargo.lock"
+{
+  printf '[package]\nname = "no-spawn-policy-probe"\nversion = "0.0.0"\nedition = "2021"\n'
+  printf '[dependencies]\n'
+  sed -n '/^tokio = /{p;q;}' "$repo_root/Cargo.toml"
+} >"$semantic/Cargo.toml"
+
+check_semantic_fixture() {
+  (
+    cd "$repo_root"
+    # The policy already guards LocalRuntime, which requires this fixture-local
+    # cfg. Do not change the application's features or compiler configuration.
+    unset CARGO_ENCODED_RUSTFLAGS
+    export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--cfg tokio_unstable"
+    CLIPPY_CONF_DIR="$semantic" cargo clippy --manifest-path "$semantic/Cargo.toml" \
+      --target-dir "${CARGO_TARGET_DIR:-$repo_root/target}/no-spawn" \
+      --message-format=short -- -D warnings
+  ) >"$semantic/clippy.log" 2>&1
+}
+
+printf 'pub async fn sequential() { std::future::ready(()).await; }\n' >"$semantic/src/lib.rs"
+if ! check_semantic_fixture; then
+  cat "$semantic/clippy.log" >&2
+  echo "expected Clippy to allow sequential code; check the pinned toolchain and dependencies" >&2
+  exit 1
+fi
+
+cp "$SCRIPT_DIR/fixtures/no-spawn.rs" "$semantic/src/lib.rs"
+if check_semantic_fixture; then
+  echo "expected Clippy to reject semantic concurrency probes" >&2
+  exit 1
+fi
+
+while IFS= read -r guard; do
+  if ! rg -Fq "\`$guard\`" "$semantic/clippy.log"; then
+    cat "$semantic/clippy.log" >&2
+    echo "expected Clippy to reject $guard; restore its disallow entry or repair the probe" >&2
+    exit 1
+  fi
+done < <(sed -n 's/^[[:space:]]*\/\/ guard: //p' "$SCRIPT_DIR/fixtures/no-spawn.rs")
