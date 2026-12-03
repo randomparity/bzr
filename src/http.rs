@@ -111,20 +111,18 @@ pub(crate) fn is_retryable_status(status: u16) -> bool {
     status == 429 || (500..600).contains(&status)
 }
 
-/// Whether a response status should actually be retried, given whether the
-/// request is safe (no side effects — GET/HEAD). 429 means the request was
-/// rate-limited before processing, so it is always retryable; a 5xx may have
-/// been applied server-side before the error surfaced, so it is retried only
-/// for safe requests — retrying a write (POST `Bug.create`, PUT `Bug.update`
-/// with `--work-time`/`--comment`) could duplicate the effect.
+/// Whether a response status should be retried for a safe request (GET/HEAD).
+/// Neither 429 nor 5xx proves a write was not applied before the response, so
+/// replaying POST or an additive PUT could duplicate a mutation.
 pub(crate) fn should_retry_status(status: u16, safe: bool) -> bool {
-    status == 429 || (safe && is_retryable_status(status))
+    safe && is_retryable_status(status)
 }
 
-/// Whether a transport-level error should be retried, given whether the request
-/// is safe (GET/HEAD). A connect failure means the server never received the
-/// request, so it is always retryable; a read timeout may have been processed
-/// before the timeout fired, so it is retried only for safe requests.
+/// Whether a transport error should be retried for a request's safety.
+/// A connect error precedes dispatch of the failing hop; retain its separate
+/// retry rule. Earlier redirect/auth hops may already have received a write,
+/// so this classification does not prove whole-operation non-execution.
+/// A read timeout is retried only for safe requests.
 pub(crate) fn should_retry_transport(err: &reqwest::Error, safe: bool) -> bool {
     err.is_connect() || (safe && err.is_timeout())
 }
