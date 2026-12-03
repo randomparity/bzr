@@ -1,6 +1,6 @@
 #![expect(clippy::unwrap_used, clippy::panic)]
 
-use super::{TemplateAction, UpdateArgs};
+use super::{TemplateAction, TemplateFields, UpdateArgs};
 use crate::cli::{Cli, Commands};
 use clap::error::ErrorKind;
 use clap::Parser as _;
@@ -173,5 +173,25 @@ fn parse_template_delete_binds_name() {
     match template_action(&["bzr", "template", "delete", "sec"]) {
         TemplateAction::Delete { name } => assert_eq!(name, "sec"),
         _ => panic!("expected Delete"),
+    }
+}
+
+#[test]
+fn template_fields_detect_each_supplied_update_flag() {
+    use clap::Args as _;
+
+    assert!(TemplateFields::default().is_empty_change());
+    let command = TemplateFields::augment_args(clap::Command::new("fields"));
+    for arg in command.get_arguments() {
+        let flag = format!("--{}", arg.get_long().unwrap());
+        let TemplateAction::Update(update) =
+            template_action(&["bzr", "template", "update", "t", &flag, ""])
+        else {
+            panic!("expected Update");
+        };
+        assert!(
+            !update.fields.is_empty_change(),
+            "{flag} counts as a change"
+        );
     }
 }
