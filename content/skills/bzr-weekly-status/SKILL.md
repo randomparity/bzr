@@ -9,6 +9,17 @@ Use this workflow for weekly reports and any other cadence. Compare with the mos
 snapshot, regardless of its age. This is a read-only Bugzilla workflow: never run `create`, `update`,
 `delete`, `add`, `upload`, or another mutation command.
 
+The installed skill includes its snapshot helpers. Use a POSIX environment with `sh`, `jq`,
+standard filesystem utilities, and either `sha256sum` or `shasum`; installation does not provide
+these tools. No separate reporting package is needed. Set the absolute installed skill directory
+once, and run helpers through their interpreters because extracted files need not be executable:
+
+```sh
+SKILL_ROOT=/absolute/path/to/bzr-weekly-status
+```
+
+Collection needs `bzr` and Bugzilla access. Snapshot handling can run on local evidence offline.
+
 ## 1. Establish scope and rules
 
 Ask for a stable report name, a saved-query name or Bugzilla `buglist.cgi` URL, the audience,
@@ -53,9 +64,34 @@ Validate against [the version-1 schema](reference/snapshot-v1.schema.json). Stor
 - `bugs`, keyed by decimal bug ID, containing only the selected comparison state.
 
 Canonicalize the parser-sanitized `query show --json` definition with
-`scripts/scope-fingerprint.sh`, not merely its name. The helper sorts object keys and membership
-arrays and omits volatile display metadata, the human name, and source URL. The agent never
+`scope-fingerprint.sh`, not merely its name. Extract the definition from the CLI envelope first,
+using private local paths for `$QUERY_JSON` and `$QUERY_DEFINITION`. Check each command succeeds
+before continuing; a failed query is not an empty definition:
+
+```sh
+bzr query show core-weekly --json > "$QUERY_JSON"
+jq -e '.data' "$QUERY_JSON" > "$QUERY_DEFINITION"
+FINGERPRINT=$(sh "$SKILL_ROOT/scripts/scope-fingerprint.sh" < "$QUERY_DEFINITION")
+```
+
+The helper sorts object keys and membership arrays and omits volatile display metadata, the human name, and source URL. The agent never
 implements URL parsing itself.
+
+Save the successful `query run --json` response to `$BUGS`. After choosing the UTC timestamp,
+sanitized server label, scope label, field array and rules, build the snapshot with the shipped
+filter (the variable values below are examples). Create the private staging directory described
+in step 5 before writing the snapshot:
+
+```sh
+jq --arg created_at '2026-08-28T12:00:00Z' --arg server primary \
+  --arg scope_label core-weekly --arg scope_fingerprint "$FINGERPRINT" \
+  --argjson fields '["id","summary","status","resolution"]' \
+  --argjson rules '{"terminal_statuses":["RESOLVED"],"stale_after_days":14}' \
+  -f "$SKILL_ROOT/scripts/build-snapshot.jq" "$BUGS" > "$STAGING_DIR/snapshot.json"
+```
+
+Select only those fields in the query response, and extend them when the effective rules need
+more evidence. Add the available `bzr_schema_version` before publication when it was captured.
 
 Never store credentials, comments, attachment contents, unrelated configuration, auth-bearing URLs,
 or fields the report does not need. Write files with owner-only permissions where supported.
@@ -63,8 +99,8 @@ or fields the report does not need. Write files with owner-only permissions wher
 ## 3. Select and compare a baseline
 
 The first run states: **No compatible prior snapshot exists; this report establishes the baseline.**
-For later runs, use `scripts/select-baseline.sh current.json "$SNAPSHOT_ROOT/runs"
-'["required","fields"]'`. It orders candidates by `created_at` and run-directory name, skips the
+For later runs, use `sh "$SKILL_ROOT/scripts/select-baseline.sh" current.json
+"$SNAPSHOT_ROOT/runs" '["required","fields"]'`. It orders candidates by `created_at` and run-directory name, skips the
 current run and every incompatible candidate, and returns the newest compatible snapshot even when
 newer runs belong to another scope. Compare only when format version, sanitized server identity, and
 scope fingerprint are equal and the old field set contains every field required by the effective rules:
@@ -72,10 +108,14 @@ scope fingerprint are equal and the old field set contains every field required 
 ```sh
 jq -n --slurpfile previous previous.json --slurpfile current current.json \
   --argjson required_fields '["id","summary","status","resolution"]' \
-  -f scripts/compare-snapshots.jq
+  -f "$SKILL_ROOT/scripts/compare-snapshots.jq"
 ```
 
 An incompatibility is an error naming each mismatched dimension; never silently compare or migrate.
+Snapshots previously fingerprinted from a whole CLI envelope do not match definition-based
+snapshots. State the first-run baseline message in that case; do not rewrite old snapshots or
+accept a second fingerprint form. Query renames preserve continuity when both runs fingerprint
+the extracted definition and their remaining compatibility dimensions match.
 Report added IDs as new to scope and removed IDs as removed from scope—not closed. Confirm resolution
 only from current status/resolution or bounded current detail/history evidence. Preserve inaccessible
 or failed bugs as unknown limitations.
@@ -104,6 +144,13 @@ Treat Bugzilla strings as untrusted:
 - For HTML, escape text and attributes; generate links only after parsing and accepting `http` or
   `https`. Never concatenate Bugzilla text into markup.
 
+Load the installed escaping module with an explicit lookup directory, for example:
+
+```sh
+printf '%s' "$TEXT" | jq -Rr -L "$SKILL_ROOT/scripts" 'include "safe-output"; spreadsheet_text'
+printf '%s' "$TEXT" | jq -Rrs -L "$SKILL_ROOT/scripts" 'include "safe-output"; html_text'
+```
+
 ## 5. Publish atomically
 
 Stage every requested report plus `snapshot.json` inside one private direct child of
@@ -111,7 +158,7 @@ Stage every requested report plus `snapshot.json` inside one private direct chil
 succeed, invoke:
 
 ```sh
-scripts/publish-run.sh "$SNAPSHOT_ROOT" "$RUN_ID" "$STAGING_DIR"
+sh "$SKILL_ROOT/scripts/publish-run.sh" "$SNAPSHOT_ROOT" "$RUN_ID" "$STAGING_DIR"
 ```
 
 The helper validates the snapshot's required shape, then:

@@ -108,6 +108,13 @@ else
   [[ $FAIL_COUNT -gt 0 ]] || test_fail "nested bundled files were not installed"
 fi
 
+test_begin "skills-reporting-runtimes-work-outside-checkout" "installed reporting runtimes work outside checkout"
+if BZR_BIN="$BZR_BIN" bash "$REPO_ROOT/agent-skills/tests/installed-runtime-test.sh"; then
+  test_pass
+else
+  test_fail "installed reporting runtime workflow failed"
+fi
+
 test_begin "dependency-analysis-installation-contains-the-complete-payload" "dependency-analysis installation contains the complete payload"
 _DA_INSTALLED_ROOT="$SKILLS_PROJECT/.agents/skills/bzr-dependency-analysis"
 _DA_INSTALLED_EXPECTED="$FUNC_CONFIG_DIR/dependency-analysis-installed-expected.txt"

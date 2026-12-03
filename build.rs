@@ -146,6 +146,7 @@ fn read_symbolic_ref(head: &Path) -> Option<PathBuf> {
 }
 
 fn generate_embedded_skills(manifest_dir: &Path) -> io::Result<()> {
+    // Installed instructions invoke skill-owned reporting programs (ADR 0119).
     let skills_dir = manifest_dir.join("content/skills");
     let files = collect_payload_files(&skills_dir)?;
     let manifest = render_manifest(&files)?;
