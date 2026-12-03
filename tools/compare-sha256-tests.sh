@@ -3,12 +3,13 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-FIXTURES=$(mktemp -d)
-trap 'rm -r "$FIXTURES"' EXIT
 # shellcheck source=tests/functional/compare-sha256.sh
 source "$ROOT/tests/functional/compare-sha256.sh"
+NATIVE_TOOL=$(comparison_sha256_tool)
+NATIVE=$(command -v "$NATIVE_TOOL")
 MAKE=$(command -v make)
-NATIVE=$(command -v sha256sum || command -v shasum)
+FIXTURES=$(mktemp -d)
+trap 'rm -r "$FIXTURES"' EXIT
 EXPECTED=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
 printf abc >"$FIXTURES/input file"
 printf abcd >"$FIXTURES/different"
@@ -82,4 +83,22 @@ PATH="$FIXTURES/both" comparison_sha256 "$FIXTURES/missing" \
   >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
 [[ $status -ne 0 && ! -s $FIXTURES/out ]]
 grep -Fq "$FIXTURES/missing" "$FIXTURES/err"
+mkdir -p "$FIXTURES/non-executable"
+printf '#!/bin/bash\nexit 0\n' >"$FIXTURES/non-executable/sha256sum"
+chmod 644 "$FIXTURES/non-executable/sha256sum"
+expect_failure "$FIXTURES/non-executable" 1
+write_tool "$FIXTURES/non-executable" shasum
+[[ $(PATH="$FIXTURES/non-executable" comparison_sha256 "$FIXTURES/input file") == "$EXPECTED" ]]
+ln -s "$(command -v dirname)" "$FIXTURES/neither/dirname"
+printf '#!/bin/bash\nexit 0\n' >"$FIXTURES/neither/jq"
+chmod +x "$FIXTURES/neither/jq"
+for fixture in compare-sha256-tests.sh compare-config-isolation-tests.sh; do
+  if PATH="$FIXTURES/neither" /bin/bash "$ROOT/tools/$fixture" \
+    >"$FIXTURES/out" 2>"$FIXTURES/err"; then
+    printf '%s accepted missing checksum tools\n' "$fixture" >&2
+    exit 1
+  fi
+  grep -Fq sha256sum "$FIXTURES/err"
+  grep -Fq shasum "$FIXTURES/err"
+done
 printf 'Comparison SHA-256 matrix passed.\n'

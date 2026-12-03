@@ -3,15 +3,17 @@
 set -euo pipefail
 
 comparison_sha256_tool() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    printf 'sha256sum\n'
-  elif command -v shasum >/dev/null 2>&1; then
-    printf 'shasum\n'
-  else
-    printf '%s\n' 'ERROR: comparison requires sha256sum or shasum.' \
-      'Install coreutils or Perl Digest::SHA, then retry.' >&2
-    return 1
-  fi
+  local tool resolved
+  for tool in sha256sum shasum; do
+    resolved=$(command -v "$tool") || continue
+    if declare -F "$tool" >/dev/null || [[ -f $resolved && -x $resolved ]]; then
+      printf '%s\n' "$tool"
+      return 0
+    fi
+  done
+  printf '%s\n' 'ERROR: comparison requires sha256sum or shasum.' \
+    'Install coreutils or Perl Digest::SHA, then retry.' >&2
+  return 1
 }
 
 comparison_sha256() {

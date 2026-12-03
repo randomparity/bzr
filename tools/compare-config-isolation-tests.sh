@@ -9,6 +9,11 @@ command -v jq >/dev/null || {
 }
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=tests/functional/compare-sha256.sh
+source "$ROOT/tests/functional/compare-sha256.sh"
+CHECKSUM_TOOL=$(comparison_sha256_tool)
+export CHECKSUM_NATIVE
+CHECKSUM_NATIVE=$(command -v "$CHECKSUM_TOOL")
 FIXTURES=$(mktemp -d)
 trap 'rm -r "$FIXTURES"' EXIT
 export FIXTURE_CAPTURE_DIR="$FIXTURES/captures"
@@ -55,8 +60,6 @@ cp "$FIXTURES/bin/unused-container-runtime" "$FIXTURES/bin/git"
 for tool in bash dirname mkdir mktemp cp chmod rm jq cksum cut cat grep sed awk cmp; do
   ln -s "$(command -v "$tool")" "$FIXTURES/bin/$tool"
 done
-export CHECKSUM_NATIVE
-CHECKSUM_NATIVE=$(command -v sha256sum || command -v shasum)
 if [[ ${CHECKSUM_NATIVE##*/} == shasum ]]; then
   EXPECTED_CHECKSUM=$("$CHECKSUM_NATIVE" -a 256 "$BZR_BIN")
 else

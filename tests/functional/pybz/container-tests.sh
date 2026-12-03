@@ -7,6 +7,8 @@ set -euo pipefail
 PYBZ_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tests/functional/lib.sh
 source "$PYBZ_DIR/../lib.sh"
+# Captured fixture verdicts must be identical on a terminal and in CI.
+GREEN='' RED='' YELLOW='' CYAN='' RESET=''
 
 assert_equals() {
     local expected="$1"
