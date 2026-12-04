@@ -59,6 +59,7 @@ jobs:
           toolchain: 1.89.0
           components: clippy
       - run: make check-no-spawn
+      - run: make check-build-script
 
   clippy:
     name: Clippy

@@ -126,27 +126,27 @@ fn print_users_json_includes_all_fields() {
 }
 
 fn capture_users(format: OutputFormat, users: &[BugzillaUser]) -> String {
-    let mut buf = Vec::new();
+    let mut io = crate::test_helpers::CapturedIo::new();
     write_users(
         users,
+        UserDetailLevel::Basic,
         format,
         &crate::validation::fields::FieldProjection::none(),
-        None,
-        &mut buf,
+        &mut io.writers(),
     );
-    String::from_utf8(buf).unwrap()
+    io.out_str().to_owned()
 }
 
 fn capture_users_detailed(format: OutputFormat, users: &[BugzillaUser]) -> String {
-    let mut buf = Vec::new();
-    write_users_detailed(
+    let mut io = crate::test_helpers::CapturedIo::new();
+    write_users(
         users,
+        UserDetailLevel::Detailed,
         format,
         &crate::validation::fields::FieldProjection::none(),
-        None,
-        &mut buf,
+        &mut io.writers(),
     );
-    String::from_utf8(buf).unwrap()
+    io.out_str().to_owned()
 }
 
 fn capture_whoami(format: OutputFormat, whoami: &WhoamiOutput) -> String {

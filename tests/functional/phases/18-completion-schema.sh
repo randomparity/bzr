@@ -1,12 +1,12 @@
 # 18-completion-schema
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
 # orchestrator preamble (constants, shared globals, cleanup trap).
-# Reads: none. Creates: none. Local commands — no Bugzilla server needed.
+# Reads: BUG1 and the test/public servers. Creates: none.
 # shellcheck shell=bash
 # shellcheck disable=SC2016
 
 # ══════════════════════════════════════════════════════════════════════
-# Phase 18: Completion & Schema (local commands, no network)
+# Phase 18: Completion & Schema
 # ══════════════════════════════════════════════════════════════════════
 echo "── Phase 18: Completion & Schema ───────────────────────────"
 
@@ -60,6 +60,37 @@ run_bzr schema bug
 if assert_success && assert_json_valid &&
     assert_json '.["$schema"]' "https://json-schema.org/draft/2020-12/schema"; then test_pass; fi
 
+test_begin "schema-bug-nullable-resource-output" "schema bug admits live bug output and nullable summary/status"
+run_bzr_raw schema bug
+if [[ -z "$BUG1" ]]; then
+    test_fail "public bug fixture was not created"
+elif assert_success &&
+    assert_json '.properties.summary.type | sort | join(",")' "null,string" &&
+    assert_json '.properties.status.type | sort | join(",")' "null,string"; then
+    _SCHEMA_BUG_DOC="$FUNC_CONFIG_DIR/bug-schema.json"
+    cp "$BZR_STDOUT" "$_SCHEMA_BUG_DOC"
+    _SCHEMA_BUG_OK=1
+    for _SCHEMA_BUG_SERVER in test public; do
+        run_bzr --server "$_SCHEMA_BUG_SERVER" bug view "$BUG1" --fields id,summary,status,dupe_of
+        if ! { assert_success && assert_json '.id' "$BUG1" &&
+            assert_json 'has("dupe_of") and .dupe_of == null' "true"; }; then
+            _SCHEMA_BUG_OK=0
+            break
+        fi
+        if ! jq -e --slurpfile schema "$_SCHEMA_BUG_DOC" '
+            . as $bug | all("summary", "status", "dupe_of";
+                . as $field | ($bug[$field] | type) as $kind
+                | ($schema[0].properties[$field].type | index($kind)) != null)
+        ' "$BZR_STDOUT" >/dev/null; then
+            test_fail "bug types from $_SCHEMA_BUG_SERVER do not match the published schema"
+            _SCHEMA_BUG_OK=0
+            break
+        fi
+    done
+    if [[ $_SCHEMA_BUG_OK == 1 ]]; then test_pass; fi
+    unset _SCHEMA_BUG_DOC _SCHEMA_BUG_OK _SCHEMA_BUG_SERVER
+fi
+
 test_begin "schema-bug-update-input-valid-draft-2020-12-schema" "schema bug-update-input (valid draft 2020-12 schema)"
 run_bzr schema bug-update-input
 if assert_success && assert_json_valid &&
@@ -98,7 +129,11 @@ if assert_success && assert_json_valid &&
     assert_json '.properties.error.type' "object" &&
     assert_json_exists '.properties.error.required | index("type")' &&
     assert_json_exists '.properties.error.required | index("message")' &&
-    assert_json_exists '.properties.error.required | index("exit_code")'; then test_pass; fi
+    assert_json_exists '.properties.error.required | index("exit_code")' &&
+    assert_json '.properties.error.properties.api_code.description |
+        contains("including XML-RPC faults") and
+        contains("REST errors without a code and XML-RPC fault structs " +
+            "without an integer faultCode use -1.") and contains("protocol errors omit")' "true"; then test_pass; fi
 
 # Error JSON routes to stderr even under --json, so assert there.
 test_begin "schema-unknown-name-input-error-exit-7" "schema unknown name (input error, exit 7)"

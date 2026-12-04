@@ -32,6 +32,14 @@ pub enum UserDetailLevel {
 }
 
 impl UserDetailLevel {
+    pub(crate) const fn from_details(details: bool) -> Self {
+        if details {
+            Self::Detailed
+        } else {
+            Self::Basic
+        }
+    }
+
     const fn include_fields(self) -> &'static str {
         match self {
             Self::Basic => USER_FIELDS_BASIC,
@@ -48,6 +56,22 @@ pub(super) struct UserSearchResponse {
 pub(super) fn encode_path(segment: &str) -> String {
     use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
     utf8_percent_encode(segment, NON_ALPHANUMERIC).to_string()
+}
+
+/// Encode an exact REST resource identifier as a single path segment.
+fn encode_rest_identifier(identifier: &str, resource: &str) -> Result<String> {
+    // The URL parser normalizes whole dot segments even when percent encoded.
+    match identifier {
+        "" | "." | ".." => Err(BzrError::input_field(
+            format!(
+                "{resource} identifier {identifier:?} cannot be used in a REST path. \
+                 Supply a different identifier."
+            ),
+            resource,
+            Some(identifier.to_owned()),
+        )),
+        _ => Ok(encode_path(identifier)),
+    }
 }
 
 pub(crate) fn parse_adjacency_numeric(requested: &str) -> Option<i64> {

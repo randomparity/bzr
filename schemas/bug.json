@@ -10,10 +10,10 @@
       "minimum": 0
     },
     "summary": {
-      "type": "string"
+      "type": ["string", "null"]
     },
     "status": {
-      "type": "string"
+      "type": ["string", "null"]
     },
     "resolution": {
       "type": ["string", "null"]

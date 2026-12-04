@@ -1,5 +1,10 @@
 //! Safe installation of the skill payload embedded in the running binary.
 
+#[path = "replacement.rs"]
+mod replacement;
+#[path = "installer_transaction.rs"]
+mod transaction;
+
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::hash::BuildHasher as _;
@@ -47,7 +52,40 @@ struct ResolvedDestination {
     path: PathBuf,
 }
 
+#[cfg(windows)]
+#[path = "windows_inheritance.rs"]
+mod windows_inheritance;
+
+#[cfg(windows)]
+#[path = "windows_workspace.rs"]
+mod windows_workspace;
+
+#[cfg(windows)]
+#[path = "windows_lock.rs"]
+mod windows_lock;
+
 trait FileOperations {
+    #[cfg(windows)]
+    fn require_persistent_acls(&mut self, destination: &Path) -> std::io::Result<()> {
+        windows_workspace::require_persistent_acls(destination)
+    }
+
+    fn apply_destination_permissions(&mut self, target: &Path) -> std::io::Result<()> {
+        #[cfg(windows)]
+        {
+            windows_inheritance::apply(target)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = target;
+            Ok(())
+        }
+    }
+
+    fn symlink_metadata(&mut self, path: &Path) -> std::io::Result<fs::Metadata> {
+        fs::symlink_metadata(path)
+    }
+
     fn create_dir(&mut self, path: &Path) -> std::io::Result<()>;
     fn write_new(&mut self, path: &Path, bytes: &[u8]) -> std::io::Result<()>;
     fn rename(&mut self, from: &Path, to: &Path) -> std::io::Result<()>;
@@ -96,6 +134,11 @@ fn install_with_ops<O: FileOperations>(
     }
     for destination in &destinations {
         ensure_destination(root, &destination.path, ops)?;
+        #[cfg(windows)]
+        ops.require_persistent_acls(&destination.path)
+            .map_err(|error| io_error("check destination ACL support", &destination.path, error))?;
+        #[cfg(target_os = "macos")]
+        check_macos_staging_permissions(&destination.path)?;
     }
 
     let mut locks = acquire_all_locks(&destinations, ops)?;
@@ -109,7 +152,10 @@ fn install_with_ops<O: FileOperations>(
     for destination in &destinations {
         let mut installed = Vec::new();
         for skill in &skills {
-            if let Err(error) = install_skill(destination, skill, ops, &mut warnings) {
+            if let Err(error) = transaction::install_skill(destination, skill, ops, &mut warnings) {
+                let error = warnings
+                    .iter()
+                    .fold(error, |error, warning| append_detail(error, warning));
                 let error = append_installed(error, &installed_pairs);
                 return Err(release_after_error(error, &mut locks, ops));
             }
@@ -175,11 +221,8 @@ fn destinations_for(
 
 fn preflight_destination(root: &Path, destination: &Path, skills: &[&str]) -> Result<()> {
     validate_components(root, destination)?;
-    if !destination.exists() {
-        return Ok(());
-    }
     for skill in skills {
-        validate_target(&destination.join(skill), skill)?;
+        inspect_target(&destination.join(skill), skill, &mut StdFileOperations)?;
     }
     Ok(())
 }
@@ -190,10 +233,30 @@ fn authoritative_preflight(
     skills: &[&str],
 ) -> Result<()> {
     for destination in destinations {
-        validate_components(root, &destination.path)?;
-        for skill in skills {
-            validate_target(&destination.path.join(skill), skill)?;
-        }
+        preflight_destination(root, &destination.path, skills)?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn check_macos_staging_permissions(destination: &Path) -> Result<()> {
+    let output = std::process::Command::new("/usr/bin/osascript")
+        .args([
+            "-l",
+            "JavaScript",
+            "-e",
+            include_str!("macos_staging.js"),
+            "--",
+        ])
+        .arg(destination)
+        .output()
+        .map_err(|error| io_error("inspect macOS staging permissions", destination, error))?;
+    if !output.status.success() {
+        return Err(BzrError::DataIntegrity(format!(
+            "cannot stage privately in '{}'; select a private destination on an ownership-enabled volume ({})",
+            destination.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
     }
     Ok(())
 }
@@ -216,9 +279,10 @@ fn validate_components(root: &Path, destination: &Path) -> Result<()> {
         };
         current.push(component);
         match fs::symlink_metadata(&current) {
-            Ok(metadata) if metadata.file_type().is_symlink() => {
+            Ok(metadata) if is_link(&metadata) => {
                 return Err(BzrError::DataIntegrity(format!(
-                    "refusing skill destination '{}': component '{}' is a symbolic link",
+                    "refusing skill destination '{}': component '{}' is a symbolic link \
+                     or reparse point",
                     destination.display(),
                     current.display()
                 )));
@@ -259,7 +323,7 @@ fn ensure_destination<O: FileOperations>(
         };
         current.push(component);
         match fs::symlink_metadata(&current) {
-            Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            Ok(metadata) if is_link(&metadata) || !metadata.is_dir() => {
                 return Err(BzrError::DataIntegrity(format!(
                     "refusing destination component changed during creation: '{}'",
                     current.display()
@@ -286,9 +350,9 @@ fn ensure_destination<O: FileOperations>(
 fn validate_concurrently_created_directory(path: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|error| io_error("inspect concurrently created directory", path, error))?;
-    if metadata.file_type().is_symlink() {
+    if is_link(&metadata) {
         return Err(BzrError::DataIntegrity(format!(
-            "refusing concurrently created destination '{}': path is a symbolic link",
+            "refusing concurrently created destination '{}': symbolic link or reparse point",
             path.display()
         )));
     }
@@ -301,51 +365,76 @@ fn validate_concurrently_created_directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn validate_target(target: &Path, skill: &str) -> Result<()> {
-    let metadata = match fs::symlink_metadata(target) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(io_error("inspect skill target", target, error)),
+// Windows directory junctions and other reparse points need not be symbolic links.
+fn is_link(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.file_type().is_symlink()
+    }
+}
+
+fn entry_metadata(
+    path: &Path,
+    ops: &mut impl FileOperations,
+) -> std::io::Result<Option<fs::Metadata>> {
+    match ops.symlink_metadata(path) {
+        Ok(metadata) => Ok(Some(metadata)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// True for a managed directory, false for a genuinely absent target.
+fn inspect_target(target: &Path, skill: &str, ops: &mut impl FileOperations) -> Result<bool> {
+    let Some(metadata) = entry_metadata(target, ops)
+        .map_err(|error| io_error("inspect skill target", target, error))?
+    else {
+        return Ok(false);
     };
-    if metadata.file_type().is_symlink() {
+    if is_link(&metadata) {
         return Err(BzrError::DataIntegrity(format!(
-            "refusing skill target '{}': target is a symbolic link",
+            "refusing skill target '{}': target is a symbolic link or reparse point",
             target.display()
         )));
     }
-    if !metadata.is_dir() || !has_valid_sentinel(target, skill) {
+    if !metadata.is_dir() {
+        return Err(BzrError::DataIntegrity(format!(
+            "refusing foreign skill target '{}': target is not a directory",
+            target.display()
+        )));
+    }
+    if !has_valid_sentinel(target, skill, ops)? {
         return Err(BzrError::DataIntegrity(format!(
             "refusing foreign skill target '{}': ownership sentinel is invalid",
             target.display()
         )));
     }
-    Ok(())
+    Ok(true)
 }
 
-fn has_valid_sentinel(target: &Path, skill: &str) -> bool {
+fn has_valid_sentinel(target: &Path, skill: &str, ops: &mut impl FileOperations) -> Result<bool> {
     let path = target.join(SENTINEL);
-    let Ok(metadata) = fs::symlink_metadata(&path) else {
-        return false;
+    let Some(metadata) = entry_metadata(&path, ops)
+        .map_err(|error| io_error("inspect ownership sentinel", &path, error))?
+    else {
+        return Ok(false);
     };
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return false;
+    if is_link(&metadata) || !metadata.is_file() || metadata.len() > SENTINEL_MAX_BYTES as u64 {
+        return Ok(false);
     }
-    if metadata.len() > SENTINEL_MAX_BYTES as u64 {
-        return false;
-    }
-    let Ok(file) = File::open(path) else {
-        return false;
-    };
+    let file =
+        File::open(&path).map_err(|error| io_error("open ownership sentinel", &path, error))?;
     let mut bytes = Vec::with_capacity(SENTINEL_MAX_BYTES + 1);
-    if file
-        .take((SENTINEL_MAX_BYTES + 1) as u64)
+    file.take((SENTINEL_MAX_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
-        .is_err()
-        || bytes.len() > SENTINEL_MAX_BYTES
-    {
-        return false;
-    }
-    parse_sentinel(&bytes, skill)
+        .map_err(|error| io_error("read ownership sentinel", &path, error))?;
+    Ok(bytes.len() <= SENTINEL_MAX_BYTES && parse_sentinel(&bytes, skill))
 }
 
 fn parse_sentinel(bytes: &[u8], skill: &str) -> bool {
@@ -413,7 +502,6 @@ fn required_sentinel_value_is_valid(fields: &BTreeMap<&str, &str>, key: &str) ->
 struct DestinationLock {
     path: PathBuf,
     pid_file: Option<File>,
-    owned: bool,
 }
 
 impl DestinationLock {
@@ -423,38 +511,31 @@ impl DestinationLock {
     }
 
     fn release<O: FileOperations>(&mut self, ops: &mut O) -> std::io::Result<()> {
-        let cleanup = lock_cleanup_path(&self.path)?;
-        if let Err(error) = fs::rename(&self.path, &cleanup) {
-            self.pid_file.take();
-            self.owned = false;
-            return Err(error);
-        }
-        self.path = cleanup;
-        self.pid_file.take();
-        self.owned = false;
+        let Some(file) = self.pid_file.take() else {
+            return Ok(());
+        };
+        self.path = detach_destination_lock(&self.path, &file)?;
+        drop(file);
         ops.remove_dir_all(&self.path)
     }
 }
 
 impl Drop for DestinationLock {
     fn drop(&mut self) {
-        if self.owned {
-            let cleanup = lock_cleanup_path(&self.path);
-            if let Ok(cleanup) = cleanup {
-                if fs::rename(&self.path, &cleanup).is_ok() {
-                    self.path = cleanup;
-                }
-            }
-            self.pid_file.take();
-            self.owned = false;
-            if self.path.file_name().is_some_and(|name| {
-                name.to_string_lossy()
-                    .starts_with(".bzr-skill.lock.release.")
-            }) {
-                let _ = fs::remove_dir_all(&self.path);
-            }
-        }
+        let _ = self.release(&mut StdFileOperations);
     }
+}
+
+fn detach_destination_lock(path: &Path, file: &File) -> std::io::Result<PathBuf> {
+    let cleanup = lock_cleanup_path(path)?;
+    #[cfg(windows)]
+    windows_lock::detach(path, file, &cleanup)?;
+    #[cfg(not(windows))]
+    {
+        let _ = file;
+        fs::rename(path, &cleanup)?;
+    }
+    Ok(cleanup)
 }
 
 fn lock_cleanup_path(lock_path: &Path) -> std::io::Result<PathBuf> {
@@ -498,7 +579,6 @@ fn create_lock_file(lock_path: PathBuf) -> Result<DestinationLock> {
         Ok(pid_file) => Ok(DestinationLock {
             path: lock_path,
             pid_file: Some(pid_file),
-            owned: true,
         }),
         Err(error) => {
             let _ = fs::remove_dir_all(&lock_path);
@@ -518,14 +598,8 @@ fn recover_or_refuse_existing_lock(lock_path: &Path) -> Result<()> {
     }
     validate_stale_lock_entries(lock_path)?;
     let pid_path = lock_path.join("pid");
-    let pid_metadata = fs::symlink_metadata(&pid_path).map_err(|error| {
-        BzrError::DataIntegrity(format!(
-            "destination is locked at '{}'; PID file '{}' is missing or unreadable: {error}; \
-             remove the lock only after verifying no bzr skills install process is using it",
-            lock_path.display(),
-            pid_path.display()
-        ))
-    })?;
+    let pid_metadata = fs::symlink_metadata(&pid_path)
+        .map_err(|error| unreadable_pid(lock_path, &pid_path, &error))?;
     if pid_metadata.file_type().is_symlink() || !pid_metadata.is_file() {
         return Err(BzrError::DataIntegrity(format!(
             concat!(
@@ -536,7 +610,60 @@ fn recover_or_refuse_existing_lock(lock_path: &Path) -> Result<()> {
             pid_path.display()
         )));
     }
-    let bytes = read_pid_marker(&pid_path, lock_path, pid_metadata.len())?;
+    if pid_metadata.len() > PID_MARKER_MAX_BYTES as u64 {
+        return Err(BzrError::DataIntegrity(format!(
+            "destination lock '{}' PID marker exceeds the maximum of {} bytes",
+            lock_path.display(),
+            PID_MARKER_MAX_BYTES
+        )));
+    }
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&pid_path)
+        .map_err(|error| pid_open_error(lock_path, &pid_path, error))?;
+    match file.try_lock() {
+        Err(TryLockError::WouldBlock) => Err(BzrError::DataIntegrity(format!(
+            "destination is locked at '{}' by a live bzr process",
+            lock_path.display()
+        ))),
+        Err(TryLockError::Error(error)) => {
+            Err(io_error("inspect destination lock", &pid_path, error))
+        }
+        Ok(()) => {
+            validate_locked_pid(&file, &pid_path, lock_path)?;
+            validate_stale_lock_entries(lock_path)?;
+            let cleanup = detach_destination_lock(lock_path, &file)
+                .map_err(|error| io_error("detach stale destination lock", lock_path, error))?;
+            drop(file);
+            validate_stale_lock_entries(&cleanup)?;
+            fs::remove_file(cleanup.join("pid"))
+                .map_err(|error| io_error("remove stale destination lock PID", &cleanup, error))?;
+            fs::remove_dir(&cleanup)
+                .map_err(|error| io_error("remove stale destination lock", &cleanup, error))
+        }
+    }
+}
+
+fn pid_open_error(lock_path: &Path, pid_path: &Path, error: std::io::Error) -> BzrError {
+    // Probe only to classify the failed open. Recovery uses the read/write handle it locks.
+    match File::open(pid_path) {
+        Ok(_) => io_error("inspect destination lock", pid_path, error),
+        Err(read_error) => unreadable_pid(lock_path, pid_path, &read_error),
+    }
+}
+
+fn unreadable_pid(lock_path: &Path, pid_path: &Path, error: &std::io::Error) -> BzrError {
+    BzrError::DataIntegrity(format!(
+        "destination is locked at '{}'; PID file '{}' is missing or unreadable: {error}; \
+         remove the lock only after verifying no bzr skills install process is using it",
+        lock_path.display(),
+        pid_path.display()
+    ))
+}
+
+fn validate_locked_pid(file: &File, pid_path: &Path, lock_path: &Path) -> Result<()> {
+    let bytes = read_pid_bytes(file, pid_path, lock_path)?;
     let pid = std::str::from_utf8(&bytes)
         .ok()
         .map(str::trim_end)
@@ -554,53 +681,7 @@ fn recover_or_refuse_existing_lock(lock_path: &Path) -> Result<()> {
             lock_path.display()
         ))
     })?;
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&pid_path)
-        .map_err(|error| io_error("inspect destination lock", &pid_path, error))?;
-    match file.try_lock() {
-        Err(TryLockError::WouldBlock) => Err(BzrError::DataIntegrity(format!(
-            "destination is locked at '{}' by a live bzr process",
-            lock_path.display()
-        ))),
-        Err(TryLockError::Error(error)) => {
-            Err(io_error("inspect destination lock", &pid_path, error))
-        }
-        Ok(()) => {
-            validate_stale_lock_entries(lock_path)?;
-            let cleanup = lock_cleanup_path(lock_path)
-                .map_err(|error| io_error("prepare stale-lock cleanup", lock_path, error))?;
-            fs::rename(lock_path, &cleanup)
-                .map_err(|error| io_error("detach stale destination lock", lock_path, error))?;
-            drop(file);
-            validate_stale_lock_entries(&cleanup)?;
-            fs::remove_file(cleanup.join("pid"))
-                .map_err(|error| io_error("remove stale destination lock PID", &cleanup, error))?;
-            fs::remove_dir(&cleanup)
-                .map_err(|error| io_error("remove stale destination lock", &cleanup, error))
-        }
-    }
-}
-
-fn read_pid_marker(pid_path: &Path, lock_path: &Path, marker_len: u64) -> Result<Vec<u8>> {
-    if marker_len > PID_MARKER_MAX_BYTES as u64 {
-        return Err(BzrError::DataIntegrity(format!(
-            "destination lock '{}' PID marker exceeds the maximum of {} bytes",
-            lock_path.display(),
-            PID_MARKER_MAX_BYTES
-        )));
-    }
-
-    let file = File::open(pid_path).map_err(|error| {
-        BzrError::DataIntegrity(format!(
-            "destination is locked at '{}'; PID file '{}' is missing or unreadable: {error}; \
-             remove the lock only after verifying no bzr skills install process is using it",
-            lock_path.display(),
-            pid_path.display()
-        ))
-    })?;
-    read_pid_bytes(file, pid_path, lock_path)
+    Ok(())
 }
 
 fn read_pid_bytes<R: std::io::Read>(
@@ -612,15 +693,7 @@ fn read_pid_bytes<R: std::io::Read>(
     reader
         .take((PID_MARKER_MAX_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
-        .map_err(|error| {
-            BzrError::DataIntegrity(format!(
-                "destination is locked at '{}'; PID file '{}' is missing or unreadable: \
-                 {error}; remove the lock only after verifying no bzr skills install process is \
-                 using it",
-                lock_path.display(),
-                pid_path.display()
-            ))
-        })?;
+        .map_err(|error| unreadable_pid(lock_path, pid_path, &error))?;
     if bytes.len() > PID_MARKER_MAX_BYTES {
         return Err(BzrError::DataIntegrity(format!(
             "destination lock PID marker '{}' exceeds the maximum of {} bytes",
@@ -665,28 +738,6 @@ fn acquire_all_locks<O: FileOperations>(
     Ok(locks)
 }
 
-fn install_skill<O: FileOperations>(
-    destination: &ResolvedDestination,
-    skill: &str,
-    ops: &mut O,
-    warnings: &mut Vec<String>,
-) -> Result<()> {
-    let target = destination.path.join(skill);
-    let stage = temporary_path(&destination.path, "stage", skill);
-    fs::create_dir(&stage).map_err(|error| io_error("create skill stage", &stage, error))?;
-    if let Err(error) = write_staged_skill(&stage, skill, ops) {
-        return Err(clean_stage_after_error(error, &stage, ops));
-    }
-    if let Err(error) = ops.before_final_target_check(&target) {
-        let error = io_error("prepare final skill target check", &target, error);
-        return Err(clean_stage_after_error(error, &stage, ops));
-    }
-    if let Err(error) = validate_target(&target, skill) {
-        return Err(clean_stage_after_error(error, &stage, ops));
-    }
-    replace_target(&target, &stage, skill, ops, warnings)
-}
-
 fn write_staged_skill<O: FileOperations>(stage: &Path, skill: &str, ops: &mut O) -> Result<()> {
     for file in embedded::files() {
         let Some(relative) = file.relative_path.strip_prefix(skill) else {
@@ -713,7 +764,7 @@ fn write_staged_skill<O: FileOperations>(stage: &Path, skill: &str, ops: &mut O)
     let entrypoint = stage.join("SKILL.md");
     let metadata = fs::symlink_metadata(&entrypoint)
         .map_err(|error| io_error("verify staged SKILL.md", &entrypoint, error))?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
+    if is_link(&metadata) || !metadata.is_file() {
         return Err(BzrError::DataIntegrity(format!(
             "staged skill is missing a regular SKILL.md: '{}'",
             entrypoint.display()
@@ -740,7 +791,7 @@ fn ensure_stage_parent(stage: &Path, parent: &Path) -> Result<()> {
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 let metadata = fs::symlink_metadata(&current)
                     .map_err(|error| io_error("inspect staged directory", &current, error))?;
-                if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                if is_link(&metadata) || !metadata.is_dir() {
                     return Err(BzrError::DataIntegrity(format!(
                         "staged path is not a directory: '{}'",
                         current.display()
@@ -751,114 +802,6 @@ fn ensure_stage_parent(stage: &Path, parent: &Path) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn replace_target<O: FileOperations>(
-    target: &Path,
-    stage: &Path,
-    skill: &str,
-    ops: &mut O,
-    warnings: &mut Vec<String>,
-) -> Result<()> {
-    let exists = fs::symlink_metadata(target).is_ok();
-    if !exists {
-        return ops
-            .rename(stage, target)
-            .map_err(|error| io_error("activate staged skill", target, error))
-            .map_err(|error| clean_stage_after_error(error, stage, ops));
-    }
-
-    let parent = target.parent().ok_or_else(|| {
-        BzrError::DataIntegrity(format!(
-            "skill target has no parent: '{}'",
-            target.display()
-        ))
-    })?;
-    let aside = temporary_path(parent, "old", skill);
-    if let Err(error) = ops.rename(target, &aside) {
-        let error = io_error("move existing skill aside", target, error);
-        return Err(clean_stage_after_error(error, stage, ops));
-    }
-    if let Err(error) = validate_target(&aside, skill) {
-        return Err(restore_detached_target(
-            error,
-            &DetachedTarget {
-                target,
-                stage,
-                aside: &aside,
-            },
-            "restored foreign content",
-            ops,
-        ));
-    }
-    if let Err(error) = ops.rename(stage, target) {
-        let activation = io_error("activate staged skill", target, error);
-        return Err(restore_detached_target(
-            activation,
-            &DetachedTarget {
-                target,
-                stage,
-                aside: &aside,
-            },
-            "restored previous content",
-            ops,
-        ));
-    }
-    if let Err(error) = ops.remove_dir_all(&aside) {
-        warnings.push(format!(
-            "installed '{skill}' at '{}' but could not remove residual aside '{}': {error}; \
-             verify the installed target, then remove the aside",
-            target.display(),
-            aside.display()
-        ));
-    }
-    Ok(())
-}
-
-struct DetachedTarget<'a> {
-    target: &'a Path,
-    stage: &'a Path,
-    aside: &'a Path,
-}
-
-fn restore_detached_target<O: FileOperations>(
-    failure: BzrError,
-    detached: &DetachedTarget<'_>,
-    restored_detail: &str,
-    ops: &mut O,
-) -> BzrError {
-    match ops.rename(detached.aside, detached.target) {
-        Ok(()) => {
-            let error = append_detail(failure, restored_detail);
-            clean_stage_after_error(error, detached.stage, ops)
-        }
-        Err(restore_error) => append_detail(
-            failure,
-            &format!(
-                "restore failed: {restore_error}; detached content remains at '{}'; staged \
-                 content remains at '{}'",
-                detached.aside.display(),
-                detached.stage.display()
-            ),
-        ),
-    }
-}
-
-fn clean_stage_after_error<O: FileOperations>(
-    error: BzrError,
-    stage: &Path,
-    ops: &mut O,
-) -> BzrError {
-    match ops.remove_dir_all(stage) {
-        Ok(()) => error,
-        Err(cleanup_error) => append_detail(
-            error,
-            &format!(
-                "could not remove residual stage '{}': {cleanup_error}",
-                stage.display()
-            ),
-        ),
-    }
 }
 
 fn temporary_path(parent: &Path, kind: &str, skill: &str) -> PathBuf {

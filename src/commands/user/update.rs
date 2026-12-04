@@ -1,5 +1,6 @@
 use serde::Deserialize;
 
+use crate::commands::runtime::input::from_json;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::mutation::{self, Committed, DryRunPreview};
 use crate::error::{BzrError, Result};
@@ -53,33 +54,21 @@ pub(super) async fn handle(
 }
 
 fn build_params(args: &UpdateArgs<'_>) -> Result<(String, UpdateUserParams)> {
-    let mut input = if let Some(arg) = args.from_json {
-        crate::commands::runtime::input::from_json::read_object::<JsonUpdateUser>(arg)?
-    } else {
-        JsonUpdateUser::default()
-    };
-    let target = crate::commands::runtime::input::from_json::resolve_string_target(
+    let input: JsonUpdateUser = from_json::read_object_or_default(args.from_json)?;
+    let target = from_json::resolve_string_target(
         args.user,
-        input.user.take(),
+        input.user,
         "--from-json object cannot combine positional user with JSON user",
         "--from-json object requires a user",
     )?;
-    crate::commands::runtime::input::from_json::merge_string(&mut input.real_name, args.real_name);
-    crate::commands::runtime::input::from_json::merge_string(&mut input.email, args.email);
-    crate::commands::runtime::input::from_json::merge_copy(
-        &mut input.disable_login,
-        args.disable_login,
+    let denied_text = resolve_login_denied_text(
+        from_json::overlay(args.disable_login, input.disable_login),
+        from_json::overlay(args.login_denied_text, input.login_denied_text).as_deref(),
     );
-    crate::commands::runtime::input::from_json::merge_string(
-        &mut input.login_denied_text,
-        args.login_denied_text,
-    );
-    let denied_text =
-        resolve_login_denied_text(input.disable_login, input.login_denied_text.as_deref());
     let params = UpdateUserParams {
         names: Some(vec![target.clone()]),
-        real_name: input.real_name,
-        email: input.email,
+        real_name: from_json::overlay(args.real_name, input.real_name),
+        email: from_json::overlay(args.email, input.email),
         login_denied_text: denied_text,
     };
     validate_params(&params)?;
