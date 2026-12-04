@@ -2310,7 +2310,8 @@ bzr --json config rename-server old-name new-name
 
 ### `bzr config show`
 
-Display the current configuration (API keys are masked). Supports `--json` for structured output.
+Display the current configuration. Inline API keys and tokens appear as `***` in table,
+JSON, and NDJSON output.
 
 The `Auth Source` field (and `auth_method_source` in JSON) is **display-only**: it reports how
 the persisted `auth_method` was determined (`pinned`, `detected`, or `unstamped`) and must not
