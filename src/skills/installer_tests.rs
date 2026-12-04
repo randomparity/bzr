@@ -1117,7 +1117,7 @@ fn lock_release_cannot_remove_a_successor_lock_generation() {
         panic!("successor lock must prevent acquisition");
     };
     assert!(
-        contention.to_string().contains("by a live bzr process"),
+        contention.to_string().ends_with(" by a live bzr process"),
         "{contention}"
     );
     successor.release(&mut TestOps::new(Failure::None)).unwrap();

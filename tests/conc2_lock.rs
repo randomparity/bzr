@@ -192,14 +192,25 @@ fn real_skills_install_refuses_a_helper_held_destination_lock() {
     wait_for_or_stop(&ready, &mut child);
 
     let output = Command::new(env!("CARGO_BIN_EXE_bzr"))
-        .args(["skills", "install", "--agent", "standard", "--project"])
+        .args([
+            "--output",
+            "table",
+            "skills",
+            "install",
+            "--agent",
+            "standard",
+            "--project",
+        ])
         .arg(project.path())
         .output()
         .expect("run real bzr binary");
 
     assert_eq!(output.status.code(), Some(10));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("by a live bzr process"), "{stderr}");
+    assert!(
+        stderr.trim_end().ends_with(" by a live bzr process"),
+        "{stderr}"
+    );
     assert!(
         child.try_wait().unwrap().is_none(),
         "helper must retain ownership"
