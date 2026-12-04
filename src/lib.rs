@@ -125,6 +125,14 @@ pub mod fuzz {
 ///
 /// This is the shared dispatch logic used by both the binary (`main.rs`)
 /// and integration tests, ensuring they exercise the same code paths.
+///
+/// Dispatch clears any prior redaction context on entry and clears its own
+/// context before returning success.
+///
+/// If dispatch fails, materialize the final error output using the error's
+/// `Display` implementation on the same thread. Then call
+/// `bzr::error::clear_error_redaction_context()` on that thread before the next
+/// dispatch. Call the cleanup hook even if you discard the error.
 pub async fn dispatch(
     cli: &cli::Cli,
     format: types::OutputFormat,
