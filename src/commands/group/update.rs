@@ -1,5 +1,6 @@
 use serde::Deserialize;
 
+use crate::commands::runtime::input::from_json;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::mutation::{self, Committed, DryRunPreview};
 use crate::error::{BzrError, Result};
@@ -49,25 +50,16 @@ pub(super) async fn handle(
 }
 
 fn build_params(args: &UpdateArgs<'_>) -> Result<(String, UpdateGroupParams)> {
-    let mut input = if let Some(arg) = args.from_json {
-        crate::commands::runtime::input::from_json::read_object::<JsonUpdateGroup>(arg)?
-    } else {
-        JsonUpdateGroup::default()
-    };
-    let target = crate::commands::runtime::input::from_json::resolve_string_target(
+    let input: JsonUpdateGroup = from_json::read_object_or_default(args.from_json)?;
+    let target = from_json::resolve_string_target(
         args.group,
-        input.group.take(),
+        input.group,
         "--from-json object cannot combine positional group with JSON group",
         "--from-json object requires a group",
     )?;
-    crate::commands::runtime::input::from_json::merge_string(
-        &mut input.description,
-        args.description,
-    );
-    crate::commands::runtime::input::from_json::merge_copy(&mut input.is_active, args.is_active);
     let params = UpdateGroupParams {
-        description: input.description,
-        is_active: input.is_active,
+        description: from_json::overlay(args.description, input.description),
+        is_active: from_json::overlay(args.is_active, input.is_active),
     };
     validate_params(&params)?;
     Ok((target, params))

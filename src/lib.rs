@@ -125,6 +125,14 @@ pub mod fuzz {
 ///
 /// This is the shared dispatch logic used by both the binary (`main.rs`)
 /// and integration tests, ensuring they exercise the same code paths.
+///
+/// Dispatch clears any prior redaction context on entry and clears its own
+/// context before returning success.
+///
+/// If dispatch fails, materialize the final error output using the error's
+/// `Display` implementation on the same thread. Then call
+/// `bzr::error::clear_error_redaction_context()` on that thread before the next
+/// dispatch. Call the cleanup hook even if you discard the error.
 pub async fn dispatch(
     cli: &cli::Cli,
     format: types::OutputFormat,
@@ -236,11 +244,10 @@ fn ensure_dry_run_supported(
     if capabilities.supports_dry_run() {
         return Ok(());
     }
-    Err(error::BzrError::input(
-        "--dry-run is only supported for bug create/update/clone/resolve/close/reopen/dup, \
-     product create/update, component create/update, user create/update, and group create/update"
-            .into(),
-    ))
+    Err(error::BzrError::input(format!(
+        "--dry-run is only supported for {}",
+        commands::runtime::invocation::capabilities::DRY_RUN_COMMANDS
+    )))
 }
 
 fn command_capabilities(

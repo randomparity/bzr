@@ -6,11 +6,13 @@ use crate::config::{
     CredentialSource, KeyringAccount, AUTH_METHOD_SOURCE_DETECTED, AUTH_METHOD_SOURCE_PINNED,
 };
 use crate::output::formatting::{
-    escape_terminal_controls, mask_api_key, write_field, write_formatted, write_optional_field,
+    escape_terminal_controls, write_field, write_formatted, write_optional_field,
 };
 use crate::output::result_types::{ActionKind, ResourceKind};
 use crate::types::output::OutputFormat;
 use crate::types::transport::AuthMethod;
+
+const CREDENTIAL_MASK: &str = "***";
 
 fn auth_display(auth_method: Option<&AuthMethod>) -> String {
     auth_method.map_or_else(
@@ -101,8 +103,8 @@ pub struct ServerDisplayInfo {
 impl ServerDisplayInfo {
     fn from_config(srv: &crate::config::ServerConfig) -> Self {
         let (api_key, api_key_source) = match srv.credential_source() {
-            Ok(Some(CredentialSource::Inline(api_key))) => {
-                (mask_api_key(api_key), DisplayCredentialSource::Inline)
+            Ok(Some(CredentialSource::Inline(_))) => {
+                (CREDENTIAL_MASK.to_string(), DisplayCredentialSource::Inline)
             }
             Ok(Some(CredentialSource::EnvVar(var_name))) => {
                 (var_name.to_string(), DisplayCredentialSource::Env)
@@ -118,8 +120,8 @@ impl ServerDisplayInfo {
                 };
                 (display, DisplayCredentialSource::Keyring)
             }
-            Ok(Some(CredentialSource::Token(token))) => {
-                (mask_api_key(token), DisplayCredentialSource::Token)
+            Ok(Some(CredentialSource::Token(_))) => {
+                (CREDENTIAL_MASK.to_string(), DisplayCredentialSource::Token)
             }
             Ok(None) => ("none".to_string(), DisplayCredentialSource::None),
             Err(_) => (

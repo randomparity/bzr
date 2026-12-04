@@ -23,7 +23,7 @@ impl CommandCapabilities {
     }
 
     #[must_use]
-    pub(crate) const fn dry_run_mutation(command_name: &'static str) -> Self {
+    const fn dry_run_mutation(command_name: &'static str) -> Self {
         Self {
             supports_dry_run: true,
             credential_requirement: Some(command_name),
@@ -39,4 +39,35 @@ impl CommandCapabilities {
     pub(crate) const fn credential_requirement(self) -> Option<&'static str> {
         self.credential_requirement
     }
+}
+
+// Each declaration supplies both the dispatch capability and its advertised name.
+macro_rules! dry_run_capabilities {
+    ($first:ident = $first_name:literal, $($command:ident = $name:literal),+ $(,)?) => {
+        impl CommandCapabilities {
+            pub(crate) const $first: Self = Self::dry_run_mutation($first_name);
+            $(pub(crate) const $command: Self = Self::dry_run_mutation($name);)+
+        }
+
+        pub(crate) const DRY_RUN_COMMANDS: &str = concat!($first_name, $(", ", $name),+);
+    };
+}
+
+dry_run_capabilities! {
+    BUG_CREATE = "bug create",
+    BUG_CLONE = "bug clone",
+    BUG_UPDATE = "bug update",
+    BUG_EXTERNAL_BUG = "bug external-bug",
+    BUG_RESOLVE = "bug resolve",
+    BUG_CLOSE = "bug close",
+    BUG_REOPEN = "bug reopen",
+    BUG_DUP = "bug dup",
+    PRODUCT_CREATE = "product create",
+    PRODUCT_UPDATE = "product update",
+    COMPONENT_CREATE = "component create",
+    COMPONENT_UPDATE = "component update",
+    USER_CREATE = "user create",
+    USER_UPDATE = "user update",
+    GROUP_CREATE = "group create",
+    GROUP_UPDATE = "group update",
 }

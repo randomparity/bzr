@@ -1,5 +1,6 @@
 use serde::Deserialize;
 
+use crate::commands::runtime::input::from_json;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::mutation::{self, Committed, DryRunPreview};
 use crate::error::Result;
@@ -49,24 +50,14 @@ pub(super) async fn handle(
 }
 
 fn build_params(args: &CreateArgs<'_>) -> Result<CreateGroupParams> {
-    let mut input = if let Some(arg) = args.from_json {
-        crate::commands::runtime::input::from_json::read_object::<JsonCreateGroup>(arg)?
-    } else {
-        JsonCreateGroup::default()
-    };
-    crate::commands::runtime::input::from_json::merge_string(&mut input.name, args.name);
-    crate::commands::runtime::input::from_json::merge_string(
-        &mut input.description,
-        args.description,
-    );
-    crate::commands::runtime::input::from_json::merge_copy(&mut input.is_active, args.is_active);
+    let input: JsonCreateGroup = from_json::read_object_or_default(args.from_json)?;
     Ok(CreateGroupParams {
-        name: crate::commands::runtime::input::from_json::required_string(input.name, "name")?,
-        description: crate::commands::runtime::input::from_json::required_string(
-            input.description,
+        name: from_json::required_string(from_json::overlay(args.name, input.name), "name")?,
+        description: from_json::required_string(
+            from_json::overlay(args.description, input.description),
             "description",
         )?,
-        is_active: input.is_active.unwrap_or(true),
+        is_active: from_json::overlay(args.is_active, input.is_active).unwrap_or(true),
     })
 }
 

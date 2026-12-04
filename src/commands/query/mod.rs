@@ -3,18 +3,17 @@
 //! Query operations (save/list/show/delete) are pure local file I/O.
 //! Only `run` requires a network client.
 
-use crate::cli::QueryAction;
+use crate::cli::{DeleteArgs, QueryAction, ShowArgs};
 use crate::commands::runtime::invocation::CommandContext;
+use crate::commands::runtime::saved;
 use crate::config::Config;
 use crate::error::Result;
+use crate::output::resources::query::{write_query_detail, write_query_list, write_query_saved};
 use crate::output::writers::Writers;
 use crate::types::query::SavedQuery;
 
-mod delete;
-mod list;
 mod run;
 mod save;
-mod show;
 mod update;
 
 pub(crate) async fn execute(
@@ -24,10 +23,26 @@ pub(crate) async fn execute(
 ) -> Result<()> {
     match action {
         QueryAction::Save(args) => save::handle(args, ctx, w),
-        QueryAction::List => list::handle(ctx, w),
-        QueryAction::Show(args) => show::handle(args, ctx, w),
+        QueryAction::List => saved::list(
+            ctx,
+            |config| &config.queries,
+            |entries| write_query_list(entries, ctx.format(), w.out),
+        ),
+        QueryAction::Show(ShowArgs { name }) => saved::show(
+            ctx,
+            "query",
+            name,
+            |config| &config.queries,
+            |value| write_query_detail(name, value, ctx.format(), w.out),
+        ),
         QueryAction::Update(args) => update::handle(args, ctx, w),
-        QueryAction::Delete(args) => delete::handle(args, ctx, w),
+        QueryAction::Delete(DeleteArgs { name }) => saved::delete(
+            ctx,
+            "query",
+            name,
+            |config| &mut config.queries,
+            || write_query_saved(name, "Deleted", ctx.format(), w.out),
+        ),
         QueryAction::Run(args) => run::handle(args, ctx, w).await,
     }
 }
@@ -80,3 +95,12 @@ fn saved_query_from_url(
 #[cfg(test)]
 #[path = "mod_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod delete_tests;
+
+#[cfg(test)]
+mod list_tests;
+
+#[cfg(test)]
+mod show_tests;

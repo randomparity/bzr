@@ -157,6 +157,42 @@ async fn product_update_from_json_rejects_positional_and_json_target() {
     );
 }
 
+#[test]
+fn product_update_from_json_preserves_validation_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cases = [
+        (
+            r#"{"name":"FromJson","description":42}"#,
+            Some("FromCli"),
+            Some("FromCli"),
+            "invalid type",
+        ),
+        (
+            r#"{"name":"FromJson"}"#,
+            Some("FromCli"),
+            None,
+            "cannot combine positional product name with JSON name",
+        ),
+        (r#"{"name":null}"#, None, None, "requires a product name"),
+    ];
+    for (json, name, description, expected) in cases {
+        let input = write_json_file(&tmp, json);
+        let error = super::build_params(&super::UpdateArgs {
+            from_json: Some(&input),
+            name,
+            description,
+            default_milestone: None,
+            is_open: None,
+        })
+        .unwrap_err();
+        assert!(
+            matches!(&error, crate::error::BzrError::InputValidation { message, .. }
+                if message.contains(expected)),
+            "{json}: {error}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn product_update_without_fields_is_rejected() {
     let (_mock, _tmp, config_path) = setup_isolated_env().await;
