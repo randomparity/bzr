@@ -70,6 +70,23 @@ terminal is required; the piped form must pass `--agent`). Other flags:
 `--dry-run`, `--force` (overwrite a foreign same-named folder), `--uninstall`,
 `--list`. Windows: `install.ps1` with the same options.
 
+Run one installer at a time per destination. Force only permits replacing a foreign
+directory. Regular files and symlinks are refused. If a move has an uncertain
+outcome, the installer preserves recoverable bytes and reports their locations.
+On Windows the installed skill and its contents inherit destination permissions after
+activation. Permission and backup cleanup failures each produce a warning and leave
+the installed skill active.
+A restored or retained original keeps its previous permissions, including on Windows.
+Existing readers can retain access to the reported recovery path.
+On Linux, the installer verifies that its empty reservation is a directory owned by the
+effective user, with no group or other access, before writing payloads. If that check
+fails, it attempts to remove the empty reservation and reports any cleanup error.
+Select a destination that supports private, user-owned directories.
+On macOS, staging requires an ownership-enabled volume and a destination whose
+inheritable ACL grants access only to the installing user. If volume ownership cannot
+be verified, select an ownership-enabled volume. If another principal has an inheritable
+allow entry, use a private destination or adjust its inheritable grants before installing.
+
 The skills call the real `bzr` binary — install it from
 <https://github.com/randomparity/bzr> if you have not.
 

@@ -241,10 +241,13 @@ output.
   parse it right", never that the shape matches a live server. Two rules,
   no exceptions:
 
-  - **Runtime estimate** — `make functional-test` takes approximately 10
-    minutes on a warm local Docker/Podman setup. Allow additional time for
-    container image pulls or slower hosts. `make functional-test-all` runs
-    every supported Bugzilla version and takes longer accordingly.
+  - **Runtime estimate** — `make functional-test-all` runs every supported
+    Bugzilla version concurrently and took about 3.5 minutes on a warm local
+    Podman setup (observed 2026-12-03); `make functional-test` runs one of
+    those versions. Allow additional time for container image builds or
+    slower hosts. The images serve Bugzilla through mod_perl; an image built
+    before that change still serves plain CGI and runs several times slower
+    until rebuilt (`BZR_BZ_VERSION=<version> make functional-build`).
   - **Any user-facing change** — a new or changed command, subcommand, flag,
     output shape, exit code, or published schema — **must add or extend a phase
     script** under `tests/functional/phases/` exercising it against a real
