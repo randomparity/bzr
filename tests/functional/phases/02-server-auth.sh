@@ -595,7 +595,9 @@ import time
 mode, marker = sys.argv[1:]
 marker = pathlib.Path(marker)
 if mode == "child":
-    marker.with_suffix(".pid").write_text(str(os.getpid()))
+    temporary = marker.with_suffix(".tmp")
+    temporary.write_text(str(os.getpid()))
+    temporary.replace(marker.with_suffix(".pid"))
     end = time.monotonic() + 45
     tick = 0
     while not marker.with_suffix(".stop").exists() and time.monotonic() < end:
@@ -616,7 +618,7 @@ else:
 PYTHON
 
 _credential_lifetime() {
-  local mode="$1" marker="$_CC_DIR/$1" argv alive=0 attempt
+  local mode="$1" marker="$_CC_DIR/$1" argv alive
   argv=$(jq -cn --arg script "$_CC_LIFETIME" --arg mode "$mode" --arg marker "$marker" \
     '["python3",$script,$mode,$marker]')
   _run_credential_fixture config set-server dynamic --url "$BZ_URL" \
@@ -624,12 +626,32 @@ _credential_lifetime() {
   assert_success || return 1
   _run_credential_fixture --server dynamic whoami
   # Observe actual process existence, independently of the CLI's bounded return.
-  for ((attempt = 0; attempt < 100; attempt++)); do
-    alive=0
-    if [[ -s $marker.pid ]] && kill -0 "$(cat "$marker.pid")" 2>/dev/null; then alive=1; fi
-    if [[ $mode == service || $alive -eq 0 ]]; then break; fi
-    sleep 0.01
-  done
+  if ! alive=$(python3 - "$marker.pid" "$mode" <<'PYTHON'
+import os
+import pathlib
+import sys
+import time
+
+pid = int(pathlib.Path(sys.argv[1]).read_text())
+if pid <= 0:
+    raise ValueError("fixture must publish a positive PID")
+end = time.monotonic() + 1
+while True:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        print(0)
+        break
+    if sys.argv[2] == "service" or time.monotonic() >= end:
+        print(1)
+        break
+    time.sleep(0.01)
+PYTHON
+  ); then
+    touch "$marker.stop"
+    test_fail "could not observe the published fixture process"
+    return 1
+  fi
   touch "$marker.stop"
   if [[ $mode == service ]]; then
     assert_success && assert_json '.auth_mode' api_key || return 1

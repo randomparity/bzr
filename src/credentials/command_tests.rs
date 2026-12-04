@@ -142,15 +142,13 @@ mod unix {
 #[cfg(unix)]
 #[tokio::test]
 async fn credential_command_cancellation_reaps_child_and_consumes_attempt() {
-    use std::process::Stdio;
     use std::time::Duration;
-    use tokio::process::Command;
-    let dir = tempfile::tempdir().expect("private fixture directory");
-    let marker = dir.path().join("pid");
+    let fixture = LifetimeFixture::new();
+    let marker = fixture.directory.path().join("direct");
     let args = vec![
         "/bin/sh".into(),
         "-c".into(),
-        "echo $$ > \"$1\"; exec sleep 30".into(),
+        r#"echo $$ > "$1.tmp" && mv "$1.tmp" "$1" && exec sleep 30"#.into(),
         "helper".into(),
         marker.to_str().expect("UTF-8 fixture path").into(),
     ];
@@ -161,14 +159,7 @@ async fn credential_command_cancellation_reaps_child_and_consumes_attempt() {
     )
     .await
     .is_err());
-    let pid = std::fs::read_to_string(&marker).expect("helper started");
-    let alive = Command::new("/bin/kill")
-        .args(["-0", pid.trim()])
-        .stderr(Stdio::null())
-        .status()
-        .await
-        .expect("query child lifetime");
-    assert!(!alive.success());
+    assert!(!fixture.alive("direct"));
     assert!(cache
         .resolve("work", "https://one.test", &args)
         .await
@@ -191,8 +182,12 @@ impl LifetimeFixture {
     fn argv(&self, completion: &str) -> Vec<String> {
         // Both processes have an independent deadline, including on a red test run.
         let script = format!(
-            r#"echo $$ > "$1/direct"
-/bin/sh -c 'echo $$ > "$1/descendant"; n=0; while [ ! -f "$1/stop" ] && [ "$n" -lt 160 ]; do n=$((n+1)); sleep 0.05; done' fixture "$1" {completion}"#
+            r#"echo $$ > "$1/direct.tmp" && mv "$1/direct.tmp" "$1/direct" || exit 1
+/bin/sh -c '
+    echo $$ > "$1/descendant.tmp" && mv "$1/descendant.tmp" "$1/descendant" || exit 1
+    n=0
+    while [ ! -f "$1/stop" ] && [ "$n" -lt 160 ]; do n=$((n+1)); sleep 0.05; done
+' fixture "$1" {completion}"#
         );
         vec![
             "/bin/sh".into(),
@@ -203,24 +198,39 @@ impl LifetimeFixture {
         ]
     }
 
+    fn pid(&self, name: &str) -> Option<rustix::process::Pid> {
+        let contents = std::fs::read_to_string(self.directory.path().join(name));
+        if let Err(error) = &contents {
+            assert_eq!(
+                error.kind(),
+                std::io::ErrorKind::NotFound,
+                "read fixture {name}: {error}"
+            );
+            return None;
+        }
+        contents
+            .ok()?
+            .trim()
+            .parse::<i32>()
+            .ok()
+            .filter(|pid| *pid > 0)
+            .and_then(rustix::process::Pid::from_raw)
+    }
+
     fn alive(&self, name: &str) -> bool {
-        let pid = std::fs::read_to_string(self.directory.path().join(name))
-            .expect("fixture recorded its pid");
-        std::process::Command::new("/bin/kill")
-            .args(["-0", pid.trim()])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .expect("query fixture liveness")
-            .success()
+        let pid = self.pid(name).expect("fixture published a positive pid");
+        match rustix::process::test_kill_process(pid) {
+            Ok(()) => true,
+            Err(error) => {
+                assert_eq!(error, rustix::io::Errno::SRCH, "query fixture {name}");
+                false
+            }
+        }
     }
 
     fn ready(&self, exited: bool) -> bool {
-        use rustix::process::{waitid, Pid, WaitId, WaitIdOptions};
-        let direct = std::fs::read_to_string(self.directory.path().join("direct"))
-            .ok()
-            .and_then(|value| value.trim().parse::<i32>().ok())
-            .and_then(Pid::from_raw);
-        let Some(pid) = direct else {
+        use rustix::process::{waitid, WaitId, WaitIdOptions};
+        let (Some(pid), Some(_)) = (self.pid("direct"), self.pid("descendant")) else {
             return false;
         };
         let observed = waitid(
@@ -238,7 +248,7 @@ impl LifetimeFixture {
                 true
             }
         };
-        self.directory.path().join("descendant").exists() && direct_exited == exited
+        direct_exited == exited
     }
 
     async fn assert_dead(&self, name: &str) {
@@ -257,6 +267,27 @@ impl Drop for LifetimeFixture {
         std::fs::write(self.directory.path().join("stop"), []).expect("stop fixture");
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn credential_command_fixture_waits_for_a_complete_descendant_pid() {
+    let fixture = LifetimeFixture::new();
+    let mut direct = std::process::Command::new("/bin/cat")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("start direct fixture");
+    std::fs::write(
+        fixture.directory.path().join("direct"),
+        direct.id().to_string(),
+    )
+    .expect("publish direct fixture pid");
+    std::fs::write(fixture.directory.path().join("descendant"), [])
+        .expect("create incomplete marker");
+    let premature = fixture.ready(false);
+    drop(direct.stdin.take());
+    direct.wait().expect("reap direct fixture");
+    assert!(!premature, "an empty descendant marker announced readiness");
 }
 
 #[cfg(unix)]
@@ -324,7 +355,7 @@ async fn credential_command_success_and_ordinary_errors_preserve_attached_servic
         }
         // Wait for the service's startup independently of the direct child's exit.
         for _ in 0..100 {
-            if fixture.directory.path().join("descendant").exists() {
+            if fixture.pid("descendant").is_some() {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
