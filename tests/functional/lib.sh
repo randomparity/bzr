@@ -315,7 +315,9 @@ trap _cleanup_tmpfiles EXIT
 # completion scripts, NDJSON, raw download bytes, table text) is copied through
 # verbatim. $BZR_STDOUT_RAW always keeps the literal bytes for envelope checks.
 _project_envelope() {
-    if jq -e 'type=="object" and has("schema_version") and has("data")' \
+    if [[ -f $BZR_STDOUT_RAW && -r $BZR_STDOUT_RAW && ! -s $BZR_STDOUT_RAW ]]; then
+        : >"$BZR_STDOUT"
+    elif jq -e 'type=="object" and has("schema_version") and has("data")' \
         "$BZR_STDOUT_RAW" >/dev/null 2>&1; then
         jq '.data' "$BZR_STDOUT_RAW" >"$BZR_STDOUT"
     else

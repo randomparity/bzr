@@ -34,7 +34,8 @@ test_begin "credentialless-read-is-enveloped" "credentialless read is enveloped"
 run_bzr_raw --json --server-url "$BZ_URL" server info
 if assert_success &&
     assert_raw_json '.schema_version' "$SCHEMA_VERSION" &&
-    assert_raw_json '.data.version != null' "true"; then test_pass; fi
+    assert_raw_json '.data.version != null' "true" &&
+    assert_json_exists '.version'; then test_pass; fi
 
 # --output ndjson stays bare: no top-level schema_version envelope.
 test_begin "ndjson-output-is-not-enveloped" "ndjson output is not enveloped"
@@ -48,6 +49,7 @@ if assert_success &&
 test_begin "json-error-body-is-structured-on-stderr" "--json error body is structured on stderr (#482)"
 run_bzr bug list --created-since notadate
 if assert_exit_code 7 &&
+    assert_stdout_empty &&
     assert_stderr_json '.schema_version' "$SCHEMA_VERSION" &&
     assert_stderr_json '.error.type' "input" &&
     assert_stderr_json '.error.exit_code' "7"; then test_pass; fi
