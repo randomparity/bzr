@@ -575,6 +575,7 @@ async fn quicksearch_connection_preserves_explicit_selection() {
         Mock::given(method("GET"))
             .and(path("/rest/version"))
             .respond_with(ResponseTemplate::new(404))
+            .expect(u64::from(!(cached || profile_pin)))
             .mount(&mock)
             .await;
         Mock::given(method("GET"))
