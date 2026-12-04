@@ -2327,10 +2327,10 @@ from `"header"` to `"query_param"` in the named server's TOML entry and keep
 `auth_method_source = "pinned"`. This preserves its credential source and TLS settings.
 Fresh unpinned profiles use existing auth detection.
 
-The `Auth Source` field (and `auth_method_source` in JSON) is **display-only**: it reports how
-the persisted `auth_method` was determined (`pinned`, `detected`, or `unstamped`) and must not
-be written back into a config file — the persisted marker is the raw generation string, and a
-copied-back label is treated as unstamped (one extra detection round-trip).
+The `Auth Source` field (`auth_method_source` in JSON) displays `pinned`, `detected`, or
+`unstamped`. The persisted marker for an explicit pin is also `pinned`. Detection stores a
+generation marker in TOML. Copying the display label `detected` into the file would cause
+bzr to probe again on its next connection.
 
 ```bash
 bzr config show

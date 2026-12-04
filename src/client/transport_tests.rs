@@ -1146,74 +1146,98 @@ async fn initial_auth_refusal_is_reclassified_after_a_transient_retry() {
     assert_eq!(mock.received_requests().await.unwrap().len(), 3);
 }
 
-#[tokio::test]
-async fn initial_oversized_auth_refusal_preserves_status() {
-    let mock = MockServer::start().await;
-    let limit = crate::http::MAX_RESPONSE_BODY_BYTES;
-    let body = vec![b' '; usize::try_from(limit).unwrap() + 1];
-    Mock::given(method("GET"))
-        .respond_with(ResponseTemplate::new(401).set_body_bytes(body))
-        .expect(1)
-        .mount(&mock)
-        .await;
-    let err = test_client(&mock.uri())
-        .get_json_value("bug/1")
-        .await
-        .unwrap_err();
-    assert!(matches!(err,
-        BzrError::ResponseTooLarge { operation, limit_bytes, status: Some(401) }
-        if operation == "error response" && limit_bytes == limit));
+enum FixtureBody {
+    LoginRequired,
+    Interrupted,
+    Oversized,
 }
 
-#[tokio::test]
+async fn serve_fixture_refusal(stream: tokio::net::TcpStream, body: &FixtureBody) {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+        if line == "\r\n" {
+            break;
+        }
+    }
+
+    let login = br#"{"error":true,"code":410,"message":"first"}"#;
+    let length = match body {
+        FixtureBody::LoginRequired => login.len() as u64,
+        FixtureBody::Interrupted => 3,
+        FixtureBody::Oversized => crate::http::MAX_RESPONSE_BODY_BYTES + 1,
+    };
+    let headers = format!(
+        "HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: {length}\r\n\r\n"
+    );
+    let stream = reader.get_mut();
+    stream.write_all(headers.as_bytes()).await.unwrap();
+    match body {
+        FixtureBody::LoginRequired => stream.write_all(login).await.unwrap(),
+        FixtureBody::Interrupted => stream.write_all(b"x").await.unwrap(),
+        FixtureBody::Oversized => {
+            const CHUNK: &[u8; 8192] = &[b' '; 8192];
+            let size = usize::try_from(length).unwrap();
+            for _ in 0..size / CHUNK.len() {
+                stream.write_all(CHUNK).await.unwrap();
+            }
+            stream
+                .write_all(&CHUNK[..size % CHUNK.len()])
+                .await
+                .unwrap();
+        }
+    }
+}
+
 #[expect(
     clippy::disallowed_methods,
     reason = "the disposable HTTP fixture needs no client credential context"
 )]
-async fn initial_or_alternate_interrupted_body_returns_the_initial_error() {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-
-    for truncate_initial in [true, false] {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = async move {
-            let responses = if truncate_initial { 1 } else { 2 };
-            for index in 0..responses {
-                let (stream, _) = listener.accept().await.unwrap();
-                let mut stream = BufReader::new(stream);
-                let mut line = String::new();
-                loop {
-                    line.clear();
-                    let read = stream.read_line(&mut line).await.unwrap();
-                    assert_ne!(read, 0);
-                    if line == "\r\n" {
-                        break;
-                    }
-                }
-                let (body, length) = if index == 0 && !truncate_initial {
-                    let body = r#"{"error":true,"code":410,"message":"first"}"#;
-                    (body, body.len())
-                } else {
-                    ("x", 3)
-                };
-                let reply = format!("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: {length}\r\n\r\n{body}");
-                stream.get_mut().write_all(reply.as_bytes()).await.unwrap();
-            }
-        };
-        let mut client = test_client(&format!("http://{address}"));
-        client.set_retry_max(1);
-        let fixture = tokio::spawn(server);
-        let err = client.get_json_value("bug/1").await.unwrap_err();
-        tokio::time::timeout(std::time::Duration::from_secs(8), fixture)
-            .await
-            .unwrap()
-            .unwrap();
-        if truncate_initial {
-            assert!(
-                matches!(err, BzrError::HttpStatus { status: 401, body } if body.contains("failed to read"))
-            );
-        } else {
-            assert!(matches!(err, BzrError::Api { code: 410, message } if message == "first"));
+async fn auth_read_error(responses: &'static [FixtureBody]) -> BzrError {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut client = test_client(&format!("http://{}", listener.local_addr().unwrap()));
+    client.set_retry_max(1);
+    let fixture = tokio::spawn(async move {
+        for response in responses {
+            let (stream, _) = listener.accept().await.unwrap();
+            serve_fixture_refusal(stream, response).await;
         }
-    }
+        listener.into_std().unwrap()
+    });
+    let exchange = async {
+        let err = client.get_json_value("bug/1").await.unwrap_err();
+        // Keep the listener bound until the client finishes: an unexpected replay
+        // would queue here or wait for a response and hit the exchange deadline.
+        let listener = fixture.await.unwrap();
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        err
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(30), exchange)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn initial_oversized_auth_refusal_preserves_status() {
+    let err = auth_read_error(&[FixtureBody::Oversized]).await;
+    assert!(matches!(err,
+        BzrError::ResponseTooLarge { operation, limit_bytes, status: Some(401) }
+        if operation == "error response" && limit_bytes == crate::http::MAX_RESPONSE_BODY_BYTES));
+}
+
+#[tokio::test]
+async fn initial_or_alternate_interrupted_body_returns_the_initial_error() {
+    let err = auth_read_error(&[FixtureBody::Interrupted]).await;
+    assert!(
+        matches!(err, BzrError::HttpStatus { status: 401, body } if body.contains("failed to read"))
+    );
+    let err = auth_read_error(&[FixtureBody::LoginRequired, FixtureBody::Interrupted]).await;
+    assert!(matches!(err, BzrError::Api { code: 410, message } if message == "first"));
 }
