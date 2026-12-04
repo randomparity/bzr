@@ -15,7 +15,7 @@ driver_cleanup() {
 trap driver_cleanup EXIT
 runner="$workspace/repo/tests/functional"
 mkdir -p "$runner/phases"
-cp "$root"/tests/functional/{run-tests,lib,container-env}.sh "$runner/"
+cp "$root"/tests/functional/{run-tests,lib,container-env,test-ids}.sh "$runner/"
 for phase in "$root"/tests/functional/phases/*.sh; do
   printf ':\n' >"$runner/phases/${phase##*/}"
 done
@@ -300,7 +300,7 @@ done
     builtin command "$@"
   }
   # shellcheck disable=SC2329 # Called by the sourced phase or its EXIT trap.
-  phase_cleanup() { :; }
+  phase_cleanup() { printf 'cleanup\n' >>"$workspace/skip-cleanup"; }
   # shellcheck disable=SC2329
   test_begin() { :; }
   # shellcheck disable=SC2329
@@ -310,6 +310,10 @@ done
     source "$root/tests/functional/phases/18b-http-error-preview.sh"
     [[ -z $_http_fixture_pid && -z $_http_fixture_port_file ]] || exit 1
   )
+  if [[ ! -f "$workspace/skip-cleanup" || $(<"$workspace/skip-cleanup") != cleanup ]]; then
+    echo 'missing-Python phase must invoke cleanup exactly once' >&2
+    exit 1
+  fi
   kill -0 "$caller_pid" 2>/dev/null && [[ -f "$workspace/caller-file" ]] || exit 1
   (
     # shellcheck source=/dev/null
