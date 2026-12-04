@@ -49,7 +49,7 @@ the existing behavior. The metric counts processes and makes no wall-time claim.
   printf 'stale\n' >"$BZR_STDOUT"
   _project_envelope
   printf 'jq=%s cp=%s\n' "$jq_calls" "$cp_calls"
-  [[ ! -s $BZR_STDOUT && $jq_calls == 0 && $cp_calls == 0 ]]
+  [[ -f $BZR_STDOUT && ! -s $BZR_STDOUT && $jq_calls == 0 && $cp_calls == 0 ]]
   PROBE
   ```
 
