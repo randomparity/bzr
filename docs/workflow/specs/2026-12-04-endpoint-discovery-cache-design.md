@@ -69,11 +69,12 @@ To preserve an intentional ambiguous choice, remove the flat `server_version` be
 canonical rewrite. The existing `--api` flag makes an invocation-specific choice.
 
 In a flat-only profile, legacy non-pinned auth and its source inform config display. Retain the
-prior legacy method as endpoint-bound `legacy_auth_method` across unrelated saves. Compare it
-when a confirmed refresh determines the method, emit the ADR 0066 warning if the method changed,
-and clear the prior value in that write. An unconfirmed or partial refresh retains the prior
-value. A repoint expires it with the envelope. Connection selection uses an explicit pin or a
-confirmed, bound observation, and display reads bound observations independently of this value. Import legacy extension and field subsets only when
+prior legacy method as endpoint-bound `legacy_auth_method` across unrelated saves. Confirmed auth
+triggers the ADR 0066 comparison and clears the prior value on a successful matching write,
+including when version is absent. Version-only and unconfirmed auth results retain it. A repoint
+expires it with the envelope. A pin or confirmed, bound observation can supply reusable auth.
+A live unconfirmed result remains available to the current invocation under existing behavior.
+Config display reads bound observations independently of the prior diagnostic value. Import legacy extension and field subsets only when
 their recorded URLs match the normalized profile URL. Capability and field consumers retain
 their own cache qualifiers. Presence of a nested table suppresses all old observations, even
 when unusable. Flat mode classification and auth pins still apply in mixed input.
