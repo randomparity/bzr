@@ -327,8 +327,8 @@ pub struct Cli {
     /// Preview a supported mutation without writing.
     #[arg(long, global = true, long_help = format!(
         "Preview a supported mutation without writing.\n\n\
-         Resolves and validates the request, then prints the would-be payload and any affected IDs \
-         instead of calling the write API. JSON previews carry the action \"dry-run\". \
+         Resolves and validates the request without calling the write API. JSON output includes \
+         the action \"dry-run\" and command-specific preview details. \
          Exits 0 on a valid request and 7 on unsupported commands. A listed group \
          includes all its subcommands.\n\nSupported commands: {}",
         crate::commands::runtime::invocation::capabilities::DRY_RUN_COMMANDS
