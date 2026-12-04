@@ -22,20 +22,22 @@ if assert_success && assert_json_array_min_length '.' 1; then test_pass; fi
 
 test_begin "bug-my-created-cc-union" "bug my --created --cc returns each matching bug once"
 _MY_UNION_MARK=$(unique_name my-union)
+_MY_MEMBER=restricted-member@test.bzr
 _MY_UNION_ARGS=(--marker "$_MY_UNION_MARK" --product FuncTestProd --component Backend
   --op-sys Linux --platform PC --description d)
-_MY_CREATED=$(make_bug "${_MY_UNION_ARGS[@]}" --summary "created only")
-_MY_BOTH=$(make_bug "${_MY_UNION_ARGS[@]}" --summary "created and CC" --cc "$ADMIN_EMAIL")
-_MY_CC=$(make_bug "${_MY_UNION_ARGS[@]}" --server restricted --summary "CC only" --cc "$ADMIN_EMAIL")
-_MY_ASSIGNED=$(make_bug "${_MY_UNION_ARGS[@]}" --server restricted --summary "assigned only")
+_MY_CREATED=$(make_bug "${_MY_UNION_ARGS[@]}" --server restricted --summary "created only")
+_MY_BOTH=$(make_bug "${_MY_UNION_ARGS[@]}" --server restricted --summary "created and CC" \
+  --cc "$_MY_MEMBER")
+_MY_CC=$(make_bug "${_MY_UNION_ARGS[@]}" --summary "CC only" --cc "$_MY_MEMBER")
+_MY_ASSIGNED=$(make_bug "${_MY_UNION_ARGS[@]}" --summary "assigned only" --assignee "$_MY_MEMBER")
 if [[ -n $_MY_CREATED && -n $_MY_BOTH && -n $_MY_CC && -n $_MY_ASSIGNED ]]; then
-  run_bzr bug my --created --cc --whiteboard "$_MY_UNION_MARK"
+  run_bzr --server restricted bug my --created --cc --whiteboard "$_MY_UNION_MARK"
   if assert_success &&
     assert_json 'map(.id) | sort | join(",")' "$_MY_CREATED,$_MY_BOTH,$_MY_CC"; then test_pass; fi
 else
   test_fail "could not create all four role fixtures"
 fi
-unset _MY_UNION_MARK _MY_UNION_ARGS _MY_CREATED _MY_BOTH _MY_CC _MY_ASSIGNED
+unset _MY_MEMBER _MY_UNION_MARK _MY_UNION_ARGS _MY_CREATED _MY_BOTH _MY_CC _MY_ASSIGNED
 
 test_begin "bug-my-all" "bug my --all"
 run_bzr bug my --all
