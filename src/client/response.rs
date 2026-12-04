@@ -20,6 +20,12 @@ struct ErrorResponse {
     message: Option<String>,
 }
 
+impl ErrorResponse {
+    fn classified_code(&self) -> Option<i64> {
+        (self.error && self.code != default_error_code()).then_some(self.code)
+    }
+}
+
 /// Require a JSON object while letting the derived reader check its original map entries.
 struct JsonObject<T>(T);
 
@@ -548,7 +554,13 @@ impl BugzillaClient {
     /// signal about *why* it was refused.
     pub(super) fn bugzilla_error_code(body: &str) -> Option<i64> {
         let envelope: ErrorResponse = serde_json::from_str(body).ok()?;
-        (envelope.error && envelope.code != default_error_code()).then_some(envelope.code)
+        envelope.classified_code()
+    }
+
+    /// Only named fields in an object can classify the initial response (ADR 0123).
+    pub(super) fn initial_bugzilla_error_code(body: &str) -> Option<i64> {
+        let JsonObject(envelope): JsonObject<ErrorResponse> = serde_json::from_str(body).ok()?;
+        envelope.classified_code()
     }
 }
 
