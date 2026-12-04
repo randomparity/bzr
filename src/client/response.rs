@@ -554,14 +554,8 @@ fn parse_strict_adjacency_resource_error(
 fn strict_bug_to_public(wire: &StrictAdjacencyBug, requested: &str) -> Result<BugAdjacencyBug> {
     validate_strict_identity(wire.id, requested, "bug")?;
     validate_strict_id(wire.id, "bug ID")?;
-    let mut blocks = wire.blocks.clone();
-    let mut depends_on = wire.depends_on.clone();
-    validate_strict_ids(&blocks, "blocks")?;
-    validate_strict_ids(&depends_on, "depends_on")?;
-    blocks.sort_unstable();
-    blocks.dedup();
-    depends_on.sort_unstable();
-    depends_on.dedup();
+    validate_strict_ids(&wire.blocks, "blocks")?;
+    validate_strict_ids(&wire.depends_on, "depends_on")?;
     Ok(BugAdjacencyBug {
         id: wire.id,
         summary: wire.summary.clone(),
@@ -572,9 +566,10 @@ fn strict_bug_to_public(wire: &StrictAdjacencyBug, requested: &str) -> Result<Bu
         assigned_to: wire.assigned_to.clone(),
         last_change_time: wire.last_change_time.clone(),
         target_milestone: wire.target_milestone.clone(),
-        blocks,
-        depends_on,
-    })
+        blocks: wire.blocks.clone(),
+        depends_on: wire.depends_on.clone(),
+    }
+    .with_canonical_relations())
 }
 
 fn strict_fault_to_public(

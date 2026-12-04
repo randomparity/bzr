@@ -111,13 +111,15 @@ fn strict_bug(value: &Value, requested: &str) -> Result<BugAdjacencyBug> {
         status: strict_string_scalar(bug.get("status"), "status")?,
         resolution: strict_string_scalar(bug.get("resolution"), "resolution")?,
         product: strict_string_scalar(bug.get("product"), "product")?,
-        version: strict_string_scalar(bug.get("version"), "version")?.map(|value| vec![value]),
+        version: strict_string_scalar(bug.get("version"), "version")?
+            .and_then(crate::types::bug::scalar_string_list),
         assigned_to: strict_string_scalar(bug.get("assigned_to"), "assigned_to")?,
         last_change_time: strict_time_scalar(bug.get("last_change_time"), "last_change_time")?,
         target_milestone: strict_string_scalar(bug.get("target_milestone"), "target_milestone")?,
         blocks: strict_ids(bug.get("blocks"), "blocks")?,
         depends_on: strict_ids(bug.get("depends_on"), "depends_on")?,
-    })
+    }
+    .with_canonical_relations())
 }
 
 fn strict_fault(value: &Value, requested: &str) -> Result<BugAdjacencyError> {
@@ -202,13 +204,10 @@ fn strict_ids(value: Option<&Value>, field: &str) -> Result<Vec<u64>> {
             "strict XML-RPC Bug.get {field} must be a present array"
         ))
     })?;
-    let mut ids = values
+    values
         .iter()
         .map(|value| strict_id(Some(value), field))
-        .collect::<Result<Vec<_>>>()?;
-    ids.sort_unstable();
-    ids.dedup();
-    Ok(ids)
+        .collect()
 }
 
 fn strict_id(value: Option<&Value>, field: &str) -> Result<u64> {
