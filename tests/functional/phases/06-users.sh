@@ -53,6 +53,10 @@ test_begin "user-search-fields-unknown-exits-7" "user search --fields unknown ex
 run_bzr user search testuser --fields bogus_xyz
 if assert_exit_code 7; then test_pass; fi
 
+test_begin "user-update-empty-identifier" "user update rejects an empty login"
+run_bzr user update "" --disable-login false
+if assert_exit_code 7 && assert_stderr_contains "cannot be used in a REST path"; then test_pass; fi
+
 test_begin "user-update-testuser" "user update testuser"
 # Note: Bugzilla 5.0 REST API does not support real_name updates
 # (set_real_name method not found). Use login_denied_text instead.

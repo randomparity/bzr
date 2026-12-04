@@ -124,12 +124,18 @@ test_begin "product-update-functestprod" "product update FuncTestProd"
 run_bzr product update FuncTestProd --description "Updated desc"
 if assert_success; then test_pass; fi
 
+test_begin "product-update-empty-identifier" "product update rejects an empty identifier"
+run_bzr product update "" --description "Updated description"
+if assert_exit_code 7 && assert_stderr_contains "cannot be used in a REST path"; then test_pass; fi
+
 # Per-run-unique product so create never collides on the non-reset container.
-_PV="pv$$x${RANDOM}"
+_PV="pv.$$ x${RANDOM}"
+_PV_ID=
 
 test_begin "product-create-version-round-trips" "product create --version round-trips"
 run_bzr product create --name "$_PV" --description "version test" --version "7.7"
 if assert_success; then
+    _PV_ID=$(jq -r '.id' "$BZR_STDOUT")
     run_bzr product view "$_PV"
     if assert_success && assert_json_contains '[.versions[].name] | join(",")' "7.7"; then test_pass; fi
 fi
@@ -140,6 +146,18 @@ if assert_success; then
     run_bzr product view "$_PV"
     if assert_json '.is_active' "false"; then test_pass; fi
 fi
+
+test_begin "product-update-numeric-identifier" "product update accepts a numeric identifier"
+if [[ $_PV_ID =~ ^[1-9][0-9]*$ ]]; then
+    run_bzr product update "$_PV_ID" --description "Updated by ID"
+    if assert_success; then
+        run_bzr product view "$_PV"
+        if assert_success && assert_json '.description' "Updated by ID"; then test_pass; fi
+    fi
+else
+    test_fail "product create did not return a numeric ID"
+fi
+unset _PV_ID
 
 _PJSON_DIR=$(mktemp -d /tmp/bzr-func-product-json.XXXXXX)
 _PJ_NAME=$(unique_name prodjson)
