@@ -4,7 +4,7 @@ use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::client::test_helpers::{test_client, test_client_hybrid};
-use crate::client::{encode_path, UserDetailLevel, USER_FIELDS_BASIC, USER_FIELDS_DETAILED};
+use crate::client::{UserDetailLevel, USER_FIELDS_BASIC, USER_FIELDS_DETAILED};
 use crate::error::BzrError;
 use crate::types::{ApiMode, AuthMethod, CreateGroupParams, UpdateGroupParams};
 
@@ -126,13 +126,10 @@ async fn get_group_members_api_error() {
 }
 
 #[tokio::test]
-async fn add_user_to_group_sends_put() {
+async fn rest_identifier_add_user_to_group_sends_put() {
     let mock = MockServer::start().await;
     Mock::given(method("PUT"))
-        .and(path(format!(
-            "/rest/user/{}",
-            encode_path("alice@example.com")
-        )))
+        .and(path("/rest/user/alice%40example%2Ecom"))
         .and(body_json(
             serde_json::json!({"groups": {"add": ["testers"]}}),
         ))
@@ -151,13 +148,10 @@ async fn add_user_to_group_sends_put() {
 }
 
 #[tokio::test]
-async fn remove_user_from_group_sends_put() {
+async fn rest_identifier_remove_user_from_group_sends_put() {
     let mock = MockServer::start().await;
     Mock::given(method("PUT"))
-        .and(path(format!(
-            "/rest/user/{}",
-            encode_path("bob@example.com")
-        )))
+        .and(path("/rest/user/bob%40example%2Ecom"))
         .and(body_json(
             serde_json::json!({"groups": {"remove": ["testers"]}}),
         ))
@@ -533,12 +527,12 @@ async fn create_group_forbidden() {
 }
 
 #[tokio::test]
-async fn update_group_sends_put() {
+async fn rest_identifier_update_group_sends_put() {
     let mock = MockServer::start().await;
     Mock::given(method("PUT"))
-        .and(path("/rest/group/testers"))
+        .and(path("/rest/group/qa%2Eteam"))
         .and(body_json(serde_json::json!({
-            "description": "Updated testers",
+            "description": "Updated qa.team",
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "groups": [{"id": 5, "changes": {}}]
@@ -549,10 +543,10 @@ async fn update_group_sends_put() {
 
     let client = test_client(&mock.uri());
     let params = UpdateGroupParams {
-        description: Some("Updated testers".into()),
+        description: Some("Updated qa.team".into()),
         ..Default::default()
     };
-    client.update_group("testers", &params).await.unwrap();
+    client.update_group("qa.team", &params).await.unwrap();
 }
 
 #[tokio::test]

@@ -1,6 +1,6 @@
 # 06-users
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
-# orchestrator preamble (constants, shared globals, cleanup trap).
+# orchestrator preamble (constants and shared fixture inputs).
 # shellcheck shell=bash
 
 # ══════════════════════════════════════════════════════════════════════
@@ -53,6 +53,10 @@ test_begin "user-search-fields-unknown-exits-7" "user search --fields unknown ex
 run_bzr user search testuser --fields bogus_xyz
 if assert_exit_code 7; then test_pass; fi
 
+test_begin "user-update-empty-identifier" "user update rejects an empty login"
+run_bzr user update "" --disable-login false
+if assert_exit_code 7 && assert_stderr_contains "cannot be used in a REST path"; then test_pass; fi
+
 test_begin "user-update-testuser" "user update testuser"
 # Note: Bugzilla 5.0 REST API does not support real_name updates
 # (set_real_name method not found). Use login_denied_text instead.
@@ -62,7 +66,6 @@ if assert_success; then test_pass; fi
 test_begin "production-shaped-user-group-create-ids" "production-shaped user and group create ids"
 export BZR_FUNC_INLINE_KEY="$API_KEY"
 if redhat_shape_start "$BZ_PORT"; then
-  trap 'cleanup; redhat_shape_stop' EXIT
   _UC_PROXY_URL="http://127.0.0.1:${REDHAT_SHAPE_PORT}"
   _UC_LOGIN="$(unique_name shapeuser)@test.bzr"
   _UC_GROUP="$(unique_name shapegrp)"
@@ -82,7 +85,6 @@ if redhat_shape_start "$BZ_PORT"; then
     ! grep -Eq 'user-group-shaped route=group-create count=[1-9][0-9]*' \
       "$REDHAT_SHAPE_LOG"; then _UC_OK=0; fi
   redhat_shape_stop || _UC_OK=0
-  trap cleanup EXIT
   if [[ $_UC_OK -eq 1 ]]; then test_pass; else
     test_fail "production-shaped create ID proof failed; proxy log: $REDHAT_SHAPE_LOG"
   fi

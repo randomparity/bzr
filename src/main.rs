@@ -92,9 +92,8 @@ fn table_width_for_format(
     }
 }
 
-/// Convert a `BzrError` exit code (1-13) to a `std::process::ExitCode`.
+/// Convert the library's error code at the process boundary.
 fn exit_code(e: &BzrError) -> ExitCode {
-    // All BzrError exit codes are in the range 1..=13.
     ExitCode::from(u8::try_from(e.exit_code()).unwrap_or(1))
 }
 
