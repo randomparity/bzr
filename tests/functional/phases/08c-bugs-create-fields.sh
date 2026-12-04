@@ -23,7 +23,13 @@ _FJ=$(mktemp -d /tmp/bzr-func-fromjson.XXXXXX)
 printf '%s' '{"product":"FuncTestProd","component":"Backend","summary":"fj object","op_sys":"Linux","platform":"PC","description":"d","priority":"High"}' >"$_FJ/obj.json"
 printf '%s' '[{"product":"FuncTestProd","component":"Backend","summary":"fj arr a","op_sys":"Linux","platform":"PC","description":"d"},{"product":"FuncTestProd","component":"Backend","summary":"fj arr b","op_sys":"Linux","platform":"PC","description":"d"}]' >"$_FJ/arr.json"
 printf '%s' '{"product":"FuncTestProd","component":"Backend","summary":"x","op_sys":"Linux","platform":"PC","description":"d","boguskey":1}' >"$_FJ/bad.json"
-printf '%s' '{"product":"FuncTestProd","component":"Backend","summary":"json sum","op_sys":"Linux","platform":"PC","description":"d"}' >"$_FJ/override.json"
+cat >"$_FJ/override.json" <<'JSON'
+{
+  "product":"FuncTestProd", "component":"Backend", "summary":"json sum",
+  "op_sys":"Linux", "platform":"PC", "description":"d",
+  "flags":["bzr-bug-review+(old@example.invalid)"]
+}
+JSON
 printf '%s' '{"product":"FuncTestProd","component":"Backend","summary":"legacy platform alias","op_sys":"Linux","rep_platform":"PC","description":"d"}' >"$_FJ/legacy-platform.json"
 
 test_begin "bug-create-metadata-fields-round-trip-url-whiteboard-cc" "bug create metadata fields round-trip (url/whiteboard/cc)"
@@ -62,11 +68,14 @@ run_bzr bug create --from-json "$_FJ/bad.json"
 if assert_exit_code 7 && assert_stderr_contains "unknown field"; then test_pass; fi
 
 test_begin "bug-create-from-json-with-cli-flag-override" "bug create --from-json with CLI flag override"
-run_bzr bug create --from-json - --summary "cli wins" <"$_FJ/override.json"
+run_bzr bug create --from-json - --summary "cli wins" \
+    --flag 'bzr_bug_review?' <"$_FJ/override.json"
 if assert_success; then
     OID=$(jq -r '.id' "$BZR_STDOUT")
     run_bzr bug view "$OID"
-    if assert_json '.summary' "cli wins"; then test_pass; fi
+    if assert_success && assert_json '.summary' "cli wins" &&
+        assert_json '.flags | length' '1' && assert_json '.flags[0].name' 'bzr_bug_review' &&
+        assert_json '.flags[0].status' '?'; then test_pass; fi
 fi
 
 # --keywords round-trip. The fix-needed keyword is seeded only on bz52+; gate so
