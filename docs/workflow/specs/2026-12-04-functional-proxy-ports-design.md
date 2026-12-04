@@ -1,0 +1,95 @@
+# Functional proxy port allocation
+
+Issue [#1048](https://github.com/randomparity/bzr/issues/1048) replaces the
+host proxy offsets in [ADR 0030](../../adr/0030-dynamic-functional-test-container-ports.md)
+through proposed [ADR 0137](../../adr/0137-functional-proxy-port-allocation.md).
+A colliding listener can prevent the current proxy from binding and answer
+the current readiness probe. The container runtime still assigns container
+host ports and names remain checkout-scoped.
+
+## Listener startup
+
+The shell requests port zero unless an existing `BZR_FUNC_TLS_PORT` or
+`BZR_FUNC_REDHAT_PORT` override supplies a port. Each proxy binds loopback
+and flushes one `BZR_PROXY_READY <port>` line on stdout with the actual port
+from its listening socket. TLS reports after configuring the socket for
+TLS. An invalid or occupied requested port fails before publication.
+
+Before forking, the caller checks TLS material and pin preparation or
+truncates the reused Red Hat log. Overlapping Red Hat fixtures use distinct
+private config directories. A preparation failure prevents launch.
+
+The shell publishes the existing URL port variable only after a complete
+startup record and a live child. It accepts decimal ports from 1 through
+65535, allows preceding diagnostic lines, and uses a 30-second startup
+deadline. Failure of a new launch leaves its URL port empty. Startup
+rollback uses #1049's bounded cleanup to stop and reap the owned process.
+If cleanup cannot confirm exit, its existing guard retains ownership and
+prevents a replacement launch. Implementation depends on that lifecycle
+being present. Readiness covers the listener. The functional requests prove
+forwarding and TLS trust against the disposable Bugzilla container.
+
+Comparison sidecars keep their fixed ports, positional startup arguments,
+readiness and teardown. Their evidence readers ignore the startup line.
+
+## Host API-key comparison
+
+The host comparison saves the actual Red Hat listener URL in a bzr profile.
+It keeps that proxy alive for both warmup and measurement. Restarting it
+would discard the listener behind the saved URL. Taking a log line count
+immediately after the warmup command can include a timed-out request later,
+since the proxy writes its auth evidence after the upstream response.
+
+Only this host comparison opts into `--drain-auth` on its loopback proxy.
+After each of its two whoami commands has exited, the shell requests
+`GET /_bzr_drain`. The listener counts accepted connections before worker
+dispatch and decrements after worker teardown, including errors and
+abandoned clients. A failed dispatch rolls back its count. The accept-loop
+thread can acknowledge the drain when the control connection is the only
+counted connection and the listening socket has no queued connection.
+Checking both on that thread closes the gap between accept and registration.
+By the time the shell sends the control, any earlier request that sent bytes
+was queued or accepted. A timed-out client can still have a live worker.
+[Python socketserver](https://docs.python.org/3/library/socketserver.html)
+and [Linux accept](https://man7.org/linux/man-pages/man2/accept.2.html)
+describe the accept loop and queued-socket readiness.
+
+Each control has a fresh waiter and a 30-second monotonic deadline.
+The listener admits one pending waiter and rejects overlapping controls.
+Under the counter lock, it commits the terminal result and detaches that
+waiter before the response becomes visible. Expiration takes precedence
+over quiescence first observed after the deadline. The control sends HTTP
+204 on success and closes its connection on either outcome. Its connection
+count is released in worker teardown even if the client disconnects.
+A subsequent control can register after the previous result is committed
+while the previous connection is still closing. The shell requires HTTP
+204 within its separately bounded request.
+
+After the warmup drain, the comparison records the current log line count.
+After the measured invocation and its drain, it judges auth evidence after
+that count and leaves the log intact. It stops its own host proxy before
+returning on every outcome, including setup, warmup, measurement, and drain
+failure. The opt-in route is private to this comparison fixture. Sidecars
+and other host phases use their existing request handling. Phase state and
+process ownership remain with #1049, comparison helper extraction with
+#1050, and executable selection with #1142.
+
+## Verification
+
+Replace the arithmetic assertion with overlapping same-backend launches.
+Clear explicit overrides only within the regression, use private config
+directories and retain the TLS tool gate. Exercise both listeners, stop one
+owner while its peer still responds, then verify both ports are released.
+Check explicit success, occupied ports, startup preparation failures,
+stale and malformed readiness, and both a reporting child that has exited
+and a live child that never reports. Verify port release after startup
+rollback and an immediate explicit-port retry. The TLS comparison double
+stays alive after reporting and its owning trap stops it before file cleanup.
+
+Independently exercise the active-worker and queued-connection drain checks.
+Exercise a second control while the first worker finishes teardown, an
+abandoned control that reaches its deadline, overlap rejection, and a
+fresh control that succeeds on the same listener. Verify immediate cleanup
+for each host comparison failure. Run the sidecar fixtures and the default
+real Bugzilla functional suite. Check compatibility against the parked
+phase-state and comparison-sidecar commits.
