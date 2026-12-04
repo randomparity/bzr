@@ -556,7 +556,7 @@ fn strict_bug_to_public(wire: &StrictAdjacencyBug, requested: &str) -> Result<Bu
     validate_strict_id(wire.id, "bug ID")?;
     validate_strict_ids(&wire.blocks, "blocks")?;
     validate_strict_ids(&wire.depends_on, "depends_on")?;
-    Ok(BugAdjacencyBug {
+    let mut bug = BugAdjacencyBug {
         id: wire.id,
         summary: wire.summary.clone(),
         status: wire.status.clone(),
@@ -568,8 +568,9 @@ fn strict_bug_to_public(wire: &StrictAdjacencyBug, requested: &str) -> Result<Bu
         target_milestone: wire.target_milestone.clone(),
         blocks: wire.blocks.clone(),
         depends_on: wire.depends_on.clone(),
-    }
-    .with_canonical_relations())
+    };
+    bug.canonicalize_relations();
+    Ok(bug)
 }
 
 fn strict_fault_to_public(

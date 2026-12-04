@@ -105,7 +105,7 @@ fn strict_bug(value: &Value, requested: &str) -> Result<BugAdjacencyBug> {
         }
     }
 
-    Ok(BugAdjacencyBug {
+    let mut bug = BugAdjacencyBug {
         id,
         summary: strict_string_scalar(bug.get("summary"), "summary")?,
         status: strict_string_scalar(bug.get("status"), "status")?,
@@ -118,8 +118,9 @@ fn strict_bug(value: &Value, requested: &str) -> Result<BugAdjacencyBug> {
         target_milestone: strict_string_scalar(bug.get("target_milestone"), "target_milestone")?,
         blocks: strict_ids(bug.get("blocks"), "blocks")?,
         depends_on: strict_ids(bug.get("depends_on"), "depends_on")?,
-    }
-    .with_canonical_relations())
+    };
+    bug.canonicalize_relations();
+    Ok(bug)
 }
 
 fn strict_fault(value: &Value, requested: &str) -> Result<BugAdjacencyError> {

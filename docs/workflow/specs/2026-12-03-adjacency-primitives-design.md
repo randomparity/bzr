@@ -10,11 +10,13 @@ Keep each protocol's field, container, integer and resource-error checks at its
 boundary. REST already shares its version deserializer between Bug and adjacency.
 Factor the scalar-to-list conversion into the bug model and use it for the string
 case in ordinary XML-RPC bug retrieval and strict XML-RPC adjacency. Empty strings
-denote absence. A nonempty scalar becomes one entry, including whitespace. Ordinary
+denote absence. A nonempty decoded scalar becomes one entry, preserving its whitespace. Ordinary
 list forms retain order and multiplicity. The strict XML-RPC version remains scalar-only.
 
 Let the adjacency result type own numeric sorting and deduplication of both validated
 relation lists. Each protocol calls the same conversion after parsing the complete row.
+The collector retains that canonical node. The writer also uses the conversion for
+manually constructed public results, preserving its in-place normalization contract.
 Other Bug consumers preserve relation order and multiplicity. Keep the strict REST
 row to enforce required fields, duplicate field detection, and the validated companion
 object that is discarded. Routing the row through the general Bug mapper would lose

@@ -78,12 +78,11 @@ pub struct BugAdjacencyBug {
 }
 
 impl BugAdjacencyBug {
-    pub(crate) fn with_canonical_relations(mut self) -> Self {
+    pub(crate) fn canonicalize_relations(&mut self) {
         for ids in [&mut self.blocks, &mut self.depends_on] {
             ids.sort_unstable();
             ids.dedup();
         }
-        self
     }
 }
 
