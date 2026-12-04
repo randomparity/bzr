@@ -25,14 +25,14 @@ fn cli_with_config(config_path: &std::path::Path, args: &[&str]) -> cli::Cli {
 #[tokio::test]
 async fn dispatch_clears_stale_redaction_key_at_entry() {
     let _guard = crate::bugzilla_auth::active_api_key_test_guard(Some("STALEKEY"));
-    let (_mock, _tmp, config_path) = setup_isolated_env().await;
-    let cli = cli_with_config(&config_path, &["--json", "config", "show"]);
+    let cli = cli::Cli::try_parse_from(["bzr", "--dry-run", "whoami"]).unwrap();
     let mut io = crate::test_helpers::CapturedIo::new();
 
-    dispatch(&cli, OutputFormat::Json, &mut io.writers())
+    let err = dispatch(&cli, OutputFormat::Json, &mut io.writers())
         .await
-        .unwrap();
+        .unwrap_err();
 
+    assert!(err.to_string().contains("--dry-run is only supported"));
     assert_eq!(crate::bugzilla_auth::redact_api_key("STALEKEY"), "STALEKEY");
 }
 
