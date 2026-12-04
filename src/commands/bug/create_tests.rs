@@ -1552,13 +1552,10 @@ async fn run_editor_flow_returns_parsed_editor_output() {
     // environment state the command under test must observe: `run_editor_flow`
     // reads `EDITOR` through `std::env::var`
     // (src/commands/runtime/interaction/editor.rs).
-    let _lock = crate::ENV_LOCK.lock().await;
+    let lock = crate::ENV_LOCK.lock().await;
 
     let (_script_dir, script) = install_fake_editor();
-    let prev = std::env::var("EDITOR").ok();
-    // SAFETY: this test holds ENV_LOCK (acquired above) for its whole body,
-    // serializing this mutation against every other ENV_LOCK holder.
-    unsafe { std::env::set_var("EDITOR", &script) };
+    let _editor = crate::test_helpers::ScopedEditor::replace(&lock, Some(script.as_os_str()));
 
     let merged = super::MergedFields {
         product: "Prod".into(),
@@ -1579,18 +1576,7 @@ async fn run_editor_flow_returns_parsed_editor_output() {
         flags: vec![],
         template_description: None,
     };
-    let result = super::run_editor_flow(Some("Pre-fill"), &merged);
-
-    // SAFETY: see above.
-    unsafe {
-        if let Some(p) = prev {
-            std::env::set_var("EDITOR", p);
-        } else {
-            std::env::remove_var("EDITOR");
-        }
-    }
-
-    let (summary, description) = result.unwrap();
+    let (summary, description) = super::run_editor_flow(Some("Pre-fill"), &merged).unwrap();
     assert_eq!(summary, "Editor summary");
     assert_eq!(description, "Editor description");
 }

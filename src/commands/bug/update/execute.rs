@@ -9,9 +9,8 @@ use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::mutation::ensure_batch_complete;
 use crate::error::{BzrError, Result};
 use crate::output::escape_terminal_controls;
-use crate::output::result_types::{
-    write_result, ActionResult, BatchFailure, BatchResult, ResourceKind,
-};
+use crate::output::resources::bug::{BatchFailure, BatchResult};
+use crate::output::result_types::{write_result, ActionResult, ResourceKind};
 use crate::output::writers::Writers;
 use crate::types::bug::UpdateBugParams;
 use crate::types::comment::{Comment, UpdateCommentTagsParams};

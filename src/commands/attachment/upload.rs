@@ -10,9 +10,10 @@ use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::mutation::ensure_batch_complete;
 use crate::error::Result;
 use crate::output::escape_terminal_controls;
-use crate::output::result_types::{
-    write_result, BatchUploadResult, UploadFailure, UploadResult, UploadTarget,
+use crate::output::resources::attachment::{
+    BatchUploadResult, UploadFailure, UploadResult, UploadTarget,
 };
+use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
 use crate::types::attachment::UploadAttachmentParams;
 use crate::types::bug::UpdateBugParams;
