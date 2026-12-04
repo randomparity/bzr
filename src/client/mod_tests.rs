@@ -128,6 +128,126 @@ async fn new_retains_a_no_redirect_client_for_strict_operations() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the anonymous loopback fixture serves blocking TLS on a test thread"
+)]
+async fn new_preserves_the_configured_pin_for_both_clients() {
+    use std::{sync::Arc, time::Duration};
+
+    use crate::tls::fingerprint::compute_fingerprint;
+    use crate::tls::pin_failure::{classify, TlsPinFailure};
+
+    let timeout = Duration::from_secs(5);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("https://{}", listener.local_addr().unwrap());
+    let rcgen::CertifiedKey { cert, signing_key } =
+        rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
+    let matching_pin = compute_fingerprint(cert.der().as_ref());
+    let different_pin = compute_fingerprint(b"different TLS fixture");
+    let key = rustls::pki_types::PrivatePkcs8KeyDer::from(signing_key.serialize_der());
+    let server_config = Arc::new(
+        rustls::ServerConfig::builder_with_provider(crate::tls::default_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert.der().clone()], key.into())
+            .unwrap(),
+    );
+
+    let client_for_pin = |pin_sha256| {
+        BugzillaClient::new(BugzillaClientConfig {
+            base_url: &url,
+            credential: None,
+            token: None,
+            auth_method: None,
+            api_mode: ApiMode::Rest,
+            email_hint: None,
+            server_name: "pin fixture",
+            tls_config: &crate::tls::TlsConfig {
+                pin_sha256: Some(pin_sha256),
+                ..Default::default()
+            },
+            request_timeout: timeout,
+            retry_max: 0,
+        })
+        .unwrap()
+    };
+    let matching = client_for_pin(matching_pin);
+    let different = client_for_pin(different_pin);
+    let server = std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+                let mut results = Vec::new();
+                for _ in 0..4 {
+                    let (socket, _) = tokio::time::timeout(timeout, listener.accept())
+                        .await
+                        .unwrap()
+                        .unwrap();
+                    results.push(respond_over_tls(
+                        socket.into_std().unwrap(),
+                        Arc::clone(&server_config),
+                        timeout,
+                    ));
+                }
+                results
+            })
+    });
+
+    let ordinary_match = matching.http.get(&url).send().await;
+    let strict_match = matching.strict_http.get(&url).send().await;
+    let ordinary_mismatch = different.http.get(&url).send().await;
+    let strict_mismatch = different.strict_http.get(&url).send().await;
+    let server_results = server.join().unwrap();
+
+    for response in [ordinary_match, strict_match] {
+        assert_eq!(response.unwrap().status(), reqwest::StatusCode::NO_CONTENT);
+    }
+    for response in [ordinary_mismatch, strict_mismatch] {
+        let error = BzrError::Http(response.unwrap_err());
+        assert!(
+            matches!(classify(&error), Some(TlsPinFailure::PinMismatch { .. })),
+            "{error:?}"
+        );
+    }
+    for (result, expects_request) in server_results.into_iter().zip([true, true, false, false]) {
+        assert_eq!(result.is_ok(), expects_request, "{result:?}");
+    }
+}
+
+fn respond_over_tls(
+    socket: std::net::TcpStream,
+    config: std::sync::Arc<rustls::ServerConfig>,
+    timeout: std::time::Duration,
+) -> std::io::Result<()> {
+    use std::io::{BufRead as _, Write as _};
+
+    socket.set_nonblocking(false)?;
+    socket.set_read_timeout(Some(timeout))?;
+    socket.set_write_timeout(Some(timeout))?;
+    let connection = rustls::ServerConnection::new(config).map_err(std::io::Error::other)?;
+    let mut stream = std::io::BufReader::new(rustls::StreamOwned::new(connection, socket));
+    let mut line = String::new();
+    while stream.read_line(&mut line)? != 0 {
+        if line == "\r\n" {
+            let stream = stream.get_mut();
+            stream.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")?;
+            return stream.flush();
+        }
+        line.clear();
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::UnexpectedEof,
+        "HTTPS fixture did not receive a complete request",
+    ))
+}
+
+#[tokio::test]
 async fn current_credentials_valid_login_proof_requires_configured_email_and_credential() {
     let server = wiremock::MockServer::start().await;
 
