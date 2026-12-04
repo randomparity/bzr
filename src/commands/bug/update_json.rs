@@ -5,9 +5,8 @@ use crate::client::BugzillaClient;
 use crate::commands::runtime::input::from_json::JsonOneOrMany;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::error::Result;
-use crate::output::result_types::{
-    write_result, BatchFailure, BatchResult, DryRunResult, ResourceKind,
-};
+use crate::output::resources::bug::{BatchFailure, BatchResult};
+use crate::output::result_types::{write_result, DryRunResult, ResourceKind};
 use crate::output::writers::Writers;
 use crate::types::bug::UpdateBugParams;
 use crate::types::output::OutputFormat;

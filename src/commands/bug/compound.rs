@@ -17,9 +17,8 @@ use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::mutation::ensure_batch_complete;
 use crate::error::Result;
 use crate::output::escape_terminal_controls;
-use crate::output::result_types::{
-    write_result, ActionResult, CompoundCreateResult, DryRunResult, ResourceKind, SubStepFailure,
-};
+use crate::output::resources::bug::{CompoundCreateResult, SubStepFailure};
+use crate::output::result_types::{write_result, ActionResult, DryRunResult, ResourceKind};
 use crate::output::writers::Writers;
 use crate::types::attachment::UploadAttachmentParams;
 use crate::types::bug::CreateBugParams;
