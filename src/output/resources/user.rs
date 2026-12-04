@@ -2,6 +2,8 @@ use std::io::Write;
 
 use colored::Colorize;
 
+use crate::client::UserDetailLevel;
+
 use crate::output::formatting::{
     escape_terminal_controls, opt_yes_no, write_field, write_formatted, write_formatted_projected,
     write_optional_field, write_records_or_empty, TableSpec,
@@ -74,42 +76,26 @@ fn detailed_record(user: &BugzillaUser) -> Vec<String> {
     ]
 }
 
-pub fn write_users<W: Write + ?Sized>(
+pub fn write_users(
     users: &[BugzillaUser],
+    detail: UserDetailLevel,
     format: OutputFormat,
     projection: &FieldProjection,
-    table_width: Option<usize>,
-    out: &mut W,
+    w: &mut crate::output::writers::Writers<'_>,
 ) {
-    write_formatted_projected(users, format, projection, out, |users, out| {
+    let table_width = w.table_width();
+    write_formatted_projected(users, format, projection, w.out, |users, out| {
+        let (headers, record): (_, fn(&BugzillaUser) -> Vec<String>) = match detail {
+            UserDetailLevel::Basic => (USER_HEADERS, basic_record),
+            UserDetailLevel::Detailed => (DETAILED_USER_HEADERS, detailed_record),
+        };
         write_records_or_empty(
             users,
             TableSpec {
                 empty_msg: "No users found.",
-                headers: USER_HEADERS,
+                headers,
             },
-            basic_record,
-            table_width,
-            out,
-        );
-    });
-}
-
-pub fn write_users_detailed<W: Write + ?Sized>(
-    users: &[BugzillaUser],
-    format: OutputFormat,
-    projection: &FieldProjection,
-    table_width: Option<usize>,
-    out: &mut W,
-) {
-    write_formatted_projected(users, format, projection, out, |users, out| {
-        write_records_or_empty(
-            users,
-            TableSpec {
-                empty_msg: "No users found.",
-                headers: DETAILED_USER_HEADERS,
-            },
-            detailed_record,
+            record,
             table_width,
             out,
         );

@@ -2186,6 +2186,107 @@ async fn e2e_query_list_via_cli_args() {
     assert!(result.is_ok(), "e2e query list: {result:?}");
 }
 
+#[tokio::test]
+async fn saved_resource_delete_isolates_namespaces() {
+    for (deleted, retained, field, value) in [
+        ("query", "template", "product", "Widget"),
+        ("template", "query", "quicksearch", "crash"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = write_config_to(
+            &tmp,
+            "[queries.demo]\nquicksearch = 'crash'\n[templates.demo]\nproduct = 'Widget'\n",
+        );
+        dispatch_cli(Some(&config), &["bzr", deleted, "delete", "demo"])
+            .await
+            .unwrap();
+        let (result, output) =
+            dispatch_cli_with_output(Some(&config), &["bzr", "--json", retained, "show", "demo"])
+                .await;
+        result.unwrap();
+        assert_eq!(bzr::test_helpers::json_envelope_data(&output)[field], value);
+    }
+}
+
+#[tokio::test]
+async fn saved_resource_delete_preserves_validation_order_and_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let initial = "[servers.bad]\nurl = 'https://example.test'\ntls_insecure_acknowledged = true\n\
+                   [queries.demo]\nquicksearch = 'crash'\n[templates.demo]\nproduct = 'Widget'\n";
+    let config = write_config_to(&tmp, initial);
+    for kind in ["query", "template"] {
+        for (operation, name, reason) in [
+            ("delete", "unknown", format!("{kind} 'unknown' not found")),
+            (
+                "delete",
+                "demo",
+                "tls_insecure_acknowledged requires tls_insecure".into(),
+            ),
+            (
+                "show",
+                "unknown",
+                "tls_insecure_acknowledged requires tls_insecure".into(),
+            ),
+        ] {
+            let (result, out) =
+                dispatch_cli_with_output(Some(&config), &["bzr", kind, operation, name]).await;
+            let err = result.unwrap_err();
+            assert_eq!(err.exit_code(), 3);
+            assert!(err.to_string().contains(&reason), "{err}");
+            assert!(out.is_empty());
+            assert_eq!(std::fs::read_to_string(&config).unwrap(), initial);
+        }
+    }
+}
+
+#[tokio::test]
+async fn user_list_detail_controls_request_and_table_for_both_commands() {
+    for group in [false, true] {
+        for detailed in [false, true] {
+            let (mock, _tmp, config) = setup_isolated_env().await;
+            let fields = if detailed {
+                "id,name,real_name,email,can_login,groups"
+            } else {
+                "id,name,real_name,email,groups"
+            };
+            let mut request = Mock::given(method("GET"))
+                .and(path("/rest/user"))
+                .and(query_param("include_fields", fields));
+            let mut argv = if group {
+                request = request
+                    .and(query_param("groups", "admin"))
+                    .and(query_param("match", "*"));
+                vec![
+                    "bzr",
+                    "--output",
+                    "table",
+                    "group",
+                    "list-users",
+                    "--group",
+                    "admin",
+                ]
+            } else {
+                request = request.and(query_param("match", "alice"));
+                vec!["bzr", "--output", "table", "user", "search", "alice"]
+            };
+            if detailed {
+                argv.push("--details");
+            }
+            request
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "users": [{"id": 1, "name": "alice", "can_login": true}]
+                })))
+                .expect(1)
+                .mount(&mock)
+                .await;
+            let (result, table) = dispatch_cli_with_output(Some(&config), &argv).await;
+            result.unwrap();
+            assert!(table.contains("alice"), "{table}");
+            assert_eq!(table.contains("CAN LOGIN"), detailed, "{table}");
+        }
+    }
+}
+
 // ── CLI parsing: --version / --help exit paths ───────────────────────
 
 #[test]
