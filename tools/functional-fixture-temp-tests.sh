@@ -7,6 +7,11 @@ trap 'rm -f "$scratch"/*; rmdir "$scratch"' EXIT
 
 check_fixture() {
   local phase=$1 variable=$2 template first second
+  # An empty read delimiter is NUL in both the macOS and Linux Bash versions.
+  if [[ $variable == EDITOR_SCRIPT ]] && IFS= read -r -d '' _ <"$phases/$phase.sh"; then
+    echo "NUL byte in editor fixture phase $phase" >&2
+    return 1
+  fi
   if [[ $(grep -Ec "^[[:space:]]*${variable}=" "$phases/$phase.sh") != 1 ]]; then
     echo "Expected one assignment for $variable in $phase" >&2
     return 1
@@ -76,3 +81,15 @@ check_fixture 08-bugs EDITOR_SCRIPT
 for variable in _RU_SQL _RG_SQL _RP_SQL _DG_SQL; do
   check_fixture 08e-bugs-restricted-access "$variable"
 done
+
+# Exercise malformed phase input without touching the checked-in scripts.
+(
+  cp "$phases/08-bugs.sh" "$scratch/08-bugs.sh"
+  phases=$scratch
+  printf '\000' >>"$phases/08-bugs.sh"
+  if check_fixture 08-bugs EDITOR_SCRIPT 2>"$scratch/diagnostic"; then
+    echo "Expected the editor fixture to reject NUL-containing phase input" >&2
+    exit 1
+  fi
+  grep -Fxq 'NUL byte in editor fixture phase 08-bugs' "$scratch/diagnostic"
+)
