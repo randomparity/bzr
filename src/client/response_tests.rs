@@ -1369,3 +1369,17 @@ async fn error_status_body_transport_failure_still_reports_http_status() {
         "preview must carry the read error: {body}",
     );
 }
+
+#[test]
+fn initial_auth_refusal_requires_a_named_bugzilla_error_code() {
+    for (body, expected) in [
+        (r#"{"error":true,"code":102}"#, Some(102)),
+        (r#"{"error":true,"code":"410"}"#, Some(410)),
+        (r#"[true,102,"sample"]"#, None),
+        (r#"{"error":false,"code":102}"#, None),
+        (r#"{"error":true}"#, None),
+        ("plain challenge", None),
+    ] {
+        assert_eq!(BugzillaClient::initial_bugzilla_error_code(body), expected);
+    }
+}
