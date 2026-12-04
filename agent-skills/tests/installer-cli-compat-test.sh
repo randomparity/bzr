@@ -25,6 +25,26 @@ install_with() {
   esac
 }
 
+assert_documented_inventory() {
+  installer=$1
+  destination=$2
+  documented=$(awk -F '|' -v installer="$installer" '
+    $2 ~ /^ `bzr-[a-z0-9-]+` $/ && (installer == "rust" || $3 == " Yes ") {
+      name = $2
+      gsub(/[ `]/, "", name)
+      print name
+    }
+  ' "$HERE/../README.md")
+  expected=$(printf '%s\n' "$documented" | LC_ALL=C sort)
+  installed=$(
+    for skill in "$destination/.agents/skills/"*; do
+      [ -f "$skill/SKILL.md" ] || continue
+      printf '%s\n' "${skill##*/}"
+    done | LC_ALL=C sort
+  )
+  assert_eq "$installer fresh install matches the README inventory" "$expected" "$installed"
+}
+
 installers="rust posix"
 if command -v pwsh >/dev/null 2>&1; then
   installers="$installers powershell"
@@ -39,11 +59,12 @@ for producer in $installers; do
     target="$root/.agents/skills/bzr-reference"
     mkdir "$root"
     install_with "$producer" "$root" >/dev/null
+    assert_documented_inventory "$producer" "$root"
     printf 'obsolete bytes\n' >"$target/obsolete.txt"
     printf 'stale command reference\n' >"$target/reference/commands.md"
     install_with "$consumer" "$root" >/dev/null
     assert_no_path "$pair removed stale files" "$target/obsolete.txt"
-    for relative in SKILL.md reference/commands.md; do
+    for relative in SKILL.md reference/commands.md reference/commands.yml; do
       if cmp -s "$HERE/../../content/skills/bzr-reference/$relative" "$target/$relative"; then
         _pass "$pair installed canonical $relative"
       else
