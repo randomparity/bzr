@@ -715,7 +715,7 @@ run_bzr_raw bug create \
 if assert_exit_code 7; then test_pass; fi
 
 test_begin "bug-create-empty-fake-editor-exit-7-tty-conditional" "bug create empty fake-editor → exit 7 (TTY-conditional)"
-EDITOR_SCRIPT=$(mktemp /tmp/bzr-empty-editor-XXXXXX.sh)
+EDITOR_SCRIPT=$(mktemp /tmp/bzr-empty-editor-XXXXXX)
 cat >"$EDITOR_SCRIPT" <<'SH'
 #!/bin/sh
 : > "$1"

@@ -62,7 +62,7 @@ test_begin "fixture-second-credentialed-identity" "fixture: second credentialed 
 # any server message.
 run_bzr user create --email "$RESTRICTED_USER" --full-name "Restricted Member" \
     --password "RestrictPass1!"
-_RU_SQL=$(mktemp /tmp/bzr-func-restricted-key.XXXXXX.sql)
+_RU_SQL=$(mktemp /tmp/bzr-func-restricted-key.XXXXXX)
 cat >"$_RU_SQL" <<SQL
 INSERT IGNORE INTO user_api_keys (user_id, api_key, description, revoked)
 SELECT userid, '${RESTRICTED_KEY}', 'functional-test-restricted', 0
@@ -114,7 +114,7 @@ run_bzr group create --name "$RESTRICTED_GROUP" --description "restricted access
 if ! assert_success; then
     : # assert_success already recorded the failure
 else
-    _RG_SQL=$(mktemp /tmp/bzr-func-restricted-ctl.XXXXXX.sql)
+    _RG_SQL=$(mktemp /tmp/bzr-func-restricted-ctl.XXXXXX)
     cat >"$_RG_SQL" <<SQL
 INSERT INTO group_control_map
     (group_id, product_id, entry, membercontrol, othercontrol, canedit,
@@ -405,7 +405,7 @@ if assert_success; then
     run_bzr component create --product "$RESTRICTED_PRODUCT" --name RestrictComp \
         --description "restricted component" --default-assignee "$ADMIN_EMAIL"
     if assert_success; then
-        _RP_SQL=$(mktemp /tmp/bzr-func-restricted-prod.XXXXXX.sql)
+        _RP_SQL=$(mktemp /tmp/bzr-func-restricted-prod.XXXXXX)
         cat >"$_RP_SQL" <<SQL
 INSERT INTO group_control_map
     (group_id, product_id, entry, membercontrol, othercontrol, canedit,
@@ -468,7 +468,7 @@ if assert_success; then
         --name "$DEFAULT_GROUP_COMPONENT" --description "default group component" \
         --default-assignee "$ADMIN_EMAIL"
     if assert_success; then
-        _DG_SQL=$(mktemp /tmp/bzr-func-default-group.XXXXXX.sql)
+        _DG_SQL=$(mktemp /tmp/bzr-func-default-group.XXXXXX)
         cat >"$_DG_SQL" <<SQL
 INSERT INTO group_control_map
     (group_id, product_id, entry, membercontrol, othercontrol, canedit,

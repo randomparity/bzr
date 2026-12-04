@@ -57,7 +57,7 @@ run_bzr group update functest-grp --description "Updated group desc"
 if assert_success; then test_pass; fi
 
 test_begin "fixture-group-enabled-for-functestprod-bugs" "fixture group enabled for FuncTestProd bugs"
-_GROUP_SQL=$(mktemp /tmp/bzr-func-group-control.XXXXXX.sql)
+_GROUP_SQL=$(mktemp /tmp/bzr-func-group-control.XXXXXX)
 cat >"$_GROUP_SQL" <<'SQL'
 INSERT INTO group_control_map
     (group_id, product_id, entry, membercontrol, othercontrol, canedit,
