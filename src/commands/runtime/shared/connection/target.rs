@@ -134,6 +134,7 @@ impl ConnectContext {
             request_timeout: self.request_timeout,
             retry_max: self.retry_max,
         })?;
+        client.api_mode_explicit = self.api_override.is_some();
         client.config_path.clone_from(&self.config_path_override);
         Ok(client)
     }

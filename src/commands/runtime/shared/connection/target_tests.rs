@@ -558,3 +558,78 @@ fn persist_pin_update_propagates_unreadable_config() {
     assert!(result.is_err());
     assert!(!called);
 }
+
+#[tokio::test]
+async fn quicksearch_connection_preserves_explicit_selection() {
+    use crate::types::{ApiMode, OutputFormat, SearchParams};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    for (cached, explicit, profile_pin) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/version"))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(u64::from(!(cached || profile_pin)))
+            .mount(&mock)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs": []})))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let url = mock.uri();
+        let discovery = if cached {
+            format!(
+                "[servers.test.discovery]\nurl = '{url}'\ngeneration = 1\n\
+                 api_mode = 'xmlrpc'\nserver_version = '4.4.13'\n"
+            )
+        } else {
+            String::new()
+        };
+        let profile_mode = if profile_pin {
+            "api_mode = 'xmlrpc'\n"
+        } else {
+            ""
+        };
+        let config = crate::test_helpers::write_config_to(
+            &tmp,
+            &format!(
+                "default_server = 'test'\n[servers.test]\nurl = '{url}'\n{profile_mode}{discovery}"
+            ),
+        );
+        let ctx = crate::commands::runtime::invocation::CommandContext::new(
+            None,
+            OutputFormat::Json,
+            explicit.then_some(ApiMode::XmlRpc),
+        )
+        .with_config_path_override(Some(config));
+        let client = super::super::connect_and_configure(&ctx).await.unwrap();
+        let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+        assert!(client
+            .search_bugs(&SearchParams {
+                quicksearch: Some("missing".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            capture.output().contains("quicksearch requires REST API"),
+            explicit || profile_pin
+        );
+        assert!(mock
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .all(|request| request.method.as_str() != "POST"));
+    }
+}
