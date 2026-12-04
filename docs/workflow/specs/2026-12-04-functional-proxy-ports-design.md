@@ -2,7 +2,7 @@
 
 Issue [#1048](https://github.com/randomparity/bzr/issues/1048) replaces the
 host proxy offsets in [ADR 0030](../../adr/0030-dynamic-functional-test-container-ports.md)
-through proposed [ADR 0137](../../adr/0137-functional-proxy-port-allocation.md).
+through [ADR 0137](../../adr/0137-functional-proxy-port-allocation.md).
 A colliding listener can prevent the current proxy from binding and answer
 the current readiness probe. The container runtime still assigns container
 host ports and names remain checkout-scoped.

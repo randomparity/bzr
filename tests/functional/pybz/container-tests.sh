@@ -1394,7 +1394,7 @@ run_namespace_proxy_helper_fixture() (
     local fixture_root staged log_path error_output
     fixture_root=$(mktemp -d)
     error_output=$(mktemp)
-    trap 'rm -rf "$fixture_root"; rm -f "$error_output"' EXIT
+    trap '_tls_cleanup; rm -rf "$fixture_root"; rm -f "$error_output"' EXIT
     FUNC_CONFIG_DIR="$fixture_root"
     COMPARE_EXCHANGE_DIR="$fixture_root/compare"
     mkdir -p "$COMPARE_EXCHANGE_DIR"
@@ -1404,7 +1404,7 @@ run_namespace_proxy_helper_fixture() (
     FAKE_PROXY_ALIVE=0
     FAKE_PROXY_READY=1
     : >"$FAKE_PROXY_LOG"
-    sleep() { :; }
+    sleep() { [[ $1 == 1 ]] || /bin/sleep "$1"; }
     fixture_mode() {
         file_mode "$1"
     }
@@ -1424,8 +1424,11 @@ run_namespace_proxy_helper_fixture() (
             ;;
         esac
     }
-    python3() { return 0; }
-    curl() { return 0; }
+    python3() {
+        [[ $HOST_PROXY_READY -eq 1 ]] || return 1
+        printf 'BZR_PROXY_READY 41001\n'
+        exec /bin/sleep 60
+    }
     reject_proxy_call() {
         local message="$1"
         shift
@@ -1456,11 +1459,15 @@ run_namespace_proxy_helper_fixture() (
         *) return 2 ;;
         esac
     }
+    HOST_PROXY_READY=0
+    reject_proxy_call 'exited host TLS proxy was accepted' tls_fixture_start 8080
+    HOST_PROXY_READY=1
     tls_fixture_start 8080
     if [[ $TLS_FIXTURE_DIR != "$FUNC_CONFIG_DIR"/tls.* ]]; then
         printf 'TLS fixture was not created beneath FUNC_CONFIG_DIR\n' >&2
         return 1
     fi
+    assert_equals 41001 "$TLS_PORT" "announced host TLS port"
     assert_equals 700 "$(fixture_mode "$TLS_FIXTURE_DIR")" "TLS fixture directory mode"
     assert_equals 600 "$(fixture_mode "$TLS_FIXTURE_DIR/server.key")" \
         "TLS fixture key mode"

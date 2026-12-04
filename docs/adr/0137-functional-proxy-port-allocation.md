@@ -2,7 +2,10 @@
 
 ## Status
 
-Proposed
+Accepted (2026-12-04)
+
+Implementation approval was contingent on #1049 landing.
+[Approval record](https://github.com/randomparity/bzr/issues/1048#issuecomment-7409263746)
 
 ## Context
 
@@ -19,7 +22,7 @@ binding port zero. It publishes its actual port after initializing the
 listener, and the owning harness uses that port. An explicit host proxy
 port override still requests the supplied port.
 
-Upon acceptance, this decision supersedes ADR 0030's host proxy fixed-offset
+This decision supersedes ADR 0030's host proxy fixed-offset
 policy. ADR 0030 continues to govern container names and container host
 port allocation. [ADR 0050](0050-run-comparison-proxies-in-sidecar-namespace.md)
 continues to govern comparison-sidecar listeners.

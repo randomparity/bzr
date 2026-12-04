@@ -123,6 +123,7 @@ def main():
         ("127.0.0.1", listen_port), _make_handler(backend_host, backend_port)
     )
     httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+    print(f"BZR_PROXY_READY {httpd.server_port}", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

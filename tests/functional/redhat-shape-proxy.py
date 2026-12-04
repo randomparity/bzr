@@ -14,10 +14,12 @@ import io
 import json
 import os
 import re
+import select
 import signal
 import socket
 import sys
 import threading
+import time
 import unittest
 import unittest.mock
 import urllib.error
@@ -625,6 +627,63 @@ def emit_auth_evidence(kind):
         print(f"auth-kind {kind} count=1", file=sys.stderr, flush=True)
 
 
+class DrainWaiter:
+    def __init__(self):
+        self.deadline = time.monotonic() + 30
+        self.done = threading.Event()
+        self.ready = False
+
+
+class DrainServer(http.server.ThreadingHTTPServer):
+    def __init__(self, address, handler):
+        self.drain_lock = threading.Lock()
+        self.active_connections = 0
+        self.pending_drain = None
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        with self.drain_lock:
+            self.active_connections += 1
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            with self.drain_lock:
+                self.active_connections -= 1
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            with self.drain_lock:
+                self.active_connections -= 1
+
+    def service_actions(self):
+        # The accept loop alone checks the queue, between dispatches.
+        with self.drain_lock:
+            waiter = self.pending_drain
+            if waiter is None:
+                return
+            idle = self.active_connections == 1 and not select.select([self], [], [], 0)[0]
+            expired = time.monotonic() >= waiter.deadline
+            if expired or idle:
+                waiter.ready = not expired
+                self.pending_drain = None
+                waiter.done.set()
+
+    def drain(self):
+        waiter = DrainWaiter()
+        with self.drain_lock:
+            if self.pending_drain is not None:
+                return 409
+            self.pending_drain = waiter
+        waiter.done.wait(max(0, waiter.deadline - time.monotonic()))
+        with self.drain_lock:
+            if self.pending_drain is waiter:
+                self.pending_drain = None
+            return 204 if waiter.ready else 503
+
+
 def make_handler(backend_port):
     server_capability_mode = os.environ.get("BZR_FUNC_REDHAT_MODE") == (
         "server-capabilities"
@@ -640,6 +699,13 @@ def make_handler(backend_port):
         protocol_version = "HTTP/1.1"
 
         def do_GET(self):
+            if self.path == "/_bzr_drain" and isinstance(self.server, DrainServer):
+                self.close_connection = True
+                self.send_response(self.server.drain())
+                self.send_header("Connection", "close")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if self.path == "/_bzr_ready":
                 self.send_response(204)
                 self.send_header("Content-Length", "0")
@@ -1442,20 +1508,155 @@ class ShapeTests(unittest.TestCase):
         return status, captured[0] if captured else None, evidence.getvalue()
 
 
+
+class DrainTests(unittest.TestCase):
+    def setUp(self):
+        self.server = DrainServer(("127.0.0.1", 0), make_handler(1))
+        self.addCleanup(self.server.server_close)
+
+    def test_drain_waits_for_a_queued_connection_and_an_active_worker(self):
+        server = self.server
+        waiter = DrainWaiter()
+        server.pending_drain = waiter
+        server.active_connections = 1  # the control connection
+        with socket.create_connection(("127.0.0.1", server.server_port), timeout=2):
+            server.service_actions()
+            self.assertFalse(waiter.done.is_set(), "queued connection was ignored")
+            accepted, address = server.get_request()
+            with accepted, unittest.mock.patch.object(http.server.ThreadingHTTPServer,
+                                                       "process_request"):
+                server.process_request(accepted, address)
+                server.service_actions()
+                self.assertFalse(waiter.done.is_set(), "active connection was ignored")
+            with unittest.mock.patch.object(http.server.ThreadingHTTPServer,
+                                            "process_request_thread"):
+                server.process_request_thread(accepted, address)
+        server.service_actions()
+        self.assertTrue(waiter.ready)
+        self.assertIsNone(server.pending_drain)
+
+    def test_expired_control_releases_slot_before_next_response(self):
+        server = self.server
+        expired = DrainWaiter()
+        expired.deadline = 0
+        server.active_connections = 1
+        server.pending_drain = expired
+        self.assertEqual(server.drain(), 409)
+        server.service_actions()
+        self.assertTrue(expired.done.is_set())
+        self.assertFalse(expired.ready)
+        self.assertIsNone(server.pending_drain)
+        next_waiter = DrainWaiter()
+        server.pending_drain = next_waiter
+        server.active_connections = 2  # the old control is still closing
+        server.service_actions()
+        self.assertFalse(next_waiter.done.is_set())
+        server.active_connections = 1
+        server.service_actions()
+        self.assertTrue(next_waiter.ready)
+        self.assertIsNone(server.pending_drain)
+
+    def start_server(self, server):
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(worker.join, 2)
+        self.addCleanup(server.shutdown)
+
+    def drain_status(self):
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{self.server.server_port}/_bzr_drain", timeout=3
+        ) as response:
+            return response.status
+
+    def test_dispatch_failure_does_not_prevent_next_drain(self):
+        with unittest.mock.patch.object(
+            http.server.ThreadingHTTPServer, "process_request",
+            side_effect=RuntimeError("fixture thread start failed"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "fixture thread start failed"):
+                self.server.process_request(None, None)
+        self.start_server(self.server)
+        self.assertEqual(self.drain_status(), 204)
+
+    def test_drain_waits_for_disconnected_clients_evidence(self):
+        received = threading.Event()
+        release = threading.Event()
+        control_checked = threading.Event()
+        observed = []
+
+        class Backend(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                received.set()
+                if release.wait(3):
+                    self.send_response(204)
+                    self.end_headers()
+
+            def log_message(self, format, *args):
+                pass
+
+        backend = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Backend)
+        self.addCleanup(backend.server_close)
+        self.start_server(backend)
+        server = self.server
+        with unittest.mock.patch.dict(os.environ, {"BZR_FUNC_REDHAT_MODE": "bearer-auth"}):
+            server.RequestHandlerClass = make_handler(backend.server_port)
+        service_actions = server.service_actions
+
+        def observe_control():
+            waiter = server.pending_drain
+            service_actions()
+            if waiter is not None:
+                observed.append(waiter)
+                control_checked.set()
+
+        with unittest.mock.patch.object(server, "service_actions", observe_control), \
+                unittest.mock.patch.object(sys.modules[__name__], "emit_auth_evidence") as evidence:
+            self.start_server(server)
+            try:
+                address = ("127.0.0.1", server.server_port)
+                with socket.create_connection(address, timeout=2) as client:
+                    client.sendall(
+                        b"GET /rest/version HTTP/1.1\r\nHost: localhost\r\n"
+                        b"Connection: close\r\nX-BUGZILLA-API-KEY: probe\r\n\r\n"
+                    )
+                    self.assertTrue(received.wait(2))
+                results = []
+                drain = threading.Thread(
+                    target=lambda: results.append(self.drain_status()), daemon=True
+                )
+                drain.start()
+                try:
+                    self.assertTrue(control_checked.wait(2))
+                    self.assertFalse(observed[0].done.is_set())
+                    evidence.assert_not_called()
+                finally:
+                    release.set()
+                    drain.join(3)
+                self.assertEqual(results, [204])
+                evidence.assert_called_once_with("header")
+                self.assertEqual(self.drain_status(), 204)
+            finally:
+                release.set()
+
+
 def main():
     if sys.argv[1:] == ["--self-test"]:
-        suite = unittest.defaultTestLoader.loadTestsFromTestCase(ShapeTests)
+        suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
         return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
-    if len(sys.argv) != 3:
-        sys.stderr.write("usage: redhat-shape-proxy.py <listen_port> <backend_port>\n")
+    options = sys.argv[3:]
+    if len(sys.argv) < 3 or options not in ([], ["--drain-auth"]):
+        sys.stderr.write(
+            "usage: redhat-shape-proxy.py <listen_port> <backend_port> [--drain-auth]\n"
+        )
         return 2
-    server = http.server.ThreadingHTTPServer(
-        ("127.0.0.1", int(sys.argv[1])), make_handler(int(sys.argv[2]))
-    )
+    server_type = DrainServer if options else http.server.ThreadingHTTPServer
+    server = server_type(("127.0.0.1", int(sys.argv[1])), make_handler(int(sys.argv[2])))
+
     def stop_server(_signum, _frame):
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, stop_server)
+    print(f"BZR_PROXY_READY {server.server_port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
