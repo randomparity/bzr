@@ -553,3 +553,24 @@ fn attachment_writers_table_escape_terminal_controls() {
     let (_out, err) = capture_batch(OutputFormat::Table, &result);
     assert_escaped(&err, "write_attachment_batch_table attachment failures");
 }
+
+#[test]
+fn upload_result_json_shape() {
+    let result = UploadResult::new(10, 42, 1024);
+    let json: serde_json::Value = serde_json::to_value(&result).unwrap();
+    assert_eq!(json["id"], 10);
+    assert_eq!(json["bug_id"], 42);
+    assert_eq!(json["size"], 1024);
+    assert_eq!(json["resource"], "attachment");
+    assert_eq!(json["action"], "created");
+}
+
+#[test]
+fn download_result_json_shape() {
+    let result = DownloadResult::new(5, "patch.diff", 512);
+    let json: serde_json::Value = serde_json::to_value(&result).unwrap();
+    assert_eq!(json["id"], 5);
+    assert_eq!(json["file"], "patch.diff");
+    assert_eq!(json["resource"], "attachment");
+    assert_eq!(json["action"], "downloaded");
+}

@@ -5,11 +5,12 @@ use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::mutation::ensure_batch_complete;
 use crate::error::{io_with_context, Result};
 use crate::output::escape_terminal_controls;
+use crate::output::resources::attachment::DownloadResult;
 use crate::output::resources::attachment::{
     write_attachment_batch, AttachmentBatchResult, AttachmentDownloadResult, BatchSummary,
     BugDownloadResult, DownloadedFile, TargetStatus,
 };
-use crate::output::result_types::{write_result, DownloadResult};
+use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
 use crate::types::attachment::Attachment;
 use crate::types::output::OutputFormat;

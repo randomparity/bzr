@@ -562,7 +562,7 @@ async fn array_with_bad_attachment_file_creates_nothing() {
 
 #[test]
 fn write_batch_create_table_escapes_per_item_error() {
-    use crate::output::result_types::{BatchCreateResult, CreateFailure};
+    use crate::output::resources::bug::{BatchCreateResult, CreateFailure};
     use crate::test_helpers::CapturedIo;
 
     let result = BatchCreateResult::new(

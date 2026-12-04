@@ -589,3 +589,42 @@ fn config_writer_table_escapes_terminal_controls() {
     };
     assert_escaped(&capture_write_config(&view), "write_config");
 }
+
+#[test]
+fn config_result_skip_none_fields() {
+    let result = ConfigResult::default_set("prod", "/etc/bzr/config.toml");
+    let json: serde_json::Value = serde_json::to_value(&result).unwrap();
+    assert!(json.get("url").is_none());
+    assert!(json.get("is_default").is_none());
+    assert_eq!(json["resource"], "server");
+}
+
+#[test]
+fn config_result_configured_created_json_shape() {
+    let result = ConfigResult::configured(
+        "prod",
+        "https://bugzilla.example",
+        true,
+        "/etc/bzr/config.toml",
+        false,
+    );
+    let json: serde_json::Value = serde_json::to_value(&result).unwrap();
+    assert_eq!(json["name"], "prod");
+    assert_eq!(json["url"], "https://bugzilla.example");
+    assert_eq!(json["is_default"], true);
+    assert_eq!(json["action"], "created");
+}
+
+#[test]
+fn config_result_configured_updated_json_shape() {
+    let result = ConfigResult::configured(
+        "prod",
+        "https://bugzilla.example",
+        false,
+        "/etc/bzr/config.toml",
+        true,
+    );
+    let json: serde_json::Value = serde_json::to_value(&result).unwrap();
+    assert_eq!(json["is_default"], false);
+    assert_eq!(json["action"], "updated");
+}
