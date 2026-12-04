@@ -2,7 +2,7 @@
 //! envelope ([`super::write_batch_result`]) in table and JSON form, and the
 //! dry-run preview ([`super::write_update_dry_run`]).
 
-use crate::output::result_types::{BatchFailure, BatchResult};
+use crate::output::resources::bug::{BatchFailure, BatchResult};
 use crate::test_helpers::CapturedIo;
 use crate::types::bug::{CommentUpdate, UpdateBugParams};
 use crate::types::OutputFormat;

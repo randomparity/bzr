@@ -37,14 +37,17 @@ impl XmlRpcClient {
         let extensions = advertised
             .iter()
             .map(|(name, info)| {
-                // Bound the interpolated name: it is server-controlled and
-                // read with no length cap, and both sibling paths bound server
-                // text the same way (`HttpStatus` via `diagnostic_body_preview`,
-                // REST's decode failure via `format_body_preview`).
-                let label = crate::http::utf8_prefix(name, EXTENSION_NAME_PREVIEW_MAX_BYTES);
+                let preview_name = || {
+                    let prefix = crate::http::utf8_prefix(name, EXTENSION_NAME_PREVIEW_MAX_BYTES);
+                    // Keep split credentials out of the text passed to XML-RPC Display.
+                    let end =
+                        crate::bugzilla_auth::safe_api_key_preview_boundary(name, prefix.len());
+                    &name[..end]
+                };
                 let fields = info.as_struct().ok_or_else(|| {
                     BzrError::XmlRpc(format!(
-                        "expected a struct for extension '{label}' in the response"
+                        "expected a struct for extension '{}' in the response",
+                        preview_name()
                     ))
                 })?;
                 // Strict, not `mappers::get_str`: that yields `None` for a
@@ -55,7 +58,8 @@ impl XmlRpcClient {
                     Some(Value::String(version)) => Some(version.clone()),
                     Some(_) => {
                         return Err(BzrError::XmlRpc(format!(
-                            "expected a string version for extension '{label}'"
+                            "expected a string version for extension '{}'",
+                            preview_name()
                         )))
                     }
                 };

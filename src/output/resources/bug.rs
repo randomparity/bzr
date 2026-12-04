@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::io::Write;
 
 use colored::Colorize;
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::output::formatting::{
@@ -9,6 +10,7 @@ use crate::output::formatting::{
     truncate, write_divider, write_field, write_formatted, write_json_family, write_status_field,
     write_table_records, SUMMARY_TRUNCATE_WIDTH,
 };
+use crate::output::result_types::{ActionKind, ResourceKind};
 use crate::types::bug::{
     apply_exclude, canonical_excludes, canonical_field_list, default_selected_fields,
     field_selected, partition_include, selected_custom_detail_fields, Bug, BugAdjacencyError,
@@ -507,19 +509,12 @@ pub fn write_bug_adjacency<W: Write + ?Sized>(
     out: &mut W,
 ) {
     disable_color_for_tests();
-    normalize_bug_adjacency(result);
+    for bug in &mut result.bugs {
+        bug.canonicalize_relations();
+    }
     match format {
         OutputFormat::Json | OutputFormat::Ndjson => write_json_family(result, format, out),
         OutputFormat::Table => write_bug_adjacency_table(result, width, out),
-    }
-}
-
-fn normalize_bug_adjacency(result: &mut BugAdjacencyResult) {
-    for bug in &mut result.bugs {
-        bug.blocks.sort_unstable();
-        bug.blocks.dedup();
-        bug.depends_on.sort_unstable();
-        bug.depends_on.dedup();
     }
 }
 
@@ -634,6 +629,230 @@ fn write_unavailable_block(id: &str, error: &str, out: &mut (impl Write + ?Sized
         "UNAVAILABLE".red().bold()
     );
     let _ = writeln!(out, "  Error: {}", escape_terminal_controls(error));
+}
+
+/// Typed result payload for batch update operations.
+#[derive(Debug, Serialize)]
+#[non_exhaustive]
+pub(crate) struct BatchResult {
+    pub resource: ResourceKind,
+    pub action: ActionKind,
+    pub succeeded: Vec<u64>,
+    pub failed: Vec<BatchFailure>,
+}
+
+/// A single failure in a batch operation.
+#[derive(Debug, Serialize)]
+#[non_exhaustive]
+pub(crate) struct BatchFailure {
+    pub id: u64,
+    pub error: String,
+    /// Set when the bug's own field/comment update already succeeded and
+    /// only a post-update sub-step (currently just `comment_tags`) failed —
+    /// distinct from `id`'s `Bug.update` call itself failing. A caller must
+    /// not retry a `comment_tags`-stepped failure with the same `--comment`
+    /// text: `Bug.update` posts a new comment on every call, so a retry
+    /// would duplicate it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+}
+
+impl BatchFailure {
+    pub fn new(id: u64, error: impl Into<String>) -> Self {
+        Self {
+            id,
+            error: error.into(),
+            step: None,
+        }
+    }
+
+    pub fn comment_tags(id: u64, error: impl Into<String>) -> Self {
+        Self {
+            id,
+            error: error.into(),
+            step: Some("comment_tags".to_string()),
+        }
+    }
+}
+
+impl BatchResult {
+    pub fn new(succeeded: Vec<u64>, failed: Vec<BatchFailure>) -> Self {
+        Self {
+            resource: ResourceKind::Bug,
+            action: ActionKind::Updated,
+            succeeded,
+            failed,
+        }
+    }
+}
+
+/// Result of an array (batch) `bug create --from-json`: the IDs of the bugs
+/// that were created plus a per-item failure list. Reuses the partial-failure
+/// model of batch `bug update`/`bug view`, but the shape differs because a
+/// failed *create* has no bug ID — failures carry the **input index** instead,
+/// and successes are **new** IDs the server assigned.
+#[derive(Debug, Serialize)]
+#[non_exhaustive]
+pub(crate) struct BatchCreateResult {
+    pub resource: ResourceKind,
+    pub action: ActionKind,
+    pub created: Vec<u64>,
+    pub failed: Vec<CreateFailure>,
+}
+
+/// A single failure in a batch create, identified by its 0-based position in
+/// the input array.
+///
+/// A plain **create** failure (the bug was never filed) serializes as just
+/// `{index, error}` — byte-for-byte the original shape. A **sub-step** failure
+/// (the bug was filed but its comment or an attachment POST failed) additionally
+/// carries `bug_id` (the filed bug, which also appears in
+/// [`BatchCreateResult::created`]), `step` (`"comment"`/`"attachment"`), and
+/// `file` (the attachment filename, when applicable). The optional fields use
+/// `skip_serializing_if` so existing create-failure consumers are unaffected.
+#[derive(Debug, Serialize)]
+#[non_exhaustive]
+pub(crate) struct CreateFailure {
+    pub index: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bug_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    pub error: String,
+}
+
+impl CreateFailure {
+    /// A create failure: the bug was never filed.
+    pub fn create(index: usize, error: impl Into<String>) -> Self {
+        Self {
+            index,
+            bug_id: None,
+            step: None,
+            file: None,
+            error: error.into(),
+        }
+    }
+
+    /// A sub-step failure: the bug (`bug_id`) was filed but `step`
+    /// (`"comment"`/`"attachment"`) failed; `file` names the attachment when
+    /// applicable.
+    pub fn sub_step(
+        index: usize,
+        bug_id: u64,
+        step: impl Into<String>,
+        file: Option<String>,
+        error: impl Into<String>,
+    ) -> Self {
+        Self {
+            index,
+            bug_id: Some(bug_id),
+            step: Some(step.into()),
+            file,
+            error: error.into(),
+        }
+    }
+}
+
+impl BatchCreateResult {
+    #[must_use]
+    pub fn new(created: Vec<u64>, failed: Vec<CreateFailure>) -> Self {
+        Self {
+            resource: ResourceKind::Bug,
+            action: ActionKind::Created,
+            created,
+            failed,
+        }
+    }
+}
+
+/// One failed sub-step of a compound `bug create` (the comment or an
+/// attachment). `file` is present only for attachment failures.
+#[derive(Debug, Serialize)]
+#[non_exhaustive]
+pub(crate) struct SubStepFailure {
+    pub step: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    pub error: String,
+}
+
+impl SubStepFailure {
+    pub fn comment(error: impl Into<String>) -> Self {
+        Self {
+            step: "comment".to_string(),
+            file: None,
+            error: error.into(),
+        }
+    }
+
+    pub fn attachment(file: impl Into<String>, error: impl Into<String>) -> Self {
+        Self {
+            step: "attachment".to_string(),
+            file: Some(file.into()),
+            error: error.into(),
+        }
+    }
+
+    pub fn comment_tags(error: impl Into<String>) -> Self {
+        Self {
+            step: "comment_tags".to_string(),
+            file: None,
+            error: error.into(),
+        }
+    }
+}
+
+/// Result of a single compound `bug create` (flag form or single-object
+/// `--from-json`) that filed the bug but had at least one sub-step fail. The
+/// created bug `id` is always present (it is the recovery handle); `failed`
+/// lists each sub-step failure. Full-success creates emit the plain
+/// [`crate::output::result_types::ActionResult`] instead, so this type only appears on partial failure.
+#[derive(Debug, Serialize)]
+#[non_exhaustive]
+pub(crate) struct CompoundCreateResult {
+    pub resource: ResourceKind,
+    pub action: ActionKind,
+    pub id: u64,
+    pub failed: Vec<SubStepFailure>,
+}
+
+impl CompoundCreateResult {
+    #[must_use]
+    pub fn new(id: u64, failed: Vec<SubStepFailure>) -> Self {
+        Self {
+            resource: ResourceKind::Bug,
+            action: ActionKind::Created,
+            id,
+            failed,
+        }
+    }
+}
+
+/// Typed result payload for multi-ID `bzr bug view` JSON output.
+///
+/// Successful multi-ID output includes both arrays, even when `failed` is
+/// empty. JSON places them at `.data.bugs` and `.data.failed`. NDJSON uses
+/// `.bugs` and `.failed` on the output record. In strict mode, a lookup error
+/// returns before the command writes this payload.
+#[derive(Debug, Serialize)]
+#[non_exhaustive]
+pub(crate) struct MultiBugViewResult {
+    pub bugs: Vec<Bug>,
+    pub failed: Vec<BugViewFailure>,
+}
+
+/// Per-row failure entry for [`MultiBugViewResult`].
+///
+/// `id` is `String`, not `u64`, because the caller may have passed an
+/// alias (`bzr bug view 12345 my-alias 999`); preserving the original
+/// argument lets users correlate failures with the IDs they typed.
+#[derive(Debug, Serialize)]
+#[non_exhaustive]
+pub(crate) struct BugViewFailure {
+    pub id: String,
+    pub error: String,
 }
 
 #[cfg(test)]

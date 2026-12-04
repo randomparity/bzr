@@ -1100,3 +1100,29 @@ fn alias_see_also_xmlrpc_round_trip() {
     assert_eq!(output.get("alias"), Some(&serde_json::json!([])));
     assert_eq!(output.get("see_also"), Some(&serde_json::json!([])));
 }
+
+#[tokio::test]
+async fn quicksearch_xmlrpc_adapter_rejects_before_network() {
+    let mock = MockServer::start().await;
+    let client = XmlRpcClient::new(test_http_client(), &mock.uri(), None);
+    for params in [
+        SearchParams {
+            quicksearch: Some("42".into()),
+            ..Default::default()
+        },
+        SearchParams {
+            quicksearch: Some(String::new()),
+            ..Default::default()
+        },
+        SearchParams {
+            raw_params: vec![("quicksearch".into(), "42".into())],
+            ..Default::default()
+        },
+    ] {
+        let error = client.search_bugs(&params).await.unwrap_err();
+        assert_eq!(error.exit_code(), 7);
+        assert!(error.to_string().contains("quicksearch requires REST API"));
+        assert!(error.to_string().contains("--api rest"));
+        assert!(mock.received_requests().await.unwrap().is_empty());
+    }
+}

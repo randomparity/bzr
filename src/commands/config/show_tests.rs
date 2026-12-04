@@ -53,8 +53,7 @@ async fn show_json_includes_populated_server_details() {
     assert_eq!(parsed["servers"]["prod"]["email"], "admin@example.com");
     assert_eq!(parsed["servers"]["prod"]["auth_method"], "header");
     assert_eq!(parsed["servers"]["prod"]["tls_insecure"], true);
-    // The inline API key is redacted to a prefix, never shown in full.
-    assert_eq!(parsed["servers"]["prod"]["api_key"], "abcdef12...");
+    assert_eq!(parsed["servers"]["prod"]["api_key"], "***");
     assert_eq!(parsed["servers"]["prod"]["api_key_source"], "inline");
 }
 
@@ -111,8 +110,7 @@ async fn show_table_lists_configured_server() {
     let out = io.out_str();
     assert!(out.contains("Default server: prod"));
     assert!(out.contains("https://prod.example.com"));
-    assert!(
-        !out.contains("abcdef1234567890"),
-        "the full API key must never appear in table output: {out}"
-    );
+    assert!(out
+        .lines()
+        .any(|line| line.split_whitespace().eq(["API", "Key", "***"])));
 }

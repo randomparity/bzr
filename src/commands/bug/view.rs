@@ -8,9 +8,11 @@ use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::search::fields::{canonical_field_list, ColumnSpec};
 use crate::config::Config;
 use crate::error::{BzrError, Result};
-use crate::output::resources::bug::MultiBugRow;
-use crate::output::resources::bug::{bug_to_json, write_bug_detail, write_multi_bug_view};
-use crate::output::result_types::{write_result, BugViewFailure, MultiBugViewResult};
+use crate::output::resources::bug::{
+    bug_to_json, write_bug_detail, write_multi_bug_view, BugViewFailure, MultiBugRow,
+    MultiBugViewResult,
+};
+use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
 use crate::types::bug::Bug;
 use crate::types::output::OutputFormat;
@@ -160,6 +162,9 @@ fn emit_web<F>(urls: &[String], interactive: bool, open_fn: F, w: &mut Writers<'
 where
     F: Fn(&str) -> std::io::Result<()>,
 {
+    if w.stdout_suppressed() {
+        return;
+    }
     for url in urls {
         if interactive {
             if let Err(e) = open_fn(url) {

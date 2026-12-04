@@ -122,7 +122,7 @@ async fn unauthenticated_client(
     };
     let mode = match ctx.api() {
         Some(mode) => mode,
-        None => match server.api_mode {
+        None => match server.api_mode.or_else(|| server.discovered_mode()) {
             Some(mode) => mode,
             None => {
                 crate::client::detect_server_settings_without_auth(

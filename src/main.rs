@@ -7,15 +7,10 @@ use tracing_subscriber::EnvFilter;
 use bzr::cli::Cli;
 use bzr::error::{self, BzrError};
 use bzr::output::escape_terminal_controls;
-use bzr::output::writers::{detected_stdout_width, resolve_table_width, TableWidth};
+use bzr::output::writers::{detected_stdout_width, resolve_table_width, TableWidth, Writers};
 use bzr::types::OutputFormat;
 
-// Mutation testing: `main` is the binary entry point. Defeating body-level
-// mutations requires spawning the compiled binary (e.g. via assert_cmd or
-// escargot) to observe exit codes and stderr. The pure helpers it delegates
-// to (`tracing_filter_directive`, `format_dispatch_error`, `exit_code`,
-// `resolve_format`, `suppress_stdout`) are unit-tested directly; the
-// orchestration glue is not worth a new dev-dependency.
+// The functional suite exercises process startup and both output streams.
 #[cfg_attr(test, mutants::skip)]
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
@@ -39,8 +34,7 @@ async fn main() -> ExitCode {
         .with_writer(std::io::stderr)
         .init();
 
-    // Resolve format and colors BEFORE suppressing stdout, so that
-    // is_terminal() sees the real fd and format selection is unaffected.
+    // Format and color selection use the original stdout destination.
     if cli.no_color || !std::io::stdout().is_terminal() {
         colored::control::set_override(false);
     }
@@ -50,14 +44,12 @@ async fn main() -> ExitCode {
         Err(e) => return handle_format_error(&e, &mut std::io::stderr()),
     };
 
-    if cli.quiet {
-        suppress_stdout();
-    }
+    let quiet = cli.quiet && cfg!(any(unix, windows));
 
     let table_width = table_width_for_format(format, || {
         resolve_table_width(
             std::env::var_os("BZR_TABLE_WIDTH").as_deref(),
-            detected_stdout_width(),
+            if quiet { None } else { detected_stdout_width() },
         )
     });
 
@@ -65,8 +57,12 @@ async fn main() -> ExitCode {
     let stderr = std::io::stderr();
     let mut out = stdout.lock();
     let mut err = stderr.lock();
-    let mut writers =
-        bzr::output::writers::Writers::with_table_width(&mut out, &mut err, table_width);
+    let mut sink = std::io::sink();
+    let mut writers = if quiet {
+        Writers::quiet(&mut sink, &mut err, table_width)
+    } else {
+        Writers::with_table_width(&mut out, &mut err, table_width)
+    };
 
     if let Err(e) = bzr::dispatch(&cli, format, &mut writers).await {
         bzr::output::progress::error_event(
@@ -92,9 +88,8 @@ fn table_width_for_format(
     }
 }
 
-/// Convert a `BzrError` exit code (1-13) to a `std::process::ExitCode`.
+/// Convert the library's error code at the process boundary.
 fn exit_code(e: &BzrError) -> ExitCode {
-    // All BzrError exit codes are in the range 1..=13.
     ExitCode::from(u8::try_from(e.exit_code()).unwrap_or(1))
 }
 
@@ -202,54 +197,6 @@ fn tracing_ansi_enabled(
         return false;
     }
     no_color_env.is_none_or(std::ffi::OsStr::is_empty)
-}
-
-/// Redirect stdout to the platform null device for --quiet mode.
-#[cfg(unix)]
-fn suppress_stdout() {
-    use std::os::unix::io::AsRawFd;
-    if let Ok(devnull) = std::fs::OpenOptions::new().write(true).open("/dev/null") {
-        extern "C" {
-            fn dup2(oldfd: std::ffi::c_int, newfd: std::ffi::c_int) -> std::ffi::c_int;
-        }
-        // SAFETY: dup2 replaces stdout fd with /dev/null. Called once at startup
-        // before any other threads write to stdout.
-        unsafe {
-            dup2(devnull.as_raw_fd(), 1);
-        }
-    }
-}
-
-// Mutation testing: dead code on the Linux test platform; cannot be observed.
-#[cfg_attr(test, mutants::skip)]
-#[cfg(windows)]
-fn suppress_stdout() {
-    use std::os::windows::io::IntoRawHandle;
-
-    const STD_OUTPUT_HANDLE: u32 = 0xFFFF_FFF5; // -11i32 as u32
-    extern "system" {
-        fn SetStdHandle(nstdhandle: u32, hhandle: *mut std::ffi::c_void) -> i32;
-    }
-
-    if let Ok(nul) = std::fs::OpenOptions::new().write(true).open("NUL") {
-        let handle = nul.into_raw_handle();
-        // SAFETY: SetStdHandle replaces the process-wide stdout handle with
-        // NUL. Rust's std::io::Stdout reads this handle, so all subsequent
-        // println!/write! calls go to NUL. Called once at startup before any
-        // other threads write to stdout. We intentionally leak `nul` (via
-        // into_raw_handle) so the handle stays valid for the process lifetime.
-        unsafe {
-            SetStdHandle(STD_OUTPUT_HANDLE, handle);
-        }
-    }
-}
-
-// Mutation testing: dead code on the Linux test platform.
-#[cfg_attr(test, mutants::skip)]
-#[cfg(not(any(unix, windows)))]
-fn suppress_stdout() {
-    // No platform-specific suppression available; --quiet will only
-    // suppress tracing output via the EnvFilter.
 }
 
 /// Resolve output format from flags, env var, and TTY detection.

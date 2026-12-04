@@ -70,7 +70,7 @@ fn fake_editor_executable_is_owner_only() {
 
 #[test]
 fn launch_returns_post_edit_content_via_fake_editor() {
-    let _guard = crate::ENV_LOCK.blocking_lock();
+    let lock = crate::ENV_LOCK.blocking_lock();
     #[cfg(unix)]
     let contents = r#"#!/bin/sh
 set -eu
@@ -89,11 +89,9 @@ printf '%s' "$1" > "$0.draft-path"
     );
     let (script_dir, script) = install_fake_editor(contents);
 
-    let prev = std::env::var("EDITOR").ok();
-    // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
-    unsafe { std::env::set_var("EDITOR", &script) };
+    let _editor = crate::test_helpers::ScopedEditor::replace(&lock, Some(script.as_os_str()));
 
-    let result = super::launch("initial body\n", "test launch").unwrap();
+    let result = super::launch("initial body\n", "test launch", false).unwrap();
     let expected = if cfg!(windows) {
         "edited content\r\n"
     } else {
@@ -101,14 +99,6 @@ printf '%s' "$1" > "$0.draft-path"
     };
     assert_eq!(result, expected);
 
-    // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
-    unsafe {
-        if let Some(p) = prev {
-            std::env::set_var("EDITOR", p);
-        } else {
-            std::env::remove_var("EDITOR");
-        }
-    }
     let draft = std::fs::read_to_string(script_dir.path().join("editor.draft-path")).unwrap();
     // create_tempfile puts drafts directly in temp_dir; Rust preserves the Unicode root.
     #[cfg(windows)]
@@ -119,26 +109,57 @@ printf '%s' "$1" > "$0.draft-path"
 }
 
 #[test]
+fn quiet_editor_preserves_stderr_and_edited_draft() {
+    const CHILD_MODE: &str = "BZR_TEST_EDITOR_STREAMS_CHILD";
+    if let Ok(mode) = std::env::var(CHILD_MODE) {
+        #[cfg(unix)]
+        let script =
+            "#!/bin/sh\necho stdout-marker\necho stderr-marker >&2\necho edited > \"$1\"\n";
+        #[cfg(windows)]
+        let script = "@echo off\r\necho stdout-marker\r\n1>&2 echo stderr-marker\r\n> \"%~1\" echo edited\r\n";
+        let (_dir, editor) = install_fake_editor(script);
+        let draft = super::create_tempfile("stream-test", "initial").unwrap();
+        let result = super::edit_file(editor.to_str().unwrap(), &draft, mode == "quiet").unwrap();
+        assert_eq!(result.trim_end(), "edited");
+        return;
+    }
+
+    let name = concat!(
+        module_path!(),
+        "::quiet_editor_preserves_stderr_and_edited_draft"
+    );
+    // libtest's exact name omits the crate prefix supplied by module_path!().
+    let (_, test_name) = name.split_once("::").unwrap();
+    for mode in ["ordinary", "quiet"] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test_name, "--nocapture"])
+            .env(CHILD_MODE, mode)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stdout} {stderr}");
+        assert!(stderr.contains("stderr-marker"), "{stderr}");
+        assert_eq!(
+            stdout.contains("stdout-marker"),
+            mode == "ordinary",
+            "{stdout}"
+        );
+    }
+}
+
+#[test]
 fn launch_error_names_editor_command() {
-    let _guard = crate::ENV_LOCK.blocking_lock();
+    let lock = crate::ENV_LOCK.blocking_lock();
     let missing_editor =
         std::env::temp_dir().join(format!("bzr-missing-editor-{}", std::process::id()));
-    let prev = std::env::var("EDITOR").ok();
-    // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
-    unsafe { std::env::set_var("EDITOR", &missing_editor) };
+    let _editor =
+        crate::test_helpers::ScopedEditor::replace(&lock, Some(missing_editor.as_os_str()));
 
-    let err = super::launch("initial\n", "test-missing-editor")
+    let err = super::launch("initial\n", "test-missing-editor", false)
         .unwrap_err()
         .to_string();
 
-    // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
-    unsafe {
-        if let Some(p) = prev {
-            std::env::set_var("EDITOR", p);
-        } else {
-            std::env::remove_var("EDITOR");
-        }
-    }
     let missing_editor = missing_editor.to_string_lossy();
 
     assert!(
@@ -149,7 +170,7 @@ fn launch_error_names_editor_command() {
 
 #[test]
 fn launch_propagates_editor_failure_as_input_validation() {
-    let _guard = crate::ENV_LOCK.blocking_lock();
+    let lock = crate::ENV_LOCK.blocking_lock();
     #[cfg(unix)]
     let contents = "#!/bin/sh\nprintf '%s' \"$1\" > \"$0.draft-path\"\nexit 1\n";
     #[cfg(windows)]
@@ -160,11 +181,9 @@ fn launch_propagates_editor_failure_as_input_validation() {
     );
     let (script_dir, script) = install_fake_editor(contents);
 
-    let prev = std::env::var("EDITOR").ok();
-    // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
-    unsafe { std::env::set_var("EDITOR", &script) };
+    let _editor = crate::test_helpers::ScopedEditor::replace(&lock, Some(script.as_os_str()));
 
-    let result = super::launch("initial\n", "test fail");
+    let result = super::launch("initial\n", "test fail", false);
     let draft = std::fs::read_to_string(script_dir.path().join("editor.draft-path")).unwrap();
     // create_tempfile puts drafts directly in temp_dir; Rust preserves the Unicode root.
     #[cfg(windows)]
@@ -183,17 +202,9 @@ fn launch_propagates_editor_failure_as_input_validation() {
         .with_writer(std::fs::File::create(&log).unwrap())
         .finish();
     let cleanup_failure = tracing::subscriber::with_default(subscriber, || {
-        super::launch("initial\n", "test-failed-cleanup")
+        super::launch("initial\n", "test-failed-cleanup", false)
     });
 
-    // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
-    unsafe {
-        if let Some(p) = prev {
-            std::env::set_var("EDITOR", p);
-        } else {
-            std::env::remove_var("EDITOR");
-        }
-    }
     assert!(!draft.exists());
     for result in [result, cleanup_failure] {
         let err = result.unwrap_err();
@@ -218,7 +229,7 @@ fn edit_file_reports_invalid_utf8_in_saved_draft() {
     let (_script_dir, script) = install_fake_editor("@echo off\r\nexit /b 0\r\n");
     #[cfg(windows)]
     let editor = script.to_str().unwrap();
-    let err = super::edit_file(editor, &draft).unwrap_err();
+    let err = super::edit_file(editor, &draft, false).unwrap_err();
     assert!(matches!(&err, crate::error::BzrError::Io(cause)
         if cause.kind() == std::io::ErrorKind::InvalidData));
     let message = err.to_string();

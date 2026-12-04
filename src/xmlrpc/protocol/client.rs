@@ -122,10 +122,10 @@ impl XmlRpcClient {
 fn trace_http_error(status: reqwest::StatusCode, body: &str) {
     tracing::debug!(
         %status,
-        body = crate::bugzilla_auth::redact_api_key(crate::http::utf8_prefix(
+        body = crate::http::redacted_body_excerpt(
             body,
-            crate::http::DIAGNOSTIC_BODY_PREVIEW_MAX_BYTES,
-        )),
+            crate::http::DIAGNOSTIC_BODY_PREVIEW_MAX_BYTES
+        ),
         "XML-RPC HTTP error"
     );
 }

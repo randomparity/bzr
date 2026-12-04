@@ -99,6 +99,11 @@ impl XmlRpcClient {
     }
 
     pub async fn search_bugs(&self, params: &SearchParams) -> Result<Vec<Bug>> {
+        if params.has_quicksearch() {
+            return Err(BzrError::input(
+                "quicksearch requires REST API; use --api rest".into(),
+            ));
+        }
         validate_role_negations(params)?;
         let mut rpc_params = BTreeMap::new();
 
@@ -111,7 +116,6 @@ impl XmlRpcClient {
             ("cc", &params.cc),
             ("alias", &params.alias),
             ("summary", &params.summary),
-            ("quicksearch", &params.quicksearch),
             ("savedsearch", &params.saved_search),
             ("creation_time", &params.creation_time),
             ("last_change_time", &params.last_change_time),

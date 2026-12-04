@@ -10,17 +10,17 @@
       "minimum": 0
     },
     "bug_id": {
-      "type": "integer",
+      "type": ["integer", "null"],
       "minimum": 0
     },
     "file_name": {
-      "type": "string"
+      "type": ["string", "null"]
     },
     "summary": {
-      "type": "string"
+      "type": ["string", "null"]
     },
     "content_type": {
-      "type": "string"
+      "type": ["string", "null"]
     },
     "creator": {
       "type": ["string", "null"]
@@ -32,17 +32,17 @@
       "type": ["string", "null"]
     },
     "size": {
-      "type": "integer",
+      "type": ["integer", "null"],
       "minimum": 0
     },
     "is_obsolete": {
-      "type": "boolean"
+      "type": ["boolean", "null"]
     },
     "is_private": {
-      "type": "boolean"
+      "type": ["boolean", "null"]
     },
     "is_patch": {
-      "type": "boolean"
+      "type": ["boolean", "null"]
     },
     "flags": {
       "type": "array",

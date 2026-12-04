@@ -3,6 +3,8 @@
 # orchestrator preamble (constants, shared globals, cleanup trap).
 # shellcheck shell=bash
 
+CLONE_ID=''
+
 # ══════════════════════════════════════════════════════════════════════
 # Phase 10: Bug Clone
 # ══════════════════════════════════════════════════════════════════════

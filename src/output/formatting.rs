@@ -1,8 +1,10 @@
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::io::Write;
 
 use colored::{ColoredString, Colorize};
 use serde::Serialize;
+use serde_json::Value;
 use tabled::builder::Builder;
 use tabled::settings::{peaker::PriorityMax, Width};
 use tabled::Table;
@@ -48,11 +50,9 @@ pub(super) fn write_json<W: Write + ?Sized>(value: &(impl Serialize + ?Sized), o
         schema_version: crate::output::SCHEMA_VERSION,
         data: value,
     };
-    let _ = writeln!(
-        out,
-        "{}",
-        escape_json_bidi(&serde_json::to_string_pretty(&envelope).expect("serializable to JSON"))
-    );
+    let json = serde_json::to_string_pretty(&envelope).expect("serializable to JSON");
+    let escaped = escape_json_bidi_if_needed(&json);
+    let _ = writeln!(out, "{escaped}");
 }
 
 /// Newline-delimited JSON. A top-level array emits one compact element per line
@@ -60,14 +60,18 @@ pub(super) fn write_json<W: Write + ?Sized>(value: &(impl Serialize + ?Sized), o
 /// line. An empty array emits nothing — zero records is zero lines.
 pub(crate) fn write_ndjson<W: Write + ?Sized>(value: &(impl Serialize + ?Sized), out: &mut W) {
     let value = serde_json::to_value(value).expect("serializable to JSON");
+    write_ndjson_value(&value, out);
+}
+
+fn write_ndjson_value<W: Write + ?Sized>(value: &Value, out: &mut W) {
     match value {
-        serde_json::Value::Array(items) => {
-            for item in &items {
-                let _ = writeln!(out, "{}", escape_json_bidi(&item.to_string()));
+        Value::Array(items) => {
+            for item in items {
+                let _ = writeln!(out, "{}", escape_json_bidi_if_needed(&item.to_string()));
             }
         }
         other => {
-            let _ = writeln!(out, "{}", escape_json_bidi(&other.to_string()));
+            let _ = writeln!(out, "{}", escape_json_bidi_if_needed(&other.to_string()));
         }
     }
 }
@@ -130,7 +134,7 @@ pub(super) fn write_formatted_projected<T, W>(
         OutputFormat::Ndjson => {
             let mut value = serde_json::to_value(value).expect("serializable to JSON");
             projection.apply(&mut value);
-            write_ndjson(&value, out);
+            write_ndjson_value(&value, out);
         }
         OutputFormat::Table => table_fn(value, out),
     }
@@ -269,8 +273,16 @@ const BIDI_CONTROLS: [char; 12] = [
 /// Standard four-hex escapes preserve decoded keys and values. Do not apply this
 /// to strings before serialization: doing so would change their decoded content.
 pub fn escape_json_bidi(json: &str) -> String {
+    escape_json_bidi_if_needed(json).into_owned()
+}
+
+fn escape_json_bidi_if_needed(json: &str) -> Cow<'_, str> {
+    let Some(first_bidi) = json.find(|character| BIDI_CONTROLS.contains(&character)) else {
+        return Cow::Borrowed(json);
+    };
     let mut escaped = String::with_capacity(json.len());
-    for character in json.chars() {
+    escaped.push_str(&json[..first_bidi]);
+    for character in json[first_bidi..].chars() {
         if BIDI_CONTROLS.contains(&character) {
             // The selected controls are all in the BMP, so four hex digits suffice.
             let _ = write!(escaped, r"\u{:04x}", u32::from(character));
@@ -278,7 +290,7 @@ pub fn escape_json_bidi(json: &str) -> String {
             escaped.push(character);
         }
     }
-    escaped
+    Cow::Owned(escaped)
 }
 
 /// Escape terminal-controlling characters before a server-controlled string is
@@ -298,8 +310,8 @@ pub fn escape_json_bidi(json: &str) -> String {
 ///
 /// Applied at three seams — [`write_table_records`], the [`write_field`] family,
 /// and [`write_status_field`] — plus an explicit call at each writer that
-/// composes its own line. JSON-family writers instead use [`escape_json_bidi`]
-/// after serialization to preserve decoded data with standard JSON escapes.
+/// composes its own line. JSON-family writers escape bidi controls after
+/// serialization to preserve decoded data with standard JSON escapes.
 ///
 /// ADR 0070 exposes this at `bzr::output::escape_terminal_controls` (re-exported in
 /// `src/output/mod.rs`) so the command layer (`src/commands/**`) and the binary
@@ -368,15 +380,6 @@ pub(super) fn colorize_status(status: &str) -> ColoredString {
         "ASSIGNED" | "IN_PROGRESS" => status.yellow(),
         "RESOLVED" | "VERIFIED" | "CLOSED" => status.red(),
         _ => status.normal(),
-    }
-}
-
-pub(super) fn mask_api_key(key: &str) -> String {
-    if key.chars().count() > 8 {
-        let prefix: String = key.chars().take(8).collect();
-        format!("{prefix}...")
-    } else {
-        "***".into()
     }
 }
 

@@ -1,6 +1,6 @@
 # 02-server-auth
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
-# orchestrator preamble (constants, shared globals, cleanup trap).
+# orchestrator preamble (constants and shared fixture inputs).
 # shellcheck shell=bash
 
 # ══════════════════════════════════════════════════════════════════════
@@ -177,7 +177,6 @@ if assert_success && assert_json_exists '.version'; then test_pass; fi
 test_begin "inline-credentialed-whoami" "inline credentialed whoami"
 export BZR_FUNC_INLINE_KEY="$API_KEY"
 if redhat_shape_start "$BZ_PORT"; then
-  trap 'cleanup; redhat_shape_stop' EXIT
   _SA_PROXY_URL="http://127.0.0.1:${REDHAT_SHAPE_PORT}"
   _SA_OK=1
   run_bzr_raw --json --server-url "$_SA_PROXY_URL" \
@@ -201,7 +200,6 @@ if redhat_shape_start "$BZ_PORT"; then
     ;;
   esac
   redhat_shape_stop || _SA_OK=0
-  trap cleanup EXIT
   if [[ $_SA_OK -eq 1 ]]; then test_pass; else
     test_fail "version-aware shaped whoami failed; proxy log: $REDHAT_SHAPE_LOG"
   fi
@@ -229,10 +227,8 @@ unset _HIGH_BACKEND_PORT _TLS_DEFAULT_PORT _REDHAT_DEFAULT_PORT
 
 test_begin "credentialless-server-extension-order" "credentialless server info sorts two extensions"
 if BZR_FUNC_REDHAT_MODE=server-capabilities redhat_shape_start "$BZ_PORT"; then
-    trap 'cleanup; redhat_shape_stop' EXIT
     run_bzr_raw --output table --server-url "http://127.0.0.1:${REDHAT_SHAPE_PORT}" server info
     redhat_shape_stop
-    trap cleanup EXIT
     printf '%s\n' 'Bugzilla version: 5.2+' '' 'Extensions:' \
         '  AlphaOrder (1.0)' '  ZuluOrder (2.0)' >"$FUNC_CONFIG_DIR/server-info.expected"
     if assert_success && assert_stdout_equals_file "$FUNC_CONFIG_DIR/server-info.expected"; then
@@ -246,7 +242,6 @@ test_begin "production-shaped-server-capabilities" "production-shaped server cap
 export BZR_FUNC_REDHAT_MODE=server-capabilities
 if redhat_shape_start "$BZ_PORT"; then
     unset BZR_FUNC_REDHAT_MODE
-    trap 'cleanup; redhat_shape_stop' EXIT
     export BZR_FUNC_INLINE_KEY="$API_KEY"
     run_bzr_raw --json \
         --server-url "http://127.0.0.1:${REDHAT_SHAPE_PORT}" \
@@ -269,7 +264,6 @@ if redhat_shape_start "$BZ_PORT"; then
         fi
     done
     redhat_shape_stop || _SERVER_CAPABILITIES_SHAPE_OK=0
-    trap cleanup EXIT
     unset BZR_FUNC_INLINE_KEY
     if [[ $_SERVER_CAPABILITIES_SHAPE_OK -eq 1 ]]; then
         test_pass
@@ -374,17 +368,29 @@ if [[ -z $_SA_BOUND_FAIL ]]; then test_pass; else test_fail "$_SA_BOUND_FAIL"; f
 unset _SA_BOUND_FAIL
 
 test_begin "credentialless-detection-persists-profile-version" "credentialless detection stores the version on the named profile"
-_sa_server_set public api_mode server_version
+_sa_server_set public.discovery api_mode server_version
 run_bzr --server public server info
-if assert_success && assert_json_exists '.version' &&
-    assert_json '.version' "$(_sa_server_key public server_version)"; then test_pass; fi
+_SA_VERSION=$(_sa_server_key public.discovery server_version)
+_SA_MODE=$(_sa_server_key public.discovery api_mode)
+# A legacy pair lacks an endpoint binding. An anonymous call refreshes it.
+if assert_success && assert_json '.version' "$_SA_VERSION" && [[ -n $_SA_MODE ]]; then
+    run_bzr config set-server migration-public --url "$BZ_URL"
+    if assert_success; then
+        _sa_server_set migration-public "api_mode = \"$_SA_MODE\"" "server_version = \"$_SA_VERSION\""
+        run_bzr --server migration-public server info
+        if assert_success && assert_json '.version' "$(_sa_server_key migration-public.discovery server_version)" &&
+            [[ -z $(_sa_server_key migration-public api_mode) ]] &&
+            [[ $(_sa_server_key migration-public.discovery generation) == 1 ]]; then test_pass; fi
+    fi
+fi
+unset _SA_MODE _SA_VERSION
 
 test_begin "auth-method-stamp-written-by-detection" "detection stamps the auth_method provenance"
 _SA_STAMP_FAIL=""
-_SA_DETECTED_METHOD=$(_sa_server_key auto auth_method)
+_SA_DETECTED_METHOD=$(_sa_server_key auto.discovery auth_method)
 if [[ -z $_SA_DETECTED_METHOD ]]; then
     _SA_STAMP_FAIL="auto server has no detected auth_method to stamp"
-elif [[ $(_sa_server_key auto auth_method_source) != "differential-probe" ]]; then
+elif [[ $(_sa_server_key auto.discovery auth_method_source) != "differential-probe" ]]; then
     _SA_STAMP_FAIL="detection did not stamp auth_method_source=differential-probe"
 elif [[ $(_sa_server_key test auth_method_source) != "pinned" ]]; then
     # Phase 1 configured `test` with `--auth-method query_param`.
@@ -398,26 +404,26 @@ test_begin "auth-method-unstamped-entry-redetects" "an unstamped auth_method is 
 # the stamp is removed, so what re-detects here is the ADR-0066 gate and not
 # some other difference.
 _SA_REDETECT_FAIL=""
-_sa_server_set auto 'auth_method = "header"' auth_method_source
-if [[ $(_sa_server_key auto auth_method) != "header" ]] ||
-    [[ -n $(_sa_server_key auto auth_method_source) ]]; then
+_sa_server_set auto.discovery 'auth_method = "header"' auth_method_source
+if [[ $(_sa_server_key auto.discovery auth_method) != "header" ]] ||
+    [[ -n $(_sa_server_key auto.discovery auth_method_source) ]]; then
     # Without this the case passes vacuously when the edit misses the table:
     # `auto` would still be correctly stamped and take the cached path.
-    _SA_REDETECT_FAIL="fixture edit did not land on [servers.auto]"
+    _SA_REDETECT_FAIL="fixture edit did not land on [servers.auto.discovery]"
 fi
 RUST_LOG=bzr=debug run_bzr --server auto whoami
 if [[ -n $_SA_REDETECT_FAIL ]]; then
     : # already failed on the fixture plant
 elif [[ $BZR_EXIT -ne 0 ]]; then
     _SA_REDETECT_FAIL="re-detecting connect exited $BZR_EXIT"
-elif [[ $(_sa_server_key auto auth_method_source) != "differential-probe" ]]; then
+elif [[ $(_sa_server_key auto.discovery auth_method_source) != "differential-probe" ]]; then
     _SA_REDETECT_FAIL="re-detection did not re-stamp the auth_method"
 else
     case "$BZ_VERSION" in
     bz50 | bz52)
         # The versions the differential probe changed the answer for: the
         # planted `header` must be overturned, and the change announced.
-        if [[ $(_sa_server_key auto auth_method) != "query_param" ]]; then
+        if [[ $(_sa_server_key auto.discovery auth_method) != "query_param" ]]; then
             _SA_REDETECT_FAIL="stale header was not corrected to query_param"
         elif ! grep -q "re-detected auth method" "$BZR_STDERR"; then
             _SA_REDETECT_FAIL="changed auth method was not announced on stderr"
@@ -435,7 +441,7 @@ test_begin "auth-method-pin-survives-connect" "a pinned auth_method is neither r
 # rather than on an auth failure. A pin overwritten by detection would show up
 # as the stamp flipping to differential-probe.
 _SA_PIN_FAIL=""
-_SA_PIN_METHOD=$(_sa_server_key auto auth_method)
+_SA_PIN_METHOD=$(_sa_server_key auto.discovery auth_method)
 run_bzr config set-server pinned --url "$BZ_URL" --api-key "$API_KEY" \
     --email "$ADMIN_EMAIL" --auth-method "$_SA_PIN_METHOD"
 if [[ $BZR_EXIT -ne 0 ]]; then
@@ -445,8 +451,8 @@ else
     run_bzr --server pinned whoami
     if [[ $BZR_EXIT -ne 0 ]]; then
         _SA_PIN_FAIL="first pinned connect exited $BZR_EXIT"
-    elif [[ -z $(_sa_server_key pinned api_mode) ||
-        $(_sa_server_key pinned server_version) != "$(_sa_server_key public server_version)" ]]; then
+    elif [[ -z $(_sa_server_key pinned.discovery api_mode) ||
+        $(_sa_server_key pinned.discovery server_version) != "$(_sa_server_key public.discovery server_version)" ]]; then
         _SA_PIN_FAIL="pinned connect did not persist the observed API mode and version"
     elif [[ $(_sa_server_key pinned auth_method_source) != "pinned" ]]; then
         _SA_PIN_FAIL="api_mode detection overwrote the pin marker"
@@ -480,17 +486,17 @@ test_begin "auth-method-stamp-ignored-without-credentials" "an unknown stamp loa
 # still deserialize (or the config file becomes unreadable to every command),
 # and a server with no credential must never consult or rewrite the stamp.
 _SA_ANON_FAIL=""
-_sa_server_set public 'auth_method = "header"' 'auth_method_source = "from-the-future"'
+_sa_server_set public.discovery 'auth_method = "header"' 'auth_method_source = "from-the-future"'
 run_bzr --server public server info
 if [[ $BZR_EXIT -ne 0 ]]; then
     _SA_ANON_FAIL="credentialless connect with an unknown stamp exited $BZR_EXIT"
 elif ! jq -e '.version' "$BZR_STDOUT" >/dev/null; then
     _SA_ANON_FAIL="credentialless server info returned no version"
-elif [[ $(_sa_server_key public auth_method_source) != "from-the-future" ]]; then
+elif [[ $(_sa_server_key public.discovery auth_method_source) != "from-the-future" ]]; then
     _SA_ANON_FAIL="a credentialless connect rewrote the stamp"
 fi
 # Leave `public` as later phases expect it.
-_sa_server_set public auth_method auth_method_source
+_sa_server_set public.discovery auth_method auth_method_source
 if [[ -z $_SA_ANON_FAIL ]]; then test_pass; else test_fail "$_SA_ANON_FAIL"; fi
 unset _SA_ANON_FAIL _SA_DETECTED_METHOD _SA_CONFIG
 unset -f _sa_server_key _sa_server_set

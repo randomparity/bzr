@@ -1,6 +1,6 @@
 #![expect(clippy::unwrap_used)]
 
-use super::write_group_info;
+use super::{write_group_info, MembershipResult};
 use crate::types::{GroupInfo, GroupMember, OutputFormat};
 
 fn capture(format: OutputFormat, group: &GroupInfo) -> String {
@@ -151,4 +151,22 @@ fn group_writer_table_escapes_terminal_controls() {
     group.membership[0].real_name = Some(PROBE.into());
 
     assert_escaped(&capture(OutputFormat::Table, &group), "write_group_info");
+}
+
+#[test]
+fn membership_result_added_json_shape() {
+    let result = MembershipResult::added("alice", "admin");
+    let json: serde_json::Value = serde_json::to_value(&result).unwrap();
+    assert_eq!(json["user"], "alice");
+    assert_eq!(json["group"], "admin");
+    assert_eq!(json["action"], "added");
+}
+
+#[test]
+fn membership_result_removed_json_shape() {
+    let result = MembershipResult::removed("alice", "admin");
+    let json: serde_json::Value = serde_json::to_value(&result).unwrap();
+    assert_eq!(json["user"], "alice");
+    assert_eq!(json["group"], "admin");
+    assert_eq!(json["action"], "removed");
 }

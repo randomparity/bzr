@@ -68,8 +68,7 @@ pub(super) fn handle(
             ));
         }
 
-        is_update = config.queries.contains_key(name.as_str());
-        config.queries.insert(name.clone(), query);
+        is_update = config.queries.insert(name.clone(), query).is_some();
         Ok(())
     })?;
 
