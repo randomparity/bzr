@@ -25,16 +25,22 @@ install_with() {
   esac
 }
 
+documented_inventory() {
+  awk -F '|' -v installer="$1" '
+    {
+      gsub(/^[[:blank:]]+|[[:blank:]]+$/, "", $2)
+      gsub(/^[[:blank:]]+|[[:blank:]]+$/, "", $3)
+    }
+    $2 ~ /^`bzr-[a-z0-9-]+`$/ && (installer == "rust" || $3 == "Yes") {
+      print substr($2, 2, length($2) - 2)
+    }
+  ' "$2"
+}
+
 assert_documented_inventory() {
   installer=$1
   destination=$2
-  documented=$(awk -F '|' -v installer="$installer" '
-    $2 ~ /^ `bzr-[a-z0-9-]+` $/ && (installer == "rust" || $3 == " Yes ") {
-      name = $2
-      gsub(/[ `]/, "", name)
-      print name
-    }
-  ' "$HERE/../README.md")
+  documented=$(documented_inventory "$installer" "$HERE/../README.md")
   expected=$(printf '%s\n' "$documented" | LC_ALL=C sort)
   installed=$(
     for skill in "$destination/.agents/skills/"*; do
@@ -44,6 +50,15 @@ assert_documented_inventory() {
   )
   assert_eq "$installer fresh install matches the README inventory" "$expected" "$installed"
 }
+
+cat >"$TEST_ROOT/inventory.md" <<'EOF'
+| Skill | Standalone | Purpose |
+| ----- | ---------- | ------- |
+|  `bzr-included`   |  Yes   | Included skill |
+| `bzr-binary-only` | — | Bundled skill |
+EOF
+assert_eq "padded Markdown cells preserve standalone membership" "bzr-included" \
+  "$(documented_inventory posix "$TEST_ROOT/inventory.md")"
 
 installers="rust posix"
 if command -v pwsh >/dev/null 2>&1; then
