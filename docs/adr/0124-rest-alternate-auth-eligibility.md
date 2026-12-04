@@ -15,7 +15,8 @@ repeat an alternate on each iteration of the transient retry loop.
 A single generic REST send may make one query-to-header alternate after an HTTP 401
 that qualifies under ADR 0123. Eligibility requires automatically selected query-key
 auth, an explicitly identified read-only GET or HEAD, and a replayable request.
-The caller grants read eligibility only for a resolved read route and known inputs.
+The client and caller grant read eligibility only for a resolved read route
+and known inputs. A base URL that cannot establish the REST route has no allowance.
 Consume the allowance when initiating the alternate. Each transient attempt still
 starts with the original request and uses ADR 0104's retry rules.
 

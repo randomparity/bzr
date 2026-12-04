@@ -17,6 +17,9 @@ client's REST fallback policy. A standard query-key client on the unpinned named
 or inline connection path can qualify. The low-level constructor defaults to no
 allowance and receives an internal opt-in only from that connection path. The
 absence of a pin alone supplies no permission for unsupported credential types.
+Only a parseable base URL suited to the existing REST path construction can qualify.
+A configured query or fragment makes that route uncertain, so it gets no allowance.
+Ordinary REST subdirectory bases and initial URL behavior are preserved.
 
 The existing REST request helpers and resource call sites identify read-only
 operations. Eligibility follows the resulting request. A dynamic selector that
@@ -80,8 +83,9 @@ placement, initial and alternate response selection, and retry accounting.
   and intermediaries control response status and body. Internal callers classify
   operation intent and establish route identity. The transport checks known
   methods and request replayability.
-- **Controls**: The connection uses the existing pin observation. URL normalization
-  cannot broaden an operation's opt-in. The sender defaults closed, uses the
+- **Controls**: The connection uses the existing pin observation. The client requires
+  a parseable base without a query or fragment before enabling alternate eligibility.
+  URL normalization cannot broaden an operation's opt-in. The sender defaults closed, uses the
   existing bounded refusal parser and avoids adding credentials to the alternate URL. It applies
   the existing URL sanitization,
   diagnostic label and error classification on response and send failures.
