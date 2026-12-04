@@ -1,0 +1,563 @@
+#![expect(clippy::unwrap_used)]
+#![cfg_attr(unix, expect(clippy::panic))]
+
+use std::cell::Cell;
+use std::fs;
+use std::io::Read as _;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant, SystemTime};
+
+use super::{atomic_write, reap_stale_temps, write_unique_temp};
+
+fn temp_siblings(path: &Path) -> Vec<std::path::PathBuf> {
+    fs::read_dir(path.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|entry| {
+            let name = entry.file_name().unwrap().to_string_lossy();
+            name.starts_with("config.toml.") && name.ends_with(".tmp")
+        })
+        .collect()
+}
+
+#[test]
+fn temporary_names_are_unique_and_content_is_complete() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let first = write_unique_temp(&path, "first complete content").unwrap();
+    let second = write_unique_temp(&path, "second complete content").unwrap();
+    let first_path: &Path = first.as_ref();
+    let second_path: &Path = second.as_ref();
+    assert_ne!(first_path, second_path);
+    assert_eq!(first_path.parent(), Some(dir.path()));
+    assert_eq!(fs::read(&first).unwrap(), b"first complete content");
+    assert_eq!(fs::read(&second).unwrap(), b"second complete content");
+    assert_eq!(temp_siblings(&path).len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn temporary_file_is_private_before_replacement() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let temporary = write_unique_temp(&path, "private content").unwrap();
+    let mode = fs::metadata(&temporary).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert!(!path.exists());
+}
+
+#[test]
+fn failed_replacement_preserves_target_and_cleans_temporary() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("sentinel"), "keep").unwrap();
+    let error = atomic_write(&path, "new content").unwrap_err();
+    assert_eq!(error.exit_code(), 6);
+    assert!(error.to_string().contains("rename config temp file"));
+    assert!(error.to_string().contains(&path.display().to_string()));
+    assert_eq!(fs::read(path.join("sentinel")).unwrap(), b"keep");
+    assert!(temp_siblings(&path).is_empty());
+}
+
+#[test]
+fn atomic_write_creates_then_replaces_complete_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    atomic_write(&path, "old complete content").unwrap();
+    atomic_write(&path, "new").unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"new");
+    assert!(temp_siblings(&path).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn replacement_preserves_an_open_old_descriptor() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    atomic_write(&path, "old complete content").unwrap();
+    let mut old = fs::File::open(&path).unwrap();
+    atomic_write(&path, "new complete content").unwrap();
+    let mut content = String::new();
+    old.read_to_string(&mut content).unwrap();
+    assert_eq!(content, "old complete content");
+    assert_eq!(fs::read(&path).unwrap(), b"new complete content");
+}
+
+struct ChildGuard(Child);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn process_death_preserves_old_config_and_reaps_orphan() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    atomic_write(&path, "old complete content").unwrap();
+    let mut child = ChildGuard(
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", DEATH_WORKER])
+            .env_clear()
+            .env("BZR_TEST_CONFIG_FIXTURE_ROOT", dir.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap(),
+    );
+    let started = Instant::now();
+    while !dir.path().join("ready").exists() {
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "child exited before readiness"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "child readiness timed out"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    child.0.kill().unwrap();
+    assert!(!child.0.wait().unwrap().success());
+    assert_eq!(fs::read(&path).unwrap(), b"old complete content");
+    let orphans = temp_siblings(&path);
+    assert_eq!(orphans.len(), 1);
+    assert_eq!(fs::read(&orphans[0]).unwrap(), b"new complete content");
+    reap_stale_temps(&path);
+    assert!(
+        orphans[0].exists(),
+        "fresh orphan must survive the age gate"
+    );
+    fs::File::options()
+        .write(true)
+        .open(&orphans[0])
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(7200))
+        .unwrap();
+    reap_stale_temps(&path);
+    assert!(temp_siblings(&path).is_empty());
+    atomic_write(&path, "recovered content").unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"recovered content");
+}
+
+#[test]
+#[ignore = "subprocess worker"]
+fn killed_writer_fixture() {
+    if !exact_worker(DEATH_WORKER) {
+        return;
+    }
+    let Some(dir) = std::env::var_os("BZR_TEST_CONFIG_FIXTURE_ROOT") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let temporary = write_unique_temp(&dir.join("config.toml"), "new complete content").unwrap();
+    fs::write(dir.join("ready"), b"ready").unwrap();
+    std::io::stdin().read_exact(&mut [0]).unwrap();
+    // Parent kills the process while this owner is live, bypassing its destructor.
+    drop(temporary);
+}
+
+#[cfg(windows)]
+fn unprefixed_windows_fixture_root(path: &Path) -> Option<std::path::PathBuf> {
+    use std::path::{Component, Prefix};
+
+    if !path.is_absolute() {
+        return None;
+    }
+    let mut components = path.components();
+    let Component::Prefix(prefix) = components.next()? else {
+        return None;
+    };
+    match prefix.kind() {
+        Prefix::VerbatimDisk(drive) => Some(
+            std::path::PathBuf::from(format!("{}:", char::from(drive))).join(components.as_path()),
+        ),
+        Prefix::Disk(_) | Prefix::UNC(_, _) => Some(path.to_path_buf()),
+        Prefix::Verbatim(_) | Prefix::VerbatimUNC(_, _) | Prefix::DeviceNS(_) => None,
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_long_unprefixed_path_supports_creation_and_replacement() {
+    assert_eq!(
+        unprefixed_windows_fixture_root(Path::new(r"\\?\C:\Temp\fixture")),
+        Some(std::path::PathBuf::from(r"C:\Temp\fixture"))
+    );
+    for unsupported in [
+        r"\\?\Volume{00000000-0000-0000-0000-000000000000}\Temp\fixture",
+        r"\\?\UNC\server\share\fixture",
+        r"\\.\fixture",
+        r"relative\fixture",
+    ] {
+        assert!(
+            unprefixed_windows_fixture_root(Path::new(unsupported)).is_none(),
+            "unsupported fixture root must be rejected before filesystem writes: {unsupported}"
+        );
+    }
+    let root = tempfile::tempdir().unwrap();
+    let dir = unprefixed_windows_fixture_root(root.path());
+    assert!(
+        dir.is_some(),
+        "cannot unprefix fixture root '{}'; set both TMP and TEMP to a drive-letter directory",
+        root.path().display()
+    );
+    let mut dir = dir.unwrap();
+    let root_identity = fs::canonicalize(root.path()).unwrap();
+    let converted_identity = fs::canonicalize(&dir);
+    assert!(
+        converted_identity
+            .as_ref()
+            .is_ok_and(|identity| identity == &root_identity),
+        "fixture root '{}' differs from '{}': {converted_identity:?}; \
+         set both TMP and TEMP to the same writable drive-letter directory",
+        root.path().display(),
+        dir.display()
+    );
+    for _ in 0..6 {
+        dir.push("long-config-component-012345678901234567890123456789");
+    }
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    assert!(!path.to_string_lossy().starts_with(r"\\?\"));
+    assert!(path.as_os_str().len() > 260);
+    let control = dir.join("control");
+    fs::write(&control, "control").unwrap();
+    fs::rename(&control, &path).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"control");
+    fs::remove_file(&path).unwrap();
+    atomic_write(&path, "initial").unwrap();
+    atomic_write(&path, "replacement").unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"replacement");
+    assert!(temp_siblings(&path).is_empty());
+}
+
+#[test]
+fn temp_creation_failure_names_attempted_sibling_and_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("missing").join("config.toml");
+    let error = write_unique_temp(&path, "content").unwrap_err();
+    let message = error.to_string();
+    assert_eq!(error.exit_code(), 6);
+    assert!(message.contains("create config temp file"));
+    assert!(message.contains("config.toml."));
+    assert!(message.contains(&format!("for '{}'", path.display())));
+    assert!(!path.exists());
+}
+
+#[test]
+fn write_and_sync_failures_preserve_old_config_and_clean_temporary() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    atomic_write(&path, "old complete content").unwrap();
+    for (failure, operation) in [
+        (TempIoFailure::Write, "write config temp file"),
+        (TempIoFailure::Sync, "fsync config temp file"),
+    ] {
+        FAIL_TEMP_IO.with(|fault| fault.set(Some(failure)));
+        let result = atomic_write(&path, "new content");
+        FAIL_TEMP_IO.with(|fault| fault.set(None));
+        let error = result.unwrap_err();
+        assert_eq!(error.exit_code(), 6);
+        assert!(error.to_string().contains(operation));
+        assert_eq!(fs::read(&path).unwrap(), b"old complete content");
+        assert!(temp_siblings(&path).is_empty());
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TempIoFailure {
+    Write,
+    Sync,
+    #[cfg(unix)]
+    ParentSync,
+}
+
+thread_local! {
+    static FAIL_TEMP_IO: Cell<Option<TempIoFailure>> = const { Cell::new(None) };
+}
+
+pub(super) fn fail_temp_io(operation: TempIoFailure) -> std::io::Result<()> {
+    if FAIL_TEMP_IO.with(Cell::get) == Some(operation) {
+        return Err(std::io::Error::other(
+            "injected config temp I/O failure (test)",
+        ));
+    }
+    Ok(())
+}
+
+const DEATH_WORKER: &str = "config::store::tests::killed_writer_fixture";
+#[cfg(unix)]
+const RELATIVE_WORKER: &str = "config::store::tests::relative_worker_fixture";
+const BASENAME_WORKER: &str = "config::store::tests::basename_worker_fixture";
+const COLLISION_WORKER: &str = "config::store::tests::collision_worker_fixture";
+
+fn exact_worker(name: &str) -> bool {
+    let arguments: Vec<_> = std::env::args().skip(1).collect();
+    arguments == ["--ignored", "--exact", name]
+        && std::env::var_os("BZR_TEST_CONFIG_FIXTURE_ROOT").is_some()
+}
+
+fn run_worker(root: &Path, name: &str, input: &str, selection: &str) {
+    let listing = Command::new(std::env::current_exe().unwrap())
+        .arg("--list")
+        .env_clear()
+        .output()
+        .unwrap();
+    assert!(listing.status.success());
+    let descriptor = format!("{name}: test");
+    assert!(String::from_utf8(listing.stdout)
+        .unwrap()
+        .lines()
+        .any(|line| line == descriptor));
+    let stderr_path = root.join("worker-stderr");
+    let stdout_path = root.join("worker-stdout");
+    let stderr = fs::File::create(&stderr_path).unwrap();
+    let stdout = fs::File::create(&stdout_path).unwrap();
+    let mut child = ChildGuard(
+        Command::new(std::env::current_exe().unwrap())
+            .args([selection, "--exact", name])
+            .current_dir(root)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("BZR_TEST_CONFIG_WORKER_INPUT", input)
+            .env("BZR_TEST_CONFIG_FIXTURE_ROOT", root)
+            .stdin(Stdio::null())
+            .stdout(stdout)
+            .stderr(stderr)
+            .spawn()
+            .unwrap(),
+    );
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.0.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "worker timed out"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(
+        status.success(),
+        "{name} failed: {}\n{}",
+        fs::read_to_string(stdout_path).unwrap(),
+        fs::read_to_string(stderr_path).unwrap()
+    );
+}
+
+#[cfg(unix)]
+fn filesystem_limit(name: &str, directory: &Path) -> usize {
+    let output = Command::new("getconf")
+        .args([name, "."])
+        .current_dir(directory)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "getconf {name} failed");
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn relative_path_limit_preserves_a_usable_relative_operand() {
+    let root = tempfile::Builder::new()
+        .prefix("bzr-path-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+        .tempdir()
+        .unwrap();
+    fs::create_dir(root.path().join("s")).unwrap();
+    fs::write(root.path().join("config.toml"), b"old").unwrap();
+    let limit = filesystem_limit("PATH_MAX", root.path());
+    let relative = format!("{}config.toml", "s/../".repeat((limit - 64) / 5));
+    run_worker(root.path(), RELATIVE_WORKER, &relative, "--ignored");
+    assert_eq!(
+        fs::read(root.path().join("config.toml")).unwrap(),
+        b"relative replacement"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "subprocess worker"]
+fn relative_worker_fixture() {
+    if !exact_worker(RELATIVE_WORKER) {
+        return;
+    }
+    let relative = std::env::var("BZR_TEST_CONFIG_WORKER_INPUT").unwrap();
+    let limit = filesystem_limit("PATH_MAX", Path::new("."));
+    let original = format!("{relative}.{}.0.tmp", std::process::id());
+    assert!(original.len() < limit);
+    let absolute = std::env::current_dir().unwrap().join(&relative);
+    assert!(absolute.as_os_str().len() + 12 > limit);
+    if let Err(error) = atomic_write(Path::new(&relative), "relative replacement") {
+        let message = error.to_string();
+        assert_eq!(error.exit_code(), 6);
+        assert!(message.contains("create config temp file"));
+        assert!(message.contains("File name too long"));
+        assert_eq!(fs::read("config.toml").unwrap(), b"old");
+        panic!("expected PATH_MAX create failure reproduced with old bytes intact");
+    }
+}
+
+#[test]
+fn basename_limit_preserves_the_original_first_sibling() {
+    let root = tempfile::tempdir().unwrap();
+    run_worker(root.path(), BASENAME_WORKER, "", "--ignored");
+    let basename = fs::read_to_string(root.path().join("basename-result")).unwrap();
+    assert_eq!(
+        fs::read(root.path().join(basename)).unwrap(),
+        b"basename replacement"
+    );
+}
+
+#[test]
+#[ignore = "subprocess worker"]
+fn basename_worker_fixture() {
+    if !exact_worker(BASENAME_WORKER) {
+        return;
+    }
+    #[cfg(unix)]
+    let limit = filesystem_limit("NAME_MAX", Path::new("."));
+    #[cfg(windows)]
+    let limit = 255;
+    let suffix = format!(".{}.0.tmp", std::process::id());
+    let basename = "c".repeat(limit - suffix.len());
+    let path = Path::new(".").join(&basename);
+    let temporary = write_unique_temp(&path, "first sibling").unwrap();
+    let temporary_path: &Path = temporary.as_ref();
+    assert_eq!(
+        temporary_path.as_os_str(),
+        Path::new(".")
+            .join(format!("{basename}{suffix}"))
+            .as_os_str()
+    );
+    assert_eq!(temporary_path.file_name().unwrap().len(), limit);
+    assert_eq!(fs::read(temporary_path).unwrap(), b"first sibling");
+    drop(temporary);
+    atomic_write(&path, "basename replacement").unwrap();
+    fs::write("basename-result", basename).unwrap();
+}
+
+fn collision_case(occupied: u32) {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("config.toml"), b"old").unwrap();
+    run_worker(
+        root.path(),
+        COLLISION_WORKER,
+        &occupied.to_string(),
+        "--ignored",
+    );
+    let expected: &[u8] = if occupied == 15 { b"new" } else { b"old" };
+    assert_eq!(fs::read(root.path().join("config.toml")).unwrap(), expected);
+    assert_eq!(
+        fs::read_to_string(root.path().join("collision-result")).unwrap(),
+        "complete"
+    );
+    assert_eq!(
+        temp_siblings(&root.path().join("config.toml")).len(),
+        occupied as usize
+    );
+}
+
+#[test]
+fn collision_retry_succeeds_on_the_sixteenth_candidate() {
+    collision_case(15);
+}
+
+#[test]
+fn collision_exhaustion_preserves_occupied_siblings_and_target() {
+    collision_case(16);
+}
+
+#[test]
+#[ignore = "subprocess worker"]
+fn collision_worker_fixture() {
+    if !exact_worker(COLLISION_WORKER) {
+        return;
+    }
+    let occupied: u32 = std::env::var("BZR_TEST_CONFIG_WORKER_INPUT")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(occupied == 15 || occupied == 16);
+    let pid = std::process::id();
+    for counter in 0..occupied {
+        fs::write(format!("config.toml.{pid}.{counter}.tmp"), b"occupied").unwrap();
+    }
+    let result = write_unique_temp(Path::new("./config.toml"), "first sibling");
+    if occupied == 16 {
+        let error = result.unwrap_err();
+        assert_eq!(error.exit_code(), 3);
+        assert_eq!(error.error_type(), "config");
+        assert!(!Path::new(&format!("config.toml.{pid}.16.tmp")).exists());
+    } else {
+        let temporary = result.unwrap();
+        let temporary_path: &Path = temporary.as_ref();
+        assert_eq!(
+            temporary_path.as_os_str(),
+            Path::new(".")
+                .join(format!("config.toml.{pid}.15.tmp"))
+                .as_os_str()
+        );
+        drop(temporary);
+        atomic_write(Path::new("./config.toml"), "new").unwrap();
+    }
+    for counter in 0..occupied {
+        assert_eq!(
+            fs::read(format!("config.toml.{pid}.{counter}.tmp")).unwrap(),
+            b"occupied"
+        );
+    }
+    fs::write("collision-result", b"complete").unwrap();
+}
+
+#[test]
+fn worker_discovery_cannot_activate_inherited_fixture_environment() {
+    for name in [DEATH_WORKER, BASENAME_WORKER, COLLISION_WORKER] {
+        assert_worker_inert(name);
+    }
+    #[cfg(unix)]
+    assert_worker_inert(RELATIVE_WORKER);
+}
+
+fn assert_worker_inert(name: &str) {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("ready"), b"keep ready").unwrap();
+    fs::write(root.path().join("config.toml"), b"keep config").unwrap();
+    run_worker(root.path(), name, "15", "--include-ignored");
+    assert_eq!(fs::read(root.path().join("ready")).unwrap(), b"keep ready");
+    assert_eq!(
+        fs::read(root.path().join("config.toml")).unwrap(),
+        b"keep config"
+    );
+    assert!(temp_siblings(&root.path().join("config.toml")).is_empty());
+    assert!(!root.path().join("basename-result").exists());
+    assert!(!root.path().join("collision-result").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn parent_sync_failure_reports_error_after_visible_replacement() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("config.toml");
+    atomic_write(&path, "old").unwrap();
+    FAIL_TEMP_IO.with(|failure| failure.set(Some(TempIoFailure::ParentSync)));
+    let result = atomic_write(&path, "new");
+    FAIL_TEMP_IO.with(|failure| failure.set(None));
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 3);
+    assert!(error.to_string().contains("fsync config parent directory"));
+    assert_eq!(fs::read(&path).unwrap(), b"new");
+    assert!(temp_siblings(&path).is_empty());
+}

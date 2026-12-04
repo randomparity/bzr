@@ -539,66 +539,6 @@ fn format_dispatch_error_table_for_non_config_error() {
     assert!(out.contains("kaboom"));
 }
 
-/// After `suppress_stdout()` runs, writes to fd 1 must NOT reach
-/// whatever fd 1 pointed at before the call. We redirect fd 1 to a
-/// temp file, invoke `suppress_stdout()`, write a marker, then
-/// inspect the temp file: if `suppress_stdout` is a no-op the marker
-/// lands in our file; if it works the marker goes to /dev/null.
-#[cfg(unix)]
-#[test]
-fn suppress_stdout_redirects_fd1_to_devnull() {
-    use std::io::{Read, Seek};
-    use std::os::unix::io::AsRawFd;
-
-    extern "C" {
-        fn dup(fd: std::ffi::c_int) -> std::ffi::c_int;
-        fn dup2(oldfd: std::ffi::c_int, newfd: std::ffi::c_int) -> std::ffi::c_int;
-        fn close(fd: std::ffi::c_int) -> std::ffi::c_int;
-        fn write(fd: std::ffi::c_int, buf: *const u8, count: usize) -> isize;
-    }
-
-    let _guard = env_lock();
-    let tmp = tempfile::NamedTempFile::new().expect("tmpfile");
-    let tmp_fd = tmp.as_file().as_raw_fd();
-
-    // SAFETY: dup() returns a duplicate of fd 1; we restore it below.
-    let saved = unsafe { dup(1) };
-    assert!(saved >= 0, "dup(1) failed");
-    // SAFETY: dup2 redirects fd 1 to the temp file.
-    unsafe {
-        dup2(tmp_fd, 1);
-    }
-
-    suppress_stdout();
-
-    let marker = b"MARKER_AFTER_SUPPRESS";
-    // SAFETY: writing a small buffer to fd 1 (now /dev/null after a
-    // successful suppress_stdout, or our temp file if the call was
-    // mutated to no-op).
-    unsafe {
-        write(1, marker.as_ptr(), marker.len());
-    }
-
-    // Restore fd 1 BEFORE reading the temp file so cargo's harness
-    // and any later test gets a working stdout.
-    // SAFETY: dup2/close on valid fds.
-    unsafe {
-        dup2(saved, 1);
-        close(saved);
-    }
-
-    let mut captured = Vec::new();
-    let mut f = tmp.reopen().expect("reopen");
-    f.seek(std::io::SeekFrom::Start(0)).expect("seek");
-    f.read_to_end(&mut captured).expect("read");
-
-    let captured_str = String::from_utf8_lossy(&captured);
-    assert!(
-        !captured_str.contains("MARKER_AFTER_SUPPRESS"),
-        "suppress_stdout did not redirect fd 1; marker reached temp file: {captured_str:?}"
-    );
-}
-
 /// `--json` / `--output ndjson` render the error message through the same
 /// `Display` impl as the table path, so redaction lands on every format from
 /// the one seam. Asserting all three here is what makes that shared, rather

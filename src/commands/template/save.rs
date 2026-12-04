@@ -22,8 +22,10 @@ pub(super) fn handle(
 
     let mut is_update = false;
     Config::update_locked_at(ctx.config_path_override(), |config| {
-        is_update = config.templates.contains_key(name);
-        config.templates.insert(name.to_string(), template);
+        is_update = config
+            .templates
+            .insert(name.to_string(), template)
+            .is_some();
         Ok(())
     })?;
 

@@ -1,7 +1,10 @@
 # 08-bugs
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
-# orchestrator preamble (constants, shared globals, cleanup trap).
+# orchestrator preamble (constants and shared fixture inputs).
 # shellcheck shell=bash
+
+BUG_DUP_SOURCE=''
+BUG_DUP_TARGET=''
 
 # ══════════════════════════════════════════════════════════════════════
 # Phase 8: Bugs
@@ -403,7 +406,6 @@ if [[ -n "$_CC_SHAPE_BUG" ]]; then
     export BZR_FUNC_REDHAT_MODE=cc-objects
     if redhat_shape_start "$BZ_PORT"; then
         unset BZR_FUNC_REDHAT_MODE
-        trap 'cleanup; redhat_shape_stop' EXIT
         export BZR_FUNC_INLINE_KEY="$API_KEY"
         run_bzr --api rest \
             --server-url "http://127.0.0.1:${REDHAT_SHAPE_PORT}" \
@@ -417,7 +419,6 @@ if [[ -n "$_CC_SHAPE_BUG" ]]; then
             _CC_SHAPE_OK=0
         fi
         redhat_shape_stop || _CC_SHAPE_OK=0
-        trap cleanup EXIT
         unset BZR_FUNC_INLINE_KEY
         if [[ $_CC_SHAPE_OK -eq 1 ]]; then
             test_pass

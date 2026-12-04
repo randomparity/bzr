@@ -30,4 +30,6 @@ fn fault_missing_fields_uses_defaults() {
 fn non_struct_fault_is_xmlrpc_error() {
     let err = fault_to_error(&Value::String("oops".into()));
     assert!(matches!(err, BzrError::XmlRpc(_)));
+    assert_eq!(err.error_type(), "api");
+    assert!(!err.structured_detail().contains_key("api_code"));
 }

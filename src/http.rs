@@ -144,13 +144,23 @@ pub(crate) fn utf8_prefix(body: &str, max_bytes: usize) -> &str {
     &body[..end]
 }
 
+fn credential_safe_prefix(body: &str, max_bytes: usize) -> &str {
+    let prefix = utf8_prefix(body, max_bytes);
+    let boundary = crate::bugzilla_auth::safe_api_key_preview_boundary(body, prefix.len());
+    &body[..boundary]
+}
+
+/// Redact credentials in a trace excerpt after choosing a safe cut.
+pub(crate) fn redacted_body_excerpt(body: &str, max_bytes: usize) -> String {
+    crate::bugzilla_auth::redact_api_key(credential_safe_prefix(body, max_bytes))
+}
+
 /// Return a human-scaled response-body excerpt without splitting UTF-8 or an API key.
 pub(crate) fn diagnostic_body_preview(body: &str) -> String {
-    let prefix = utf8_prefix(body, DIAGNOSTIC_BODY_PREVIEW_MAX_BYTES);
-    let boundary = crate::bugzilla_auth::safe_api_key_preview_boundary(body, prefix.len());
-    let mut preview = String::with_capacity(boundary + 3);
-    preview.push_str(&body[..boundary]);
-    if boundary < body.len() {
+    let prefix = credential_safe_prefix(body, DIAGNOSTIC_BODY_PREVIEW_MAX_BYTES);
+    let mut preview = String::with_capacity(prefix.len() + 3);
+    preview.push_str(prefix);
+    if prefix.len() < body.len() {
         preview.push('…');
     }
     preview

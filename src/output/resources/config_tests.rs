@@ -113,7 +113,7 @@ fn config_show_json_carries_auth_method_source() {
 fn write_config_renders_auth_source() {
     let mut info = make_display_info(
         "https://bugzilla.example",
-        "12345678...",
+        "***",
         DisplayCredentialSource::Inline,
         false,
     );
@@ -196,7 +196,7 @@ fn config_view_from_config_masks_key_and_includes_flags() {
 
     assert_eq!(json["url"], "https://bugzilla.example");
     assert_eq!(json["email"], "admin@example.com");
-    assert_eq!(json["api_key"], "12345678...");
+    assert_eq!(json["api_key"], "***");
     assert_eq!(json["api_key_source"], "inline");
     assert_eq!(json["auth_method"], "header");
     assert_eq!(json["tls_insecure"], true);
@@ -343,13 +343,11 @@ fn server_display_info_masks_and_labels_token_source() {
     let view = ConfigView::from_config(&config, Path::new("/tmp/bzr/config.toml"));
     let json = serde_json::to_value(&view.servers["prod"]).unwrap();
     assert_eq!(json["api_key_source"], "token");
-    assert!(!json["api_key"]
-        .as_str()
-        .unwrap()
-        .contains("token-secret-1234"));
+    assert_eq!(json["api_key"], "***");
     let output = capture_write_config(&view);
-    assert!(output.contains("Token"));
-    assert!(!output.contains("token-secret-1234"));
+    assert!(output
+        .lines()
+        .any(|line| line.split_whitespace().eq(["Token", "***"])));
 }
 
 #[test]
@@ -455,7 +453,7 @@ fn write_config_renders_table_for_inline_server() {
     // inline credential branch.
     let mut info = make_display_info(
         "https://bugzilla.example",
-        "12345678...",
+        "***",
         DisplayCredentialSource::Inline,
         true,
     );
@@ -476,7 +474,7 @@ fn write_config_renders_table_for_inline_server() {
         "https://bugzilla.example",
         "admin@example.com",
         "API Key",
-        "12345678...",
+        "***",
         "insecure",
     ] {
         assert!(output.contains(needle), "missing {needle:?} in output");

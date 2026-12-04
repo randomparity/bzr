@@ -134,7 +134,7 @@ pub(super) fn handle(
                 config,
             )?;
             if !config.queries.contains_key(name.as_str()) {
-                return Err(BzrError::config(format!("query '{name}' not found")));
+                return Err(crate::commands::runtime::saved::missing("query", name));
             }
             if !query.has_filters() {
                 return Err(BzrError::input(
@@ -148,7 +148,7 @@ pub(super) fn handle(
         }
 
         let Some(saved_query) = config.queries.get_mut(name.as_str()) else {
-            return Err(BzrError::config(format!("query '{name}' not found")));
+            return Err(crate::commands::runtime::saved::missing("query", name));
         };
         let changed = apply_query_updates(
             saved_query,
