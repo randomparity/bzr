@@ -56,4 +56,5 @@ the existing behavior. The metric counts processes and makes no wall-time claim.
 - Mode: focused-test. `make functional-test` on default Bugzilla exercises
   phase `18a-json-envelope` with projected credentialless JSON and empty projected
   stdout after a nonempty capture. The stale-output case fails if truncation is
-  omitted. Observe 157 fewer projection probes for the same 1,031 captures.
+  omitted. Compare matching phase sets and expect one fewer projection probe
+  per readable empty regular capture.
