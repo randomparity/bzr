@@ -32,7 +32,9 @@ trap 'rm -r "$FIXTURES"' EXIT
 provider_name=${CHECKSUM_NATIVE##*/}
 provider_directory=$'native tools\n"quoted"'
 mkdir "$FIXTURES/$provider_directory"
-ln -s "$CHECKSUM_NATIVE" "$FIXTURES/$provider_directory/$provider_name"
+# Invoke the native tool at its original path so wrappers can find sibling files.
+printf '#!/bin/bash\nexec %q "$@"\n' "$CHECKSUM_NATIVE" >"$FIXTURES/$provider_directory/$provider_name"
+chmod +x "$FIXTURES/$provider_directory/$provider_name"
 CHECKSUM_NATIVE=$(
   cd "$FIXTURES"
   provider=$(PATH="$provider_directory" comparison_sha256_tool)

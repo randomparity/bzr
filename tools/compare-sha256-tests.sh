@@ -74,6 +74,20 @@ for tool in sha256sum shasum; do
   printf 'checksum %s-only: digest, unequal bytes, setup, failures passed\n' "$tool"
 done
 
+# Use the same tr through relative and absolute PATH entries. Each write_tool
+# call installs a fresh link that the checksum filter uses from a different cwd.
+for mode in relative absolute; do
+  (
+    cd "$FIXTURES"
+    lookup=sha256sum
+    [[ $mode == relative ]] || lookup="$FIXTURES/$lookup"
+    directory="$FIXTURES/$mode-tr"
+    PATH="$lookup:/usr/bin:/bin" write_tool "$directory" sha256sum
+    cd "$ROOT"
+    [[ $(PATH="$directory" comparison_sha256 "$FIXTURES/input file") == "$EXPECTED" ]]
+  )
+done
+
 # A function is a callable name, even when the current directory has a file
 # with the same name. Preserve that lookup result for make and symlink setup.
 (
