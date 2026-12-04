@@ -74,8 +74,8 @@ their recorded URLs match the normalized profile URL. Capability and field consu
 their own cache qualifiers. Presence of a nested table suppresses all old observations, even
 when unusable. Flat mode classification and auth pins still apply in mixed input.
 
-Loads and skipped transactions preserve the original bytes. The next actual mutation or cache
-save writes canonical profiles. Repair keeps its unvalidated policy path. Canonical writes drop
+Loads and transactions returning `ConfigChange::Skip` preserve the original bytes. Existing
+transactions returning `ConfigChange::Write` write canonical profiles. Repair keeps its unvalidated policy path. Canonical writes drop
 expired and unrecognized caches. Older clients can read the profile. A later write by an older
 client can erase nested observations or overwrite an explicit mode with its own detected pair.
 Preserve the canonical file and give an older client a separate copy for commands that may write.
@@ -103,8 +103,8 @@ A writer checks the captured named endpoint against the locked profile. Removal 
 the write. A matching envelope accepts only the observations that writer received. When an
 unconfirmed auth result would replace provenance, compare the locked auth observation to the one
 seen before probing. Preserve a confirmation that became visible while the probe was in flight.
-A replaced envelope starts empty. An absent result edits nothing. No-op updates preserve the
-file bytes.
+A replaced envelope starts empty. An absent result edits nothing. Cache updates returning
+`ConfigChange::Skip` preserve the file bytes.
 
 Keep migration-only refresh usable if persisting the fresh result fails. Legacy `legacy_refresh`
 eligibility is a list containing `anonymous-mode`, `api-key-settings`, or both. `anonymous-mode`
@@ -136,8 +136,8 @@ separate storage projection before implementation.
 
 - Switching a saved profile to a different endpoint leaves no authoritative observations from
   the previous endpoint. Trailing-slash-only edits retain the same endpoint binding.
-- Legacy reading, config display and skipped operations leave file bytes unchanged. A later
-  successful save converges on one representation while preserving operator settings.
+- Legacy reading, config display and transactions returning `ConfigChange::Skip` preserve the
+  file bytes. A successful `ConfigChange::Write` saves the canonical representation and operator settings.
 - Fixed, harmless config fixtures show the full legacy mode matrix, stale/unsupported cache misses,
   read-only behavior, profile choice precedence, partial merges and concurrent repoints.
 - The applicable config, server-auth and capability paths run with the real container harness
