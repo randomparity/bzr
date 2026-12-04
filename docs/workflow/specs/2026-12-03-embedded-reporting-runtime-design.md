@@ -1,196 +1,193 @@
-# Shared validation for installed reporting helpers
+# Proposed Python boundary for installed reporting inputs
 
-## Authority and scope
+## Authority and outcome
 
-Design only under [the frozen charter](https://github.com/randomparity/bzr/issues/1045#issuecomment-7392344830)
-(`q1045-9bf29704`, design cycle 2). The operator directed “Design shared reporting-helper validation”
-for effective projection, invalid/empty snapshots, and inaccessible history versus genuine no-match.
-The operator subsequently [adopted this reviewed contract for implementation](https://github.com/randomparity/bzr/issues/1045#issuecomment-7393471232). The design review itself supplies no authority.
-Exclusions remain #1044 installer, #1065 fixture classification and #1047 demo implementation.
-Retain the installed programs/offline delivery under ADRs 0018/0023 and proposed ADR 0119.
+[Design-only charter](https://github.com/randomparity/bzr/issues/1045#issuecomment-7395754502),
+claim `q1045-9bf29704`, full-spec M / fixed 250-line denominator. The operator authorized design
+of an installed Python 3.9 strict UTF-8/JSON step retaining the shared jq predicates. Implementation,
+the additional weekly prerequisite and the concrete contract below await scope confirmation.
+Current code `968b8993` remains unmergeable; its passing gates did not establish byte integrity.
+Exclusions stay #1044 installer, #1065 fixture classification and #1047 demos. ADR 0119 retains
+runtime ownership and delivery; ADRs 0018/0023 retain offline extraction and immutable publication.
 
-## Recommended owner and alternatives
+## Evidence and selected boundary
 
-Add one weekly-owned `scripts/report-contract.jq` module. Existing builder, comparator, selector and
-publisher consume its field/snapshot/compatibility predicates; remove the publisher's copied predicate.
-The selector alone owns filesystem enumeration and access classification. No Rust, Python, installer,
-package or persisted field is added. Dependency-analysis already enforces its returned projection and
-keeps its independent schemas/programs. Markdown orchestrates helpers rather than duplicating validation.
+jq cannot own the byte-validity promise. The last independent passes found: raw slurping changes a
+valid multibyte character split across a read boundary; jq 1.6 can discard terminal NUL bytes;
+structured and raw readers accept malformed UTF-8 and non-JSON numbers such as `01`/`NaN`.
+The first loses valid evidence and query identity. The others let damaged files reach publication.
+The concrete symlink status repairs and the nine earlier corrections remain required.
 
-File-based jq consumers import the sibling module with metadata `search:"./"`; a fresh-installed-path
-probe on jq 1.7.1 resolved this from `/` without `-L`. Shell consumers resolve their own script directory
-and pass it internally through `-L`. Existing program paths and valid invocation arguments remain.
-The official [jq module documentation](https://jqlang.org/manual/#modules) describes relative search paths.
+Propose **one installed POSIX entrypoint, `scripts/validate-json.sh FILE`**, invoked through `sh`.
+It centralizes Python availability/status handling and contains the small standard-library Python
+validation program. There is no separate Python executable to discover and no execute-bit promise.
+Python owns bytes, JSON syntax and Unicode validity; `report-contract.jq` keeps field, snapshot,
+required-field and compatibility policy. Rust keeps query parsing, aliases and override precedence.
+Remove jq `parse_document` and every raw-slurp prevalidation path; retain structured jq readers.
 
-Rejected alternatives: continuing caller-side stderr/permission/JSON guards repeats policy and cannot
-make selector status 1 trustworthy; a new Python reporting executable adds a weekly runtime dependency;
-a new Rust command expands the CLI instead of repairing the skill-owned boundary.
+This adds Python 3.9+ to weekly-status prerequisites. Dependency-analysis already needs Python 3.9,
+but that does not make it an existing prerequisite for weekly-only users. No Python package,
+network fetch, Rust command, persisted key, installer behavior or automatic runtime installation is added.
+The caller supplies the interpreter; missing/unsupported Python fails as unavailable, never no-match.
 
-Internal module interfaces (no new public CLI): `parse_document` decodes one complete raw JSON input
-with a fixed error; query-capture and builder recipes, the fingerprint helper, selector and publisher
-use it at their file/standard-input boundaries. The comparator already consumes complete slurpfile bindings.
-The [operator-approved residual repair](https://github.com/randomparity/bzr/issues/1045#issuecomment-7394790547)
-adds this shared byte boundary while preserving the structured builder stream and valid invocations.
-Other internal module interfaces: `one_document(values)` returns its sole
-value or fails; `require_rows(rows; fields)` checks array/object/key sets and positive integer IDs;
-`require_snapshot(document)` returns the unchanged valid v1 object; `incompatibilities(old; current;
-required)` returns the sorted mismatch dimensions. Existing consumers call these rather than copying
-predicates. Unsupported-version classification precedes v1 validation in the selector.
+## Exact validator contract
 
-## Effective projection
+The only argument names a stable, replayable regular file; readable links to such files remain valid.
+No stdin mode, output format, configuration or schema flag. Refuse nonregular sources before reading
+with status 2. One-shot streams/process substitutions are not replayable captures; the stdin entrypoint
+spools once. Owned fixtures use files in their private work directory.
+The step is read-only and emits no payload on stdout. It reads the complete file in binary mode,
+then decodes UTF-8 strictly and parses exactly one JSON value, allowing surrounding JSON whitespace.
+A read error never becomes a successful parse of a prefix. It never rewrites or re-encodes the file.
 
-The producer always supplies a nonempty, canonical report field set including `id` and fields required
-by active rules (`status` for terminal-state rules, `last_change_time` for staleness rules).
-Use existing `query run --fields <set> --exclude-fields "" --paginate --json`: the explicit empty
-per-run exclusion overrides saved exclusions without changing the saved query. An installed copied CLI
-probe against a local HTTP fixture verified both the previous missing-status result and its restoration.
-This chooses the report's explicit projection over stored exclusion preferences; it is an operator choice.
-Rust remains the owner of field aliases and include/exclude precedence; do not recreate that parser in jq.
-
-The shared validator requires each returned bug object to contain exactly the declared canonical keys;
-it rejects missing and extra keys instead of silently trimming or inventing evidence. An empty bug array
-is valid. Builder input retains the verified CLI envelope with a `.data` array; bare arrays are not added. Its output remains a
-normal jq stream (one snapshot per input value); canonical callers use `jq -e` plus a nonempty-output check (jq 1.6 may exit 0 on EOF), and file consumers
-always require one complete snapshot value. A producer's empty file is never evidence of an empty bug set.
-
-## Snapshot and compatibility contract
-
-One snapshot file contains exactly one JSON object: zero-byte, whitespace-only, JSON null, malformed,
-or multiple-value files are invalid. Scalar-null absence is a comparator argument, never a snapshot file. Move the existing publisher's v1 checks into the shared module:
-allowed/required keys, second-precision UTC syntax, identity/rule/field shapes, bug-key/id consistency,
-and prohibited sensitive keys. Add truthful projection (bug keys equal declared fields) and required-rule
-field membership. Presence means a JSON key: existing legitimate JSON null values remain allowed, not
-confused with an unobserved field. Keep existing value typing; this does not define a new Bug model.
-Tighten calendar validity explicitly: parse and format `created_at` must round-trip to the original UTC
-string. The old numeric parse normalizes impossible dates. Loaded duplicate terminal-status entries
-are invalid under the already published schema; only the builder keeps its existing normalization of
-constructor field/rule arrays before validating the resulting record. Readers never normalize damaged files.
-
-Snapshot format remains v1 with no added persisted keys or automatic rewrite. Stricter acceptance is
-intentional: a historical v1 file claiming fields absent from its bugs fails validation rather than
-quietly becoming a baseline. Operators restore a known-good backup or choose a fresh report root while retaining the damaged history;
-no automatic rewrite, compatibility reader or silent migration is added. A well-formed object identifying a different positive format version is
-unsupported for this comparator, not parsed as v1; the selector skips it with `format_version` incompatibility.
-Missing/noninteger/nonpositive format markers are invalid. The current snapshot must be supported v1.
-
-Compatibility retains equal format/server/scope/rules and an old field set covering required fields.
-Required fields must be a subset of current before selection or either comparator branch; otherwise current input is invalid,
-not a clean no-match. Both records must contain their declared keys. The module supplies the predicate
-to selector and comparator. Transitions use only the existing transition-capable fields observed in
-both projections; adding or dropping a projection is not a Bugzilla change. An observed JSON null can
-still be a transition. Unchanged-state attention compares rows projected onto their joint field set,
-not unequal full-row shapes, and means unchanged observed evidence, not unknown uncollected fields.
-The selector may skip valid incompatible records, but any damaged or inaccessible candidate aborts the
-whole selection even when an older compatible record exists. It must not silently extend the interval.
-
-The comparator's `current` remains a slurped array containing one valid object. Its `previous` binding
-is either scalar `null` (only deliberately supplied using `--argjson previous null` after selector 1)
-or a slurped array containing one valid snapshot object. A real file containing JSON null binds to
-`[null]` and is invalid, as are empty arrays/files and `/dev/null`. These cannot collide with scalar
-absence. No new flag or persisted format is added. Result object shape and the first-baseline message
-stay; false transitions/unchanged-state results caused by unequal projections are corrected as above.
-
-## History discovery and machine outcomes
-
-Validate current/required-field inputs before history selection. An absent runs directory, empty directory,
-or complete scan containing only valid incompatible records is genuine no-match. Redundant trailing directory separators preserve the final component for unresolved-link checks.
-An existing runs path
-must be a readable/searchable directory. Every immediate run directory must be searchable; child read
-permission is unnecessary for its fixed snapshot filename. Each run's snapshot must be a readable regular
-file containing one value. A missing snapshot in an existing run is invalid history, not absence.
-Non-directory entries are not runs. Exclude CURRENT itself before ranking, including equivalent paths
-to that same file; a history containing only CURRENT is genuine no-match. Preserve readable symlink
-behavior; do not add a new link policy.
-
-Use effective access checks plus checked reads, not mode-bit guesses or `jq` inside a boolean `if` that
-loses its status. Native read failures classify as I/O, parse/semantic failures as invalid, and unavailable
-validation as operational failure. Check selected output writes too; status 1 is reserved for no-match.
-
-| Entry point | Success / deliberate absence | Failure and caller action |
-| --- | --- | --- |
-| `select-baseline.sh CURRENT RUNS REQUIRED_JSON` | 0: one path and newline; 1: no path, genuine no-match | 2: invalid/unsupported current, invalid required fields or damaged history; 3: inaccessible/read/write I/O; 4: missing tool/module or unexpected validator failure. Stop on 2–4. |
-| `build-snapshot.jq` | unchanged jq record output for valid input | jq nonzero for invalid input values; canonical `-e` detects no output. No baseline semantics. |
-| `compare-snapshots.jq` | same result schema, with explicit scalar-null first-run and corrected projected-evidence comparison | jq nonzero for cardinality/schema/compatibility failure. Never interpret an empty prior file as no-match. |
-| `publish-run.sh ROOT RUN STAGING` | 0: unchanged published path | 2 for explicit validation rejections; operational failures may propagate other native nonzero statuses. Abort on every nonzero; do not normalize the established interface. |
-
-Selector error diagnostics use fixed prefixes `select-baseline: invalid-input`,
-`select-baseline: io-error`, or `select-baseline: validation-unavailable`, optionally followed by safe
-reason codes or canonical field/run identifiers. Do not print bug values, query
-values, credentials or raw jq input. Native jq filters retain jq's nonzero-error convention; callers abort
-on any nonzero. Selector must emit one bounded incompatibility summary listing the union of sorted mismatch dimensions
-whenever it skips incompatible history, including when it returns 0 or 1. Stderr emptiness is no longer an outcome classifier. Owned callers remove their
-stderr-sniffing guards and use the status contract. The publisher still validates before rename; existing
-post-rename pointer failure/orphan semantics remain unchanged.
-
-## Callers and compatibility choice
-
-| Consumer | Owner / required action after approval |
+| Input policy | Proposed behavior |
 | --- | --- |
-| weekly `SKILL.md` | #1045: explicit empty exclusion; canonical `jq -e`; status cases; scalar-null sentinel; remove duplicated guards |
-| weekly fixture runner | #1045: truthful fields, scalar-null sentinel, unique-status reordering stays compatible; duplicate statuses become invalid; common invalid/access tests |
-| installed-runtime test and its runner/functional phase | #1045: execute installed module/helper graph and fault matrix outside checkout |
-| existing weekly selector/publisher/filter entry points | #1045: shared predicates and trustworthy statuses; keep valid paths/arguments/output shapes |
-| `tools/run-weekly-status-demo.sh` and recorder | #1047: external consumer, no edit in this design; current nonempty valid-run calls remain compatible. Its projection/exclusion and fingerprint/interpreter recipes need owner reconciliation before claiming demo compatibility. |
-| binary/bootstrap installers | #1044: automatically deliver the additional module through canonical payload; no activation, staging or rollback changes |
-| dependency Python pipeline | retained behavior; no caller migration or new dependency |
-| arbitrary external helper users | document 2–4 selector errors, required summaries when history is skipped, strict validation and explicit null first-run sentinel; do not add a legacy fallback |
+| UTF-8 | Reject malformed sequences; accept literal U+FFFD and valid multibyte characters at any read offset. |
+| Escapes | Preserve escaped NUL and valid pairs. Reject isolated high and low surrogates; low-surrogate rejection intentionally tightens jq's observed replacement behavior. |
+| Signature | Accept one initial UTF-8 BOM, retaining jq 1.6/1.7 behavior; do not accept UTF-16/32 or strip other bytes. |
+| Cardinality | Empty, whitespace-only, concatenated values, trailing NUL and other trailing non-whitespace fail. A literal JSON null is syntactically valid, then fails the snapshot predicate. |
+| Numbers | Standard JSON grammar; reject leading zeros and NaN/Infinity. Do not introduce a range/precision policy or numeric conversion. |
+| Objects | Retain existing jq duplicate-key interpretation; inspect all decoded strings, including shadowed pairs, for invalid surrogates. No new field schema. |
 
-Adoption intentionally changes invalid-input behavior (ambiguous selector 1 becomes 2/3/4), rejects
-empty/null prior files and duplicate rules previously tolerated by direct comparator/selector calls,
-and requires the scalar-null first-run binding. Reordered unique statuses remain compatible. Valid
-same-projection comparison results stay; unequal projections no longer manufacture changes or hide
-unchanged observed state. Preserve selector 0/1 on valid histories, paths, result schemas, query storage,
-v1 persisted keys and the publisher's actual explicit/native nonzero and atomic behavior.
-Stored-definition fingerprinting retains the existing `.data`/rename fixes; this proposal adds no
-projection/limit normalization. Changing unused saved projection metadata can conservatively establish a
-new baseline. Explicit per-run field overrides are recorded in snapshot fields.
-The operator explicitly adopted these compatibility changes in the implementation charter linked above.
+Use Python's strict UTF-8 decoder and configurable
+[JSON decoder](https://github.com/python/cpython/blob/v3.9.22/Doc/library/json.rst).
+Disable non-finite constants explicitly.
+Numeric callbacks need only validate token grammar: avoid float overflow and Python's integer-digit
+conversion limits because the validation result is discarded. Preserve object pairs for an iterative
+Unicode-string check; do not rebuild records or canonicalize their values in Python. Downstream jq
+continues to interpret the original, validated bytes. This is one syntax gate, not a second Bug model.
+
+The shell front door checks Python presence and version using isolated execution, then runs the fixed
+Python program as `python3 -I - "$FILE"` with a fixed here-document; only the argument supplies data.
+There are no project-local module imports or runtime package installations.
+It maps unexpected interpreter failures to unavailable. All owned callers first check that this
+installed helper is readable; an absent helper is unavailable rather than a data error from `sh`.
+
+| Step status | Meaning and diagnostic |
+| --- | --- |
+| 0 | Complete UTF-8/JSON validation succeeded; stdout empty. This does not assert snapshot/schema validity. |
+| 2 | Invalid source type, UTF-8, Unicode escape or JSON syntax; fixed `validate-json: invalid-input`. |
+| 3 | Read/diagnostic I/O failure; fixed `validate-json: io-error` when stderr is usable. |
+| 4 | Missing/old Python, missing helper at the caller, parser resource limit or unexpected validation failure; fixed `validate-json: validation-unavailable`. |
+
+The entrypoint never returns 1. Checked diagnostic writes and PIPE handling preserve that invariant.
+No raw document, exception representation, bug value or traceback is emitted. Invalid data, I/O and
+unavailable validation all stop the caller. Python startup output is suppressed by the front door;
+its fixed status diagnostic is authoritative.
+
+## Actual installed consumer bindings
+
+Let `VALIDATOR="$SKILL_ROOT/scripts/validate-json.sh"`. Check readability before invoking it.
+Each shell entrypoint resolves its own physical script directory. Normalize relative file spellings
+lexically with a `./` prefix before both readers, quote paths and use `--` for jq file arguments.
+In particular, the ordinary filename `-` becomes `./-`; it must never select jq's stdin. Do not resolve
+ordinary symlinks away or turn missing/access checks into no-match. Validated files stay immutable
+through their downstream reads. Process/descriptor streams are not stable file bindings.
+
+Every critical stage preserves its status explicitly. Callable functions use
+`sh "$VALIDATOR" "$file" || return $?` (or equivalent) and explicitly return on failed jq/I/O/hash
+stages too. Standalone stages use explicit exit/mapping. `set -eu` can supplement these checks but
+cannot replace them: an `if`/`||` invocation can disable errexit throughout a function.
+There is no failure-losing pipeline between validation, semantic reading and fingerprint output.
+
+| Consumer | Binding and subsequent work |
+| --- | --- |
+| Query capture recipe | `sh "$VALIDATOR" "$QUERY_JSON"`; then structured `jq -se` requires one envelope with object-valued `.data`, writes the private definition, and invokes fingerprinting. |
+| `scope-fingerprint.sh` | Check a private owner-only stdin spool; validate it; run unchanged structured canonicalization into an owned canonical file. Preserve the old no-newline hash bytes (`jq -cSj` is equivalent for valid definitions). Select an available supported hasher, check its own status using file/stdin redirection before extracting the digest, and emit no fingerprint on absence/failure. Clean owned temporaries; no raw reader or hash-to-awk status loss. |
+| Builder file recipe | Validate `$BUGS`; run existing structured `jq -e -f build-snapshot.jq` on that same capture. Keep nonempty snapshot-output check. No `.verified-bugs.json` rewrite. |
+| `select-baseline.sh` | Validate CURRENT before selection and every discovered history file before compatibility/ranking. Map step 2/3/4 to selector 2/3/4, then run existing structured jq predicates. |
+| Comparator file recipe | Validate actual current/prior files before binding them with `--slurpfile`. Deliberate first-run remains scalar `--argjson previous null`, with no prior file to validate. |
+| `publish-run.sh` | Validate staging snapshot before its jq predicate and before rename/latest. Data rejection stays 2; validation-step I/O/unavailability propagates 3/4. Other existing native operational failures remain. |
+
+The comparator filter and builder filter still accept structured jq values with their existing
+bindings and native error conventions. They cannot inspect bytes already consumed by a jq parser.
+Owned file callers therefore perform the syntax gate; arbitrary external file callers must adopt it.
+The installed comparator instructions and repository fixture/installed runners are owned here.
+#1047 owns demo recipe reconciliation; do not claim demo compatibility before its owner updates them.
+Existing Python dependency-analysis programs retain their independent schemas and behavior.
+
+The new prerequisite's absence is 4 at the shared step and its owned file callers. Selector 1 remains
+reserved for genuine no-match. Existing downstream jq/native error conventions are retained; this
+proposal does not normalize every utility's nonzero code. Every nonzero outside selector no-match stops.
+
+## Retained reporting contracts
+
+- Collect canonical fields with `--fields <set> --exclude-fields "" --paginate --json`; never mutate the
+  saved query or duplicate Rust aliases. Constructor fields include id even for an empty result.
+- Rows have exact declared keys, unique positive IDs, and rule-required evidence. Present JSON null is
+  observed; missing keys are not. Historical empty v1 records retain their valid non-id projections.
+- Keep v1 allowed keys, actual nullable metadata types, UTC calendar round trips, unique stored rules,
+  sensitive-key exclusions and bug-key/id consistency. Constructor normalization and unique rule
+  reordering remain; readers do not repair damaged records or migrate fingerprints.
+- Required fields must be in current before either comparator branch. Compatible history matches
+  format/server/scope/rules and covers required fields. Fully validated unsupported positive versions
+  are skipped with `format_version`; unsupported current is invalid.
+- Only jointly observed fields produce transitions/unchanged attention. Preserve real null transitions.
+  Scalar null alone denotes deliberate first-run; empty/null/multiple snapshot files never do.
+- Selector outcomes remain 0 path / 1 genuine absence / 2 invalid / 3 I/O / 4 unavailable. Include hidden
+  runs, exclude CURRENT aliases, preserve deterministic timestamp/name ranking and readable symlinks.
+  Inaccessible root links with either trailing-slash spelling and inaccessible final CURRENT links are 3.
+  Any damaged/inaccessible history aborts, even with an older valid candidate. Summarize skipped mismatch
+  dimensions on normal and error exits; unusable diagnostics cannot produce status 1.
+- Preserve the publisher's validation-before-rename, atomic pointer behavior and post-rename orphan
+  semantics. No new retention, rollback, locking, migration or installer transaction is introduced.
+
+## Parser limits and compatibility
+
+There is no new application file-size, numeric-size or nesting cap. Memory use is O(input size), like
+existing whole-record handling. Memory/decoder recursion failures return 4; they never bless a prefix.
+Use an iterative string walk rather than adding recursive validation. Stock Python 3.9.6 accepted
+nesting 256/512 and hit its resource limit around 1000 in the probe; jq 1.7.1 accepted 256 and rejected
+257. These are measured tool limits, not new promises for every interpreter. Existing jq consumer
+limits remain after syntax validation; success of the syntax step does not override them.
+
+No valid field values are converted by the barrier. Literal and escaped forms of the same Unicode
+scalar sequence yield the same existing jq canonical fingerprint; there is no NFC/NFD normalization.
+Valid files retain their original bytes, including an optional BOM.
+Previously tolerated non-JSON numbers, malformed encoding or incomplete documents intentionally fail.
+Unavailable Python becomes a visible new operational failure for weekly-only users.
+`bzr skills install` extracts its embedded payload offline. Standalone offline installation needs a
+local checkout/payload or local archive; its default remote bootstrap fetch requires network access.
+Neither path provisions interpreters. Operator adoption is required.
+
+Lone high-surrogate escapes already failed on the measured jq arms; lone low-surrogate escapes were
+accepted and replaced by U+FFFD. Rejecting both isolated halves is intentional tightening. Valid
+literal U+FFFD and valid pairs remain accepted. A retained snapshot fingerprinted through the faulty
+raw reader may become scope-incompatible; select another compatible run or establish a fresh baseline
+under the existing rule. Do not rewrite history, accept a second hash form or infer original values.
 
 ## Failure and threat model
 
-- Actors/deployments: local operators and CI using installed helpers in a POSIX environment on macOS/Linux;
-  nonprivileged operators may encounter stable damaged/unreadable history. Root-only tests do not prove denial.
-- Assets/invariants: truthful projected evidence, no damaged-history fallback, unchanged previous `latest`
-  when input validation fails, installed sibling resolution and current offline delivery.
-- Accepted classes: hostile local users and concurrent mutation after validation remain outside the original
-  immutable-history model; this adds no lock/transaction. Missing runtime tools fail explicitly. Rule data
-  retains existing v1 value typing; core CLI owns Bugzilla deserialization. No new universal field schema.
-- Covered elsewhere: #1044 installer lifecycle; #1065 payload classification; #1047 demos; existing functional
-  API coverage and output-escaping tests. No new retention policy, network fetch or package.
+- Actors/deployments: local operators/CI in supported POSIX environments, including nonprivileged
+  macOS/Linux users with installed helpers and Python 3.9+. Inputs can be stably damaged or inaccessible.
+- Assets/invariants: truthful values and scope identity, complete input accounting, no damaged-history
+  fallback, no new run/latest change on validation failure, installed sibling resolution and offline delivery.
+- Accepted classes: concurrent mutation after validation and hostile local runtime replacement remain
+  outside the immutable-input model; no lock, transaction or universal resource bound is added.
+- Covered elsewhere: #1044 installer lifecycle, #1065 classification, #1047 demos; existing live API,
+  output-escaping and publication tests retain their roles. Python imports use isolated stdlib execution.
 
-Boundaries: Bugzilla row data crosses to snapshot validation; operator-owned files cross to validated
-records; history names/access cross to baseline choice. Shared shape/key checks and checked access/read
-control those crossings. Diagnostics contain fixed categories/dimensions rather than data. Validation
-has no mutation, network or authority grant; publisher alone owns existing atomic publication.
+## Fresh-install proof plan
 
-## Fresh-install validation plan
+Feasibility is distinct from implementation: stock Python primitives rejected terminal NUL, bad UTF-8,
+leading-zero/non-finite numbers and unpaired escapes, while retaining BOM and valid Unicode. A copied
+binary's installed structured builder preserved a literal character at byte offset 4093 exactly; the
+unchanged pre-raw canonicalizer gave equal hashes for literal/escaped definitions. No new helper exists.
 
-Proposed tests, not implementation results: copy the final binary outside checkout, install into a fresh
-project, execute installed programs through interpreters, and never import source/test fixtures.
-Test saved `exclude_fields=status` and alias/custom exclusions with the real CLI + mocked HTTP boundary;
-explicit empty override restores requested keys, saved query is unchanged, and unexpected row loss/extra
-keys fail before publication. Test valid empty bug arrays separately from empty producer files.
+After adoption, copy the final binary outside checkout, install into a space-containing project and
+run all owned file consumers from `/`, using no installed test fixtures. Exercise Python 3.9 minimum
+and a later runtime, jq 1.6/Linux and jq 1.7/macOS. Cover terminal NUL with no following bytes, NUL plus
+junk, malformed UTF-8, truncated sequences, leading-zero/non-finite numbers, concatenated/empty captures,
+separate lone-high/lone-low escapes, a valid pair, valid U+FFFD, escaped NUL, literal/escaped Unicode across offsets 4093–4097, BOM,
+valid large numeric tokens and existing jq/parser depth boundaries. Assert exact values, equal hashes,
+unchanged source bytes and no usable output/baseline/publication for invalid cases.
 
-For each current/prior reader cover zero-byte, whitespace, null, malformed, multiple-value, wrong-schema,
-field-metadata mismatch, duplicate rules, impossible calendar dates and missing-rule-field records.
-Reject a valid prefix followed by raw NUL and malformed bytes in snapshot, query-definition and producer
-captures; retain legitimate escaped-NUL values. Cover inaccessible RUNS links with both trailing-slash
-spellings and inaccessible final CURRENT links, with their accurate I/O category.
-Explicit `--argjson previous null` yields first-run; `--slurpfile previous` reading JSON null, empty or
-whitespace files fails. Reordered unique rules, a valid leap day and legitimate field nulls stay valid. Cover valid incompatible/unsupported histories, all-incompatible no-match,
-valid older plus damaged newer (must abort), current-in-history/current-only, and timestamp/name ties.
-Cover dropped and added projections with no fabricated transitions, required fields absent from current
-(must fail), observed null (real transition), and unchanged attention over shared evidence. Assert required
-incompatibility summaries for both all-incompatible and mixed histories. Test publisher explicit rejection
-2 separately from an existing native operational failure such as a non-directory root.
-
-As a nonprivileged user cover absent/empty runs, root mode 0300, unsearchable child, unreadable snapshot,
-searchable-but-unlistable child (must remain usable), and missing snapshot. Assert selector 0/1/2/3/4,
-stdout/diagnostic contract and unchanged latest/no published run on each failure. Root environments skip
-only denial cases with a named reason; at least one nonprivileged arm is required before PR.
-
-Deliberately bypass shared field validation, snapshot cardinality and directory access checks and observe
-the matching test fail, then restore. Verify each consumer uses the installed module with cwd `/` and a
-space-containing install path. Existing valid collection/analysis/rendering, escaping, scope rename,
-comparison and atomic-publisher tests remain. Implementation gates: skills/lint/full Rust tests and the
-required real-container tier on final code; no full suite is needed for this prose-only design phase.
+Cover missing/old Python, missing/unreadable validator, resource failure, input I/O, closed diagnostics
+and stdin-spool failure. Invoke the actual capture function under `if`/`||` and assert exact failure
+status plus no fingerprint for malformed bytes that jq would normalize. Test a literal `-` capture
+against distinguishable stdin, relative paths and readable regular-file links. Replace process-
+substitution fixtures with private files. Test absent/failing hashers and require nonzero/no fingerprint. Repeat nonprivileged current/root symlink cases with trailing separators and
+mixed histories; latest must remain unchanged. Retain every earlier regression and native-error case.
+Bypass the syntax check to observe invalid UTF-8/number tests fail, then restore. Final implementation
+requires skills/lint/full Rust and real-container gates plus bounded matching reviews on the exact head.
+This prose-only phase runs no expensive suite and authorizes no runtime or test edits.

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — operator adopted the shared-validation contract at f1b175ab.
+Proposed — runtime delivery retained; Python input boundary awaits implementation scope confirmation.
 
 ## Context
 
@@ -45,32 +45,45 @@ constructed input and a strict fixture at the Bugzilla command boundary. This pr
 depend on test files being installed. #1065 separately owns classification of test payloads;
 #1047 owns demo lifecycle. A future payload move needs a separately approved delivery contract.
 
-Use one weekly-owned `report-contract.jq` for field, snapshot and compatibility predicates,
-shared by the existing builder, comparator, selector and publisher. Its complete-JSON decoder also serves fingerprint input and the owned file-capture recipes;
-the structured builder still receives verified values. Raw NUL suffixes cannot become partial evidence.
-The selector owns checked
-filesystem discovery and distinguishes selected (0), genuine no-match (1), invalid data (2),
-I/O/access (3) and validation unavailable (4), including unresolved current/history links
-and history-root arguments with trailing separators. jq filters retain jq error conventions; publisher
-keeps explicit rejection 2 and propagated native nonzero operational statuses. The comparator uses scalar
-`null` for deliberate first-run, distinct from every real-file slurp, including a file containing null.
-Existing `query run --exclude-fields ""` makes requested reporting fields override saved exclusions
-for that invocation without mutating the saved query. No Rust field parser is duplicated.
+Keep the weekly-owned `report-contract.jq` for field, snapshot and compatibility predicates in
+builder/comparator/selector/publisher. Retain the adopted status/sentinel, observed-field, schema and
+publication contracts described in the [design](../workflow/specs/2026-12-03-embedded-reporting-runtime-design.md).
 
-This contract intentionally rejects empty/damaged records, impossible calendar dates, duplicate stored
-rules and untruthful field metadata which weak prior validation accepted. Valid unique rule reordering
-stays compatible. Field transitions and unchanged-state attention use jointly observed fields; a dropped
-projection is not an observed null. Skipped incompatibilities require a bounded dimension diagnostic. It retains v1 persistence with no rewrite/fallback. Callers must use statuses,
-not stderr emptiness; benign incompatible-history summaries may appear on stderr. Program paths, result shapes and same-projection factual outputs stay; false projected transitions
-are corrected as stated above. The full proposed boundary, external caller inventory and proof plan are in the
-[design](../workflow/specs/2026-12-03-embedded-reporting-runtime-design.md).
+Propose one installed `scripts/validate-json.sh FILE` step. Its POSIX front door supplies exact
+availability/status handling and invokes isolated Python 3.9+ standard-library code. It reads the
+complete file as bytes and validates strict UTF-8/JSON without rewriting or converting field values.
+The syntax step returns 0 valid / 2 invalid / 3 I/O / 4 unavailable, with empty stdout and fixed
+safe diagnostics. Python owns text validity; jq keeps the domain predicates; Rust keeps aliases.
+
+All owned JSON file boundaries run this step before structured jq readers. Fingerprinting first
+spools stdin into an owned private file. Remove raw-slurp parsing and jq `parse_document`; do not
+keep a fallback or alternate decoder. Builder/comparator structured bindings stay, and file callers
+validate first. Preserve valid v1, initial UTF-8 BOM acceptance and equivalent Unicode fingerprints;
+reject malformed bytes, non-JSON numbers and incomplete input. The step adds no arbitrary size or
+depth cap; resource failure is unavailable and existing jq limits remain. See the design for exact
+consumer bindings, prerequisite absence, parser policy, compatibility and installed proof.
+
+Isolated low-surrogate escapes newly fail rather than being replaced; valid U+FFFD remains valid.
+Raw-reader fingerprints can become incompatible and use the existing baseline-selection rule; no
+rewrite or second hash format is introduced. Callers preserve failures explicitly, including inside
+conditional functions, and use replayable literal file paths (`./-` for a file named `-`).
+
+Python 3.9+ becomes an explicit weekly prerequisite if adopted. That is a new requirement for
+weekly-only users, despite dependency-analysis already using it. The binary extracts its embedded
+payload offline. Standalone offline installation requires a local
+payload/checkout or local archive; the default remote bootstrap fetch needs network access. Neither
+installs interpreters. #1047 owns its external demo recipes.
+The operator authorized this design only; implementation awaits scope confirmation.
 
 ## Consequences
 
-The binary retains the reporting payload size and release coupling. Installed skills remain
+The binary retains the reporting applications and release coupling; the validator would add one
+runtime file. Installed skills remain
 self-contained apart from their documented interpreters/tools and the bzr executable.
-No Rust command, persisted key, bootstrap option, existing runtime path or package dependency changes.
-One shared module is added; helper error/sentinel semantics follow the adopted contract above.
+No Rust command, persisted key, bootstrap option, existing runtime path or Rust/Python library
+dependency changes. Weekly-only execution gains the proposed Python prerequisite.
+One shared jq module remains; the proposed additional validator and weekly Python prerequisite
+require the implementation choice above. No data format or Rust interface is added.
 The smoke proof covers installed delivery; live API compatibility still needs functional tests.
 
 ## Considered & rejected
@@ -87,3 +100,11 @@ The smoke proof covers installed delivery; live API compatibility still needs fu
   guards could not recover the lost state. Shared helper ownership removes the repeated interpretation.
 - **Add a Python or Rust reporting entry point.** judgment: existing jq predicates and selector-owned
   filesystem checks are the narrower boundary and do not add a runtime requirement or CLI surface.
+
+- **Use jq as the strict input decoder.** verified: on jq 1.7.1-apple, raw reads changed valid
+  UTF-8 split at byte 4093; jq 1.6 raw reads could discard terminal NUL. `jq -cs .` accepted malformed
+  UTF-8, `01` and `NaN` on both tested versions. The `968b8993` independent reviews recorded the paths.
+- **Add a Rust validation command.** judgment: introduces a Rust/CLI surface for an internal byte
+  boundary, while a standard-library validator can retain jq's existing domain owner.
+- **Build a JSON lexer and encoding round-trip layer around jq.** judgment: duplicates a parser and
+  expands the proof burden; the standard library provides the requested strict boundary.
