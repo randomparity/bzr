@@ -74,15 +74,6 @@ else
   [[ $FAIL_COUNT -gt 0 ]] || test_fail "nested bundled files were not installed"
 fi
 
-test_begin "skills-install-excludes-repository-test-directories" "skills install excludes repository test directories"
-if _SKILLS_TEST_DIRS=$(find "$SKILLS_PROJECT/.agents/skills" "$SKILLS_PROJECT/.claude/skills" \
-  -mindepth 2 -maxdepth 2 -type d -name tests -print) && [[ -z $_SKILLS_TEST_DIRS ]]; then
-  test_pass
-else
-  test_fail "unexpected repository test directories: $_SKILLS_TEST_DIRS"
-fi
-unset _SKILLS_TEST_DIRS
-
 test_begin "dependency-analysis-installation-contains-the-complete-payload" "dependency-analysis installation contains the complete payload"
 _DA_INSTALLED_ROOT="$SKILLS_PROJECT/.agents/skills/bzr-dependency-analysis"
 _DA_INSTALLED_EXPECTED="$FUNC_CONFIG_DIR/dependency-analysis-installed-expected.txt"
@@ -146,6 +137,15 @@ if [[ $_PM_INSTALLED_OK -eq 1 ]]; then
 else
   test_fail "installed project-manager reporting payload did not match the embedded contract"
 fi
+
+test_begin "skills-install-excludes-repository-test-directories" "skills install excludes repository test directories"
+if _SKILLS_TEST_DIRS=$(find "$SKILLS_PROJECT/.agents/skills" "$SKILLS_PROJECT/.claude/skills" \
+  -mindepth 2 -maxdepth 2 -type d -name tests -print) && [[ -z $_SKILLS_TEST_DIRS ]]; then
+  test_pass
+else
+  test_fail "unexpected repository test directories: $_SKILLS_TEST_DIRS"
+fi
+unset _SKILLS_TEST_DIRS
 
 test_begin "skills-install-idempotently-replaces-an-owned-skill" "skills install idempotently replaces an owned skill"
 printf '\nlocal stale marker\n' >>"$SKILLS_PROJECT/.agents/skills/bzr-reference/SKILL.md"
