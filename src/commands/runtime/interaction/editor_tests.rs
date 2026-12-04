@@ -109,6 +109,46 @@ printf '%s' "$1" > "$0.draft-path"
 }
 
 #[test]
+fn quiet_editor_preserves_stderr_and_edited_draft() {
+    const CHILD_MODE: &str = "BZR_TEST_EDITOR_STREAMS_CHILD";
+    if let Ok(mode) = std::env::var(CHILD_MODE) {
+        #[cfg(unix)]
+        let script =
+            "#!/bin/sh\necho stdout-marker\necho stderr-marker >&2\necho edited > \"$1\"\n";
+        #[cfg(windows)]
+        let script = "@echo off\r\necho stdout-marker\r\n1>&2 echo stderr-marker\r\n> \"%~1\" echo edited\r\n";
+        let (_dir, editor) = install_fake_editor(script);
+        let draft = super::create_tempfile("stream-test", "initial").unwrap();
+        let result = super::edit_file(editor.to_str().unwrap(), &draft, mode == "quiet").unwrap();
+        assert_eq!(result.trim_end(), "edited");
+        return;
+    }
+
+    let name = concat!(
+        module_path!(),
+        "::quiet_editor_preserves_stderr_and_edited_draft"
+    );
+    // libtest's exact name omits the crate prefix supplied by module_path!().
+    let (_, test_name) = name.split_once("::").unwrap();
+    for mode in ["ordinary", "quiet"] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test_name, "--nocapture"])
+            .env(CHILD_MODE, mode)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stdout} {stderr}");
+        assert!(stderr.contains("stderr-marker"), "{stderr}");
+        assert_eq!(
+            stdout.contains("stdout-marker"),
+            mode == "ordinary",
+            "{stdout}"
+        );
+    }
+}
+
+#[test]
 fn launch_error_names_editor_command() {
     let lock = crate::ENV_LOCK.blocking_lock();
     let missing_editor =

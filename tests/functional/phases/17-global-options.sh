@@ -45,32 +45,56 @@ if [[ -n "$BUG1" ]]; then
 #!/bin/sh
 set -eu
 test -t 0
-test ! -t 1
+if test -t 1; then echo "stdout tty" >&2; fi
 echo "editor stdout"
 echo "editor stderr" >&2
 echo "Quiet editor fixture" > "$1"
 SH
     chmod 700 "$_QUIET_EDITOR"
     if EDITOR="$_QUIET_EDITOR" python3 - "$BZR_BIN" "$BUG1" <<'PYTHON'
+import json
 import os
 import select
 import subprocess
 import sys
 
 master, slave = os.openpty()
+env = os.environ.copy()
+env.pop("BZR_OUTPUT", None)
+
+
+def run(args, terminal):
+    result = subprocess.run(
+        [sys.argv[1], *args], stdin=slave, stdout=slave if terminal else subprocess.PIPE,
+        stderr=subprocess.PIPE, env=env, timeout=90,
+    )
+    output = result.stdout or b""
+    while select.select([master], [], [], 0)[0]:
+        output += os.read(master, 4096)
+    return result.returncode, output, result.stderr
+
+
 try:
-    for command in [
-        ["--dry-run", "bug", "create", "--product", "FuncTestProd", "--component", "Backend"],
-        ["comment", "add", sys.argv[2]],
-    ]:
-        result = subprocess.run(
-            [sys.argv[1], "--quiet", *command], stdin=slave, stdout=slave,
-            stderr=subprocess.PIPE, timeout=90,
-        )
-        if result.returncode or result.stderr.splitlines() != [b"editor stderr"]:
-            sys.exit(f"{command}: exit {result.returncode}, stderr {result.stderr!r}")
-        if select.select([master], [], [], 0)[0]:
-            sys.exit(f"{command}: unexpected stdout {os.read(master, 4096)!r}")
+    create = ["--dry-run", "bug", "create", "--product", "FuncTestProd", "--component", "Backend"]
+    for terminal in [False, True]:
+        status, out, err = run(create, terminal)
+        expected = [b"stdout tty", b"editor stderr"] if terminal else [b"editor stderr"]
+        if status or b"editor stdout" not in out or err.splitlines() != expected:
+            sys.exit(f"ordinary editor, terminal={terminal}: {status}, {out!r}, {err!r}")
+
+        for command in [create, ["comment", "add", sys.argv[2]]]:
+            status, out, err = run(["--quiet", *command], terminal)
+            if status or out or err.splitlines() != [b"editor stderr"]:
+                sys.exit(f"quiet {command}, terminal={terminal}: {status}, {out!r}, {err!r}")
+
+        status, out, err = run(["--quiet", "schema", "unknown-quiet-test"], terminal)
+        if status != 7 or out:
+            sys.exit(f"quiet schema error, terminal={terminal}: {status}, {out!r}, {err!r}")
+        if terminal:
+            if not err.startswith(b"error: unknown schema"):
+                sys.exit(f"terminal error: {err!r}")
+        elif json.loads(err)["error"]["exit_code"] != 7:
+            sys.exit(f"piped error: {err!r}")
 finally:
     os.close(slave)
     os.close(master)

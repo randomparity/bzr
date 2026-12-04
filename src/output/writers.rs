@@ -72,7 +72,8 @@ impl<'a> Writers<'a> {
         }
     }
 
-    /// Discard command and editor stdout and skip browser launches for this invocation.
+    /// Install a sink for command stdout, suppress editor stdout, and skip browser launches.
+    /// Replacing `out` later changes only the destination for command writes.
     pub fn quiet(
         sink: &'a mut std::io::Sink,
         err: &'a mut dyn Write,
