@@ -33,7 +33,7 @@ check_fixture() {
   if [[ $variable == EDITOR_SCRIPT ]]; then
     # Copy only the literal heredoc. Treat phase commands as data in this guard.
     awk -v start="cat >\"\$EDITOR_SCRIPT\" <<'SH'" -v mode="chmod +x \"\$EDITOR_SCRIPT\"" '
-      $0 == start { body = 1; next }
+      !body && $0 == start { body = 1; next }
       body && $0 == "SH" {
         closed = (getline > 0 && $0 == mode)
         exit
