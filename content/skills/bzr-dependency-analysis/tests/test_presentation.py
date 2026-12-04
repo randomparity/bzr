@@ -2,6 +2,7 @@
 """Fixture-only checks for the dependency presentation example."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -13,7 +14,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ANALYSIS = HERE / "fixtures" / "presentation.analysis.json"
 PAGE = HERE / "fixtures" / "presentation.expected.html"
-RENDER = HERE.parent / "scripts" / "render.py"
+RENDER = Path(
+    os.environ.get("BZR_DEPENDENCY_TEST_RENDERER", HERE.parent / "scripts" / "render.py")
+)
 HEADINGS = [
     "Executive summary",
     "Status and unresolved work",

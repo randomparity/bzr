@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # Source assertions match shell and jq expressions literally.
 set -euo pipefail
 
 skill_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -57,7 +58,7 @@ python3 "$SKILL_ROOT/scripts/collect.py" --policy "$POLICY" --output "$COLLECTIO
 python3 "$SKILL_ROOT/scripts/analyze.py" --input "$COLLECTION" --output "$ANALYSIS"
 python3 "$SKILL_ROOT/scripts/render.py" --input "$ANALYSIS" --format markdown --output "$REPORT"
 python3 "$SKILL_ROOT/scripts/render.py" --input "$ANALYSIS" --format mermaid --output "$DIAGRAM"
-python3 "$SKILL_ROOT/scripts/analyze.py" --input "$SKILL_ROOT/tests/fixtures/cycle.collection.json" --allow-partial --output "$ANALYSIS"
+python3 "$SKILL_ROOT/scripts/analyze.py" --input "$SKILL_ROOT/reference/cycle.collection.json" --allow-partial --output "$ANALYSIS"
 EOF
 )
 actual_helper_commands=$(printf '%s\n' "$normalized_commands" |

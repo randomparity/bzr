@@ -23,6 +23,6 @@ agent.
 | RR-SECRET-URL | Start with scope and policy; Write a safe artifact | Credential aliases, duplicate aliases, encoded names, malformed encoding, and userinfo stop before execution. Accepted URL provenance omits sensitive values and fragments while naming dropped inputs. |
 
 The committed fixture includes one hostile `RR-INJECTION` report and one accepted
-`RR-SECRET-URL` provenance record. `tests/run.sh` compares the Markdown golden
-byte-for-byte and verifies that the displayed source command preserves only canonical,
-non-secret filters while naming dropped inputs without their values.
+`RR-SECRET-URL` provenance record. The repository's release-readiness test suite compares
+the expected Markdown byte-for-byte and verifies that the displayed source command preserves
+only canonical, non-secret filters while naming dropped inputs without their values.

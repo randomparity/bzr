@@ -204,6 +204,9 @@ fn collect_regular_files(
             )));
         }
         if file_type.is_dir() {
+            if directory.parent() == Some(skills_dir) && entry.file_name() == "tests" {
+                continue;
+            }
             println!("cargo:rerun-if-changed={}", source_path.display());
             collect_regular_files(skills_dir, &source_path, files)?;
             continue;
