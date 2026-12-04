@@ -305,9 +305,8 @@ observe_bzr_transport() {
 
 _cleanup_tmpfiles() {
     rm -f "$BZR_STDOUT" "$BZR_STDOUT_RAW" "$BZR_STDERR"
-    return 0
 }
-trap _cleanup_tmpfiles EXIT
+trap '_cleanup_tmpfiles || echo "WARNING: could not release functional capture files" >&2' EXIT
 
 # Pretty `--json` output is wrapped in the {schema_version, data} envelope (see
 # docs/bzr-cli.md). Project `.data` into $BZR_STDOUT so existing payload
@@ -1386,6 +1385,10 @@ tls_tools_available() {
 # wait for it to accept TLS. Returns non-zero (after cleaning up) if the proxy
 # does not become ready, so the caller can fail the phase without hanging.
 tls_fixture_start() {
+    if [[ -n $TLS_FIXTURE_PID ]]; then
+        echo "tls_fixture_start still owns process $TLS_FIXTURE_PID; stop it before restarting" >&2
+        return 1
+    fi
     local backend_port="$1"
     local dns_name="${2:-localhost}"
     TLS_PORT="${BZR_FUNC_TLS_PORT:-$(functional_proxy_default_port "$backend_port" 1000)}"
@@ -1434,10 +1437,6 @@ EOF
     python3 "$SCRIPT_DIR/tls-proxy.py" "$TLS_PORT" 127.0.0.1 "$backend_port" \
         "$crt" "$key" >"$TLS_FIXTURE_DIR/proxy.log" 2>&1 &
     TLS_FIXTURE_PID=$!
-    # Drop the proxy from job control so killing it in _tls_cleanup does not emit
-    # a "Terminated" job notice into the test output.
-    disown "$TLS_FIXTURE_PID" 2>/dev/null || true
-
     local attempt=0
     while [[ $attempt -lt 30 ]]; do
         if curl -sk "https://127.0.0.1:${TLS_PORT}/rest/version" >/dev/null 2>&1; then
@@ -1453,13 +1452,42 @@ EOF
     return 1
 }
 
+# Keep ownership until the child exits so a TERM-resistant fixture cannot
+# block cleanup or compete with the next listener.
+fixture_job_active() {
+    local active
+    # jobs filters this shell's own running and stopped children. A PID that
+    # has since been reused by another process is never an ownership token.
+    active=$(jobs -pr; jobs -ps)
+    [[ $'\n'$active$'\n' == *$'\n'"$1"$'\n'* ]]
+}
+
+stop_fixture_process() {
+    local pid=$1 attempt=0
+    if fixture_job_active "$pid"; then
+        kill "$pid" 2>/dev/null || :
+        # Bash 3.2 may announce expected signal termination while polling.
+        while fixture_job_active "$pid" && [[ $attempt -lt 30 ]]; do
+            sleep 0.1
+            attempt=$((attempt + 1))
+        done 2>/dev/null
+        if fixture_job_active "$pid" && ! kill -KILL "$pid" 2>/dev/null; then
+            if fixture_job_active "$pid"; then
+                echo "could not stop fixture process $pid" >&2
+                return 1
+            fi
+        fi
+    fi
+    wait "$pid" 2>/dev/null || :
+}
+
 # _tls_cleanup — stop the proxy and remove the temp certs. Idempotent and
 # set -u-safe: every variable is guarded, an absent/dead PID and an
 # already-removed dir are tolerated, and it is safe to call before
 # tls_fixture_start or more than once (it composes onto the EXIT trap).
 _tls_cleanup() {
     if [[ -n "${TLS_FIXTURE_PID:-}" ]]; then
-        kill "$TLS_FIXTURE_PID" >/dev/null 2>&1 || true
+        stop_fixture_process "$TLS_FIXTURE_PID" || return 0
         TLS_FIXTURE_PID=""
     fi
     if [[ -n "${TLS_FIXTURE_DIR:-}" ]] && [[ -d "$TLS_FIXTURE_DIR" ]]; then
@@ -1475,6 +1503,10 @@ REDHAT_SHAPE_PID=""
 REDHAT_SHAPE_LOG=""
 
 redhat_shape_start() {
+    if [[ -n $REDHAT_SHAPE_PID ]]; then
+        echo "redhat_shape_start still owns process $REDHAT_SHAPE_PID; stop it before restarting" >&2
+        return 1
+    fi
     local backend_port="$1"
     REDHAT_SHAPE_PORT="${BZR_FUNC_REDHAT_PORT:-$(functional_proxy_default_port "$backend_port" 2000)}"
     REDHAT_SHAPE_LOG="$FUNC_CONFIG_DIR/redhat-shape-proxy.log"
@@ -1498,22 +1530,8 @@ redhat_shape_start() {
 
 redhat_shape_stop() {
     if [[ -n "${REDHAT_SHAPE_PID:-}" ]]; then
-        local pid="$REDHAT_SHAPE_PID"
-        kill "$pid" >/dev/null 2>&1 || true
-        local attempt=0
-        while kill -0 "$pid" >/dev/null 2>&1 && [[ $attempt -lt 30 ]]; do
-            sleep 0.1
-            attempt=$((attempt + 1))
-        done
-        if kill -0 "$pid" >/dev/null 2>&1; then
-            kill -9 "$pid" >/dev/null 2>&1 || true
-        fi
-        wait "$pid" 2>/dev/null || true
+        stop_fixture_process "$REDHAT_SHAPE_PID" || return 1
         REDHAT_SHAPE_PID=""
-        if kill -0 "$pid" >/dev/null 2>&1; then
-            echo "redhat_shape_stop: proxy process $pid is still running" >&2
-            return 1
-        fi
     fi
     return 0
 }
