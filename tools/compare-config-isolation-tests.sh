@@ -33,7 +33,8 @@ mkdir "$FIXTURES/$provider_directory"
 ln -s "$CHECKSUM_NATIVE" "$FIXTURES/$provider_directory/$provider_name"
 CHECKSUM_NATIVE=$(
   cd "$FIXTURES"
-  PATH="$provider_directory" fixture_tool_path "$provider_name"
+  provider=$(PATH="$provider_directory" comparison_sha256_tool)
+  fixture_tool_path "$provider"
 )
 export FIXTURE_CAPTURE_DIR="$FIXTURES/captures"
 mkdir -p "$FIXTURE_CAPTURE_DIR"

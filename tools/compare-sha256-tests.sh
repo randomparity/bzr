@@ -17,7 +17,11 @@ fixture_tool_path() {
 
 NATIVE_TOOL=$(comparison_sha256_tool)
 NATIVE=$(fixture_tool_path "$NATIVE_TOOL")
-MAKE=$(fixture_tool_path make)
+if declare -F make >/dev/null; then
+  MAKE='make'
+else
+  MAKE=$(fixture_tool_path make)
+fi
 FIXTURES=$(mktemp -d)
 trap 'rm -r "$FIXTURES"' EXIT
 EXPECTED=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
