@@ -259,6 +259,8 @@ async fn quiet_comment_add_posts_redirected_stdin_without_printing_result() {
     let body = root.path().join("body.txt");
     std::fs::write(&body, "quiet stdin").unwrap();
     let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"))
+        .env_remove("no_proxy")
+        .env("NO_PROXY", server.address().ip().to_string())
         .arg("--config")
         .arg(config)
         .args(["--quiet", "--json", "comment", "add", "42"])
