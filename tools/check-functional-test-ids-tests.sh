@@ -156,6 +156,18 @@ run_runtime_tests() (
     slug_index=$((slug_index + 1))
   done
 
+  CURRENT_TEST_GROUP=08-bugs
+  SEEN_TEST_IDS=$'\n'
+  test_begin already-seen 'regular test' >"$runtime_output"
+  regular_history=$SEEN_TEST_IDS
+  regular_status=0
+  test_begin already-seen 'regular duplicate' >"$runtime_output" 2>"$runtime_error" ||
+    regular_status=$?
+  [[ $regular_status -eq 2 && $SEEN_TEST_IDS == "$regular_history" ]] ||
+    fail_runtime 'regular duplicate did not return 2 with unchanged history'
+  grep -Fq "duplicate functional test ID '08-bugs/already-seen'" "$runtime_error" ||
+    fail_runtime 'regular duplicate diagnostic omitted the full ID'
+
   TEST_ID_PREFIX=compare
   CURRENT_TEST_GROUP=08-bugs
   SEEN_TEST_IDS=$'\n'
@@ -195,6 +207,12 @@ valid=$(new_fixture valid)
 printf 'test_begin "show-config" "same slug in a different phase"\n' \
   >>"$valid/tests/functional/phases/08-bugs.sh"
 expect_allowed valid "$valid"
+(
+  cd "$SCRIPT_DIR/.."
+  CHECKER=tools/check-functional-test-ids.sh
+  export CDPATH=.
+  expect_allowed valid-with-cdpath "$valid"
+)
 
 missing_default_prefix=$(new_fixture missing-default-prefix)
 sed -i.bak '/^TEST_ID_PREFIX=$/d' \

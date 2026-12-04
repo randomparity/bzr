@@ -2,7 +2,7 @@
 set -euo pipefail
 
 export LC_ALL=C
-checker_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+checker_dir=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=tests/functional/test-ids.sh
 source "$checker_dir/../tests/functional/test-ids.sh"
 
