@@ -60,7 +60,8 @@ import sys
 
 master, slave = os.openpty()
 env = os.environ.copy()
-env.pop("BZR_OUTPUT", None)
+for name in ["BZR_OUTPUT", "BZR_TABLE_WIDTH", "RUST_LOG"]:
+    env.pop(name, None)
 
 
 def run(args, terminal):
