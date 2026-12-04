@@ -2,7 +2,7 @@
 # Compare the manifest with top-level commands and direct verbs from bzr help.
 # Missing or extra command paths are errors in either direction.
 # Usage: drift-check.sh [MANIFEST]   env: BZR_BIN overrides the bzr binary path.
-set -eu
+set -efu
 
 # shellcheck disable=SC1007  # CDPATH= is a per-command env var, not an assignment
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -27,7 +27,7 @@ commands_from_help() {
   printf '%s\n' "$help" | awk '
     /^Commands:$/ { commands = 1; next }
     commands && /^[^[:space:]]/ { exit }
-    commands && /^  [a-z]/ && $1 != "help" { print $1 }
+    commands && /^  [^[:space:]]/ && $1 != "help" { print $1 }
   '
 }
 
@@ -58,7 +58,7 @@ BZR_HELP_INVENTORY=$inventory awk '
     }
   }
   /^[[:space:]]*(#|$)/ { next }
-  /^[[:blank:]]*[a-z][a-z0-9-]*[[:blank:]]*:/ {
+  /^[[:blank:]]*[^[:space:]:]+[[:blank:]]*:/ {
     sub(/\r$/, "")
     sub(/:/, " ")
     check($1)

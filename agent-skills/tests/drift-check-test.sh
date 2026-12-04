@@ -7,6 +7,7 @@ HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 DRIFT="$HERE/drift-check.sh"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
+unset DRIFT_SCHEMA_NAME DRIFT_FAIL_PROBE
 
 # Fake bzr with a command group, a standalone command, and clap's generated help.
 cat >"$WORK/bzr" <<'EOF'
@@ -16,7 +17,7 @@ case "$1" in
 --help) cat <<H
 Commands:
   bug     Operate on bugs
-  schema  Show a published schema
+  ${DRIFT_SCHEMA_NAME:-schema}  Show a published schema
   help    Show help
 
 Options:
@@ -26,12 +27,13 @@ H
 bug) cat <<H
 Commands:
   list  List bugs
-        This wrapped description line is not a verb.
+        this wrapped text continues the description.
   view  View a bug
+  2fa   Manage two-factor authentication
   help  Show help
 H
 ;;
-schema) printf 'Options:\n  --help  Show help\n' ;;
+schema | 2fa) printf 'Options:\n  --help  Show help\n' ;;
 *) exit 2 ;;
 esac
 EOF
@@ -39,29 +41,41 @@ chmod +x "$WORK/bzr"
 
 check_manifest() {
   printf '%b' "$1" >"$WORK/commands.yml"
-  out=$(BZR_BIN="$WORK/bzr" "$DRIFT" "$WORK/commands.yml" 2>&1) && rc=0 || rc=$?
+  out=$(DRIFT_SCHEMA_NAME="${2:-schema}" BZR_BIN="$WORK/bzr" \
+    "$DRIFT" "$WORK/commands.yml" 2>&1) && rc=0 || rc=$?
 }
 
-check_manifest 'bug: list view\nschema:\n'
+check_manifest 'bug: list view 2fa\nschema:\n'
 assert_eq "matching manifest exits 0" "0" "$rc"
 
-check_manifest 'bug: list view invented\nschema:\n'
+check_manifest 'bug: list view 2fa invented\nschema:\n'
 assert_eq "invented verb fails" "1" "$rc"
 assert_contains "invented verb is named" "$out" 'documented command "bug invented"'
 
-check_manifest 'bug: list\nschema:\n'
+check_manifest 'bug: list 2fa\nschema:\n'
 assert_eq "missing verb fails" "1" "$rc"
 assert_contains "missing verb is named" "$out" 'bzr command "bug view"'
 
-check_manifest 'bug: list view\n'
+check_manifest 'bug: list view\nschema:\n'
+assert_eq "missing digit-leading verb fails" "1" "$rc"
+assert_contains "digit-leading verb is named" "$out" 'bzr command "bug 2fa"'
+
+check_manifest 'bug: list view 2fa\n'
 assert_eq "missing group without verbs fails" "1" "$rc"
 assert_contains "missing group is named" "$out" 'bzr command "schema"'
 
-check_manifest 'bug: list view\nschema:\ninvented:\n'
+check_manifest 'bug: list view 2fa\nschema:\ninvented:\n'
 assert_eq "invented group without verbs fails" "1" "$rc"
 assert_contains "invented group is named" "$out" 'documented command "invented"'
 
-printf 'bug: list view\nschema:\n' >"$WORK/commands.yml"
+check_manifest 'bug: list view 2fa\n2fa:\n' 2fa
+assert_eq "documented digit-leading group matches" "0" "$rc"
+
+check_manifest 'bug: list view 2fa\n' 2fa
+assert_eq "missing digit-leading group fails" "1" "$rc"
+assert_contains "digit-leading group is named" "$out" 'bzr command "2fa"'
+
+printf 'bug: list view 2fa\nschema:\n' >"$WORK/commands.yml"
 out=$(DRIFT_FAIL_PROBE=--help BZR_BIN="$WORK/bzr" "$DRIFT" "$WORK/commands.yml" 2>&1) && rc=0 || rc=$?
 assert_eq "failed root help probe fails" "1" "$rc"
 assert_contains "failed root help invocation is named" "$out" 'bzr --help'
