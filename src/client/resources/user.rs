@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::client::encode_path;
-use crate::client::{BugzillaClient, UserDetailLevel, UserSearchResponse};
+use crate::client::{encode_rest_identifier, BugzillaClient, UserDetailLevel, UserSearchResponse};
 use crate::error::{BzrError, Result};
 use crate::types::transport::ApiMode;
 use crate::types::user::{BugzillaUser, CreateUserParams, UpdateUserParams, WhoamiResponse};
@@ -159,9 +158,9 @@ impl BugzillaClient {
 
     /// Update a user's profile fields.
     pub async fn update_user(&self, user: &str, updates: &UpdateUserParams) -> Result<()> {
+        let identifier = encode_rest_identifier(user, "user")?;
         let request = UpdateUserRequest::from(updates);
-        self.put_json(&format!("user/{}", encode_path(user)), &request)
-            .await
+        self.put_json(&format!("user/{identifier}"), &request).await
     }
 }
 

@@ -1,7 +1,8 @@
 use crate::commands::runtime::invocation::CommandContext;
 use crate::error::Result;
 use crate::output::escape_terminal_controls;
-use crate::output::result_types::{write_result, SearchResult};
+use crate::output::resources::comment::SearchResult;
+use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
 
 pub(super) async fn handle(query: &str, ctx: &CommandContext, w: &mut Writers<'_>) -> Result<()> {

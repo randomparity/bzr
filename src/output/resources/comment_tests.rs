@@ -1,6 +1,6 @@
 #![expect(clippy::unwrap_used)]
 
-use super::write_comments;
+use super::{write_comments, SearchResult, TagResult};
 use crate::types::{Comment, OutputFormat};
 use crate::validation::fields::FieldProjection;
 
@@ -244,4 +244,21 @@ fn comment_writer_table_escapes_terminal_controls() {
     comment.tags = vec![PROBE.into()];
 
     assert_escaped(&capture(OutputFormat::Table, &[comment]), "write_comments");
+}
+
+#[test]
+fn tag_result_json_shape() {
+    let result = TagResult::updated(7, vec!["important".into()]);
+    let json: serde_json::Value = serde_json::to_value(&result).unwrap();
+    assert_eq!(json["comment_id"], 7);
+    assert_eq!(json["tags"][0], "important");
+    assert_eq!(json["action"], "updated");
+}
+
+#[test]
+fn search_result_json_shape() {
+    let result = SearchResult::new(vec!["foo".into(), "bar".into()]);
+    let json: serde_json::Value = serde_json::to_value(&result).unwrap();
+    assert_eq!(json["items"][0], "foo");
+    assert_eq!(json["items"][1], "bar");
 }

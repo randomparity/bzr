@@ -24,10 +24,13 @@ cp "$CALLER_CONFIG" "$CALLER_EXPECTED"
 
 RUNNER="$FIXTURES/checkout/tests/functional"
 mkdir -p "$RUNNER/phases"
+cp "$ROOT/tests/functional/test-ids.sh" "$RUNNER/"
 cp "$ROOT/tests/functional/"{run-tests.sh,lib.sh,container-env.sh} "$RUNNER/"
+for phase in "$ROOT"/tests/functional/phases/*.sh; do
+  printf ':\n' >"$RUNNER/phases/${phase##*/}"
+done
 cp "$ROOT/tests/functional/phases/01-config.sh" "$RUNNER/phases/"
 # No build or live server is needed for the real, local-only config phase.
-printf ':\n' >"$RUNNER/phases/00-build.sh"
 cat >"$RUNNER/phases/02-server-auth.sh" <<'PHASE'
 # shellcheck shell=bash
 if ! cmp -s "$CALLER_CONFIG" "$CALLER_EXPECTED"; then
@@ -44,8 +47,6 @@ if ! assert_success || ! assert_json '.servers.test.url' "$BZ_URL"; then
     exit 1
 fi
 # Includes the config phase's existing explicit disposable --config cases.
-test_summary
-exit "$?"
 PHASE
 
 if ! BZR_CONFIG="$CALLER_CONFIG" BZR_FUNC_PORT=1234 BZR_FUNC_KEEP=1 \

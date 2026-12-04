@@ -7,6 +7,8 @@ set -euo pipefail
 PYBZ_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tests/functional/lib.sh
 source "$PYBZ_DIR/../lib.sh"
+# Captured fixture verdicts must be identical on a terminal and in CI.
+GREEN='' RED='' YELLOW='' CYAN='' RESET=''
 
 assert_equals() {
     local expected="$1"
@@ -2866,9 +2868,21 @@ run_attachment_phase_fixture() (
             return 1
         fi
     done
+    assert_attachment_content_failures() {
+        local slug
+        assert_equals 3 "$FAIL_COUNT" "attachment content failure count"
+        for slug in download-content private-attachments-rest private-attachments-xmlrpc; do
+            if ! grep -Eq "\[compare/03-attachments/${slug}\].* \.\.\. FAIL" "$fixture_output"; then
+                printf 'content fault accepted by attachment case %s\n' "$slug" >&2
+                return 1
+            fi
+        done
+    }
+
     run_attachment_control ATTACHMENT_METADATA_FAULT upload-metadata-comment
     run_attachment_control ATTACHMENT_COMMENT_FAULT upload-metadata-comment
-    run_attachment_control ATTACHMENT_DIGEST_FAULT download-content
+    run_attachment_control ATTACHMENT_DIGEST_FAULT download-content 3
+    assert_attachment_content_failures
     run_attachment_control ATTACHMENT_FLAG_FAULT attachment-flags
     run_attachment_control ATTACHMENT_FLAG_EQUALITY_FAULT attachment-flags 1
     run_attachment_control ATTACHMENT_PRIVACY_FAULT private-attachments-rest
@@ -2888,6 +2902,18 @@ run_attachment_phase_fixture() (
         return 1
     fi
     printf 'controlled red: attachment download command failure counted once\n'
+
+    local checksum_bin="$COMPARE_EXCHANGE_DIR/checksum-bin"
+    mkdir -p "$checksum_bin"
+    printf '#!/bin/bash\nprintf "%%064d  -\\n" 0\nexit 42\n' >"$checksum_bin/sha256sum"
+    cp "$checksum_bin/sha256sum" "$checksum_bin/shasum"
+    chmod +x "$checksum_bin/sha256sum" "$checksum_bin/shasum"
+    PATH="$checksum_bin:$PATH"
+    reset_attachment_fixture
+    source "$phase" >"$fixture_output" 2>"$COMPARE_EXCHANGE_DIR/checksum.err"
+    _render_test_result >>"$fixture_output"
+    assert_attachment_content_failures
+    printf 'controlled red: checksum command failure rejects all attachment content cases\n'
 )
 
 run_attachment_seed_fixture() (

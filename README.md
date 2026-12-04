@@ -215,6 +215,27 @@ cargo install --path . --locked
 Requires Rust 1.89+. Same manpage caveat as `cargo install bzr` — see
 [Manual pages](#manual-pages).
 
+#### Building an export that later becomes a Git checkout
+
+A source export without `.git` builds with `unknown` as the Git revision in
+`bzr --version`. With Cargo 1.89, if you then run `git init` and make the first
+commit in that same tree, an otherwise unchanged build can reuse the cached
+`unknown` revision. Unchanged export builds remain cached.
+
+After the first commit, select a new target directory once. In a POSIX shell:
+
+```bash
+export CARGO_TARGET_DIR="$(mktemp -d)"
+cargo build --release --locked
+cargo run --release --locked --bin bzr -- --version
+git rev-parse --short=8 HEAD
+```
+
+The revision in the version output should match Git's output. This leaves the
+old build cache intact. Keep using the new `CARGO_TARGET_DIR` for subsequent
+builds; returning to the old target directory can reuse its cached `unknown`.
+The exported setting lasts for the current shell session.
+
 ### OS keychain support (`keyring` feature)
 
 `bzr` can store per-server API keys in the OS keychain (macOS Keychain,

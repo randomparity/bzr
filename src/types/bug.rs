@@ -167,13 +167,14 @@ pub(crate) fn deserialize_optional_string_list<'de, D>(
 where
     D: Deserializer<'de>,
 {
-    StringOrList::deserialize(deserializer).map(|value| {
-        Some(match value {
-            StringOrList::String(value) if value.is_empty() => return None,
-            StringOrList::String(value) => vec![value],
-            StringOrList::List(values) => values,
-        })
+    StringOrList::deserialize(deserializer).map(|value| match value {
+        StringOrList::String(value) => scalar_string_list(value),
+        StringOrList::List(values) => Some(values),
     })
+}
+
+pub(crate) fn scalar_string_list(value: String) -> Option<Vec<String>> {
+    (!value.is_empty()).then(|| vec![value])
 }
 
 /// One `cc` list member as served by Bugzilla REST. Upstream servers send

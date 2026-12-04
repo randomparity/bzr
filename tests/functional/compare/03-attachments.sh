@@ -1,5 +1,7 @@
 #!/bin/bash
 # Attachment persisted-state, content, flag, privacy, and known-gap comparisons.
+# shellcheck source=tests/functional/compare-sha256.sh
+source "${BASH_SOURCE[0]%/*}/../compare-sha256.sh"
 
 printf -v ATTACHMENT_RUN_TOKEN '%x-%x-%x' "$$" "$RANDOM" "$RANDOM"
 ATTACHMENT_RUN_TOKEN="${ATTACHMENT_RUN_TOKEN:0:18}"
@@ -106,10 +108,6 @@ attachment_normalize_lists() {
     resource_equal "$slug-metadata" "$bzr_list" "$pybz_list"
 }
 
-attachment_digest() {
-    shasum -a 256 "$1" | awk '{print $1}'
-}
-
 test_begin "upload-metadata-comment" "attachment upload metadata and linked comment"
 _ATTACH_PUBLIC_SUMMARY="$ATTACHMENT_STEM public"
 _ATTACH_PUBLIC_COMMENT="$ATTACHMENT_STEM public comment"
@@ -159,12 +157,13 @@ if [[ -n $ATTACHMENT_BZR_ID && -n $ATTACHMENT_PYBZ_ID ]] &&
         '.bug_results[].files[] | select(.attachment_id == $id).path' \
         "$COMPARE_EXCHANGE_DIR/public-bzr-bulk.bzr.stdout.json")
     if [[ -f $_ATTACH_BULK_FILE ]] &&
-        [[ $(attachment_digest "$ATTACHMENT_SOURCE") == \
-            "$(attachment_digest "$_ATTACH_BZR_DOWNLOAD")" ]] &&
-        [[ $(attachment_digest "$ATTACHMENT_SOURCE") == \
-            "$(attachment_digest "$_ATTACH_PYBZ_DOWNLOAD")" ]] &&
-        [[ $(attachment_digest "$ATTACHMENT_SOURCE") == \
-            "$(attachment_digest "$_ATTACH_BULK_FILE")" ]]; then
+        _ATTACH_SOURCE_DIGEST=$(comparison_sha256 "$ATTACHMENT_SOURCE") &&
+        _ATTACH_BZR_DIGEST=$(comparison_sha256 "$_ATTACH_BZR_DOWNLOAD") &&
+        _ATTACH_PYBZ_DIGEST=$(comparison_sha256 "$_ATTACH_PYBZ_DOWNLOAD") &&
+        _ATTACH_BULK_DIGEST=$(comparison_sha256 "$_ATTACH_BULK_FILE") &&
+        [[ $_ATTACH_SOURCE_DIGEST == "$_ATTACH_BZR_DIGEST" &&
+            $_ATTACH_SOURCE_DIGEST == "$_ATTACH_PYBZ_DIGEST" &&
+            $_ATTACH_SOURCE_DIGEST == "$_ATTACH_BULK_DIGEST" ]]; then
         test_pass
     else
         test_fail "single or per-bug attachment content digest differs"
@@ -209,6 +208,7 @@ if [[ -n $ATTACHMENT_BZR_ID && -n $ATTACHMENT_PYBZ_ID ]] &&
 fi
 
 attachment_private_case() {
+    local source_digest bzr_digest pybz_digest
     local slug="$1" api="$2" transport="$3"
     local summary="$ATTACHMENT_STEM $slug"
     local bzr_download="$COMPARE_EXCHANGE_DIR/${slug}-bzr-download.txt"
@@ -244,10 +244,10 @@ attachment_private_case() {
             '.attachments[($id | tostring)] |
              ((.id | tonumber) == $id and (.is_private == true or .is_private == 1))' \
             "$COMPARE_EXCHANGE_DIR/${slug}-pybz-view.pybz.result.json" >/dev/null &&
-        [[ $(attachment_digest "$ATTACHMENT_SOURCE") == \
-            "$(attachment_digest "$bzr_download")" ]] &&
-        [[ $(attachment_digest "$ATTACHMENT_SOURCE") == \
-            "$(attachment_digest "$pybz_download")" ]]; then
+        source_digest=$(comparison_sha256 "$ATTACHMENT_SOURCE") &&
+        bzr_digest=$(comparison_sha256 "$bzr_download") &&
+        pybz_digest=$(comparison_sha256 "$pybz_download") &&
+        [[ $source_digest == "$bzr_digest" && $source_digest == "$pybz_digest" ]]; then
         test_pass
     else
         test_fail "private attachment list, view, or content differs"

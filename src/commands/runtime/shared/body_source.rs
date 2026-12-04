@@ -17,13 +17,13 @@ pub(crate) enum BodySource {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum CommentBodyRequirement {
+pub(crate) enum CommentBodyRequirement<'a> {
     Optional,
-    RequiredWithFallback(fn() -> Result<String>),
+    RequiredWithFallback(&'a dyn Fn() -> Result<String>),
     PrivateRequiresBody,
 }
 
-impl CommentBodyRequirement {
+impl CommentBodyRequirement<'_> {
     fn optional_or_private_required(comment_private: bool) -> Self {
         if comment_private {
             Self::PrivateRequiresBody
@@ -110,7 +110,7 @@ pub(crate) fn materialize_body_source(
 pub(crate) fn materialize_comment_body(
     source: BodySource,
     file_flag: &str,
-    requirement: CommentBodyRequirement,
+    requirement: CommentBodyRequirement<'_>,
 ) -> Result<Option<String>> {
     let Some(text) = materialize_body_source(source, file_flag)? else {
         return match requirement {

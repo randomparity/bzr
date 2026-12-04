@@ -464,16 +464,13 @@ async fn hybrid_create_user_connection_loss_after_receipt_does_not_fall_back() {
 }
 
 #[tokio::test]
-async fn update_user_sends_put() {
+async fn rest_identifier_update_user_sends_put() {
     let mock = MockServer::start().await;
     Mock::given(method("PUT"))
-        .and(path(format!(
-            "/rest/user/{}",
-            encode_path("alice@example.com")
-        )))
+        .and(path("/rest/user/alice%2Bqa%40example%2Ecom"))
         .and(body_json(serde_json::json!({
             "full_name": "Alice Smith",
-            "names": ["alice@example.com"],
+            "names": ["alice+qa@example.com"],
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "users": [{"id": 1, "changes": {}}]
@@ -484,12 +481,12 @@ async fn update_user_sends_put() {
 
     let client = test_client(&mock.uri());
     let params = UpdateUserParams {
-        names: Some(vec!["alice@example.com".into()]),
+        names: Some(vec!["alice+qa@example.com".into()]),
         real_name: Some("Alice Smith".into()),
         ..Default::default()
     };
     client
-        .update_user("alice@example.com", &params)
+        .update_user("alice+qa@example.com", &params)
         .await
         .unwrap();
 }

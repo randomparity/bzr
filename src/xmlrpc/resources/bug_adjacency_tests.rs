@@ -227,6 +227,39 @@ fn bug_adjacency_xmlrpc_rejects_mismatched_numeric_success_identity() {
 }
 
 #[test]
+fn bug_adjacency_xmlrpc_version_accepts_only_a_scalar_string() {
+    let mut bug = minimal_value_bug(42);
+    bug.insert("version".into(), Value::String(" release ".into()));
+    let node = parse_strict_response(&strict_value_bug(bug.clone()), "42")
+        .unwrap()
+        .unwrap();
+    assert_eq!(node.version.unwrap(), [" release "]);
+
+    bug.insert(
+        "version".into(),
+        Value::Array(vec![Value::String("release".into())]),
+    );
+    assert!(matches!(
+        parse_strict_response(&strict_value_bug(bug), "42"),
+        Err(crate::error::BzrError::DataIntegrity(_))
+    ));
+}
+
+#[test]
+fn bug_adjacency_xmlrpc_rejects_invalid_relation_members() {
+    for field in ["blocks", "depends_on"] {
+        for member in [Value::Int(-1), Value::String("3".into())] {
+            let mut bug = minimal_value_bug(42);
+            bug.insert(field.into(), Value::Array(vec![Value::Int(2), member]));
+            assert!(matches!(
+                parse_strict_response(&strict_value_bug(bug), "42"),
+                Err(crate::error::BzrError::DataIntegrity(_))
+            ));
+        }
+    }
+}
+
+#[test]
 fn bug_adjacency_xmlrpc_requires_both_adjacency_arrays() {
     for missing in ["blocks", "depends_on"] {
         let mut bug = minimal_value_bug(42);

@@ -20,6 +20,10 @@ else
   rc=1
 fi
 
+# Generated native installer flows
+python3 "$HERE/../../tools/generate-skill-replacement.py" --check || rc=1
+run "replacement-drift-test.sh"
+
 # Content checks
 sh "$HERE/validate-skills.sh" || rc=1
 sh "$HERE/drift-check.sh" || rc=1
@@ -46,6 +50,8 @@ run "package-content-check-test.sh"
 run "installer-test.sh"
 run "installer-ps1-test.sh"
 run "installer-cli-compat-test.sh"
+run "macos-staging-test.sh"
+run "linux-staging-test.sh"
 
 # Lint shell sources
 printf '\n== shellcheck/shfmt ==\n'
