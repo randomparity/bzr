@@ -197,8 +197,9 @@ fn real_skills_install_refuses_a_helper_held_destination_lock() {
         .output()
         .expect("run real bzr binary");
 
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("locked"));
+    assert_eq!(output.status.code(), Some(10));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("by a live bzr process"), "{stderr}");
     assert!(
         child.try_wait().unwrap().is_none(),
         "helper must retain ownership"

@@ -1113,7 +1113,13 @@ fn lock_release_cannot_remove_a_successor_lock_generation() {
 
     let mut successor = ops.successor.take().unwrap();
     assert!(destination.join(".bzr-skill.lock").is_dir());
-    assert!(acquire_destination_lock(&destination).is_err());
+    let Err(contention) = acquire_destination_lock(&destination) else {
+        panic!("successor lock must prevent acquisition");
+    };
+    assert!(
+        contention.to_string().contains("by a live bzr process"),
+        "{contention}"
+    );
     successor.release(&mut TestOps::new(Failure::None)).unwrap();
 }
 
