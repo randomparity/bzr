@@ -6,6 +6,9 @@ use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
+use wiremock::matchers::{header, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
 static SUCCESSFUL_HELPER_BUILDS: AtomicUsize = AtomicUsize::new(0);
 
 struct Fixture {
@@ -242,8 +245,6 @@ fn credential_command_windows_lookup_and_process_exit_are_bounded() {
 
 #[tokio::test]
 async fn credential_command_legacy_alias_preserves_detection_write_destination() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/rest/whoami"))
@@ -288,8 +289,6 @@ async fn credential_command_legacy_alias_preserves_detection_write_destination()
 }
 
 async fn authenticated_server() -> wiremock::MockServer {
-    use wiremock::matchers::{header, method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/rest/whoami"))
@@ -330,7 +329,10 @@ async fn credential_command_authenticates_without_persisting_the_returned_key() 
         String::from_utf8_lossy(&output.stderr)
     );
     let updated = fs::read_to_string(&fixture.standard).unwrap();
-    assert!(updated.contains("api_mode"));
+    let saved: toml::Table = toml::from_str(&updated).unwrap();
+    let discovery = &saved["servers"]["work"]["discovery"];
+    assert_eq!(discovery["url"].as_str(), Some(server.uri().as_str()));
+    assert_eq!(discovery["api_mode"].as_str(), Some("rest"));
     assert!(!updated.contains("synthetic-key-950"));
     assert_eq!(fs::read_to_string(alias).unwrap(), original);
     assert!(!String::from_utf8_lossy(&output.stdout).contains("synthetic-key-950"));
@@ -342,8 +344,6 @@ async fn credential_command_authenticates_without_persisting_the_returned_key() 
 #[cfg(unix)]
 #[tokio::test]
 async fn credential_command_connected_writes_preserve_the_standard_symlink() {
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, ResponseTemplate};
     let server = authenticated_server().await;
     for (route, body) in [
         ("/rest/extensions", serde_json::json!({"extensions": {}})),
@@ -382,7 +382,7 @@ async fn credential_command_connected_writes_preserve_the_standard_symlink() {
                 "triage",
             ],
             15,
-            "server_extensions_url",
+            "server_extensions",
         ),
         (
             vec![
@@ -395,7 +395,7 @@ async fn credential_command_connected_writes_preserve_the_standard_symlink() {
                 "cf_absent=value",
             ],
             7,
-            "bug_field_names_url",
+            "bug_field_names",
         ),
         (
             vec![
@@ -426,10 +426,17 @@ async fn credential_command_connected_writes_preserve_the_standard_symlink() {
             String::from_utf8_lossy(&output.stderr)
         );
         assert!(link.is_symlink(), "{args:?} replaced the config symlink");
+        let saved = fs::read_to_string(&fixture.standard).unwrap();
+        let saved: toml::Table = toml::from_str(&saved).unwrap();
+        let section = if stored == "saved-probe" {
+            &saved["queries"]
+        } else {
+            let discovery = &saved["servers"]["work"]["discovery"];
+            assert_eq!(discovery["url"].as_str(), Some(server.uri().as_str()));
+            discovery
+        };
         assert!(
-            fs::read_to_string(&fixture.standard)
-                .unwrap()
-                .contains(stored),
+            section.get(stored).is_some(),
             "{args:?} did not persist {stored}"
         );
     }
