@@ -35,6 +35,7 @@ pub(super) fn connect_context(
         url: url.to_string(),
         initial_auth_pin: None,
         initial_cached_auth: None,
+        prior_auth_for_diagnostic: None,
         bound_mode: None,
         best_effort_settings: false,
         api_key: Some("test-key".to_string()),

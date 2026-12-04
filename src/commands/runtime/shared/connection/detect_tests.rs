@@ -690,3 +690,29 @@ fn discovery_connection_policy_uses_the_bound_mode_before_a_live_fallback() {
     ctx.api_override = Some(ApiMode::Hybrid);
     assert_eq!(ctx.mode_after_detection(&result), ApiMode::Hybrid);
 }
+
+#[tokio::test]
+async fn discovery_review_reports_changed_auth_when_the_migration_cannot_write() {
+    use crate::types::{ApiMode, AuthMethod};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = write_config(&tmp, PROFILE_URL, "auth_method = 'header'");
+    let ctx = resolve_profile_for_detection(&path).await;
+    let before = std::fs::read(&path).unwrap();
+    let settings = crate::client::DetectedServerSettings {
+        auth_method: Some(AuthMethod::QueryParam),
+        auth_method_probed: true,
+        api_mode: ApiMode::Rest,
+        server_version: None,
+    };
+
+    let (capture, guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+    crate::config::set_fail_after_temp(true);
+    let result = ctx.persist_settings(&settings, true);
+    crate::config::set_fail_after_temp(false);
+    drop(guard);
+
+    assert!(result.is_ok());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert!(capture.output().contains("query_param (was header)"));
+}

@@ -37,7 +37,7 @@ pub(super) fn persist_detected_settings(
             let mut change = ConfigChange::Skip;
             if let Some(method) = settings.auth_method.filter(|_| persist_auth && !pinned) {
                 if settings.auth_method_probed {
-                    prior_method = cache.legacy_auth_method.or(cache.auth_method);
+                    prior_method = cache.previous_auth_for_diagnostic();
                     change.set(&mut cache.auth_method, Some(method));
                     change.set(
                         &mut cache.auth_method_source,
@@ -82,7 +82,7 @@ pub(super) fn persist_detected_settings(
 /// runnable command: `config set-server` replaces an entry rather than merging
 /// into it, so a command short enough to log would drop the server's credential
 /// and TLS settings if pasted.
-fn warn_on_auth_method_change(
+pub(super) fn warn_on_auth_method_change(
     server_name: &str,
     previous: Option<AuthMethod>,
     detected: AuthMethod,

@@ -87,6 +87,10 @@ impl Discovery {
         self.api_mode.zip(self.server_version.as_deref())
     }
 
+    pub(crate) fn previous_auth_for_diagnostic(&self) -> Option<AuthMethod> {
+        self.legacy_auth_method.or(self.auth_method)
+    }
+
     pub(crate) fn confirmed_auth(&self) -> Option<AuthMethod> {
         self.auth_method
             .filter(|_| self.auth_method_source.as_deref() == Some(AUTH_METHOD_SOURCE_DETECTED))
@@ -161,7 +165,9 @@ impl ServerConfig {
         } else {
             (
                 discovery.auth_method,
-                discovery.auth_method_source.as_deref(),
+                discovery
+                    .confirmed_auth()
+                    .map(|_| AUTH_METHOD_SOURCE_DETECTED),
             )
         }
     }
@@ -176,14 +182,20 @@ struct ProfileInput {
     api_key_keyring: Option<KeyringRef>,
     token: Option<String>,
     email: Option<String>,
-    auth_method: Option<AuthMethod>,
+    auth_method: Option<toml::Value>,
+    #[serde(default, deserialize_with = "legacy_observation")]
     auth_method_source: Option<String>,
     api_mode: Option<ApiMode>,
-    server_version: Option<String>,
+    server_version: Option<toml::Value>,
+    #[serde(default, deserialize_with = "legacy_observation")]
     server_extensions: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "legacy_observation")]
     server_extensions_url: Option<String>,
+    #[serde(default, deserialize_with = "legacy_observation")]
     server_extensions_known: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "legacy_observation")]
     bug_field_names: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "legacy_observation")]
     bug_field_names_url: Option<String>,
     #[serde(default)]
     tls_insecure: bool,
@@ -196,20 +208,26 @@ struct ProfileInput {
     discovery: Option<toml::Value>,
 }
 
+fn legacy_observation<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: DeserializeOwned,
+{
+    Ok(toml::Value::deserialize(deserializer)?.try_into().ok())
+}
+
 impl ProfileInput {
-    fn into_profile(mut self) -> ServerConfig {
-        let auth_method = self
-            .auth_method
-            .filter(|_| self.auth_method_source.as_deref() == Some(AUTH_METHOD_SOURCE_PINNED));
-        let api_mode = self.api_mode.filter(|mode| {
-            !self
-                .server_version
-                .as_deref()
-                .is_some_and(|version| legacy_mode_matches(*mode, version))
+    fn into_profile(mut self, method: Option<AuthMethod>, pinned: bool) -> ServerConfig {
+        let auth_method = method.filter(|_| pinned);
+        let api_mode = self.api_mode.filter(|mode| match &self.server_version {
+            None => true,
+            Some(version) => version
+                .as_str()
+                .is_some_and(|version| !legacy_mode_matches(*mode, version)),
         });
         let discovery = match self.discovery.take() {
             Some(value) => Discovery::decode(&self.url, value),
-            None => Some(self.import_observations(auth_method, api_mode)),
+            None => Some(self.import_observations(method, auth_method, api_mode)),
         };
         ServerConfig {
             url: self.url,
@@ -234,6 +252,7 @@ impl ProfileInput {
 
     fn import_observations(
         &mut self,
+        method: Option<AuthMethod>,
         pin: Option<AuthMethod>,
         explicit_mode: Option<ApiMode>,
     ) -> Discovery {
@@ -249,16 +268,18 @@ impl ProfileInput {
             discovery.bug_field_names = self.bug_field_names.take();
         }
         if pin.is_none() {
-            discovery.legacy_auth_method = self.auth_method;
+            discovery.legacy_auth_method = method;
             discovery.legacy_auth_source = self.auth_method_source.take();
         }
-        let lost_mode = self.api_mode.is_some() && explicit_mode.is_none();
+        let valid_legacy_mode =
+            self.api_mode.is_some() && self.server_version.as_ref().is_none_or(toml::Value::is_str);
+        let lost_mode = valid_legacy_mode && explicit_mode.is_none();
         if lost_mode {
             discovery.legacy_refresh.push(LegacyRefresh::AnonymousMode);
         }
         let auth_refresh = pin.is_none()
-            && self.auth_method.is_some()
-            && (self.api_mode.is_some()
+            && method.is_some()
+            && (valid_legacy_mode
                 || discovery.legacy_auth_source.as_deref() != Some(AUTH_METHOD_SOURCE_DETECTED));
         if auth_refresh || pin.is_some() && lost_mode {
             discovery.legacy_refresh.push(LegacyRefresh::ApiKeySettings);
@@ -289,7 +310,16 @@ fn legacy_mode_matches(mode: ApiMode, version: &str) -> bool {
 
 impl<'de> Deserialize<'de> for ServerConfig {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        ProfileInput::deserialize(deserializer).map(ProfileInput::into_profile)
+        let mut input = ProfileInput::deserialize(deserializer)?;
+        let pinned = input.auth_method_source.as_deref() == Some(AUTH_METHOD_SOURCE_PINNED);
+        let method = match input.auth_method.take() {
+            Some(value) if pinned => Some(value.try_into().map_err(|_| {
+                serde::de::Error::custom("invalid pinned auth_method; use header or query_param")
+            })?),
+            Some(value) => value.try_into().ok(),
+            None => None,
+        };
+        Ok(input.into_profile(method, pinned))
     }
 }
 

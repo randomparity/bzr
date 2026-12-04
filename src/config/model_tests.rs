@@ -216,3 +216,26 @@ fn config_discovery_unknown_or_stale() {
         assert_eq!(profile.auth_method_is_trusted(), trusted);
     }
 }
+
+#[test]
+fn discovery_review_ignores_malformed_superseded_flat_observations() {
+    let fixture = "url = 'https://example.test'\nserver_extensions = false\n\
+        auth_method = 'retired-method'\nauth_method_source = 5\nbug_field_names = 5\n[discovery]\n\
+        url = 'https://example.test'\ngeneration = 1\napi_mode = 'rest'\nserver_version = '5.2'";
+    let profile: ServerConfig =
+        toml::from_str(fixture).expect("canonical discovery supersedes flat cache");
+    assert_eq!(profile.discovered_mode(), Some(ApiMode::Rest));
+    assert!(!profile.auth_method_is_trusted());
+    assert!(toml::from_str::<ServerConfig>(
+        "url = 'https://example.test'\nauth_method = 'retired-method'\nauth_method_source = 'pinned'"
+    ).is_err());
+}
+
+#[test]
+fn discovery_review_nested_auth_marker_cannot_claim_an_operator_pin() {
+    let fixture = "url = 'https://example.test'\n[discovery]\nurl = 'https://example.test'\n\
+        generation = 1\nauth_method = 'header'\nauth_method_source = 'pinned'";
+    let profile: ServerConfig = toml::from_str(fixture).expect("profile remains readable");
+    assert_eq!(profile.displayed_auth(), (Some(AuthMethod::Header), None));
+    assert!(!profile.auth_method_is_trusted());
+}

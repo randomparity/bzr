@@ -15,7 +15,7 @@ use crate::error::Result;
 use crate::tls::TlsConfig;
 use crate::types::transport::{ApiMode, AuthMethod};
 
-use super::detect::persist_detected_settings;
+use super::detect::{persist_detected_settings, warn_on_auth_method_change};
 
 pub(super) struct ConnectContext {
     pub(super) server_name: String,
@@ -23,6 +23,7 @@ pub(super) struct ConnectContext {
     /// Explicit auth choice when this target was resolved, for the locked settings write.
     pub(super) initial_auth_pin: Option<AuthMethod>,
     pub(super) initial_cached_auth: Option<AuthMethod>,
+    pub(super) prior_auth_for_diagnostic: Option<AuthMethod>,
     pub(super) bound_mode: Option<ApiMode>,
     pub(super) best_effort_settings: bool,
     pub(super) api_key: Option<String>,
@@ -56,6 +57,15 @@ impl ConnectContext {
         }
         match persist_detected_settings(self, settings, persist_auth) {
             Err(error) if self.best_effort_settings => {
+                if let Some(method) = settings.auth_method.filter(|_| {
+                    persist_auth && settings.auth_method_probed && self.initial_auth_pin.is_none()
+                }) {
+                    warn_on_auth_method_change(
+                        &self.server_name,
+                        self.prior_auth_for_diagnostic,
+                        method,
+                    );
+                }
                 tracing::warn!(
                     "could not record re-detected auth or version settings for server '{}': {error}; \
                      continuing with the detected values, which will be detected again next run",
@@ -200,6 +210,7 @@ fn resolve_inline_target(
         url: srv.url.clone(),
         initial_auth_pin: None,
         initial_cached_auth: None,
+        prior_auth_for_diagnostic: None,
         bound_mode: None,
         best_effort_settings: false,
         api_key: crate::credentials::resolve_optional_api_key(&srv, INLINE_SERVER_NAME)?,
@@ -268,6 +279,8 @@ async fn resolve_config_target(
         url: srv.url.clone(),
         initial_auth_pin: srv.pinned_auth_method(),
         initial_cached_auth: discovery.and_then(crate::config::Discovery::confirmed_auth),
+        prior_auth_for_diagnostic: discovery
+            .and_then(crate::config::Discovery::previous_auth_for_diagnostic),
         bound_mode,
         best_effort_settings,
         api_key,

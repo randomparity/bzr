@@ -13,6 +13,7 @@ fn make_ctx(
         url: url.into(),
         initial_auth_pin: None,
         initial_cached_auth: None,
+        prior_auth_for_diagnostic: None,
         bound_mode: None,
         best_effort_settings: false,
         api_key: None,
