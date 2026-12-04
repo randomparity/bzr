@@ -12,9 +12,8 @@ use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::shared::{merge_set, merge_vec};
 use crate::error::Result;
 use crate::output::escape_terminal_controls;
-use crate::output::result_types::{
-    write_result, BatchCreateResult, CreateFailure, DryRunResult, ResourceKind,
-};
+use crate::output::resources::bug::{BatchCreateResult, CreateFailure};
+use crate::output::result_types::{write_result, DryRunResult, ResourceKind};
 use crate::output::writers::Writers;
 use crate::types::bug::CreateBugParams;
 use crate::types::comment::AddCommentParams;

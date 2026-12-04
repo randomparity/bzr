@@ -23,14 +23,19 @@ fn qa_contact_projection_schema_declares_nullable_string() {
     );
 }
 use crate::output::resources::attachment::{
-    AttachmentBatchResult, AttachmentDownloadResult, BatchSummary, BugDownloadResult,
-    DownloadedFile, TargetStatus,
+    AttachmentBatchResult, AttachmentDownloadResult, BatchSummary, BatchUploadResult,
+    BugDownloadResult, DownloadResult, DownloadedFile, TargetStatus, UploadFailure, UploadResult,
+    UploadTarget,
 };
+use crate::output::resources::bug::{
+    BatchCreateResult, BatchFailure, BatchResult, BugViewFailure, CompoundCreateResult,
+    CreateFailure, MultiBugViewResult, SubStepFailure,
+};
+use crate::output::resources::comment::{SearchResult, TagResult};
+use crate::output::resources::config::ConfigResult;
+use crate::output::resources::group::MembershipResult;
 use crate::output::result_types::{
-    ActionKind, ActionResult, BatchCreateResult, BatchFailure, BatchResult, BatchUploadResult,
-    BugViewFailure, CompoundCreateResult, ConfigResult, CountResult, CreateFailure, DownloadResult,
-    DryRunResult, MembershipResult, MultiBugViewResult, ResourceKind, SearchResult, SubStepFailure,
-    TagResult, UploadFailure, UploadResult, UploadTarget,
+    ActionKind, ActionResult, CountResult, DryRunResult, ResourceKind,
 };
 use crate::test_helpers::CapturedIo;
 use crate::types::{

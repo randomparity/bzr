@@ -1,10 +1,12 @@
 use std::io::Write;
 
 use colored::Colorize;
+use serde::Serialize;
 
 use crate::output::formatting::{
     escape_terminal_controls, write_divider, write_formatted_projected,
 };
+use crate::output::result_types::{ActionKind, ResourceKind};
 use crate::types::comment::Comment;
 use crate::types::output::OutputFormat;
 use crate::validation::fields::FieldProjection;
@@ -68,6 +70,40 @@ pub fn write_comment_bug_header<W: Write + ?Sized>(bug_id: u64, out: &mut W) {
     crate::output::formatting::disable_color_for_tests();
     let _ = writeln!(out, "{} #{}", "Bug".bold(), bug_id);
     let _ = writeln!(out);
+}
+
+/// Typed result payload for comment tag operations.
+#[derive(Debug, Serialize)]
+#[non_exhaustive]
+pub(crate) struct TagResult {
+    pub comment_id: u64,
+    pub tags: Vec<String>,
+    pub resource: ResourceKind,
+    pub action: ActionKind,
+}
+
+impl TagResult {
+    pub fn updated(comment_id: u64, tags: Vec<String>) -> Self {
+        Self {
+            comment_id,
+            tags,
+            resource: ResourceKind::Comment,
+            action: ActionKind::Updated,
+        }
+    }
+}
+
+/// Typed result payload for list-shaped search results (e.g. tag search).
+#[derive(Debug, Serialize)]
+#[non_exhaustive]
+pub(crate) struct SearchResult {
+    pub items: Vec<String>,
+}
+
+impl SearchResult {
+    pub fn new(items: Vec<String>) -> Self {
+        Self { items }
+    }
 }
 
 #[cfg(test)]

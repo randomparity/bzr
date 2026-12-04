@@ -5,9 +5,21 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=tests/functional/compare-sha256.sh
 source "$ROOT/tests/functional/compare-sha256.sh"
+
+# All fixture tool names have fixed basenames. A relative PATH result belongs
+# to the discovery directory, even when a wrapper or symlink uses it later.
+fixture_tool_path() {
+  local resolved
+  resolved=$(command -v -- "$1") || return 1
+  if [[ $resolved != /* && $(type -t -- "$1") == file ]]; then
+    resolved="$PWD/$resolved"
+  fi
+  printf '%s\n' "$resolved"
+}
+
 NATIVE_TOOL=$(comparison_sha256_tool)
-NATIVE=$(command -v "$NATIVE_TOOL")
-MAKE=$(command -v make)
+NATIVE=$(fixture_tool_path "$NATIVE_TOOL")
+MAKE=$(fixture_tool_path make)
 FIXTURES=$(mktemp -d)
 trap 'rm -r "$FIXTURES"' EXIT
 EXPECTED=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
@@ -17,7 +29,7 @@ printf abcd >"$FIXTURES/different"
 write_tool() {
   local directory=$1 tool=$2
   mkdir -p "$directory"
-  [[ -e $directory/tr ]] || ln -s "$(command -v tr)" "$directory/tr"
+  [[ -e $directory/tr ]] || ln -s "$(fixture_tool_path tr)" "$directory/tr"
   {
     printf '#!/bin/bash\nset -euo pipefail\n'
     if [[ $tool == shasum ]]; then
@@ -62,6 +74,29 @@ for tool in sha256sum shasum; do
   printf 'checksum %s-only: digest, unequal bytes, setup, failures passed\n' "$tool"
 done
 
+# Use the same tr through relative and absolute PATH entries. Each write_tool
+# call installs a fresh link that the checksum filter uses from a different cwd.
+for mode in relative absolute; do
+  (
+    cd "$FIXTURES"
+    lookup=sha256sum
+    [[ $mode == relative ]] || lookup="$FIXTURES/$lookup"
+    directory="$FIXTURES/$mode-tr"
+    PATH="$lookup:/usr/bin:/bin" write_tool "$directory" sha256sum
+    cd "$ROOT"
+    [[ $(PATH="$directory" comparison_sha256 "$FIXTURES/input file") == "$EXPECTED" ]]
+  )
+done
+
+# A function is a callable name, even when the current directory has a file
+# with the same name. Preserve that lookup result for make and symlink setup.
+(
+  cd "$FIXTURES/sha256sum"
+  # shellcheck disable=SC2329 # Lookup inspects this function without calling it.
+  tr() { :; }
+  export -f tr
+  [[ $(fixture_tool_path tr) == tr ]]
+)
 write_tool "$FIXTURES/both" sha256sum
 printf '#!/bin/bash\nexit 99\n' >"$FIXTURES/both/shasum"
 chmod +x "$FIXTURES/both/shasum"
@@ -116,7 +151,7 @@ chmod 644 "$FIXTURES/non-executable/sha256sum"
 expect_failure "$FIXTURES/non-executable" 1
 write_tool "$FIXTURES/non-executable" shasum
 [[ $(PATH="$FIXTURES/non-executable" comparison_sha256 "$FIXTURES/input file") == "$EXPECTED" ]]
-ln -s "$(command -v dirname)" "$FIXTURES/neither/dirname"
+ln -s "$(fixture_tool_path dirname)" "$FIXTURES/neither/dirname"
 printf '#!/bin/bash\nexit 0\n' >"$FIXTURES/neither/jq"
 chmod +x "$FIXTURES/neither/jq"
 for fixture in compare-sha256-tests.sh compare-config-isolation-tests.sh; do
@@ -129,7 +164,7 @@ for fixture in compare-sha256-tests.sh compare-config-isolation-tests.sh; do
   grep -Fq shasum "$FIXTURES/err"
 done
 mkdir -p "$FIXTURES/directory-tool"
-ln -s "$(command -v tr)" "$FIXTURES/directory-tool/tr"
+ln -s "$(fixture_tool_path tr)" "$FIXTURES/directory-tool/tr"
 printf '#!/bin/bash\nprintf "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  -\\n"\n' \
   >"$FIXTURES/directory-tool/shasum"
 chmod +x "$FIXTURES/directory-tool/shasum"
@@ -144,7 +179,7 @@ grep -Fq "$FIXTURES" "$FIXTURES/err"
 for tool in sha256sum shasum; do
   directory="$FIXTURES/multiple-$tool"
   mkdir -p "$directory"
-  [[ -e $directory/tr ]] || ln -s "$(command -v tr)" "$directory/tr"
+  [[ -e $directory/tr ]] || ln -s "$(fixture_tool_path tr)" "$directory/tr"
   {
     printf '#!/bin/bash\nset -euo pipefail\n'
     printf '%q' "$NATIVE"

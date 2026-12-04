@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::config::{Config, ServerConfig, AUTH_METHOD_SOURCE_PINNED};
 use crate::error::Result;
-use crate::output::result_types::{write_result, ConfigResult};
+use crate::output::resources::config::ConfigResult;
+use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
 
 #[expect(

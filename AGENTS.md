@@ -160,10 +160,10 @@ output.
   modules import each writer from its owning leaf module so unused facade
   exports don't accumulate as output formats change. `formatting.rs` holds
   formatting primitives (`write_formatted`, `write_json_family`, field
-  helpers). `result_types.rs` holds mutation result types (`ActionResult`,
-  `ResourceKind`, `MembershipResult`, etc.) and the shared
+  helpers). `result_types.rs` holds shared mutation types (`ActionResult`,
+  `ResourceKind`, and `DryRunResult`) and the shared
   `write_result`/`write_saved`/`write_count` helpers. `writers.rs` defines
-  the `Writers` stdout/stderr bundle. Per-resource writers live under
+  the `Writers` stdout/stderr bundle. Resource-specific result types and writers live under
   `output/resources/` (`bug.rs`, `comment.rs`, `attachment.rs`, `product.rs`,
   `classification.rs`, `component.rs`, `user.rs`, `group.rs`, `field.rs`,
   `server.rs`, `config.rs`, `template.rs`, `query.rs`, `skills.rs`), each
