@@ -112,6 +112,14 @@ bug you cannot see — that answer is relayed as an API error (exit 4, with
 that branched on exit 2 to mean "absent or restricted" should branch on 2 or 4.
 See ADR-0015.
 
+### REST resource identifiers
+
+When building REST requests, `product update`, `group update`, `user update`,
+`group add-user`, `group remove-user` and `classification view` reject an
+empty target, `.` or `..` with exit code 7. The check applies to the user argument of the
+membership commands. For a product, group or classification whose name is
+`.` or `..`, use its numeric ID. Supply the account login for `user update`.
+
 ## Field Projection (`--fields` / `--exclude-fields`)
 
 Most read verbs accept `--fields <a,b,c>` and `--exclude-fields <a,b,c>` to select
@@ -1662,7 +1670,7 @@ bzr --dry-run product update "My Product" --is-open false
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `<NAME>` | Yes unless JSON supplies `name` | Product name |
+| `<NAME>` | Yes unless JSON supplies `name` | Product name or ID |
 | `--from-json <PATH>` | No | Read product update fields from a JSON object (`-` reads stdin). Schema: `bzr schema product-update-input` |
 | `--description <D>` | No | New description |
 | `--default-milestone <M>` | No | Default milestone |
@@ -1810,7 +1818,7 @@ bzr --dry-run user update alice@example.com --disable-login false
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `<USER>` | Yes unless JSON supplies `user` | User ID or login name |
+| `<USER>` | Yes unless JSON supplies `user` | User login name |
 | `--from-json <PATH>` | No | Read user update fields from a JSON object (`-` reads stdin). Schema: `bzr schema user-update-input` |
 | `--real-name <N>` | No | New real name |
 | `--email <E>` | No | New email |
