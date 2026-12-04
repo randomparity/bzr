@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed — runtime delivery retained; Python input boundary awaits implementation scope confirmation.
+Accepted — runtime delivery and Python 3.9 input boundary adopted for implementation.
 
 ## Context
 
@@ -49,7 +49,7 @@ Keep the weekly-owned `report-contract.jq` for field, snapshot and compatibility
 builder/comparator/selector/publisher. Retain the adopted status/sentinel, observed-field, schema and
 publication contracts described in the [design](../workflow/specs/2026-12-03-embedded-reporting-runtime-design.md).
 
-Propose one installed `scripts/validate-json.sh FILE` step. Its POSIX front door supplies exact
+Add one installed `scripts/validate-json.sh FILE` step. Its POSIX front door supplies exact
 availability/status handling and invokes isolated Python 3.9+ standard-library code. It reads the
 complete file as bytes and validates strict UTF-8/JSON without rewriting or converting field values.
 The syntax step returns 0 valid / 2 invalid / 3 I/O / 4 unavailable, with empty stdout and fixed
@@ -68,22 +68,22 @@ Raw-reader fingerprints can become incompatible and use the existing baseline-se
 rewrite or second hash format is introduced. Callers preserve failures explicitly, including inside
 conditional functions, and use replayable literal file paths (`./-` for a file named `-`).
 
-Python 3.9+ becomes an explicit weekly prerequisite if adopted. That is a new requirement for
+Python 3.9+ is an explicit weekly prerequisite. That is a new requirement for
 weekly-only users, despite dependency-analysis already using it. The binary extracts its embedded
 payload offline. Standalone offline installation requires a local
 payload/checkout or local archive; the default remote bootstrap fetch needs network access. Neither
 installs interpreters. #1047 owns its external demo recipes.
-The operator authorized this design only; implementation awaits scope confirmation.
+The operator adopted the reviewed Python design and its implementation explicitly.
 
 ## Consequences
 
-The binary retains the reporting applications and release coupling; the validator would add one
+The binary retains the reporting applications and release coupling; the validator adds one
 runtime file. Installed skills remain
 self-contained apart from their documented interpreters/tools and the bzr executable.
 No Rust command, persisted key, bootstrap option, existing runtime path or Rust/Python library
-dependency changes. Weekly-only execution gains the proposed Python prerequisite.
-One shared jq module remains; the proposed additional validator and weekly Python prerequisite
-require the implementation choice above. No data format or Rust interface is added.
+dependency changes. Weekly-only execution gains the Python prerequisite.
+One shared jq module remains; the additional validator and weekly Python prerequisite
+follow the adopted implementation choice. No data format or Rust interface is added.
 The smoke proof covers installed delivery; live API compatibility still needs functional tests.
 
 ## Considered & rejected
@@ -98,8 +98,8 @@ The smoke proof covers installed delivery; live API compatibility still needs fu
 - **Keep validation in each recipe.** verified: two branch reviews and a security pass reproduced
   indistinguishable empty/invalid/inaccessible history under the existing selector; documented stderr
   guards could not recover the lost state. Shared helper ownership removes the repeated interpretation.
-- **Add a Python or Rust reporting entry point.** judgment: existing jq predicates and selector-owned
-  filesystem checks are the narrower boundary and do not add a runtime requirement or CLI surface.
+- **Replace reporting with a Python or Rust application.** judgment: retains less of the existing
+  jq domain owner than the adopted syntax-only Python step, without helping runtime delivery.
 
 - **Use jq as the strict input decoder.** verified: on jq 1.7.1-apple, raw reads changed valid
   UTF-8 split at byte 4093; jq 1.6 raw reads could discard terminal NUL. `jq -cs .` accepted malformed

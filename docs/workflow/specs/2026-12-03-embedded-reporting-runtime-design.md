@@ -1,12 +1,13 @@
-# Proposed Python boundary for installed reporting inputs
+# Python boundary for installed reporting inputs
 
 ## Authority and outcome
 
-[Design-only charter](https://github.com/randomparity/bzr/issues/1045#issuecomment-7395754502),
+[Reviewed design charter](https://github.com/randomparity/bzr/issues/1045#issuecomment-7395754502),
 claim `q1045-9bf29704`, full-spec M / fixed 250-line denominator. The operator authorized design
-of an installed Python 3.9 strict UTF-8/JSON step retaining the shared jq predicates. Implementation,
-the additional weekly prerequisite and the concrete contract below await scope confirmation.
-Current code `968b8993` remains unmergeable; its passing gates did not establish byte integrity.
+of an installed Python 3.9 strict UTF-8/JSON step retaining the shared jq predicates. The operator
+subsequently authorized [implementation and verification](https://github.com/randomparity/bzr/issues/1045#issuecomment-7397278023),
+including the additional weekly prerequisite.
+Prior code `968b8993` was unmergeable; its passing gates did not establish byte integrity.
 Exclusions stay #1044 installer, #1065 fixture classification and #1047 demos. ADR 0119 retains
 runtime ownership and delivery; ADRs 0018/0023 retain offline extraction and immutable publication.
 
@@ -18,7 +19,7 @@ structured and raw readers accept malformed UTF-8 and non-JSON numbers such as `
 The first loses valid evidence and query identity. The others let damaged files reach publication.
 The concrete symlink status repairs and the nine earlier corrections remain required.
 
-Propose **one installed POSIX entrypoint, `scripts/validate-json.sh FILE`**, invoked through `sh`.
+Implement **one installed POSIX entrypoint, `scripts/validate-json.sh FILE`**, invoked through `sh`.
 It centralizes Python availability/status handling and contains the small standard-library Python
 validation program. There is no separate Python executable to discover and no execute-bit promise.
 Python owns bytes, JSON syntax and Unicode validity; `report-contract.jq` keeps field, snapshot,
@@ -40,7 +41,7 @@ The step is read-only and emits no payload on stdout. It reads the complete file
 then decodes UTF-8 strictly and parses exactly one JSON value, allowing surrounding JSON whitespace.
 A read error never becomes a successful parse of a prefix. It never rewrites or re-encodes the file.
 
-| Input policy | Proposed behavior |
+| Input policy | Adopted behavior |
 | --- | --- |
 | UTF-8 | Reject malformed sequences; accept literal U+FFFD and valid multibyte characters at any read offset. |
 | Escapes | Preserve escaped NUL and valid pairs. Reject isolated high and low surrogates; low-surrogate rejection intentionally tightens jq's observed replacement behavior. |
@@ -148,7 +149,7 @@ Previously tolerated non-JSON numbers, malformed encoding or incomplete document
 Unavailable Python becomes a visible new operational failure for weekly-only users.
 `bzr skills install` extracts its embedded payload offline. Standalone offline installation needs a
 local checkout/payload or local archive; its default remote bootstrap fetch requires network access.
-Neither path provisions interpreters. Operator adoption is required.
+Neither path provisions interpreters. Operator adoption is recorded above.
 
 Lone high-surrogate escapes already failed on the measured jq arms; lone low-surrogate escapes were
 accepted and replaced by U+FFFD. Rejecting both isolated halves is intentional tightening. Valid
@@ -172,9 +173,9 @@ under the existing rule. Do not rewrite history, accept a second hash form or in
 Feasibility is distinct from implementation: stock Python primitives rejected terminal NUL, bad UTF-8,
 leading-zero/non-finite numbers and unpaired escapes, while retaining BOM and valid Unicode. A copied
 binary's installed structured builder preserved a literal character at byte offset 4093 exactly; the
-unchanged pre-raw canonicalizer gave equal hashes for literal/escaped definitions. No new helper exists.
+unchanged pre-raw canonicalizer gave equal hashes for literal/escaped definitions. These probes preceded the implemented helper.
 
-After adoption, copy the final binary outside checkout, install into a space-containing project and
+For implementation verification, copy the final binary outside checkout, install into a space-containing project and
 run all owned file consumers from `/`, using no installed test fixtures. Exercise Python 3.9 minimum
 and a later runtime, jq 1.6/Linux and jq 1.7/macOS. Cover terminal NUL with no following bytes, NUL plus
 junk, malformed UTF-8, truncated sequences, leading-zero/non-finite numbers, concatenated/empty captures,
@@ -190,4 +191,4 @@ substitution fixtures with private files. Test absent/failing hashers and requir
 mixed histories; latest must remain unchanged. Retain every earlier regression and native-error case.
 Bypass the syntax check to observe invalid UTF-8/number tests fail, then restore. Final implementation
 requires skills/lint/full Rust and real-container gates plus bounded matching reviews on the exact head.
-This prose-only phase runs no expensive suite and authorizes no runtime or test edits.
+The adopted implementation requires the executable and installed proof above; the original design-only phase did not run expensive suites.

@@ -21,12 +21,16 @@ fail() {
 [ "$#" -eq 3 ] || fail 2 invalid-input arguments
 current=$1
 runs=$2
+case "$current" in /*) ;; *) current=./$current ;; esac
+case "$runs" in /*) ;; *) runs=./$runs ;; esac
 while [ "$runs" != / ] && [ "$runs" != // ] && [ "${runs%/}" != "$runs" ]; do
   runs=${runs%/}
 done
 required_fields=$3
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P) ||
   fail 4 validation-unavailable script-directory
+validator=$script_dir/validate-json.sh
+[ -f "$validator" ] && [ -r "$validator" ] || fail 4 validation-unavailable validator
 command -v jq >/dev/null 2>&1 || fail 4 validation-unavailable jq
 jq -n -L "$script_dir" 'include "report-contract"; true' >/dev/null 2>&1 ||
   fail 4 validation-unavailable module
@@ -35,12 +39,24 @@ jq -en -L "$script_dir" --argjson required "$required_fields" '
   include "report-contract"; $required | field_set
 ' >/dev/null 2>&1 || fail 2 invalid-input required-fields
 
-# jq main-file errors distinguish read failure (2), parse failure (4) and our validation errors (5).
+validate_bytes() {
+  status=0
+  sh "$validator" "$1" >/dev/null 2>&1 || status=$?
+  case "$status" in
+  0) ;;
+  2) fail 2 invalid-input "$2" ;;
+  3) fail 3 io-error "$2" ;;
+  *) fail 4 validation-unavailable "$2" ;;
+  esac
+}
+
+# The byte gate precedes every structured reader; native jq errors retain their mapping.
 validate_current() {
   status=0
-  jq -Rse -L "$script_dir" --argjson required "$required_fields" '
+  validate_bytes "$current" current
+  jq -se -L "$script_dir" --argjson required "$required_fields" '
     include "report-contract";
-    parse_document | require_snapshot(.) | require_fields(.; $required) | true
+    one_document(.) | require_snapshot(.) | require_fields(.; $required) | true
   ' -- "$current" >/dev/null 2>&1 || status=$?
   case "$status" in
   0) ;;
@@ -93,11 +109,12 @@ for directory in "$runs"/* "$runs"/.[!.]* "$runs"/..?*; do
   fi
   [ "$candidate" -ef "$current" ] && continue
   [ -r "$candidate" ] || fail 3 io-error snapshot-read
+  validate_bytes "$candidate" snapshot
   status=0
-  result=$(jq -Rcs -L "$script_dir" --slurpfile current "$current" \
+  result=$(jq -cs -L "$script_dir" --slurpfile current "$current" \
     --argjson required "$required_fields" '
       include "report-contract";
-      parse_document |
+      one_document(.) |
       (if unsupported_version then . else require_snapshot(.) end) as $old |
       {bad:incompatibilities($old; $current[0]; $required), created_at:$old.created_at}
     ' -- "$candidate" 2>/dev/null) || status=$?

@@ -10,12 +10,13 @@ snapshot, regardless of its age. This is a read-only Bugzilla workflow: never ru
 `delete`, `add`, `upload`, or another mutation command.
 
 The installed skill includes its snapshot helpers. Use a POSIX environment with `sh`, `jq`,
-standard filesystem utilities, and either `sha256sum` or `shasum`; installation does not provide
+Python 3.9+ (standard library only), standard filesystem utilities, and either `sha256sum` or `shasum`; installation does not provide
 these tools. No separate reporting package is needed. Set the absolute installed skill directory
 once, and run helpers through their interpreters because extracted files need not be executable:
 
 ```sh
 SKILL_ROOT=/absolute/path/to/bzr-weekly-status
+VALIDATOR="$SKILL_ROOT/scripts/validate-json.sh"
 ```
 
 Collection needs `bzr` and Bugzilla access. Snapshot handling can run on local evidence offline.
@@ -70,12 +71,19 @@ before continuing; a failed query is not an empty definition:
 
 ```sh
 set -eu
-bzr query show core-weekly --json > "$QUERY_JSON"
-jq -Rse -L "$SKILL_ROOT/scripts" 'include "report-contract"; parse_document |
-  if type == "object" and (.data | type == "object") then .data
-  else error("query show must contain exactly one definition object") end' \
-  "$QUERY_JSON" > "$QUERY_DEFINITION"
-FINGERPRINT=$(sh "$SKILL_ROOT/scripts/scope-fingerprint.sh" < "$QUERY_DEFINITION")
+fingerprint_capture() {
+  capture=$1
+  case "$capture" in /*) ;; *) capture=./$capture ;; esac
+  [ -f "$VALIDATOR" ] && [ -r "$VALIDATOR" ] || return 4
+  sh "$VALIDATOR" "$capture" || return $?
+  jq -se 'if length == 1 and (.[0] | type == "object") and
+      (.[0].data | type == "object") then .[0].data
+    else error("query show must contain exactly one definition object") end' \
+    -- "$capture" > "$QUERY_DEFINITION" || return $?
+  sh "$SKILL_ROOT/scripts/scope-fingerprint.sh" < "$QUERY_DEFINITION" || return $?
+}
+bzr query show core-weekly --json > "$QUERY_JSON" || exit $?
+FINGERPRINT=$(fingerprint_capture "$QUERY_JSON") || exit $?
 ```
 
 The helper sorts object keys and membership arrays and omits volatile display metadata, the human name, and source URL. The agent never
@@ -96,18 +104,18 @@ in step 5 before writing the snapshot:
 
 ```sh
 set -eu
-jq -Rse -L "$SKILL_ROOT/scripts" 'include "report-contract"; parse_document' \
-  "$BUGS" > "$STAGING_DIR/.verified-bugs.json"
+case "$BUGS" in /*) ;; *) BUGS=./$BUGS ;; esac
+[ -f "$VALIDATOR" ] && [ -r "$VALIDATOR" ] || exit 4
+sh "$VALIDATOR" "$BUGS" || exit $?
 jq -e --arg created_at '2026-08-28T12:00:00Z' --arg server primary \
   --arg scope_label core-weekly --arg scope_fingerprint "$FINGERPRINT" \
   --argjson fields '["id","summary","status","resolution"]' \
   --argjson rules '{"terminal_statuses":["RESOLVED"]}' \
-  -f "$SKILL_ROOT/scripts/build-snapshot.jq" "$STAGING_DIR/.verified-bugs.json" > "$STAGING_DIR/snapshot.json"
+  -f "$SKILL_ROOT/scripts/build-snapshot.jq" -- "$BUGS" > "$STAGING_DIR/snapshot.json" || exit $?
 [ -s "$STAGING_DIR/snapshot.json" ] || {
   printf 'Snapshot builder produced no snapshot; check query output.\n' >&2
   exit 2
 }
-rm -- "$STAGING_DIR/.verified-bugs.json"
 ```
 
 Select only those fields in the query response, and extend them when the effective rules need
@@ -129,18 +137,24 @@ scope fingerprint are equal and the old field set contains every field required 
 ```sh
 set -eu
 CURRENT="$STAGING_DIR/snapshot.json"
+case "$CURRENT" in /*) ;; *) CURRENT=./$CURRENT ;; esac
+[ -f "$VALIDATOR" ] && [ -r "$VALIDATOR" ] || exit 4
+sh "$VALIDATOR" "$CURRENT" || exit $?
 REQUIRED_FIELDS='["id","summary","status","resolution"]'
 selection_exit=0
 SELECTED=$(sh "$SKILL_ROOT/scripts/select-baseline.sh" \
   "$CURRENT" "$SNAPSHOT_ROOT/runs" "$REQUIRED_FIELDS") || selection_exit=$?
 case "$selection_exit" in
-  0) set -- --slurpfile previous "$SELECTED" ;;
+  0)
+    sh "$VALIDATOR" "$SELECTED" || exit $?
+    set -- --slurpfile previous "$SELECTED"
+    ;;
   1) set -- --argjson previous null ;;
   *) exit "$selection_exit" ;;
 esac
 jq -ne "$@" --slurpfile current "$CURRENT" \
   --argjson required_fields "$REQUIRED_FIELDS" \
-  -f "$SKILL_ROOT/scripts/compare-snapshots.jq" > "$STAGING_DIR/comparison.json"
+  -f "$SKILL_ROOT/scripts/compare-snapshots.jq" > "$STAGING_DIR/comparison.json" || exit $?
 ```
 
 Selector outcomes are 0 (selected path), 1 (genuine no-match), 2 (invalid input/history),
@@ -152,11 +166,20 @@ on status 0 or 1; stderr emptiness does not classify the outcome.
 
 Snapshot files must each contain exactly one valid object. Empty/whitespace, null, malformed or
 multiple-value files never mean first-run; only the deliberately supplied scalar-null argument does.
-JSON file reads use complete raw input and the shared parser before validation; a raw NUL suffix
-is invalid. The builder filter consumes the verified structured values, and the comparator uses
+All owned file reads first invoke `sh "$VALIDATOR" FILE` on the same replayable regular file
+(readable links are supported), then use structured jq. The validator reads every byte, rejects
+invalid UTF-8/JSON, isolated surrogate escapes and trailing NUL, and never rewrites values. It accepts
+one initial UTF-8 BOM, escaped NUL and valid Unicode pairs. It returns 0 valid, 2 invalid, 3 I/O
+and 4 unavailable (including missing/old Python or parser resources), never 1. It emits no payload
+and uses fixed safe diagnostics. No arbitrary file-size, numeric-range or depth cap is added; native
+parser limits still apply. The builder consumes the original validated capture, and the comparator uses
 complete `--slurpfile` bindings. Do not pass an unverified capture directly to the builder.
 The reporting helpers share `scripts/report-contract.jq`; keep it beside file-based filters when copying
-programs. The builder validates each CLI envelope and its declared row keys; The explicit nonempty-output check catches absent producer output even on jq 1.6;
+programs, including `validate-json.sh`. Missing/unreadable validation is status 4; stop rather than
+using an unverified file. Normalize relative paths with `./` before both readers (a file named `-`
+is `./-`); do not use one-shot streams/process substitutions as file captures. Keep inputs immutable
+through both reads. Preserve each command failure explicitly, including functions called under
+`if` or `||`; `set -eu` alone does not do this. The builder validates each CLI envelope and its declared row keys; The explicit nonempty-output check catches absent producer output even on jq 1.6;
 file readers then validate exact cardinality. Readers reject misleading fields, duplicate stored rules and impossible dates.
 Legitimate present-null field values remain valid. Comparisons use jointly observed fields, so adding
 or dropping a projection cannot manufacture a Bugzilla transition. Restore damaged history from a
@@ -165,7 +188,9 @@ known-good backup or choose a fresh report root while retaining the originals; n
 An incompatibility is an error naming each mismatched dimension; never silently compare or migrate.
 Snapshots previously fingerprinted from a whole CLI envelope do not match definition-based
 snapshots. State the first-run baseline message in that case; do not rewrite old snapshots or
-accept a second fingerprint form. Query renames preserve continuity when both runs fingerprint
+accept a second fingerprint form. A fingerprint affected by the former raw reader also follows this
+ordinary incompatibility rule. Lone low-surrogate escapes now fail rather than becoming U+FFFD;
+valid literal U+FFFD remains accepted. Query renames preserve continuity when both runs fingerprint
 the extracted definition and their remaining compatibility dimensions match.
 Report added IDs as new to scope and removed IDs as removed from scope—not closed. Confirm resolution
 only from current status/resolution or bounded current detail/history evidence. Preserve inaccessible

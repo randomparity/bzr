@@ -31,7 +31,10 @@ if find "$staging" -type l -print -quit | grep -q .; then
   exit 2
 fi
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
-if ! jq -Rse -L "$script_dir" 'include "report-contract"; parse_document | require_snapshot(.)' \
+validator=$script_dir/validate-json.sh
+[ -f "$validator" ] && [ -r "$validator" ] || exit 4
+sh "$validator" "$staging/snapshot.json" || exit $?
+if ! jq -se -L "$script_dir" 'include "report-contract"; one_document(.) | require_snapshot(.)' \
   "$staging/snapshot.json" >/dev/null; then
   echo "publish-run: snapshot.json does not match snapshot-v1.schema.json" >&2
   exit 2

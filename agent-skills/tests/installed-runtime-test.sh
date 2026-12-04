@@ -2,6 +2,7 @@
 # Prove runtime delivery without a checkout, installed test fixtures, or a Bugzilla service.
 set -euo pipefail
 
+TEST_ROOT=$(cd -- "$(dirname -- "$0")" && pwd -P)
 BZR_BIN=${BZR_BIN:?installed runtime test requires an absolute BZR_BIN}
 WORK=$(mktemp -d /tmp/bzr-installed-runtime.XXXXXX)
 trap 'chmod -R u+rwx "$WORK"; rm -r "$WORK"' EXIT
@@ -125,10 +126,14 @@ finally:
 PYTHON
 
 fingerprint_capture() {
-  jq -Rse -L "$weekly" 'include "report-contract"; parse_document |
-    if type == "object" and (.data | type == "object") then .data
+  local input=$1
+  case "$input" in /*) ;; *) input=./$input ;; esac
+  [[ -f "$weekly/validate-json.sh" && -r "$weekly/validate-json.sh" ]] || return 4
+  sh "$weekly/validate-json.sh" "$input" || return $?
+  jq -se 'if length == 1 and (.[0] | type == "object") and
+      (.[0].data | type == "object") then .[0].data
     else error("query show must contain exactly one definition object") end' \
-    "$1" >"$WORK/definition.json" || return $?
+    -- "$input" >"$WORK/definition.json" || return $?
   sh "$weekly/scope-fingerprint.sh" <"$WORK/definition.json"
 }
 
@@ -165,13 +170,15 @@ mkdir -p "$snapshot_root/.staging"
 required_fields='["id","summary","status","resolution"]'
 
 build_snapshot() {
-  jq -Rse -L "$weekly" 'include "report-contract"; parse_document' \
-    "$1" >"$WORK/verified-bugs.json" || return $?
+  local input=$1
+  case "$input" in /*) ;; *) input=./$input ;; esac
+  [[ -f "$weekly/validate-json.sh" && -r "$weekly/validate-json.sh" ]] || return 4
+  sh "$weekly/validate-json.sh" "$input" || return $?
   jq -e --arg created_at "$2" --arg server primary --arg scope_label weekly \
     --arg scope_fingerprint "$fingerprint" \
     --argjson fields "$required_fields" \
     --argjson rules '{"terminal_statuses":["RESOLVED"]}' \
-    -f "$weekly/build-snapshot.jq" "$WORK/verified-bugs.json"
+    -f "$weekly/build-snapshot.jq" -- "$input"
 }
 
 snapshot() {
@@ -188,11 +195,16 @@ snapshot() {
 
 compare_snapshot() {
   local current=$1 output=$2 selected selection_exit=0
+  [[ -f "$weekly/validate-json.sh" && -r "$weekly/validate-json.sh" ]] || return 4
+  sh "$weekly/validate-json.sh" "$current" || return $?
   local diagnostics="${current%/*}/.baseline-errors"
   selected=$(sh "$weekly/select-baseline.sh" "$current" "$snapshot_root/runs" \
     "$required_fields" 2>"$diagnostics") || selection_exit=$?
   case "$selection_exit" in
-  0) set -- --slurpfile previous "$selected" ;;
+  0)
+    sh "$weekly/validate-json.sh" "$selected" || return $?
+    set -- --slurpfile previous "$selected"
+    ;;
   1) set -- --argjson previous null ;;
   *) return "$selection_exit" ;;
   esac
@@ -401,4 +413,5 @@ text=$'\n=value'
   'include "safe-output"; spreadsheet_text') == "'$text" ]]
 [[ $(printf '<b>&' | jq -Rrs -L "$weekly" \
   'include "safe-output"; html_text') == '&lt;b&gt;&amp;' ]]
-printf 'installed-runtime: dependency pipeline and six weekly helpers passed outside checkout\n'
+bash "$TEST_ROOT/reporting-input-test.sh" "$weekly"
+printf 'installed-runtime: dependency pipeline and weekly validation passed outside checkout\n'

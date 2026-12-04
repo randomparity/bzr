@@ -33,6 +33,7 @@ sh "$HERE/version-check.sh" || rc=1
 sh "$HERE/package-content-check.sh" || rc=1
 bash "$HERE/installed-runtime-test.sh" || rc=1
 bash "$HERE/reporting-contract-test.sh" || rc=1
+bash "$HERE/reporting-input-test.sh" || rc=1
 sh "$HERE/../../content/skills/bzr-weekly-status/tests/run.sh" || rc=1
 sh "$HERE/../../content/skills/bzr-release-readiness/tests/run.sh" || rc=1
 sh "$HERE/../../content/skills/bzr-project-manager-reporting/tests/run.sh" || rc=1
