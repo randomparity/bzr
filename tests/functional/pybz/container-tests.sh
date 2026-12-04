@@ -1425,9 +1425,15 @@ run_namespace_proxy_helper_fixture() (
         esac
     }
     python3() {
-        [[ $HOST_PROXY_READY -eq 1 ]] || return 1
-        printf 'BZR_PROXY_READY 41001\n'
-        exec /bin/sleep 60
+        case "$HOST_PROXY_READY" in
+        stderr)
+            printf 'BZR_PROXY_READY 41001\n' >&2
+            exec /bin/sleep 0.3 ;;
+        stdout)
+            printf 'BZR_PROXY_READY 41001\n'
+            exec /bin/sleep 60 ;;
+        *) return 1 ;;
+        esac
     }
     reject_proxy_call() {
         local message="$1"
@@ -1459,9 +1465,14 @@ run_namespace_proxy_helper_fixture() (
         *) return 2 ;;
         esac
     }
-    HOST_PROXY_READY=0
+    HOST_PROXY_READY=dead
     reject_proxy_call 'exited host TLS proxy was accepted' tls_fixture_start 8080
-    HOST_PROXY_READY=1
+    HOST_PROXY_READY=stderr
+    reject_proxy_call 'diagnostic text was interpreted as readiness' tls_fixture_start 8080
+    HOST_PROXY_READY=stdout
+    BZR_FUNC_TLS_PORT=0_0 reject_proxy_call 'malformed TLS port accepted' tls_fixture_start 8080
+    BZR_FUNC_REDHAT_PORT=0_0 reject_proxy_call 'malformed Red Hat port accepted' \
+        redhat_shape_start 8080
     tls_fixture_start 8080
     if [[ $TLS_FIXTURE_DIR != "$FUNC_CONFIG_DIR"/tls.* ]]; then
         printf 'TLS fixture was not created beneath FUNC_CONFIG_DIR\n' >&2

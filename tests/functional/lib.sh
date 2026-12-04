@@ -1357,9 +1357,27 @@ assert_user_group_membership() {
 # TLS_FIXTURE_PID. See docs/superpowers/specs/2026-06-23-issue-406-*.md.
 TLS_FIXTURE_DIR=""
 TLS_FIXTURE_PID=""
+TLS_FIXTURE_READY_FILE=""
 TLS_PORT=""
 TLS_CA_CERT=""
 TLS_GOOD_PIN=""
+
+clear_proxy_ready_file() {
+    local variable=$1 path=${!1:-}
+    if [[ -n $path ]]; then
+        rm -f -- "$path" || return 1
+        printf -v "$variable" '%s' ''
+    fi
+}
+
+validate_proxy_port() {
+    local port=$1 decimal='^0*([0-9]{1,5})$'
+    if [[ $port =~ $decimal ]] && (( 10#${BASH_REMATCH[1]} <= 65535 )); then
+        return 0
+    fi
+    printf 'invalid functional proxy port %s; use a decimal port from 0 to 65535\n' "$port" >&2
+    return 1
+}
 
 wait_for_proxy_port() {
     local pid=$1 log=$2 result=$3 deadline=$((SECONDS + 30)) line
@@ -1431,9 +1449,11 @@ tls_fixture_start() {
         echo "tls_fixture_start still owns process $TLS_FIXTURE_PID; stop it before restarting" >&2
         return 1
     fi
+    clear_proxy_ready_file TLS_FIXTURE_READY_FILE || return 1
     local backend_port=$1 dns_name=${2:-localhost} requested_port=${BZR_FUNC_TLS_PORT:-0}
     # shellcheck disable=SC2034 # published for the functional phases
     TLS_PORT=""
+    validate_proxy_port "$requested_port" || return 1
     local template=/tmp/bzr-func-tls.XXXXXX
     if [[ -d ${FUNC_CONFIG_DIR:-} ]]; then
         template="$FUNC_CONFIG_DIR/tls.XXXXXX"
@@ -1445,11 +1465,20 @@ tls_fixture_start() {
         return 1
     fi
 
-    local log="$TLS_FIXTURE_DIR/proxy.log"
+    local log="$TLS_FIXTURE_DIR/proxy.log" port=""
+    # The sidecar can write to FUNC_CONFIG_DIR. Keep readiness on the host.
+    if ! TLS_FIXTURE_READY_FILE=$(mktemp /tmp/bzr-proxy-ready.XXXXXX); then
+        _tls_cleanup
+        return 1
+    fi
     python3 "$SCRIPT_DIR/tls-proxy.py" "$requested_port" 127.0.0.1 "$backend_port" \
-        "$TLS_FIXTURE_DIR/server.crt" "$TLS_FIXTURE_DIR/server.key" >"$log" 2>&1 &
+        "$TLS_FIXTURE_DIR/server.crt" "$TLS_FIXTURE_DIR/server.key" \
+        >"$TLS_FIXTURE_READY_FILE" 2>"$log" &
     TLS_FIXTURE_PID=$!
-    if wait_for_proxy_port "$TLS_FIXTURE_PID" "$log" TLS_PORT; then
+    if wait_for_proxy_port "$TLS_FIXTURE_PID" "$TLS_FIXTURE_READY_FILE" port &&
+        clear_proxy_ready_file TLS_FIXTURE_READY_FILE; then
+        # shellcheck disable=SC2034 # published for the functional phases
+        TLS_PORT=$port
         return 0
     fi
     printf 'tls_fixture_start: no ready listener (requested port %s)\n' "$requested_port" >&2
@@ -1496,6 +1525,7 @@ _tls_cleanup() {
         stop_fixture_process "$TLS_FIXTURE_PID" || return 0
         TLS_FIXTURE_PID=""
     fi
+    clear_proxy_ready_file TLS_FIXTURE_READY_FILE || return 1
     if [[ -n "${TLS_FIXTURE_DIR:-}" ]] && [[ -d "$TLS_FIXTURE_DIR" ]]; then
         rm -rf "$TLS_FIXTURE_DIR"
         TLS_FIXTURE_DIR=""
@@ -1506,6 +1536,7 @@ _tls_cleanup() {
 # ── Red Hat response-shape fixture (issue #589) ─────────────────────
 REDHAT_SHAPE_PORT=""
 REDHAT_SHAPE_PID=""
+REDHAT_SHAPE_READY_FILE=""
 REDHAT_SHAPE_LOG=""
 
 redhat_shape_start() {
@@ -1513,20 +1544,26 @@ redhat_shape_start() {
         echo "redhat_shape_start still owns process $REDHAT_SHAPE_PID; stop it before restarting" >&2
         return 1
     fi
-    local backend_port=$1 requested_port=${BZR_FUNC_REDHAT_PORT:-0}
+    clear_proxy_ready_file REDHAT_SHAPE_READY_FILE || return 1
+    local backend_port=$1 requested_port=${BZR_FUNC_REDHAT_PORT:-0} port=""
     shift
     # shellcheck disable=SC2034 # published for the functional phases
     REDHAT_SHAPE_PORT=""
+    validate_proxy_port "$requested_port" || return 1
     REDHAT_SHAPE_LOG="$FUNC_CONFIG_DIR/redhat-shape-proxy.log"
     if ! : >"$REDHAT_SHAPE_LOG"; then
         echo "redhat_shape_start: could not reset startup log $REDHAT_SHAPE_LOG" >&2
         return 1
     fi
+    REDHAT_SHAPE_READY_FILE=$(mktemp /tmp/bzr-proxy-ready.XXXXXX) || return 1
     python3 "$SCRIPT_DIR/redhat-shape-proxy.py" "$requested_port" "$backend_port" "$@" \
-        >>"$REDHAT_SHAPE_LOG" 2>&1 &
+        >"$REDHAT_SHAPE_READY_FILE" 2>>"$REDHAT_SHAPE_LOG" &
     REDHAT_SHAPE_PID=$!
 
-    if wait_for_proxy_port "$REDHAT_SHAPE_PID" "$REDHAT_SHAPE_LOG" REDHAT_SHAPE_PORT; then
+    if wait_for_proxy_port "$REDHAT_SHAPE_PID" "$REDHAT_SHAPE_READY_FILE" port &&
+        clear_proxy_ready_file REDHAT_SHAPE_READY_FILE; then
+        # shellcheck disable=SC2034 # published for the functional phases
+        REDHAT_SHAPE_PORT=$port
         return 0
     fi
     echo "redhat_shape_start: proxy not ready; log: $REDHAT_SHAPE_LOG" >&2
@@ -1540,5 +1577,5 @@ redhat_shape_stop() {
         stop_fixture_process "$REDHAT_SHAPE_PID" || return 1
         REDHAT_SHAPE_PID=""
     fi
-    return 0
+    clear_proxy_ready_file REDHAT_SHAPE_READY_FILE
 }
