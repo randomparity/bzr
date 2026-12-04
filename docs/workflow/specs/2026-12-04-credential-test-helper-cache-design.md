@@ -10,8 +10,8 @@ cleanup and isolation for the fixtures.
 
 Keep the compiler flags and helper source. In the credential command test
 binary, use a process-local initialization cell to retain bytes and permissions
-after compilation succeeds. The initializer drops its temporary build directory
-once it has read the executable, and does so before publishing the cache.
+after compilation succeeds. The initializer checks that its temporary build
+directory closes after reading the executable and before publishing the cache.
 Write those bytes and permissions into each
 fixture's existing executable path. Fixture directories continue to own their
 configuration, markers, and executable files. There is no caller migration.
@@ -32,8 +32,8 @@ Its cleanup continues to act on the executable owned by that fixture.
 
 Two fixtures in one test process require one compilation. Each fixture can
 remove or modify its executable without changing the other fixture's executable.
-Normal fixture teardown removes its private files. The changes compose
-mechanically with the exact #1127 head and preserve its cleanup paths.
+Normal fixture teardown removes its private files. The fixture changes
+compose with the exact #1127 head and preserve its cleanup paths.
 
 ## Validation
 
@@ -49,5 +49,8 @@ mechanically with the exact #1127 head and preserve its cleanup paths.
 - focused-test — Use `git merge-tree --write-tree HEAD <#1127 head>` to
   verify automatic composition and inspect the merged test file for both
   fixture installation and #1127's test-owned cleanup.
+- Compare `git merge-tree --write-tree` for the parent and implemented #1096
+  commit against pinned #1127. Require no new conflicts and verify the merged
+  credential command test has both the cache and #1127's teardown.
 - Run the existing CLI integration tests in the same Rust test target and the
   repository's default Bugzilla functional suite.
