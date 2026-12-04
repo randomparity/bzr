@@ -1,6 +1,6 @@
 # 07-groups
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
-# orchestrator preamble (constants, shared globals, cleanup trap).
+# orchestrator preamble (constants and shared fixture inputs).
 # shellcheck shell=bash
 
 # ══════════════════════════════════════════════════════════════════════
@@ -148,7 +148,6 @@ _GR_LIST_OK=0
 _GR_DETAIL_OK=0
 _GR_ANON_OK=0
 if redhat_shape_start "$BZ_PORT"; then
-  trap 'cleanup; redhat_shape_stop' EXIT
   _GR_PROXY_URL="http://127.0.0.1:${REDHAT_SHAPE_PORT}"
   _GR_LIST_OK=1
   run_bzr_raw --json --server-url "$_GR_PROXY_URL" \
@@ -196,7 +195,6 @@ if redhat_shape_start "$BZ_PORT"; then
     _GR_DETAIL_OK=0
     _GR_ANON_OK=0
   fi
-  trap cleanup EXIT
 fi
 
 if [[ $_GR_LIST_OK -eq 1 ]]; then test_pass; else

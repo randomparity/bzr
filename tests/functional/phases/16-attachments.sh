@@ -1,7 +1,9 @@
 # 16-attachments
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
-# orchestrator preamble (constants, shared globals, cleanup trap).
+# orchestrator preamble (constants and shared fixture inputs).
 # shellcheck shell=bash
+
+ATTACH_ID=''
 
 # ══════════════════════════════════════════════════════════════════════
 # Phase 15: Attachments
@@ -504,7 +506,6 @@ test_begin "production-shaped-attachment-wire-variants" "production-shaped attac
 export BZR_FUNC_REDHAT_MODE=attachment-comment
 if redhat_shape_start "$BZ_PORT"; then
     unset BZR_FUNC_REDHAT_MODE
-    trap 'cleanup; redhat_shape_stop' EXIT
     export BZR_FUNC_INLINE_KEY="$API_KEY"
     _AC_ATTACH_OK=1
 
@@ -597,7 +598,6 @@ if redhat_shape_start "$BZ_PORT"; then
         fi
     done
     redhat_shape_stop || _AC_ATTACH_OK=0
-    trap cleanup EXIT
     unset BZR_FUNC_INLINE_KEY
     if [[ $_AC_ATTACH_OK -eq 1 ]]; then
         test_pass
