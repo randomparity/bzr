@@ -104,6 +104,15 @@ fn utf8_prefix_backs_off_without_exceeding_max() {
     assert_eq!(utf8_prefix(s, 100), s);
 }
 
+#[test]
+fn diagnostic_redaction_preserves_utf8_and_visible_text() {
+    assert_eq!(redacted_body_excerpt("héllo", 2), "h");
+    assert_eq!(
+        redacted_body_excerpt("before Bugzilla_token=fixture after", 64),
+        "before Bugzilla_token=[REDACTED] after"
+    );
+}
+
 // ── Bounded response-body reads (#740) ──────────────────────────────
 
 /// Serve `body` once over wiremock and read it back under `limit`.
