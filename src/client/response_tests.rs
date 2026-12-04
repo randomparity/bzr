@@ -244,10 +244,8 @@ fn diagnostic_redaction_keeps_the_safe_rest_trace_prefix() {
     BugzillaClient::parse_body_to_value(&body, "http://bugzilla.test").unwrap();
 
     let log = capture.output();
-    let visible = "x".repeat(BODY_TRACE_MAX_BYTES - leading.len() - 2);
     assert!(log.contains("response body"));
-    assert!(log.contains(&visible));
-    assert!(!log.contains(&format!("{visible}sa")));
+    assert!(log.contains(&format!("body={prefix:?}")));
 }
 
 #[test]
@@ -265,8 +263,7 @@ fn diagnostic_redaction_caps_the_rest_json_failure_preview() {
 
     let log = capture.output();
     assert!(log.contains("JSON deserialization failed"));
-    assert!(log.contains(&prefix));
-    assert!(!log.contains(&format!("{prefix}sa")));
+    assert!(log.contains(&format!("body_preview={prefix:?}")));
 }
 
 #[test]
@@ -281,8 +278,7 @@ fn diagnostic_redaction_caps_the_rest_status_preview() {
     let log = capture.output();
     assert!(err.to_string().starts_with("HTTP 502: "));
     assert!(log.contains("API error response"));
-    assert!(log.contains(&prefix));
-    assert!(!log.contains(&format!("{prefix}sa")));
+    assert!(log.contains(&format!("body={prefix:?}")));
 }
 
 #[test]

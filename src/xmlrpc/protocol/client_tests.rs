@@ -229,8 +229,7 @@ fn diagnostic_redaction_caps_the_xmlrpc_status_preview() {
 
     let log = capture.output();
     assert!(log.contains("XML-RPC HTTP error"));
-    assert!(log.contains(&prefix));
-    assert!(!log.contains(&format!("{prefix}sa")));
+    assert!(log.contains(&format!("body={prefix:?}")));
 }
 
 #[test]

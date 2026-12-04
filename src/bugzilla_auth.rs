@@ -177,17 +177,21 @@ pub(crate) fn redact_api_key(msg: &str) -> String {
 /// redaction seam. Only an active bare key or marked value intersected by the
 /// cut moves the boundary, preventing a credential prefix from being retained.
 pub(crate) fn safe_api_key_preview_boundary(body: &str, boundary: usize) -> usize {
+    // Keep enough text to finish a marker crossing the cut or to see whether
+    // a marker ending at the cut has a value. Later bytes cannot move the cut.
+    let longest_marker = AUTH_QUERY_PARAM.len().max(TOKEN_QUERY_PARAM.len()) + "%3D".len();
+    let marked_body = crate::http::utf8_prefix(body, boundary.saturating_add(longest_marker));
     let mut boundary = boundary;
     for parameter in [AUTH_QUERY_PARAM, TOKEN_QUERY_PARAM] {
         for suffix in ["=", "%3D", "%3d"] {
             let marker = format!("{parameter}{suffix}");
             let mut offset = 0;
-            while let Some(relative_start) = body[offset..].find(&marker) {
+            while let Some(relative_start) = marked_body[offset..].find(&marker) {
                 let marker_start = offset + relative_start;
                 let value_start = marker_start + marker.len();
-                let value_end = body[value_start..]
+                let value_end = marked_body[value_start..]
                     .find(ends_api_key_value)
-                    .map_or(body.len(), |end| value_start + end);
+                    .map_or(marked_body.len(), |end| value_start + end);
                 if marker_start < boundary && value_end > boundary {
                     boundary = marker_start;
                 }
@@ -201,7 +205,9 @@ pub(crate) fn safe_api_key_preview_boundary(body: &str, boundary: usize) -> usiz
         let Some(key) = key.as_deref().filter(|key| key.len() >= MIN_BARE_KEY_LEN) else {
             return boundary;
         };
-        for (key_start, _) in body.match_indices(key) {
+        // A full match beginning before the cut needs at most one key of lookahead.
+        let bare_body = crate::http::utf8_prefix(body, boundary.saturating_add(key.len()));
+        for (key_start, _) in bare_body.match_indices(key) {
             if key_start < boundary && key_start + key.len() > boundary {
                 boundary = boundary.min(key_start);
             }

@@ -14,12 +14,15 @@ trace and debug fields and the XML-RPC HTTP error debug field. Share the
 boundary calculation with the existing displayed body preview. Keep the
 truncation indicator on displayed body previews and preserve the byte limits,
 event levels, and field names for tracing. Keep the body reader and response
-classification at their current entry points.
+classification at their current entry points. The credential boundary scans
+only the excerpt and the lookahead needed to finish a marked or active bare
+credential at the cut.
 
 Apply the display redactor to the existing XML-RPC error variant. Preserve
 its text prefix, variant payload, exit code, and API error classification.
 Config display (#1075), dispatch lifetime (#1077), and preview allocation
-(#1094) have separate owners. ADR 0016 governs active credential context.
+(#1094) have separate owners. Bounded XML-RPC extension names belong to
+#1179. ADR 0016 governs active credential context.
 The existing architecture and redaction policy govern this repair.
 
 ## Failure model
@@ -47,8 +50,9 @@ The existing architecture and redaction policy govern this repair.
 
 ## Validation
 
-Check formatted traces and display strings with synthetic markers and
-placeholders. Keep existing UTF-8 and bounded-read tests. Exercise verbose REST
+Check exact trace fields and display strings with synthetic markers and
+placeholders. Verify cutoff handling for UTF-8 and empty marked values.
+Keep existing UTF-8 and bounded-read tests. Exercise verbose REST
 diagnostics and XML-RPC error classification against disposable Bugzilla.
 
 ## Global constraints
