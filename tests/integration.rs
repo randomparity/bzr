@@ -244,6 +244,49 @@ async fn comment_list_integration() {
 }
 
 #[tokio::test]
+async fn quiet_comment_add_posts_redirected_stdin_without_printing_result() {
+    let (server, root, config) = setup_isolated_env().await;
+    Mock::given(method("POST"))
+        .and(path("/rest/bug/42/comment"))
+        .and(wiremock::matchers::body_partial_json(serde_json::json!({
+            "comment": "quiet stdin"
+        })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({"id": 99})))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let body = root.path().join("body.txt");
+    std::fs::write(&body, "quiet stdin").unwrap();
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"))
+        .env_remove("no_proxy")
+        .env("NO_PROXY", server.address().ip().to_string())
+        .arg("--config")
+        .arg(config)
+        .args(["--quiet", "--json", "comment", "add", "42"])
+        .stdin(std::fs::File::open(body).unwrap())
+        .output()
+        .await
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert!(
+        output.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[tokio::test]
 async fn comment_add_body_file_posts_file_contents() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
 
