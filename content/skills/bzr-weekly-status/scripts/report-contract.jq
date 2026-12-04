@@ -1,7 +1,3 @@
-# Decode the complete raw file, including bytes a jq main-input parser can treat as EOF.
-def parse_document:
-  try fromjson catch error("invalid JSON document");
-
 def one_document($values):
   if ($values | type) == "array" and ($values | length) == 1 then $values[0]
   else error("snapshot must contain exactly one object") end;

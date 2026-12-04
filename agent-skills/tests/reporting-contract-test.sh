@@ -23,17 +23,21 @@ expect_status() {
 }
 
 compare() {
+  sh "$SCRIPTS/validate-json.sh" "$1" || return $?
+  sh "$SCRIPTS/validate-json.sh" "$2" || return $?
   jq -ne --slurpfile current "$1" --slurpfile previous "$2" \
     --argjson required_fields '["id"]' -f "$SCRIPTS/compare-snapshots.jq"
 }
 
 build() {
-  jq -Rse -L "$SCRIPTS" 'include "report-contract"; parse_document' \
-    "$1" >"$WORK/verified-bugs.json" || return $?
+  local input=$1
+  case "$input" in /*) ;; *) input=./$input ;; esac
+  [[ -f "$SCRIPTS/validate-json.sh" && -r "$SCRIPTS/validate-json.sh" ]] || return 4
+  sh "$SCRIPTS/validate-json.sh" "$input" || return $?
   jq -e --arg created_at 2026-08-28T12:00:00Z --arg server primary --arg scope_label weekly \
     --arg scope_fingerprint aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
     --argjson fields '["id","priority"]' --argjson rules '{}' \
-    -f "$SCRIPTS/build-snapshot.jq" "$WORK/verified-bugs.json"
+    -f "$SCRIPTS/build-snapshot.jq" -- "$input"
 }
 
 jq -n '{data:[{id:1}]}' >"$WORK/missing-field.json"
@@ -59,12 +63,13 @@ build "$WORK/rows.json" >"$WORK/current.json"
 } >"$WORK/rows-nul.json"
 expect_status nonzero build "$WORK/rows-nul.json"
 [[ ! -s "$WORK/stdout" ]]
-build <(printf '{"data":[]}') >"$WORK/empty-bugs.json"
+printf '{"data":[]}' >"$WORK/empty-envelope.json"
+build "$WORK/empty-envelope.json" >"$WORK/empty-bugs.json"
 expect_status nonzero jq -e --arg created_at 2026-08-28T12:00:00Z --arg server primary \
   --arg scope_label weekly \
   --arg scope_fingerprint aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   --argjson fields '["summary"]' \
-  --argjson rules '{}' -f "$SCRIPTS/build-snapshot.jq" <(printf '{"data":[]}')
+  --argjson rules '{}' -f "$SCRIPTS/build-snapshot.jq" "$WORK/empty-envelope.json"
 jq -e '.bugs == {}' "$WORK/empty-bugs.json" >/dev/null
 jq -ne --slurpfile current "$WORK/current.json" --argjson previous null \
   --argjson required_fields '["id"]' -f "$SCRIPTS/compare-snapshots.jq" >"$WORK/baseline.json"
@@ -88,10 +93,14 @@ for optional in null typed absent; do
 done
 
 fingerprint_capture() {
-  jq -Rse -L "$SCRIPTS" 'include "report-contract"; parse_document |
-    if type == "object" and (.data | type == "object") then .data
+  local input=$1
+  case "$input" in /*) ;; *) input=./$input ;; esac
+  [[ -f "$SCRIPTS/validate-json.sh" && -r "$SCRIPTS/validate-json.sh" ]] || return 4
+  sh "$SCRIPTS/validate-json.sh" "$input" || return $?
+  jq -se 'if length == 1 and (.[0] | type == "object") and
+      (.[0].data | type == "object") then .[0].data
     else error("query show must contain exactly one definition object") end' \
-    "$1" >"$WORK/definition.json" || return $?
+    -- "$input" >"$WORK/definition.json" || return $?
   sh "$SCRIPTS/scope-fingerprint.sh" <"$WORK/definition.json"
 }
 printf '{"data":{"kind":"list","name":"weekly"}}\n' >"$WORK/query.json"
