@@ -2320,10 +2320,18 @@ bzr --json config rename-server old-name new-name
 Display the current configuration. Inline API keys and tokens appear as `***` in table,
 JSON, and NDJSON output.
 
-The `Auth Source` field (and `auth_method_source` in JSON) is **display-only**: it reports how
-the persisted `auth_method` was determined (`pinned`, `detected`, or `unstamped`) and must not
-be written back into a config file — the persisted marker is the raw generation string, and a
-copied-back label is treated as unstamped (one extra detection round-trip).
+On stock Bugzilla 5.0 and 5.2, an explicitly pinned REST header profile can receive
+HTTP 401 and Bugzilla code 102 for a restricted bug the member can read. bzr reports
+that refusal directly. To migrate the existing profile, change only its `auth_method`
+from `"header"` to `"query_param"` in the named server's TOML entry and keep
+`auth_method_source = "pinned"`. This preserves its credential source and TLS settings.
+Fresh unpinned profiles use existing auth detection.
+
+The `Auth Source` field (`auth_method_source` in JSON) displays `pinned`, `detected`, or
+`unstamped`. An explicit pin keeps the `pinned` marker in the server's profile. Confirmed detection
+writes `auth_method_source = "differential-probe"` in that profile's `discovery` table.
+Copying the display label `detected` into the file would cause bzr to probe again on its
+next connection.
 
 ```bash
 bzr config show
