@@ -236,11 +236,10 @@ fn ensure_dry_run_supported(
     if capabilities.supports_dry_run() {
         return Ok(());
     }
-    Err(error::BzrError::input(
-        "--dry-run is only supported for bug create/update/clone/resolve/close/reopen/dup, \
-     product create/update, component create/update, user create/update, and group create/update"
-            .into(),
-    ))
+    Err(error::BzrError::input(format!(
+        "--dry-run is only supported for {}",
+        commands::runtime::invocation::capabilities::DRY_RUN_COMMANDS
+    )))
 }
 
 fn command_capabilities(

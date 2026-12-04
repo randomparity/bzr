@@ -62,8 +62,8 @@ pub(crate) async fn execute(
 pub(crate) fn capabilities(action: &UserAction) -> CommandCapabilities {
     match action {
         UserAction::Search { .. } => CommandCapabilities::anonymous(),
-        UserAction::Create { .. } => CommandCapabilities::dry_run_mutation("user create"),
-        UserAction::Update { .. } => CommandCapabilities::dry_run_mutation("user update"),
+        UserAction::Create { .. } => CommandCapabilities::USER_CREATE,
+        UserAction::Update { .. } => CommandCapabilities::USER_UPDATE,
     }
 }
 
