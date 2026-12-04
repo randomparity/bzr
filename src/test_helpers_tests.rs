@@ -28,6 +28,7 @@ fn scoped_editor_restores_native_value_on_return_and_unwind() {
 
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _fixture = ScopedEditor::replace(&lock, Some(replacement));
+            assert_eq!(std::env::var_os("EDITOR").as_deref(), Some(replacement));
             std::panic::resume_unwind(Box::new("controlled editor fixture unwind"));
         }));
         let payload = result.unwrap_err();
