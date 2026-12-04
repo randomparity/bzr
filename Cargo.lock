@@ -275,6 +275,7 @@ dependencies = [
  "dbus-secret-service-keyring-store",
  "dirs",
  "keyring-core",
+ "libc",
  "mutants",
  "open",
  "percent-encoding",

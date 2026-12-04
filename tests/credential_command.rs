@@ -1,5 +1,10 @@
 #![expect(clippy::unwrap_used)]
 
+// Exercise the platform guard's private startup-error path in the native Windows test job.
+#[cfg(windows)]
+#[path = "../src/credentials/command/lifecycle/mod.rs"]
+mod lifecycle;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -48,6 +53,12 @@ impl Fixture {
             "$literal"
         ]);
         fs::write(path, format!("default_server = 'work'\n[servers.work]\nurl = '{url}'\napi_key_command = {argv}\n")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(path.parent().unwrap(), fs::Permissions::from_mode(0o700)).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
     }
 
     fn cli(&self) -> Command {
@@ -171,8 +182,6 @@ fn credential_command_standard_and_alias_execute_but_copy_is_inert() {
 #[cfg(windows)]
 #[test]
 fn credential_command_windows_lookup_and_process_exit_are_bounded() {
-    use std::process::Stdio;
-    use std::time::{Duration, Instant};
     let fixture = Fixture::new();
     let separator_paths = std::env::var_os("PATH").unwrap_or_default();
     let mut dirs = vec![fixture.root.path().to_owned()];
@@ -212,24 +221,43 @@ fn credential_command_windows_lookup_and_process_exit_are_bounded() {
         .output()
         .unwrap();
     Fixture::assert_refused(&output, "native .exe");
-    fixture.config(&fixture.standard, program, "hold", "http://127.0.0.1:1");
+}
+
+#[cfg(windows)]
+#[test]
+fn credential_command_windows_job_terminates_descendant_after_direct_exit() {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+    let fixture = Fixture::new();
+    fixture.config(
+        &fixture.standard,
+        &fixture.helper,
+        "hold",
+        "http://127.0.0.1:1",
+    );
     let start = Instant::now();
     let mut child = fixture
         .cli()
-        .env("PATH", path)
         .arg("whoami")
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    let pid_file = fixture.marker.with_extension("pid");
+    while !pid_file.exists() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let descendant = windows_fixture_process(&pid_file);
     while child.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(55) {
         std::thread::sleep(Duration::from_millis(80));
     }
     let returned_in_time = child.try_wait().unwrap().is_some();
+    let descendant_dead = windows_process_exited(&descendant, 1000);
     if !returned_in_time {
         child.kill().unwrap();
     }
     fs::write(fixture.marker.with_extension("stop"), []).unwrap();
+    drop(descendant);
     let output = child.wait_with_output().unwrap();
     let cleanup = Instant::now();
     while let Err(error) = fs::remove_file(&fixture.helper) {
@@ -240,6 +268,7 @@ fn credential_command_windows_lookup_and_process_exit_are_bounded() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(returned_in_time, "CLI waited for the descendant");
+    assert!(descendant_dead, "Windows job descendant survived timeout");
     Fixture::assert_refused(&output, "timed out");
 }
 
@@ -474,4 +503,165 @@ fn credential_command_inherits_the_callers_stdin_and_stderr() {
     let output = child.wait_with_output().unwrap();
     Fixture::assert_refused(&output, "17");
     assert!(String::from_utf8_lossy(&output.stderr).contains("prompt read: hello fixture"));
+}
+
+#[cfg(windows)]
+fn windows_fixture_process(pid_file: &Path) -> std::os::windows::io::OwnedHandle {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
+    let pid = fs::read_to_string(pid_file)
+        .unwrap()
+        .parse::<u32>()
+        .unwrap();
+    // SAFETY: query only the live fixture's process, retain the handle until observation ends.
+    let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    assert!(
+        !process.is_null(),
+        "open live fixture: {}",
+        std::io::Error::last_os_error()
+    );
+    // SAFETY: OpenProcess returned a new valid handle, closed once by OwnedHandle.
+    unsafe { OwnedHandle::from_raw_handle(process) }
+}
+
+#[cfg(windows)]
+fn windows_process_exited(process: &std::os::windows::io::OwnedHandle, timeout_ms: u32) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+    // SAFETY: the borrowed, owned process handle stays open throughout this wait.
+    let result = unsafe { WaitForSingleObject(process.as_raw_handle(), timeout_ms) };
+    assert!(
+        result == WAIT_OBJECT_0 || result == WAIT_TIMEOUT,
+        "wait for fixture process: {}",
+        std::io::Error::last_os_error()
+    );
+    result == WAIT_OBJECT_0
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn credential_command_windows_future_cancellation() {
+    const MARKER_ENV: &str = "BZR_TEST_CANCEL_HELPER_MARKER";
+    // A separate test process isolates the standard configuration from other tests.
+    if let Some(marker) = std::env::var_os(MARKER_ENV) {
+        cancel_lookup(Path::new(&marker)).await;
+        return;
+    }
+    let mut fixture = Fixture::new();
+    for state in ["parent-running", "parent-exited"] {
+        fixture.marker = fixture.root.path().join(state);
+        fixture.config(
+            &fixture.standard,
+            &fixture.helper,
+            "cancel",
+            "http://127.0.0.1:1",
+        );
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "credential_command_windows_future_cancellation",
+                "--nocapture",
+            ])
+            .env_remove("BZR_CONFIG")
+            .env("XDG_CONFIG_HOME", fixture.root.path())
+            .env(MARKER_ENV, &fixture.marker)
+            .output()
+            .unwrap();
+        fs::write(fixture.marker.with_extension("release"), []).unwrap();
+        fs::write(fixture.marker.with_extension("stop"), []).unwrap();
+        assert!(
+            output.status.success(),
+            "{state}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[cfg(windows)]
+async fn cancel_lookup(marker: &Path) {
+    use bzr::{cli::Cli, test_helpers::CapturedIo, types::OutputFormat};
+    use clap::Parser as _;
+    use std::time::Duration;
+
+    let cli = Cli::try_parse_from(["bzr", "whoami"]).unwrap();
+    let mut captured = CapturedIo::new();
+    let mut writers = captured.writers();
+    let mut lookup = Box::pin(bzr::dispatch(&cli, OutputFormat::Json, &mut writers));
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    while !marker.with_extension("heartbeat").exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "fixture failed to start"
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(10), &mut lookup)
+                .await
+                .is_err(),
+            "lookup returned before cancellation"
+        );
+    }
+    let parent = windows_fixture_process(&marker.with_extension("parent"));
+    let descendant = windows_fixture_process(&marker.with_extension("pid"));
+    if marker.ends_with("parent-exited") {
+        fs::write(marker.with_extension("release"), []).unwrap();
+        assert!(
+            windows_process_exited(&parent, 2000),
+            "direct helper is still running"
+        );
+        assert!(tokio::time::timeout(Duration::from_millis(30), &mut lookup)
+            .await
+            .is_err());
+    }
+    drop(lookup);
+    assert!(windows_process_exited(&parent, 2000));
+    assert!(windows_process_exited(&descendant, 2000));
+}
+
+#[tokio::test]
+async fn credential_command_success_releases_background_service() {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+    let server = authenticated_server().await;
+    let fixture = Fixture::new();
+    fixture.config(&fixture.standard, &fixture.helper, "service", &server.uri());
+    let stderr = fixture.root.path().join("stderr");
+    let stop = fixture.marker.with_extension("stop");
+    // File capture makes CLI exit observable even if a service inherits other handles.
+    let status = tokio::process::Command::from(fixture.cli())
+        .arg("whoami")
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(&stderr).unwrap())
+        .status()
+        .await
+        .unwrap();
+    if !status.success() {
+        fs::write(&stop, []).unwrap();
+    }
+    assert!(
+        status.success(),
+        "whoami: {}",
+        fs::read_to_string(stderr).unwrap()
+    );
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let heartbeat = fixture.marker.with_extension("heartbeat");
+    while !heartbeat.exists() && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let before = fs::read(&heartbeat).unwrap();
+    let mut after = before.clone();
+    while (after.is_empty() || after == before) && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        after = fs::read(&heartbeat).unwrap();
+    }
+    fs::write(stop, []).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !fixture.marker.with_extension("done").exists() && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        fixture.marker.with_extension("done").exists(),
+        "service did not stop"
+    );
+    assert_ne!(before, after, "successful lookup killed its service");
 }

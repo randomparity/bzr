@@ -121,6 +121,7 @@ dependencies = [
  "clap_complete",
  "colored",
  "dirs",
+ "libc",
  "open",
  "percent-encoding",
  "quick-xml",

@@ -2435,6 +2435,23 @@ The selected server runs the argv directly at most once per invocation. The help
 inherits stdin and stderr for unlock prompts. It has 30 seconds to exit and close
 stdout. Print a single UTF-8 key of up to 16,384 bytes including its optional LF or
 CRLF. Remaining spaces are preserved and control characters are rejected.
+On timeout or lookup cancellation, bzr terminates descendants still attached to the
+helper's Unix process group or Windows job, even if the direct helper has exited.
+On Unix, launch bzr with the default SIGCHLD disposition or a handler that leaves the
+helper waitable. Explicitly ignoring SIGCHLD or setting SA_NOCLDWAIT causes a config
+error (exit 3) before the helper runs. Programs embedding bzr must keep the disposition
+stable and let bzr alone reap the helper until lookup and cleanup finish.
+
+On Unix, foreground helpers receive terminal control for prompts. bzr restores it
+when collection ends or startup fails. Other foreground jobs retain their terminal.
+At a helper prompt, Ctrl-Z suspends the helper while bzr continues waiting. The shell
+cannot resume this lookup with `fg`. When the 30-second deadline expires, bzr terminates
+the suspended helper and its attached descendants and returns terminal control.
+A successful lookup leaves background services running. Services must close or
+redirect their copies of credential stdout so lookup can complete. Ordinary errors
+(such as oversized output or a nonzero exit) clean up the direct helper without
+terminating its services. Independently supervised services outside the group or job
+are unaffected; abrupt termination of bzr itself is outside this cleanup guarantee.
 A failed helper produces a config error (exit 3). The key enters bzr’s existing
 redaction path. Keep secrets out of argv, which `config show` displays, and out
 of the helper’s own stderr. To replace the command with a manually supplied keyring
