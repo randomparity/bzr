@@ -3,7 +3,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
+
+static HELPER_COMPILATIONS: AtomicUsize = AtomicUsize::new(0);
 
 struct Fixture {
     root: tempfile::TempDir,
@@ -69,6 +72,7 @@ fn write_helper(destination: &Path) {
         let executable = build.path().join(destination.file_name().unwrap());
         let source = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/credential_command_helper.rs");
+        HELPER_COMPILATIONS.fetch_add(1, Ordering::Relaxed);
         let status = Command::new("rustc")
             .args(["--edition=2021", "-D", "warnings"])
             .arg(source)
@@ -96,6 +100,7 @@ fn write_helper(destination: &Path) {
 fn credential_fixtures_own_independent_executable_copies() {
     let first = Fixture::new();
     let second = Fixture::new();
+    assert_eq!(HELPER_COMPILATIONS.load(Ordering::Relaxed), 1);
     let first_root = first.root.path().to_owned();
     assert_ne!(first.helper, second.helper);
     fs::write(&first.helper, []).unwrap();
