@@ -1479,10 +1479,19 @@ run_namespace_proxy_helper_fixture() (
         return 1
     fi
     assert_equals 41001 "$TLS_PORT" "announced host TLS port"
+    if [[ ! -f $PROXY_LOG_DIR/tls-proxy.log || -e $TLS_FIXTURE_DIR/proxy.log ]]; then
+        printf 'TLS diagnostics did not stay in the host capture directory\n' >&2
+        return 1
+    fi
     assert_equals 700 "$(fixture_mode "$TLS_FIXTURE_DIR")" "TLS fixture directory mode"
     assert_equals 600 "$(fixture_mode "$TLS_FIXTURE_DIR/server.key")" \
         "TLS fixture key mode"
     _tls_cleanup
+    mkdir "$FUNC_CONFIG_DIR/redhat-shape-proxy.log"
+    redhat_shape_start 8080
+    assert_equals "$PROXY_LOG_DIR/redhat-shape-proxy.log" "$REDHAT_SHAPE_LOG" \
+        "host Red Hat diagnostics"
+    redhat_shape_stop
     staged=$(pybz_stage_proxy "$PYBZ_DIR/../redhat-shape-proxy.py" redhat-proxy.py)
     assert_equals /work/compare/redhat-proxy.py "$staged" "staged proxy path"
     assert_equals 600 "$(fixture_mode "$COMPARE_EXCHANGE_DIR/redhat-proxy.py")" \
