@@ -136,15 +136,19 @@ async fn uncached_auth_detects_and_persists() {
     // Verify persistence: reload from disk
     let reloaded = load_config(&config_path);
     assert_eq!(
-        reloaded.servers["test"].auth_method,
+        reloaded.servers["test"].reusable_auth_method(),
         Some(crate::types::AuthMethod::Header)
     );
     assert_eq!(
-        reloaded.servers["test"].api_mode,
+        reloaded.servers["test"].discovered_mode(),
         Some(crate::types::ApiMode::Rest)
     );
     assert_eq!(
-        reloaded.servers["test"].server_version.as_deref(),
+        reloaded.servers["test"]
+            .discovery_for(&server.uri())
+            .unwrap()
+            .server_version
+            .as_deref(),
         Some("5.1.2")
     );
 }
@@ -174,8 +178,17 @@ async fn credentialless_named_server_persists_api_mode_without_auth_method() {
     let reloaded = load_config(&config_path);
     let srv = &reloaded.servers["test"];
     assert_eq!(srv.auth_method, None);
-    assert_eq!(srv.api_mode, Some(crate::types::ApiMode::Rest));
-    assert_eq!(srv.server_version.as_deref(), Some("5.1.2"));
+    assert_eq!(
+        srv.discovered_mode().or(srv.api_mode),
+        Some(crate::types::ApiMode::Rest)
+    );
+    assert_eq!(
+        srv.discovery_for(&srv.url)
+            .unwrap()
+            .server_version
+            .as_deref(),
+        Some("5.1.2")
+    );
 
     let requests = server.received_requests().await.unwrap();
     assert_eq!(requests.len(), 1);
@@ -221,7 +234,7 @@ async fn token_server_detects_without_auth_and_uses_rest() {
     assert_eq!(client.auth_mode(), crate::types::AuthMode::Token);
     let reloaded = load_config(&config_path);
     assert_eq!(
-        reloaded.servers["token"].api_mode,
+        reloaded.servers["token"].discovered_mode(),
         Some(crate::types::ApiMode::Rest)
     );
     assert!(reloaded.servers["token"].auth_method.is_none());
@@ -485,10 +498,14 @@ async fn connect_client_partial_cache_preserves_stamped_auth_method() {
     let tmp = tempfile::TempDir::new().unwrap();
     // Cache says "header" and is stamped; live detection will reject header
     // (401) and accept query_param (200). The cached "header" must survive.
+    let endpoint = mock.uri();
     let config_path = write_config(
         &tmp,
-        &mock.uri(),
-        "auth_method = \"header\"\nauth_method_source = \"differential-probe\"",
+        &endpoint,
+        &format!(
+            "[servers.test.discovery]\nurl = '{endpoint}'\ngeneration = 1\n\
+             auth_method = 'header'\nauth_method_source = 'differential-probe'"
+        ),
     );
     mount_header_rejecting_mocks(&mock).await;
 
@@ -502,13 +519,16 @@ async fn connect_client_partial_cache_preserves_stamped_auth_method() {
     let reloaded = load_config(&config_path);
     let srv = &reloaded.servers["test"];
     assert_eq!(
-        srv.auth_method,
+        srv.reusable_auth_method(),
         Some(crate::types::AuthMethod::Header),
         "a stamped auth_method must not be overwritten by re-detection"
     );
-    assert_eq!(srv.api_mode, Some(crate::types::ApiMode::Rest));
     assert_eq!(
-        srv.auth_method_source.as_deref(),
+        srv.discovered_mode().or(srv.api_mode),
+        Some(crate::types::ApiMode::Rest)
+    );
+    assert_eq!(
+        srv.displayed_auth().1,
         Some(crate::config::AUTH_METHOD_SOURCE_DETECTED),
         "the stamp must survive a partial-cache re-detection that skips auth"
     );
@@ -543,12 +563,12 @@ async fn connect_client_redetects_unstamped_auth_method_and_stamps_it() {
     let reloaded = load_config(&config_path);
     let srv = &reloaded.servers["test"];
     assert_eq!(
-        srv.auth_method,
+        srv.reusable_auth_method(),
         Some(crate::types::AuthMethod::QueryParam),
         "an unstamped auth_method must be re-detected, not trusted"
     );
     assert_eq!(
-        srv.auth_method_source.as_deref(),
+        srv.displayed_auth().1,
         Some(crate::config::AUTH_METHOD_SOURCE_DETECTED),
         "re-detection must stamp the value so the next connect is cached"
     );
@@ -650,7 +670,7 @@ async fn connect_client_never_overwrites_a_pinned_auth_method() {
     let reloaded = load_config(&config_path);
     let srv = &reloaded.servers["test"];
     assert_eq!(
-        srv.auth_method,
+        srv.reusable_auth_method(),
         Some(crate::types::AuthMethod::Header),
         "a pinned auth_method must never be re-detected"
     );
@@ -731,9 +751,21 @@ async fn connect_client_partial_cache_redetects_api_mode() {
     // Verify api_mode + version got persisted but auth_method stayed Header
     let reloaded = load_config(&config_path);
     let srv = &reloaded.servers["test"];
-    assert_eq!(srv.auth_method, Some(crate::types::AuthMethod::Header));
-    assert_eq!(srv.api_mode, Some(crate::types::ApiMode::Rest));
-    assert_eq!(srv.server_version.as_deref(), Some("5.1.2"));
+    assert_eq!(
+        srv.reusable_auth_method(),
+        Some(crate::types::AuthMethod::Header)
+    );
+    assert_eq!(
+        srv.discovered_mode().or(srv.api_mode),
+        Some(crate::types::ApiMode::Rest)
+    );
+    assert_eq!(
+        srv.discovery_for(&srv.url)
+            .unwrap()
+            .server_version
+            .as_deref(),
+        Some("5.1.2")
+    );
 }
 
 /// Cached-path connect should probe TLS via a HEAD request whenever
@@ -937,4 +969,80 @@ async fn tls_insecure_acknowledgment_anonymous_warning_contract() {
         );
         assert!(output.contains("created Bugzilla client"), "{output}");
     }
+}
+
+#[tokio::test]
+async fn discovery_legacy_read_only_survives_an_unrelated_canonical_write() {
+    let mock = MockServer::start().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let config_path = write_credentialless_config(
+        &tmp,
+        &mock.uri(),
+        "api_mode = 'rest'\nserver_version = '5.2'",
+    );
+    crate::config::Config::update_locked_at(Some(&config_path), |config| {
+        config.default_server = Some("test".into());
+        Ok(())
+    })
+    .unwrap();
+
+    Mock::given(method("GET"))
+        .and(path("/rest/version"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"version":"5.2"})),
+        )
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let before = std::fs::read(&config_path).unwrap();
+    let (capture, guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+    crate::config::set_fail_after_temp(true);
+    let result = super::connect_and_configure(&ctx_at(&config_path, None)).await;
+    crate::config::set_fail_after_temp(false);
+    drop(guard);
+
+    assert!(result.is_ok(), "{:?}", result.err());
+    assert!(capture
+        .output()
+        .contains("could not record re-detected auth or version settings"));
+    assert_eq!(std::fs::read(&config_path).unwrap(), before);
+}
+
+#[tokio::test]
+async fn discovery_connection_policy_refreshes_version_with_a_pin() {
+    use crate::types::{ApiMode, AuthMethod};
+
+    let mock = MockServer::start().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let config_path = write_config(
+        &tmp,
+        &mock.uri(),
+        "api_mode = 'rest'\nserver_version = '5.2'\n\
+         auth_method = 'header'\nauth_method_source = 'pinned'",
+    );
+    Mock::given(method("GET"))
+        .and(path("/rest/whoami"))
+        .respond_with(ResponseTemplate::new(404))
+        .expect(0)
+        .mount(&mock)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/rest/version"))
+        .and(wiremock::matchers::header("X-BUGZILLA-API-KEY", "test-key"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"version":"5.2"})),
+        )
+        .expect(1)
+        .mount(&mock)
+        .await;
+
+    super::connect_and_configure(&ctx_at(&config_path, None))
+        .await
+        .unwrap();
+    let saved = load_config(&config_path);
+    let profile = &saved.servers["test"];
+    assert_eq!(profile.pinned_auth_method(), Some(AuthMethod::Header));
+    let discovery = profile.discovery_for(&mock.uri()).unwrap();
+    assert_eq!(discovery.version(), Some((ApiMode::Rest, "5.2")));
+    assert_eq!(discovery.auth_method, None);
 }

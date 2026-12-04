@@ -1,3 +1,4 @@
+pub(crate) use auth::detect_version_with_auth_method;
 pub(crate) mod attachment_stream;
 pub(crate) mod auth;
 pub(crate) use auth::{

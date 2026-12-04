@@ -2328,9 +2328,10 @@ from `"header"` to `"query_param"` in the named server's TOML entry and keep
 Fresh unpinned profiles use existing auth detection.
 
 The `Auth Source` field (`auth_method_source` in JSON) displays `pinned`, `detected`, or
-`unstamped`. The persisted marker for an explicit pin is also `pinned`. Detection stores a
-generation marker in TOML. Copying the display label `detected` into the file would cause
-bzr to probe again on its next connection.
+`unstamped`. An explicit pin keeps the `pinned` marker in the server's profile. Confirmed detection
+writes `auth_method_source = "differential-probe"` in that profile's `discovery` table.
+Copying the display label `detected` into the file would cause bzr to probe again on its
+next connection.
 
 ```bash
 bzr config show
@@ -3164,13 +3165,16 @@ api_key_env = "MOZILLA_BZ_API_KEY"
 url = "https://bugzilla.example.com"
 api_key = "old-server-key"
 email = "you@example.com"
-auth_method = "query_param"               # auto-detected: header or query_param
-auth_method_source = "differential-probe" # provenance of auth_method: "differential-probe"
-                                          # when bzr detected it, "pinned" when --auth-method
-                                          # set it. Absent or unrecognised means bzr re-probes
-                                          # auth_method once on the next credentialed connect.
-api_mode = "hybrid"        # auto-detected: rest, xmlrpc, or hybrid
-server_version = "5.0.4"   # auto-detected (absent if version endpoint unavailable)
+# Optional operator override. Omit to use the transport detected from this endpoint.
+# api_mode = "hybrid"
+
+[servers.older.discovery]
+url = "https://bugzilla.example.com"
+generation = 1
+auth_method = "query_param"
+auth_method_source = "differential-probe"
+api_mode = "hybrid"
+server_version = "5.0.4"
 
 # Self-hosted with a private CA — pin the CA file so a compromised public
 # CA cannot mint a cert for this hostname. tls_insecure is mutually
@@ -3204,6 +3208,18 @@ component = "Triage"
 priority = "P1"
 severity = "critical"
 ```
+
+bzr uses discovery only while its URL matches the profile URL and its generation is supported.
+The next operation that writes config converts older flat discovery entries. Reads and skipped
+writes leave the file bytes intact. A mode saved by itself or a legacy mode that differs from what
+the older version detector would choose stays as an override. A matching flat mode and version is
+ambiguous, so bzr probes again. To keep an intentionally selected matching mode, remove the flat
+`server_version` before the first rewrite. `--api` selects a mode for one invocation.
+
+Auth chosen with `config set-server --auth-method` stays in the profile with source `pinned`.
+The prior legacy method is kept only until a confirmed probe can report a change. If you run an
+older bzr that may write this file, use a separate copy and keep the canonical config for the
+newer client. Older versions can overwrite an explicit mode during discovery.
 
 ---
 

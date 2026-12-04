@@ -1747,16 +1747,24 @@ default_server = "primary"
 [servers.primary]
 url = "{url}"
 api_key = "{primary_key}"
+api_mode = "rest"
+
+[servers.primary.discovery]
+url = "{url}"
+generation = 1
 auth_method = "header"
 auth_method_source = "{auth_source}"
-api_mode = "rest"
 
 [servers.secondary]
 url = "{url}"
 api_key = "{secondary_key}"
+api_mode = "rest"
+
+[servers.secondary.discovery]
+url = "{url}"
+generation = 1
 auth_method = "header"
 auth_method_source = "{auth_source}"
-api_mode = "rest"
 "#,
             url = mock.uri(),
             auth_source = bzr::config::AUTH_METHOD_SOURCE_DETECTED,
