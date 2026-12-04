@@ -29,7 +29,7 @@ fn main() -> io::Result<()> {
 }
 
 fn checkout_sha(manifest_dir: &Path) -> Option<String> {
-    if !manifest_dir.join(".git").exists() {
+    if checkout_entry_absent(manifest_dir) {
         return None;
     }
     if let Some((git_dir, common_dir)) = checkout_dirs(manifest_dir) {
@@ -52,6 +52,13 @@ fn checkout_sha(manifest_dir: &Path) -> Option<String> {
         retry_git_lookup();
         None
     }
+}
+
+fn checkout_entry_absent(manifest_dir: &Path) -> bool {
+    manifest_dir
+        .join(".git")
+        .symlink_metadata()
+        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
 }
 
 fn retry_git_lookup() {
