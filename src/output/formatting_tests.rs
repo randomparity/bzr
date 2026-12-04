@@ -177,6 +177,55 @@ fn projected_resource_pattern_trims_each_ndjson_element() {
 }
 
 #[test]
+fn json_formatting_preserves_exact_bytes() {
+    use crate::validation::fields::FieldProjection;
+    use serde_json::json;
+
+    let data = json!({"clé\u{61c}": {"note": "é\u{202e}👩‍💻\u{2069}"}});
+    let mut pretty = Vec::new();
+    write_json(&data, &mut pretty);
+    let expected = format!(
+        concat!(
+            "{{\n  \"schema_version\": \"{}\",\n  \"data\": {{\n",
+            "    \"clé\\u061c\": {{\n      \"note\": \"é\\u202e👩‍💻\\u2069\"\n    }}\n",
+            "  }}\n}}\n",
+        ),
+        crate::output::SCHEMA_VERSION,
+    );
+    assert_eq!(pretty, expected.as_bytes());
+
+    let rows = [
+        json!({"id": 7, "details": data, "extra": "first"}),
+        json!({"id": 3, "details": {"note": "مرحبا"}, "extra": "second"}),
+    ];
+    let projection =
+        FieldProjection::resolve(Some("id,details"), None, &["id", "details", "extra"]).unwrap();
+    let mut ndjson = Vec::new();
+    write_formatted_projected(
+        &rows,
+        OutputFormat::Ndjson,
+        &projection,
+        &mut ndjson,
+        |_, _| {},
+    );
+    assert_eq!(
+        ndjson,
+        concat!(
+            "{\"id\":7,\"details\":{\"clé\\u061c\":{\"note\":\"é\\u202e👩‍💻\\u2069\"}}}\n",
+            "{\"id\":3,\"details\":{\"note\":\"مرحبا\"}}\n",
+        )
+        .as_bytes(),
+    );
+}
+
+#[test]
+fn public_escaper_returns_owned_json() {
+    let escape: fn(&str) -> String = crate::output::escape_json_bidi;
+    assert_eq!(escape("\"é\u{202e}👩‍💻\""), r#""é\u202e👩‍💻""#);
+    assert_eq!(escape("\"مرحبا\""), "\"مرحبا\"");
+}
+
+#[test]
 fn write_records_or_empty_prints_empty_message() {
     let items: Vec<serde_json::Value> = Vec::new();
     let mut buf = Vec::new();
