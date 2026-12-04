@@ -27,7 +27,7 @@ pub(super) fn handle(
 
     Config::update_locked_at(ctx.config_path_override(), |config| {
         let Some(template) = config.templates.get_mut(name.as_str()) else {
-            return Err(BzrError::config(format!("template '{name}' not found")));
+            return Err(crate::commands::runtime::saved::missing("template", name));
         };
         template.merge_from(&fields.to_template());
         for field in clear {

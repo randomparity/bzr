@@ -32,6 +32,14 @@ pub enum UserDetailLevel {
 }
 
 impl UserDetailLevel {
+    pub(crate) const fn from_details(details: bool) -> Self {
+        if details {
+            Self::Detailed
+        } else {
+            Self::Basic
+        }
+    }
+
     const fn include_fields(self) -> &'static str {
         match self {
             Self::Basic => USER_FIELDS_BASIC,
