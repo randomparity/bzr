@@ -95,6 +95,8 @@ class CargoArtifactTests(unittest.TestCase):
             "#!/usr/bin/env python3\nimport os, sys, json\n"
             'open("observed.json", "w").write(json.dumps([os.getenv("SETTING"), '
             'os.environ["PATH"], sys.argv[1:]]))\n'
+            'with open("cargo-env.jsonl", "a") as log:\n'
+            '    print(json.dumps([os.getenv("CARGO"), os.getenv("SETTING"), sys.argv[1:]]), file=log)\n'
             'print(json.dumps({"reason": "compiler-artifact", "target": {"name": "bzr"}, '
             '"executable":os.environ["TEST_ARTIFACT"]}))\n'
             'sys.exit(int(os.getenv("TEST_CARGO_EXIT", "0")))\n'
@@ -104,7 +106,20 @@ class CargoArtifactTests(unittest.TestCase):
             f'PATH=/prefix:$$PATH SETTING="$(PROFILE)" "{cargo}" "one argument"'
         )
         self.env = dict(
-            {k: v for k, v in os.environ.items() if not k.startswith("BZR_NATIVE_")},
+            {
+                k: v
+                for k, v in os.environ.items()
+                if not k.startswith("BZR_NATIVE_")
+                and k
+                not in {
+                    "MAKEFLAGS",
+                    "MFLAGS",
+                    "GNUMAKEFLAGS",
+                    "MAKEOVERRIDES",
+                    "MAKEFILES",
+                    "MAKELEVEL",
+                }
+            },
             TEST_TARGET=str(self.target),
             TEST_ARTIFACT=str(self.binary),
             PYTHONPATH=str(real_scripts / "pybz"),
@@ -136,6 +151,55 @@ class CargoArtifactTests(unittest.TestCase):
             self.assertEqual(args[:3], ["one argument", "literal $PATH", "build"])
             if goal != "release":
                 self.assertEqual(args[-2:], ["--target-dir", str(self.target)])
+
+    def test_release_only_command_line_cargo_is_lazy_on_both_comparison_entries(self):
+        cargo = f"CARGO=$(if $(filter release,$@),{self.recipe},$(error unexpected CARGO in $@))"
+        for goal in ("functional-compare", "functional-compare-all"):
+            result = subprocess.run(
+                ["make", goal, cargo, "BZR_COMPARE_BIN=/bin/sh", "MAKEOVERRIDES="],
+                env=self.env,
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            setting, _, args = json.loads((self.root / "observed.json").read_text())
+            self.assertEqual(setting, "two words for release")
+            self.assertEqual(args[-2:], ["--target-dir", str(self.target)])
+
+    def test_combined_goals_keep_the_ordinary_release_and_build_environment(self):
+        cargo = f"CARGO=$(if $(filter functional-compare%,$@),$(error early CARGO),{self.recipe})"
+        log = self.root / "cargo-env.jsonl"
+
+        def run(*goals, explicit=True):
+            subprocess.run(
+                [
+                    "make",
+                    *goals,
+                    cargo,
+                    "BZR_COMPARE_BIN=" + ("/bin/sh" if explicit else ""),
+                ],
+                env=self.env,
+                cwd=self.root,
+                check=True,
+                capture_output=True,
+            )
+            values = [json.loads(line) for line in log.read_text().splitlines()]
+            log.unlink()
+            return values
+
+        ordinary = run("release", "build")
+        combined = run("functional-compare", "release", "build")
+        self.assertEqual(combined[1:], ordinary)
+        reverse = run("build", "release", "functional-compare")
+        self.assertEqual(reverse[:-1], list(reversed(ordinary)))
+
+        default = self.root / "target/release/bzr"
+        default.parent.mkdir(parents=True)
+        default.touch(mode=0o700)
+        implicit = run("functional-compare", "release", "build", explicit=False)
+        self.assertEqual([implicit[0], implicit[-1]], ordinary)
+        self.assertEqual(len(implicit), 3)
 
     def test_outer_make_preserves_environment_cargo_for_release(self):
         env = dict(self.env, CARGO=self.recipe)
