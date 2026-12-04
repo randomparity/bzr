@@ -1040,33 +1040,21 @@ async fn relayed_per_resource_refusal_makes_permissive_view_exit_zero_not_four()
     assert_eq!(parsed["failed"][0]["id"], "2");
 }
 
-/// The other direction of the same substitution, and the one that costs a user
-/// something: when the ORIGINAL 401 carries a suppressible per-resource code
-/// and the retry carries a non-suppressible one, a `--permissive` batch that
-/// previously completed now aborts. Relaying the server's true code is the
-/// decision (ADR 0057); this is its correct consequence, and it is recorded
-/// rather than discovered.
+/// ADR 0123 preserves the initial per-resource refusal in a permissive batch.
 #[tokio::test]
-async fn relayed_non_suppressible_code_makes_permissive_view_exit_four_not_zero() {
+async fn initial_policy_refusal_is_suppressed_in_permissive_view() {
     let (mock, _tmp, config_path) = crate::test_helpers::setup_isolated_env().await;
     Mock::given(method("GET"))
         .and(path("/rest/bug/1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(view_ok_bug_body(1, "first")))
         .mount(&mock)
         .await;
-    mount_auth_fallback_on(
-        &mock,
-        "/rest/bug/2",
-        ResponseTemplate::new(401).set_body_json(bugzilla_error(
-            102,
-            "You are not authorized to access bug #2",
-        )),
-        ResponseTemplate::new(401).set_body_json(bugzilla_error(
-            120,
-            "you are not allowed to restrict bugs to this group",
-        )),
-    )
-    .await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug/2"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(bugzilla_error(102, "refused")))
+        .expect(1)
+        .mount(&mock)
+        .await;
 
     let action = permissive_view_action(&["1", "2"]);
     let mut io = crate::test_helpers::CapturedIo::new();
@@ -1081,12 +1069,151 @@ async fn relayed_non_suppressible_code_makes_permissive_view_exit_four_not_zero(
         &mut io.writers(),
     )
     .await;
-    let Err(err) = outcome else {
-        panic!("a relayed non-suppressible code must abort the batch");
-    };
-    assert_eq!(err.exit_code(), 4);
-    match err {
-        BzrError::Api { code, .. } => assert_eq!(code, 120),
-        other => panic!("expected the relayed Api 120, got {other:?}"),
+    outcome.unwrap();
+    let data = crate::test_helpers::json_envelope_data(io.out_str());
+    assert_eq!(data["failed"][0]["id"], "2");
+}
+
+#[tokio::test]
+async fn initial_auth_code_selects_alternate_only_for_authentication_errors() {
+    for (code, alternate) in [
+        (102, false),
+        (299, false),
+        (300, true),
+        (399, true),
+        (400, false),
+        (410, true),
+    ] {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(401).set_body_json(bugzilla_error(code, "first")))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&mock)
+            .await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"ok": true})))
+            .expect(u64::from(alternate))
+            .mount(&mock)
+            .await;
+        let result = test_client(&mock.uri()).get_json_value("bug/1").await;
+        if alternate {
+            assert_eq!(result.unwrap()["ok"], true);
+        } else {
+            assert!(
+                matches!(result, Err(BzrError::Api { code: actual, message })
+                if actual == code && message == "first")
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn initial_positional_array_remains_eligible_and_keeps_original_error() {
+    let mock = MockServer::start().await;
+    mount_auth_fallback(
+        &mock,
+        ResponseTemplate::new(401).set_body_json(serde_json::json!([true, 102, "original"])),
+        login_required(),
+    )
+    .await;
+    let err = test_client(&mock.uri())
+        .get_json_value("bug/1")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, BzrError::Api { code: 102, message } if message == "original"));
+}
+
+#[tokio::test]
+async fn initial_auth_refusal_is_reclassified_after_a_transient_retry() {
+    let mock = MockServer::start().await;
+    for response in [
+        login_required(),
+        ResponseTemplate::new(429).insert_header("Retry-After", "0"),
+        ResponseTemplate::new(401).set_body_json(bugzilla_error(102, "last")),
+    ] {
+        Mock::given(method("GET"))
+            .respond_with(response)
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&mock)
+            .await;
+    }
+    let mut client = test_client(&mock.uri());
+    client.set_retry_max(1);
+    let err = client.get_json_value("bug/1").await.unwrap_err();
+    assert!(matches!(err, BzrError::Api { code: 102, message } if message == "last"));
+    assert_eq!(mock.received_requests().await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn initial_oversized_auth_refusal_preserves_status() {
+    let mock = MockServer::start().await;
+    let limit = crate::http::MAX_RESPONSE_BODY_BYTES;
+    let body = vec![b' '; usize::try_from(limit).unwrap() + 1];
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(401).set_body_bytes(body))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let err = test_client(&mock.uri())
+        .get_json_value("bug/1")
+        .await
+        .unwrap_err();
+    assert!(matches!(err,
+        BzrError::ResponseTooLarge { operation, limit_bytes, status: Some(401) }
+        if operation == "error response" && limit_bytes == limit));
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the disposable HTTP fixture needs no client credential context"
+)]
+async fn initial_or_alternate_interrupted_body_returns_the_initial_error() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    for truncate_initial in [true, false] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = async move {
+            let responses = if truncate_initial { 1 } else { 2 };
+            for index in 0..responses {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut stream = BufReader::new(stream);
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    let read = stream.read_line(&mut line).await.unwrap();
+                    assert_ne!(read, 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let (body, length) = if index == 0 && !truncate_initial {
+                    let body = r#"{"error":true,"code":410,"message":"first"}"#;
+                    (body, body.len())
+                } else {
+                    ("x", 3)
+                };
+                let reply = format!("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: {length}\r\n\r\n{body}");
+                stream.get_mut().write_all(reply.as_bytes()).await.unwrap();
+            }
+        };
+        let mut client = test_client(&format!("http://{address}"));
+        client.set_retry_max(1);
+        let fixture = tokio::spawn(server);
+        let err = client.get_json_value("bug/1").await.unwrap_err();
+        tokio::time::timeout(std::time::Duration::from_secs(8), fixture)
+            .await
+            .unwrap()
+            .unwrap();
+        if truncate_initial {
+            assert!(
+                matches!(err, BzrError::HttpStatus { status: 401, body } if body.contains("failed to read"))
+            );
+        } else {
+            assert!(matches!(err, BzrError::Api { code: 410, message } if message == "first"));
+        }
     }
 }
