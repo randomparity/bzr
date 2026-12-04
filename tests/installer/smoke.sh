@@ -17,15 +17,15 @@ trap cleanup EXIT
 
 mkfixtures() {
   # $1 = fixtures dir, $2 = tag, $3 = target, $4 = smoke exit status (optional)
+  # $5 = interpreter (optional, omit to exercise the shell's executable-text fallback)
   fix="$1"
   tag="$2"
   target="$3"
   staging="bzr-$tag-$target"
   mkdir -p "$fix/$staging"
   {
-    # The zero-exit fixture also exercises the shell's executable-text fallback.
-    if [ "${4:-0}" != "0" ]; then
-      printf '%s\n' '#!/bin/sh'
+    if [ -n "${5:-}" ]; then
+      printf '#!%s\n' "$5"
     fi
     cat <<'STUB'
 [ "$#" -eq 1 ] && [ "$1" = "--version" ] || exit 82
@@ -86,15 +86,16 @@ test_success_path() {
 }
 
 test_smoke_failure() {
-  td="$WORKDIR/smoke-failure"
+  case_name="$1"
+  td="$WORKDIR/$case_name"
   fixtures="$td/releases/v0.0.0-test"
   install_dir="$td/test bin"
   target="$(detect_native_target)"
   if [ -z "$target" ]; then
-    echo "smoke: skipping smoke_failure on unsupported host" >&2
+    echo "smoke: skipping $case_name on unsupported host" >&2
     return 0
   fi
-  mkfixtures "$fixtures" "v0.0.0-test" "$target" 81
+  mkfixtures "$fixtures" "v0.0.0-test" "$target" "$2" "$3"
 
   rc=0
   BZR_BASE_URL="file://$td/releases" \
@@ -110,7 +111,7 @@ test_smoke_failure() {
     cat "$td/output" >&2
     return 1
   fi
-  echo "smoke: smoke_failure OK"
+  echo "smoke: $case_name OK"
 }
 
 test_checksum_mismatch() {
@@ -212,7 +213,8 @@ test_missing_dep() {
 
 test_success_path success_path '' 0
 test_success_path skip_smoke 1 81
-test_smoke_failure
+test_smoke_failure smoke_failure 81 /bin/sh
+test_smoke_failure launch_failure 0 "$WORKDIR/missing-interpreter"
 test_checksum_mismatch
 test_unsupported_target
 test_missing_dep
