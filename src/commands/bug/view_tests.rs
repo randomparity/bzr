@@ -800,6 +800,22 @@ fn emit_web_non_interactive_prints_every_url() {
 }
 
 #[test]
+fn emit_web_quiet_skips_browser_on_interactive_stdout() {
+    use crate::output::writers::{TableWidth, Writers};
+
+    let mut sink = std::io::sink();
+    let mut err = Vec::new();
+    let mut writers = Writers::quiet(&mut sink, &mut err, TableWidth::default());
+    super::emit_web(
+        &["https://example.com/".into()],
+        true,
+        |_| panic!("quiet invocation launched the browser"),
+        &mut writers,
+    );
+    assert!(err.is_empty());
+}
+
+#[test]
 fn emit_web_interactive_success_is_silent() {
     let urls = vec!["https://bz.example.com/show_bug.cgi?id=1".to_string()];
     let mut io = crate::test_helpers::CapturedIo::new();

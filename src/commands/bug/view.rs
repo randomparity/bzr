@@ -162,6 +162,9 @@ fn emit_web<F>(urls: &[String], interactive: bool, open_fn: F, w: &mut Writers<'
 where
     F: Fn(&str) -> std::io::Result<()>,
 {
+    if w.stdout_suppressed() {
+        return;
+    }
     for url in urls {
         if interactive {
             if let Err(e) = open_fn(url) {
