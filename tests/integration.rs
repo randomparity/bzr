@@ -2747,6 +2747,36 @@ async fn json_output_carries_exactly_one_envelope() {
     }
 }
 
+#[tokio::test]
+async fn schema_cli_publishes_all_checked_in_documents() {
+    let schema_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("schemas");
+    let mut expected_names = Vec::new();
+    for entry in std::fs::read_dir(&schema_dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "json")
+        {
+            expected_names.push(path.file_stem().unwrap().to_str().unwrap().to_owned());
+        }
+    }
+    expected_names.sort_unstable();
+
+    let (result, output) = dispatch_cli_with_output(None, &["bzr", "schema", "--json"]).await;
+    result.expect("list the published schemas");
+    let names: Vec<String> =
+        serde_json::from_value(bzr::test_helpers::json_envelope_data(&output)).unwrap();
+    assert_eq!(names, expected_names);
+
+    for name in expected_names {
+        let path = schema_dir.join(format!("{name}.json"));
+        let expected_body = std::fs::read_to_string(&path).unwrap();
+        let (result, body) = dispatch_cli_with_output(None, &["bzr", "schema", &name]).await;
+        assert!(result.is_ok(), "schema {name} should succeed: {result:?}");
+        assert_eq!(body, expected_body, "schema {name} differs from its file");
+    }
+}
+
 /// An unknown shell name is rejected at parse time (clap value enum),
 /// before any dispatch happens.
 #[tokio::test]
