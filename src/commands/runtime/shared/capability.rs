@@ -203,7 +203,7 @@ fn known_capabilities() -> Vec<String> {
     known
 }
 
-/// Cache the probed extension list under the config lock, returning whether the cache backs it.
+/// Cache the probed extension list under the config lock, returning whether it was written.
 ///
 /// Best-effort: a server removed concurrently, or a config that cannot be
 /// written, costs one extra probe next time and is not worth failing a
@@ -219,7 +219,7 @@ fn persist_extensions(
     names: &[String],
 ) -> bool {
     let server_name = server.name;
-    let mut backed = false;
+    let mut wrote = false;
     let result = Config::update_locked_if_at(config_path, ConfigValidation::Required, |config| {
         let Some(cache) = config
             .servers
@@ -234,14 +234,14 @@ fn persist_extensions(
             Some(known_capabilities()),
         );
         change.set(&mut cache.server_extensions, Some(names.to_vec()));
-        backed = true;
+        wrote = change == ConfigChange::Write;
         Ok(change)
     });
     if let Err(error) = result {
         tracing::debug!("could not cache server extensions for '{server_name}': {error}");
         return false;
     }
-    backed
+    wrote
 }
 
 fn unsupported(subject: &Subject<'_>, cache_key: Option<&str>) -> BzrError {

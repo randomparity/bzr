@@ -608,6 +608,37 @@ server_extensions_known = ["ExternalBugs", "RedHat"]
     assert_eq!(std::fs::read_to_string(&config_path).unwrap(), REPLACEMENT);
 }
 
+#[tokio::test]
+async fn capability_refusal_omits_clear_hint_after_concurrent_cache_skip() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    let ctx = ctx(&config_path);
+    let client = connect_and_configure(&ctx).await.unwrap();
+    let url = mock.uri();
+    let legacy = format!(
+        "default_server = 'test'\n[servers.test]\nurl = '{url}'\napi_mode = 'rest'\n\
+         server_extensions_url = '{url}'\nserver_extensions = []\n\
+         server_extensions_known = ['ExternalBugs', 'RedHat']\n"
+    );
+    let path_during_probe = config_path.clone();
+    let legacy_during_probe = legacy.clone();
+    Mock::given(method("GET"))
+        .and(path("/rest/extensions"))
+        .respond_with(move |_: &wiremock::Request| {
+            std::fs::write(&path_during_probe, &legacy_during_probe).unwrap();
+            ResponseTemplate::new(200).set_body_json(extensions_body(&[]))
+        })
+        .expect(1)
+        .mount(&mock)
+        .await;
+
+    let error = require_server_capability(&ctx, &client, RED_HAT_EXTENSION, "saved search")
+        .await
+        .unwrap_err();
+    assert_eq!(error.exit_code(), 15);
+    assert!(!error.to_string().contains("This answer is cached"));
+    assert_eq!(std::fs::read_to_string(&config_path).unwrap(), legacy);
+}
+
 #[test]
 fn repeated_cache_write_preserves_capability_config_bytes() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -624,14 +655,22 @@ fn repeated_cache_write_preserves_capability_config_bytes() {
          server_extensions_known = ['ExternalBugs', 'RedHat']\n"
     );
     let path = crate::test_helpers::write_config_to(&tmp, &config);
-    assert!(super::persist_extensions(Some(&path), &server, url, &names));
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), config);
+    let equivalent_endpoint = config.replace(
+        "server_extensions_url = 'https://example.test/'",
+        "server_extensions_url = 'https://example.test'",
+    );
+    for unchanged in [&config, &equivalent_endpoint] {
+        std::fs::write(&path, unchanged).unwrap();
+        assert!(!super::persist_extensions(
+            Some(&path),
+            &server,
+            url,
+            &names
+        ));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), *unchanged);
+    }
 
     for stale in [
-        config.replace(
-            "server_extensions_url = 'https://example.test/'",
-            "server_extensions_url = 'https://example.test'",
-        ),
         config.replace("['ExternalBugs', 'RedHat']", "['RedHat']"),
         config.replace("server_extensions = ['RedHat']", "server_extensions = []"),
     ] {
