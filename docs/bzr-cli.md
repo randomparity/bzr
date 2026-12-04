@@ -791,6 +791,7 @@ Show bugs related to the authenticated user. Defaults to bugs assigned to you.
 bzr bug my                    # bugs assigned to me
 bzr bug my --created          # bugs I created
 bzr bug my --cc               # bugs I'm CC'd on
+bzr bug my --created --cc     # bugs I filed or am CC'd on, each listed once
 bzr bug my --all              # all of the above
 bzr bug my --status NEW --limit 20
 bzr bug my --product Core --target-milestone 5.0 --changed-since 2026-04-01
