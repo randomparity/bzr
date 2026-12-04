@@ -14,7 +14,8 @@ lock and writes success after persistence. Share the missing-name error where th
 same noun and name currently produce the same message. Remove the six migrated leaf
 handlers and attach their command tests to the owning modules.
 Keep save and update validation, query URL handling and template defaults in their
-own commands. Query save validates inside the lock and template save validates first.
+own commands. Query save parses dates before locking, then builds and validates the query under
+the lock. Template save validates before locking.
 Use the insert result to distinguish a new entry from an overwrite. Query update
 checks existence before rejecting an empty change and template update does the reverse.
 Preserve the query and template models, writers and storage layout.
@@ -43,7 +44,7 @@ and table layouts. Existing commands accept the same flags and require the same 
 - focused-test: Exercise query and template list, show and delete through dispatch,
   including both resource kinds under the same name. With an invalid server in parseable
   config, a missing delete reports the missing name first. Show and existing delete
-  report the config error. Failed deletes leave bytes intact and stdout empty.
+  report the config error. Both delete failures in this fixture leave bytes intact and stdout empty.
   Verify existing save, overwrite, update and query execution behavior.
 - focused-test: Check basic and detailed table output, projected JSON and NDJSON,
   both request filters and include_fields values. Invalid JSON/NDJSON projection wins
