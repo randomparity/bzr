@@ -1,6 +1,5 @@
 CARGO ?= cargo
 RUST_MIN_VERSION := 1.89.0
-BZR_COMPARE_BIN ?= $(CURDIR)/target/release/bzr
 
 .PHONY: setup check-rust ensure-components ensure-coverage-prereqs ensure-checksum-prereq ensure-mutants-prereq install-hooks \
         check-commit build release test test-verbose test-fast test-one coverage fmt clippy lint check-build-script check-test-layout check-functional-test-ids \
@@ -156,7 +155,7 @@ check-shell: ## Lint shell scripts (shellcheck + shfmt, POSIX and bash)
 	@command -v shellcheck >/dev/null || { echo "ERROR: shellcheck is required for this guard"; echo "  Install: brew install shellcheck  |  apt-get install shellcheck"; exit 1; }
 	@command -v shfmt >/dev/null || { echo "ERROR: shfmt is required for this guard"; echo "  Install: brew install shfmt  |  https://github.com/mvdan/sh/releases"; exit 1; }
 	shellcheck -s sh install.sh tests/installer/smoke.sh
-	shellcheck -s bash tools/*.sh tests/functional/compare-sha256.sh
+	shellcheck -s bash tools/*.sh tests/functional/compare-sha256.sh tests/functional/compare-executable.sh
 	# container-env.sh must stay in the shellcheck list below: lib.sh and
 	# setup-bugzilla.sh `source` it, and shellcheck only follows that
 	# (SC1091, info-only) when the sourced file is a listed input.
@@ -220,9 +219,12 @@ functional-test: functional-start ## Run functional tests against real Bugzilla
 # running -- which, since ADR 0067, happens only when that run set BZR_FUNC_KEEP
 # or the container was started by hand. The precise coupling is uncharacterised
 # (see ADR 0058); `reset` removes the variable for the price of a rebuild.
-functional-compare: release ## Compare bzr and python-bugzilla (recreates the container)
+functional-compare functional-compare-all: export CARGO := $(CARGO)
+functional-compare functional-compare-all: export BZR_COMPARE_BIN := $(BZR_COMPARE_BIN)
+functional-compare: $(if $(BZR_COMPARE_BIN),,release) ## Compare bzr and python-bugzilla (recreates the container)
+	bash tests/functional/compare-executable.sh
 	tests/functional/setup-bugzilla.sh reset
-	BZR_COMPARE_BIN="$(BZR_COMPARE_BIN)" tests/functional/run-compare.sh
+	tests/functional/run-compare.sh
 
 functional-stop: ## Stop and remove the Bugzilla container
 	tests/functional/setup-bugzilla.sh stop
@@ -246,9 +248,10 @@ functional-test-bz53: ## Run functional tests against Bugzilla 5.3 (master)
 functional-test-all: ## Run functional tests against all Bugzilla versions
 	tests/functional/run-all-versions.sh
 
-functional-compare-all: release ## Compare bzr and python-bugzilla on all versions
+functional-compare-all: $(if $(BZR_COMPARE_BIN),,release) ## Compare bzr and python-bugzilla on all versions
 	bash tests/functional/pybz/container-tests.sh
-	BZR_COMPARE_BIN="$(BZR_COMPARE_BIN)" tests/functional/run-compare-all.sh
+	python3 tests/functional/pybz/test_comparison_artifacts.py
+	tests/functional/run-compare-all.sh
 
 functional-compare-rhbz: release ## Run the isolated RHBZ core comparison
 	@status=0; \

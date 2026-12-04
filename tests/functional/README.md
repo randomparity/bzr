@@ -157,6 +157,32 @@ Clap-level mutual-exclusion and require-`--server-url` validation lives in
 
 Tests set `XDG_CONFIG_HOME` to a temp directory, so they never touch `~/.config/bzr/config.toml`.
 
+## Stock comparison executables
+
+Run `make functional-compare` for one server or `make functional-compare-all` for
+5.0, 5.2 and 5.3. The runner snapshots the native release for host commands and tries
+the same executable in the actual Linux python-bugzilla sidecar. Compatible Linux
+hosts use their selected executable throughout, including the authentication controls.
+
+On macOS, keep Docker Desktop or the Podman machine running and share the checkout
+with it. For a linked worktree, share the primary repository's Git directory too.
+The first incompatible executable triggers a Linux build from the current working
+sources with the project's pinned Rust toolchain, lockfile and default features plus
+`vendored-keyring`. Allow registry access and space for the Rust Bookworm image,
+Cargo dependencies and release output. Leave the sources stable during preparation.
+The three versions share a single pair and each sidecar checks its staged executable.
+
+`BZR_COMPARE_BIN` explicitly selects a file or a command on PATH. When the selected
+binary cannot execute in the sidecar, the runner must match its bytes to an independent
+standard native build of this checkout. Separate native builds can differ in byte content
+even when they report the same revision and use the same flags.
+Unset the override to use the checkout build, or use the selected release on a compatible
+Linux host. Compilation and provenance errors stop the run before any comparison phase.
+
+The builder prints the checkout- and platform-specific Cargo cache name. After the
+run, reclaim its two named volumes with `docker volume rm NAME-target NAME-registry`
+(or `podman volume rm`); replace NAME with the printed cache name. The runner removes the temporary native reference build for explicit selections.
+
 ## RHBZ Core Comparison
 
 `make functional-compare-rhbz` builds the pinned RHBZ image, runs the isolated
