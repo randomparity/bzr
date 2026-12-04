@@ -22,11 +22,16 @@ mkfixtures() {
   target="$3"
   staging="bzr-$tag-$target"
   mkdir -p "$fix/$staging"
-  cat >"$fix/$staging/bzr" <<'STUB'
-#!/bin/sh
+  {
+    # The zero-exit fixture also exercises the shell's executable-text fallback.
+    if [ "${4:-0}" != "0" ]; then
+      printf '%s\n' '#!/bin/sh'
+    fi
+    cat <<'STUB'
 [ "$#" -eq 1 ] && [ "$1" = "--version" ] || exit 82
 STUB
-  printf 'exit %s\n' "${4:-0}" >>"$fix/$staging/bzr"
+    printf 'exit %s\n' "${4:-0}"
+  } >"$fix/$staging/bzr"
   chmod 0755 "$fix/$staging/bzr"
   echo "fake LICENSE" >"$fix/$staging/LICENSE"
   echo "fake README" >"$fix/$staging/README.md"

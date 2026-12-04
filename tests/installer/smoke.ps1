@@ -113,8 +113,9 @@ function Test-SmokeFailure {
         $installedExe = Join-Path $installDir 'bzr.exe'
         $fixtureArgs = @{ Dir = $fixtures.FullName; Tag = 'v0.0.0-test'; Target = $target }
         $case = 'launch_failure'
+        $nativeStatus = 81
         if (-not $LaunchFailure) {
-            $fixtureArgs.ExecutableExitCode = 81
+            $fixtureArgs.ExecutableExitCode = $nativeStatus
             $case = 'native_exit'
         }
         Build-Fixture @fixtureArgs
@@ -137,6 +138,10 @@ function Test-SmokeFailure {
             -not $output.Contains("bzr installed at $installedExe but failed to run:") -or
             $output -match 'installed bzr to|is not on your PATH|Add bzr to your PATH') {
             throw "smoke: expected failure for $installedExe with exit 7, got $rc. $output"
+        }
+
+        if (-not $LaunchFailure -and -not $output.Contains("exited with status $nativeStatus")) {
+            throw "smoke: expected the executable to return $nativeStatus. $output"
         }
         [Console]::Error.WriteLine("smoke: $case OK")
     } finally {
