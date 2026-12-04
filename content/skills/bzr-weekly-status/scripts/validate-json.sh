@@ -9,7 +9,7 @@ fail() {
 [ "$#" -eq 1 ] || fail 2 invalid-input
 command -v python3 >/dev/null 2>&1 || fail 4 validation-unavailable
 status=0
-python3 -I - "$1" 2>/dev/null <<'PY' || status=$?
+python3 -I -S - "$1" >/dev/null 2>&1 <<'PY' || status=$?
 import json
 import os
 import stat

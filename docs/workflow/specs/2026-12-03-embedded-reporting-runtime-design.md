@@ -6,7 +6,9 @@
 claim `q1045-9bf29704`, full-spec M / fixed 250-line denominator. The operator authorized design
 of an installed Python 3.9 strict UTF-8/JSON step retaining the shared jq predicates. The operator
 subsequently authorized [implementation and verification](https://github.com/randomparity/bzr/issues/1045#issuecomment-7397278023),
-including the additional weekly prerequisite.
+including the additional weekly prerequisite. The operator also adopted the bounded
+[first-review corrections](https://github.com/randomparity/bzr/issues/1045#issuecomment-7397966632),
+including errno-preserving selector stat and verified macOS spool privacy before stdin.
 Prior code `968b8993` was unmergeable; its passing gates did not establish byte integrity.
 Exclusions stay #1044 installer, #1065 fixture classification and #1047 demos. ADR 0119 retains
 runtime ownership and delivery; ADRs 0018/0023 retain offline extraction and immutable publication.
@@ -59,7 +61,7 @@ Unicode-string check; do not rebuild records or canonicalize their values in Pyt
 continues to interpret the original, validated bytes. This is one syntax gate, not a second Bug model.
 
 The shell front door checks Python presence and version using isolated execution, then runs the fixed
-Python program as `python3 -I - "$FILE"` with a fixed here-document; only the argument supplies data.
+Python program as `python3 -I -S - "$FILE"` with a fixed here-document; only the argument supplies data.
 There are no project-local module imports or runtime package installations.
 It maps unexpected interpreter failures to unavailable. All owned callers first check that this
 installed helper is readable; an absent helper is unavailable rather than a data error from `sh`.
@@ -73,7 +75,7 @@ installed helper is readable; an absent helper is unavailable rather than a data
 
 The entrypoint never returns 1. Checked diagnostic writes and PIPE handling preserve that invariant.
 No raw document, exception representation, bug value or traceback is emitted. Invalid data, I/O and
-unavailable validation all stop the caller. Python startup output is suppressed by the front door;
+unavailable validation all stop the caller. Python stdout/stderr are suppressed by the front door and site startup is disabled;
 its fixed status diagnostic is authoritative.
 
 ## Actual installed consumer bindings
@@ -106,6 +108,16 @@ Owned file callers therefore perform the syntax gate; arbitrary external file ca
 The installed comparator instructions and repository fixture/installed runners are owned here.
 #1047 owns demo recipe reconciliation; do not claim demo compatibility before its owner updates them.
 Existing Python dependency-analysis programs retain their independent schemas and behavior.
+
+Snapshot file consumers also apply the existing prohibited-key predicate to every original member
+occurrence using structured jq streaming before semantic decoding or publication. Ordinary duplicate
+members keep their jq last-value semantics. The selector uses an errno-preserving Python stat for
+both input path roles before retaining the existing missing-entry and dangling-link policy.
+Fingerprinting verifies owner/mode on the new temporary directory before stdin. On macOS its private
+program removes ACLs from that owned directory and checks volume ownership through `getattrlist`;
+unverifiable privacy is 3, unavailable Python is 4. No temporary parent or installer is changed.
+Rendering applies escaping directly to fields in validated structured snapshots. Collection supplies
+`--limit 100 --paginate`, reaching an empty page even when the saved limit is absent or zero.
 
 The new prerequisite's absence is 4 at the shared step and its owned file callers. Selector 1 remains
 reserved for genuine no-match. Existing downstream jq/native error conventions are retained; this
@@ -147,8 +159,9 @@ scalar sequence yield the same existing jq canonical fingerprint; there is no NF
 Valid files retain their original bytes, including an optional BOM.
 Previously tolerated non-JSON numbers, malformed encoding or incomplete documents intentionally fail.
 Unavailable Python becomes a visible new operational failure for weekly-only users.
-`bzr skills install` extracts its embedded payload offline. Standalone offline installation needs a
+`bzr skills install` extracts its embedded payload offline. Standalone offline installation of its retained six core skills needs a
 local checkout/payload or local archive; its default remote bootstrap fetch requires network access.
+Standalone selection does not include reporting applications.
 Neither path provisions interpreters. Operator adoption is recorded above.
 
 Lone high-surrogate escapes already failed on the measured jq arms; lone low-surrogate escapes were
@@ -184,7 +197,11 @@ valid large numeric tokens and existing jq/parser depth boundaries. Assert exact
 unchanged source bytes and no usable output/baseline/publication for invalid cases.
 
 Cover missing/old Python, missing/unreadable validator, resource failure, input I/O, closed diagnostics
-and stdin-spool failure. Invoke the actual capture function under `if`/`||` and assert exact failure
+and stdin-spool failure. Prove inherited macOS read/search grants are removed before stdin and
+mock only the external volume API for error/ownership-disabled refusals. Preserve a disposable
+caller-directory sentinel when fixture allocation fails. Prove distinct projected pages and the
+empty terminator, shadowed prohibited members versus benign duplicates, future-version diagnostics
+and both rendering commands' exact Unicode. Invoke the actual capture function under `if`/`||` and assert exact failure
 status plus no fingerprint for malformed bytes that jq would normalize. Test a literal `-` capture
 against distinguishable stdin, relative paths and readable regular-file links. Replace process-
 substitution fixtures with private files. Test absent/failing hashers and require nonzero/no fingerprint. Repeat nonprivileged current/root symlink cases with trailing separators and

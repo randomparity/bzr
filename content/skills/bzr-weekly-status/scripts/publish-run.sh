@@ -34,6 +34,13 @@ script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 validator=$script_dir/validate-json.sh
 [ -f "$validator" ] && [ -r "$validator" ] || exit 4
 sh "$validator" "$staging/snapshot.json" || exit $?
+if ! jq --stream -en -L "$script_dir" '
+  include "report-contract";
+  reduce inputs as $event (true; . and ($event | permitted_stream_keys))
+' -- "$staging/snapshot.json" >/dev/null; then
+  printf 'publish-run: snapshot.json contains prohibited keys\n' >&2
+  exit 2
+fi
 if ! jq -se -L "$script_dir" 'include "report-contract"; one_document(.) | require_snapshot(.)' \
   "$staging/snapshot.json" >/dev/null; then
   echo "publish-run: snapshot.json does not match snapshot-v1.schema.json" >&2

@@ -19,6 +19,7 @@ fail() {
 }
 
 [ "$#" -eq 3 ] || fail 2 invalid-input arguments
+[ -n "$1" ] && [ -n "$2" ] || fail 2 invalid-input paths
 current=$1
 runs=$2
 case "$current" in /*) ;; *) current=./$current ;; esac
@@ -48,6 +49,17 @@ validate_bytes() {
   3) fail 3 io-error "$2" ;;
   *) fail 4 validation-unavailable "$2" ;;
   esac
+  status=0
+  jq --stream -en -L "$script_dir" '
+    include "report-contract";
+    reduce inputs as $event (true; . and ($event | permitted_stream_keys))
+  ' -- "$1" >/dev/null 2>&1 || status=$?
+  case "$status" in
+  0) ;;
+  2) fail 3 io-error "$2" ;;
+  1 | 4 | 5) fail 2 invalid-input "$2" ;;
+  *) fail 4 validation-unavailable "$2" ;;
+  esac
 }
 
 # The byte gate precedes every structured reader; native jq errors retain their mapping.
@@ -66,6 +78,37 @@ validate_current() {
   esac
 }
 
+# Preserve errno before applying the existing missing-entry and dangling-link policy.
+lookup_path() {
+  python3 -I -S - "$1" "$2" >/dev/null 2>&1 <<'PYTHON' || return $?
+import os
+import stat
+import sys
+
+try:
+    metadata = os.stat(sys.argv[1])
+except FileNotFoundError:
+    status = 11
+except NotADirectoryError:
+    status = 12
+except OSError:
+    status = 13
+else:
+    expected = stat.S_ISDIR if sys.argv[2] == "directory" else stat.S_ISREG
+    status = 0 if expected(metadata.st_mode) else 12
+sys.exit(status)
+PYTHON
+}
+
+lookup_status=0
+lookup_path "$current" file || lookup_status=$?
+case "$lookup_status" in
+0 | 11) ;;
+12) fail 2 invalid-input current-file ;;
+13) fail 3 io-error current-lookup ;;
+*) fail 4 validation-unavailable current-lookup ;;
+esac
+
 ancestor=$(dirname -- "$current")
 while [ ! -e "$ancestor" ]; do
   [ ! -L "$ancestor" ] || fail 3 io-error current-parent
@@ -78,6 +121,15 @@ if [ ! -f "$current" ]; then
 fi
 [ -r "$current" ] || fail 3 io-error current-read
 validate_current
+
+lookup_status=0
+lookup_path "$runs" directory || lookup_status=$?
+case "$lookup_status" in
+0 | 11) ;;
+12) fail 2 invalid-input runs-directory ;;
+13) fail 3 io-error runs-lookup ;;
+*) fail 4 validation-unavailable runs-lookup ;;
+esac
 
 # A missing root is absence only when all existing ancestors are searchable.
 ancestor=$runs

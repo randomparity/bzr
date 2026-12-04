@@ -263,7 +263,7 @@ expect_status 1 sh "$SCRIPTS/select-baseline.sh" "$WORK/current" "$WORK/empty-hi
 # Runtime and tool boundaries are mocked, never the byte/domain logic.
 mkdir "$WORK/runtime"
 cp "$SCRIPTS/"*.sh "$WORK/runtime/"
-for name in dirname mktemp cat rm jq sh python3 mkdir find grep; do
+for name in dirname mktemp cat rm jq sh python3 mkdir find grep uname chmod; do
   ln -s "$(command -v "$name")" "$WORK/bin/$name.real"
   [[ "$name" == python3 ]] || ln -s "$(command -v "$name")" "$WORK/bin/$name"
 done

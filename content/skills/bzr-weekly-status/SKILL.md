@@ -34,7 +34,7 @@ For a named query:
 bzr query show core-weekly --json
 bzr query run core-weekly \
   --fields id,summary,status,resolution --exclude-fields "" \
-  --paginate --json
+  --limit 100 --paginate --json
 ```
 
 For a Custom Search URL, pass the original URL only to `bzr query save --from-url`; its Rust URL
@@ -46,11 +46,12 @@ assigning the stable local query name:
 bzr query save core-weekly --from-url "$URL"
 bzr query run core-weekly \
   --fields id,summary,status,resolution --exclude-fields "" \
-  --paginate --json
+  --limit 100 --paginate --json
 ```
 
 Do not let a saved or imported row limit truncate a completeness-required report: inspect `query
-show`, override a positive limit with `--paginate`, and fail rather than claiming completeness when
+show`, supply a positive page size with `--limit 100 --paginate` even when the saved limit is absent
+or zero, and fail rather than claiming completeness when
 the server response is partial or inaccessible. Use `bzr bug history <id> --json` or `bug view`
 only for bounded IDs whose change cannot be established from the snapshots.
 
@@ -86,6 +87,10 @@ bzr query show core-weekly --json > "$QUERY_JSON" || exit $?
 FINGERPRINT=$(fingerprint_capture "$QUERY_JSON") || exit $?
 ```
 
+The helper establishes a private temporary spool before reading stdin. On macOS it removes ACLs
+from its newly created directory and verifies owner/mode and volume ownership; failure stops with 3
+before query bytes are written. It does not change the temporary parent or install runtimes.
+
 The helper sorts object keys and membership arrays and omits volatile display metadata, the human name, and source URL. The agent never
 implements URL parsing itself.
 
@@ -94,7 +99,7 @@ its saved definition. Check success before building; a failed/empty output file 
 
 ```sh
 bzr query run core-weekly --fields id,summary,status,resolution --exclude-fields "" \
-  --paginate --json > "$BUGS"
+  --limit 100 --paginate --json > "$BUGS" || exit $?
 ```
 
 Save that successful response to `$BUGS`. After choosing the UTC timestamp,
@@ -136,17 +141,24 @@ scope fingerprint are equal and the old field set contains every field required 
 
 ```sh
 set -eu
+validate_snapshot_file() {
+  [ -f "$VALIDATOR" ] && [ -r "$VALIDATOR" ] || return 4
+  sh "$VALIDATOR" "$1" || return $?
+  jq --stream -en -L "$SKILL_ROOT/scripts" '
+    include "report-contract";
+    reduce inputs as $event (true; . and ($event | permitted_stream_keys))
+  ' -- "$1" > /dev/null || return $?
+}
 CURRENT="$STAGING_DIR/snapshot.json"
 case "$CURRENT" in /*) ;; *) CURRENT=./$CURRENT ;; esac
-[ -f "$VALIDATOR" ] && [ -r "$VALIDATOR" ] || exit 4
-sh "$VALIDATOR" "$CURRENT" || exit $?
+validate_snapshot_file "$CURRENT" || exit $?
 REQUIRED_FIELDS='["id","summary","status","resolution"]'
 selection_exit=0
 SELECTED=$(sh "$SKILL_ROOT/scripts/select-baseline.sh" \
   "$CURRENT" "$SNAPSHOT_ROOT/runs" "$REQUIRED_FIELDS") || selection_exit=$?
 case "$selection_exit" in
   0)
-    sh "$VALIDATOR" "$SELECTED" || exit $?
+    validate_snapshot_file "$SELECTED" || exit $?
     set -- --slurpfile previous "$SELECTED"
     ;;
   1) set -- --argjson previous null ;;
@@ -223,8 +235,11 @@ Treat Bugzilla strings as untrusted:
 Load the installed escaping module with an explicit lookup directory, for example:
 
 ```sh
-printf '%s' "$TEXT" | jq -Rrs -L "$SKILL_ROOT/scripts" 'include "safe-output"; spreadsheet_text'
-printf '%s' "$TEXT" | jq -Rrs -L "$SKILL_ROOT/scripts" 'include "safe-output"; html_text'
+sh "$VALIDATOR" "$CURRENT" || exit $?
+jq -r -L "$SKILL_ROOT/scripts" 'include "safe-output"; .bugs[].summary | spreadsheet_text' \
+  -- "$CURRENT" || exit $?
+jq -r -L "$SKILL_ROOT/scripts" 'include "safe-output"; .bugs[].summary | html_text' \
+  -- "$CURRENT" || exit $?
 ```
 
 ## 5. Publish atomically
@@ -237,7 +252,8 @@ succeed, invoke:
 sh "$SKILL_ROOT/scripts/publish-run.sh" "$SNAPSHOT_ROOT" "$RUN_ID" "$STAGING_DIR"
 ```
 
-The helper validates the snapshot's required shape, then:
+The helper validates the snapshot's required shape and checks prohibited keys in every original
+object-member occurrence, including shadowed duplicates, then:
 
 1. renames the complete staging directory to `runs/$RUN_ID`;
 2. creates a temporary relative `latest` symlink in the snapshot root; and

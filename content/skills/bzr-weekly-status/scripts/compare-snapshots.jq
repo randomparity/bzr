@@ -11,7 +11,8 @@ def age_days($at; $changed): (($at | fromdateiso8601) - ($changed | fromdateiso8
 contract::require_snapshot(contract::one_document($current)) |
 contract::require_fields(.; $required_fields) as $new |
 (if $previous == null then null
- else contract::require_snapshot(contract::one_document($previous)) end) as $old |
+ else contract::one_document($previous) |
+   if contract::unsupported_version then . else contract::require_snapshot(.) end end) as $old |
 if $old == null then
   {baseline: true, message: "No compatible prior snapshot exists; this report establishes the baseline.", added: [], removed_from_scope: [], newly_opened: [], newly_resolved: [], transitions: [], stale_crossed: [], attention_unchanged: [], limitations: $new.limitations}
 else

@@ -21,9 +21,10 @@ At `f403f20c`, the runtime inventory and direct callers are:
 | weekly-status `scripts/select-baseline.sh` | newest compatible baseline | installed `SKILL.md`; weekly tests; weekly demo driver |
 | weekly-status `scripts/publish-run.sh` | local atomic run publication | installed `SKILL.md`; weekly tests; weekly demo driver |
 
-`bzr skills install` extracts these files from the binary. The standalone bootstrap paths
-also deliver the canonical skill folders; #1044 owns consolidation of that installation policy.
-The scripts are therefore runtime dependencies of installed instructions, not build tooling.
+`bzr skills install` extracts these files from the binary. The standalone installers retain their
+six-core-skill selection and do not install these reporting applications; #1044 owns that selection
+and lifecycle. The reporting programs are runtime dependencies of the compiled installer's
+instructions, not build tooling.
 
 ## Decision
 
@@ -65,14 +66,20 @@ consumer bindings, prerequisite absence, parser policy, compatibility and instal
 
 Isolated low-surrogate escapes newly fail rather than being replaced; valid U+FFFD remains valid.
 Raw-reader fingerprints can become incompatible and use the existing baseline-selection rule; no
-rewrite or second hash format is introduced. Callers preserve failures explicitly, including inside
+rewrite or second hash format is introduced. The selector preserves filesystem errno before classifying missing entries. Fingerprint spools
+check owner/mode before stdin; macOS removes ACLs only from the new owned directory and verifies
+volume ownership using the built-in OS API. Failure refuses before query data is read. Publication
+checks the shared prohibited-key policy on every original object-member occurrence with structured
+jq streaming, preserving benign duplicate interpretation. Rendering reads structured snapshot fields;
+collection uses a positive page size through the final empty page. Callers preserve failures explicitly, including inside
 conditional functions, and use replayable literal file paths (`./-` for a file named `-`).
 
 Python 3.9+ is an explicit weekly prerequisite. That is a new requirement for
 weekly-only users, despite dependency-analysis already using it. The binary extracts its embedded
 payload offline. Standalone offline installation requires a local
-payload/checkout or local archive; the default remote bootstrap fetch needs network access. Neither
-installs interpreters. #1047 owns its external demo recipes.
+payload/checkout or local archive for the retained six core skills; it does not install reporting.
+The default remote bootstrap fetch needs network access. Neither installer provisions interpreters.
+#1047 owns its external demo recipes.
 The operator adopted the reviewed Python design and its implementation explicitly.
 
 ## Consequences

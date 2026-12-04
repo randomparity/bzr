@@ -23,8 +23,14 @@ expect_status() {
 }
 
 compare() {
-  sh "$SCRIPTS/validate-json.sh" "$1" || return $?
-  sh "$SCRIPTS/validate-json.sh" "$2" || return $?
+  local input
+  for input in "$1" "$2"; do
+    sh "$SCRIPTS/validate-json.sh" "$input" || return $?
+    jq --stream -en -L "$SCRIPTS" '
+      include "report-contract";
+      reduce inputs as $event (true; . and ($event | permitted_stream_keys))
+    ' -- "$input" >/dev/null || return $?
+  done
   jq -ne --slurpfile current "$1" --slurpfile previous "$2" \
     --argjson required_fields '["id"]' -f "$SCRIPTS/compare-snapshots.jq"
 }
