@@ -24,6 +24,7 @@ cp "$CALLER_CONFIG" "$CALLER_EXPECTED"
 
 RUNNER="$FIXTURES/checkout/tests/functional"
 mkdir -p "$RUNNER/phases"
+cp "$ROOT/tests/functional/test-ids.sh" "$RUNNER/"
 cp "$ROOT/tests/functional/"{run-tests.sh,lib.sh,container-env.sh} "$RUNNER/"
 cp "$ROOT/tests/functional/phases/01-config.sh" "$RUNNER/phases/"
 # No build or live server is needed for the real, local-only config phase.

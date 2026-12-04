@@ -31,7 +31,7 @@ chmod +x "$RUNTIME_DOUBLE"
 RUNNER="$FIXTURES/checkout/tests/functional"
 mkdir -p "$RUNNER/phases"
 cp "$ROOT/tests/functional/run-tests.sh" "$RUNNER/run-tests.sh"
-cp "$ROOT/tests/functional/lib.sh" "$ROOT/tests/functional/container-env.sh" "$RUNNER/"
+cp "$ROOT/tests/functional/"{lib.sh,container-env.sh,test-ids.sh} "$RUNNER/"
 cat >"$RUNNER/setup-bugzilla.sh" <<'SH'
 #!/bin/bash
 exec "$RUNTIME_DOUBLE" "$@"
