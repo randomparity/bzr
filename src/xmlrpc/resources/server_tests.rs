@@ -204,7 +204,7 @@ async fn server_extensions_excludes_a_cut_placeholder_from_both_errors() {
 
 #[tokio::test]
 async fn server_extensions_malformed_name_respects_the_utf8_byte_cutoff() {
-    let label = "p".repeat(super::EXTENSION_NAME_PREVIEW_MAX_BYTES - 1);
+    let label = "p".repeat(127);
     let response = NON_STRING_VERSION.replace("RedHat", &format!("{label}é"));
     let mock = MockServer::start().await;
     let err = mount(&mock, &response)
