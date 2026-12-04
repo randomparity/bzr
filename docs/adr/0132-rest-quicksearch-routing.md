@@ -18,9 +18,8 @@ All searches containing quicksearch use the existing REST search path,
 including explicit XML-RPC and Hybrid mode. Warn once per search invocation
 when overriding explicitly selected XML-RPC mode; ordinary Hybrid quicksearch
 stays silent. Public constructor callers supply a mode explicitly. CLI mode
-selection comes from `--api`; detected/cached modes do not trigger this warning.
-Manual config edits remain indistinguishable from cached detection, and their
-transport values remain unchanged.
+selection comes from `--api` or a profile's top-level `api_mode` preference;
+endpoint-bound detected/cached modes do not trigger this warning.
 Never retry quicksearch through XML-RPC, including after an empty REST result
 with structured filters. Preserve the REST error when REST is unavailable.
 Other searches retain their configured transport policy. This amends ADR 0032

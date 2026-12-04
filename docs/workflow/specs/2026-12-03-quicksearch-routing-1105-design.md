@@ -34,9 +34,9 @@ its obsolete quicksearch encoding. All existing structured-search routing stays.
 and raw representations. A crate-private `BugzillaClient.api_mode_explicit` bit
 is true for public constructor callers (which supply a mode); the central
 `ConnectContext::build_client` sets it from its existing `api_override` for CLI
-connections, including early-return paths. Thus detected/cached modes stay
-silent while `--api xmlrpc` warns. Config values retain their transport behavior;
-no persisted marker distinguishes a manual edit from detection cache.
+connections, including early-return paths. Thus endpoint-bound detected/cached
+modes stay silent while `--api xmlrpc` or a profile's top-level
+`api_mode = 'xmlrpc'` preference warns. Config values retain their transport behavior.
 No ownership move or public interface change is needed: CLI search, saved query
 execution, and paging already use this shared search boundary.
 

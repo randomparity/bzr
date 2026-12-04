@@ -565,7 +565,12 @@ async fn quicksearch_connection_preserves_explicit_selection() {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    for (cached, explicit) in [(false, false), (true, false), (false, true)] {
+    for (cached, explicit, profile_pin) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
         let mock = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/rest/version"))
@@ -588,9 +593,16 @@ async fn quicksearch_connection_preserves_explicit_selection() {
         } else {
             String::new()
         };
+        let profile_mode = if profile_pin {
+            "api_mode = 'xmlrpc'\n"
+        } else {
+            ""
+        };
         let config = crate::test_helpers::write_config_to(
             &tmp,
-            &format!("default_server = 'test'\n[servers.test]\nurl = '{url}'\n{discovery}"),
+            &format!(
+                "default_server = 'test'\n[servers.test]\nurl = '{url}'\n{profile_mode}{discovery}"
+            ),
         );
         let ctx = crate::commands::runtime::invocation::CommandContext::new(
             None,
@@ -610,7 +622,7 @@ async fn quicksearch_connection_preserves_explicit_selection() {
             .is_empty());
         assert_eq!(
             capture.output().contains("quicksearch requires REST API"),
-            explicit
+            explicit || profile_pin
         );
         assert!(mock
             .received_requests()
