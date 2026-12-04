@@ -16,7 +16,8 @@ sample and continue comparing against the repository's `cycle.analysis.json` ora
 Skip each skill's direct `tests/` directory in the native build walk. Keep the current type checks,
 lexical sort, and Cargo rebuild tracking for all retained paths. The source-package boundary stays
 at the source tree. `cargo package` includes the example and repository tests, and compiling that
-archive applies the same embedded boundary as compiling a checkout.
+archive applies the same embedded boundary as compiling a checkout. Run the checkout Python
+suite with bytecode caching disabled so it does not write test artifacts beside runtime scripts.
 
 In functional tests, use the installed runtime programs and sample with repository-owned test
 oracles and the executable recording runner in the checkout. The presentation contract keeps
