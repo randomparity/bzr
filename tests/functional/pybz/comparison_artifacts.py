@@ -13,8 +13,8 @@ import sys
 import tempfile
 
 
-def output(*args, cwd=None, env=None):
-    value = subprocess.check_output(args, cwd=cwd, env=env).decode()
+def output(*args, cwd=None):
+    value = subprocess.check_output(args, cwd=cwd).decode()
     return value[:-1] if value.endswith("\n") else value
 
 
@@ -27,6 +27,8 @@ def input_digest(root):
             "--others",
             "--",
             ".cargo",
+            "Makefile",
+            "tests/functional/pybz/native-release.mk",
             "Cargo.toml",
             "Cargo.lock",
             "rust-toolchain.toml",
@@ -91,17 +93,70 @@ def cargo_artifact(messages):
     return Path(matches[0])
 
 
+def native_make_settings():
+    controls = {
+        "MAKEFLAGS",
+        "MFLAGS",
+        "GNUMAKEFLAGS",
+        "MAKEOVERRIDES",
+        "MAKEFILES",
+        "MAKELEVEL",
+        "MAKE_RESTARTS",
+        "MAKEFILE_LIST",
+        "MAKECMDGOALS",
+    }
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in controls and not name.startswith("BZR_NATIVE_")
+    }
+    assignments = []
+    for kind in ("ENV", "RECURSIVE", "SIMPLE"):
+        for name in os.environ.get(f"BZR_NATIVE_{kind}", "").split():
+            if name in controls or name.startswith("BZR_NATIVE_"):
+                continue
+            slot = f"BZR_NATIVE_SLOT_{name}"
+            value = os.environ[slot]
+            if kind == "ENV":
+                env[name] = value
+            elif kind == "RECURSIVE":
+                assignments.append(f"{name}={value}")
+            else:
+                env[slot] = value
+                assignments.append(f"{name}:=$(value {slot})")
+    return env, assignments
+
+
 def native_release(root, target=None):
-    recipe = Path(__file__).with_name("native-release.mk")
-    goal = "native-reference" if target is not None else "native"
-    env = dict(
-        os.environ,
-        BZR_COMPARE_REFERENCE_DIR=os.fspath(target) if target is not None else "",
-    )
-    messages = output(
-        "make", "--no-print-directory", "-sf", recipe, goal, cwd=root, env=env
-    )
-    return cargo_artifact(messages)
+    env, assignments = native_make_settings()
+    with tempfile.TemporaryDirectory(prefix="bzr-native-report-") as report:
+        command = [
+            "make",
+            "--no-print-directory",
+            "-sf",
+            "tests/functional/pybz/native-release.mk",
+            "release",
+            *assignments,
+            f"BZR_NATIVE_TARGET={target or ''}",
+            f"BZR_NATIVE_REPORT={report}",
+        ]
+        if subprocess.run(command, cwd=root, env=env).returncode:
+            raise ValueError(
+                "native release build failed; check the Cargo diagnostics above"
+            )
+        result = Path(report, "success")
+        if not result.is_file():
+            raise ValueError(
+                "native build produced no successful Cargo report; check the release recipe"
+            )
+        artifact = cargo_artifact(result.read_text()).resolve(strict=True)
+    if target is not None and not artifact.is_relative_to(Path(target).resolve()):
+        raise ValueError(
+            "native Cargo artifact is outside the independent reference target"
+        )
+    if not artifact.is_file():
+        raise ValueError("native Cargo artifact is not a regular file")
+    return artifact
 
 
 def emit_linux_release(revision):

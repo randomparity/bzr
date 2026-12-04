@@ -18,7 +18,9 @@ externally selected Linux releases and requires no Rust image or build cache.
 
 An incompatible default requests the current checkout. Build its native counterpart with
 the pinned Cargo, respecting Make's Cargo selection, and read the executable path from
-Cargo's compiler-artifact message for the bzr binary. Pin the resulting host bytes for
+a fresh report promoted only after Cargo exits successfully. GNU Make evaluates Cargo
+configuration in the real release target. The acquisition checks Make's exit status and
+requires exactly one compiler-artifact message identifying the bzr executable. Pin the resulting host bytes for
 this invocation. This refreshes a stale default even for a direct runner invocation.
 
 An explicit selection pins the caller's bytes, including when its path names the default.

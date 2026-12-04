@@ -36,6 +36,17 @@ class SourceStateTests(unittest.TestCase):
             file.unlink()
             self.assertNotEqual(initial, artifacts.input_digest(root))
 
+    def test_release_rule_and_loader_change_input_fingerprint(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            subprocess.run(["git", "init", "-q", root], check=True)
+            for name in ("Makefile", "tests/functional/pybz/native-release.mk"):
+                file = root / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                before = artifacts.input_digest(root)
+                file.write_text("release rule")
+                self.assertNotEqual(before, artifacts.input_digest(root))
+
     def test_sidecar_distinguishes_exec_failure_from_program_failure(self):
         with tempfile.TemporaryDirectory() as temporary:
             binary = Path(temporary) / "bzr"
@@ -51,71 +62,127 @@ class SourceStateTests(unittest.TestCase):
 
 
 class CargoArtifactTests(unittest.TestCase):
-    def test_native_make_recipe_preserves_trusted_override_and_target_argument(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            scripts = root / "tests" / "functional"
-            scripts.mkdir(parents=True)
-            real_scripts = Path(__file__).resolve().parents[1]
-            shutil.copyfile(real_scripts.parents[1] / "Makefile", root / "Makefile")
-            shutil.copyfile(
-                real_scripts / "compare-executable.sh",
-                scripts / "compare-executable.sh",
-            )
-            setup = scripts / "setup-bugzilla.sh"
-            setup.write_text("#!/bin/sh\nexit 0\n")
-            setup.chmod(0o700)
-            runner = scripts / "run-compare.sh"
-            runner.write_text(
-                "#!/usr/bin/env python3\nfrom pathlib import Path\nimport os\n"
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        scripts = self.root / "tests" / "functional"
+        (scripts / "pybz").mkdir(parents=True)
+        real_scripts = Path(__file__).resolve().parents[1]
+        shutil.copyfile(real_scripts.parents[1] / "Makefile", self.root / "Makefile")
+        shutil.copyfile(
+            real_scripts / "compare-executable.sh", scripts / "compare-executable.sh"
+        )
+        recipe = Path("pybz/native-release.mk")
+        shutil.copyfile(real_scripts / recipe, scripts / recipe)
+        for name in ("setup-bugzilla.sh", "pybz/container-tests.sh"):
+            (scripts / name).write_text("#!/bin/sh\nexit 0\n")
+            (scripts / name).chmod(0o700)
+        (scripts / "pybz/test_comparison_artifacts.py").write_text("")
+        for name in ("run-compare.sh", "run-compare-all.sh"):
+            (scripts / name).write_text(
+                "#!/usr/bin/env python3\nimport os\nfrom pathlib import Path\n"
                 "from comparison_artifacts import native_release\n"
-                'assert native_release(Path.cwd(), os.environ["TEST_TARGET"]) == Path("/built/bzr")\n'
+                'native_release(Path.cwd(), os.environ["TEST_TARGET"])\n'
             )
-            runner.chmod(0o700)
-            cargo = root / "fake=cargo tool"
-            cargo.write_text(
-                "#!/usr/bin/env python3\nimport json, os, sys\n"
-                'open("observed.json", "w").write(json.dumps([os.environ["SETTING"], '
-                'os.environ["PATH"], sys.argv[1:]]))\n'
-                'print(json.dumps({"reason": "compiler-artifact", "target": {"name": "bzr"}, '
-                '"executable": "/built/bzr"}))\n'
-            )
-            cargo.chmod(0o700)
-            target = str(root / """target $PATH 'quoted'""")
-            env = dict(
-                os.environ, TEST_TARGET=target, PYTHONPATH=str(real_scripts / "pybz")
-            )
-            recipe = f'PATH=/prefix:$$PATH SETTING="two words" "{cargo}" "one argument"'
+            (scripts / name).chmod(0o700)
+        self.target = self.root / "target $PATH 'quoted'"
+        self.target.mkdir()
+        self.binary = self.target / "bzr"
+        self.binary.touch()
+        cargo = self.root / "fake=cargo tool"
+        cargo.write_text(
+            "#!/usr/bin/env python3\nimport os, sys, json\n"
+            'open("observed.json", "w").write(json.dumps([os.getenv("SETTING"), '
+            'os.environ["PATH"], sys.argv[1:]]))\n'
+            'print(json.dumps({"reason": "compiler-artifact", "target": {"name": "bzr"}, '
+            '"executable":os.environ["TEST_ARTIFACT"]}))\n'
+            'sys.exit(int(os.getenv("TEST_CARGO_EXIT", "0")))\n'
+        )
+        cargo.chmod(0o700)
+        self.recipe = (
+            f'PATH=/prefix:$$PATH SETTING="$(PROFILE)" "{cargo}" "one argument"'
+        )
+        self.env = dict(
+            {k: v for k, v in os.environ.items() if not k.startswith("BZR_NATIVE_")},
+            TEST_TARGET=str(self.target),
+            TEST_ARTIFACT=str(self.binary),
+            PYTHONPATH=str(real_scripts / "pybz"),
+            PROFILE="$(NATIVE_GOAL)",
+            NATIVE_GOAL="two words for $@",
+        )
+
+    def test_release_context_and_literal_paths_on_both_make_entries(self):
+        config = [
+            f"CARGO={self.recipe} '$(LITERAL)'",
+            "LITERAL:=literal $$PATH",
+            "MAKEOVERRIDES=",
+            "BZR_NATIVE_TARGET=/wrong",
+            "MAKEFLAGS=--debug",
+        ]
+        for goal in ("release", "functional-compare", "functional-compare-all"):
             subprocess.run(
-                [
-                    "make",
-                    "functional-compare",
-                    "BZR_COMPARE_BIN=/bin/sh",
-                    f"CARGO={recipe}",
-                ],
-                env=env,
-                cwd=root,
+                ["make", goal, "BZR_COMPARE_BIN=/bin/sh", *config],
+                cwd=self.root,
+                env=self.env,
                 check=True,
                 stdout=subprocess.PIPE,
             )
             setting, search_path, args = json.loads(
-                (root / "observed.json").read_text()
+                (self.root / "observed.json").read_text()
             )
-            self.assertEqual(setting, "two words")
-            self.assertEqual(search_path, "/prefix:" + env["PATH"])
-            self.assertEqual(args[:2], ["one argument", "build"])
-            self.assertEqual(args[-2:], ["--target-dir", target])
+            self.assertEqual(setting, "two words for release")
+            self.assertEqual(search_path, "/prefix:" + self.env["PATH"])
+            self.assertEqual(args[:3], ["one argument", "literal $PATH", "build"])
+            if goal != "release":
+                self.assertEqual(args[-2:], ["--target-dir", str(self.target)])
 
-            direct = dict(env, CARGO=recipe)
-            for inherited in ("BZR_COMPARE_CARGO_RECIPE", "MAKEFLAGS", "MFLAGS"):
-                direct.pop(inherited, None)
-            with patch.dict(os.environ, direct, clear=True):
-                self.assertEqual(artifacts.native_release(root), Path("/built/bzr"))
-            _, direct_path, direct_args = json.loads(
-                (root / "observed.json").read_text()
+    def test_outer_make_preserves_environment_cargo_for_release(self):
+        env = dict(self.env, CARGO=self.recipe)
+        subprocess.run(
+            ["make", "functional-compare", "BZR_COMPARE_BIN=/bin/sh"],
+            env=env,
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+        )
+        setting, _, args = json.loads((self.root / "observed.json").read_text())
+        self.assertEqual(setting, "two words for release")
+        self.assertEqual(args[-2:], ["--target-dir", str(self.target)])
+
+    def test_zero_make_status_without_new_cargo_report_is_rejected(self):
+        env = dict(self.env, CARGO=self.recipe)
+        with patch.dict(os.environ, env, clear=True):
+            artifacts.native_release(self.root, self.target)
+            fake_make = self.root / "make"
+            fake_make.write_text("#!/bin/sh\nexit 0\n")
+            fake_make.chmod(0o700)
+            os.environ["PATH"] = str(self.root) + os.pathsep + env["PATH"]
+            with self.assertRaisesRegex(ValueError, "no successful Cargo report"):
+                artifacts.native_release(self.root, self.target)
+
+    def test_standalone_debug_output_and_failed_cargo(self):
+        env = dict(self.env, CARGO=self.recipe, MAKEFLAGS="--debug -i")
+        with patch.dict(os.environ, env, clear=True):
+            self.assertEqual(
+                artifacts.native_release(self.root, self.target), self.binary.resolve()
             )
-            self.assertEqual(direct_path, search_path)
-            self.assertEqual(direct_args, args[:-2])
+            os.environ["TEST_CARGO_EXIT"] = "42"
+            with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                artifacts.native_release(self.root, self.target)
+
+    def test_rejects_missing_and_escaping_reference(self):
+        outside = self.root / "different"
+        outside.touch()
+        linked = self.target / "link"
+        linked.symlink_to(outside)
+        for artifact in (outside, linked, self.target / "missing"):
+            env = dict(self.env, CARGO=self.recipe, TEST_ARTIFACT=str(artifact))
+            with (
+                patch.dict(os.environ, env, clear=True),
+                self.assertRaises((ValueError, OSError)),
+            ):
+                artifacts.native_release(self.root, self.target)
 
 
 class MatrixEntryTests(unittest.TestCase):
@@ -257,6 +324,14 @@ class SelectionTests(unittest.TestCase):
                     self.prepare()
                 self.assertFalse((self.stage / "ready").exists())
                 self.linux.assert_not_called()
+
+    def test_failed_native_acquisition_stops_before_linux_build(self):
+        self.probe.return_value = ["incompatible", ""]
+        self.native.side_effect = ValueError("native release build failed")
+        with self.assertRaisesRegex(ValueError, "native release build failed"):
+            self.prepare()
+        self.linux.assert_not_called()
+        self.assertFalse((self.stage / "ready").exists())
 
     def test_dirty_input_change_blocks_publication(self):
         self.probe.return_value = ["incompatible", ""]

@@ -77,7 +77,13 @@ build: ## Build in debug mode
 	$(CARGO) build
 
 release: ## Build in release mode
+ifeq ($(origin native_reference_arg),override)
+	@$(CARGO) build --release --locked --bin bzr --message-format=json-render-diagnostics \
+	  $(native_reference_arg) > "$$BZR_NATIVE_REPORT/pending" && \
+	  mv "$$BZR_NATIVE_REPORT/pending" "$$BZR_NATIVE_REPORT/success"
+else
 	$(CARGO) build --release
+endif
 
 # Agent ergonomics: `make test` runs quiet by default so agent loops keep
 # their context small; VERBOSE=1 (or `make test-verbose`) restores the full
@@ -221,7 +227,30 @@ functional-test: functional-start ## Run functional tests against real Bugzilla
 # running -- which, since ADR 0067, happens only when that run set BZR_FUNC_KEEP
 # or the container was started by hand. The precise coupling is uncharacterised
 # (see ADR 0058); `reset` removes the variable for the price of a rebuild.
-functional-compare functional-compare-all: export BZR_COMPARE_CARGO_RECIPE := $(CARGO)
+ifneq (,$(filter functional-compare functional-compare-all,$(MAKECMDGOALS)))
+# Keep raw values for a later Make running the release goal. Expanding CARGO here
+# would resolve automatic variables in the comparison target instead.
+override native_controls := MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKEFILES MAKELEVEL \
+                            MAKE_RESTARTS MAKEFILE_LIST MAKECMDGOALS
+# Only ordinary names can be used to construct Make directives. Values remain
+# opaque until the release goal expands them.
+override native_names := $(shell printf '%s\n' '$(subst ','"'"',$(.VARIABLES))' | \
+  LC_ALL=C tr ' ' '\n' | LC_ALL=C grep -E '^[A-Za-z_][A-Za-z0-9_.-]*$$')
+override native_inputs := $(filter-out $(native_controls) BZR_NATIVE_%,$(native_names))
+override native_cli := $(strip $(foreach n,$(native_inputs), \
+  $(if $(filter command,$(origin $(n))),$(n))))
+override BZR_NATIVE_RECURSIVE := $(strip $(foreach n,$(native_cli), \
+  $(if $(filter recursive,$(flavor $(n))),$(n))))
+override BZR_NATIVE_SIMPLE := $(filter-out $(BZR_NATIVE_RECURSIVE),$(native_cli))
+override BZR_NATIVE_ENV := $(strip $(foreach n,$(native_inputs), \
+  $(if $(and $(filter environment,$(origin $(n))),$(findstring $$,$(value $(n)))),$(n))))
+export BZR_NATIVE_RECURSIVE BZR_NATIVE_SIMPLE BZR_NATIVE_ENV
+define native_snapshot
+override BZR_NATIVE_SLOT_$(1) := $$(value $(1))
+export BZR_NATIVE_SLOT_$(1)
+endef
+$(foreach n,$(native_cli) $(BZR_NATIVE_ENV),$(eval $(call native_snapshot,$(n))))
+endif
 functional-compare functional-compare-all: export BZR_COMPARE_BIN := $(BZR_COMPARE_BIN)
 functional-compare: $(if $(BZR_COMPARE_BIN),,release) ## Compare bzr and python-bugzilla (recreates the container)
 	bash tests/functional/compare-executable.sh
