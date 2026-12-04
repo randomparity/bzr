@@ -84,6 +84,40 @@ async fn parse_strict_rest_bug(
         .await
 }
 
+#[test]
+fn bug_adjacency_rest_object_decoder_rejects_lists_and_keeps_duplicate_keys() {
+    #[derive(Deserialize)]
+    struct Sample {
+        name: String,
+    }
+
+    let JsonObject(sample) =
+        serde_json::from_str::<JsonObject<Sample>>(r#"{"name":"sample"}"#).unwrap();
+    assert_eq!(sample.name, "sample");
+    assert!(serde_json::from_str::<JsonObject<serde_json::Value>>("[]").is_err());
+    let duplicate = serde_json::from_str::<JsonObject<Sample>>(r#"{"name":"one","name":"two"}"#);
+    assert!(matches!(duplicate, Err(error) if error.to_string().contains("duplicate field")));
+}
+
+#[tokio::test]
+async fn bug_adjacency_rest_requires_objects_at_each_record_boundary() {
+    for body in [
+        serde_json::json!(false),
+        serde_json::json!({"bugs": [false]}),
+        serde_json::json!({"faults": [false]}),
+    ] {
+        let error = parse_strict_rest_bug(body).await.unwrap_err();
+        assert!(
+            matches!(error, BzrError::DataIntegrity(ref message) if message.contains("a JSON object"))
+        );
+    }
+
+    let error = parse_strict_adjacency_resource_error("false", "42").unwrap_err();
+    assert!(
+        matches!(error, BzrError::DataIntegrity(ref message) if message.contains("a JSON object"))
+    );
+}
+
 #[tokio::test]
 async fn bug_adjacency_rest_ignores_structured_assignee_detail_byte_equivalently() {
     let without = parse_strict_rest_bug(minimal_strict_rest_bug())

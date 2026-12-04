@@ -1,6 +1,6 @@
 # 02-server-auth
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
-# orchestrator preamble (constants, shared globals, cleanup trap).
+# orchestrator preamble (constants and shared fixture inputs).
 # shellcheck shell=bash
 
 # ══════════════════════════════════════════════════════════════════════
@@ -177,7 +177,6 @@ if assert_success && assert_json_exists '.version'; then test_pass; fi
 test_begin "inline-credentialed-whoami" "inline credentialed whoami"
 export BZR_FUNC_INLINE_KEY="$API_KEY"
 if redhat_shape_start "$BZ_PORT"; then
-  trap 'cleanup; redhat_shape_stop' EXIT
   _SA_PROXY_URL="http://127.0.0.1:${REDHAT_SHAPE_PORT}"
   _SA_OK=1
   run_bzr_raw --json --server-url "$_SA_PROXY_URL" \
@@ -201,7 +200,6 @@ if redhat_shape_start "$BZ_PORT"; then
     ;;
   esac
   redhat_shape_stop || _SA_OK=0
-  trap cleanup EXIT
   if [[ $_SA_OK -eq 1 ]]; then test_pass; else
     test_fail "version-aware shaped whoami failed; proxy log: $REDHAT_SHAPE_LOG"
   fi
@@ -229,10 +227,8 @@ unset _HIGH_BACKEND_PORT _TLS_DEFAULT_PORT _REDHAT_DEFAULT_PORT
 
 test_begin "credentialless-server-extension-order" "credentialless server info sorts two extensions"
 if BZR_FUNC_REDHAT_MODE=server-capabilities redhat_shape_start "$BZ_PORT"; then
-    trap 'cleanup; redhat_shape_stop' EXIT
     run_bzr_raw --output table --server-url "http://127.0.0.1:${REDHAT_SHAPE_PORT}" server info
     redhat_shape_stop
-    trap cleanup EXIT
     printf '%s\n' 'Bugzilla version: 5.2+' '' 'Extensions:' \
         '  AlphaOrder (1.0)' '  ZuluOrder (2.0)' >"$FUNC_CONFIG_DIR/server-info.expected"
     if assert_success && assert_stdout_equals_file "$FUNC_CONFIG_DIR/server-info.expected"; then
@@ -246,7 +242,6 @@ test_begin "production-shaped-server-capabilities" "production-shaped server cap
 export BZR_FUNC_REDHAT_MODE=server-capabilities
 if redhat_shape_start "$BZ_PORT"; then
     unset BZR_FUNC_REDHAT_MODE
-    trap 'cleanup; redhat_shape_stop' EXIT
     export BZR_FUNC_INLINE_KEY="$API_KEY"
     run_bzr_raw --json \
         --server-url "http://127.0.0.1:${REDHAT_SHAPE_PORT}" \
@@ -269,7 +264,6 @@ if redhat_shape_start "$BZ_PORT"; then
         fi
     done
     redhat_shape_stop || _SERVER_CAPABILITIES_SHAPE_OK=0
-    trap cleanup EXIT
     unset BZR_FUNC_INLINE_KEY
     if [[ $_SERVER_CAPABILITIES_SHAPE_OK -eq 1 ]]; then
         test_pass

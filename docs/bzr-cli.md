@@ -112,6 +112,14 @@ bug you cannot see — that answer is relayed as an API error (exit 4, with
 that branched on exit 2 to mean "absent or restricted" should branch on 2 or 4.
 See ADR-0015.
 
+### REST resource identifiers
+
+When building REST requests, `product update`, `group update`, `user update`,
+`group add-user`, `group remove-user` and `classification view` reject an
+empty target, `.` or `..` with exit code 7. The check applies to the user argument of the
+membership commands. For a product, group or classification whose name is
+`.` or `..`, use its numeric ID. Supply the account login for `user update`.
+
 ## Field Projection (`--fields` / `--exclude-fields`)
 
 Most read verbs accept `--fields <a,b,c>` and `--exclude-fields <a,b,c>` to select
@@ -373,7 +381,7 @@ Filter flags (`--product`, `--component`, `--status`, `--assignee`, `--creator`,
 | `--email-type <TYPE>` | No | | Boolean-chart operator for `--assignee`, `--creator`, and `--qa-contact`; cannot be combined with a `!`-prefixed value. |
 | `--limit <N>` | No | 50 | Max results |
 | `--offset <N>` | No | | Skip the first N matches (manual paging past `--limit`). Mutually exclusive with `--paginate`; cannot be combined with `--count` or with `--limit 0` when N is nonzero. |
-| `--paginate` | No | | Retrieve every matching page, looping internally past `--limit` (which becomes the per-request page size). For "process all matching bugs" workflows. Cannot be combined with `--count`. |
+| `--paginate` | No | | Fetch successive pages when the effective limit is positive. Cannot be combined with `--count`. |
 | `--count` | No | | Print only the count of matching bugs — an integer (table) or `{"count": N}` (JSON). Fetches ids only and lifts the row limit, so the count reflects all matches (bounded by the server's max-results setting). Ignores `--fields`, `--limit`, and `--sort`. |
 | `--fields <F>` | No | | Comma-separated built-in fields or Bugzilla custom fields named `cf_*` requested from the server; in table output, selects which columns to show (in order). Under `--json`, the object contains only the selected fields (gh-style; `id` is included only when requested). A selection that resolves to no known fields is rejected with exit code 7 rather than emitting an empty object. |
 | `--exclude-fields <F>` | No | | Comma-separated fields dropped from the server request; in table output, removes those columns. Under `--json`, the object omits the dropped fields (including custom `cf_*` fields and `id`, when excluded). Excluding every field is rejected with exit code 7 rather than emitting `{}`. |
@@ -403,14 +411,13 @@ persists an order into the saved query.
 is rejected with exit code 7 instead of sending an ambiguous window to Bugzilla.
 
 - **`--offset <N>`** skips the first `N` matches, so a window beyond the first
-  `--limit` is retrievable. Page through a large set by repeating with
-  offsets increased by the rows actually returned; an empty page means there
-  are no more matches.
-- **`--paginate`** loops internally — `--limit` becomes the requested per-page
-  size, and pagination advances by the rows the server actually returns so a
-  lower server-side cap does not skip or truncate matches. The loop ends after
-  an empty response, then emits the full result set. This is the path for
-  "process all matching bugs" workflows.
+  `--limit` is retrievable. In a single search, advance the offset by the
+  number of matches shown. An empty page means there are no more matches.
+  For `bug my`, the offset applies separately to each selected category.
+- **`--paginate`** uses a positive effective limit as the requested page
+  size. To account for server-side page size caps, it advances by the number
+  of rows the server returns. It emits the full result set after an empty
+  page. A zero or unset effective limit uses a single unbounded request per search.
   (For `bug my`, each of the assigned/created/CC categories is paged
   independently and the union is de-duplicated.)
 
@@ -581,7 +588,7 @@ bzr bug search --saved-search "team list" --sharer 112233
 | `--sharer <ID>` | No | | Numeric Bugzilla user ID of the account that shared the saved search (Bugzilla `sharer_id`). Requires `--saved-search`. |
 | `--limit <N>` | No | 50 | Max results. When `--from-url` is used, the URL's own limit parameter takes precedence unless overridden here. |
 | `--offset <N>` | No | | Skip the first N matches (manual paging past `--limit`). Mutually exclusive with `--paginate`; cannot be combined with `--count` or with `--limit 0` when N is nonzero. |
-| `--paginate` | No | | Retrieve every matching page, looping internally past `--limit`. Cannot be combined with `--count`. |
+| `--paginate` | No | | Fetch successive pages when the effective limit is positive. Cannot be combined with `--count`. |
 | `--count` | No | | Print only the count of matching bugs — an integer (table) or `{"count": N}` (JSON). Counts all matches (bounded by the server's max-results setting). |
 | `--fields <F>` | No | | Comma-separated built-in fields or Bugzilla custom fields named `cf_*` requested from the server; in table output, selects which columns to show (in order). Under `--json`, the object contains only the selected fields (gh-style; `id` is included only when requested). A selection that resolves to no known fields is rejected with exit code 7 rather than emitting an empty object. |
 | `--exclude-fields <F>` | No | | Comma-separated fields dropped from the server request; in table output, removes those columns. Under `--json`, the object omits the dropped fields (including custom `cf_*` fields and `id`, when excluded). Excluding every field is rejected with exit code 7 rather than emitting `{}`. |
@@ -825,7 +832,7 @@ bzr bug my --status NEW --status '!RESOLVED'  # mixed positive and negated
 | `--email-type <TYPE>` | No | | Boolean-chart operator for `--assignee`, `--creator`, and `--qa-contact`; cannot be combined with a `!`-prefixed value. |
 | `--limit <N>` | No | 50 | Max results per category. With `--all`, each of the three categories (assigned, created, CC'd) is queried separately up to this limit; duplicates across categories are removed. |
 | `--offset <N>` | No | | Skip the first N matches in each category. Mutually exclusive with `--paginate`; cannot be combined with `--count` or with `--limit 0` when N is nonzero. |
-| `--paginate` | No | | Retrieve every matching page of each category, looping internally past `--limit`, then de-duplicate. Cannot be combined with `--count`. |
+| `--paginate` | No | | Page each selected category with a positive effective limit and de-duplicate results. Cannot be combined with `--count`. |
 | `--count` | No | | Print only the count of distinct matching bugs (deduped across the active categories) — an integer (table) or `{"count": N}` (JSON). |
 | `--fields <F>` | No | | Comma-separated built-in fields or Bugzilla custom fields named `cf_*` requested from the server; in table output, selects which columns to show (in order). Under `--json`, the object contains only the selected fields (gh-style; `id` is included only when requested). A selection that resolves to no known fields is rejected with exit code 7 rather than emitting an empty object. |
 | `--exclude-fields <F>` | No | | Comma-separated fields dropped from the server request; in table output, removes those columns. Under `--json`, the object omits the dropped fields (including custom `cf_*` fields and `id`, when excluded). Excluding every field is rejected with exit code 7 rather than emitting `{}`. |
@@ -1663,7 +1670,7 @@ bzr --dry-run product update "My Product" --is-open false
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `<NAME>` | Yes unless JSON supplies `name` | Product name |
+| `<NAME>` | Yes unless JSON supplies `name` | Product name or ID |
 | `--from-json <PATH>` | No | Read product update fields from a JSON object (`-` reads stdin). Schema: `bzr schema product-update-input` |
 | `--description <D>` | No | New description |
 | `--default-milestone <M>` | No | Default milestone |
@@ -1811,7 +1818,7 @@ bzr --dry-run user update alice@example.com --disable-login false
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `<USER>` | Yes unless JSON supplies `user` | User ID or login name |
+| `<USER>` | Yes unless JSON supplies `user` | User login name |
 | `--from-json <PATH>` | No | Read user update fields from a JSON object (`-` reads stdin). Schema: `bzr schema user-update-input` |
 | `--real-name <N>` | No | New real name |
 | `--email <E>` | No | New email |
@@ -2717,7 +2724,7 @@ bzr query run recent-firefox --changed-since 2026-05-01
 | `<NAME>` | Yes | Query name |
 | `--limit <N>` | No | Override the saved limit |
 | `--offset <N>` | No | Skip the first N matches (manual paging past `--limit`). Mutually exclusive with `--paginate`; cannot be combined with `--count` or with an effective `--limit 0` when N is nonzero. |
-| `--paginate` | No | Retrieve every matching page, looping internally past `--limit`. Cannot be combined with `--count`. |
+| `--paginate` | No | Fetch successive pages when the effective limit is positive. Cannot be combined with `--count`. |
 | `--count` | No | Print only the count of matching bugs — an integer (table) or `{"count": N}` (JSON). Fetches ids only and lifts the row limit, so the count reflects all matches (bounded by the server's max-results setting). Ignores saved and per-run `--fields` and `--limit`; sort settings do not affect the count output. |
 | `--fields <F>` | No | Comma-separated built-in fields or Bugzilla custom fields named `cf_*` requested from the server; in table output, selects which columns to show (in order). Under `--json`, the object contains only the selected fields (gh-style; `id` is included only when requested). |
 | `--exclude-fields <F>` | No | Comma-separated fields dropped from the server request; in table output, removes those columns. Under `--json`, the object omits the dropped fields (including custom `cf_*` fields and `id`, when excluded). |
@@ -2877,6 +2884,7 @@ Flags use the pattern `name[status](requestee)`:
 | `review?(alice@example.com)` | Request review from alice |
 | `review+` | Grant review (no specific user) |
 | `review-` | Deny review |
+| `reviewX` | Clear an existing review flag |
 | `needinfo?(bob@example.com)` | Request needinfo from bob |
 | `approval+` | Grant approval |
 
@@ -2939,7 +2947,7 @@ then read the keys relevant to that type:
 | `resource` | string | `not_found` | The resource kind (e.g. `bug`). |
 | `identifier` | string | `not_found` | The identifier that was not found. |
 | `status` | integer | `http`, `response_too_large` | The HTTP status code. Present on `response_too_large` only when the refused response carried an error status. |
-| `api_code` | integer | `api` | The Bugzilla fault code. |
+| `api_code` | integer | `api` | Bugzilla fault code for API errors, including XML-RPC faults. REST errors without a code and XML-RPC fault structs without an integer faultCode use -1. XML-RPC protocol errors omit this field. |
 | `operation` | string | `response_too_large` | The operation whose response was refused. |
 | `limit_bytes` | integer | `response_too_large` | The response-body byte limit that was exceeded. |
 | `succeeded` / `failed` | integer | `batch_partial_failure` | Counts of elements that succeeded / failed. |

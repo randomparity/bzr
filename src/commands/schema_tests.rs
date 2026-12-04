@@ -41,7 +41,7 @@ use crate::test_helpers::CapturedIo;
 use crate::types::{
     Attachment, AuthMode, BugAdjacencyBug, BugAdjacencyError, BugAdjacencyRequest,
     BugAdjacencyResult, BugzillaUser, Classification, Comment, Component, CustomFieldSummary,
-    FieldName, FieldNameSource, FieldValue, FlagTypeSummary, GroupInfo, HistoryRecord,
+    FieldName, FieldNameSource, FieldValue, FlagTypeSummary, GroupInfo, HistoryRecord, Product,
     ServerCapabilities, StatusTransitionSummary, WhoamiOutput, WhoamiResponse,
 };
 
@@ -111,6 +111,10 @@ fn to_value(value: &impl serde::Serialize) -> Value {
     serde_json::to_value(value).unwrap()
 }
 
+fn serialized_fixture<T: serde::de::DeserializeOwned + serde::Serialize>(wire: Value) -> Value {
+    to_value(&serde_json::from_value::<T>(wire).unwrap())
+}
+
 fn schema_accepts(name: &str, value: &Value) -> bool {
     let schema = schema_for(name);
     value_matches_schema(&schema, value, &schema)
@@ -118,8 +122,7 @@ fn schema_accepts(name: &str, value: &Value) -> bool {
 
 fn value_matches_schema(schema: &Value, value: &Value, root: &Value) -> bool {
     if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
-        let pointer = reference.strip_prefix('#').unwrap();
-        return value_matches_schema(root.pointer(pointer).unwrap(), value, root);
+        return reference_matches_schema(reference, value, root);
     }
     if let Some(one_of) = schema.get("oneOf").and_then(Value::as_array) {
         return one_of
@@ -133,6 +136,33 @@ fn value_matches_schema(schema: &Value, value: &Value, root: &Value) -> bool {
         && object_constraints_match(schema, value, root)
 }
 
+fn reference_matches_schema(reference: &str, value: &Value, root: &Value) -> bool {
+    if let Some(pointer) = reference.strip_prefix('#') {
+        let target = root
+            .pointer(pointer)
+            .unwrap_or_else(|| panic!("no local schema target for {reference}"));
+        return value_matches_schema(target, value, root);
+    }
+    let name = reference
+        .strip_suffix(".json")
+        .unwrap_or_else(|| panic!("unsupported schema reference {reference}"));
+    let referenced_schema = schema_for(name);
+    value_matches_schema(&referenced_schema, value, &referenced_schema)
+}
+
+fn value_matches_primitive_type(kind: &Value, value: &Value) -> bool {
+    match kind.as_str() {
+        Some("object") => value.is_object(),
+        Some("array") => value.is_array(),
+        Some("string") => value.is_string(),
+        Some("integer") => value.as_i64().is_some() || value.as_u64().is_some(),
+        Some("number") => value.is_number(),
+        Some("boolean") => value.is_boolean(),
+        Some("null") => value.is_null(),
+        Some(_) | None => false,
+    }
+}
+
 fn scalar_constraints_match(schema: &Value, value: &Value) -> bool {
     if schema
         .get("const")
@@ -144,16 +174,12 @@ fn scalar_constraints_match(schema: &Value, value: &Value) -> bool {
     {
         return false;
     }
-    let right_type = match schema.get("type").and_then(Value::as_str) {
-        Some("object") => value.is_object(),
-        Some("array") => value.is_array(),
-        Some("string") => value.is_string(),
-        Some("integer") => value.as_i64().is_some() || value.as_u64().is_some(),
-        Some("boolean") => value.is_boolean(),
-        Some("null") => value.is_null(),
-        Some(_) => false,
-        None => true,
-    };
+    let right_type = schema.get("type").is_none_or(|kind| match kind.as_array() {
+        Some(types) => types
+            .iter()
+            .any(|kind| value_matches_primitive_type(kind, value)),
+        None => value_matches_primitive_type(kind, value),
+    });
     if !right_type {
         return false;
     }
@@ -636,6 +662,142 @@ fn dry_run_result_schema_allows_admin_resources() {
 
 // ── Resource object types ────────────────────────────────────────────
 
+fn assert_resource_conforms(name: &str, resource: &impl serde::Serialize) {
+    let value = to_value(resource);
+    assert_conforms(name, &value);
+    assert!(
+        schema_accepts(name, &value),
+        "{name} schema rejected {value}"
+    );
+}
+
+#[test]
+fn resource_schemas_accept_sparse_serialization() {
+    let id_only = json!({"id": 1});
+    let fixtures = [
+        (
+            "bug",
+            serialized_fixture::<crate::types::Bug>(id_only.clone()),
+        ),
+        (
+            "attachment",
+            serialized_fixture::<Attachment>(id_only.clone()),
+        ),
+        ("comment", serialized_fixture::<Comment>(id_only.clone())),
+        ("component", serialized_fixture::<Component>(id_only)),
+        (
+            "classification",
+            serialized_fixture::<Classification>(json!({
+                "id": 1, "products": [{"id": 2}]
+            })),
+        ),
+        (
+            "group",
+            serialized_fixture::<GroupInfo>(json!({
+                "id": 1, "membership": [{"id": 2}]
+            })),
+        ),
+        (
+            "product",
+            serialized_fixture::<Product>(json!({
+                "id": 1, "versions": [{"id": 2}], "milestones": [{"id": 3}]
+            })),
+        ),
+        (
+            "user",
+            serialized_fixture::<BugzillaUser>(json!({"id": 1, "groups": [{}]})),
+        ),
+    ];
+    let rejected: Vec<_> = fixtures
+        .iter()
+        .filter(|(name, value)| !schema_accepts(name, value))
+        .map(|(name, _)| *name)
+        .collect();
+    assert!(
+        rejected.is_empty(),
+        "sparse output rejected by {rejected:?}"
+    );
+}
+
+#[test]
+fn resource_schema_rejects_invalid_values_in_type_unions() {
+    for invalid in [
+        json!({"summary": 7}),
+        json!({"qa_contact": false}),
+        json!({"dupe_of": 1.5}),
+        json!({"dupe_of": -1}),
+        json!({"estimated_time": "2.5"}),
+    ] {
+        assert!(!schema_accepts("bug", &invalid), "accepted {invalid}");
+    }
+}
+
+#[test]
+fn resource_schema_accepts_fractional_bug_hours() {
+    let bug = serialized_fixture::<crate::types::Bug>(json!({
+        "id": 1, "summary": "A bug", "status": "NEW",
+        "estimated_time": 2.5, "remaining_time": 0.25,
+    }));
+    assert_eq!(bug["estimated_time"], json!(2.5));
+    assert_eq!(bug["remaining_time"], json!(0.25));
+    assert!(schema_accepts("bug", &bug));
+}
+
+#[test]
+fn product_conforms() {
+    let product: Product = serde_json::from_value(json!({
+        "id": 1, "name": "core", "description": "d", "is_active": true,
+        "components": [{
+            "id": 2, "name": "backend", "description": "c", "is_active": false,
+            "default_assignee": "a@b.c"
+        }],
+        "versions": [{"id": 3, "name": "2.0", "sort_key": -1, "is_active": true}],
+        "milestones": [{"id": 4, "name": "future", "sort_key": 1, "is_active": false}],
+    }))
+    .unwrap();
+    assert_resource_conforms("product", &product);
+}
+
+#[test]
+fn resource_schema_validates_referenced_product_components() {
+    let mut product = serialized_fixture::<Product>(json!({
+        "id": 1, "components": [{"id": 2}]
+    }));
+    assert!(schema_accepts("product", &product), "rejected {product}");
+    product["components"][0]["is_active"] = json!(7);
+    assert!(!schema_accepts("product", &product), "accepted {product}");
+}
+
+#[test]
+fn resource_schema_resolves_local_refs_in_the_referenced_document() {
+    let schema = json!({"$ref": "bug-adjacency.json"});
+    let mut value = json!({"requests": [{"requested": "1", "bug_id": 1}], "bugs": []});
+    assert!(value_matches_schema(&schema, &value, &schema));
+    value["requests"][0]["requested"] = json!("");
+    assert!(!value_matches_schema(&schema, &value, &schema));
+}
+
+#[test]
+#[should_panic(expected = "no schema registered for unregistered-resource")]
+fn resource_schema_reports_missing_registry_reference() {
+    let schema = json!({"$ref": "unregistered-resource.json"});
+    value_matches_schema(&schema, &json!({}), &schema);
+}
+
+#[test]
+#[should_panic(expected = "no local schema target for #/$defs/missing")]
+fn resource_schema_reports_missing_local_reference() {
+    let schema = json!({"$ref": "#/$defs/missing"});
+    value_matches_schema(&schema, &json!({}), &schema);
+}
+
+#[test]
+#[should_panic(expected = "unsupported schema reference component.yml")]
+fn resource_schema_reports_unsupported_reference() {
+    let schema = json!({"$ref": "component.yml"});
+    value_matches_schema(&schema, &json!({}), &schema);
+}
+
 #[test]
 fn comment_conforms() {
     let comment: Comment = serde_json::from_value(json!({
@@ -645,7 +807,7 @@ fn comment_conforms() {
         "tags": ["needs-info", "follow-up"],
     }))
     .unwrap();
-    assert_conforms("comment", &to_value(&comment));
+    assert_resource_conforms("comment", &comment);
 }
 
 #[test]
@@ -716,7 +878,7 @@ fn attachment_conforms() {
         "data": "aGVsbG8=",
     }))
     .unwrap();
-    assert_conforms("attachment", &to_value(&attachment));
+    assert_resource_conforms("attachment", &attachment);
 }
 
 #[test]
@@ -839,7 +1001,7 @@ fn component_conforms() {
         "default_assignee": "a@b.c",
     }))
     .unwrap();
-    assert_conforms("component", &to_value(&component));
+    assert_resource_conforms("component", &component);
 }
 
 #[test]
@@ -849,7 +1011,7 @@ fn classification_conforms() {
         "products": [{"id": 2, "name": "p", "description": "pd"}],
     }))
     .unwrap();
-    assert_conforms("classification", &to_value(&classification));
+    assert_resource_conforms("classification", &classification);
 }
 
 #[test]
@@ -892,7 +1054,7 @@ fn user_conforms() {
         "can_login": true,
     }))
     .unwrap();
-    assert_conforms("user", &to_value(&user));
+    assert_resource_conforms("user", &user);
 }
 
 #[test]
@@ -902,7 +1064,7 @@ fn group_conforms() {
         "membership": [{"id": 2, "name": "alice", "real_name": "Alice", "email": "a@b.c"}],
     }))
     .unwrap();
-    assert_conforms("group", &to_value(&group));
+    assert_resource_conforms("group", &group);
 }
 
 #[test]

@@ -58,6 +58,22 @@ pub(super) fn encode_path(segment: &str) -> String {
     utf8_percent_encode(segment, NON_ALPHANUMERIC).to_string()
 }
 
+/// Encode an exact REST resource identifier as a single path segment.
+fn encode_rest_identifier(identifier: &str, resource: &str) -> Result<String> {
+    // The URL parser normalizes whole dot segments even when percent encoded.
+    match identifier {
+        "" | "." | ".." => Err(BzrError::input_field(
+            format!(
+                "{resource} identifier {identifier:?} cannot be used in a REST path. \
+                 Supply a different identifier."
+            ),
+            resource,
+            Some(identifier.to_owned()),
+        )),
+        _ => Ok(encode_path(identifier)),
+    }
+}
+
 pub(crate) fn parse_adjacency_numeric(requested: &str) -> Option<i64> {
     (!requested.is_empty() && requested.bytes().all(|byte| byte.is_ascii_digit()))
         .then(|| requested.parse::<i64>().ok())

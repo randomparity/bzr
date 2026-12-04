@@ -1,6 +1,6 @@
 # 02c-tls-inline
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
-# orchestrator preamble (constants, shared globals, cleanup trap).
+# orchestrator preamble (constants and shared fixture inputs).
 # shellcheck shell=bash
 
 # ══════════════════════════════════════════════════════════════════════
@@ -26,9 +26,6 @@ if ! tls_fixture_start "$BZ_PORT"; then
     return 0
 fi
 
-# Compose the proxy/cert teardown onto the runner's existing EXIT trap so an
-# early exit still stops the proxy. _tls_cleanup is idempotent.
-trap 'cleanup; _tls_cleanup' EXIT
 
 TLS_URL="https://127.0.0.1:${TLS_PORT}"
 
@@ -248,7 +245,6 @@ else
     test_fail "wrong-name TLS reverse proxy did not become ready"
 fi
 
-# Tear down now and restore the runner's plain cleanup trap for later phases.
+# Release the TLS fixture before returning.
 _tls_cleanup
-trap cleanup EXIT
 echo ""
