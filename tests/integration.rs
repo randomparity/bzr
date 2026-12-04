@@ -1687,6 +1687,98 @@ async fn dispatch_cli_with_io(
 }
 
 #[tokio::test]
+async fn dispatch_caller_releases_redaction_context_between_calls() {
+    use bzr::error::{clear_error_redaction_context, BzrError};
+    use wiremock::matchers::header;
+
+    let primary_key = "fixture-redaction-primary";
+    let secondary_key = "fixture-redaction-secondary";
+    let mock = wiremock::MockServer::start().await;
+    let (tmp, _) = setup_empty_isolated_env();
+    let config_path = write_config_to(
+        &tmp,
+        &format!(
+            r#"
+default_server = "primary"
+
+[servers.primary]
+url = "{url}"
+api_key = "{primary_key}"
+auth_method = "header"
+auth_method_source = "{auth_source}"
+api_mode = "rest"
+
+[servers.secondary]
+url = "{url}"
+api_key = "{secondary_key}"
+auth_method = "header"
+auth_method_source = "{auth_source}"
+api_mode = "rest"
+"#,
+            url = mock.uri(),
+            auth_source = bzr::config::AUTH_METHOD_SOURCE_DETECTED,
+        ),
+    );
+    let masking_probe = |key: &str| BzrError::Api {
+        code: 32000,
+        message: format!("Synthetic diagnostic {key}"),
+    };
+
+    for (server, key) in [("primary", primary_key), ("secondary", secondary_key)] {
+        Mock::given(method("GET"))
+            .and(path("/rest/bug/42"))
+            .and(header("X-BUGZILLA-API-KEY", key))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "error": true,
+                "code": 32000,
+                "message": format!("Synthetic diagnostic {key}"),
+            })))
+            .expect(1)
+            .mount(&mock)
+            .await;
+
+        let (result, _) = dispatch_cli_with_output(
+            Some(&config_path),
+            &["bzr", "--server", server, "bug", "view", "42"],
+        )
+        .await;
+        let rendered = result.unwrap_err().to_string();
+        clear_error_redaction_context();
+
+        assert_eq!(
+            rendered,
+            "Bugzilla API error: Synthetic diagnostic [REDACTED] (code 32000)"
+        );
+        assert!(masking_probe(key).to_string().contains(key));
+    }
+
+    Mock::given(method("GET"))
+        .and(path("/rest/whoami"))
+        .and(header("X-BUGZILLA-API-KEY", secondary_key))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": 1,
+            "name": "fixture-user"
+        })))
+        .expect(1)
+        .mount(&mock)
+        .await;
+
+    let (result, output) = dispatch_cli_with_output(
+        Some(&config_path),
+        &["bzr", "--server", "secondary", "whoami"],
+    )
+    .await;
+    result.unwrap();
+    assert_eq!(
+        bzr::test_helpers::json_envelope_data(&output)["name"],
+        "fixture-user"
+    );
+    assert!(masking_probe(secondary_key)
+        .to_string()
+        .contains(secondary_key));
+}
+
+#[tokio::test]
 async fn e2e_bug_list_via_cli_args() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
 
