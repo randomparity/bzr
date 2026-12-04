@@ -270,3 +270,10 @@ Operate on bugs.
 - Also published: `history`, `whoami`, `server-capabilities`,
   `compound-create-result`, and one per resource and result type. Run
   `bzr schema` rather than trusting a list in prose.
+
+## skills
+- `bzr skills install --agent codex --global`
+- `bzr skills install --agent all --project .`
+  - The binary installs its bundled skills offline. `standard`, `bob`, and
+    `codex` use `.agents/skills`. `claude` uses `.claude/skills`. `all` installs
+    both layouts. The project path must already exist.

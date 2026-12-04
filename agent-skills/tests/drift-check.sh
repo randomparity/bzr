@@ -1,6 +1,6 @@
 #!/bin/sh
-# Compare a command manifest against the real bzr binary, both directions.
-# Listed-but-absent => error (exit 1). Real-but-unlisted => warning (exit 0).
+# Compare the manifest with top-level commands and direct verbs from bzr help.
+# Missing or extra command paths are errors in either direction.
 # Usage: drift-check.sh [MANIFEST]   env: BZR_BIN overrides the bzr binary path.
 set -eu
 
@@ -8,7 +8,6 @@ set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 MANIFEST="${1:-$HERE/../../content/skills/bzr-reference/reference/commands.yml}"
 BZR="${BZR_BIN:-bzr}"
-fail=0
 
 if ! command -v "$BZR" >/dev/null 2>&1; then
   if [ -n "${BZR_BIN:-}" ]; then
@@ -19,45 +18,63 @@ if ! command -v "$BZR" >/dev/null 2>&1; then
   exit 0
 fi
 
-# Verbs the binary reports for a group: parse the `Commands:` block of --help.
-real_verbs() {
-  "$BZR" "$1" --help 2>/dev/null | awk '
-    /^Commands:/ { inb=1; next }
-    inb && /^[A-Za-z]/ { exit }
-    inb && /^[ \t]+[a-z]/ {
-      gsub(/^[ \t]+/,""); print $1
-    }
+# Clap indents command names by two spaces and wraps descriptions farther in.
+commands_from_help() {
+  if ! help=$("$BZR" "$@" --help); then
+    printf 'drift-check: ERROR cannot read bzr%s --help\n' "${*:+ $*}" >&2
+    return 1
+  fi
+  printf '%s\n' "$help" | awk '
+    /^Commands:$/ { commands = 1; next }
+    commands && /^[^[:space:]]/ { exit }
+    commands && /^  [a-z]/ && $1 != "help" { print $1 }
   '
 }
 
-while IFS= read -r line; do
-  case "$line" in
-  '' | \#*) continue ;;
-  esac
-  group=${line%%:*}
-  verbs=${line#*:}
-  group=$(printf '%s' "$group" | tr -d ' ')
-  [ -n "$group" ] || continue
+groups=$(commands_from_help) || exit 1
+if [ -z "$groups" ]; then
+  printf 'drift-check: ERROR bzr --help listed no commands\n' >&2
+  exit 1
+fi
 
-  real=$(real_verbs "$group" || true)
-
-  # Direction 1: every listed verb must exist.
-  for v in $verbs; do
-    found=0
-    for r in $real; do [ "$v" = "$r" ] && found=1 && break; done
-    if [ "$found" -eq 0 ]; then
-      printf 'drift-check: ERROR %s: documented verb "%s" not in bzr surface\n' "$group" "$v" >&2
-      fail=1
-    fi
+inventory=$(
+  for group in $groups; do
+    printf '%s\n' "$group"
+    verbs=$(commands_from_help "$group") || exit 1
+    for verb in $verbs; do printf '%s %s\n' "$group" "$verb"; done
   done
+) || exit 1
 
-  # Direction 2: real verbs not listed -> warn only.
-  for r in $real; do
-    [ "$r" = "help" ] && continue
-    listed=0
-    for v in $verbs; do [ "$v" = "$r" ] && listed=1 && break; done
-    [ "$listed" -eq 0 ] && printf 'drift-check: warn %s: bzr verb "%s" not documented\n' "$group" "$r"
-  done
-done <"$MANIFEST"
-
-exit "$fail"
+BZR_HELP_INVENTORY=$inventory awk '
+  BEGIN {
+    count = split(ENVIRON["BZR_HELP_INVENTORY"], paths, "\n")
+    for (i = 1; i <= count; i++) actual[paths[i]] = 1
+  }
+  function check(path) {
+    documented[path] = 1
+    if (!(path in actual)) {
+      printf "drift-check: ERROR documented command \"%s\" not in bzr surface\n", path
+      failed = 1
+    }
+  }
+  /^[[:space:]]*(#|$)/ { next }
+  /^[[:blank:]]*[a-z][a-z0-9-]*[[:blank:]]*:/ {
+    sub(/\r$/, "")
+    sub(/:/, " ")
+    check($1)
+    for (i = 2; i <= NF; i++) check($1 " " $i)
+    next
+  }
+  {
+    printf "drift-check: ERROR invalid manifest entry on line %d: %s\n", NR, $0
+    failed = 1
+  }
+  END {
+    for (i = 1; i <= count; i++) {
+      if (paths[i] in documented) continue
+      printf "drift-check: ERROR bzr command \"%s\" not documented\n", paths[i]
+      failed = 1
+    }
+    exit failed
+  }
+' <"$MANIFEST" >&2

@@ -8,38 +8,67 @@ DRIFT="$HERE/drift-check.sh"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-# Fake bzr: responds to `<group> --help` listing verbs under a Commands: block.
+# Fake bzr with a command group, a standalone command, and clap's generated help.
 cat >"$WORK/bzr" <<'EOF'
 #!/bin/sh
-group="$1"
-case "$group" in
-bug) cat <<H
+[ "${DRIFT_FAIL_PROBE:-}" != "$1" ] || exit 7
+case "$1" in
+--help) cat <<H
 Commands:
-  list  do
-  view  do
+  bug     Operate on bugs
+  schema  Show a published schema
+  help    Show help
+
+Options:
+  --help  Show help
 H
 ;;
-*) echo "Commands:"; ;;
+bug) cat <<H
+Commands:
+  list  List bugs
+        This wrapped description line is not a verb.
+  view  View a bug
+  help  Show help
+H
+;;
+schema) printf 'Options:\n  --help  Show help\n' ;;
+*) exit 2 ;;
 esac
 EOF
 chmod +x "$WORK/bzr"
 
-# manifest that matches the fake -> exit 0
-printf 'bug: list view\n' >"$WORK/commands.yml"
-out=$(BZR_BIN="$WORK/bzr" "$DRIFT" "$WORK/commands.yml" 2>&1) && rc=0 || rc=$?
+check_manifest() {
+  printf '%b' "$1" >"$WORK/commands.yml"
+  out=$(BZR_BIN="$WORK/bzr" "$DRIFT" "$WORK/commands.yml" 2>&1) && rc=0 || rc=$?
+}
+
+check_manifest 'bug: list view\nschema:\n'
 assert_eq "matching manifest exits 0" "0" "$rc"
 
-# manifest with an invented verb -> non-zero, names it
-printf 'bug: list view invented\n' >"$WORK/commands.yml"
-out=$(BZR_BIN="$WORK/bzr" "$DRIFT" "$WORK/commands.yml" 2>&1) && rc=0 || rc=$?
+check_manifest 'bug: list view invented\nschema:\n'
 assert_eq "invented verb fails" "1" "$rc"
-assert_contains "invented verb named" "$out" "invented"
+assert_contains "invented verb is named" "$out" 'documented command "bug invented"'
 
-# manifest missing a real verb -> warn but exit 0
-printf 'bug: list\n' >"$WORK/commands.yml"
-out=$(BZR_BIN="$WORK/bzr" "$DRIFT" "$WORK/commands.yml" 2>&1) && rc=0 || rc=$?
-assert_eq "missing-from-docs still exits 0" "0" "$rc"
-assert_contains "missing-from-docs warns" "$out" "view"
+check_manifest 'bug: list\nschema:\n'
+assert_eq "missing verb fails" "1" "$rc"
+assert_contains "missing verb is named" "$out" 'bzr command "bug view"'
+
+check_manifest 'bug: list view\n'
+assert_eq "missing group without verbs fails" "1" "$rc"
+assert_contains "missing group is named" "$out" 'bzr command "schema"'
+
+check_manifest 'bug: list view\nschema:\ninvented:\n'
+assert_eq "invented group without verbs fails" "1" "$rc"
+assert_contains "invented group is named" "$out" 'documented command "invented"'
+
+printf 'bug: list view\nschema:\n' >"$WORK/commands.yml"
+out=$(DRIFT_FAIL_PROBE=--help BZR_BIN="$WORK/bzr" "$DRIFT" "$WORK/commands.yml" 2>&1) && rc=0 || rc=$?
+assert_eq "failed root help probe fails" "1" "$rc"
+assert_contains "failed root help invocation is named" "$out" 'bzr --help'
+
+out=$(DRIFT_FAIL_PROBE=schema BZR_BIN="$WORK/bzr" "$DRIFT" "$WORK/commands.yml" 2>&1) && rc=0 || rc=$?
+assert_eq "failed standalone help probe fails" "1" "$rc"
+assert_contains "failed standalone help invocation is named" "$out" 'bzr schema --help'
 
 # BZR_BIN set but unresolvable -> fail closed (non-zero), names BZR_BIN.
 out=$(BZR_BIN="$WORK/nope" "$DRIFT" "$WORK/commands.yml" 2>&1) && rc=0 || rc=$?
