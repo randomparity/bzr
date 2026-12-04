@@ -168,9 +168,9 @@ fn pinned_verifier_rejects_mismatched_cert() {
 
 #[test]
 fn ca_cert_config_rejects_missing_file() {
-    let result = build_ca_cert_config(Path::new("/nonexistent/ca.pem"));
+    let result = prepare_ca_cert_verifier(Path::new("/nonexistent/ca.pem"));
     assert!(result.is_err(), "missing file should fail");
-    let err_msg = result.unwrap_err().to_string();
+    let err_msg = result.err().unwrap().to_string();
     assert!(
         err_msg.contains("failed to read"),
         "error should mention 'failed to read': {err_msg}"
@@ -223,14 +223,10 @@ fn add_native_roots_reports_rejected_native_roots() {
 }
 
 #[test]
-fn build_pinned_config_succeeds() {
+fn prepare_pin_verifier_succeeds() {
     let der = gen_self_signed_cert();
     let fp = compute_fingerprint(&der);
-    let result = build_pinned_config(&fp, None, "localhost");
-    assert!(
-        result.is_ok(),
-        "build_pinned_config should succeed: {result:?}"
-    );
+    prepare_pin_verifier(&fp, None, "localhost").unwrap();
 }
 
 #[test]
@@ -386,11 +382,7 @@ fn ca_cert_config_loads_valid_pem() {
     let tmp = tempfile::NamedTempFile::new().unwrap();
     let pem = gen_self_signed_pem();
     std::fs::write(tmp.path(), pem).unwrap();
-    let result = build_ca_cert_config(tmp.path());
-    assert!(
-        result.is_ok(),
-        "valid PEM should produce a config: {result:?}"
-    );
+    prepare_ca_cert_verifier(tmp.path()).unwrap();
 }
 
 #[test]
@@ -398,9 +390,9 @@ fn ca_cert_config_rejects_empty_pem_file() {
     // Empty file → no certs found
     let tmp = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(tmp.path(), "").unwrap();
-    let result = build_ca_cert_config(tmp.path());
+    let result = prepare_ca_cert_verifier(tmp.path());
     assert!(result.is_err(), "empty PEM file should be rejected");
-    let err_msg = result.unwrap_err().to_string();
+    let err_msg = result.err().unwrap().to_string();
     assert!(
         err_msg.contains("no valid PEM certificates found"),
         "error should mention missing certs: {err_msg}"
@@ -416,9 +408,9 @@ fn ca_cert_config_rejects_malformed_pem() {
         "-----BEGIN CERTIFICATE-----\nnot valid base64 here !!!\n-----END CERTIFICATE-----\n",
     )
     .unwrap();
-    let result = build_ca_cert_config(tmp.path());
+    let result = prepare_ca_cert_verifier(tmp.path());
     assert!(result.is_err(), "malformed PEM should be rejected");
-    let err_msg = result.unwrap_err().to_string();
+    let err_msg = result.err().unwrap().to_string();
     assert!(
         err_msg.contains("failed to parse PEM certificates")
             || err_msg.contains("no valid PEM certificates found"),

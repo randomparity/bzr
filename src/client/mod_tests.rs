@@ -91,23 +91,39 @@ async fn new_retains_a_no_redirect_client_for_strict_operations() {
     Mock::given(method("GET"))
         .and(path("/start"))
         .respond_with(ResponseTemplate::new(302).insert_header("location", "/landed"))
-        .expect(1)
+        .expect(2)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path("/landed"))
         .respond_with(ResponseTemplate::new(200))
-        .expect(0)
+        .expect(1)
         .mount(&server)
         .await;
 
-    let client = test_helpers::test_client(&server.uri());
-    let response = client
-        .strict_http
-        .get(format!("{}/start", server.uri()))
-        .send()
-        .await
-        .unwrap();
+    let client = BugzillaClient::new(BugzillaClientConfig {
+        base_url: &server.uri(),
+        credential: None,
+        token: None,
+        auth_method: None,
+        api_mode: ApiMode::Rest,
+        email_hint: None,
+        server_name: "test",
+        tls_config: &crate::tls::TlsConfig {
+            pin_sha256: Some(crate::tls::fingerprint::compute_fingerprint(
+                b"redirect fixture",
+            )),
+            ..Default::default()
+        },
+        request_timeout: crate::http::REQUEST_TIMEOUT,
+        retry_max: 0,
+    })
+    .unwrap();
+    let url = format!("{}/start", server.uri());
+    let ordinary_response = client.http.get(&url).send().await.unwrap();
+    assert_eq!(ordinary_response.status(), reqwest::StatusCode::OK);
+
+    let response = client.strict_http.get(url).send().await.unwrap();
     assert_eq!(response.status(), reqwest::StatusCode::FOUND);
 }
 
