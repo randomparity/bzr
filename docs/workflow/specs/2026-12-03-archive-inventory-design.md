@@ -18,7 +18,7 @@ lost exactly those paths.
 
 | Filename at the inventory revision | Last edit | Delivery |
 | --- | --- | --- |
-| `2026-04-27-from-url-saved-queries.md` | `f2a8a044` | `f1da4139` |
+| `2026-04-27-from-url-saved-queries.md` | `f2a8a044` | `f1da4139`, `832d45a9` |
 | `2026-04-27-post-merge-cleanup.md` | `70b4957a` | `ca421692` |
 | `2026-04-27-tls-security-fixes.md` | `1bbfc606` | `cc030a39` |
 | `2026-04-27-tls-tofu-implementation.md` | `7b6d786b` | `cc030a39` |
