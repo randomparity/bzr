@@ -105,8 +105,11 @@ fn detection_profile_trailing_slashes_preserve_eligible_updates() {
 
     let config = load_config(&path);
     let srv = &config.servers["test"];
-    assert_eq!(srv.api_mode, Some(crate::types::ApiMode::Rest));
-    assert_eq!(srv.server_version, settings.server_version);
+    assert_eq!(srv.discovered_mode(), Some(crate::types::ApiMode::Rest));
+    assert_eq!(
+        srv.discovery_for(&srv.url).unwrap().server_version,
+        settings.server_version
+    );
 }
 
 /// When the version probe failed (`server_version` is `None`), persistence
@@ -188,9 +191,12 @@ fn persist_and_capture_with_version(
 #[test]
 fn persist_detected_stamps_the_detection_marker() {
     let (srv, _) = persist_and_capture("", Some(crate::types::AuthMethod::QueryParam), true);
-    assert_eq!(srv.auth_method, Some(crate::types::AuthMethod::QueryParam));
     assert_eq!(
-        srv.auth_method_source.as_deref(),
+        srv.reusable_auth_method(),
+        Some(crate::types::AuthMethod::QueryParam)
+    );
+    assert_eq!(
+        srv.displayed_auth().1,
         Some(crate::config::AUTH_METHOD_SOURCE_DETECTED),
         "a persisted detection must stamp its provenance, or the next connect re-detects again"
     );
@@ -207,7 +213,10 @@ fn persist_detected_warns_only_when_the_method_changed() {
         Some(crate::types::AuthMethod::QueryParam),
         true,
     );
-    assert_eq!(srv.auth_method, Some(crate::types::AuthMethod::QueryParam));
+    assert_eq!(
+        srv.reusable_auth_method(),
+        Some(crate::types::AuthMethod::QueryParam)
+    );
     assert!(
         changed.contains("query_param") && changed.contains("header"),
         "the warn must name both the new and the old method: {changed}"
@@ -271,7 +280,8 @@ fn persist_detected_does_not_stamp_an_unreachable_server() {
         false,
     );
     assert_eq!(
-        srv.auth_method_source, None,
+        srv.displayed_auth().1,
+        None,
         "a fallback method from an unreachable server must stay unstamped"
     );
     assert!(
@@ -292,7 +302,7 @@ fn probed_method_without_version_is_stamped() {
         true,
     );
     assert_eq!(
-        srv.auth_method_source.as_deref(),
+        srv.displayed_auth().1,
         Some(crate::config::AUTH_METHOD_SOURCE_DETECTED),
         "a genuinely probed method must be stamped even when the version probe failed"
     );
@@ -310,7 +320,7 @@ fn fallback_method_with_version_is_not_stamped() {
         false,
     );
     assert_eq!(
-        srv.auth_method_source, None,
+        srv.displayed_auth().1, None,
         "a fallback method must stay unstamped even when a version is present, or it is permanently trusted"
     );
     assert!(
@@ -336,7 +346,7 @@ fn unprobed_fallback_clears_a_stale_trusted_stamp() {
             false,
         );
         assert_eq!(
-            srv.auth_method_source, None,
+            srv.displayed_auth().1, None,
             "a transport fallback must clear a stale {existing} stamp, or it is permanently trusted"
         );
         assert!(!srv.auth_method_is_trusted());
@@ -370,8 +380,11 @@ async fn detect_and_build_client_persists_and_returns_client() {
     // Verify the settings were persisted.
     let reloaded = load_config(&config_path);
     let srv = &reloaded.servers["test"];
-    assert_eq!(srv.auth_method, Some(crate::types::AuthMethod::Header));
-    assert_eq!(srv.api_mode, Some(crate::types::ApiMode::Rest));
+    assert_eq!(
+        srv.reusable_auth_method(),
+        Some(crate::types::AuthMethod::Header)
+    );
+    assert_eq!(srv.discovered_mode(), Some(crate::types::ApiMode::Rest));
 }
 
 /// `detect_and_build_client` should honor an `api_override` even when the
@@ -417,7 +430,10 @@ fn conditional_config_equal_detection_preserves_bytes_and_absent_target() {
     let path = write_config(
         &tmp,
         PROFILE_URL,
-        "api_mode = 'rest'\nserver_version = '5.1' # preserve this note",
+        &format!(
+            "[servers.test.discovery]\nurl = '{PROFILE_URL}'\ngeneration = 1\n\
+             api_mode = 'rest'\nserver_version = '5.1' # preserve this note"
+        ),
     );
     let original = std::fs::read(&path).unwrap();
     let settings = crate::client::DetectedServerSettings {
@@ -457,9 +473,7 @@ fn conditional_config_writes_provenance_only_change() {
         .persist_settings(&settings, true)
         .unwrap();
     assert_eq!(
-        load_config(&path).servers["test"]
-            .auth_method_source
-            .as_deref(),
+        load_config(&path).servers["test"].displayed_auth().1,
         Some(crate::config::AUTH_METHOD_SOURCE_DETECTED)
     );
 
@@ -517,8 +531,11 @@ async fn explicit_auth_persistence_keeps_changed_pin_and_updates_version() {
     let srv = &config.servers["test"];
     assert_eq!(srv.auth_method, Some(AuthMethod::QueryParam));
     assert_eq!(srv.auth_method_source.as_deref(), Some("pinned"));
-    assert_eq!(srv.api_mode, Some(ApiMode::Rest));
-    assert_eq!(srv.server_version, settings.server_version);
+    assert_eq!(srv.discovered_mode(), Some(ApiMode::Rest));
+    assert_eq!(
+        srv.discovery_for(&srv.url).unwrap().server_version,
+        settings.server_version
+    );
     assert!(!capture.output().contains("re-detected auth method"));
 }
 
@@ -549,7 +566,7 @@ async fn explicit_auth_persistence_keeps_new_provenance_without_rewriting() {
 }
 
 #[tokio::test]
-async fn explicit_auth_persistence_unchanged_pin_is_eligible_for_fallback() {
+async fn explicit_auth_persistence_preserves_an_existing_pin() {
     let tmp = tempfile::tempdir().unwrap();
     let path = write_config(
         &tmp,
@@ -566,6 +583,110 @@ async fn explicit_auth_persistence_unchanged_pin_is_eligible_for_fallback() {
 
     ctx.persist_settings(&settings, true).unwrap();
     let config = load_config(&path);
-    assert_eq!(config.servers["test"].auth_method, settings.auth_method);
-    assert_eq!(config.servers["test"].auth_method_source, None);
+    assert_eq!(
+        config.servers["test"].auth_method,
+        Some(crate::types::AuthMethod::QueryParam)
+    );
+    assert_eq!(
+        config.servers["test"].auth_method_source.as_deref(),
+        Some("pinned")
+    );
+}
+
+#[test]
+fn discovery_observation_consumers_preserve_legacy_warning_until_confirmed_auth() {
+    use crate::types::{ApiMode, AuthMethod};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = write_config(
+        &tmp,
+        PROFILE_URL,
+        "auth_method = 'header'\nauth_method_source = 'differential-probe'",
+    );
+    crate::config::Config::update_locked_at(Some(&path), |config| {
+        config.default_server = Some("test".into());
+        Ok(())
+    })
+    .unwrap();
+    let ctx = connect_context("test", PROFILE_URL, None, Some(path.clone()));
+    assert!(!load_config(&path).servers["test"].auth_method_is_trusted());
+
+    let mut result = crate::client::DetectedServerSettings {
+        auth_method: Some(AuthMethod::QueryParam),
+        auth_method_probed: false,
+        api_mode: ApiMode::Rest,
+        server_version: Some("5.2".into()),
+    };
+    ctx.persist_settings(&result, true).unwrap();
+    let saved = load_config(&path);
+    let cache = saved.servers["test"].discovery_for(PROFILE_URL).unwrap();
+    assert_eq!(cache.legacy_auth_method, Some(AuthMethod::Header));
+    assert_eq!(cache.confirmed_auth(), None);
+
+    result.auth_method_probed = true;
+    result.server_version = None;
+    let (capture, guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+    ctx.persist_settings(&result, true).unwrap();
+    drop(guard);
+    assert!(capture.output().contains("query_param (was header)"));
+    let saved = load_config(&path);
+    let cache = saved.servers["test"].discovery_for(PROFILE_URL).unwrap();
+    assert_eq!(cache.legacy_auth_method, None);
+    assert_eq!(cache.confirmed_auth(), Some(AuthMethod::QueryParam));
+    assert_eq!(cache.version(), Some((ApiMode::Rest, "5.2")));
+}
+
+#[test]
+fn discovery_locked_merge_keeps_confirmed_auth_in_both_completion_orders() {
+    use crate::types::{ApiMode, AuthMethod};
+
+    for fallback_first in [true, false] {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = write_config(&tmp, PROFILE_URL, "");
+        let first = connect_context("test", PROFILE_URL, None, Some(path.clone()));
+        let second = connect_context("test", PROFILE_URL, None, Some(path.clone()));
+        let confirmed = crate::client::DetectedServerSettings {
+            auth_method: Some(AuthMethod::QueryParam),
+            auth_method_probed: true,
+            api_mode: ApiMode::Rest,
+            server_version: None,
+        };
+        let fallback = crate::client::DetectedServerSettings {
+            auth_method: Some(AuthMethod::Header),
+            auth_method_probed: false,
+            api_mode: ApiMode::Rest,
+            server_version: Some("5.2".into()),
+        };
+        let (first_result, second_result) = if fallback_first {
+            (&fallback, &confirmed)
+        } else {
+            (&confirmed, &fallback)
+        };
+        first.persist_settings(first_result, true).unwrap();
+        second.persist_settings(second_result, true).unwrap();
+        let saved = load_config(&path);
+        let cache = saved.servers["test"].discovery_for(PROFILE_URL).unwrap();
+        assert_eq!(cache.confirmed_auth(), Some(AuthMethod::QueryParam));
+        assert_eq!(cache.version(), Some((ApiMode::Rest, "5.2")));
+    }
+}
+
+#[test]
+fn discovery_connection_policy_uses_the_bound_mode_before_a_live_fallback() {
+    use crate::types::ApiMode;
+
+    let mut ctx = connect_context("test", PROFILE_URL, None, None);
+    let mut result = crate::client::DetectedServerSettings {
+        auth_method: None,
+        auth_method_probed: false,
+        api_mode: ApiMode::XmlRpc,
+        server_version: None,
+    };
+    assert_eq!(ctx.mode_after_detection(&result), ApiMode::XmlRpc);
+    ctx.bound_mode = Some(ApiMode::Rest);
+    assert_eq!(ctx.mode_after_detection(&result), ApiMode::Rest);
+    result.server_version = Some("4.4".into());
+    assert_eq!(ctx.mode_after_detection(&result), ApiMode::XmlRpc);
+    ctx.api_override = Some(ApiMode::Hybrid);
+    assert_eq!(ctx.mode_after_detection(&result), ApiMode::Hybrid);
 }

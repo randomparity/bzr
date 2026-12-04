@@ -5,8 +5,7 @@
 use crate::client::BugzillaClient;
 use crate::client::DetectedServerSettings;
 use crate::config::{
-    Config, ConfigChange, ConfigValidation, ServerConfig, AUTH_METHOD_SOURCE_DETECTED,
-    AUTH_METHOD_SOURCE_PINNED,
+    Config, ConfigChange, ConfigValidation, LegacyRefresh, AUTH_METHOD_SOURCE_DETECTED,
 };
 use crate::error::Result;
 use crate::tls::TlsConfig;
@@ -15,61 +14,59 @@ use crate::types::transport::AuthMethod;
 use super::target::ConnectContext;
 use super::tls_trust::classify_and_handle_tls_failure;
 
-/// The explicit operator choice, if the profile has both a method and its pin marker.
-pub(super) fn pinned_auth_method(server: &ServerConfig) -> Option<AuthMethod> {
-    server
-        .auth_method
-        .filter(|_| server.auth_method_source.as_deref() == Some(AUTH_METHOD_SOURCE_PINNED))
-}
-
-/// Persist detected server settings to config under the lock.
-/// Persists `auth_method` when `persist_auth` is true and detection produced
-/// one and the operator has not since pinned a new choice. Mode and version
-/// require successful version detection. The auth stamp requires that the method was
-/// genuinely probed (`auth_method_probed`) — a transport fallback stays unstamped
-/// and is retried on the next connect (ADR-0069). Emits one `warn` when a
-/// re-detection overturns a previously persisted method.
-///
-/// A removed or repointed profile skips persistence under the lock.
+/// Merge observed settings into the same endpoint's locked profile.
 pub(super) fn persist_detected_settings(
     ctx: &ConnectContext,
     settings: &DetectedServerSettings,
     persist_auth: bool,
 ) -> Result<()> {
     let server_name = ctx.server_name.as_str();
-    let probed_url = ctx.url.trim_end_matches('/');
-    let config_path = ctx.config_path_override.as_deref();
-    Config::update_locked_if_at(config_path, ConfigValidation::Required, |config| {
-        let Some(srv) = config
-            .servers
-            .get_mut(server_name)
-            .filter(|srv| srv.url.trim_end_matches('/') == probed_url)
-        else {
-            tracing::debug!(
-                "server '{server_name}' removed or repointed; skipping settings persist"
-            );
-            return Ok(ConfigChange::Skip);
-        };
-        let mut change = ConfigChange::Skip;
-        let new_auth_pin =
-            pinned_auth_method(srv).is_some_and(|method| Some(method) != ctx.initial_auth_pin);
-        if persist_auth && !new_auth_pin {
-            if let Some(auth_method) = settings.auth_method {
-                warn_on_auth_method_change(server_name, srv.auth_method, auth_method);
-                change.set(&mut srv.auth_method, Some(auth_method));
-                // A transport fallback clears a stale stamp so the next connection retries.
-                let source = settings
-                    .auth_method_probed
-                    .then(|| AUTH_METHOD_SOURCE_DETECTED.to_owned());
-                change.set(&mut srv.auth_method_source, source);
+    let mut prior_method = None;
+    Config::update_locked_if_at(
+        ctx.config_path_override.as_deref(),
+        ConfigValidation::Required,
+        |config| {
+            let Some(server) = config.servers.get_mut(server_name) else {
+                return Ok(ConfigChange::Skip);
+            };
+            let pinned = server.pinned_auth_method().is_some();
+            let explicit_mode = server.api_mode.is_some();
+            let Some(cache) = server.discovery_mut(&ctx.url) else {
+                return Ok(ConfigChange::Skip);
+            };
+            let mut change = ConfigChange::Skip;
+            if let Some(method) = settings.auth_method.filter(|_| persist_auth && !pinned) {
+                if settings.auth_method_probed {
+                    prior_method = cache.legacy_auth_method.or(cache.auth_method);
+                    change.set(&mut cache.auth_method, Some(method));
+                    change.set(
+                        &mut cache.auth_method_source,
+                        Some(AUTH_METHOD_SOURCE_DETECTED.to_owned()),
+                    );
+                    change.set(&mut cache.legacy_auth_method, None);
+                } else if cache.confirmed_auth() == ctx.initial_cached_auth {
+                    change.set(&mut cache.auth_method, Some(method));
+                    change.set(&mut cache.auth_method_source, None);
+                }
             }
-        }
-        if settings.server_version.is_some() {
-            change.set(&mut srv.api_mode, Some(settings.api_mode));
-            change.set(&mut srv.server_version, settings.server_version.clone());
-        }
-        Ok(change)
-    })?;
+            if let Some(version) = &settings.server_version {
+                change.set(&mut cache.api_mode, Some(settings.api_mode));
+                change.set(&mut cache.server_version, Some(version.clone()));
+            }
+            let has_mode = explicit_mode || cache.version().is_some();
+            let has_auth = pinned || cache.confirmed_auth().is_some();
+            let mut refresh = cache.legacy_refresh.clone();
+            refresh.retain(|kind| match kind {
+                LegacyRefresh::AnonymousMode => !has_mode,
+                LegacyRefresh::ApiKeySettings => !has_mode || !has_auth,
+            });
+            change.set(&mut cache.legacy_refresh, refresh);
+            Ok(change)
+        },
+    )?;
+    if let Some(method) = settings.auth_method.filter(|_| settings.auth_method_probed) {
+        warn_on_auth_method_change(server_name, prior_method, method);
+    }
     Ok(())
 }
 
@@ -110,8 +107,9 @@ pub(super) async fn detect_and_build_client(
 ) -> Result<BugzillaClient> {
     let settings = detect_settings(ctx, tls_config).await?;
     ctx.persist_settings(&settings, true)?;
-    let api_mode = ctx.api_override.unwrap_or(settings.api_mode);
-    ctx.build_client(settings.auth_method, api_mode, tls_config)
+    let api_mode = ctx.mode_after_detection(&settings);
+    let pinned = ctx.api_key.as_ref().and(ctx.initial_auth_pin);
+    ctx.build_client(pinned.or(settings.auth_method), api_mode, tls_config)
 }
 
 pub(super) async fn detect_settings(
@@ -119,6 +117,16 @@ pub(super) async fn detect_settings(
     tls_config: &TlsConfig,
 ) -> Result<DetectedServerSettings> {
     if let Some(api_key) = ctx.api_key.as_deref() {
+        if let Some(method) = ctx.initial_auth_pin {
+            return crate::client::detect_version_with_auth_method(
+                &ctx.url,
+                api_key,
+                method,
+                tls_config,
+                ctx.request_timeout,
+            )
+            .await;
+        }
         crate::client::detect_server_settings(
             &ctx.url,
             api_key,

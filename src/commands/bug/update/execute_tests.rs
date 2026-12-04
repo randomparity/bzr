@@ -358,6 +358,10 @@ default_server = "test"
 
 [servers.test]
 url = "http://example.invalid"
+[servers.test.discovery]
+url = "http://example.invalid"
+generation = 1
+api_mode = "rest"
 server_version = "{version}"
 "#
     );

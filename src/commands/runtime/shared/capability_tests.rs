@@ -169,7 +169,10 @@ async fn probed_extensions_are_cached_for_the_next_call() {
     let config = load_config_at(&config_path);
     let (_, srv) = config.resolve_server(None).unwrap();
     assert_eq!(
-        srv.server_extensions.as_deref(),
+        srv.discovery_for(&srv.url)
+            .unwrap()
+            .server_extensions
+            .as_deref(),
         Some([RED_HAT_EXTENSION.to_string()].as_slice())
     );
 }
@@ -194,7 +197,10 @@ async fn only_known_capabilities_are_persisted() {
     let config = load_config_at(&config_path);
     let (_, srv) = config.resolve_server(None).unwrap();
     assert_eq!(
-        srv.server_extensions.as_deref(),
+        srv.discovery_for(&srv.url)
+            .unwrap()
+            .server_extensions
+            .as_deref(),
         Some([RED_HAT_EXTENSION.to_string()].as_slice()),
         "server-advertised names outside the known set must not be persisted"
     );
@@ -208,9 +214,9 @@ async fn inline_server_neither_reads_nor_writes_the_cache() {
     // Seed the *named* server's cache as supporting the capability.
     update_config_at(&config_path, |config| {
         if let Some(srv) = config.servers.get_mut("test") {
-            srv.server_extensions = Some(vec![RED_HAT_EXTENSION.to_string()]);
-            srv.server_extensions_url = Some(srv.url.clone());
-            srv.server_extensions_known = Some(vec![
+            let cache = srv.discovery_mut(&srv.url.clone()).unwrap();
+            cache.server_extensions = Some(vec![RED_HAT_EXTENSION.to_string()]);
+            cache.server_extensions_known = Some(vec![
                 EXTERNAL_BUGS_EXTENSION.to_string(),
                 RED_HAT_EXTENSION.to_string(),
             ]);
@@ -251,7 +257,10 @@ async fn inline_server_neither_reads_nor_writes_the_cache() {
     let after = load_config_at(&config_path);
     let (_, srv) = after.resolve_server(None).unwrap();
     assert_eq!(
-        srv.server_extensions.as_deref(),
+        srv.discovery_for(&srv.url)
+            .unwrap()
+            .server_extensions
+            .as_deref(),
         Some([RED_HAT_EXTENSION.to_string()].as_slice()),
         "an inline invocation must not overwrite the named server's cache"
     );
@@ -262,19 +271,18 @@ async fn inline_server_neither_reads_nor_writes_the_cache() {
 /// capabilities the new host never advertised.
 #[tokio::test]
 async fn cache_probed_from_a_different_url_is_not_trusted() {
-    let (mock, _tmp, config_path) = setup_isolated_env().await;
-    update_config_at(&config_path, |config| {
-        if let Some(srv) = config.servers.get_mut("test") {
-            srv.server_extensions = Some(vec![RED_HAT_EXTENSION.to_string()]);
-            srv.server_extensions_url = Some("https://elsewhere.example".to_string());
-            srv.server_extensions_known = Some(vec![
-                EXTERNAL_BUGS_EXTENSION.to_string(),
-                RED_HAT_EXTENSION.to_string(),
-            ]);
-        }
-        Ok(())
-    })
-    .unwrap();
+    let mock = wiremock::MockServer::start().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let url = mock.uri();
+    let config_path = crate::test_helpers::write_config_to(
+        &tmp,
+        &format!(
+            "default_server = 'test'\n[servers.test]\nurl = '{url}'\napi_mode = 'rest'\n\
+             [servers.test.discovery]\nurl = 'https://elsewhere.example'\n\
+             generation = 1\nserver_extensions = ['RedHat']\n\
+             server_extensions_known = ['ExternalBugs', 'RedHat']\n"
+        ),
+    );
 
     // The server actually pointed at advertises nothing.
     mount_extensions(&mock, &[], 1).await;
@@ -287,10 +295,19 @@ async fn cache_probed_from_a_different_url_is_not_trusted() {
 
     let after = load_config_at(&config_path);
     let (_, srv) = after.resolve_server(None).unwrap();
-    assert_eq!(srv.server_extensions.as_deref(), Some([].as_slice()));
-    assert_eq!(srv.server_extensions_url.as_deref(), Some(&*mock.uri()));
     assert_eq!(
-        srv.server_extensions_known.as_deref(),
+        srv.discovery_for(&srv.url)
+            .unwrap()
+            .server_extensions
+            .as_deref(),
+        Some([].as_slice())
+    );
+    assert!(srv.discovery_for(&mock.uri()).is_some());
+    assert_eq!(
+        srv.discovery_for(&srv.url)
+            .unwrap()
+            .server_extensions_known
+            .as_deref(),
         Some(
             [
                 EXTERNAL_BUGS_EXTENSION.to_string(),
@@ -308,9 +325,9 @@ async fn cached_empty_list_is_a_hit_and_refuses_without_probing() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
     update_config_at(&config_path, |config| {
         if let Some(srv) = config.servers.get_mut("test") {
-            srv.server_extensions = Some(vec![]);
-            srv.server_extensions_url = Some(srv.url.clone());
-            srv.server_extensions_known = Some(vec![
+            let cache = srv.discovery_mut(&srv.url.clone()).unwrap();
+            cache.server_extensions = Some(vec![]);
+            cache.server_extensions_known = Some(vec![
                 EXTERNAL_BUGS_EXTENSION.to_string(),
                 RED_HAT_EXTENSION.to_string(),
             ]);
@@ -326,6 +343,7 @@ async fn cached_empty_list_is_a_hit_and_refuses_without_probing() {
         .await
         .expect_err("a cached empty list means the capability is absent");
     assert_eq!(err.exit_code(), 15);
+    assert!(err.to_string().contains("`discovery.server_extensions`"));
 }
 
 /// A cache written against a different capability allowlist cannot answer for
@@ -335,9 +353,9 @@ async fn cache_written_against_a_different_allowlist_is_not_trusted() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
     update_config_at(&config_path, |config| {
         if let Some(srv) = config.servers.get_mut("test") {
-            srv.server_extensions = Some(vec![]);
-            srv.server_extensions_url = Some(srv.url.clone());
-            srv.server_extensions_known = Some(vec!["SomethingElse".to_string()]);
+            let cache = srv.discovery_mut(&srv.url.clone()).unwrap();
+            cache.server_extensions = Some(vec![]);
+            cache.server_extensions_known = Some(vec!["SomethingElse".to_string()]);
         }
         Ok(())
     })
@@ -512,9 +530,9 @@ async fn connected_cache_keeps_the_original_default_at_a_shared_url() {
     update_config_at(&config_path, |config| {
         let original = config.servers.get_mut("test").unwrap();
         let other = original.clone();
-        original.server_extensions = Some(Vec::new());
-        original.server_extensions_url = Some(original.url.clone());
-        original.server_extensions_known = Some(super::known_capabilities());
+        let cache = original.discovery_mut(&original.url.clone()).unwrap();
+        cache.server_extensions = Some(Vec::new());
+        cache.server_extensions_known = Some(super::known_capabilities());
         config.servers.insert("other".to_owned(), other);
         config.default_server = Some("other".to_owned());
         Ok(())
@@ -524,8 +542,10 @@ async fn connected_cache_keeps_the_original_default_at_a_shared_url() {
         .await
         .unwrap_err();
     assert!(error.to_string().contains("server 'test'"));
-    assert!(load_config_at(&config_path).servers["other"]
-        .server_extensions
+    let saved = load_config_at(&config_path);
+    assert!(saved.servers["other"]
+        .discovery_for(&mock.uri())
+        .and_then(|cache| cache.server_extensions.as_ref())
         .is_none());
 }
 
@@ -539,9 +559,9 @@ async fn connected_cache_ignores_a_repointed_profiles_own_capabilities() {
     update_config_at(&config_path, |config| {
         let server = config.servers.get_mut("test").unwrap();
         server.url = "https://replacement.example.test".to_owned();
-        server.server_extensions = Some(Vec::new());
-        server.server_extensions_url = Some(server.url.clone());
-        server.server_extensions_known = Some(super::known_capabilities());
+        let cache = server.discovery_mut(&server.url.clone()).unwrap();
+        cache.server_extensions = Some(Vec::new());
+        cache.server_extensions_known = Some(super::known_capabilities());
         Ok(())
     })
     .unwrap();
@@ -549,7 +569,10 @@ async fn connected_cache_ignores_a_repointed_profiles_own_capabilities() {
         .await
         .unwrap();
     assert_eq!(
-        load_config_at(&config_path).servers["test"].server_extensions,
+        load_config_at(&config_path).servers["test"]
+            .discovery_for("https://replacement.example.test")
+            .unwrap()
+            .server_extensions,
         Some(vec![])
     );
 }
@@ -572,14 +595,16 @@ server_extensions_known = ["ExternalBugs", "RedHat"]
         .and(path("/rest/extensions"))
         .respond_with(move |_: &wiremock::Request| {
             std::fs::write(&path_during_probe, REPLACEMENT).unwrap();
-            ResponseTemplate::new(200).set_body_json(extensions_body(&[RED_HAT_EXTENSION]))
+            ResponseTemplate::new(200).set_body_json(extensions_body(&[]))
         })
         .expect(1)
         .mount(&mock)
         .await;
-    require_server_capability(&ctx, &client, RED_HAT_EXTENSION, "saved search")
+    let error = require_server_capability(&ctx, &client, RED_HAT_EXTENSION, "saved search")
         .await
-        .unwrap();
+        .unwrap_err();
+    assert_eq!(error.exit_code(), 15);
+    assert!(!error.to_string().contains("This answer is cached"));
     assert_eq!(std::fs::read_to_string(&config_path).unwrap(), REPLACEMENT);
 }
 
@@ -591,6 +616,7 @@ fn repeated_cache_write_preserves_capability_config_bytes() {
     let server = super::CachedServer {
         name: "test",
         extensions: None,
+        cache_key: None,
     };
     let config = format!(
         "# operators keep comments here\n[servers.test]\nurl = '{url}/'\n\
@@ -612,15 +638,12 @@ fn repeated_cache_write_preserves_capability_config_bytes() {
         std::fs::write(&path, stale).unwrap();
         assert!(super::persist_extensions(Some(&path), &server, url, &names));
         let saved = &load_config_at(&path).servers["test"];
+        let cache = saved.discovery_for(url).unwrap();
         assert_eq!(
-            saved.server_extensions_url.as_deref(),
-            Some(saved.url.as_str())
-        );
-        assert_eq!(
-            saved.server_extensions_known,
+            cache.server_extensions_known,
             Some(super::known_capabilities())
         );
-        assert_eq!(saved.server_extensions.as_deref(), Some(names.as_slice()));
+        assert_eq!(cache.server_extensions.as_deref(), Some(names.as_slice()));
     }
 }
 
@@ -633,6 +656,7 @@ fn capability_cache_write_reports_lock_failure() {
     let server = super::CachedServer {
         name: "test",
         extensions: None,
+        cache_key: None,
     };
     assert!(!super::persist_extensions(
         Some(&path),
@@ -641,4 +665,26 @@ fn capability_cache_write_reports_lock_failure() {
         &[],
     ));
     assert_eq!(std::fs::read_to_string(path).unwrap(), config);
+}
+
+#[tokio::test]
+async fn discovery_observation_consumers_name_the_backing_legacy_cache() {
+    let mock = wiremock::MockServer::start().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let url = mock.uri();
+    let config_path = crate::test_helpers::write_config_to(
+        &tmp,
+        &format!(
+            "default_server = 'test'\n[servers.test]\nurl = '{url}'\napi_mode = 'rest'\n\
+             server_extensions_url = '{url}'\nserver_extensions = []\n\
+             server_extensions_known = ['ExternalBugs', 'RedHat']\n"
+        ),
+    );
+    mount_extensions(&mock, &[RED_HAT_EXTENSION], 0).await;
+    let ctx = ctx(&config_path);
+    let client = connect_and_configure(&ctx).await.unwrap();
+    let error = require_server_capability(&ctx, &client, RED_HAT_EXTENSION, "saved search")
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("clear `server_extensions`"));
 }
