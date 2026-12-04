@@ -169,9 +169,9 @@ test_begin "product-create-from-json-unknown-key" "product create --from-json un
 run_bzr product create --from-json "$_PJSON_DIR/bad.json"
 if assert_exit_code 7 && assert_stderr_contains "unknown field"; then test_pass; fi
 
-test_begin "product-create-from-json-cli-override" "product create --from-json CLI override"
+test_begin "product-create-from-json-cli-override" "product create stdin JSON with CLI override"
 _PJ_OVERRIDE=$(unique_name prodjson-override)
-run_bzr product create --from-json "$_PJSON_DIR/create.json" --name "$_PJ_OVERRIDE"
+run_bzr product create --from-json - --name "$_PJ_OVERRIDE" < "$_PJSON_DIR/create.json"
 if assert_success; then
     run_bzr product view "$_PJ_OVERRIDE"
     if assert_json '.name' "$_PJ_OVERRIDE"; then test_pass; fi
