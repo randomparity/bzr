@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-04), for #1054 under q1054-41c4dd06. Operator approved the contract. The corrected scope audit gates implementation.
+Accepted (2026-12-04), for #1054 under q1054-41c4dd06.
 
 ## Context
 
