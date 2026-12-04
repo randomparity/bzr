@@ -839,11 +839,10 @@ impl CompoundCreateResult {
 
 /// Typed result payload for multi-ID `bzr bug view` JSON output.
 ///
-/// The wrapped shape is used for **every** multi-ID invocation, with or
-/// without `--permissive`. `failed` is always present (empty array when
-/// no failures) so `jq` consumers can rely on `.bugs[]` and
-/// `.failed[]` regardless of arguments. Single-ID `bzr bug view --json`
-/// continues to emit a bare `Bug` object — unrelated to this type.
+/// Successful multi-ID output includes both arrays, even when `failed` is
+/// empty. JSON places them at `.data.bugs` and `.data.failed`. NDJSON uses
+/// `.bugs` and `.failed` on the output record. In strict mode, a lookup error
+/// returns before the command writes this payload.
 #[derive(Debug, Serialize)]
 #[non_exhaustive]
 pub(crate) struct MultiBugViewResult {

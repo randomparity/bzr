@@ -99,7 +99,7 @@ pub fn write_attachment<W: Write + ?Sized>(a: &Attachment, format: OutputFormat,
 
 /// Top-level payload for `bzr attachment download` in bulk mode.
 ///
-/// Single-ID mode continues to use [`DownloadResult`].
+/// A single-ID download to a file uses [`DownloadResult`].
 #[derive(Debug, Serialize)]
 #[non_exhaustive]
 pub struct AttachmentBatchResult {
