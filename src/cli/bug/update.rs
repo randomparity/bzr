@@ -14,7 +14,7 @@ status/resolution automatically; do not set status/resolution
 just to make the duplicate transition.
 
 `--flag` accepts Bugzilla flag syntax: `name?`, `name+`,
-`name-`, `name?(user@example.com)`, or `name?,!` to clear.
+`name-`, `name?(user@example.com)`, or `nameX` to clear.
 Repeatable.
 
 `--comment <BODY>` (or `--comment-file <PATH>`) posts a comment
@@ -202,7 +202,7 @@ pub(crate) struct UpdateArgs {
     /// Repeatable. Accepted forms:
     /// `name+` (granted), `name-` (denied), `name?` (request),
     /// `name?(user@example.com)` (request a specific user), or
-    /// `name?,!` to clear an existing flag.
+    /// `nameX` to clear an existing flag.
     #[arg(long)]
     pub flag: Vec<String>,
     /// Add bug IDs to the blocks list (comma-separated).
