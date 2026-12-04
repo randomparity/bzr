@@ -10,6 +10,20 @@ mod create;
 mod search;
 mod update;
 
+pub(super) fn list_projection(
+    projection_args: &crate::cli::ProjectionArgs,
+    ctx: &CommandContext,
+    w: &mut Writers<'_>,
+) -> Result<crate::validation::fields::FieldProjection> {
+    crate::validation::fields::projection_for(
+        ctx.format(),
+        projection_args.fields.as_deref(),
+        projection_args.exclude_fields.as_deref(),
+        crate::types::user::BUGZILLA_USER_FIELDS,
+        w.err,
+    )
+}
+
 pub(crate) async fn execute(
     action: &UserAction,
     ctx: &CommandContext,
