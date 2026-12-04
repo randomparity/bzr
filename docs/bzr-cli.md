@@ -61,9 +61,11 @@ For installation and quick start, see [README.md](../README.md).
 
 `--retry` controls the shared REST transient-retry loop. XML-RPC calls bypass
 that loop, and resource-level Hybrid fallbacks are independent of the retry
-budget. In particular, Hybrid `user create` can try XML-RPC after a plaintext
-REST 429 even with `--retry 0`; the original REST refusal may be replaced by
-the fallback result.
+budget. Hybrid `user create` selects XML-RPC before dispatch when a separate
+login is supplied through `--login` or the JSON `login` field in `--from-json`;
+otherwise it uses REST and returns that helper’s result unchanged.
+A REST creation error, including plaintext HTTP 429, does not trigger XML-RPC
+creation. Select `--api xmlrpc` explicitly when REST user creation is unavailable.
 
 Agent note: at an interactive TTY, `bzr` defaults to table output. For agent workflows, prefer `--json` on read operations so downstream parsing is deterministic.
 
