@@ -8,7 +8,12 @@ pub(crate) enum JsonOneOrMany<T> {
     Many(Vec<T>),
 }
 
-pub(crate) fn read_object<T: DeserializeOwned>(arg: &str) -> Result<T> {
+pub(crate) fn read_object_or_default<T: DeserializeOwned + Default>(
+    arg: Option<&str>,
+) -> Result<T> {
+    let Some(arg) = arg else {
+        return Ok(T::default());
+    };
     let raw = read_raw(arg)?;
     parse_object(&raw)
 }
@@ -18,16 +23,9 @@ pub(crate) fn read_one_or_many<T: DeserializeOwned>(arg: &str) -> Result<JsonOne
     parse_one_or_many(&raw)
 }
 
-pub(crate) fn merge_string(target: &mut Option<String>, value: Option<&str>) {
-    if let Some(value) = value {
-        *target = Some(value.to_string());
-    }
-}
-
-pub(crate) fn merge_copy<T: Copy>(target: &mut Option<T>, value: Option<T>) {
-    if let Some(value) = value {
-        *target = Some(value);
-    }
+/// A supplied CLI option takes precedence over the JSON field.
+pub(crate) fn overlay<T>(cli: Option<impl Into<T>>, json: Option<T>) -> Option<T> {
+    cli.map(Into::into).or(json)
 }
 
 pub(crate) fn required_string(value: Option<String>, field: &str) -> Result<String> {
