@@ -185,7 +185,11 @@ fn product_update_from_json_preserves_validation_order() {
             is_open: None,
         })
         .unwrap_err();
-        assert!(error.to_string().contains(expected), "{json}: {error}");
+        assert!(
+            matches!(&error, crate::error::BzrError::InputValidation { message, .. }
+                if message.contains(expected)),
+            "{json}: {error}"
+        );
     }
 }
 
