@@ -1434,10 +1434,6 @@ EOF
     python3 "$SCRIPT_DIR/tls-proxy.py" "$TLS_PORT" 127.0.0.1 "$backend_port" \
         "$crt" "$key" >"$TLS_FIXTURE_DIR/proxy.log" 2>&1 &
     TLS_FIXTURE_PID=$!
-    # Drop the proxy from job control so killing it in _tls_cleanup does not emit
-    # a "Terminated" job notice into the test output.
-    disown "$TLS_FIXTURE_PID" 2>/dev/null || true
-
     local attempt=0
     while [[ $attempt -lt 30 ]]; do
         if curl -sk "https://127.0.0.1:${TLS_PORT}/rest/version" >/dev/null 2>&1; then
@@ -1453,13 +1449,35 @@ EOF
     return 1
 }
 
+# Keep ownership until the child exits so a TERM-resistant fixture cannot
+# block cleanup or compete with the next listener.
+stop_fixture_process() {
+    local pid=$1 attempt=0
+    if kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null || :
+        while kill -0 "$pid" 2>/dev/null && [[ $attempt -lt 30 ]]; do
+            sleep 0.1
+            attempt=$((attempt + 1))
+        done
+        if kill -0 "$pid" 2>/dev/null; then
+            kill -KILL "$pid" 2>/dev/null || {
+                if kill -0 "$pid" 2>/dev/null; then
+                    echo "could not stop fixture process $pid" >&2
+                    return 1
+                fi
+            }
+        fi
+    fi
+    wait "$pid" 2>/dev/null || :
+}
+
 # _tls_cleanup — stop the proxy and remove the temp certs. Idempotent and
 # set -u-safe: every variable is guarded, an absent/dead PID and an
 # already-removed dir are tolerated, and it is safe to call before
 # tls_fixture_start or more than once (it composes onto the EXIT trap).
 _tls_cleanup() {
     if [[ -n "${TLS_FIXTURE_PID:-}" ]]; then
-        kill "$TLS_FIXTURE_PID" >/dev/null 2>&1 || true
+        stop_fixture_process "$TLS_FIXTURE_PID" || return 0
         TLS_FIXTURE_PID=""
     fi
     if [[ -n "${TLS_FIXTURE_DIR:-}" ]] && [[ -d "$TLS_FIXTURE_DIR" ]]; then
@@ -1498,22 +1516,8 @@ redhat_shape_start() {
 
 redhat_shape_stop() {
     if [[ -n "${REDHAT_SHAPE_PID:-}" ]]; then
-        local pid="$REDHAT_SHAPE_PID"
-        kill "$pid" >/dev/null 2>&1 || true
-        local attempt=0
-        while kill -0 "$pid" >/dev/null 2>&1 && [[ $attempt -lt 30 ]]; do
-            sleep 0.1
-            attempt=$((attempt + 1))
-        done
-        if kill -0 "$pid" >/dev/null 2>&1; then
-            kill -9 "$pid" >/dev/null 2>&1 || true
-        fi
-        wait "$pid" 2>/dev/null || true
+        stop_fixture_process "$REDHAT_SHAPE_PID" || return 1
         REDHAT_SHAPE_PID=""
-        if kill -0 "$pid" >/dev/null 2>&1; then
-            echo "redhat_shape_stop: proxy process $pid is still running" >&2
-            return 1
-        fi
     fi
     return 0
 }

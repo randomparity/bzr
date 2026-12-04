@@ -1,6 +1,6 @@
 # 18b-http-error-preview
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
-# orchestrator preamble (constants, shared globals, cleanup trap).
+# orchestrator preamble (constants and phase cleanup).
 # Reads: none. Creates: two loopback HTTP fixture processes.
 # Both cases use a local fixture rather than the Bugzilla container: no real
 # server emits a 512-byte-plus error page or a 96 MiB body on demand. They still
@@ -12,6 +12,20 @@
 # ═════════════════════════════════════════════════════════════
 echo "── Phase 18b: Bounded HTTP error output ────────────"
 
+_http_fixture_pid=''
+_http_fixture_port_file=''
+stop_http_fixture() {
+    if [[ -n $_http_fixture_pid ]]; then
+        stop_fixture_process "$_http_fixture_pid" || return 1
+        _http_fixture_pid=''
+    fi
+    if [[ -n $_http_fixture_port_file ]]; then
+        rm -f "$_http_fixture_port_file" || return 1
+        _http_fixture_port_file=''
+    fi
+}
+trap 'stop_http_fixture || echo "WARNING: could not release HTTP fixture" >&2; phase_cleanup' EXIT
+
 test_begin "oversized-http-error-body-is-utf-8-safe-and-bounded" "oversized HTTP error body is UTF-8-safe and bounded (#512)"
 if ! command -v python3 >/dev/null 2>&1; then
 	test_fail "python3 is required for the HTTP error fixture"
@@ -19,7 +33,7 @@ if ! command -v python3 >/dev/null 2>&1; then
 	return 0
 fi
 
-_http_error_port_file=$(mktemp /tmp/bzr-func-http-error-port.XXXXXX)
+_http_fixture_port_file=$(mktemp /tmp/bzr-func-http-error-port.XXXXXX)
 python3 -c '
 import http.server
 import sys
@@ -41,20 +55,20 @@ server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 with open(sys.argv[1], "w", encoding="utf-8") as port_file:
     port_file.write(str(server.server_address[1]))
 server.serve_forever()
-' "$_http_error_port_file" &
-_http_error_pid=$!
+' "$_http_fixture_port_file" &
+_http_fixture_pid=$!
 
 for _attempt in {1..50}; do
-	if [[ -s "$_http_error_port_file" ]]; then
+	if [[ -s "$_http_fixture_port_file" ]]; then
 		break
 	fi
 	sleep 0.1
 done
 
-if [[ ! -s "$_http_error_port_file" ]]; then
+if [[ ! -s "$_http_fixture_port_file" ]]; then
 	test_fail "HTTP error fixture did not become ready"
 else
-	_http_error_port=$(<"$_http_error_port_file")
+	_http_error_port=$(<"$_http_fixture_port_file")
 	run_bzr --server-url "http://127.0.0.1:${_http_error_port}" --api rest server info
 	if assert_exit_code 5 &&
 		assert_stderr_json '.error.type' "http" &&
@@ -65,11 +79,7 @@ else
 	fi
 fi
 
-if kill -0 "$_http_error_pid" 2>/dev/null; then
-	kill "$_http_error_pid"
-	wait "$_http_error_pid" 2>/dev/null || :
-fi
-rm -f "$_http_error_port_file"
+stop_http_fixture
 echo ""
 
 test_begin "oversized-response-body-is-refused" "oversized response body is refused (#740)"
@@ -83,7 +93,7 @@ fi
 # limit — and then closes. The budget is load-bearing: run_bzr is wrapped in no
 # timeout, so an unbounded writer against a client whose bound regressed would
 # buffer until the host ran out of memory instead of failing the assertion.
-_oversize_port_file=$(mktemp /tmp/bzr-func-oversize-port.XXXXXX)
+_http_fixture_port_file=$(mktemp /tmp/bzr-func-oversize-port.XXXXXX)
 python3 -c '
 import http.server
 import sys
@@ -126,28 +136,25 @@ class Server(http.server.ThreadingHTTPServer):
         pass
 
 server = Server(("127.0.0.1", 0), Handler)
-# The harness kills this fixture explicitly, but its cleanup trap does not know
-# the PID. Without a watchdog an orphan would keep serving 96 MiB per GET for as
-# long as the host stayed up; 120s is far longer than the single request this
-# case makes.
+# Bound the fixture lifetime even if the runner is forcibly killed.
 threading.Timer(120, server.shutdown).start()
 with open(sys.argv[1], "w", encoding="utf-8") as port_file:
     port_file.write(str(server.server_address[1]))
 server.serve_forever()
-' "$_oversize_port_file" &
-_oversize_pid=$!
+' "$_http_fixture_port_file" &
+_http_fixture_pid=$!
 
 for _attempt in {1..50}; do
-	if [[ -s "$_oversize_port_file" ]]; then
+	if [[ -s "$_http_fixture_port_file" ]]; then
 		break
 	fi
 	sleep 0.1
 done
 
-if [[ ! -s "$_oversize_port_file" ]]; then
+if [[ ! -s "$_http_fixture_port_file" ]]; then
 	test_fail "oversized-response fixture did not become ready"
 else
-	_oversize_port=$(<"$_oversize_port_file")
+	_oversize_port=$(<"$_http_fixture_port_file")
 	run_bzr --server-url "http://127.0.0.1:${_oversize_port}" --api rest server info
 	if assert_exit_code 16 &&
 		assert_stderr_json '.error.type' "response_too_large" &&
@@ -157,11 +164,7 @@ else
 	fi
 fi
 
-if kill -0 "$_oversize_pid" 2>/dev/null; then
-	kill "$_oversize_pid"
-	wait "$_oversize_pid" 2>/dev/null || :
-fi
-rm -f "$_oversize_port_file"
+stop_http_fixture
 echo ""
 
 # bzr schema <name> writes the schema verbatim with no envelope, so the jq path

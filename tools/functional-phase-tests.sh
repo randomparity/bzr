@@ -1,0 +1,248 @@
+#!/usr/bin/env bash
+# Exercise the real phase loop without a Bugzilla container.
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+workspace=$(mktemp -d)
+trap 'rm -r "$workspace"' EXIT
+runner="$workspace/repo/tests/functional"
+mkdir -p "$runner/phases"
+cp "$root"/tests/functional/{run-tests,lib,container-env}.sh "$runner/"
+for phase in "$root"/tests/functional/phases/*.sh; do
+  printf ':\n' >"$runner/phases/${phase##*/}"
+done
+# All six clone checks should skip when BUG3 is absent. An inherited CLONE_ID
+# must never cause a lookup against a caller's unrelated fixture.
+cp "$root/tests/functional/phases/10-bug-clone.sh" "$runner/phases/"
+export CLONE_ID=9876
+export TRACE="$workspace/trace" CASE='' BZR_FUNC_PORT=1234
+unset BZR_FUNC_KEEP BZR_BIN
+cat >"$runner/setup-bugzilla.sh" <<'SH'
+#!/bin/bash
+set -euo pipefail
+[[ $1 == stop ]] || exit 1
+printf 'parent-cleanup\n' >>"$TRACE"
+SH
+chmod +x "$runner/setup-bugzilla.sh"
+cat >"$runner/phases/00-build.sh" <<'SH'
+BZR_BIN=$'path with spaces\n\n'
+export BZR_BIN
+case "$CASE" in
+fatal)
+  _tls_cleanup() { echo child-cleanup >>"$TRACE"; return 17; }
+  redhat_shape_stop() { echo redhat-cleanup >>"$TRACE"; return 19; }
+  exit 23 ;;
+empty) exit 0 ;;
+strict) test_begin fatal "fatal assertion"; BZR_EXIT=5; assert_success ;;
+badcounter) trap 'printf "%s\0" wrong 0 0 ids bin >"$FUNC_CONFIG_DIR/phase-state"' EXIT ;;
+short) trap 'printf "%s\0" 1 0 >"$FUNC_CONFIG_DIR/phase-state"' EXIT ;;
+extra) trap 'printf "%s\0" extra >>"$FUNC_CONFIG_DIR/phase-state"' EXIT ;;
+partial) trap 'printf dangling >>"$FUNC_CONFIG_DIR/phase-state"' EXIT ;;
+term)
+  trap 'echo child-cleanup >>"$TRACE"' EXIT
+  printf 'ready\n' >>"$TRACE"
+  while [[ ! -e $TRACE.release ]]; do sleep 0.02; done ;;
+esac
+test_begin first "first"; test_pass
+export PRIVATE_EXPORT=leak
+scratch_variable=leak
+phase_function() { :; }
+cd /
+SH
+cat >"$runner/phases/01-config.sh" <<'SH'
+echo next-phase >>"$TRACE"
+[[ ${PRIVATE_EXPORT+x}${scratch_variable+x} == '' && $PWD != / ]] || exit 1
+! declare -F phase_function >/dev/null || exit 1
+[[ $BZR_BIN == $'path with spaces\n\n' && $PASS_COUNT == 1 ]] || exit 1
+[[ $(bash -c 'printf "%sX" "$BZR_BIN"') == $'path with spaces\n\nX' ]] || exit 1
+[[ $SEEN_TEST_IDS == $'\n00-build/first\n' ]] || exit 1
+BZR_BIN=unauthorized
+test_begin skip "skip"; test_skip example
+if [[ $CASE == counted ]]; then
+  test_begin recorded "recorded failure"; test_fail example
+  test_begin guarded "guarded assertion"; BZR_EXIT=5
+  if assert_success; then exit 26; fi
+fi
+SH
+cat >"$runner/phases/08-bugs.sh" <<'SH'
+[[ $BZR_BIN == $'path with spaces\n\n' && $SKIP_COUNT == 1 ]] || exit 1
+BUG1=1 BUG2=2 BUG3='' BUG4=4
+SH
+cat >"$runner/phases/08e-bugs-restricted-access.sh" <<'SH'
+[[ "$BUG1:$BUG2:$BUG3:$BUG4" == '1:2::4' ]] || exit 1
+RESTRICTED_BUG=91
+SH
+cat >"$runner/phases/99-sequences.sh" <<'SH'
+[[ $RESTRICTED_BUG == 91 ]] || exit 1
+if [[ $CASE == counted ]]; then [[ $FAIL_COUNT == 2 ]] || exit 1; fi
+test_begin last "last"; test_pass
+SH
+run_case() {
+  CASE=$1
+  local expected=$2 actual=0
+  : >"$TRACE"
+  "$BASH" "$runner/run-tests.sh" >"$workspace/out" 2>"$workspace/err" || actual=$?
+  if [[ $actual != "$expected" ]]; then
+    cat "$workspace/out" "$workspace/err" >&2
+    printf '%s: expected runner status %s, got %s\n' "$CASE" "$expected" "$actual" >&2
+    exit 1
+  fi
+  [[ $(grep -cx 'parent-cleanup' "$TRACE") == 1 ]] || exit 1
+}
+
+run_case isolation 0
+grep -Eq 'PASSED: 2 +FAILED: 0 +SKIPPED: 7' "$workspace/out"
+run_case counted 1
+grep -Eq 'PASSED: 2 +FAILED: 2 +SKIPPED: 7' "$workspace/out"
+run_case fatal 23
+[[ $(sort "$TRACE") == $'child-cleanup\nparent-cleanup\nredhat-cleanup' ]] || exit 1
+run_case strict 1
+[[ $(cat "$TRACE") == parent-cleanup ]] || exit 1
+for malformed in empty short badcounter extra partial; do
+  run_case "$malformed" 1
+  [[ $(cat "$TRACE") == parent-cleanup ]] || exit 1
+  grep -q 'ERROR: phase 00-build' "$workspace/err"
+done
+
+CASE=term
+: >"$TRACE"
+"$BASH" "$runner/run-tests.sh" >"$workspace/out" 2>"$workspace/err" &
+pid=$!
+for ((attempt = 0; attempt < 250; attempt++)); do
+  if grep -qx ready "$TRACE"; then break; fi
+  if ! kill -0 "$pid" 2>/dev/null; then break; fi
+  sleep 0.02
+done
+if ! grep -qx ready "$TRACE"; then
+  touch "$TRACE.release"
+  wait "$pid" || :
+  echo 'TERM fixture did not become ready' >&2
+  exit 1
+fi
+kill -TERM "$pid"
+touch "$TRACE.release"
+status=0
+wait "$pid" || status=$?
+[[ $status == 143 && $(cat "$TRACE") == $'ready\nchild-cleanup\nparent-cleanup' ]] || exit 1
+printf 'Functional phase isolation, state, status and cleanup checks passed.\n'
+
+# Exercise the same TLS cleanup the comparison runner calls before its remaining
+# teardown. The stopped child cannot act on TERM and requires escalation.
+(
+  # shellcheck source=/dev/null
+  source "$runner/lib.sh"
+  # shellcheck disable=SC2016 # The child shell expands its positional argument.
+  "$BASH" -c 'trap "" TERM; : >"$1"; exec /bin/sleep 60' fixture "$workspace/tls-ready" &
+  TLS_FIXTURE_PID=$!
+  tls_pid=$TLS_FIXTURE_PID
+  for ((attempt = 0; attempt < 100; attempt++)); do
+    [[ ! -f "$workspace/tls-ready" ]] || break
+    /bin/sleep 0.02
+  done
+  if [[ ! -f "$workspace/tls-ready" ]]; then
+    kill -KILL "$tls_pid" 2>/dev/null || :
+    wait "$tls_pid" 2>/dev/null || :
+    exit 1
+  fi
+  kill -STOP "$tls_pid"
+  # Keep the fixture deterministic without waiting the full production grace.
+  # shellcheck disable=SC2329 # The shared stop helper calls sleep.
+  sleep() { /bin/sleep 0.01; }
+  _tls_cleanup
+  [[ -z $TLS_FIXTURE_PID ]] || exit 1
+  if kill -0 "$tls_pid" 2>/dev/null; then
+    kill -KILL "$tls_pid" 2>/dev/null || :
+    wait "$tls_pid" 2>/dev/null || :
+    echo 'TLS cleanup returned with its fixture still alive' >&2
+    exit 1
+  fi
+  (exit 0) &
+  TLS_FIXTURE_PID=$!
+  wait "$TLS_FIXTURE_PID"
+  _tls_cleanup
+  _tls_cleanup
+  printf 'remaining-cleanup\n' >>"$TRACE"
+)
+grep -qx remaining-cleanup "$TRACE"
+
+# The missing-Python path must never adopt an inherited PID or pathname.
+(
+  _http_fixture_port_file="$workspace/caller-file"
+  printf sentinel >"$_http_fixture_port_file"
+  /bin/sleep 60 &
+  caller_pid=$!
+  _http_fixture_pid=$caller_pid
+  export _http_fixture_pid _http_fixture_port_file
+  # shellcheck disable=SC2329 # Called by the sourced phase.
+  command() {
+    if [[ $* == '-v python3' ]]; then return 1; fi
+    builtin command "$@"
+  }
+  # shellcheck disable=SC2329 # Called by the sourced phase or its EXIT trap.
+  phase_cleanup() { :; }
+  # shellcheck disable=SC2329
+  test_begin() { :; }
+  # shellcheck disable=SC2329
+  test_fail() { :; }
+  (
+    # shellcheck source=/dev/null
+    source "$root/tests/functional/phases/18b-http-error-preview.sh"
+  )
+  status=0
+  kill -0 "$caller_pid" 2>/dev/null && [[ -f "$workspace/caller-file" ]] || status=1
+  kill "$caller_pid" 2>/dev/null || :
+  wait "$caller_pid" 2>/dev/null || :
+  exit "$status"
+)
+printf 'TLS teardown and HTTP fixture ownership checks passed.\n'
+
+# Run the real HTTP phase with TERM-resistant fixture processes. The double
+# publishes its real PID and port file so postconditions inspect owned resources.
+mkdir "$workspace/http-bin"
+cat >"$workspace/http-bin/python3" <<'SH'
+#!/bin/bash
+set -euo pipefail
+trap '' TERM
+port_file=$3
+printf '%s\t%s\n' "$$" "$port_file" >>"$HTTP_FIXTURES"
+printf '1\n' >"$port_file"
+exec /bin/sleep 60
+SH
+chmod +x "$workspace/http-bin/python3"
+export HTTP_FIXTURES="$workspace/http-fixtures"
+cat >"$workspace/http-case.sh" <<'SH'
+set -euo pipefail
+source "$PHASE_ROOT/tests/functional/lib.sh"
+export PATH="$TEST_WORKSPACE/http-bin:$PATH"
+TEST_ID_PREFIX='' CURRENT_TEST_GROUP='18b-http-error-preview'
+phase_cleanup() { _cleanup_tmpfiles; }
+run_bzr() { [[ $HTTP_CASE != early ]] || exit 37; }
+run_bzr_raw() { :; }
+assert_exit_code() { :; }
+assert_stderr_json() { :; }
+assert_success() { :; }
+assert_raw_json() { :; }
+sleep() { /bin/sleep 0.01; }
+source "$PHASE_ROOT/tests/functional/phases/18b-http-error-preview.sh"
+SH
+for http_case in normal early; do
+  : >"$HTTP_FIXTURES"
+  # The child runs in a fresh Bash so a guarded wait cannot disable errexit.
+  export HTTP_CASE=$http_case PHASE_ROOT=$root TEST_WORKSPACE=$workspace
+  status=0
+  "$BASH" "$workspace/http-case.sh" >"$workspace/http-out" 2>&1 || status=$?
+  expected=0 count=2
+  if [[ $http_case == early ]]; then expected=37 count=1; fi
+  [[ $status == "$expected" && $(wc -l <"$HTTP_FIXTURES") -eq $count ]] || {
+    cat "$workspace/http-out" >&2
+    exit 1
+  }
+  while IFS=$'\t' read -r fixture_pid port_file; do
+    if kill -0 "$fixture_pid" 2>/dev/null || [[ -e $port_file ]]; then
+      kill -KILL "$fixture_pid" 2>/dev/null || :
+      printf 'HTTP %s cleanup left a process or its port file\n' "$http_case" >&2
+      exit 1
+    fi
+  done <"$HTTP_FIXTURES"
+done
+printf 'HTTP fixtures stopped and were reaped on normal and early exits.\n'

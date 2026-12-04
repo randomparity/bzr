@@ -1,6 +1,6 @@
 # 06-users
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
-# orchestrator preamble (constants, shared globals, cleanup trap).
+# orchestrator preamble (constants and shared fixture inputs).
 # shellcheck shell=bash
 
 # ══════════════════════════════════════════════════════════════════════
@@ -62,7 +62,6 @@ if assert_success; then test_pass; fi
 test_begin "production-shaped-user-group-create-ids" "production-shaped user and group create ids"
 export BZR_FUNC_INLINE_KEY="$API_KEY"
 if redhat_shape_start "$BZ_PORT"; then
-  trap 'cleanup; redhat_shape_stop' EXIT
   _UC_PROXY_URL="http://127.0.0.1:${REDHAT_SHAPE_PORT}"
   _UC_LOGIN="$(unique_name shapeuser)@test.bzr"
   _UC_GROUP="$(unique_name shapegrp)"
@@ -82,7 +81,6 @@ if redhat_shape_start "$BZ_PORT"; then
     ! grep -Eq 'user-group-shaped route=group-create count=[1-9][0-9]*' \
       "$REDHAT_SHAPE_LOG"; then _UC_OK=0; fi
   redhat_shape_stop || _UC_OK=0
-  trap cleanup EXIT
   if [[ $_UC_OK -eq 1 ]]; then test_pass; else
     test_fail "production-shaped create ID proof failed; proxy log: $REDHAT_SHAPE_LOG"
   fi

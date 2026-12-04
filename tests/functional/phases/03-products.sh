@@ -1,6 +1,6 @@
 # 03-products
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
-# orchestrator preamble (constants, shared globals, cleanup trap).
+# orchestrator preamble (constants and shared fixture inputs).
 # shellcheck shell=bash
 
 # ══════════════════════════════════════════════════════════════════════
@@ -68,7 +68,6 @@ if assert_exit_code 7; then test_pass; fi
 
 test_begin "production-shaped-product-and-field-metadata" "production-shaped product and field metadata"
 if redhat_shape_start "$BZ_PORT"; then
-    trap 'cleanup; redhat_shape_stop' EXIT
     _PP_PROXY_URL="http://127.0.0.1:${REDHAT_SHAPE_PORT}"
     _PP_OK=1
     # The exact invocation that failed with exit 8 against bugzilla.kernel.org.
@@ -111,7 +110,6 @@ if redhat_shape_start "$BZ_PORT"; then
         _PP_OK=0
     fi
     redhat_shape_stop || _PP_OK=0
-    trap cleanup EXIT
     if [[ $_PP_OK -eq 1 ]]; then test_pass; else
         test_fail "string product IDs failed; proxy log: $REDHAT_SHAPE_LOG"
     fi
