@@ -579,13 +579,18 @@ async fn quicksearch_connection_preserves_explicit_selection() {
             .mount(&mock)
             .await;
         let tmp = tempfile::TempDir::new().unwrap();
-        let mode_line = if cached { "api_mode = 'xmlrpc'" } else { "" };
+        let url = mock.uri();
+        let discovery = if cached {
+            format!(
+                "[servers.test.discovery]\nurl = '{url}'\ngeneration = 1\n\
+                 api_mode = 'xmlrpc'\nserver_version = '4.4.13'\n"
+            )
+        } else {
+            String::new()
+        };
         let config = crate::test_helpers::write_config_to(
             &tmp,
-            &format!(
-                "default_server = 'test'\n[servers.test]\nurl = '{}'\n{mode_line}\n",
-                mock.uri()
-            ),
+            &format!("default_server = 'test'\n[servers.test]\nurl = '{url}'\n{discovery}"),
         );
         let ctx = crate::commands::runtime::invocation::CommandContext::new(
             None,
