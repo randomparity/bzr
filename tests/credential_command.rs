@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::OnceLock;
 
 struct Fixture {
     root: tempfile::TempDir,
@@ -21,16 +22,7 @@ impl Fixture {
             "bzr-credential-fixture{}",
             std::env::consts::EXE_SUFFIX
         ));
-        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/credential_command_helper.rs");
-        let status = Command::new("rustc")
-            .args(["--edition=2021", "-D", "warnings"])
-            .arg(source)
-            .arg("-o")
-            .arg(&helper)
-            .status()
-            .unwrap();
-        assert!(status.success());
+        write_helper(&helper);
         Self {
             root,
             standard,
@@ -67,6 +59,57 @@ impl Fixture {
         assert!(!stderr.contains("SYNTHETIC_PRIVATE_STDOUT"));
         assert!(!String::from_utf8_lossy(&output.stdout).contains("SYNTHETIC_PRIVATE_STDOUT"));
     }
+}
+
+fn write_helper(destination: &Path) {
+    static BINARY: OnceLock<(Vec<u8>, fs::Permissions)> = OnceLock::new();
+
+    let (bytes, permissions) = BINARY.get_or_init(|| {
+        let build = tempfile::tempdir().unwrap();
+        let executable = build.path().join(destination.file_name().unwrap());
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/credential_command_helper.rs");
+        let status = Command::new("rustc")
+            .args(["--edition=2021", "-D", "warnings"])
+            .arg(source)
+            .arg("-o")
+            .arg(&executable)
+            .status()
+            .unwrap();
+        assert!(status.success(), "compile credential test helper: {status}");
+        let bytes = fs::read(&executable).unwrap();
+        let permissions = fs::metadata(&executable).unwrap().permissions();
+        let cleanup = build.close();
+        assert!(
+            cleanup.is_ok(),
+            "remove credential test helper build directory for {}: {cleanup:?}",
+            executable.display()
+        );
+        (bytes, permissions)
+    });
+
+    fs::write(destination, bytes).unwrap();
+    fs::set_permissions(destination, permissions.clone()).unwrap();
+}
+
+#[test]
+fn credential_fixtures_own_independent_executable_copies() {
+    let first = Fixture::new();
+    let second = Fixture::new();
+    let first_root = first.root.path().to_owned();
+    assert_ne!(first.helper, second.helper);
+    fs::write(&first.helper, []).unwrap();
+    drop(first);
+    assert!(!first_root.try_exists().unwrap());
+
+    let output = Command::new(&second.helper)
+        .arg("ok")
+        .arg(&second.marker)
+        .args(["two words", "--flag", "", "$literal"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(fs::read_to_string(&second.marker).unwrap(), "run\n");
 }
 
 #[test]
