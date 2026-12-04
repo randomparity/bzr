@@ -218,6 +218,22 @@ async fn short_http_error_keeps_raw_body_until_display() {
 }
 
 #[test]
+fn diagnostic_redaction_caps_the_xmlrpc_status_preview() {
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::DEBUG);
+    let placeholder = "sample-value";
+    let _context = crate::bugzilla_auth::active_api_key_test_guard(Some(placeholder));
+    let prefix = "x".repeat(crate::http::DIAGNOSTIC_BODY_PREVIEW_MAX_BYTES - 2);
+    let body = format!("{prefix}{placeholder}");
+
+    super::trace_http_error(reqwest::StatusCode::BAD_GATEWAY, &body);
+
+    let log = capture.output();
+    assert!(log.contains("XML-RPC HTTP error"));
+    assert!(log.contains(&prefix));
+    assert!(!log.contains(&format!("{prefix}sa")));
+}
+
+#[test]
 fn http_error_debug_body_redacts_api_key() {
     let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::DEBUG);
     let secret = "XmlRpcSecret123";

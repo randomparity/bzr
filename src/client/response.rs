@@ -309,10 +309,7 @@ impl BugzillaClient {
     pub(super) fn parse_body_to_value(body: &str, safe_url: &str) -> Result<serde_json::Value> {
         tracing::trace!(
             url = safe_url,
-            body = crate::bugzilla_auth::redact_api_key(crate::http::utf8_prefix(
-                body,
-                BODY_TRACE_MAX_BYTES,
-            )),
+            body = crate::http::redacted_body_excerpt(body, BODY_TRACE_MAX_BYTES),
             "response body"
         );
 
@@ -320,10 +317,7 @@ impl BugzillaClient {
             tracing::debug!(
                 url = safe_url,
                 error = %e,
-                body_preview = crate::bugzilla_auth::redact_api_key(crate::http::utf8_prefix(
-                    body,
-                    BODY_PREVIEW_MAX_BYTES,
-                )),
+                body_preview = crate::http::redacted_body_excerpt(body, BODY_PREVIEW_MAX_BYTES),
                 "JSON deserialization failed"
             );
             BzrError::Deserialize(format!(
@@ -502,10 +496,7 @@ impl BugzillaClient {
     pub(super) fn error_from_status_body(status: reqwest::StatusCode, body: &str) -> BzrError {
         tracing::debug!(
             %status,
-            body = crate::bugzilla_auth::redact_api_key(crate::http::utf8_prefix(
-                body,
-                BODY_PREVIEW_MAX_BYTES,
-            )),
+            body = crate::http::redacted_body_excerpt(body, BODY_PREVIEW_MAX_BYTES),
             "API error response"
         );
         if let Ok(err) = serde_json::from_str::<ErrorResponse>(body) {
