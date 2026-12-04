@@ -75,7 +75,7 @@ pub(crate) struct UploadArgs {
     /// Repeatable. Accepted forms:
     /// `name+` (granted), `name-` (denied), `name?` (request),
     /// `name?(user@example.com)` (request a specific user), or
-    /// `name?,!` to clear an existing flag.
+    /// `nameX` (clear).
     #[arg(long)]
     pub flag: Vec<String>,
 }
@@ -133,7 +133,7 @@ pub(crate) struct UpdateArgs {
     /// Repeatable. Accepted forms:
     /// `name+` (granted), `name-` (denied), `name?` (request),
     /// `name?(user@example.com)` (request a specific user), or
-    /// `name?,!` to clear an existing flag.
+    /// `nameX` to clear an existing flag.
     #[arg(long)]
     pub flag: Vec<String>,
 }
@@ -300,7 +300,7 @@ pub(crate) enum AttachmentAction {
     /// to leave it unchanged. If both are given, the last one wins.
     ///
     /// `--flag` uses Bugzilla flag syntax (see bzr-attachment-upload(1));
-    /// pass `name?,!` to clear an existing flag.
+    /// pass `nameX` to clear an existing flag.
     ///
     /// Examples:
     ///

@@ -10,13 +10,13 @@
       "minimum": 0
     },
     "name": {
-      "type": "string"
+      "type": ["string", "null"]
     },
     "description": {
-      "type": "string"
+      "type": ["string", "null"]
     },
     "is_active": {
-      "type": "boolean"
+      "type": ["boolean", "null"]
     },
     "components": {
       "type": "array",
@@ -34,7 +34,7 @@
             "minimum": 0
           },
           "name": {
-            "type": "string"
+            "type": ["string", "null"]
           },
           "sort_key": {
             "type": ["integer", "null"],
@@ -42,7 +42,7 @@
             "maximum": 18446744073709551615
           },
           "is_active": {
-            "type": "boolean"
+            "type": ["boolean", "null"]
           }
         },
         "required": [
@@ -64,7 +64,7 @@
             "minimum": 0
           },
           "name": {
-            "type": "string"
+            "type": ["string", "null"]
           },
           "sort_key": {
             "type": ["integer", "null"],
@@ -72,7 +72,7 @@
             "maximum": 18446744073709551615
           },
           "is_active": {
-            "type": "boolean"
+            "type": ["boolean", "null"]
           }
         },
         "required": [

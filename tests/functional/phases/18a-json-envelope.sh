@@ -67,10 +67,16 @@ if assert_exit_code 7 &&
 
 # Server-side API faults carry api_code (credentialless not-found read path).
 test_begin "server-api-error-carries-api-code" "server API error carries api_code"
-run_bzr_raw --json --server-url "$BZ_URL" bug view 999999999
+run_bzr_raw --json --server-url "$BZ_URL" --api rest bug view 999999999
 if assert_exit_code 4 &&
     assert_stderr_json '.error.type' "api" &&
-    assert_stderr_json '.error.api_code' "101"; then test_pass; fi
+    assert_stderr_json '.error.api_code == 101' "true"; then test_pass; fi
+
+test_begin "xmlrpc-fault-carries-api-code" "XML-RPC fault carries api_code"
+run_bzr_raw --json --server-url "$BZ_URL" --api xmlrpc bug view 999999999
+if assert_exit_code 4 &&
+    assert_stderr_json '.error.type' "api" &&
+    assert_stderr_json '.error.api_code == 101' "true"; then test_pass; fi
 
 # --output ndjson failure: error stays a bare structured object (no envelope).
 test_begin "ndjson-error-is-bare-structured-object-on-stderr" "ndjson error is bare structured object on stderr"
