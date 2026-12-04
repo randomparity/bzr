@@ -180,7 +180,9 @@ The three versions share a single pair and each sidecar checks its staged execut
 
 `BZR_COMPARE_BIN` explicitly selects a file or a command on PATH. When the selected
 binary cannot execute in the sidecar, the runner must match its bytes to an independent
-standard native build of this checkout. Separate native builds can differ in byte content
+standard native build of this checkout. Native builds use the same trusted Make
+`CARGO` recipe as `make release`, including shell assignments and quoted arguments.
+Separate native builds can differ in byte content
 even when they report the same revision and use the same flags.
 Unset the override to use the checkout build, or use the selected release on a compatible
 Linux host. Compilation and provenance errors stop the run before any comparison phase.

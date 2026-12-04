@@ -221,7 +221,7 @@ functional-test: functional-start ## Run functional tests against real Bugzilla
 # running -- which, since ADR 0067, happens only when that run set BZR_FUNC_KEEP
 # or the container was started by hand. The precise coupling is uncharacterised
 # (see ADR 0058); `reset` removes the variable for the price of a rebuild.
-functional-compare functional-compare-all: export CARGO := $(CARGO)
+functional-compare functional-compare-all: export BZR_COMPARE_CARGO_RECIPE := $(CARGO)
 functional-compare functional-compare-all: export BZR_COMPARE_BIN := $(BZR_COMPARE_BIN)
 functional-compare: $(if $(BZR_COMPARE_BIN),,release) ## Compare bzr and python-bugzilla (recreates the container)
 	bash tests/functional/compare-executable.sh

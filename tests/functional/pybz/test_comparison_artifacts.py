@@ -51,23 +51,71 @@ class SourceStateTests(unittest.TestCase):
 
 
 class CargoArtifactTests(unittest.TestCase):
-    def test_cargo_command_and_configured_output_path(self):
-        record = {
-            "reason": "compiler-artifact",
-            "target": {"name": "bzr"},
-            "executable": "/target/custom-triple/release/bzr",
-        }
-        with (
-            patch.dict(os.environ, CARGO="CARGO_TERM_COLOR=never cargo +1.89.0"),
-            patch.object(artifacts, "output", return_value=json.dumps(record)) as cargo,
-        ):
-            target = artifacts.native_release(Path.cwd(), "/private target")
-            self.assertEqual(target, Path(record["executable"]))
-            args = cargo.call_args[0]
-            self.assertEqual(
-                args[:5], ("env", "CARGO_TERM_COLOR=never", "cargo", "+1.89.0", "build")
+    def test_native_make_recipe_preserves_trusted_override_and_target_argument(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            scripts = root / "tests" / "functional"
+            scripts.mkdir(parents=True)
+            real_scripts = Path(__file__).resolve().parents[1]
+            shutil.copyfile(real_scripts.parents[1] / "Makefile", root / "Makefile")
+            shutil.copyfile(
+                real_scripts / "compare-executable.sh",
+                scripts / "compare-executable.sh",
             )
-            self.assertEqual(args[-2:], ("--target-dir", "/private target"))
+            setup = scripts / "setup-bugzilla.sh"
+            setup.write_text("#!/bin/sh\nexit 0\n")
+            setup.chmod(0o700)
+            runner = scripts / "run-compare.sh"
+            runner.write_text(
+                "#!/usr/bin/env python3\nfrom pathlib import Path\nimport os\n"
+                "from comparison_artifacts import native_release\n"
+                'assert native_release(Path.cwd(), os.environ["TEST_TARGET"]) == Path("/built/bzr")\n'
+            )
+            runner.chmod(0o700)
+            cargo = root / "fake=cargo tool"
+            cargo.write_text(
+                "#!/usr/bin/env python3\nimport json, os, sys\n"
+                'open("observed.json", "w").write(json.dumps([os.environ["SETTING"], '
+                'os.environ["PATH"], sys.argv[1:]]))\n'
+                'print(json.dumps({"reason": "compiler-artifact", "target": {"name": "bzr"}, '
+                '"executable": "/built/bzr"}))\n'
+            )
+            cargo.chmod(0o700)
+            target = str(root / """target $PATH 'quoted'""")
+            env = dict(
+                os.environ, TEST_TARGET=target, PYTHONPATH=str(real_scripts / "pybz")
+            )
+            recipe = f'PATH=/prefix:$$PATH SETTING="two words" "{cargo}" "one argument"'
+            subprocess.run(
+                [
+                    "make",
+                    "functional-compare",
+                    "BZR_COMPARE_BIN=/bin/sh",
+                    f"CARGO={recipe}",
+                ],
+                env=env,
+                cwd=root,
+                check=True,
+                stdout=subprocess.PIPE,
+            )
+            setting, search_path, args = json.loads(
+                (root / "observed.json").read_text()
+            )
+            self.assertEqual(setting, "two words")
+            self.assertEqual(search_path, "/prefix:" + env["PATH"])
+            self.assertEqual(args[:2], ["one argument", "build"])
+            self.assertEqual(args[-2:], ["--target-dir", target])
+
+            direct = dict(env, CARGO=recipe)
+            for inherited in ("BZR_COMPARE_CARGO_RECIPE", "MAKEFLAGS", "MFLAGS"):
+                direct.pop(inherited, None)
+            with patch.dict(os.environ, direct, clear=True):
+                self.assertEqual(artifacts.native_release(root), Path("/built/bzr"))
+            _, direct_path, direct_args = json.loads(
+                (root / "observed.json").read_text()
+            )
+            self.assertEqual(direct_path, search_path)
+            self.assertEqual(direct_args, args[:-2])
 
 
 class MatrixEntryTests(unittest.TestCase):

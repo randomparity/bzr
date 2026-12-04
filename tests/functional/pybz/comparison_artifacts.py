@@ -7,15 +7,14 @@ import json
 import os
 from pathlib import Path
 import re
-import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 
 
-def output(*args, cwd=None):
-    value = subprocess.check_output(args, cwd=cwd).decode()
+def output(*args, cwd=None, env=None):
+    value = subprocess.check_output(args, cwd=cwd, env=env).decode()
     return value[:-1] if value.endswith("\n") else value
 
 
@@ -76,18 +75,8 @@ def sidecar_probe(runtime, sidecar, binary, exchange):
     )
 
 
-def cargo_release(root, command, extra):
-    args = [
-        *command,
-        "build",
-        "--locked",
-        "--release",
-        "--bin",
-        "bzr",
-        "--message-format=json-render-diagnostics",
-        *extra,
-    ]
-    records = (json.loads(line) for line in output(*args, cwd=root).splitlines())
+def cargo_artifact(messages):
+    records = (json.loads(line) for line in messages.splitlines())
     matches = [
         r["executable"]
         for r in records
@@ -103,14 +92,16 @@ def cargo_release(root, command, extra):
 
 
 def native_release(root, target=None):
-    cargo = os.environ.get("CARGO") or "cargo"
-    command = [cargo] if Path(cargo).is_file() else shlex.split(cargo)
-    if not command:
-        raise ValueError("CARGO is empty; select the cargo executable")
-    if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", command[0]):
-        command.insert(0, "env")
-    extra = ["--target-dir", target] if target is not None else []
-    return cargo_release(root, command, extra)
+    recipe = Path(__file__).with_name("native-release.mk")
+    goal = "native-reference" if target is not None else "native"
+    env = dict(
+        os.environ,
+        BZR_COMPARE_REFERENCE_DIR=os.fspath(target) if target is not None else "",
+    )
+    messages = output(
+        "make", "--no-print-directory", "-sf", recipe, goal, cwd=root, env=env
+    )
+    return cargo_artifact(messages)
 
 
 def emit_linux_release(revision):
@@ -120,8 +111,21 @@ def emit_linux_release(revision):
     )
     if revision != output("git", "rev-parse", "HEAD", cwd=root):
         raise ValueError("builder checkout revision differs; verify worktree mounts")
-    built = cargo_release(
-        root, ["cargo"], ["--features", "vendored-keyring", "--target-dir", "/target"]
+    built = cargo_artifact(
+        output(
+            "cargo",
+            "build",
+            "--locked",
+            "--release",
+            "--bin",
+            "bzr",
+            "--message-format=json-render-diagnostics",
+            "--features",
+            "vendored-keyring",
+            "--target-dir",
+            "/target",
+            cwd=root,
+        )
     )
     with built.open("rb") as stream:
         shutil.copyfileobj(stream, sys.stdout.buffer)
