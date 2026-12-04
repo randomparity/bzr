@@ -110,10 +110,30 @@ else
 fi
 
 test_begin "bug-create-flag-round-trips" "bug create --flag round-trips"
-FID=$(make_bug "${_CF[@]}" --summary "flag create" --flag 'bzr-bug-review?')
+FID=$(make_bug "${_CF[@]}" --summary "flag create" \
+    --flag 'bzr-bug-review?' --flag "bzr_bug_review?($ADMIN_EMAIL)")
 run_bzr bug view "$FID"
 if assert_success &&
-    assert_json_contains '[.flags[].name] | join(",")' "bzr-bug-review"; then test_pass; fi
+    assert_json '.flags[] | select(.name == "bzr-bug-review") | .status' '?' &&
+    assert_json '.flags[] | select(.name == "bzr-bug-review") | .requestee' 'null' &&
+    assert_json '.flags[] | select(.name == "bzr_bug_review") | .status' '?' &&
+    assert_json '.flags[] | select(.name == "bzr_bug_review") | .requestee' "$ADMIN_EMAIL"; then
+    test_pass
+fi
+
+test_begin "bug-create-json-rejects-requestee" "invalid requestee blocks create batch"
+_FLAG_MARKER=$(unique_name flag-batch)
+run_bzr bug create "${_CF[@]}" --from-json - <<JSON
+[
+  {"summary":"first bug in flag batch","whiteboard":"$_FLAG_MARKER"},
+  {"summary":"invalid flag requestee","flags":["bzr-bug-review+($ADMIN_EMAIL)"]}
+]
+JSON
+if assert_exit_code 7 && assert_stderr_contains "requestee requires status '?'"; then
+    run_bzr bug list --whiteboard "$_FLAG_MARKER"
+    if assert_success && assert_json_array_length '.' 0; then test_pass; fi
+fi
+unset _FLAG_MARKER
 
 # #458: compound create — bug + first comment + attachment in one invocation.
 _CA_FILE="$_FJ/trace.log"

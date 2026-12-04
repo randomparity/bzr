@@ -63,6 +63,18 @@ if assert_success; then
         assert_json '.whiteboard' "cli-wins"; then test_pass; fi
 fi
 
+test_begin "bug-update-json-rejects-blank-requestee" "blank requestee blocks update batch"
+run_bzr bug update --from-json - <<JSON
+[
+  {"id":$_UJ_FOUR,"whiteboard":"invalid-batch-wrote"},
+  {"id":$_UJ_THREE,"flags":["bzr-bug-review?(  )"]}
+]
+JSON
+if assert_exit_code 7 && assert_stderr_contains "requestee cannot be blank"; then
+    run_bzr bug view "$_UJ_FOUR"
+    if assert_success && assert_json '.whiteboard' 'cli-wins'; then test_pass; fi
+fi
+
 test_begin "bug-update-from-json-unknown-key" "bug update --from-json unknown key"
 _UJ_FIVE=$(make_bug "${_UJ_CREATE[@]}" --summary "update json bad")
 write_json_fixture "$_UJ_DIR/bad.json" "{\"id\":$_UJ_FIVE,\"bogus\":true}"

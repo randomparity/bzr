@@ -99,6 +99,32 @@ test_begin "dry-run-on-non-mutation-exit-7" "--dry-run on non-mutation (exit 7)"
 run_bzr --dry-run server info
 if assert_exit_code 7 && assert_stderr_contains "only supported for bug create"; then test_pass; fi
 
+_FLAG_REQUESTEE_STATUS="requestee requires status '?'"
+
+test_begin "bug-create-rejects-grant-requestee" "bug create rejects grant with requestee"
+run_bzr --dry-run bug create --product FuncTestProd --component Backend --summary "invalid flag" \
+    --description d --op-sys Linux --platform PC --flag "bzr-bug-review+($ADMIN_EMAIL)"
+if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then test_pass; fi
+
+test_begin "bug-update-rejects-clear-requestee" "bug update rejects clear with requestee"
+run_bzr --dry-run bug update "$BUG1" --flag "bzr-bug-reviewX($ADMIN_EMAIL)"
+if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then test_pass; fi
+
+test_begin "bug-clone-rejects-denial-requestee" "bug clone rejects denial with requestee"
+run_bzr --dry-run bug clone "$BUG3" --flag "bzr-bug-review-($ADMIN_EMAIL)"
+if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then test_pass; fi
+
+test_begin "attachment-upload-rejects-requestee" "attachment upload rejects grant with requestee"
+run_bzr attachment upload "$BUG1" "$FUNC_ATTACH_FILE" --summary "invalid flag" \
+    --flag "bzr-attachment-review+($ADMIN_EMAIL)"
+if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then test_pass; fi
+
+test_begin "attachment-update-rejects-requestee" "attachment update rejects clear with requestee"
+run_bzr attachment update "$ATTACH_ID" --flag "bzr-attachment-reviewX($ADMIN_EMAIL)"
+if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then test_pass; fi
+
+unset _FLAG_REQUESTEE_STATUS
+
 test_begin "attachment-update-no-fields-rejected" "attachment update no fields rejected"
 run_bzr attachment update 1
 if assert_exit_code 7 && assert_stderr_contains "no attachment fields to update"; then test_pass; fi

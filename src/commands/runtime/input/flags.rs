@@ -43,10 +43,24 @@ fn parse_single_flag(s: &str) -> Result<(String, FlagStatus, Option<String>)> {
         b'X' => FlagStatus::Clear,
         _ => unreachable!("find() only matches +, -, ?, X"),
     };
-    let remainder = &s[status_pos + 1..];
+    let requestee = parse_requestee(s, status, &s[status_pos + 1..])?;
+    Ok((name, status, requestee))
+}
 
+fn parse_requestee(s: &str, status: FlagStatus, remainder: &str) -> Result<Option<String>> {
     let requestee = if remainder.starts_with('(') && remainder.ends_with(')') {
-        Some(remainder[1..remainder.len() - 1].to_string())
+        if status != FlagStatus::Request {
+            return Err(BzrError::input(format!(
+                "invalid flag '{s}': requestee requires status '?' (or omit the requestee)"
+            )));
+        }
+        let requestee = &remainder[1..remainder.len() - 1];
+        if requestee.trim().is_empty() {
+            return Err(BzrError::input(format!(
+                "invalid flag '{s}': requestee cannot be blank (or omit the parentheses)"
+            )));
+        }
+        Some(requestee.to_string())
     } else if remainder.is_empty() {
         None
     } else {
@@ -55,7 +69,7 @@ fn parse_single_flag(s: &str) -> Result<(String, FlagStatus, Option<String>)> {
         )));
     };
 
-    Ok((name, status, requestee))
+    Ok(requestee)
 }
 
 fn status_position(s: &str) -> Option<usize> {
