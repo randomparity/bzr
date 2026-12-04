@@ -77,6 +77,15 @@ pub struct BugAdjacencyBug {
     pub depends_on: Vec<u64>,
 }
 
+impl BugAdjacencyBug {
+    pub(crate) fn canonicalize_relations(&mut self) {
+        for ids in [&mut self.blocks, &mut self.depends_on] {
+            ids.sort_unstable();
+            ids.dedup();
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "adjacency_tests.rs"]
 mod tests;
