@@ -226,24 +226,21 @@ elif (
             ! fixture_job_active "$tls_pid" && ! fixture_job_active "$redhat_pid"
     }
     _PROXY_CONFIG_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/proxy-ports.XXXXXX") || exit 1
-    _PROXY_DIAGNOSTICS=$(mktemp -d "$PROXY_LOG_DIR/parent.XXXXXX") || exit 1
     trap 'redhat_shape_stop || :; _tls_cleanup' EXIT
-    FUNC_CONFIG_DIR="$_PROXY_CONFIG_DIR" PROXY_LOG_DIR="$_PROXY_DIAGNOSTICS" \
-        tls_fixture_start "$BZ_PORT" &&
-        PROXY_LOG_DIR="$_PROXY_DIAGNOSTICS" redhat_shape_start "$BZ_PORT" || exit 1
+    FUNC_CONFIG_DIR="$_PROXY_CONFIG_DIR" tls_fixture_start "$BZ_PORT" &&
+        redhat_shape_start "$BZ_PORT" || exit 1
     _FIRST_TLS_PORT=$TLS_PORT
     _FIRST_REDHAT_PORT=$REDHAT_SHAPE_PORT
+    _FIRST_REDHAT_LOG=$REDHAT_SHAPE_LOG
     (
         # shellcheck disable=SC2034 # the helpers read this subshell's ownership state
         TLS_FIXTURE_DIR="" TLS_FIXTURE_PID="" REDHAT_SHAPE_PID=""
         _PEER_CONFIG_DIR=$(mktemp -d "$_PROXY_CONFIG_DIR/peer.XXXXXX") || exit 1
-        _PEER_DIAGNOSTICS=$(mktemp -d "$PROXY_LOG_DIR/peer.XXXXXX") || exit 1
         trap 'redhat_shape_stop || :; _tls_cleanup' EXIT
-        FUNC_CONFIG_DIR="$_PEER_CONFIG_DIR" PROXY_LOG_DIR="$_PEER_DIAGNOSTICS" \
-            tls_fixture_start "$BZ_PORT" &&
-            PROXY_LOG_DIR="$_PEER_DIAGNOSTICS" redhat_shape_start "$BZ_PORT" || exit 1
-        [[ $TLS_PORT != "$_FIRST_TLS_PORT" && $REDHAT_SHAPE_PORT != "$_FIRST_REDHAT_PORT" ]] ||
-            exit 1
+        FUNC_CONFIG_DIR="$_PEER_CONFIG_DIR" tls_fixture_start "$BZ_PORT" &&
+            redhat_shape_start "$BZ_PORT" || exit 1
+        [[ $TLS_PORT != "$_FIRST_TLS_PORT" && $REDHAT_SHAPE_PORT != "$_FIRST_REDHAT_PORT" &&
+            $REDHAT_SHAPE_LOG != "$_FIRST_REDHAT_LOG" ]] || exit 1
         curl --disable --noproxy '*' -fsS --max-time 5 --cacert "$TLS_CA_CERT" \
             "https://127.0.0.1:$TLS_PORT/rest/version" >/dev/null &&
             curl --disable --noproxy '*' -fsS --max-time 5 \

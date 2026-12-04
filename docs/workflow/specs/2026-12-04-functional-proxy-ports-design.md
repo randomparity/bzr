@@ -15,12 +15,12 @@ and flushes one `BZR_PROXY_READY <port>` line on stdout with the actual port
 from its listening socket. TLS reports after configuring the socket for
 TLS. An invalid or occupied requested port fails before publication.
 
-Before forking, the caller checks TLS material and pin preparation or
-truncates the reused Red Hat diagnostic log. Both proxies write diagnostics
-inside the runner's private host capture directory, outside the writable
-sidecar mount. Each launcher sends stdout to a separate private host file.
-The owning shell reads the readiness record there and removes the file
-during startup or cleanup. Overlapping Red Hat fixtures use distinct
+Before forking, the caller checks TLS material and pin preparation and
+allocates a fresh diagnostic file for each launch. Both proxies write
+diagnostics inside the runner's lazily created private host capture
+directory, outside the writable sidecar mount. Each launcher sends stdout to
+a separate private file. The owning shell reads the readiness record there
+and removes the file during startup or cleanup. Overlapping Red Hat fixtures use distinct
 private config directories. A preparation failure prevents launch.
 
 The shell publishes the existing URL port variable only after a complete
@@ -90,7 +90,8 @@ owner while its peer still responds, then verify both ports are released.
 Check explicit success, occupied ports, startup preparation failures,
 stale and malformed readiness, and both a reporting child that has exited
 and a live child that never reports. Verify port release after startup
-rollback and an immediate explicit-port retry. The TLS comparison double
+rollback and an immediate explicit-port retry in a disposable network
+namespace. The TLS comparison double
 stays alive after reporting and its owning trap stops it before file cleanup.
 
 Independently exercise the active-worker and queued-connection drain checks.
