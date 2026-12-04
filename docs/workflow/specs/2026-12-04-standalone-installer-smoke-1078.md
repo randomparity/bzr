@@ -11,8 +11,9 @@ The error names the installed executable, which stays in place for inspection or
 Success messages and PATH instructions or prompts run only after a successful or skipped smoke
 check. Download, checksum, and extraction failures keep their existing behavior.
 
-The POSIX installer already branches on the exit status and reports Linux remediation. It can
-exit in that branch. PowerShell must check the native exit status immediately after the invocation:
+The POSIX installer uses the exit status of its existing shell invocation, including the shell's
+fallback for executable text. It does not inspect the file format or check version output, and it
+retains its Linux remediation. PowerShell checks the native exit status immediately after invocation:
 Windows PowerShell can return a nonzero native exit code without raising a terminating error.
 The same error handler covers launch exceptions and nonzero exit codes, so it can report the path
 before exiting. The existing temporary download cleanup runs on either failure.
@@ -21,8 +22,8 @@ before exiting. The existing temporary download cleanup runs on either failure.
 
 - The executable starts and exits nonzero. Both installers report the path and exit 7 without
   proceeding to their PATH handling.
-- The executable cannot start. POSIX treats that as an unsuccessful command. PowerShell catches
-  the launch exception and reports the same path and installer status.
+- The command fails to launch. POSIX handles the nonzero status returned by the shell. PowerShell
+  catches the launch exception and reports the same path and installer status.
 - The executable exits zero, or testing has disabled verification. Both installers follow their
   existing successful completion and PATH handling.
 
