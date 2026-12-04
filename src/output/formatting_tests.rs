@@ -177,6 +177,55 @@ fn projected_resource_pattern_trims_each_ndjson_element() {
 }
 
 #[test]
+fn json_formatting_preserves_exact_bytes() {
+    use crate::validation::fields::FieldProjection;
+    use serde_json::json;
+
+    let data = json!({"clé\u{61c}": {"note": "é\u{202e}👩‍💻\u{2069}"}});
+    let mut pretty = Vec::new();
+    write_json(&data, &mut pretty);
+    let expected = format!(
+        concat!(
+            "{{\n  \"schema_version\": \"{}\",\n  \"data\": {{\n",
+            "    \"clé\\u061c\": {{\n      \"note\": \"é\\u202e👩‍💻\\u2069\"\n    }}\n",
+            "  }}\n}}\n",
+        ),
+        crate::output::SCHEMA_VERSION,
+    );
+    assert_eq!(pretty, expected.as_bytes());
+
+    let rows = [
+        json!({"id": 7, "details": data, "extra": "first"}),
+        json!({"id": 3, "details": {"note": "مرحبا"}, "extra": "second"}),
+    ];
+    let projection =
+        FieldProjection::resolve(Some("id,details"), None, &["id", "details", "extra"]).unwrap();
+    let mut ndjson = Vec::new();
+    write_formatted_projected(
+        &rows,
+        OutputFormat::Ndjson,
+        &projection,
+        &mut ndjson,
+        |_, _| {},
+    );
+    assert_eq!(
+        ndjson,
+        concat!(
+            "{\"id\":7,\"details\":{\"clé\\u061c\":{\"note\":\"é\\u202e👩‍💻\\u2069\"}}}\n",
+            "{\"id\":3,\"details\":{\"note\":\"مرحبا\"}}\n",
+        )
+        .as_bytes(),
+    );
+}
+
+#[test]
+fn public_escaper_returns_owned_json() {
+    let escape: fn(&str) -> String = crate::output::escape_json_bidi;
+    assert_eq!(escape("\"é\u{202e}👩‍💻\""), r#""é\u202e👩‍💻""#);
+    assert_eq!(escape("\"مرحبا\""), "\"مرحبا\"");
+}
+
+#[test]
 fn write_records_or_empty_prints_empty_message() {
     let items: Vec<serde_json::Value> = Vec::new();
     let mut buf = Vec::new();
@@ -582,36 +631,6 @@ fn print_result_json_serializes_value() {
     let value = serde_json::json!({"id": 42});
     let json = serde_json::to_string(&value).unwrap();
     assert_eq!(json, r#"{"id":42}"#);
-}
-
-// ── mask_api_key tests ──────────────────────────────────────────
-
-#[test]
-fn mask_api_key_long_key_shows_prefix() {
-    assert_eq!(mask_api_key("abcdefghijklmnop"), "abcdefgh...");
-}
-
-#[test]
-fn mask_api_key_short_key_fully_masked() {
-    assert_eq!(mask_api_key("short"), "***");
-}
-
-#[test]
-fn mask_api_key_exactly_8_chars_fully_masked() {
-    assert_eq!(mask_api_key("12345678"), "***");
-}
-
-#[test]
-fn mask_api_key_empty_string_fully_masked() {
-    assert_eq!(mask_api_key(""), "***");
-}
-
-#[test]
-fn mask_api_key_multibyte_char_at_boundary_does_not_panic() {
-    // 'é' is two bytes spanning byte offset 7..9, so byte-slicing at 8
-    // lands mid-codepoint. Masking must count chars, not bytes.
-    let result = mask_api_key("1234567é9abcdef");
-    assert_eq!(result, "1234567é...");
 }
 
 #[test]

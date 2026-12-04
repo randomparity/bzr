@@ -1,3 +1,4 @@
+use crate::commands::runtime::input::from_json;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::mutation::{self, Committed, DryRunPreview};
 use crate::error::Result;
@@ -53,33 +54,19 @@ pub(super) async fn handle(
 }
 
 fn build_create_params(args: &CreateArgs<'_>) -> Result<CreateComponentParams> {
-    let mut input = if let Some(arg) = args.from_json {
-        crate::commands::runtime::input::from_json::read_object::<JsonCreateComponent>(arg)?
-    } else {
-        JsonCreateComponent::default()
-    };
-    crate::commands::runtime::input::from_json::merge_string(&mut input.product, args.product);
-    crate::commands::runtime::input::from_json::merge_string(&mut input.name, args.name);
-    crate::commands::runtime::input::from_json::merge_string(
-        &mut input.description,
-        args.description,
-    );
-    crate::commands::runtime::input::from_json::merge_string(
-        &mut input.default_assignee,
-        args.default_assignee,
-    );
+    let input: JsonCreateComponent = from_json::read_object_or_default(args.from_json)?;
     Ok(CreateComponentParams {
-        product: crate::commands::runtime::input::from_json::required_string(
-            input.product,
+        product: from_json::required_string(
+            from_json::overlay(args.product, input.product),
             "product",
         )?,
-        name: crate::commands::runtime::input::from_json::required_string(input.name, "name")?,
-        description: crate::commands::runtime::input::from_json::required_string(
-            input.description,
+        name: from_json::required_string(from_json::overlay(args.name, input.name), "name")?,
+        description: from_json::required_string(
+            from_json::overlay(args.description, input.description),
             "description",
         )?,
-        default_assignee: crate::commands::runtime::input::from_json::required_string(
-            input.default_assignee,
+        default_assignee: from_json::required_string(
+            from_json::overlay(args.default_assignee, input.default_assignee),
             "default_assignee",
         )?,
     })

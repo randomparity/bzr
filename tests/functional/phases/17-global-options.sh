@@ -129,12 +129,25 @@ _TRACE_BUG=$(make_bug --product FuncTestProd --component Backend --op-sys Linux 
     --platform PC --description d \
     --summary "response echo Bugzilla_api_key=${_TRACE_SECRET}")
 if [[ -n "$_TRACE_BUG" ]]; then
-    run_bzr_raw -vvv bug view "$_TRACE_BUG"
+    run_bzr_raw -vvv --api rest bug view "$_TRACE_BUG"
+    if assert_success &&
+        assert_stderr_contains 'Bugzilla_api_key=\[REDACTED\]' &&
+        assert_stderr_not_contains "$_TRACE_SECRET"; then test_pass; fi
+else test_fail "could not create trace redaction fixture"; fi
+test_begin "credentialless-rest-trace-redaction" "credentialless REST trace redaction"
+if [[ -n "$_TRACE_BUG" ]]; then
+    run_bzr_raw -vvv --server public --api rest bug view "$_TRACE_BUG"
     if assert_success &&
         assert_stderr_contains 'Bugzilla_api_key=\[REDACTED\]' &&
         assert_stderr_not_contains "$_TRACE_SECRET"; then test_pass; fi
 else test_fail "could not create trace redaction fixture"; fi
 unset _TRACE_SECRET _TRACE_BUG
+
+test_begin "xmlrpc-fault-error-classification" "XML-RPC faults retain API classification"
+run_bzr --server public --api xmlrpc bug view 999999999
+if assert_exit_code 4 &&
+    assert_stderr_json '.error.type' "api" &&
+    assert_stderr_json '.error.api_code' "101"; then test_pass; fi
 
 # $BZR_STDERR is a file, so bzr must write plain text there and the comparison
 # harness's anchored boundary regexes must match it (ADR 0058, amending 0045).

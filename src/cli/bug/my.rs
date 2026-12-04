@@ -4,16 +4,15 @@ use crate::cli::bug::{BugFilterArgs, FieldArgs, MatchTypeArgs, PageArgs, SortArg
 
 pub const LONG_ABOUT: &str = r"Show bugs related to the authenticated user.
 
-Default view: bugs assigned to the caller. `--created`
-switches to bugs the caller filed; `--cc` switches to bugs
-the caller is CC'd on; `--all` shows all three categories
-at once (assigned, created, CC'd) and conflicts with the
-other two flags.
+By default, show bugs assigned to you. Use `--created` for bugs
+you filed or `--cc` for bugs you are CC'd on. Use both flags to
+show bugs matching either role, with each bug listed once.
+`--all` includes assigned bugs too and conflicts with both flags.
 
-`--limit` is per category, not total -- with `--all` and
-`--limit 50`, up to 150 rows may be returned. `--status`
-filters across whichever category is active, with the same
-repeatability and `!`-prefix semantics as `bzr bug list`.
+For a page of results, `--limit` applies to each selected category.
+With `--all --limit 50`, up to 150 rows may be returned. `--status`
+filters every selected category and supports the same repeated
+values and `!` prefix as `bzr bug list`.
 
 Examples:
 
@@ -34,12 +33,12 @@ account `my` resolves to.";
 pub(crate) struct MyArgs {
     /// Show bugs I created (instead of assigned to me).
     ///
-    /// Mutually exclusive with `--all`.
+    /// Combine with `--cc` to include either role. Conflicts with `--all`.
     #[arg(long)]
     pub created: bool,
     /// Show bugs I'm CC'd on (instead of assigned to me).
     ///
-    /// Mutually exclusive with `--all`.
+    /// Combine with `--created` to include either role. Conflicts with `--all`.
     #[arg(long)]
     pub cc: bool,
     /// Show all bugs related to me (assigned + created + CC'd).
@@ -69,8 +68,8 @@ pub(crate) struct MyArgs {
     ///
     /// With `--all`, the limit applies independently to each of
     /// the three categories, so up to 3x this value may be
-    /// returned. With `--created`, `--cc`, or no view flag,
-    /// the limit applies to the single active category.
+    /// returned. With `--created --cc`, each of the two
+    /// categories gets its own limit.
     #[arg(long, default_value = "50")]
     pub limit: u32,
     /// Print only the number of matching bugs, not the rows.

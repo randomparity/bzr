@@ -84,6 +84,40 @@ async fn parse_strict_rest_bug(
         .await
 }
 
+#[test]
+fn bug_adjacency_rest_object_decoder_rejects_lists_and_keeps_duplicate_keys() {
+    #[derive(Deserialize)]
+    struct Sample {
+        name: String,
+    }
+
+    let JsonObject(sample) =
+        serde_json::from_str::<JsonObject<Sample>>(r#"{"name":"sample"}"#).unwrap();
+    assert_eq!(sample.name, "sample");
+    assert!(serde_json::from_str::<JsonObject<serde_json::Value>>("[]").is_err());
+    let duplicate = serde_json::from_str::<JsonObject<Sample>>(r#"{"name":"one","name":"two"}"#);
+    assert!(matches!(duplicate, Err(error) if error.to_string().contains("duplicate field")));
+}
+
+#[tokio::test]
+async fn bug_adjacency_rest_requires_objects_at_each_record_boundary() {
+    for body in [
+        serde_json::json!(false),
+        serde_json::json!({"bugs": [false]}),
+        serde_json::json!({"faults": [false]}),
+    ] {
+        let error = parse_strict_rest_bug(body).await.unwrap_err();
+        assert!(
+            matches!(error, BzrError::DataIntegrity(ref message) if message.contains("a JSON object"))
+        );
+    }
+
+    let error = parse_strict_adjacency_resource_error("false", "42").unwrap_err();
+    assert!(
+        matches!(error, BzrError::DataIntegrity(ref message) if message.contains("a JSON object"))
+    );
+}
+
 #[tokio::test]
 async fn bug_adjacency_rest_ignores_structured_assignee_detail_byte_equivalently() {
     let without = parse_strict_rest_bug(minimal_strict_rest_bug())
@@ -228,6 +262,57 @@ fn strict_adjacency_resource_error_rejects_open_or_malformed_envelopes() {
         assert!(parse_strict_adjacency_resource_error(&body.to_string(), "42").is_err());
     }
     assert!(parse_strict_adjacency_resource_error("not json", "42").is_err());
+}
+
+#[test]
+fn diagnostic_redaction_keeps_the_safe_rest_trace_prefix() {
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::TRACE);
+    let placeholder = "sample-value";
+    let _context = crate::bugzilla_auth::active_api_key_test_guard(Some(placeholder));
+    let leading = r#"{"value":""#;
+    let prefix = format!(
+        "{leading}{}",
+        "x".repeat(BODY_TRACE_MAX_BYTES - leading.len() - 2)
+    );
+    let body = format!(r#"{prefix}{placeholder}"}}"#);
+    BugzillaClient::parse_body_to_value(&body, "http://bugzilla.test").unwrap();
+
+    let log = capture.output();
+    assert!(log.contains("response body"));
+    assert!(log.contains(&format!("body={prefix:?}")));
+}
+
+#[test]
+fn diagnostic_redaction_caps_the_rest_json_failure_preview() {
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::DEBUG);
+    let placeholder = "sample-value";
+    let _context = crate::bugzilla_auth::active_api_key_test_guard(Some(placeholder));
+    let leading = "invalid JSON ";
+    let prefix = format!(
+        "{leading}{}",
+        "x".repeat(BODY_PREVIEW_MAX_BYTES - leading.len() - 2)
+    );
+    let body = format!("{prefix}{placeholder}");
+    assert!(BugzillaClient::parse_body_to_value(&body, "http://bugzilla.test").is_err());
+
+    let log = capture.output();
+    assert!(log.contains("JSON deserialization failed"));
+    assert!(log.contains(&format!("body_preview={prefix:?}")));
+}
+
+#[test]
+fn diagnostic_redaction_caps_the_rest_status_preview() {
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::DEBUG);
+    let placeholder = "sample-value";
+    let _context = crate::bugzilla_auth::active_api_key_test_guard(Some(placeholder));
+    let prefix = "x".repeat(BODY_PREVIEW_MAX_BYTES - 2);
+    let body = format!("{prefix}{placeholder}");
+    let err = BugzillaClient::error_from_status_body(reqwest::StatusCode::BAD_GATEWAY, &body);
+
+    let log = capture.output();
+    assert!(err.to_string().starts_with("HTTP 502: "));
+    assert!(log.contains("API error response"));
+    assert!(log.contains(&format!("body={prefix:?}")));
 }
 
 #[test]

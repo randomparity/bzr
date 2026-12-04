@@ -53,15 +53,15 @@ pub(crate) fn capabilities(action: &BugAction) -> CommandCapabilities {
         | BugAction::History(_)
         | BugAction::Links(_) => CommandCapabilities::anonymous(),
         BugAction::My(_) => CommandCapabilities::authenticated("bug my"),
-        BugAction::Create(_) => CommandCapabilities::dry_run_mutation("bug create"),
-        BugAction::Clone(_) => CommandCapabilities::dry_run_mutation("bug clone"),
-        BugAction::Update(_) => CommandCapabilities::dry_run_mutation("bug update"),
+        BugAction::Create(_) => CommandCapabilities::BUG_CREATE,
+        BugAction::Clone(_) => CommandCapabilities::BUG_CLONE,
+        BugAction::Update(_) => CommandCapabilities::BUG_UPDATE,
         BugAction::Tag(_) => CommandCapabilities::authenticated("bug tag"),
-        BugAction::ExternalBug(_) => CommandCapabilities::dry_run_mutation("bug external-bug"),
-        BugAction::Resolve(_) => CommandCapabilities::dry_run_mutation("bug resolve"),
-        BugAction::Close(_) => CommandCapabilities::dry_run_mutation("bug close"),
-        BugAction::Reopen(_) => CommandCapabilities::dry_run_mutation("bug reopen"),
-        BugAction::Dup(_) => CommandCapabilities::dry_run_mutation("bug dup"),
+        BugAction::ExternalBug(_) => CommandCapabilities::BUG_EXTERNAL_BUG,
+        BugAction::Resolve(_) => CommandCapabilities::BUG_RESOLVE,
+        BugAction::Close(_) => CommandCapabilities::BUG_CLOSE,
+        BugAction::Reopen(_) => CommandCapabilities::BUG_REOPEN,
+        BugAction::Dup(_) => CommandCapabilities::BUG_DUP,
     }
 }
 
