@@ -2,8 +2,7 @@
 
 ## Status
 
-Proposed. Supersedes decision 5 of [ADR 0057](0057-alternate-auth-retry-classifies-the-refusal.md)
-upon acceptance.
+Accepted. Supersedes decision 5 of [ADR 0057](0057-alternate-auth-retry-classifies-the-refusal.md).
 
 ## Context
 
