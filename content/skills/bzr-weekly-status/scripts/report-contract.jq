@@ -1,3 +1,13 @@
+# Collect predicate results before continuing: jq 1.6 otherwise catches downstream errors.
+def checked_predicate(f): [try f catch false] == [true];
+
+def permitted_key:
+  ascii_downcase as $key |
+  (["api_key", "bugzilla_api_key", "token", "password", "comments", "attachments"] |
+    index($key)) == null;
+def permitted_stream_keys:
+  all(.[0][]; type != "string" or permitted_key);
+
 def one_document($values):
   if ($values | type) == "array" and ($values | length) == 1 then $values[0]
   else error("snapshot must contain exactly one object") end;
@@ -10,11 +20,11 @@ def field_name:
 def field_set:
   type == "array" and all(.[]; field_name) and (unique | length) == length;
 def require_rows($rows; $fields):
-  if (try ($fields | field_set and length > 0) catch false) and
-     (try ($rows | type == "array" and all(.[];
+  if ($fields | checked_predicate(field_set and length > 0)) and
+     ($rows | checked_predicate(type == "array" and all(.[];
        type == "object" and (keys | sort) == ($fields | sort) and
        (.id | type == "number" and floor == . and . >= 1)) and
-       (map(.id) | unique | length) == length) catch false)
+       (map(.id) | unique | length) == length))
   then $rows else error("rows do not match declared fields") end;
 def canonical_rules:
   if (.terminal_statuses | type) == "array" then .terminal_statuses |= sort else . end;
@@ -53,14 +63,12 @@ def valid_snapshot:
   all(.limitations[]; type == "object" and (keys - ["id", "reason"] | length) == 0 and
     (.id | type == "null" or (type == "number" and floor == . and . >= 1)) and
     (.reason | type == "string" and length > 0)) and
-  ([.. | objects | keys[] | ascii_downcase] |
-    all(.[]; . != "api_key" and . != "bugzilla_api_key" and . != "token" and
-      . != "password" and . != "comments" and . != "attachments"));
+  ([.. | objects | keys[]] | all(.[]; permitted_key));
 def require_snapshot($document):
-  if (try ($document | valid_snapshot) catch false) then $document
+  if ($document | checked_predicate(valid_snapshot)) then $document
   else error("invalid snapshot") end;
 def require_fields($snapshot; $required):
-  if (try ($required | field_set) catch false) and
+  if ($required | checked_predicate(field_set)) and
      (($required - $snapshot.fields) | length) == 0
   then $snapshot else error("invalid required fields") end;
 def unsupported_version:

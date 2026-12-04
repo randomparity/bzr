@@ -134,7 +134,7 @@ sh "$scripts/validate-json.sh" "$work/query"
 jq -se '.[0].data' -- "$work/query" >"$work/definition"
 fingerprint=$(sh "$scripts/scope-fingerprint.sh" <"$work/definition")
 "$binary" --config "$config" --json query run weekly --fields id,summary,status,resolution \
-  --exclude-fields "" --paginate >"$work/bugs"
+  --exclude-fields "" --limit 100 --paginate >"$work/bugs"
 sh "$scripts/validate-json.sh" "$work/bugs"
 jq -e '.data | length > 0' "$work/bugs" >/dev/null
 "$binary" --config "$config" --json query show weekly >"$work/query-after"

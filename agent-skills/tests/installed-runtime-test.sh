@@ -14,6 +14,10 @@ cd "$WORK/report project"
 "$WORK/bzr" skills install --agent standard --project "$PWD" >"$WORK/install.json"
 dependency="$PWD/.agents/skills/bzr-dependency-analysis/scripts"
 weekly="$PWD/.agents/skills/bzr-weekly-status/scripts"
+# Runtime proof never discovers installed test fixtures; packaging classification is separate.
+for skill in "${dependency%/scripts}" "${weekly%/scripts}"; do
+  [[ ! -d "$skill/tests" ]] || mv "$skill/tests" "$WORK/${skill##*/}-tests"
+done
 
 # The boundary fixture rejects unexpected calls; the installed collector owns traversal.
 cat >"$WORK/fixture-bzr" <<'SH'
@@ -57,14 +61,17 @@ grep -F '```text' "$WORK/report.md" >/dev/null
 grep -F 'Installed &lt;runtime&gt;' "$WORK/graph.mmd" >/dev/null
 
 # Exercise the copied CLI projection; only the HTTP boundary is mocked.
-python3 - "$WORK/bzr" "$WORK/projection.toml" <<'PYTHON'
+python3 - "$WORK/bzr" "$WORK/projection.toml" "$weekly" <<'PYTHON'
 import json
 import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
+
+
+offsets = []
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -73,8 +80,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/rest/version":
             data = {"version": "5.2"}
         elif path == "/rest/bug":
-            data = {"bugs": [{"id": 1, "summary": "Projection", "status": "NEW",
-                              "resolution": "", "cf_release": "1.0"}]}
+            offset = int(parse_qs(urlsplit(self.path).query).get("offset", ["0"])[0])
+            offsets.append(offset)
+            rows = [
+                {
+                    "id": bug_id,
+                    "summary": "Projection",
+                    "status": "NEW",
+                    "resolution": "",
+                    "cf_release": "1.0",
+                }
+                for bug_id in (1, 2, 3)
+            ]
+            data = {"bugs": rows[offset : offset + 1]}
         else:
             self.send_error(500, "unexpected fixture request")
             return
@@ -85,39 +103,111 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    def log_message(self, *_args):
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
 
-binary, config = sys.argv[1:]
+binary, config, scripts = sys.argv[1:]
 server = HTTPServer(("127.0.0.1", 0), Handler)
 thread = threading.Thread(target=server.serve_forever, daemon=True)
 thread.start()
 Path(config).write_text(
     f'default_server="fixture"\n[servers.fixture]\nurl="http://127.0.0.1:{server.server_port}"\n'
-    'api_mode="rest"\nserver_version="5.2"\n', encoding="utf-8")
+    'api_mode="rest"\nserver_version="5.2"\n',
+    encoding="utf-8",
+)
 
 
 def cli(*args):
-    result = subprocess.run([binary, "--config", config, "--json", *args],
-                            check=True, capture_output=True, text=True, timeout=15)
+    result = subprocess.run(
+        [binary, "--config", config, "--json", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
     return json.loads(result.stdout)["data"]
 
 
 try:
-    for index, (exclusion, omitted_keys) in enumerate((
-            ("status", {"status"}), ("assignee,cf_release", {"assigned_to", "cf_release"}))):
+    for index, (exclusion, omitted_keys) in enumerate(
+        (("status", {"status"}), ("assignee,cf_release", {"assigned_to", "cf_release"}))
+    ):
         name = f"excluded-{index}"
-        subprocess.run([binary, "--config", config, "query", "save", name,
-                        "--product", "Example", "--exclude-fields", exclusion],
-                       check=True, capture_output=True, timeout=15)
+        subprocess.run(
+            [
+                binary,
+                "--config",
+                config,
+                "query",
+                "save",
+                name,
+                "--product",
+                "Example",
+                "--exclude-fields",
+                exclusion,
+            ],
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
         before = cli("query", "show", name)
         fields = "id,summary,status,resolution,assigned_to,cf_release"
-        omitted = cli("query", "run", name, "--fields", fields, "--paginate")
+        omitted = cli(
+            "query", "run", name, "--fields", fields, "--limit", "100", "--paginate"
+        )
         assert not omitted_keys.intersection(omitted[0]), omitted
-        rows = cli("query", "run", name, "--fields", fields,
-                   "--exclude-fields", "", "--paginate")
+        rows = cli(
+            "query",
+            "run",
+            name,
+            "--fields",
+            fields,
+            "--exclude-fields",
+            "",
+            "--limit",
+            "100",
+            "--paginate",
+        )
         assert set(rows[0]) == set(fields.split(",")), rows
+        assert [row["id"] for row in rows] == [1, 2, 3], rows
+        assert offsets[-4:] == [0, 1, 2, 3], offsets
+        capture = Path(config).with_suffix(".json")
+        capture.write_text(json.dumps({"data": rows}), encoding="utf-8")
+        subprocess.run(
+            ["sh", str(Path(scripts) / "validate-json.sh"), str(capture)], check=True
+        )
+        built = subprocess.run(
+            [
+                "jq",
+                "-e",
+                "--arg",
+                "created_at",
+                "2026-08-28T12:00:00Z",
+                "--arg",
+                "server",
+                "fixture",
+                "--arg",
+                "scope_label",
+                "projection",
+                "--arg",
+                "scope_fingerprint",
+                "a" * 64,
+                "--argjson",
+                "fields",
+                json.dumps(fields.split(",")),
+                "--argjson",
+                "rules",
+                "{}",
+                "-f",
+                str(Path(scripts) / "build-snapshot.jq"),
+                str(capture),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        assert set(json.loads(built.stdout)["bugs"]) == {"1", "2", "3"}
         assert cli("query", "show", name) == before
 finally:
     server.shutdown()
@@ -414,4 +504,5 @@ text=$'\n=value'
 [[ $(printf '<b>&' | jq -Rrs -L "$weekly" \
   'include "safe-output"; html_text') == '&lt;b&gt;&amp;' ]]
 bash "$TEST_ROOT/reporting-input-test.sh" "$weekly"
+bash "$TEST_ROOT/reporting-review-test.sh" "$weekly"
 printf 'installed-runtime: dependency pipeline and weekly validation passed outside checkout\n'
