@@ -1,6 +1,6 @@
 # 03-products
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
-# orchestrator preamble (constants, shared globals, cleanup trap).
+# orchestrator preamble (constants and shared fixture inputs).
 # shellcheck shell=bash
 
 # ══════════════════════════════════════════════════════════════════════
@@ -68,7 +68,6 @@ if assert_exit_code 7; then test_pass; fi
 
 test_begin "production-shaped-product-and-field-metadata" "production-shaped product and field metadata"
 if redhat_shape_start "$BZ_PORT"; then
-    trap 'cleanup; redhat_shape_stop' EXIT
     _PP_PROXY_URL="http://127.0.0.1:${REDHAT_SHAPE_PORT}"
     _PP_OK=1
     # The exact invocation that failed with exit 8 against bugzilla.kernel.org.
@@ -111,7 +110,6 @@ if redhat_shape_start "$BZ_PORT"; then
         _PP_OK=0
     fi
     redhat_shape_stop || _PP_OK=0
-    trap cleanup EXIT
     if [[ $_PP_OK -eq 1 ]]; then test_pass; else
         test_fail "string product IDs failed; proxy log: $REDHAT_SHAPE_LOG"
     fi
@@ -124,12 +122,18 @@ test_begin "product-update-functestprod" "product update FuncTestProd"
 run_bzr product update FuncTestProd --description "Updated desc"
 if assert_success; then test_pass; fi
 
+test_begin "product-update-empty-identifier" "product update rejects an empty identifier"
+run_bzr product update "" --description "Updated description"
+if assert_exit_code 7 && assert_stderr_contains "cannot be used in a REST path"; then test_pass; fi
+
 # Per-run-unique product so create never collides on the non-reset container.
-_PV="pv$$x${RANDOM}"
+_PV="pv.$$ x${RANDOM}"
+_PV_ID=
 
 test_begin "product-create-version-round-trips" "product create --version round-trips"
 run_bzr product create --name "$_PV" --description "version test" --version "7.7"
 if assert_success; then
+    _PV_ID=$(jq -r '.id' "$BZR_STDOUT")
     run_bzr product view "$_PV"
     if assert_success && assert_json_contains '[.versions[].name] | join(",")' "7.7"; then test_pass; fi
 fi
@@ -140,6 +144,18 @@ if assert_success; then
     run_bzr product view "$_PV"
     if assert_json '.is_active' "false"; then test_pass; fi
 fi
+
+test_begin "product-update-numeric-identifier" "product update accepts a numeric identifier"
+if [[ $_PV_ID =~ ^[1-9][0-9]*$ ]]; then
+    run_bzr product update "$_PV_ID" --description "Updated by ID"
+    if assert_success; then
+        run_bzr product view "$_PV"
+        if assert_success && assert_json '.description' "Updated by ID"; then test_pass; fi
+    fi
+else
+    test_fail "product create did not return a numeric ID"
+fi
+unset _PV_ID
 
 _PJSON_DIR=$(mktemp -d /tmp/bzr-func-product-json.XXXXXX)
 _PJ_NAME=$(unique_name prodjson)
@@ -169,9 +185,9 @@ test_begin "product-create-from-json-unknown-key" "product create --from-json un
 run_bzr product create --from-json "$_PJSON_DIR/bad.json"
 if assert_exit_code 7 && assert_stderr_contains "unknown field"; then test_pass; fi
 
-test_begin "product-create-from-json-cli-override" "product create --from-json CLI override"
+test_begin "product-create-from-json-cli-override" "product create stdin JSON with CLI override"
 _PJ_OVERRIDE=$(unique_name prodjson-override)
-run_bzr product create --from-json "$_PJSON_DIR/create.json" --name "$_PJ_OVERRIDE"
+run_bzr product create --from-json - --name "$_PJ_OVERRIDE" < "$_PJSON_DIR/create.json"
 if assert_success; then
     run_bzr product view "$_PJ_OVERRIDE"
     if assert_json '.name' "$_PJ_OVERRIDE"; then test_pass; fi

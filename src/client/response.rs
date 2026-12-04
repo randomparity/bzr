@@ -20,13 +20,45 @@ struct ErrorResponse {
     message: Option<String>,
 }
 
+impl ErrorResponse {
+    fn classified_code(&self) -> Option<i64> {
+        (self.error && self.code != default_error_code()).then_some(self.code)
+    }
+}
+
+/// Require a JSON object while letting the derived reader check its original map entries.
+struct JsonObject<T>(T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for JsonObject<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct ObjectVisitor<T>(std::marker::PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for ObjectVisitor<T> {
+            type Value = JsonObject<T>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<M: serde::de::MapAccess<'de>>(
+                self,
+                map: M,
+            ) -> std::result::Result<Self::Value, M::Error> {
+                T::deserialize(serde::de::value::MapAccessDeserializer::new(map)).map(JsonObject)
+            }
+        }
+
+        deserializer.deserialize_map(ObjectVisitor(std::marker::PhantomData))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StrictAdjacencyEnvelope {
     #[serde(default)]
-    bugs: Vec<StrictAdjacencyBug>,
+    bugs: Vec<JsonObject<StrictAdjacencyBug>>,
     #[serde(default)]
-    faults: Vec<StrictAdjacencyFault>,
+    faults: Vec<JsonObject<StrictAdjacencyFault>>,
 }
 
 #[derive(Deserialize)]
@@ -239,14 +271,15 @@ impl BugzillaClient {
             });
         }
 
-        let envelope: StrictAdjacencyEnvelope = serde_json::from_str(&body).map_err(|error| {
-            BzrError::DataIntegrity(format!(
-                "invalid strict Bug.get response for '{requested}': {error}"
-            ))
-        })?;
+        let JsonObject(envelope): JsonObject<StrictAdjacencyEnvelope> = serde_json::from_str(&body)
+            .map_err(|error| {
+                BzrError::DataIntegrity(format!(
+                    "invalid strict Bug.get response for '{requested}': {error}"
+                ))
+            })?;
         match (envelope.bugs.as_slice(), envelope.faults.as_slice()) {
-            ([bug], []) => Ok(Ok(strict_bug_to_public(bug, requested)?)),
-            ([], [fault]) => Ok(Err(strict_fault_to_public(fault, requested)?)),
+            ([JsonObject(bug)], []) => Ok(Ok(strict_bug_to_public(bug, requested)?)),
+            ([], [JsonObject(fault)]) => Ok(Err(strict_fault_to_public(fault, requested)?)),
             _ => Err(BzrError::DataIntegrity(format!(
                 "strict Bug.get for '{requested}' must return exactly one bug or fault"
             ))),
@@ -309,10 +342,7 @@ impl BugzillaClient {
     pub(super) fn parse_body_to_value(body: &str, safe_url: &str) -> Result<serde_json::Value> {
         tracing::trace!(
             url = safe_url,
-            body = crate::bugzilla_auth::redact_api_key(crate::http::utf8_prefix(
-                body,
-                BODY_TRACE_MAX_BYTES,
-            )),
+            body = crate::http::redacted_body_excerpt(body, BODY_TRACE_MAX_BYTES),
             "response body"
         );
 
@@ -320,10 +350,7 @@ impl BugzillaClient {
             tracing::debug!(
                 url = safe_url,
                 error = %e,
-                body_preview = crate::bugzilla_auth::redact_api_key(crate::http::utf8_prefix(
-                    body,
-                    BODY_PREVIEW_MAX_BYTES,
-                )),
+                body_preview = crate::http::redacted_body_excerpt(body, BODY_PREVIEW_MAX_BYTES),
                 "JSON deserialization failed"
             );
             BzrError::Deserialize(format!(
@@ -502,10 +529,7 @@ impl BugzillaClient {
     pub(super) fn error_from_status_body(status: reqwest::StatusCode, body: &str) -> BzrError {
         tracing::debug!(
             %status,
-            body = crate::bugzilla_auth::redact_api_key(crate::http::utf8_prefix(
-                body,
-                BODY_PREVIEW_MAX_BYTES,
-            )),
+            body = crate::http::redacted_body_excerpt(body, BODY_PREVIEW_MAX_BYTES),
             "API error response"
         );
         if let Ok(err) = serde_json::from_str::<ErrorResponse>(body) {
@@ -530,7 +554,13 @@ impl BugzillaClient {
     /// signal about *why* it was refused.
     pub(super) fn bugzilla_error_code(body: &str) -> Option<i64> {
         let envelope: ErrorResponse = serde_json::from_str(body).ok()?;
-        (envelope.error && envelope.code != default_error_code()).then_some(envelope.code)
+        envelope.classified_code()
+    }
+
+    /// Only named fields in an object can classify the initial response (ADR 0123).
+    pub(super) fn initial_bugzilla_error_code(body: &str) -> Option<i64> {
+        let JsonObject(envelope): JsonObject<ErrorResponse> = serde_json::from_str(body).ok()?;
+        envelope.classified_code()
     }
 }
 
@@ -538,11 +568,12 @@ fn parse_strict_adjacency_resource_error(
     body: &str,
     requested: &str,
 ) -> Result<std::result::Result<BugAdjacencyBug, BugAdjacencyError>> {
-    let resource: StrictAdjacencyResourceError = serde_json::from_str(body).map_err(|error| {
-        BzrError::DataIntegrity(format!(
-            "invalid strict Bug.get resource error for '{requested}': {error}"
-        ))
-    })?;
+    let JsonObject(resource): JsonObject<StrictAdjacencyResourceError> = serde_json::from_str(body)
+        .map_err(|error| {
+            BzrError::DataIntegrity(format!(
+                "invalid strict Bug.get resource error for '{requested}': {error}"
+            ))
+        })?;
     if !resource.error {
         return Err(BzrError::DataIntegrity(format!(
             "strict Bug.get resource response for '{requested}' is not an error"
@@ -554,15 +585,9 @@ fn parse_strict_adjacency_resource_error(
 fn strict_bug_to_public(wire: &StrictAdjacencyBug, requested: &str) -> Result<BugAdjacencyBug> {
     validate_strict_identity(wire.id, requested, "bug")?;
     validate_strict_id(wire.id, "bug ID")?;
-    let mut blocks = wire.blocks.clone();
-    let mut depends_on = wire.depends_on.clone();
-    validate_strict_ids(&blocks, "blocks")?;
-    validate_strict_ids(&depends_on, "depends_on")?;
-    blocks.sort_unstable();
-    blocks.dedup();
-    depends_on.sort_unstable();
-    depends_on.dedup();
-    Ok(BugAdjacencyBug {
+    validate_strict_ids(&wire.blocks, "blocks")?;
+    validate_strict_ids(&wire.depends_on, "depends_on")?;
+    let mut bug = BugAdjacencyBug {
         id: wire.id,
         summary: wire.summary.clone(),
         status: wire.status.clone(),
@@ -572,9 +597,11 @@ fn strict_bug_to_public(wire: &StrictAdjacencyBug, requested: &str) -> Result<Bu
         assigned_to: wire.assigned_to.clone(),
         last_change_time: wire.last_change_time.clone(),
         target_milestone: wire.target_milestone.clone(),
-        blocks,
-        depends_on,
-    })
+        blocks: wire.blocks.clone(),
+        depends_on: wire.depends_on.clone(),
+    };
+    bug.canonicalize_relations();
+    Ok(bug)
 }
 
 fn strict_fault_to_public(

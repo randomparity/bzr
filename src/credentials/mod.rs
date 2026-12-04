@@ -44,7 +44,7 @@ pub(crate) fn resolve_optional_api_key(
         None => Ok(None),
     }?;
     if let Some(api_key) = api_key.as_deref() {
-        crate::bugzilla_auth::register_active_api_key(api_key);
+        crate::bugzilla_auth::register_active_credential(api_key);
     }
     Ok(api_key)
 }

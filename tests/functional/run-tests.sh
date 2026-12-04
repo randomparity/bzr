@@ -3,8 +3,8 @@
 # Prerequisites: Bugzilla container running (see setup-bugzilla.sh).
 #
 # Orchestrator: this file owns setup (constants, shared globals, cleanup trap)
-# and the summary, then sources phases/*.sh in order. The constants and shared
-# globals below are consumed by the sourced phase files; shellcheck cannot
+# and the summary. Each phase runs in its own foreground subshell. Constants
+# and fixture inputs are consumed by the sourced phase files; shellcheck cannot
 # follow the dynamic `source` in the phase loop, so disable its unused-variable
 # warning for them here.
 # SC1091: lib.sh is resolved from the computed script directory.
@@ -43,21 +43,13 @@ ADMIN_EMAIL="admin@test.bzr"
 ADMIN_PASSWORD="FuncTest1!"
 API_KEY="FuncTest0123456789abcdef0123456789abcdef"
 
-# ── Variables set by earlier phases (initialized for -u safety) ──────
-PRODUCT_ID=""
-COMP_ID=""
+# Failed or skipped fixture creation leaves an empty ID, including when the
+# caller has exported a variable with the same name.
 BUG1=""
 BUG2=""
 BUG3=""
 BUG4=""
-BUG_DUP_SOURCE=""
-BUG_DUP_TARGET=""
-CLONE_ID=""
-TMPL_BUG=""
-COMMENT_ID=""
-ATTACH_ID=""
 RESTRICTED_BUG=""
-CURRENT_TEST_GROUP=""
 
 # ── Config isolation ─────────────────────────────────────────────────
 FUNC_CONFIG_DIR=$(mktemp -d /tmp/bzr-func-config.XXXXXX)
@@ -74,8 +66,8 @@ FUNC_PRIVATE_HYBRID_FILE="$FUNC_CONFIG_DIR/private-hybrid.txt"
 FUNC_PRIVATE_XMLRPC_FILE="$FUNC_CONFIG_DIR/private-xmlrpc.txt"
 
 cleanup() {
-    rm -rf "$FUNC_CONFIG_DIR"
-    _cleanup_tmpfiles
+    rm -rf "$FUNC_CONFIG_DIR" || echo 'WARNING: could not remove functional config directory' >&2
+    _cleanup_tmpfiles || echo 'WARNING: could not release functional capture files' >&2
     # Reclaim the container this run used (ADR 0067). Guarded: the script runs
     # under `set -e` and an EXIT trap must not change the run's exit status.
     # The runtime needs its original configuration even after isolation is removed.
@@ -89,10 +81,74 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# ══════════════════════════════════════════════════════════════════════
-# Phases — sourced in order. They share state through the globals declared
-# above; they are ordered segments, not independently runnable modules.
-# ══════════════════════════════════════════════════════════════════════
+# Bash defers a trapped signal while waiting for a foreground command. A TERM
+# to this PID alone must not remove the container underneath an active phase.
+trap 'exit 143' TERM
+
+phase_cleanup() {
+    redhat_shape_stop || echo 'WARNING: could not stop phase Red Hat proxy' >&2
+    _tls_cleanup || echo 'WARNING: could not clean up phase TLS fixture' >&2
+    return 0
+}
+
+write_phase_state() {
+    local field
+    for field in "$@"; do
+        printf '%s\0' "${!field}"
+    done
+}
+
+read_phase_state() {
+    local field value normalized previous index=0 total=0
+    local values=()
+    for field in "$@"; do
+        if ! IFS= read -r -d '' value; then
+            echo "ERROR: phase $_phase did not report $field" >&2
+            return 1
+        fi
+        case "$field" in
+            PASS_COUNT|FAIL_COUNT|SKIP_COUNT)
+                previous=${!field}
+                # Bash 3.2 clamps out-of-range printf values without failing.
+                # Round-trip first so arithmetic only sees representable decimals.
+                if [[ ! $value =~ ^(0|[1-9][0-9]*)$ ]] ||
+                    ! printf -v normalized '%d' "$value" 2>/dev/null ||
+                    [[ $normalized != "$value" ]] ||
+                    ((value < previous || total + value < total)); then
+                    echo "ERROR: phase $_phase reported an invalid $field" >&2
+                    return 1
+                fi
+                total=$((total + value))
+                ;;
+            SEEN_TEST_IDS)
+                if [[ $value != "$SEEN_TEST_IDS"* || $value != *$'\n' ]]; then
+                    echo "ERROR: phase $_phase lost or truncated test ID history" >&2
+                    return 1
+                fi
+                ;;
+            BUG1|BUG2|BUG3|BUG4|RESTRICTED_BUG)
+                if [[ -n $value ]] && {
+                    [[ ! $value =~ ^[1-9][0-9]*$ ]] ||
+                        ! printf -v normalized '%u' "$value" 2>/dev/null ||
+                        [[ $normalized != "$value" ]]
+                }; then
+                    echo "ERROR: phase $_phase reported an invalid $field" >&2
+                    return 1
+                fi
+                ;;
+        esac
+        values+=("$value")
+    done
+    if IFS= read -r -d '' value || [[ -n $value ]]; then
+        echo "ERROR: phase $_phase reported extra data" >&2
+        return 1
+    fi
+    for field in "$@"; do
+        printf -v "$field" '%s' "${values[index]}"
+        index=$((index + 1))
+    done
+}
+
 for _phase in \
     00-build 01-config 02-server-auth 02c-tls-inline 03-products 04-components \
     05-fields-classifications 06-users 07-groups 08-bugs 08b-bugs-paging \
@@ -107,9 +163,22 @@ for _phase in \
     17-global-options 17b-arg-validation 17c-safe-status-retries 18-completion-schema 18a-json-envelope \
     18b-http-error-preview 18c-skills-install 18d-dependency-analysis \
     18e-release-readiness 18f-project-manager-reporting 99-sequences; do
-    # shellcheck source=/dev/null
-    CURRENT_TEST_GROUP="$_phase"
-    source "$SCRIPT_DIR/phases/${_phase}.sh"
+    reported=(PASS_COUNT FAIL_COUNT SKIP_COUNT SEEN_TEST_IDS)
+    case "$_phase" in
+        00-build) reported+=(BZR_BIN) ;;
+        08-bugs) reported+=(BUG1 BUG2 BUG3 BUG4) ;;
+        08e-bugs-restricted-access) reported+=(RESTRICTED_BUG) ;;
+    esac
+    (
+        readonly -a reported
+        trap phase_cleanup EXIT
+        # shellcheck source=/dev/null
+        CURRENT_TEST_GROUP="$_phase"
+        source "$SCRIPT_DIR/phases/${_phase}.sh"
+        write_phase_state "${reported[@]}" >&3
+    ) 3>|"$FUNC_CONFIG_DIR/phase-state"
+    read_phase_state "${reported[@]}" <"$FUNC_CONFIG_DIR/phase-state"
+    if [[ $_phase == 00-build ]]; then export BZR_BIN; fi
 done
 
 # ══════════════════════════════════════════════════════════════════════

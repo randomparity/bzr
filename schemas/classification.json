@@ -10,13 +10,13 @@
       "minimum": 0
     },
     "name": {
-      "type": "string"
+      "type": ["string", "null"]
     },
     "description": {
-      "type": "string"
+      "type": ["string", "null"]
     },
     "sort_key": {
-      "type": "integer",
+      "type": ["integer", "null"],
       "minimum": 0
     },
     "products": {
@@ -29,10 +29,10 @@
             "minimum": 0
           },
           "name": {
-            "type": "string"
+            "type": ["string", "null"]
           },
           "description": {
-            "type": "string"
+            "type": ["string", "null"]
           }
         },
         "required": [

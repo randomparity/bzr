@@ -21,11 +21,27 @@ enum Failure {
     None,
     Write,
     TargetToAside,
+    UnreadableMoveSource,
+    DetachedDespiteError,
+    ActivatedDespiteError,
+    RestoredDespiteError,
+    OccupiedAfterDetach,
+    MissingAside,
+    UnreadableAside,
+    UnreadableDetachedSentinel,
+    UnreadableTarget,
+    FileAtDetach,
+    #[cfg(unix)]
+    LinkAtDetach,
     Activate,
     Restore,
+    ApplyPermissions,
+    #[cfg(windows)]
+    SecondVolumeWithoutAcls,
     RemoveAside,
     RemoveStage,
     FinalCheck,
+    LaterSkillAfterWarning,
     ReleaseLock,
     ReleaseHandoff,
     RaceForeign,
@@ -39,6 +55,8 @@ struct TestOps {
     failures: BTreeSet<Failure>,
     triggered: BTreeSet<Failure>,
     successor: Option<DestinationLock>,
+    renames: usize,
+    payload_removals: usize,
 }
 
 impl TestOps {
@@ -54,6 +72,8 @@ impl TestOps {
             failures: failures.iter().copied().collect(),
             triggered: BTreeSet::new(),
             successor: None,
+            renames: 0,
+            payload_removals: 0,
         }
     }
 
@@ -63,9 +83,42 @@ impl TestOps {
         }
         Ok(())
     }
+
+    fn swap_before_detach(&mut self, from: &Path) -> std::io::Result<()> {
+        if self.failures.contains(&Failure::RaceForeignAtAside)
+            && self.triggered.insert(Failure::RaceForeignAtAside)
+        {
+            fs::remove_dir_all(from)?;
+            fs::create_dir(from)?;
+            fs::write(from.join("foreign.txt"), b"foreign bytes")?;
+        }
+        if self.failures.contains(&Failure::FileAtDetach) {
+            fs::remove_dir_all(from)?;
+            fs::write(from, b"foreign file")?;
+        }
+        #[cfg(unix)]
+        if self.failures.contains(&Failure::LinkAtDetach) {
+            fs::remove_dir_all(from)?;
+            std::os::unix::fs::symlink("missing-referent", from)?;
+        }
+        Ok(())
+    }
 }
 
 impl FileOperations for TestOps {
+    #[cfg(windows)]
+    fn require_persistent_acls(&mut self, destination: &Path) -> std::io::Result<()> {
+        if destination.ends_with(Path::new(".claude/skills")) {
+            self.fail_once(Failure::SecondVolumeWithoutAcls)?;
+        }
+        super::StdFileOperations.require_persistent_acls(destination)
+    }
+
+    fn apply_destination_permissions(&mut self, target: &Path) -> std::io::Result<()> {
+        self.fail_once(Failure::ApplyPermissions)?;
+        super::StdFileOperations.apply_destination_permissions(target)
+    }
+
     fn create_dir(&mut self, path: &Path) -> std::io::Result<()> {
         let race = [
             Failure::DestinationCreateRace,
@@ -100,28 +153,57 @@ impl FileOperations for TestOps {
         file.write_all(bytes)
     }
 
+    fn symlink_metadata(&mut self, path: &Path) -> std::io::Result<fs::Metadata> {
+        if self.renames > 0 && path.ends_with(SKILL) {
+            self.fail_once(Failure::UnreadableMoveSource)?;
+        }
+        if path.ends_with(SKILL) {
+            self.fail_once(Failure::UnreadableTarget)?;
+        }
+        if self.renames > 0
+            && path.ends_with("aside")
+            && self.failures.contains(&Failure::UnreadableAside)
+        {
+            return Err(std::io::Error::other("injected unreadable aside"));
+        }
+        if path.ends_with(Path::new("aside").join(super::SENTINEL)) {
+            self.fail_once(Failure::UnreadableDetachedSentinel)?;
+        }
+        fs::symlink_metadata(path)
+    }
+
     fn rename(&mut self, from: &Path, to: &Path) -> std::io::Result<()> {
-        let from_name = from
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("");
-        let to_name = to.file_name().and_then(|name| name.to_str()).unwrap_or("");
-        if to_name.contains(".bzr-skill.old.") {
-            if self.failures.contains(&Failure::RaceForeignAtAside)
-                && self.triggered.insert(Failure::RaceForeignAtAside)
-                && from.ends_with(SKILL)
-            {
-                fs::remove_dir_all(from)?;
-                fs::create_dir(from)?;
-                fs::write(from.join("foreign.txt"), b"foreign bytes")?;
+        self.renames += 1;
+        if to.ends_with("aside") {
+            if from.ends_with(SKILL) {
+                self.swap_before_detach(from)?;
             }
             self.fail_once(Failure::TargetToAside)?;
-        } else if from_name.contains(".bzr-skill.stage.") {
-            self.fail_once(Failure::Activate)?;
-        } else if from_name.contains(".bzr-skill.old.") {
-            self.fail_once(Failure::Restore)?;
+            fs::rename(from, to)?;
+            if self.failures.contains(&Failure::OccupiedAfterDetach) {
+                fs::create_dir(from)?;
+                fs::write(from.join("keep"), b"occupant")?;
+            }
+            if self.failures.contains(&Failure::MissingAside) {
+                fs::rename(to, to.with_file_name("displaced"))?;
+            }
+            return self.fail_once(Failure::DetachedDespiteError);
         }
-        fs::rename(from, to)
+        if from.ends_with("stage") {
+            self.fail_once(Failure::Activate)?;
+            fs::rename(from, to)?;
+            return self.fail_once(Failure::ActivatedDespiteError);
+        }
+        if !from.ends_with("aside") {
+            return Err(std::io::Error::other(format!(
+                "unexpected test rename from '{}' to '{}'",
+                from.display(),
+                to.display()
+            )));
+        }
+        self.fail_once(Failure::Restore)?;
+        fs::rename(from, to)?;
+        self.fail_once(Failure::RestoredDespiteError)
     }
 
     fn remove_dir_all(&mut self, path: &Path) -> std::io::Result<()> {
@@ -129,7 +211,8 @@ impl FileOperations for TestOps {
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("");
-        if self.failures.contains(&Failure::ReleaseHandoff)
+        if name.starts_with(".bzr-skill.lock.release.")
+            && self.failures.contains(&Failure::ReleaseHandoff)
             && self.triggered.insert(Failure::ReleaseHandoff)
         {
             let destination = path
@@ -140,9 +223,12 @@ impl FileOperations for TestOps {
                     .map_err(|error| std::io::Error::other(error.to_string()))?,
             );
         }
-        if name.contains(".bzr-skill.old.") {
+        if name == "stage" || name == "aside" {
+            self.payload_removals += 1;
+        }
+        if name == "aside" {
             self.fail_once(Failure::RemoveAside)?;
-        } else if name.contains(".bzr-skill.stage.") {
+        } else if name == "stage" {
             self.fail_once(Failure::RemoveStage)?;
         } else if name.starts_with(".bzr-skill.lock") {
             self.fail_once(Failure::ReleaseLock)?;
@@ -152,6 +238,9 @@ impl FileOperations for TestOps {
 
     fn before_final_target_check(&mut self, target: &Path) -> std::io::Result<()> {
         self.fail_once(Failure::FinalCheck)?;
+        if self.triggered.contains(&Failure::RemoveAside) {
+            self.fail_once(Failure::LaterSkillAfterWarning)?;
+        }
         if self.failures.contains(&Failure::RaceForeign)
             && self.triggered.insert(Failure::RaceForeign)
             && target.ends_with(SKILL)
@@ -240,6 +329,10 @@ fn only_residual_path(destination: &Path, prefix: &str) -> PathBuf {
     let paths = residual_paths(destination, prefix);
     assert_eq!(paths.len(), 1, "expected one {prefix} residual: {paths:?}");
     paths.into_iter().next().unwrap()
+}
+
+fn residual_workspace(destination: &Path) -> PathBuf {
+    only_residual_path(destination, ".bzr-skill.work.")
 }
 
 fn expected_skill_snapshot(skill: &str) -> BTreeMap<PathBuf, (String, Vec<u8>)> {
@@ -485,7 +578,11 @@ fn refuses_a_large_sparse_sentinel_without_changing_it_or_its_target() {
         .open(&sentinel_path)
         .unwrap();
     file.write_all(b"managed-by: bzr-skill\n").unwrap();
-    file.set_len(1024 * 1024 * 1024).unwrap();
+    #[cfg(unix)]
+    let oversized = 1024 * 1024 * 1024;
+    #[cfg(not(unix))]
+    let oversized = 64 * 1024;
+    file.set_len(oversized).unwrap();
     file.seek(SeekFrom::End(-1)).unwrap();
     file.write_all(b"z").unwrap();
     drop(file);
@@ -493,10 +590,7 @@ fn refuses_a_large_sparse_sentinel_without_changing_it_or_its_target() {
     let error = run(temp.path(), Failure::None).unwrap_err();
 
     assert!(error.to_string().contains("foreign"));
-    assert_eq!(
-        fs::metadata(&sentinel_path).unwrap().len(),
-        1024 * 1024 * 1024
-    );
+    assert_eq!(fs::metadata(&sentinel_path).unwrap().len(), oversized);
     let mut file = File::open(sentinel_path).unwrap();
     file.seek(SeekFrom::End(-1)).unwrap();
     let mut last = [0_u8; 1];
@@ -706,7 +800,10 @@ fn lock_protocol_handles_absent_transient_live_dead_and_malformed_pid_files() {
 
     let mut guard = acquire_destination_lock(&destination).unwrap();
     assert!(guard.path().join("pid").is_file());
-    assert!(acquire_destination_lock(&destination).is_err());
+    let Err(contention) = acquire_destination_lock(&destination) else {
+        panic!("a live lock must prevent acquisition");
+    };
+    assert!(contention.to_string().contains("by a live bzr process"));
     guard.release(&mut ops).unwrap();
 
     let lock = destination.join(".bzr-skill.lock");
@@ -721,11 +818,88 @@ fn lock_protocol_handles_absent_transient_live_dead_and_malformed_pid_files() {
     guard.release(&mut ops).unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn releasing_an_old_marker_leaves_the_current_windows_generation_untouched() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let mut old = acquire_destination_lock(temp.path()).unwrap();
+    let marker = old.path().join("pid");
+    fs::rename(&marker, temp.path().join("detached-marker")).unwrap();
+    fs::write(&marker, b"current marker").unwrap();
+
+    let err = old.release(&mut TestOps::new(Failure::None)).unwrap_err();
+
+    assert!(err.to_string().contains("changed"));
+    assert_eq!(fs::read(marker).unwrap(), b"current marker");
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_release_preserves_nonempty_canonical_lock_and_detached_marker() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let mut guard = acquire_destination_lock(temp.path()).unwrap();
+    let extra = guard.path().join("extra");
+    fs::write(&extra, b"extra bytes").unwrap();
+
+    let err = guard.release(&mut TestOps::new(Failure::None)).unwrap_err();
+
+    assert!(err.to_string().contains("old marker retained"));
+    assert_eq!(fs::read(extra).unwrap(), b"extra bytes");
+    let cleanup = fs::read_dir(temp.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path != guard.path())
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(cleanup.join("pid")).unwrap().trim_end(),
+        std::process::id().to_string()
+    );
+}
+
+#[test]
+fn stale_pid_validation_reads_the_locked_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let pid = temp.path().join("pid");
+    fs::write(&pid, b"123\n").unwrap();
+    let empty = tempfile::tempfile().unwrap();
+    empty.lock().unwrap();
+
+    let err = super::validate_locked_pid(&empty, &pid, temp.path()).unwrap_err();
+
+    assert!(err.to_string().contains("empty or malformed PID"));
+    assert_eq!(fs::read(pid).unwrap(), b"123\n");
+}
+
+#[cfg(windows)]
+#[test]
+fn all_windows_volumes_are_checked_before_any_destination_lock() {
+    let temp = tempfile::tempdir().unwrap();
+    let original = create_owned(temp.path(), SKILL);
+    let before = snapshot(&original);
+    let existing = destination(temp.path()).join(super::LOCK_DIRECTORY);
+    fs::create_dir(&existing).unwrap();
+    fs::write(existing.join("pid"), b"123\n").unwrap();
+    let second = temp.path().join(".claude/skills");
+    let mut ops = TestOps::new(Failure::SecondVolumeWithoutAcls);
+
+    let error = install_with_ops(request(temp.path(), AgentTarget::All), &mut ops).unwrap_err();
+
+    assert!(error.to_string().contains("check destination ACL support"));
+    assert!(error.to_string().contains(&second.display().to_string()));
+    assert_eq!(fs::read(existing.join("pid")).unwrap(), b"123\n");
+    assert!(fs::read_dir(second).unwrap().next().is_none());
+    assert_eq!(snapshot(&original), before);
+}
+
 #[test]
 fn oversized_pid_markers_are_refused_without_changing_the_lock_tree() {
-    const LARGE_SPARSE_PID_BYTES: u64 = 1 << 40;
+    // Unix extends this fixture sparsely. NTFS can allocate the entire file.
+    #[cfg(unix)]
+    let oversized = 1 << 40;
+    #[cfg(not(unix))]
+    let oversized = 64 * 1024;
 
-    for marker_size in [PID_MARKER_MAX_BYTES as u64 + 1, LARGE_SPARSE_PID_BYTES] {
+    for marker_size in [PID_MARKER_MAX_BYTES as u64 + 1, oversized] {
         let temp = tempfile::TempDir::new().unwrap();
         let destination = temp.path().join("skills");
         let lock = destination.join(".bzr-skill.lock");
@@ -762,6 +936,22 @@ fn pid_marker_growth_during_read_is_bounded_and_preserves_the_lock_tree() {
     assert!(error.to_string().contains("exceeds the maximum"));
     assert!(lock.is_dir());
     assert_eq!(fs::read(&pid_path).unwrap(), exact_limit_marker);
+}
+
+#[test]
+fn pid_open_error_preserves_read_and_write_failure_classes() {
+    let temp = tempfile::tempdir().unwrap();
+    let marker = temp.path().join("pid");
+    let denied = || std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+
+    let unreadable = super::pid_open_error(temp.path(), &marker, denied());
+    assert!(matches!(unreadable, BzrError::DataIntegrity(_)));
+    assert!(unreadable.to_string().contains("only after verifying"));
+
+    fs::write(&marker, b"123\n").unwrap();
+    let unwritable = super::pid_open_error(temp.path(), &marker, denied());
+    assert!(matches!(unwritable, BzrError::Io(_)));
+    assert_eq!(fs::read(marker).unwrap(), b"123\n");
 }
 
 #[test]
@@ -906,7 +1096,7 @@ fn later_lock_contention_releases_the_first_sorted_destination_lock() {
     )
     .unwrap_err();
 
-    assert!(error.to_string().contains("locked"));
+    assert!(error.to_string().contains("by a live bzr process"));
     assert!(!agents.join(".bzr-skill.lock").exists());
     assert!(held.path().exists());
 }
@@ -923,7 +1113,13 @@ fn lock_release_cannot_remove_a_successor_lock_generation() {
 
     let mut successor = ops.successor.take().unwrap();
     assert!(destination.join(".bzr-skill.lock").is_dir());
-    assert!(acquire_destination_lock(&destination).is_err());
+    let Err(contention) = acquire_destination_lock(&destination) else {
+        panic!("successor lock must prevent acquisition");
+    };
+    assert!(
+        contention.to_string().ends_with(" by a live bzr process"),
+        "{contention}"
+    );
     successor.release(&mut TestOps::new(Failure::None)).unwrap();
 }
 
@@ -948,8 +1144,7 @@ fn first_install_activation_failure_leaves_no_target_and_reports_stage_cleanup()
         .to_string()
         .contains(&target(temp.path()).display().to_string()));
     assert!(!target(temp.path()).exists());
-    assert!(residual_paths(&destination(temp.path()), ".bzr-skill.stage.").is_empty());
-    assert!(residual_paths(&destination(temp.path()), ".bzr-skill.old.").is_empty());
+    assert!(residual_paths(&destination(temp.path()), ".bzr-skill.work.").is_empty());
 }
 
 #[test]
@@ -961,8 +1156,7 @@ fn activation_failure_restores_existing_owned_target() {
 
     assert!(error.to_string().contains("restored previous content"));
     assert_eq!(snapshot(temp.path()), before);
-    assert!(residual_paths(&destination(temp.path()), ".bzr-skill.stage.").is_empty());
-    assert!(residual_paths(&destination(temp.path()), ".bzr-skill.old.").is_empty());
+    assert!(residual_paths(&destination(temp.path()), ".bzr-skill.work.").is_empty());
 }
 
 #[test]
@@ -973,8 +1167,8 @@ fn failed_restore_retains_authoritative_aside_and_stage_recovery_paths() {
     let error =
         install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops).unwrap_err();
     let message = error.to_string();
-    let aside = only_residual_path(&destination(temp.path()), ".bzr-skill.old.");
-    let stage = only_residual_path(&destination(temp.path()), ".bzr-skill.stage.");
+    let aside = residual_workspace(&destination(temp.path())).join("aside");
+    let stage = residual_workspace(&destination(temp.path())).join("stage");
 
     assert!(message.contains("restore failed"));
     assert!(message.contains(&aside.display().to_string()));
@@ -1000,7 +1194,7 @@ fn aside_cleanup_failure_keeps_new_target_and_old_aside_bytes() {
     let temp = tempfile::TempDir::new().unwrap();
     create_owned(temp.path(), SKILL);
     let outcome = run(temp.path(), Failure::RemoveAside).unwrap();
-    let aside = only_residual_path(&destination(temp.path()), ".bzr-skill.old.");
+    let aside = residual_workspace(&destination(temp.path())).join("aside");
 
     assert_eq!(outcome.destinations[0].installed, embedded::skill_names());
     assert_eq!(outcome.warnings.len(), 1);
@@ -1011,6 +1205,54 @@ fn aside_cleanup_failure_keeps_new_target_and_old_aside_bytes() {
         fs::read(aside.join(".bzr-skill-managed")).unwrap(),
         sentinel(SKILL).as_bytes()
     );
+}
+
+#[test]
+fn permission_warnings_preserve_installation_and_independent_backup_cleanup() {
+    for (existing, cleanup_fails) in [(false, false), (true, false), (true, true)] {
+        let temp = tempfile::tempdir().unwrap();
+        if existing {
+            create_owned(temp.path(), SKILL);
+        }
+        let mut ops = TestOps::new(Failure::ApplyPermissions);
+        if cleanup_fails {
+            ops.failures.insert(Failure::RemoveAside);
+        }
+        let outcome =
+            install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops).unwrap();
+        assert_installed_skill_bytes(temp.path(), SKILL);
+        assert_eq!(outcome.warnings.len(), 1 + usize::from(cleanup_fails));
+        let dest = destination(temp.path());
+        assert!(outcome.warnings[0].contains(&dest.join(SKILL).display().to_string()));
+        assert!(outcome.warnings[0].contains("injected ApplyPermissions"));
+        if cleanup_fails {
+            let backup = residual_workspace(&dest).join("aside");
+            assert!(outcome.warnings[1].contains(&backup.display().to_string()));
+            assert_eq!(fs::read(backup.join("old.txt")).unwrap(), b"old bytes");
+        } else {
+            assert!(fs::read_dir(&dest).unwrap().all(|entry| {
+                !entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".bzr-skill.")
+            }));
+        }
+    }
+}
+
+#[test]
+fn failure_after_committed_cleanup_warning_reports_both() {
+    let temp = tempfile::tempdir().unwrap();
+    create_owned(temp.path(), SKILL);
+    let mut ops = TestOps::with_failures(&[Failure::RemoveAside, Failure::LaterSkillAfterWarning]);
+    let error = install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops)
+        .unwrap_err()
+        .to_string();
+    let backup = residual_workspace(&destination(temp.path())).join("aside");
+    assert!(error.contains("injected LaterSkillAfterWarning"));
+    assert!(error.contains(&backup.display().to_string()));
+    assert_eq!(fs::read(backup.join("old.txt")).unwrap(), b"old bytes");
 }
 
 #[test]
@@ -1041,7 +1283,7 @@ fn stage_cleanup_failure_reports_the_residual_stage_path() {
     let mut ops = TestOps::with_failures(&[Failure::FinalCheck, Failure::RemoveStage]);
     let error =
         install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops).unwrap_err();
-    let stage = only_residual_path(&destination(temp.path()), ".bzr-skill.stage.");
+    let stage = residual_workspace(&destination(temp.path())).join("stage");
     let expected_detail = format!(
         "could not remove residual stage '{}': injected RemoveStage",
         stage.display()
@@ -1049,7 +1291,9 @@ fn stage_cleanup_failure_reports_the_residual_stage_path() {
 
     assert!(error.to_string().contains(&expected_detail));
     assert!(!target(temp.path()).exists());
-    assert!(residual_paths(&destination(temp.path()), ".bzr-skill.old.").is_empty());
+    assert!(!residual_workspace(&destination(temp.path()))
+        .join("aside")
+        .exists());
     assert_eq!(snapshot(&stage), expected_skill_snapshot(SKILL));
 }
 
@@ -1078,8 +1322,7 @@ fn post_check_foreign_swap_is_restored_without_activation_or_residuals() {
         b"foreign bytes"
     );
     assert!(!target(temp.path()).join("SKILL.md").exists());
-    assert!(residual_paths(&destination(temp.path()), ".bzr-skill.stage.").is_empty());
-    assert!(residual_paths(&destination(temp.path()), ".bzr-skill.old.").is_empty());
+    assert!(residual_paths(&destination(temp.path()), ".bzr-skill.work.").is_empty());
 }
 
 #[test]
@@ -1091,8 +1334,8 @@ fn failed_post_check_foreign_restore_retains_both_recovery_paths_and_bytes() {
     let error =
         install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops).unwrap_err();
     let message = error.to_string();
-    let aside = only_residual_path(&destination(temp.path()), ".bzr-skill.old.");
-    let stage = only_residual_path(&destination(temp.path()), ".bzr-skill.stage.");
+    let aside = residual_workspace(&destination(temp.path())).join("aside");
+    let stage = residual_workspace(&destination(temp.path())).join("stage");
 
     assert!(message.contains("foreign"));
     assert!(message.contains("restore failed"));
@@ -1104,4 +1347,401 @@ fn failed_post_check_foreign_restore_retains_both_recovery_paths_and_bytes() {
         b"foreign bytes"
     );
     assert_eq!(snapshot(&stage), expected_skill_snapshot(SKILL));
+}
+
+#[test]
+fn ambiguous_detach_preserves_stage_and_aside_without_activation() {
+    let temp = tempfile::TempDir::new().unwrap();
+    create_owned(temp.path(), SKILL);
+    let mut ops = TestOps::new(Failure::DetachedDespiteError);
+    let error =
+        install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops).unwrap_err();
+    assert_eq!((ops.renames, ops.payload_removals), (1, 0));
+    let workspace = residual_workspace(&destination(temp.path()));
+    assert!(error.to_string().contains("injected DetachedDespiteError"));
+    assert_eq!(
+        snapshot(&workspace.join("stage")),
+        expected_skill_snapshot(SKILL)
+    );
+    assert_eq!(
+        fs::read(workspace.join("aside/old.txt")).unwrap(),
+        b"old bytes"
+    );
+    assert!(!target(temp.path()).exists());
+}
+
+#[test]
+fn workspace_reservation_preserves_existing_entries() {
+    let temp = tempfile::tempdir().unwrap();
+    let workspace = temp.path().join("reserved");
+    super::transaction::reserve_workspace(&workspace).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(
+            fs::metadata(&workspace).unwrap().permissions().mode() & 0o077,
+            0
+        );
+    }
+    fs::write(workspace.join("keep"), b"original").unwrap();
+    let error = super::transaction::reserve_workspace(&workspace).unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("reserve private skill workspace"));
+    assert_eq!(fs::read(workspace.join("keep")).unwrap(), b"original");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_reservation_requires_current_owner_and_no_group_or_other_access() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let temp = tempfile::tempdir().unwrap();
+    let workspace = temp.path().join("reservation");
+    let owner = rustix::process::geteuid().as_raw();
+    for mode in [0o700, 0o2700, 0] {
+        fs::create_dir(&workspace).unwrap();
+        fs::set_permissions(&workspace, fs::Permissions::from_mode(mode)).unwrap();
+        super::transaction::verify_linux_reservation(&workspace, owner).unwrap();
+        fs::remove_dir(&workspace).unwrap();
+    }
+    for (mode, expected_owner) in [(0o750, owner), (0o701, owner), (0o700, owner ^ 1)] {
+        fs::create_dir(&workspace).unwrap();
+        fs::set_permissions(&workspace, fs::Permissions::from_mode(mode)).unwrap();
+        let err = super::transaction::verify_linux_reservation(&workspace, expected_owner)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("select a destination supporting private user-owned directories"));
+        assert!(!workspace.exists());
+    }
+    fs::write(&workspace, b"ordinary fixture").unwrap();
+    let err = super::transaction::verify_linux_reservation(&workspace, owner)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("remove empty skill reservation"));
+    assert_eq!(fs::read(&workspace).unwrap(), b"ordinary fixture");
+    fs::remove_file(&workspace).unwrap();
+    let err = super::transaction::verify_linux_reservation(&workspace, owner)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("cannot verify private reservation"));
+    assert!(err.contains("remove empty skill reservation"));
+}
+
+#[test]
+fn unreadable_target_at_inspect_cleans_the_stage_and_preserves_the_original() {
+    let temp = tempfile::tempdir().unwrap();
+    create_owned(temp.path(), SKILL);
+    let before = snapshot(temp.path());
+    let mut ops = TestOps::new(Failure::UnreadableTarget);
+    let error =
+        install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops).unwrap_err();
+    assert!(error.to_string().contains("injected UnreadableTarget"));
+    assert_eq!((ops.renames, ops.payload_removals), (0, 1));
+    assert_eq!(snapshot(temp.path()), before);
+}
+
+#[test]
+fn uncertain_recheck_preserves_the_workspace_and_reports_observed_locations() {
+    for (fault, observation) in [
+        (Failure::MissingAside, "absent"),
+        (
+            Failure::UnreadableAside,
+            "uninspectable: injected unreadable aside",
+        ),
+        (Failure::UnreadableDetachedSentinel, "present"),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        create_owned(temp.path(), SKILL);
+        let mut ops = TestOps::new(fault);
+        let error = install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops)
+            .unwrap_err()
+            .to_string();
+        let workspace = residual_workspace(&destination(temp.path()));
+        let aside = workspace.join("aside");
+        let stage = workspace.join("stage");
+        assert!(
+            error.contains(&format!("aside '{}' ({observation})", aside.display())),
+            "{error}"
+        );
+        assert!(error.contains(&format!("stage '{}' (present)", stage.display())));
+        assert!(error.contains(&format!(
+            "target '{}' (absent)",
+            target(temp.path()).display()
+        )));
+        assert_eq!((ops.renames, ops.payload_removals), (1, 0));
+        assert_eq!(snapshot(&stage), expected_skill_snapshot(SKILL));
+        let retained = if fault == Failure::MissingAside {
+            workspace.join("displaced")
+        } else {
+            aside
+        };
+        assert_eq!(fs::read(retained.join("old.txt")).unwrap(), b"old bytes");
+    }
+}
+
+#[test]
+fn ambiguous_activation_preserves_the_committed_bytes_and_any_aside() {
+    for existing in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        if existing {
+            create_owned(temp.path(), SKILL);
+        }
+        let mut ops = TestOps::new(Failure::ActivatedDespiteError);
+        let error = install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops)
+            .unwrap_err()
+            .to_string();
+        let workspace = residual_workspace(&destination(temp.path()));
+        assert!(error.contains("injected ActivatedDespiteError"));
+        assert!(error.contains(&format!(
+            "target '{}' (present)",
+            target(temp.path()).display()
+        )));
+        assert!(error.contains(&format!(
+            "stage '{}' (absent)",
+            workspace.join("stage").display()
+        )));
+        assert_installed_skill_bytes(temp.path(), SKILL);
+        assert_eq!(ops.renames, if existing { 2 } else { 1 });
+        assert_eq!(ops.payload_removals, 0);
+        if existing {
+            assert_eq!(
+                fs::read(workspace.join("aside/old.txt")).unwrap(),
+                b"old bytes"
+            );
+        } else {
+            assert!(!workspace.join("aside").exists());
+        }
+    }
+}
+
+#[test]
+fn ambiguous_restore_reports_both_errors_and_the_actual_recovery_locations() {
+    let temp = tempfile::tempdir().unwrap();
+    let target = create_owned(temp.path(), SKILL);
+    let before = snapshot(&target);
+    let mut ops = TestOps::with_failures(&[Failure::Activate, Failure::RestoredDespiteError]);
+    let error = install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops)
+        .unwrap_err()
+        .to_string();
+    let workspace = residual_workspace(&destination(temp.path()));
+    assert!(error.contains("injected Activate"));
+    assert!(error.contains("injected RestoredDespiteError"));
+    assert!(error.contains(&format!(
+        "aside '{}' (absent)",
+        workspace.join("aside").display()
+    )));
+    assert!(error.contains(&format!("target '{}' (present)", target.display())));
+    assert_eq!(snapshot(&target), before);
+    assert_eq!(
+        snapshot(&workspace.join("stage")),
+        expected_skill_snapshot(SKILL)
+    );
+    assert_eq!((ops.renames, ops.payload_removals), (3, 0));
+}
+
+#[test]
+fn occupied_target_blocks_both_activation_and_restoration_without_nesting() {
+    let temp = tempfile::tempdir().unwrap();
+    create_owned(temp.path(), SKILL);
+    let mut ops = TestOps::new(Failure::OccupiedAfterDetach);
+    let error = install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops)
+        .unwrap_err()
+        .to_string();
+    let workspace = residual_workspace(&destination(temp.path()));
+    let target = target(temp.path());
+    assert!(error.contains("activate staged skill"));
+    assert!(error.contains("restore failed"));
+    assert!(error.contains("occupied"));
+    assert_eq!((ops.renames, ops.payload_removals), (1, 0));
+    assert_eq!(fs::read(target.join("keep")).unwrap(), b"occupant");
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 1);
+    assert_eq!(
+        snapshot(&workspace.join("stage")),
+        expected_skill_snapshot(SKILL)
+    );
+    assert_eq!(
+        fs::read(workspace.join("aside/old.txt")).unwrap(),
+        b"old bytes"
+    );
+}
+
+#[test]
+fn regular_file_is_preserved_at_inspection_and_after_detach() {
+    let temp = tempfile::tempdir().unwrap();
+    let skill_target = target(temp.path());
+    fs::create_dir_all(destination(temp.path())).unwrap();
+    fs::write(&skill_target, b"foreign file").unwrap();
+    let error = run(temp.path(), Failure::None).unwrap_err();
+    assert!(error.to_string().contains("not a directory"));
+    assert_eq!(fs::read(&skill_target).unwrap(), b"foreign file");
+
+    fs::remove_file(&skill_target).unwrap();
+    create_owned(temp.path(), SKILL);
+    let error = run(temp.path(), Failure::FileAtDetach).unwrap_err();
+    assert!(error.to_string().contains("restored foreign content"));
+    assert_eq!(fs::read(skill_target).unwrap(), b"foreign file");
+    assert!(residual_paths(&destination(temp.path()), ".bzr-skill.work.").is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn dangling_link_is_restored_as_a_link_and_refused_at_initial_inspection() {
+    let temp = tempfile::tempdir().unwrap();
+    let target = create_owned(temp.path(), SKILL);
+    let error = run(temp.path(), Failure::LinkAtDetach).unwrap_err();
+    assert!(error.to_string().contains("restored foreign content"));
+    assert_eq!(
+        fs::read_link(&target).unwrap(),
+        Path::new("missing-referent")
+    );
+    let before = snapshot(temp.path());
+    let error = run(temp.path(), Failure::None).unwrap_err();
+    assert!(error.to_string().contains("symbolic link"));
+    assert_eq!(snapshot(temp.path()), before);
+}
+
+#[cfg(windows)]
+#[test]
+fn refuses_directory_junction_even_with_valid_sentinel_at_referent() {
+    let temp = tempfile::tempdir().unwrap();
+    let target = create_owned(temp.path(), SKILL);
+    let outside = temp.path().join("referent");
+    fs::rename(&target, &outside).unwrap();
+    let status = std::process::Command::new("cmd.exe")
+        .args(["/d", "/c", "mklink", "/J", SKILL, "..\\..\\referent"])
+        .current_dir(destination(temp.path()))
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let before = snapshot(&outside);
+    let error = run(temp.path(), Failure::None).unwrap_err();
+    assert!(error.to_string().contains("reparse point"));
+    assert!(super::is_link(&fs::symlink_metadata(&target).unwrap()));
+    assert_eq!(snapshot(&outside), before);
+}
+
+#[test]
+fn unreadable_source_after_rename_error_preserves_even_if_a_later_read_succeeds() {
+    let temp = tempfile::tempdir().unwrap();
+    let target = create_owned(temp.path(), SKILL);
+    let original = snapshot(&target);
+    let mut ops = TestOps::with_failures(&[Failure::TargetToAside, Failure::UnreadableMoveSource]);
+    let error = install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops)
+        .unwrap_err()
+        .to_string();
+    let workspace = residual_workspace(&destination(temp.path()));
+    assert!(error.contains("injected TargetToAside"));
+    assert!(error.contains("uninspectable: injected UnreadableMoveSource"));
+    assert!(error.contains(&format!("target '{}' (present)", target.display())));
+    assert_eq!(snapshot(&target), original);
+    assert_eq!(
+        snapshot(&workspace.join("stage")),
+        expected_skill_snapshot(SKILL)
+    );
+    assert!(!workspace.join("aside").exists());
+    assert_eq!((ops.renames, ops.payload_removals), (1, 0));
+}
+
+#[cfg(windows)]
+#[test]
+fn original_permissions_and_nested_bytes_survive_restore_and_retention() {
+    fn observe(root: &Path, prepare: bool) -> Vec<u8> {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("agent-skills/tests/original-permissions.ps1");
+        let mut command = std::process::Command::new("powershell.exe");
+        command
+            .env_remove("PSModulePath")
+            .args(["-NoProfile", "-NonInteractive", "-File"])
+            .arg(script)
+            .arg("-Root")
+            .arg(root);
+        if prepare {
+            command.arg("-Prepare");
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!output.stdout.is_empty());
+        output.stdout
+    }
+
+    for retained in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let original = create_owned(temp.path(), SKILL);
+        let before = observe(&original, true);
+        let mut ops = TestOps::new(Failure::Activate);
+        if retained {
+            ops.failures.insert(Failure::Restore);
+        }
+        let error =
+            install_with_ops(request(temp.path(), AgentTarget::Standard), &mut ops).unwrap_err();
+        let location = if retained {
+            let aside = residual_workspace(&destination(temp.path())).join("aside");
+            assert!(error.to_string().contains(&aside.display().to_string()));
+            aside
+        } else {
+            assert!(error.to_string().contains("restored previous content"));
+            original
+        };
+        assert_eq!(observe(&location, false), before);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn workspace_reservation_blocks_inherited_group_grants_on_windows() {
+    let temp = tempfile::tempdir().unwrap();
+    let parent = temp.path().join("destination with spaces");
+    fs::create_dir(&parent).unwrap();
+    let check_acl = |script: &str| {
+        let output = std::process::Command::new("powershell.exe")
+            .env_remove("PSModulePath")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .current_dir(&parent)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    check_acl(
+        r"$ErrorActionPreference = 'Stop'
+        $users = [Security.Principal.SecurityIdentifier]'S-1-5-32-545'
+        $acl = Get-Acl -LiteralPath .
+        $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+            $users, 'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow')
+        $acl.AddAccessRule($rule)
+        Set-Acl -LiteralPath . -AclObject $acl",
+    );
+
+    fs::create_dir(parent.join("ordinary")).unwrap();
+    let workspace = parent.join("reserved");
+    super::transaction::reserve_workspace(&workspace).unwrap();
+    assert!(fs::read_dir(&workspace).unwrap().next().is_none());
+    fs::write(workspace.join("fixture"), b"fixture").unwrap();
+    check_acl(
+        r"$ErrorActionPreference = 'Stop'
+        $sid = [Security.Principal.SecurityIdentifier]
+        $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $ordinary = (Get-Acl -LiteralPath ordinary).GetAccessRules($true, $true, $sid)
+        if (!($ordinary | Where-Object {
+            $_.IsInherited -and $_.IdentityReference.Value -eq 'S-1-5-32-545'
+        })) { throw 'ordinary directory did not inherit the fixture group grant' }
+        $acl = Get-Acl -LiteralPath reserved
+        if (!$acl.AreAccessRulesProtected) { throw 'workspace DACL is unprotected' }
+        foreach ($path in 'reserved', 'reserved/fixture') {
+            $rules = (Get-Acl -LiteralPath $path).GetAccessRules($true, $true, $sid)
+            if ($rules.Count -ne 1 -or $rules[0].IdentityReference -ne $user -or
+                $rules[0].AccessControlType -ne 'Allow' -or
+                $rules[0].FileSystemRights -ne 'FullControl') {
+                throw ('expected one full-control grant for the installing user on ' + $path)
+            }
+        }",
+    );
 }

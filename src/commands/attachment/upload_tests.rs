@@ -1375,7 +1375,7 @@ fn guess_content_type_case_insensitive() {
 
 #[test]
 fn write_batch_upload_table_escapes_per_item_errors() {
-    use crate::output::result_types::{BatchUploadResult, UploadFailure};
+    use crate::output::resources::attachment::{BatchUploadResult, UploadFailure};
     use crate::test_helpers::CapturedIo;
 
     // All three per-item stderr arms carry a `BzrError` display that can embed

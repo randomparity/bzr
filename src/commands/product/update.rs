@@ -1,5 +1,6 @@
 use serde::Deserialize;
 
+use crate::commands::runtime::input::from_json;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::mutation::{self, Committed, DryRunPreview};
 use crate::error::{BzrError, Result};
@@ -51,30 +52,17 @@ pub(super) async fn handle(
 }
 
 fn build_params(args: &UpdateArgs<'_>) -> Result<(String, UpdateProductParams)> {
-    let mut input = if let Some(arg) = args.from_json {
-        crate::commands::runtime::input::from_json::read_object::<JsonUpdateProduct>(arg)?
-    } else {
-        JsonUpdateProduct::default()
-    };
-    let target = crate::commands::runtime::input::from_json::resolve_string_target(
+    let input: JsonUpdateProduct = from_json::read_object_or_default(args.from_json)?;
+    let target = from_json::resolve_string_target(
         args.name,
-        input.name.take(),
+        input.name,
         "--from-json object cannot combine positional product name with JSON name",
         "--from-json object requires a product name",
     )?;
-    crate::commands::runtime::input::from_json::merge_string(
-        &mut input.description,
-        args.description,
-    );
-    crate::commands::runtime::input::from_json::merge_string(
-        &mut input.default_milestone,
-        args.default_milestone,
-    );
-    crate::commands::runtime::input::from_json::merge_copy(&mut input.is_open, args.is_open);
     let params = UpdateProductParams {
-        description: input.description,
-        default_milestone: input.default_milestone,
-        is_open: input.is_open,
+        description: from_json::overlay(args.description, input.description),
+        default_milestone: from_json::overlay(args.default_milestone, input.default_milestone),
+        is_open: from_json::overlay(args.is_open, input.is_open),
     };
     validate_params(&params)?;
     Ok((target, params))

@@ -1,5 +1,7 @@
 #![expect(clippy::expect_used)]
 
+use std::fmt::Write as _;
+
 use super::*;
 
 #[test]
@@ -41,7 +43,7 @@ fn auth_method_is_trusted_only_for_known_markers() {
     // An empty stamp is not a marker either.
     assert!(!stamped(Some("")).auth_method_is_trusted());
 
-    assert!(stamped(Some(AUTH_METHOD_SOURCE_DETECTED)).auth_method_is_trusted());
+    assert!(!stamped(Some(AUTH_METHOD_SOURCE_DETECTED)).auth_method_is_trusted());
     assert!(stamped(Some(AUTH_METHOD_SOURCE_PINNED)).auth_method_is_trusted());
 }
 
@@ -62,7 +64,8 @@ auth_method_source = "from-the-future"
     .expect("an unrecognised auth_method_source must still deserialize");
 
     let srv = &config.servers["test"];
-    assert_eq!(srv.auth_method_source.as_deref(), Some("from-the-future"));
+    assert_eq!(srv.auth_method_source, None);
+    assert_eq!(srv.displayed_auth().1, Some("from-the-future"));
     assert!(
         !srv.auth_method_is_trusted(),
         "an unknown marker is a cache miss, not a trusted value"
@@ -143,4 +146,106 @@ api_key_command = ["fixture-helper", "read"]"#,
         .expect("valid test TOML");
         assert!(server.validate("sample").is_err(), "{argv}");
     }
+}
+
+#[test]
+fn config_discovery_legacy_mode_matrix() {
+    for (mode, version, expected) in [
+        ("rest", None, Some(ApiMode::Rest)),
+        ("rest", Some("5.0.6"), Some(ApiMode::Rest)),
+        ("hybrid", Some("5.0.6"), None),
+        ("hybrid", Some("5.3+"), None),
+        ("rest", Some("5.3+"), None),
+        ("xmlrpc", Some("5.3+"), Some(ApiMode::XmlRpc)),
+        ("xmlrpc", Some("4.4"), None),
+    ] {
+        let mut fixture = format!("url = 'https://example.test'\napi_mode = '{mode}'\n");
+        if let Some(version) = version {
+            writeln!(fixture, "server_version = '{version}'").expect("write to string");
+        }
+        let profile: ServerConfig = toml::from_str(&fixture).expect("legacy profile decodes");
+        assert_eq!(
+            profile.api_mode, expected,
+            "{mode} with version {version:?}"
+        );
+    }
+}
+
+#[test]
+fn config_discovery_canonical_save() {
+    let profile: ServerConfig = toml::from_str(
+        "url = 'https://example.test/'\napi_mode = 'hybrid'\nserver_version = '5.0.6'\n\
+         auth_method = 'header'\nauth_method_source = 'differential-probe'\n",
+    )
+    .expect("legacy profile decodes");
+    let serialized = toml::to_string_pretty(&profile).expect("canonical profile encodes");
+    let canonical: toml::Table = toml::from_str(&serialized).expect("valid table");
+    assert!(canonical.get("server_version").is_none());
+    assert!(canonical.get("auth_method").is_none());
+    assert_eq!(
+        canonical["discovery"]["legacy_auth_method"].as_str(),
+        Some("header")
+    );
+    assert_eq!(
+        canonical["discovery"]["url"].as_str(),
+        Some("https://example.test")
+    );
+    let reloaded: ServerConfig = toml::from_str(&serialized).expect("canonical profile decodes");
+    assert_eq!(
+        toml::to_string_pretty(&reloaded).expect("canonical profile re-encodes"),
+        serialized
+    );
+}
+
+#[test]
+fn config_discovery_unknown_or_stale() {
+    for (endpoint, generation, method, trusted) in [
+        ("https://example.test", 1, "header", true),
+        ("https://example.test", 1, "unknown", false),
+        ("https://example.test", 9, "unknown", false),
+        ("https://other.test", 1, "header", false),
+    ] {
+        let fixture = format!(
+            "url = 'https://example.test/'\napi_mode = 'rest'\n[discovery]\nurl = '{endpoint}'\n\
+             generation = {generation}\nauth_method = '{method}'\n\
+             auth_method_source = 'differential-probe'\n"
+        );
+        let profile: ServerConfig =
+            toml::from_str(&fixture).expect("profile policy stays readable");
+        assert_eq!(profile.api_mode, Some(ApiMode::Rest));
+        assert_eq!(profile.auth_method_is_trusted(), trusted);
+    }
+}
+
+#[test]
+fn discovery_review_ignores_malformed_superseded_flat_observations() {
+    let fixture = "url = 'https://example.test'\nserver_extensions = false\n\
+        api_mode = 'xmlrpc'\nserver_version = 5\n\
+        auth_method = 'retired-method'\nauth_method_source = 5\nbug_field_names = 5\n[discovery]\n\
+        url = 'https://example.test'\ngeneration = 1\napi_mode = 'rest'\nserver_version = '5.2'";
+    let profile: ServerConfig =
+        toml::from_str(fixture).expect("canonical discovery supersedes flat cache");
+    assert_eq!(profile.discovered_mode(), Some(ApiMode::Rest));
+    assert_eq!(
+        profile.api_mode,
+        Some(ApiMode::XmlRpc),
+        "explicit override is preserved"
+    );
+    let saved = toml::to_string(&profile).expect("profile serializes");
+    let table: toml::Table = toml::from_str(&saved).expect("read canonical output");
+    assert_eq!(table["api_mode"].as_str(), Some("xmlrpc"));
+    assert!(table.get("server_version").is_none());
+    assert!(!profile.auth_method_is_trusted());
+    assert!(toml::from_str::<ServerConfig>(
+        "url = 'https://example.test'\nauth_method = 'retired-method'\nauth_method_source = 'pinned'"
+    ).is_err());
+}
+
+#[test]
+fn discovery_review_nested_auth_marker_cannot_claim_an_operator_pin() {
+    let fixture = "url = 'https://example.test'\n[discovery]\nurl = 'https://example.test'\n\
+        generation = 1\nauth_method = 'header'\nauth_method_source = 'pinned'";
+    let profile: ServerConfig = toml::from_str(fixture).expect("profile remains readable");
+    assert_eq!(profile.displayed_auth(), (Some(AuthMethod::Header), None));
+    assert!(!profile.auth_method_is_trusted());
 }

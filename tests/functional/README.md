@@ -23,7 +23,8 @@ make functional-build
 # The run reclaims its container on exit; BZR_FUNC_KEEP=1 keeps it warm.
 make functional-test
 
-# Run the same suite across all supported Bugzilla versions
+# Run the same suite across all supported Bugzilla versions, concurrently.
+# Each version's output is buffered and printed when that version finishes.
 make functional-test-all
 
 # Run the isolated RHBZ catalogue and core-behavior comparison.
@@ -82,7 +83,7 @@ Absent or non-executable overrides retain the default release-build fallback.
 
 ## Test Structure
 
-Tests run in dependency order across the phase files sourced by
+Tests run in dependency order. Each phase is sourced in a foreground Bash subshell by
 `tests/functional/run-tests.sh`:
 
 1. Build and isolated config setup
@@ -99,6 +100,12 @@ Tests run in dependency order across the phase files sourced by
 The suite creates real Bugzilla data in the running container and reads it back
 through the CLI. Count and paging assertions use per-run unique whiteboard
 markers so repeated runs against an already-started container stay stable.
+
+The runner shares the selected binary, bug fixture IDs, cumulative test results,
+the isolated configuration, installed skills and fixture files. Other shell
+variables, functions, working-directory changes and traps end with each phase.
+A TERM sent only to the runner PID waits for the foreground phase to finish;
+the runner then cleans up and exits 143 before starting another phase.
 
 ## Stable Test References
 

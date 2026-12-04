@@ -3,6 +3,8 @@
 # orchestrator preamble (constants, shared globals, cleanup trap).
 # shellcheck shell=bash
 
+TMPL_BUG=''
+
 # ══════════════════════════════════════════════════════════════════════
 # Phase 13: Templates
 # ══════════════════════════════════════════════════════════════════════

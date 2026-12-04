@@ -60,8 +60,8 @@ pub(crate) async fn execute(
 pub(crate) fn capabilities(action: &ProductAction) -> CommandCapabilities {
     match action {
         ProductAction::List { .. } | ProductAction::View { .. } => CommandCapabilities::anonymous(),
-        ProductAction::Create { .. } => CommandCapabilities::dry_run_mutation("product create"),
-        ProductAction::Update { .. } => CommandCapabilities::dry_run_mutation("product update"),
+        ProductAction::Create { .. } => CommandCapabilities::PRODUCT_CREATE,
+        ProductAction::Update { .. } => CommandCapabilities::PRODUCT_UPDATE,
     }
 }
 

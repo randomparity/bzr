@@ -12,121 +12,95 @@ if ! command -v pwsh >/dev/null 2>&1; then
   exit 0
 fi
 
+fx=$(mktemp -d)
+trap 'rm -r "$fx"' EXIT
+trap 'exit 1' HUP INT TERM
+unset BZR_SKILL_REF BZR_SKILL_TARBALL_URL
+pwsh_bin=$(command -v pwsh)
+mkdir "$fx/native-tools"
+for tool in mkdir id stat; do
+  ln -s "$(command -v "$tool")" "$fx/native-tools/$tool"
+done
+
 run_ps() {
-  # $1 = dest root, rest = args. Echoes nothing; sets global PS_RC.
-  root="$1"
-  shift
-  if pwsh -NoProfile -Command "\$env:BZR_SKILL_DEST_ROOT='$root'; & '$PS1' $*; exit \$LASTEXITCODE" >/dev/null 2>&1; then
-    PS_RC=0
-  else
-    PS_RC=$?
-  fi
+  PS_RC=0
+  BZR_SKILL_DEST_ROOT="$1" pwsh -NoProfile -File "$PS1" -Agent standard \
+    >"$fx/output" 2>"$fx/error" || PS_RC=$?
 }
 
-run_remote_ps() {
-  root="$1"
-  archive="$2"
-  command="\$env:BZR_SKILL_DEST_ROOT='$root'; "
-  command="${command}\$env:BZR_SKILL_TARBALL_URL='$archive'; "
-  command="${command}& '$PS1' -Agent standard; exit \$LASTEXITCODE"
-  if pwsh -NoProfile -Command "$command" >/dev/null 2>&1; then
-    PS_RC=0
-  else
-    PS_RC=$?
-  fi
-}
-
-# clean install exits 0 and lands SKILL.md + sentinel
-root=$(mktemp -d)
-PS_RC=0
-run_ps "$root" -Agent standard
+root="$fx/clean"
+run_ps "$root"
 assert_eq "ps1 clean install exits 0" "0" "$PS_RC"
 assert_file "ps1 installs SKILL.md" "$root/.agents/skills/bzr-reference/SKILL.md"
 assert_file "ps1 stamps sentinel" "$root/.agents/skills/bzr-reference/.bzr-skill-managed"
-trash "$root" 2>/dev/null || rm -r "$root" 2>/dev/null || true
 
-# foreign folder refusal exits non-zero, leaves content intact
-root=$(mktemp -d)
+root="$fx/foreign"
 mkdir -p "$root/.agents/skills/bzr-reference"
 printf 'MINE\n' >"$root/.agents/skills/bzr-reference/keep.txt"
-PS_RC=0
-run_ps "$root" -Agent standard
+run_ps "$root"
 assert_eq "ps1 foreign refusal exits non-zero" "1" "$PS_RC"
 assert_file "ps1 foreign content kept" "$root/.agents/skills/bzr-reference/keep.txt"
-trash "$root" 2>/dev/null || rm -r "$root" 2>/dev/null || true
 
-# Remote archives from current releases use content/skills. Explicitly pinned
-# historical archives use agent-skills/skills, and a transition archive must
-# prefer its canonical content/skills payload when both are present.
-fx=$(mktemp -d)
+# Execute the documented ScriptBlock entry from a directory with only the raw script.
+cp "$PS1" "$fx/install.ps1"
+cd "$fx"
+PS_RC=0
+pwsh -NoProfile -Command '& ([scriptblock]::Create((Get-Content -Raw ./install.ps1))) -Help' \
+  >output 2>error || PS_RC=$?
+assert_eq "pathless -Help exits 0" "0" "$PS_RC"
+assert_contains "pathless -Help prints usage" "$(cat output)" 'Usage: install.ps1'
 
 write_skills() {
-  root="$1"
-  marker="$2"
   for skill in \
     bzr-reference bzr-setup bzr-file-bug bzr-triage-bug \
     bzr-search-report bzr-bulk-triage; do
-    mkdir -p "$root/$skill"
-    printf '%s\n' "$marker" >"$root/$skill/SKILL.md"
+    mkdir -p "$1/$skill"
+    printf '%s\n' "$2" >"$1/$skill/SKILL.md"
   done
 }
 
-current_root="$fx/current/bzr-fixture"
-mkdir -p "$current_root/content" "$current_root/agent-skills"
-write_skills "$current_root/content/skills" "CURRENT-ONLY"
-printf '%s\n' 'CURRENT-9.9.1' >"$current_root/agent-skills/VERSION"
-current_archive="$fx/current.zip"
-archive_command="Compress-Archive -Path '$current_root' "
-archive_command="${archive_command}-DestinationPath '$current_archive'"
-pwsh -NoProfile -Command "$archive_command" >/dev/null 2>&1
+archive_install() {
+  layout=$1
+  expected=$2
+  version=$3
+  source_root="$fx/$layout/bzr-fixture"
+  mkdir -p "$source_root/agent-skills"
+  printf '%s\n' "$version" >"$source_root/agent-skills/VERSION"
+  if [ "$layout" != historical ]; then
+    write_skills "$source_root/content/skills" "$expected"
+  fi
+  if [ "$layout" = historical ]; then
+    write_skills "$source_root/agent-skills/skills" "$expected"
+  elif [ "$layout" = both ]; then
+    write_skills "$source_root/agent-skills/skills" "HISTORICAL-LOSES"
+  fi
+  archive="$fx/$layout.zip"
+  # shellcheck disable=SC2016 # PowerShell expands its environment variables.
+  ARCHIVE_SRC="$source_root" ARCHIVE_FILE="$archive" pwsh -NoProfile -Command \
+    'Compress-Archive -LiteralPath $env:ARCHIVE_SRC -DestinationPath $env:ARCHIVE_FILE'
+  root="$fx/dest $layout"
+  PS_RC=0
+  if [ "$layout" = historical ]; then
+    BZR_SKILL_DEST_ROOT="$root" BZR_SKILL_TARBALL_URL="$archive" BZR_SKILL_REF=pinned-old \
+      PATH="$fx/native-tools" "$pwsh_bin" -NoProfile -Command \
+      '& ([scriptblock]::Create((Get-Content -Raw ./install.ps1))) -Agent standard' \
+      >output 2>error || PS_RC=$?
+    assert_contains "pathless install bootstraps without bzr" "$(cat output)" 'bzr not found on PATH'
+    commit=remote:pinned-old
+  else
+    BZR_SKILL_TARBALL_URL="$archive" run_ps "$root"
+    commit=remote:url
+  fi
+  installed="$root/.agents/skills/bzr-reference"
+  assert_eq "ps1 $layout remote install exits 0" "0" "$PS_RC"
+  marker=$(cat "$installed/SKILL.md" 2>/dev/null || :)
+  sentinel=$(cat "$installed/.bzr-skill-managed" 2>/dev/null || :)
+  assert_eq "ps1 $layout payload" "$expected" "$marker"
+  assert_contains "ps1 $layout version" "$sentinel" "source-version: $version"
+  assert_contains "ps1 $layout ref" "$sentinel" "source-commit: $commit"
+}
 
-historical_root="$fx/historical/bzr-fixture"
-mkdir -p "$historical_root/agent-skills"
-write_skills "$historical_root/agent-skills/skills" "HISTORICAL-ONLY"
-printf '%s\n' 'HISTORICAL-9.9.2' >"$historical_root/agent-skills/VERSION"
-historical_archive="$fx/historical.zip"
-archive_command="Compress-Archive -Path '$historical_root' "
-archive_command="${archive_command}-DestinationPath '$historical_archive'"
-pwsh -NoProfile -Command "$archive_command" >/dev/null 2>&1
-
-both_root="$fx/both/bzr-fixture"
-mkdir -p "$both_root/content" "$both_root/agent-skills"
-write_skills "$both_root/content/skills" "CURRENT-WINS"
-write_skills "$both_root/agent-skills/skills" "HISTORICAL-LOSES"
-printf '%s\n' 'BOTH-9.9.3' >"$both_root/agent-skills/VERSION"
-both_archive="$fx/both.zip"
-archive_command="Compress-Archive -Path '$both_root' "
-archive_command="${archive_command}-DestinationPath '$both_archive'"
-pwsh -NoProfile -Command "$archive_command" >/dev/null 2>&1
-
-root=$(mktemp -d)
-PS_RC=0
-run_remote_ps "$root" "$current_archive"
-assert_eq "ps1 current-layout remote install exits 0" "0" "$PS_RC"
-marker=$(cat "$root/.agents/skills/bzr-reference/SKILL.md" 2>/dev/null || true)
-assert_contains "ps1 current-layout installs canonical payload" "$marker" "CURRENT-ONLY"
-sv=$(cat "$root/.agents/skills/bzr-reference/.bzr-skill-managed" 2>/dev/null || true)
-assert_contains "ps1 current-layout uses canonical version" "$sv" "CURRENT-9.9.1"
-trash "$root" 2>/dev/null || rm -r "$root" 2>/dev/null || true
-
-root=$(mktemp -d)
-PS_RC=0
-run_remote_ps "$root" "$historical_archive"
-assert_eq "ps1 historical-layout remote install exits 0" "0" "$PS_RC"
-marker=$(cat "$root/.agents/skills/bzr-reference/SKILL.md" 2>/dev/null || true)
-assert_contains "ps1 historical-layout installs fallback payload" "$marker" "HISTORICAL-ONLY"
-sv=$(cat "$root/.agents/skills/bzr-reference/.bzr-skill-managed" 2>/dev/null || true)
-assert_contains "ps1 historical-layout uses fallback version" "$sv" "HISTORICAL-9.9.2"
-trash "$root" 2>/dev/null || rm -r "$root" 2>/dev/null || true
-
-root=$(mktemp -d)
-PS_RC=0
-run_remote_ps "$root" "$both_archive"
-assert_eq "ps1 both-layout remote install exits 0" "0" "$PS_RC"
-marker=$(cat "$root/.agents/skills/bzr-reference/SKILL.md" 2>/dev/null || true)
-assert_contains "ps1 both-layout prefers canonical payload" "$marker" "CURRENT-WINS"
-sv=$(cat "$root/.agents/skills/bzr-reference/.bzr-skill-managed" 2>/dev/null || true)
-assert_contains "ps1 both-layout uses canonical version" "$sv" "BOTH-9.9.3"
-trash "$root" "$fx" 2>/dev/null || rm -r "$root" "$fx" 2>/dev/null || true
-
+archive_install current CURRENT-ONLY CURRENT-9.9.1
+archive_install historical HISTORICAL-ONLY HISTORICAL-9.9.2
+archive_install both CURRENT-WINS BOTH-9.9.3
 report "installer-ps1-test"

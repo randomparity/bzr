@@ -334,6 +334,36 @@ fn preview_boundary_moves_before_intersected_marked_values() {
 }
 
 #[test]
+fn preview_boundary_distinguishes_a_value_from_a_delimiter_at_the_cut() {
+    let marker = "visible Bugzilla_token%3d";
+    let cut = marker.len();
+    let after = " ordinary text";
+
+    let with_value = format!("{marker}🟢{after}");
+    assert_eq!(
+        safe_api_key_preview_boundary(&with_value, cut),
+        "visible ".len()
+    );
+
+    let empty_value = format!("{marker}&{after}");
+    assert_eq!(safe_api_key_preview_boundary(&empty_value, cut), cut);
+}
+
+#[test]
+fn preview_boundary_keeps_utf8_lookahead_for_full_bare_matches() {
+    let placeholder = "🟢sample-value";
+    let _guard = active_api_key_test_guard(Some(placeholder));
+    let leading = "visible ";
+    let body = format!("{leading}{placeholder}🟢 ordinary text");
+
+    let cut = leading.len() + '🟢'.len_utf8();
+    assert_eq!(safe_api_key_preview_boundary(&body, cut), leading.len());
+
+    let cut = leading.len() + placeholder.len();
+    assert_eq!(safe_api_key_preview_boundary(&body, cut), cut);
+}
+
+#[test]
 fn redact_api_key_applies_the_eight_byte_bare_key_floor() {
     {
         let _guard = active_api_key_test_guard(Some("seven77"));

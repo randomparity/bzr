@@ -5,6 +5,42 @@ use super::*;
 use tracing::instrument::WithSubscriber as _;
 
 #[test]
+fn scoped_editor_restores_native_value_on_return_and_unwind() {
+    use std::ffi::{OsStr, OsString};
+
+    let lock = crate::ENV_LOCK.blocking_lock();
+    let originals = [
+        None,
+        Some(OsString::from("original editor")),
+        #[cfg(unix)]
+        Some(<OsString as std::os::unix::ffi::OsStringExt>::from_vec(
+            vec![0xff],
+        )),
+    ];
+    let replacement = OsStr::new("fixture editor");
+    for original in &originals {
+        let _baseline = ScopedEditor::replace(&lock, original.as_deref());
+        {
+            let _fixture = ScopedEditor::replace(&lock, Some(replacement));
+            assert_eq!(std::env::var_os("EDITOR").as_deref(), Some(replacement));
+        }
+        assert_eq!(&std::env::var_os("EDITOR"), original);
+
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _fixture = ScopedEditor::replace(&lock, Some(replacement));
+            assert_eq!(std::env::var_os("EDITOR").as_deref(), Some(replacement));
+            std::panic::resume_unwind(Box::new("controlled editor fixture unwind"));
+        }));
+        let payload = result.unwrap_err();
+        assert_eq!(
+            payload.downcast_ref::<&str>(),
+            Some(&"controlled editor fixture unwind")
+        );
+        assert_eq!(&std::env::var_os("EDITOR"), original);
+    }
+}
+
+#[test]
 fn xmlrpc_bug_response_contains_expected_bug_fields() {
     let xml = xmlrpc_bug_response(42, "Crash on startup");
     assert!(xml.contains("<int>42</int>"));

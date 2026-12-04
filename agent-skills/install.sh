@@ -12,6 +12,8 @@ DEST_ROOT="${BZR_SKILL_DEST_ROOT:-$HOME}"
 AGENTS_DIR="$DEST_ROOT/.agents/skills"
 CLAUDE_DIR="$DEST_ROOT/.claude/skills"
 TMP_FETCH_DIR=""
+AGENTS_LOCK_HELD=0
+CLAUDE_LOCK_HELD=0
 SOURCE_COMMIT_OVERRIDE=""
 
 AGENT=""
@@ -24,6 +26,8 @@ usage() {
 bzr-skill installer
 
 Usage: install.sh [--agent <target>] [--dry-run] [--force] [--uninstall] [--list] [--help]
+
+Run one installer at a time per destination.
 
 Targets (--agent):
   standard | bob | codex   -> $AGENTS_DIR
@@ -135,11 +139,10 @@ resolve_skills_src() {
   fi
 }
 
-# Consolidated cleanup: remove the fetch workdir and release both locks.
 cleanup() {
   [ -n "$TMP_FETCH_DIR" ] && rm -rf "$TMP_FETCH_DIR"
-  release_lock "$AGENTS_DIR"
-  release_lock "$CLAUDE_DIR"
+  if [ "$AGENTS_LOCK_HELD" -eq 1 ]; then release_lock "$AGENTS_DIR"; fi
+  if [ "$CLAUDE_LOCK_HELD" -eq 1 ]; then release_lock "$CLAUDE_DIR"; fi
 }
 
 # Echo the destination dir(s) for the chosen agent, one per line.
@@ -235,54 +238,320 @@ source-commit: $(source_commit)
 EOF
 }
 
-# Install one skill folder into one destination. Returns non-zero on refusal/error.
-install_skill() {
-  skill="$1"
-  dest="$2"
-  src="$SKILLS_SRC/$skill"
-  target="$dest/$skill"
-  [ -d "$src" ] || die "source skill missing: $src"
-
-  if [ -L "$target" ]; then
-    printf 'install: REFUSE %s: destination is a symlink (unconditional guard)\n' "$target" >&2
-    return 1
-  fi
-  if [ -e "$target" ] && ! is_owned "$target"; then
-    if [ "$FORCE" -ne 1 ]; then
-      printf 'install: REFUSE %s: foreign folder (no sentinel); use --force to overwrite\n' "$target" >&2
-      return 1
-    fi
-  fi
-
-  stage="$dest/.bzr-skill.stage.$skill.$$"
-  rm -rf "$stage"
-  cp -R "$src" "$stage"
-  write_sentinel "$stage" "$skill"
-
-  # Verify the staged copy BEFORE touching the original; abort if incomplete.
-  if [ ! -f "$stage/SKILL.md" ]; then
-    rm -rf "$stage"
-    printf 'install: ERROR staged copy for %s missing SKILL.md; aborting (original untouched)\n' "$skill" >&2
-    return 1
-  fi
-
-  if [ -e "$target" ]; then
-    aside="$dest/.bzr-skill.old.$skill.$$"
-    rm -rf "$aside"
-    mv "$target" "$aside"
-    if mv "$stage" "$target"; then
-      rm -rf "$aside"
-    else
-      mv "$aside" "$target"
-      rm -rf "$stage"
-      printf 'install: ERROR replacing %s; restored original\n' "$target" >&2
-      return 1
-    fi
+# All leaf names passed here are fixed installer names, never find patterns.
+# test(1) alone cannot distinguish a missing entry from a failed metadata read.
+entry_kind() {
+  if [ -L "$1" ]; then
+    echo symlink
+  elif [ -d "$1" ]; then
+    echo directory
+  elif [ -f "$1" ]; then
+    echo file
+  elif [ -e "$1" ]; then
+    echo other
+  elif entry=$(find "${1%/*}/." ! -name . -prune -name "${1##*/}" -print) &&
+    [ -z "$entry" ]; then
+    echo absent
   else
-    mv "$stage" "$target"
+    echo unknown
   fi
-  return 0
 }
+
+replacement_error() {
+  detail="${detail:+$detail
+}$state: $1"
+}
+
+inspect_candidate() {
+  kind=$(entry_kind "$1")
+  outcome=failed
+  case "$kind" in
+  directory)
+    case "$(entry_kind "$1/$SENTINEL")" in
+    file) outcome=ok ;;
+    unknown)
+      if [ "$state" = recheck ]; then outcome=unknown; fi
+      replacement_error "cannot inspect $1/$SENTINEL"
+      ;;
+    *)
+      if [ "$FORCE" -eq 1 ]; then
+        outcome=ok
+      else
+        replacement_error "REFUSE $1: foreign folder (no sentinel); use --force to overwrite"
+      fi
+      ;;
+    esac
+    ;;
+  absent)
+    if [ "$state" = inspect ]; then
+      outcome=absent
+    else
+      outcome=unknown
+      replacement_error "detached entry missing: $1"
+    fi
+    ;;
+  unknown)
+    if [ "$state" = recheck ]; then outcome=unknown; fi
+    replacement_error "cannot inspect $1"
+    ;;
+  *) replacement_error "REFUSE $1: target is a $kind" ;;
+  esac
+}
+
+# mv treats an existing directory as a parent. Check the exact name immediately
+# before the move; the supported precondition is one writer per destination.
+move_entry() {
+  outcome=unknown
+  before=$(entry_kind "$1")
+  case "$before" in
+  unknown | absent)
+    replacement_error "move source $1 is $before"
+    return
+    ;;
+  esac
+  to_kind=$(entry_kind "$2")
+  case "$to_kind" in
+  absent) ;;
+  unknown)
+    replacement_error "cannot inspect move destination $2"
+    return
+    ;;
+  *)
+    outcome=failed
+    replacement_error "move destination $2 is occupied ($to_kind)"
+    return
+    ;;
+  esac
+
+  if mv "$1" "$2"; then
+    outcome=ok
+  else
+    replacement_error "mv $1 to $2 exited $?"
+    if [ "$(entry_kind "$1")" = "$before" ] && [ "$(entry_kind "$2")" = absent ]; then
+      outcome=failed
+    fi
+  fi
+}
+
+prepare_stage() {
+  if [ ! -d "$src" ] || [ -L "$src" ]; then
+    replacement_error "expected a readable source directory at $src"
+  elif ! cp -R "$src" "$stage"; then
+    replacement_error "cannot copy $src to $stage"
+  else
+    kind=$(entry_kind "$stage/SKILL.md")
+    if [ "$kind" != file ]; then
+      replacement_error "expected regular file at $stage/SKILL.md, observed $kind"
+      return 1
+    fi
+    case "$(entry_kind "$stage/$SENTINEL")" in
+    absent | file)
+      if write_sentinel "$stage" "$skill"; then return 0; fi
+      replacement_error "cannot write $stage/$SENTINEL"
+      ;;
+    *) replacement_error "invalid staged sentinel at $stage/$SENTINEL" ;;
+    esac
+  fi
+  return 1
+}
+
+remove_entry() {
+  if rm -rf "$1"; then
+    outcome=ok
+  else
+    outcome=failed
+    replacement_error "cannot remove $1"
+  fi
+}
+
+replacement_operation() {
+  case "$state" in
+  inspect) inspect_candidate "$target" ;;
+  detach) move_entry "$target" "$aside" ;;
+  recheck) inspect_candidate "$aside" ;;
+  activate_new | activate_existing) move_entry "$stage" "$target" ;;
+  restore) move_entry "$aside" "$target" ;;
+  clean_stage) remove_entry "$stage" ;;
+  inherit_new | inherit_old) outcome=ok ;;
+  discard_aside) remove_entry "$aside" ;;
+  *)
+    outcome=unknown
+    replacement_error "unrecognized replacement operation"
+    ;;
+  esac
+}
+
+# BEGIN GENERATED REPLACEMENT
+replacement_next() {
+  case "$1:$2" in
+  inspect:absent) echo activate_new ;;
+  inspect:ok) echo detach ;;
+  inspect:failed) echo clean_stage ;;
+  detach:ok) echo recheck ;;
+  detach:failed) echo clean_stage ;;
+  recheck:ok) echo activate_existing ;;
+  recheck:failed) echo restore ;;
+  activate_new:ok) echo inherit_new ;;
+  activate_new:failed) echo clean_stage ;;
+  activate_existing:ok) echo inherit_old ;;
+  activate_existing:failed) echo restore ;;
+  inherit_new:ok) echo success ;;
+  inherit_new:failed) echo success ;;
+  inherit_new:unknown) echo success ;;
+  inherit_old:ok) echo discard_aside ;;
+  inherit_old:failed) echo discard_aside ;;
+  inherit_old:unknown) echo discard_aside ;;
+  restore:ok) echo clean_stage ;;
+  restore:failed) echo preserve ;;
+  clean_stage:ok) echo failure ;;
+  clean_stage:failed) echo failure ;;
+  discard_aside:ok) echo success ;;
+  discard_aside:failed) echo warning ;;
+  discard_aside:unknown) echo warning ;;
+  *) echo preserve ;;
+  esac
+}
+
+macos_staging_acl() {
+  /usr/bin/osascript -l JavaScript - "$1" <<'MACOS_STAGING_ACL'
+// Read the destination ACL using macOS JavaScript for Automation and libSystem.
+// The standalone installers embed this same program so a raw download can run it.
+function run(argv) {
+    ObjC.bindFunction("chdir", ["int", ["string"]]);
+    ObjC.bindFunction("__error", ["int *", []]);
+    ObjC.bindFunction("geteuid", ["unsigned int", []]);
+    ObjC.bindFunction("acl_get_file", ["void *", ["string", "int"]]);
+    ObjC.bindFunction("acl_to_text", ["void *", ["void *", "long *"]]);
+    ObjC.bindFunction("acl_free", ["int", ["void *"]]);
+
+    if ($.chdir(argv[0]) !== 0) throw Error("cannot enter destination");
+    const errno = $.__error();
+    const nil = $.NSValue.valueWithPointer(null);
+    checkVolumeOwnership(nil);
+    const acl = $.acl_get_file(".", 0x100); // ACL_TYPE_EXTENDED
+    const readError = errno[0];
+    if ($.NSValue.valueWithPointer(acl).isEqualToValue(nil)) {
+        // Darwin returns ENOENT for an existing directory without an extended ACL.
+        if (readError === 2) return;
+        throw Error("cannot read destination ACL (errno " + readError + ")");
+    }
+    try {
+        const length = Ref();
+        const text = $.acl_to_text(acl, length);
+        if ($.NSValue.valueWithPointer(text).isEqualToValue(nil)) throw Error("cannot read ACL entries");
+        try {
+            const bytes = $.NSData.dataWithBytesLength(text, length[0]);
+            const entries = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(bytes, 4)).trim().split("\n");
+            checkEntries(entries, String($.geteuid()));
+        } finally {
+            $.acl_free(text);
+        }
+    } finally {
+        $.acl_free(acl);
+    }
+}
+
+// Darwin's attrlist contains a bitmap count and five 32-bit attribute sets.
+// ATTR_VOL_INFO | ATTR_VOL_MOUNTFLAGS returns the byte length and one flags word.
+function checkVolumeOwnership(nil) {
+    ObjC.bindFunction("calloc", ["unsigned int *", ["unsigned long", "unsigned long"]]);
+    ObjC.bindFunction("free", ["void", ["void *"]]);
+    ObjC.bindFunction("getattrlist", ["int", ["string", "void *", "void *", "unsigned long", "unsigned long"]]);
+    const request = $.calloc(6, 4);
+    const result = $.calloc(2, 4);
+    try {
+        if ($.NSValue.valueWithPointer(request).isEqualToValue(nil)
+            || $.NSValue.valueWithPointer(result).isEqualToValue(nil)) {
+            throw Error("cannot reserve memory for the volume ownership check");
+        }
+        request[0] = 5; // ATTR_BIT_MAP_COUNT, followed by a zero reserved field
+        request[2] = 0x80004000; // ATTR_VOL_INFO | ATTR_VOL_MOUNTFLAGS
+        if ($.getattrlist(".", request, result, 8, 0) !== 0 || result[0] !== 8) {
+            throw Error("cannot read destination volume ownership flags; select an ownership-enabled volume");
+        }
+        if ((result[1] & 0x00200000) !== 0) { // MNT_IGNORE_OWNERSHIP
+            throw Error("destination volume ignores ownership; select an ownership-enabled volume");
+        }
+    } finally {
+        $.free(result);
+        $.free(request);
+    }
+}
+
+function checkEntries(entries, owner) {
+    if (entries.shift() !== "!#acl 1") throw Error("unrecognized ACL format");
+    for (const line of entries) {
+        const fields = line.split(":");
+        const rights = fields.pop();
+        const flags = fields.pop().split(",");
+        if (flags[0] !== "allow" && flags[0] !== "deny") throw Error("unrecognized ACL entry");
+        const inheritable = flags.includes("file_inherit") || flags.includes("directory_inherit");
+        const own = fields[0] === "user" && fields[fields.length - 1] === owner;
+        if (rights && flags[0] === "allow" && inheritable && !own) {
+            throw Error("an inheritable ACL grants access to another principal; " +
+                "use a private destination or adjust its inheritable ACL");
+        }
+    }
+}
+MACOS_STAGING_ACL
+}
+# END GENERATED REPLACEMENT
+
+private_linux_reservation() {
+  owner=$(id -u) || return 1
+  metadata=$(stat -c '%u:%a:%A' -- "$1") || return 1
+  case "$metadata" in
+  "$owner":0:d* | "$owner":[0-7]00:d* | "$owner":[0-7][0-7]00:d*) return 0 ;;
+  *) return 1 ;;
+  esac
+}
+
+# Install one skill folder into one destination. Returns non-zero on refusal/error.
+install_skill() (
+  skill="$1"
+  src="$SKILLS_SRC/$skill"
+  target="$2/$skill"
+  scratch=$(mktemp -d "$2/.bzr-skill.work.XXXXXXXXXX") || {
+    printf 'install: cannot reserve private scratch under %s\n' "$2" >&2
+    return 1
+  }
+  if [ "$platform" = Linux ] && ! private_linux_reservation "$scratch"; then
+    printf "install: cannot verify private reservation '%s'; select a destination supporting private user-owned directories\n" "$scratch" >&2
+    rmdir "$scratch" || printf "install: cannot remove empty reservation '%s'\n" "$scratch" >&2
+    return 1
+  fi
+  stage="$scratch/stage"
+  aside="$scratch/aside"
+  detail=""
+  state=stage
+  if prepare_stage; then state=inspect; else state=clean_stage; fi
+  while :; do
+    case "$state" in
+    success | warning | failure) break ;;
+    preserve)
+      printf 'install: preserving scratch after %s returned %s\n' "$operation" "$outcome" >&2
+      if [ -n "$detail" ]; then printf 'install: %s\n' "$detail" >&2; fi
+      for path in "$target" "$stage" "$aside"; do
+        printf 'install: preserved transaction: %s (%s)\n' "$path" "$(entry_kind "$path")" >&2
+      done
+      return 1
+      ;;
+    esac
+    operation=$state
+    replacement_operation
+    state=$(replacement_next "$state" "$outcome")
+  done
+
+  if [ -n "$detail" ]; then
+    printf 'install: %s: %s\n' "$state" "$detail" >&2
+  fi
+  # Only remove the empty reservation. A failed cleanup can leave recoverable
+  # entries, and neither this finalizer nor the lock trap owns their removal.
+  if ! rmdir "$scratch"; then
+    printf 'install: warning: scratch remains at %s\n' "$scratch" >&2
+  fi
+  [ "$state" != failure ]
+)
 
 reject_symlink_path() {
   # $1 = a destination dir under DEST_ROOT. Die if it, or any ancestor down
@@ -305,18 +574,19 @@ acquire_lock() {
   # $1 = destination dir. Lock dir: $1/.bzr-skill.lock
   lockdir="$1/.bzr-skill.lock"
   ensure_dir "$1"
-  if mkdir "$lockdir" 2>/dev/null; then
-    printf '%s\n' "$$" >"$lockdir/pid"
-    return 0
+  if ! mkdir "$lockdir" 2>/dev/null; then
+    # An empty pid is treated as live (fail-closed).
+    holder=$(cat "$lockdir/pid" 2>/dev/null || echo "")
+    if [ -z "$holder" ] || kill -0 "$holder" 2>/dev/null; then
+      die "destination locked ($lockdir); remove it if stale"
+    fi
+    rm -rf "$lockdir"
+    mkdir "$lockdir" 2>/dev/null || die "could not acquire lock $lockdir"
   fi
-  # Lock exists: check holder liveness. An empty pid is treated as live (fail-closed).
-  holder=$(cat "$lockdir/pid" 2>/dev/null || echo "")
-  if [ -z "$holder" ] || kill -0 "$holder" 2>/dev/null; then
-    die "destination locked ($lockdir); remove it if stale"
-  fi
-  # Stale: non-empty holder pid is dead — break and retake.
-  rm -rf "$lockdir"
-  mkdir "$lockdir" 2>/dev/null || die "could not acquire lock $lockdir"
+  case "$1" in
+  "$AGENTS_DIR") AGENTS_LOCK_HELD=1 ;;
+  "$CLAUDE_DIR") CLAUDE_LOCK_HELD=1 ;;
+  esac
   printf '%s\n' "$$" >"$lockdir/pid"
 }
 
@@ -328,6 +598,13 @@ do_install() {
   rc=0
   for dest in "$@"; do reject_symlink_path "$dest"; done
   if [ "$DRY_RUN" -ne 1 ]; then
+    platform=$(uname -s) || die "cannot identify the platform for staging"
+    for dest in "$@"; do
+      ensure_dir "$dest"
+      if [ "$platform" = Darwin ] && ! macos_staging_acl "$dest"; then
+        die "cannot stage privately in '$dest'; select a private destination on an ownership-enabled volume"
+      fi
+    done
     for dest in "$@"; do acquire_lock "$dest"; done
   fi
   for dest in "$@"; do
@@ -428,14 +705,16 @@ main() {
     dests=$(resolve_destinations "$AGENT") || die "unknown agent: $AGENT"
     if [ "$DRY_RUN" -ne 1 ]; then
       probe_bzr
-      trap cleanup EXIT INT TERM
+      trap cleanup EXIT
+      trap 'exit 1' INT TERM
       resolve_skills_src
     fi
     ;;
   uninstall)
     [ -n "$AGENT" ] || die "no --agent given (try --help)"
     dests=$(resolve_destinations "$AGENT") || die "unknown agent: $AGENT"
-    trap cleanup EXIT INT TERM
+    trap cleanup EXIT
+    trap 'exit 1' INT TERM
     ;;
   list)
     [ -n "$AGENT" ] || AGENT="all"

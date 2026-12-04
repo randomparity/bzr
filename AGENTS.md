@@ -160,10 +160,10 @@ output.
   modules import each writer from its owning leaf module so unused facade
   exports don't accumulate as output formats change. `formatting.rs` holds
   formatting primitives (`write_formatted`, `write_json_family`, field
-  helpers). `result_types.rs` holds mutation result types (`ActionResult`,
-  `ResourceKind`, `MembershipResult`, etc.) and the shared
+  helpers). `result_types.rs` holds shared mutation types (`ActionResult`,
+  `ResourceKind`, and `DryRunResult`) and the shared
   `write_result`/`write_saved`/`write_count` helpers. `writers.rs` defines
-  the `Writers` stdout/stderr bundle. Per-resource writers live under
+  the `Writers` stdout/stderr bundle. Resource-specific result types and writers live under
   `output/resources/` (`bug.rs`, `comment.rs`, `attachment.rs`, `product.rs`,
   `classification.rs`, `component.rs`, `user.rs`, `group.rs`, `field.rs`,
   `server.rs`, `config.rs`, `template.rs`, `query.rs`, `skills.rs`), each
@@ -241,10 +241,13 @@ output.
   parse it right", never that the shape matches a live server. Two rules,
   no exceptions:
 
-  - **Runtime estimate** — `make functional-test` takes approximately 10
-    minutes on a warm local Docker/Podman setup. Allow additional time for
-    container image pulls or slower hosts. `make functional-test-all` runs
-    every supported Bugzilla version and takes longer accordingly.
+  - **Runtime estimate** — `make functional-test-all` runs every supported
+    Bugzilla version concurrently and took about 3.5 minutes on a warm local
+    Podman setup (observed 2026-12-03); `make functional-test` runs one of
+    those versions. Allow additional time for container image builds or
+    slower hosts. The images serve Bugzilla through mod_perl; an image built
+    before that change still serves plain CGI and runs several times slower
+    until rebuilt (`BZR_BZ_VERSION=<version> make functional-build`).
   - **Any user-facing change** — a new or changed command, subcommand, flag,
     output shape, exit code, or published schema — **must add or extend a phase
     script** under `tests/functional/phases/` exercising it against a real

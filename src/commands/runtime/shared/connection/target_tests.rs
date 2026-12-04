@@ -12,6 +12,10 @@ fn make_ctx(
         server_name: "test".into(),
         url: url.into(),
         initial_auth_pin: None,
+        initial_cached_auth: None,
+        prior_auth_for_diagnostic: None,
+        bound_mode: None,
+        best_effort_settings: false,
         api_key: None,
         token: None,
         email: email.map(str::to_owned),
@@ -77,9 +81,9 @@ api_mode = "rest"
 
     let ctx = make_ctx(None, "https://example.com", true, Some(config_path.clone()));
 
-    // Use persist_pin_update to write a server_version.
+    // Use persist_pin_update to record an issuer.
     ctx.persist_pin_update(|srv| {
-        srv.server_version = Some("5.2.0".into());
+        srv.tls_pin_issuer = Some("CN=Example CA".into());
         crate::config::ConfigChange::Write
     })
     .unwrap();
@@ -87,8 +91,8 @@ api_mode = "rest"
     // Reload and confirm the mutator ran.
     let reloaded = crate::config::Config::load_at(Some(&config_path)).unwrap();
     assert_eq!(
-        reloaded.servers["test"].server_version.as_deref(),
-        Some("5.2.0"),
+        reloaded.servers["test"].tls_pin_issuer.as_deref(),
+        Some("CN=Example CA"),
         "persist_pin_update must execute the mutator when persist=true"
     );
 }
@@ -118,14 +122,14 @@ api_mode = "rest"
     );
 
     ctx.persist_pin_update(|srv| {
-        srv.server_version = Some("SHOULD_NOT_APPEAR".into());
+        srv.tls_pin_issuer = Some("SHOULD_NOT_APPEAR".into());
         crate::config::ConfigChange::Write
     })
     .unwrap();
 
     let reloaded = crate::config::Config::load_at(Some(&config_path)).unwrap();
     assert_eq!(
-        reloaded.servers["test"].server_version, None,
+        reloaded.servers["test"].tls_pin_issuer, None,
         "persist_pin_update must not run the mutator when persist=false"
     );
 }
@@ -198,10 +202,12 @@ default_server = "test"
 [servers.test]
 url = "https://bugzilla.example.com"
 api_key = "test-key"
-auth_method = "header"
 api_mode = "rest"
-# Stamped, so this case exercises cached-mode plumbing rather than the
-# ADR-0066 staleness gate, which has its own cases below.
+
+[servers.test.discovery]
+url = "https://bugzilla.example.com"
+generation = 1
+auth_method = "header"
 auth_method_source = "differential-probe"
 "#,
     );
@@ -231,7 +237,7 @@ auth_method_source = "differential-probe"
 /// needing a stamp refresh.
 async fn resolve_with(extra: &str) -> (Option<crate::types::AuthMethod>, bool) {
     let target = target_for(extra).await;
-    (target.cached_auth, target.auth_stamp_refresh)
+    (target.cached_auth, target.ctx.best_effort_settings)
 }
 
 /// Resolve a config target whose `[servers.test]` entry carries `extra`.
@@ -279,7 +285,7 @@ async fn resolve_config_target_flags_only_an_unstamped_entry_for_a_stamp_refresh
     );
     assert_eq!(
         resolve_with("auth_method_source = \"differential-probe\"").await,
-        (Some(crate::types::AuthMethod::Header), false)
+        (None, true)
     );
     assert_eq!(
         resolve_with("auth_method_source = \"pinned\"").await,
@@ -297,8 +303,8 @@ async fn resolve_config_target_reports_no_cached_auth_for_an_unstamped_entry() {
     );
     assert_eq!(
         cached_auth_for("auth_method_source = \"differential-probe\"").await,
-        Some(crate::types::AuthMethod::Header),
-        "a stamped auth_method must be reported as cached"
+        None,
+        "a legacy stamp without an endpoint is reported as a cache miss"
     );
 }
 
@@ -348,7 +354,7 @@ auth_method_source = "differential-probe"
     assert_eq!(target.cached_auth, None);
     assert_eq!(target.cached_mode, Some(crate::types::ApiMode::Rest));
     assert!(
-        !target.auth_stamp_refresh,
+        !target.ctx.best_effort_settings,
         "a credentialless entry has no auth method in play, so nothing to re-stamp"
     );
 }
