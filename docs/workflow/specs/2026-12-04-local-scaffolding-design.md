@@ -43,9 +43,9 @@ equivalent to the baseline.
 
 - focused-test: `resolve_api_key_from_environment` checks that the existing
   resolver still registers the returned key for redaction.
-- focused-test: Check that the credentialless schema list equals the sorted
-  stems of the checked-in schema filenames and each named response equals its
-  file bytes.
+- focused-test: In a clean checkout, compare the credentialless schema list
+  with the sorted filename stems of the on-disk JSON files in `schemas/`.
+  Each named response must equal its file bytes.
 - focused-test: `bug_clone_dry_run_reads_source_but_creates_nothing` already
   asserts `platform` is carried into the clone payload.
 - task-test-not-applicable: Deletion of the alias, macro and comment is verified

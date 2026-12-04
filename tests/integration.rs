@@ -2766,7 +2766,12 @@ async fn schema_cli_publishes_all_checked_in_documents() {
     result.expect("list the published schemas");
     let names: Vec<String> =
         serde_json::from_value(bzr::test_helpers::json_envelope_data(&output)).unwrap();
-    assert_eq!(names, expected_names);
+    assert_eq!(
+        names,
+        expected_names,
+        "schema registry differs from the JSON files in {}",
+        schema_dir.display()
+    );
 
     for name in expected_names {
         let path = schema_dir.join(format!("{name}.json"));
