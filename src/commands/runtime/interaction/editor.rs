@@ -52,30 +52,31 @@ fn create_tempfile(prefix: &str, initial_content: &str) -> Result<TempPath> {
 /// - `BzrError::Io` if the tempfile cannot be created or read.
 /// - `BzrError::Config` if no unique editor tempfile name is available.
 /// - `BzrError::InputValidation` if `$EDITOR` exits non-zero.
-pub(crate) fn launch(initial: &str, prefix: &str) -> Result<String> {
+pub(crate) fn launch(initial: &str, prefix: &str, quiet: bool) -> Result<String> {
     let editor = std::env::var("EDITOR").unwrap_or_else(|_| "vi".into());
     let tmpfile = create_tempfile(prefix, initial)?;
 
-    let result = edit_file(&editor, &tmpfile);
+    let result = edit_file(&editor, &tmpfile, quiet);
     if let Err(e) = tmpfile.close() {
         tracing::debug!("failed to remove editor temp file: {e}");
     }
     result
 }
 
-fn edit_file(editor: &str, path: &Path) -> Result<String> {
-    let status = std::process::Command::new(editor)
-        .arg(path)
-        .status()
-        .map_err(|e| {
-            io_with_context(
-                format!(
-                    "failed to launch editor '{editor}' for '{}'",
-                    path.display()
-                ),
-                &e,
-            )
-        })?;
+fn edit_file(editor: &str, path: &Path, quiet: bool) -> Result<String> {
+    let mut command = std::process::Command::new(editor);
+    if quiet {
+        command.stdout(std::process::Stdio::null());
+    }
+    let status = command.arg(path).status().map_err(|e| {
+        io_with_context(
+            format!(
+                "failed to launch editor '{editor}' for '{}'",
+                path.display()
+            ),
+            &e,
+        )
+    })?;
 
     if !status.success() {
         return Err(BzrError::input(format!(

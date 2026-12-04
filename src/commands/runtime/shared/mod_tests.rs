@@ -136,7 +136,7 @@ fn materialize_comment_body_uses_required_fallback() {
     let got = materialize_comment_body(
         BodySource::None,
         "--body-file",
-        CommentBodyRequirement::RequiredWithFallback(fallback_comment_body),
+        CommentBodyRequirement::RequiredWithFallback(&fallback_comment_body),
     )
     .unwrap();
     assert_eq!(got, Some("fallback body".to_string()));
