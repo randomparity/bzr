@@ -2939,7 +2939,7 @@ then read the keys relevant to that type:
 | `resource` | string | `not_found` | The resource kind (e.g. `bug`). |
 | `identifier` | string | `not_found` | The identifier that was not found. |
 | `status` | integer | `http`, `response_too_large` | The HTTP status code. Present on `response_too_large` only when the refused response carried an error status. |
-| `api_code` | integer | `api` | Bugzilla fault code for API errors, including XML-RPC faults. An XML-RPC fault struct without an integer faultCode uses -1. XML-RPC protocol errors omit this field. |
+| `api_code` | integer | `api` | Bugzilla fault code for API errors, including XML-RPC faults. REST errors without a code and XML-RPC fault structs without an integer faultCode use -1. XML-RPC protocol errors omit this field. |
 | `operation` | string | `response_too_large` | The operation whose response was refused. |
 | `limit_bytes` | integer | `response_too_large` | The response-body byte limit that was exceeded. |
 | `succeeded` / `failed` | integer | `batch_partial_failure` | Counts of elements that succeeded / failed. |
