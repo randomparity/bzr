@@ -474,6 +474,17 @@ fn api_display_redacts_api_key_echoed_by_the_server() {
 }
 
 #[test]
+fn diagnostic_redaction_preserves_xmlrpc_display_and_classification() {
+    let _context = crate::bugzilla_auth::active_api_key_test_guard(Some("sample-value"));
+    let err = BzrError::XmlRpc("invalid field: sample-value; Bugzilla_token=fixture".into());
+
+    let rendered = err.to_string();
+    assert!(rendered == "XML-RPC error: invalid field: [REDACTED]; Bugzilla_token=[REDACTED]");
+    assert_eq!(err.exit_code(), 4);
+    assert_eq!(err.error_type(), "api");
+}
+
+#[test]
 fn clearing_redaction_context_before_display_disables_bare_key_masking() {
     let _guard = crate::bugzilla_auth::active_api_key_test_guard(Some("SUPERSECRET"));
     super::clear_error_redaction_context();
