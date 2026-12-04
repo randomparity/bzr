@@ -230,6 +230,13 @@ functional-test: functional-start ## Run functional tests against real Bugzilla
 ifneq (,$(filter functional-compare functional-compare-all,$(MAKECMDGOALS)))
 # Keep raw values for a later Make running the release goal. Expanding CARGO here
 # would resolve automatic variables in the comparison target instead.
+ifeq ($(origin CARGO):$(flavor CARGO),command line:recursive)
+# GNU Make 4.4 also exports to shell functions, including the name lookup below.
+# The empty append keeps ordinary exports in release and other requested goals.
+unexport CARGO
+$(sort release $(filter-out functional-compare functional-compare-all, \
+  $(MAKECMDGOALS))): export CARGO +=
+endif
 override native_controls := MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKEFILES MAKELEVEL \
                             MAKE_RESTARTS MAKEFILE_LIST MAKECMDGOALS
 # Only ordinary names can be used to construct Make directives. Values remain
@@ -250,14 +257,6 @@ override BZR_NATIVE_SLOT_$(1) := $$(value $(1))
 export BZR_NATIVE_SLOT_$(1)
 endef
 $(foreach n,$(native_cli) $(BZR_NATIVE_ENV),$(eval $(call native_snapshot,$(n))))
-ifneq (,$(filter CARGO,$(BZR_NATIVE_RECURSIVE)))
-# Make automatically expands command-line variables when constructing a recipe's
-# environment. The empty append retains the original command-line value and marks
-# it for export on the release prerequisite and other explicitly requested goals.
-unexport CARGO
-$(sort release $(filter-out functional-compare functional-compare-all, \
-  $(MAKECMDGOALS))): export CARGO +=
-endif
 endif
 functional-compare functional-compare-all: export BZR_COMPARE_BIN := $(BZR_COMPARE_BIN)
 functional-compare: $(if $(BZR_COMPARE_BIN),,release) ## Compare bzr and python-bugzilla (recreates the container)
