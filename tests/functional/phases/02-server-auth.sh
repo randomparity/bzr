@@ -100,7 +100,7 @@ bz50 | bz52)
 esac
 
 test_begin "fixture-flag-types-exist" "fixture flag types exist"
-_FLAG_SQL=$(mktemp /tmp/bzr-func-flags.XXXXXX.sql)
+_FLAG_SQL=$(mktemp /tmp/bzr-func-flags.XXXXXX)
 cat >"$_FLAG_SQL" <<'SQL'
 INSERT INTO flagtypes
     (name, description, target_type, is_active, is_requestable,
