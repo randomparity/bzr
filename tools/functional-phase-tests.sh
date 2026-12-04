@@ -135,6 +135,7 @@ run_case counted 1
 grep -Eq 'PASSED: 2 +FAILED: 2 +SKIPPED: 7' "$workspace/out"
 run_case fatal 23
 [[ $(sort "$TRACE") == $'child-cleanup\nparent-cleanup\nredhat-cleanup' ]] || exit 1
+[[ $(tail -n 1 "$TRACE") == parent-cleanup ]] || exit 1
 for failed_remove in configfail capturefail; do
   run_case "$failed_remove" 23
   grep -qx removal-failed "$TRACE"
@@ -183,6 +184,22 @@ printf 'Functional phase isolation, state, status and cleanup checks passed.\n'
   "$BASH" -c 'trap "" TERM; : >"$1"; exec /bin/sleep 60' fixture "$workspace/tls-ready" &
   TLS_FIXTURE_PID=$!
   tls_pid=$TLS_FIXTURE_PID
+  # shellcheck disable=SC2329 # Invoked on unexpected exit before verified reaping.
+  tls_test_cleanup() {
+    local live_jobs
+    live_jobs=$(
+      jobs -pr
+      jobs -ps
+    )
+    if [[ -n $tls_pid ]]; then
+      if [[ $'\n'$live_jobs$'\n' == *$'\n'"$tls_pid"$'\n'* ]]; then
+        builtin kill -KILL "$tls_pid" 2>/dev/null || :
+      fi
+      wait "$tls_pid" 2>/dev/null || :
+    fi
+    _cleanup_tmpfiles || :
+  }
+  trap tls_test_cleanup EXIT
   for ((attempt = 0; attempt < 100; attempt++)); do
     [[ ! -f "$workspace/tls-ready" ]] || break
     /bin/sleep 0.02
@@ -204,6 +221,7 @@ printf 'Functional phase isolation, state, status and cleanup checks passed.\n'
     echo 'TLS cleanup returned with its fixture still alive' >&2
     exit 1
   fi
+  tls_pid=''
   (exit 0) &
   TLS_FIXTURE_PID=$!
   wait "$TLS_FIXTURE_PID"
@@ -229,6 +247,44 @@ printf 'Functional phase isolation, state, status and cleanup checks passed.\n'
 )
 grep -qx remaining-cleanup "$TRACE"
 
+# A failed stop leaves ownership intact. A second start must refuse before it
+# can allocate a new certificate directory or replace a saved PID or logfile.
+for proxy_kind in tls redhat; do
+  (
+    # shellcheck source=/dev/null
+    source "$runner/lib.sh"
+    /bin/sleep 60 &
+    owner=$!
+    trap 'if fixture_job_active "$owner"; then builtin kill -KILL "$owner" 2>/dev/null || :; wait "$owner" 2>/dev/null || :; fi; _cleanup_tmpfiles || :' EXIT
+    # shellcheck disable=SC2034 # Writes from the sourced start helpers must fail.
+    readonly TLS_PORT REDHAT_SHAPE_PORT
+    # shellcheck disable=SC2329 # Inject a signal failure into the actual stop helper.
+    kill() { return 39; }
+    # shellcheck disable=SC2329 # The shared stop helper polls during its grace period.
+    sleep() { /bin/sleep 0.01; }
+    if [[ $proxy_kind == tls ]]; then
+      TLS_FIXTURE_PID=$owner TLS_FIXTURE_DIR="$workspace/retained-tls"
+      mkdir "$TLS_FIXTURE_DIR"
+      _tls_cleanup 2>"$workspace/stop.err"
+      [[ $TLS_FIXTURE_PID == "$owner" ]] || exit 1
+      if tls_fixture_start 1 >"$workspace/start.out" 2>&1; then exit 1; fi
+      [[ $TLS_FIXTURE_PID == "$owner" && $TLS_FIXTURE_DIR == "$workspace/retained-tls" ]] || exit 1
+    else
+      REDHAT_SHAPE_PID=$owner REDHAT_SHAPE_LOG="$workspace/retained-log"
+      if redhat_shape_stop 2>"$workspace/stop.err"; then exit 1; fi
+      if redhat_shape_start 1 >"$workspace/start.out" 2>&1; then exit 1; fi
+      [[ $REDHAT_SHAPE_PID == "$owner" && $REDHAT_SHAPE_LOG == "$workspace/retained-log" ]] || exit 1
+    fi
+    grep -q "could not stop fixture process $owner" "$workspace/stop.err"
+    grep -q 'still owns' "$workspace/start.out"
+    unset -f kill
+    if [[ $proxy_kind == tls ]]; then _tls_cleanup; else redhat_shape_stop; fi
+    if kill -0 "$owner" 2>/dev/null; then exit 1; fi
+    echo "released-$proxy_kind" >>"$TRACE"
+  )
+  grep -qx "released-$proxy_kind" "$TRACE"
+done
+
 # The missing-Python path must never adopt an inherited PID or pathname.
 (
   _http_fixture_port_file="$workspace/caller-file"
@@ -252,6 +308,12 @@ grep -qx remaining-cleanup "$TRACE"
   (
     # shellcheck source=/dev/null
     source "$root/tests/functional/phases/18b-http-error-preview.sh"
+    [[ -z $_http_fixture_pid && -z $_http_fixture_port_file ]] || exit 1
+  )
+  kill -0 "$caller_pid" 2>/dev/null && [[ -f "$workspace/caller-file" ]] || exit 1
+  (
+    # shellcheck source=/dev/null
+    source "$root/tests/functional/phases/18b-http-error-preview.sh"
     # The other resource must be released even if process cleanup reports failure.
     # shellcheck disable=SC2329 # stop_http_fixture calls this injected failure.
     stop_fixture_process() { return 39; }
@@ -263,9 +325,7 @@ grep -qx remaining-cleanup "$TRACE"
     [[ ! -e "$workspace/owned-port" ]] || exit 1
     _http_fixture_pid=''
   )
-  status=0
-  kill -0 "$caller_pid" 2>/dev/null && [[ -f "$workspace/caller-file" ]] || status=1
-  exit "$status"
+
 )
 printf 'TLS teardown and HTTP fixture ownership checks passed.\n'
 
@@ -282,6 +342,19 @@ printf '1\n' >"$port_file"
 exec /bin/sleep 60
 SH
 chmod +x "$workspace/http-bin/python3"
+# Only these two allocations belong to the synthetic HTTP subprocesses.
+export REAL_MKTEMP
+REAL_MKTEMP=$(command -v mktemp)
+cat >"$workspace/http-bin/mktemp" <<'SH'
+#!/bin/bash
+set -euo pipefail
+case "$1" in
+/tmp/bzr-func-http-error-port.XXXXXX|/tmp/bzr-func-oversize-port.XXXXXX)
+  exec "$REAL_MKTEMP" "$TEST_WORKSPACE/${1##*/}" ;;
+*) exec "$REAL_MKTEMP" "$@" ;;
+esac
+SH
+chmod +x "$workspace/http-bin/mktemp"
 export HTTP_FIXTURES="$workspace/http-fixtures"
 cat >"$workspace/http-case.sh" <<'SH'
 set -euo pipefail
@@ -315,6 +388,7 @@ for http_case in normal early; do
       printf 'HTTP %s cleanup left a running fixture process\n' "$http_case" >&2
       exit 1
     fi
+    [[ $port_file == "$workspace/"* ]] || exit 1
     if [[ -e $port_file ]]; then
       printf 'HTTP %s cleanup left its port file\n' "$http_case" >&2
       exit 1

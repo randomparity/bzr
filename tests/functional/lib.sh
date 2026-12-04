@@ -1385,6 +1385,10 @@ tls_tools_available() {
 # wait for it to accept TLS. Returns non-zero (after cleaning up) if the proxy
 # does not become ready, so the caller can fail the phase without hanging.
 tls_fixture_start() {
+    if [[ -n $TLS_FIXTURE_PID ]]; then
+        echo "tls_fixture_start still owns process $TLS_FIXTURE_PID; stop it before restarting" >&2
+        return 1
+    fi
     local backend_port="$1"
     local dns_name="${2:-localhost}"
     TLS_PORT="${BZR_FUNC_TLS_PORT:-$(functional_proxy_default_port "$backend_port" 1000)}"
@@ -1499,6 +1503,10 @@ REDHAT_SHAPE_PID=""
 REDHAT_SHAPE_LOG=""
 
 redhat_shape_start() {
+    if [[ -n $REDHAT_SHAPE_PID ]]; then
+        echo "redhat_shape_start still owns process $REDHAT_SHAPE_PID; stop it before restarting" >&2
+        return 1
+    fi
     local backend_port="$1"
     REDHAT_SHAPE_PORT="${BZR_FUNC_REDHAT_PORT:-$(functional_proxy_default_port "$backend_port" 2000)}"
     REDHAT_SHAPE_LOG="$FUNC_CONFIG_DIR/redhat-shape-proxy.log"
