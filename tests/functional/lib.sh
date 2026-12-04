@@ -256,6 +256,8 @@ BZR_STDOUT=$(mktemp /tmp/bzr-func-stdout.XXXXXX)
 # the projected payload (see _project_envelope).
 BZR_STDOUT_RAW=$(mktemp /tmp/bzr-func-stdout-raw.XXXXXX)
 BZR_STDERR=$(mktemp /tmp/bzr-func-stderr.XXXXXX)
+# Lazily create this host-only sibling when a host proxy actually starts.
+PROXY_LOG_DIR="$BZR_STDERR.proxy"
 BZR_EXIT=0
 # Read by comparison phases after observe_bzr_transport returns.
 # shellcheck disable=SC2034
@@ -306,15 +308,12 @@ observe_bzr_transport() {
 _cleanup_tmpfiles() {
     local result=0
     rm -f "$BZR_STDOUT" "$BZR_STDOUT_RAW" "$BZR_STDERR" || result=1
-    if [[ -d ${PROXY_LOG_DIR:-} ]]; then
+    if [[ -d $PROXY_LOG_DIR && ! -L $PROXY_LOG_DIR && -O $PROXY_LOG_DIR ]]; then
         rm -r -- "$PROXY_LOG_DIR" || result=1
     fi
     return "$result"
 }
 trap '_cleanup_tmpfiles || echo "WARNING: could not release functional capture files" >&2' EXIT
-# Keep host proxy logs outside the writable comparison-sidecar mount.
-PROXY_LOG_DIR=$(mktemp -d /tmp/bzr-func-proxy.XXXXXX) || return 1
-
 # Pretty `--json` output is wrapped in the {schema_version, data} envelope (see
 # docs/bzr-cli.md). Project `.data` into $BZR_STDOUT so existing payload
 # assertions read it directly; non-enveloped output (schema documents,
@@ -1369,6 +1368,16 @@ TLS_PORT=""
 TLS_CA_CERT=""
 TLS_GOOD_PIN=""
 
+new_proxy_log() {
+    # An inherited capture path gives all owning shells one private cleanup root.
+    if ! mkdir -m 700 -- "$PROXY_LOG_DIR" 2>/dev/null &&
+        ! [[ -d $PROXY_LOG_DIR && ! -L $PROXY_LOG_DIR && -O $PROXY_LOG_DIR ]]; then
+        printf 'could not create private functional proxy diagnostics in %s\n' "$PROXY_LOG_DIR" >&2
+        return 1
+    fi
+    mktemp "$PROXY_LOG_DIR/$1.XXXXXX"
+}
+
 clear_proxy_ready_file() {
     local variable=$1 path=${!1:-}
     if [[ -n $path ]]; then
@@ -1472,9 +1481,9 @@ tls_fixture_start() {
         return 1
     fi
 
-    local log="$PROXY_LOG_DIR/tls-proxy.log" port=""
-    # The sidecar can write to FUNC_CONFIG_DIR. Keep readiness on the host.
-    if ! TLS_FIXTURE_READY_FILE=$(mktemp /tmp/bzr-proxy-ready.XXXXXX); then
+    local log port=""
+    # The sidecar can write to FUNC_CONFIG_DIR. Keep both files on the host.
+    if ! log=$(new_proxy_log tls) || ! TLS_FIXTURE_READY_FILE=$(new_proxy_log ready); then
         _tls_cleanup
         return 1
     fi
@@ -1557,12 +1566,8 @@ redhat_shape_start() {
     # shellcheck disable=SC2034 # published for the functional phases
     REDHAT_SHAPE_PORT=""
     validate_proxy_port "$requested_port" || return 1
-    REDHAT_SHAPE_LOG="$PROXY_LOG_DIR/redhat-shape-proxy.log"
-    if ! : >"$REDHAT_SHAPE_LOG"; then
-        echo "redhat_shape_start: could not reset startup log $REDHAT_SHAPE_LOG" >&2
-        return 1
-    fi
-    REDHAT_SHAPE_READY_FILE=$(mktemp /tmp/bzr-proxy-ready.XXXXXX) || return 1
+    REDHAT_SHAPE_LOG=$(new_proxy_log redhat) || return 1
+    REDHAT_SHAPE_READY_FILE=$(new_proxy_log ready) || return 1
     python3 "$SCRIPT_DIR/redhat-shape-proxy.py" "$requested_port" "$backend_port" "$@" \
         >"$REDHAT_SHAPE_READY_FILE" 2>>"$REDHAT_SHAPE_LOG" &
     REDHAT_SHAPE_PID=$!

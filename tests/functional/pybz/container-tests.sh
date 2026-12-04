@@ -1352,6 +1352,15 @@ run_auth_config_tls_phase_fixture() (
     assert_equals 14 "$PASS_COUNT" "auth/config/TLS pass count"
     assert_equals 0 "$FAIL_COUNT" "auth/config/TLS failure count"
     assert_equals 1 "$GAP_COUNT" "auth/config/TLS gap count"
+    BZR_COMPARE_API_KEY=synthetic-fixture-key
+    printf 'auth-kind %s\nauth-kind query count=1\n' "$BZR_COMPARE_API_KEY" \
+        >"$COMPARE_EXCHANGE_DIR/auth-evidence"
+    if r11_auth_evidence_is query "$COMPARE_EXCHANGE_DIR/auth-evidence" 1 2>"$fixture_output"; then
+        printf 'comparison accepted rejected warmup evidence\n' >&2
+        return 1
+    fi
+    assert_equals 'r11 auth evidence rejected a fixture key record' \
+        "$(<"$fixture_output")" "fixed auth evidence rejection diagnostic"
     (
         unset -f r11_tls_control
         tls_fixture_start() { return 0; }
@@ -1394,7 +1403,7 @@ run_namespace_proxy_helper_fixture() (
     local fixture_root staged log_path error_output
     fixture_root=$(mktemp -d)
     error_output=$(mktemp)
-    trap '_tls_cleanup; rm -rf "$fixture_root"; rm -f "$error_output"' EXIT
+    trap 'redhat_shape_stop || :; _tls_cleanup; rm -rf "$fixture_root"; rm -f "$error_output"' EXIT
     FUNC_CONFIG_DIR="$fixture_root"
     COMPARE_EXCHANGE_DIR="$fixture_root/compare"
     mkdir -p "$COMPARE_EXCHANGE_DIR"
@@ -1479,18 +1488,21 @@ run_namespace_proxy_helper_fixture() (
         return 1
     fi
     assert_equals 41001 "$TLS_PORT" "announced host TLS port"
-    if [[ ! -f $PROXY_LOG_DIR/tls-proxy.log || -e $TLS_FIXTURE_DIR/proxy.log ]]; then
+    if ! compgen -G "$PROXY_LOG_DIR/tls.*" >/dev/null || [[ -e $TLS_FIXTURE_DIR/proxy.log ]]; then
         printf 'TLS diagnostics did not stay in the host capture directory\n' >&2
         return 1
     fi
     assert_equals 700 "$(fixture_mode "$TLS_FIXTURE_DIR")" "TLS fixture directory mode"
+    assert_equals 700 "$(fixture_mode "$PROXY_LOG_DIR")" "host proxy diagnostics directory mode"
     assert_equals 600 "$(fixture_mode "$TLS_FIXTURE_DIR/server.key")" \
         "TLS fixture key mode"
     _tls_cleanup
     mkdir "$FUNC_CONFIG_DIR/redhat-shape-proxy.log"
     redhat_shape_start 8080
-    assert_equals "$PROXY_LOG_DIR/redhat-shape-proxy.log" "$REDHAT_SHAPE_LOG" \
-        "host Red Hat diagnostics"
+    [[ $REDHAT_SHAPE_LOG == "$PROXY_LOG_DIR"/redhat.* && -f $REDHAT_SHAPE_LOG ]] || {
+        printf 'Red Hat diagnostics did not stay in the host capture directory\n' >&2
+        return 1
+    }
     redhat_shape_stop
     staged=$(pybz_stage_proxy "$PYBZ_DIR/../redhat-shape-proxy.py" redhat-proxy.py)
     assert_equals /work/compare/redhat-proxy.py "$staged" "staged proxy path"
@@ -3945,6 +3957,43 @@ run_pybz_fixture_source_volume_fixture() {
     return 0
 }
 
+run_controlled_proxy_reuse() (
+    local tls_port redhat_port previous_log
+    FUNC_CONFIG_DIR=$(mktemp -d)
+    trap 'redhat_shape_stop || :; _tls_cleanup; rm -r "$FUNC_CONFIG_DIR"' EXIT
+    unset BZR_FUNC_TLS_PORT BZR_FUNC_REDHAT_PORT
+    if [[ -e $PROXY_LOG_DIR ]]; then
+        printf 'Sourcing fixture helpers allocated host proxy diagnostics\n' >&2
+        return 1
+    fi
+
+    tls_fixture_start 1
+    redhat_shape_start 1
+    tls_port=$TLS_PORT redhat_port=$REDHAT_SHAPE_PORT previous_log=$REDHAT_SHAPE_LOG
+    redhat_shape_stop
+    _tls_cleanup
+    [[ -z $TLS_FIXTURE_PID && -z $REDHAT_SHAPE_PID ]] || return 1
+
+    python3 - "$tls_port" "$redhat_port" <<'PYPROBE'
+import errno
+import socket
+import sys
+
+for port in sys.argv[1:]:
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        if probe.connect_ex(("127.0.0.1", int(port))) != errno.ECONNREFUSED:
+            raise SystemExit(f"fixture listener {port} was not released")
+PYPROBE
+
+    BZR_FUNC_TLS_PORT=$tls_port tls_fixture_start 1
+    BZR_FUNC_REDHAT_PORT=$redhat_port redhat_shape_start 1
+    [[ $TLS_PORT == "$tls_port" && $REDHAT_SHAPE_PORT == "$redhat_port" &&
+        $REDHAT_SHAPE_LOG != "$previous_log" && -f $previous_log ]] || return 1
+    redhat_shape_stop
+    _tls_cleanup
+)
+
 run_container_fixture() (
     local runtime
     local checkout_id
@@ -3977,6 +4026,13 @@ run_container_fixture() (
         source /work/lib.sh
         $(declare -f assert_equals run_transport_observation_fixture)
         run_transport_observation_fixture
+    "
+    # No unrelated listeners can claim a released port in this network namespace.
+    "$runtime" run --rm --network none --volume "$(pybz_fixture_source_volume "$runtime")" \
+        "$fixture_image" bash -euc "
+        source /work/lib.sh
+        $(declare -f run_controlled_proxy_reuse)
+        run_controlled_proxy_reuse
     "
     package_version=$("$runtime" run --rm "$fixture_image" python -c \
         'from importlib.metadata import version; print(version("python-bugzilla"))')

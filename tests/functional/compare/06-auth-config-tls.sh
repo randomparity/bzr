@@ -2,18 +2,31 @@
 r11_auth_evidence_is() {
     local expected="$1" log="$2" skip="${3:-0}" line="" count=0
     while IFS= read -r line; do
-        [[ $line != *"$BZR_COMPARE_API_KEY"* ]] || return 1
+        if [[ $line == *"$BZR_COMPARE_API_KEY"* ]]; then
+            printf 'r11 auth evidence rejected a fixture key record\n' >&2
+            return 1
+        fi
         if [[ $skip -gt 0 ]]; then
             skip=$((skip - 1))
             continue
         fi
         [[ $line != auth-kind\ * ]] || {
-            [[ $line == "auth-kind $expected count=1" ]] || return 1
+            if [[ $line != "auth-kind $expected count=1" ]]; then
+                printf 'r11 auth evidence rejected an unexpected auth marker\n' >&2
+                return 1
+            fi
             count=$((count + 1))
         }
     done <"$log"
     # The last read can fail at EOF after assigning an unterminated record.
-    [[ -z $line && $count -gt 0 ]]
+    if [[ -n $line ]]; then
+        printf 'r11 auth evidence rejected an incomplete final record\n' >&2
+        return 1
+    fi
+    if [[ $count -eq 0 ]]; then
+        printf 'r11 auth evidence did not include a matching auth marker\n' >&2
+        return 1
+    fi
 }
 r11_adapter_result_is() {
     local operation="$1" input="$2" output="$3" filter="$4"
@@ -38,16 +51,29 @@ r11_proxy_drained() {
     fi
 }
 r11_host_api_key_evidence() {
-    local url=$1 expected=$2 warmup_lines
+    local url=$1 expected=$2 stage warmup_lines=""
     run_bzr config set-server r11-auth --url "$url" \
         --api-key-env BZR_COMPARE_API_KEY --email "$COMPARE_ADMIN_EMAIL"
-    [[ $BZR_EXIT -eq 0 ]] || return 1
-    run_bzr --server r11-auth whoami
-    [[ $BZR_EXIT -eq 0 ]] && r11_proxy_drained "$url" || return 1
-    warmup_lines=$(wc -l <"$REDHAT_SHAPE_LOG") || return 1
-    run_bzr --server r11-auth whoami
-    [[ $BZR_EXIT -eq 0 ]] && r11_proxy_drained "$url" &&
-        r11_auth_evidence_is "$expected" "$REDHAT_SHAPE_LOG" "$warmup_lines"
+    if [[ $BZR_EXIT -ne 0 ]]; then
+        printf 'r11 host configuration failed (exit %s)\n' "$BZR_EXIT" >&2
+        return 1
+    fi
+    for stage in warmup measured; do
+        run_bzr --server r11-auth whoami
+        if [[ $BZR_EXIT -ne 0 ]]; then
+            printf 'r11 host %s whoami failed (exit %s)\n' "$stage" "$BZR_EXIT" >&2
+            return 1
+        fi
+        if ! r11_proxy_drained "$url"; then
+            printf 'r11 host %s drain failed\n' "$stage" >&2
+            return 1
+        fi
+        if [[ $stage == warmup ]] && ! warmup_lines=$(wc -l <"$REDHAT_SHAPE_LOG"); then
+            printf 'r11 host could not record the warmup evidence boundary\n' >&2
+            return 1
+        fi
+    done
+    r11_auth_evidence_is "$expected" "$REDHAT_SHAPE_LOG" "$warmup_lines"
 }
 declare -F r11_api_key_control >/dev/null || r11_api_key_control() {
     local expected request output host_ok=0 pybz_ok=0
@@ -55,8 +81,6 @@ declare -F r11_api_key_control >/dev/null || r11_api_key_control() {
     BZR_FUNC_REDHAT_MODE=bearer-auth redhat_shape_start "$BZ_PORT" --drain-auth || return 1
     if r11_host_api_key_evidence "http://127.0.0.1:$REDHAT_SHAPE_PORT" "$expected"; then
         host_ok=1
-    else
-        printf 'r11 API-key host evidence expected %s; exit=%s\n' "$expected" "$BZR_EXIT" >&2
     fi
     redhat_shape_stop || return 1
     pybz_proxy_start redhat 18080 >/dev/null || return 1
@@ -69,8 +93,6 @@ declare -F r11_api_key_control >/dev/null || r11_api_key_control() {
         pybz_ok=1
     else
         printf 'r11 API-key python-bugzilla evidence expected query; exit=%s\n' "$BZR_EXIT" >&2
-        awk '/^auth-kind / { print "pybz " $0 }' \
-            "$COMPARE_EXCHANGE_DIR/redhat.proxy.log" >&2
     fi
     pybz_proxy_stop redhat || return 1
     [[ $host_ok -eq 1 && $pybz_ok -eq 1 ]]
