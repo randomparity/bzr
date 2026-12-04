@@ -31,9 +31,10 @@ the Rust exit-code type to #1087.
 
 - All five flag help examples use `nameX`. Upload describes the clear status.
   Attachment and bug updates describe clearing an existing flag.
-- Manual paging advances by matched rows displayed. With a positive effective
-  limit, automatic paging advances by rows received until an empty page. A zero
-  or unset effective limit uses a single unbounded request.
+- For each search, an empty page signals the end of manual paging. With a
+  positive effective limit, automatic paging advances by rows received until an
+  empty page. A zero or unset effective limit uses a single unbounded request per
+  search. `bug my` pages each selected category independently.
 - The conversion comment describes conversion without a stale numeric ceiling.
 - `api_code` prose identifies Bugzilla API faults including XML-RPC faults
   represented as API errors. XML-RPC protocol errors can have type `api` without

@@ -403,13 +403,13 @@ persists an order into the saved query.
 is rejected with exit code 7 instead of sending an ambiguous window to Bugzilla.
 
 - **`--offset <N>`** skips the first `N` matches, so a window beyond the first
-  `--limit` is retrievable. Page through a large set by repeating with
-  offsets increased by the rows actually returned; an empty page means there
-  are no more matches.
+  `--limit` is retrievable. In a single search, advance the offset by the
+  number of matches shown. An empty page means there are no more matches.
+  For `bug my`, the offset applies separately to each selected category.
 - **`--paginate`** uses a positive effective limit as the requested page
   size. To account for server-side page size caps, it advances by the number
   of rows the server returns. It emits the full result set after an empty
-  page. A zero or unset effective limit uses a single unbounded request.
+  page. A zero or unset effective limit uses a single unbounded request per search.
   (For `bug my`, each of the assigned/created/CC categories is paged
   independently and the union is de-duplicated.)
 
