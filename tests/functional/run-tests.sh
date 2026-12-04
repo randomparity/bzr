@@ -66,8 +66,8 @@ FUNC_PRIVATE_HYBRID_FILE="$FUNC_CONFIG_DIR/private-hybrid.txt"
 FUNC_PRIVATE_XMLRPC_FILE="$FUNC_CONFIG_DIR/private-xmlrpc.txt"
 
 cleanup() {
-    rm -rf "$FUNC_CONFIG_DIR"
-    _cleanup_tmpfiles
+    rm -rf "$FUNC_CONFIG_DIR" || echo 'WARNING: could not remove functional config directory' >&2
+    _cleanup_tmpfiles || echo 'WARNING: could not release functional capture files' >&2
     # Reclaim the container this run used (ADR 0067). Guarded: the script runs
     # under `set -e` and an EXIT trap must not change the run's exit status.
     # The runtime needs its original configuration even after isolation is removed.
@@ -99,7 +99,7 @@ write_phase_state() {
 }
 
 read_phase_state() {
-    local field value index=0
+    local field value normalized previous index=0 total=0
     local values=()
     for field in "$@"; do
         if ! IFS= read -r -d '' value; then
@@ -108,10 +108,34 @@ read_phase_state() {
         fi
         case "$field" in
             PASS_COUNT|FAIL_COUNT|SKIP_COUNT)
-                if [[ ! $value =~ ^(0|[1-9][0-9]*)$ ]]; then
+                previous=${!field}
+                # Bash 3.2 clamps out-of-range printf values without failing.
+                # Round-trip first so arithmetic only sees representable decimals.
+                if [[ ! $value =~ ^(0|[1-9][0-9]*)$ ]] ||
+                    ! printf -v normalized '%d' "$value" 2>/dev/null ||
+                    [[ $normalized != "$value" ]] ||
+                    ((value < previous || total + value < total)); then
                     echo "ERROR: phase $_phase reported an invalid $field" >&2
                     return 1
-                fi ;;
+                fi
+                total=$((total + value))
+                ;;
+            SEEN_TEST_IDS)
+                if [[ $value != "$SEEN_TEST_IDS"* || $value != *$'\n' ]]; then
+                    echo "ERROR: phase $_phase lost or truncated test ID history" >&2
+                    return 1
+                fi
+                ;;
+            BUG1|BUG2|BUG3|BUG4|RESTRICTED_BUG)
+                if [[ -n $value ]] && {
+                    [[ ! $value =~ ^[1-9][0-9]*$ ]] ||
+                        ! printf -v normalized '%u' "$value" 2>/dev/null ||
+                        [[ $normalized != "$value" ]]
+                }; then
+                    echo "ERROR: phase $_phase reported an invalid $field" >&2
+                    return 1
+                fi
+                ;;
         esac
         values+=("$value")
     done
@@ -145,15 +169,14 @@ for _phase in \
         08-bugs) reported+=(BUG1 BUG2 BUG3 BUG4) ;;
         08e-bugs-restricted-access) reported+=(RESTRICTED_BUG) ;;
     esac
-    : >"$FUNC_CONFIG_DIR/phase-state"
     (
         readonly -a reported
         trap phase_cleanup EXIT
         # shellcheck source=/dev/null
         CURRENT_TEST_GROUP="$_phase"
         source "$SCRIPT_DIR/phases/${_phase}.sh"
-        write_phase_state "${reported[@]}" >"$FUNC_CONFIG_DIR/phase-state"
-    )
+        write_phase_state "${reported[@]}" >&3
+    ) 3>|"$FUNC_CONFIG_DIR/phase-state"
     read_phase_state "${reported[@]}" <"$FUNC_CONFIG_DIR/phase-state"
     if [[ $_phase == 00-build ]]; then export BZR_BIN; fi
 done

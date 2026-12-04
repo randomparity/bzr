@@ -15,14 +15,22 @@ echo "── Phase 18b: Bounded HTTP error output ──────────
 _http_fixture_pid=''
 _http_fixture_port_file=''
 stop_http_fixture() {
+    local result=0
     if [[ -n $_http_fixture_pid ]]; then
-        stop_fixture_process "$_http_fixture_pid" || return 1
-        _http_fixture_pid=''
+        if stop_fixture_process "$_http_fixture_pid"; then
+            _http_fixture_pid=''
+        else
+            result=1
+        fi
     fi
     if [[ -n $_http_fixture_port_file ]]; then
-        rm -f "$_http_fixture_port_file" || return 1
-        _http_fixture_port_file=''
+        if rm -f "$_http_fixture_port_file"; then
+            _http_fixture_port_file=''
+        else
+            result=1
+        fi
     fi
+    return "$result"
 }
 trap 'stop_http_fixture || echo "WARNING: could not release HTTP fixture" >&2; phase_cleanup' EXIT
 

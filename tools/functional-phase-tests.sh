@@ -4,7 +4,15 @@ set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 workspace=$(mktemp -d)
-trap 'rm -r "$workspace"' EXIT
+phase_runner_pid=''
+driver_cleanup() {
+  if [[ -n $phase_runner_pid ]]; then
+    : >"$workspace/trace.release"
+    wait "$phase_runner_pid" 2>/dev/null || :
+  fi
+  rm -r "$workspace"
+}
+trap driver_cleanup EXIT
 runner="$workspace/repo/tests/functional"
 mkdir -p "$runner/phases"
 cp "$root"/tests/functional/{run-tests,lib,container-env}.sh "$runner/"
@@ -28,11 +36,15 @@ cat >"$runner/phases/00-build.sh" <<'SH'
 BZR_BIN=$'path with spaces\n\n'
 export BZR_BIN
 case "$CASE" in
-fatal)
+fatal|configfail|capturefail)
   _tls_cleanup() { echo child-cleanup >>"$TRACE"; return 17; }
   redhat_shape_stop() { echo redhat-cleanup >>"$TRACE"; return 19; }
   exit 23 ;;
 empty) exit 0 ;;
+noclobber) set -C; FUNC_CONFIG_DIR="$TRACE.nonexistent" ;;
+huge) PASS_COUNT=9223372036854775807 ;;
+overflow) SKIP_COUNT=18446744073709551616 ;;
+
 strict) test_begin fatal "fatal assertion"; BZR_EXIT=5; assert_success ;;
 badcounter) trap 'printf "%s\0" wrong 0 0 ids bin >"$FUNC_CONFIG_DIR/phase-state"' EXIT ;;
 short) trap 'printf "%s\0" 1 0 >"$FUNC_CONFIG_DIR/phase-state"' EXIT ;;
@@ -41,7 +53,11 @@ partial) trap 'printf dangling >>"$FUNC_CONFIG_DIR/phase-state"' EXIT ;;
 term)
   trap 'echo child-cleanup >>"$TRACE"' EXIT
   printf 'ready\n' >>"$TRACE"
-  while [[ ! -e $TRACE.release ]]; do sleep 0.02; done ;;
+  for ((tick=0; tick<500; tick++)); do
+    [[ ! -e $TRACE.release ]] || break
+    sleep 0.02
+  done
+  [[ -e $TRACE.release ]] || exit 98 ;;
 esac
 test_begin first "first"; test_pass
 export PRIVATE_EXPORT=leak
@@ -58,7 +74,7 @@ echo next-phase >>"$TRACE"
 [[ $SEEN_TEST_IDS == $'\n00-build/first\n' ]] || exit 1
 BZR_BIN=unauthorized
 test_begin skip "skip"; test_skip example
-if [[ $CASE == counted ]]; then
+if [[ $CASE == counted || $CASE == regressed ]]; then
   test_begin recorded "recorded failure"; test_fail example
   test_begin guarded "guarded assertion"; BZR_EXIT=5
   if assert_success; then exit 26; fi
@@ -67,6 +83,11 @@ SH
 cat >"$runner/phases/08-bugs.sh" <<'SH'
 [[ $BZR_BIN == $'path with spaces\n\n' && $SKIP_COUNT == 1 ]] || exit 1
 BUG1=1 BUG2=2 BUG3='' BUG4=4
+if [[ $CASE == badid ]]; then BUG2=some-alias; fi
+if [[ $CASE == largeid ]]; then BUG2=18446744073709551616; fi
+if [[ $CASE == regressed ]]; then FAIL_COUNT=0; fi
+if [[ $CASE == lostids ]]; then SEEN_TEST_IDS=; fi
+if [[ $CASE == totals ]]; then PASS_COUNT=9223372036854775807; fi
 SH
 cat >"$runner/phases/08e-bugs-restricted-access.sh" <<'SH'
 [[ "$BUG1:$BUG2:$BUG3:$BUG4" == '1:2::4' ]] || exit 1
@@ -77,6 +98,23 @@ cat >"$runner/phases/99-sequences.sh" <<'SH'
 if [[ $CASE == counted ]]; then [[ $FAIL_COUNT == 2 ]] || exit 1; fi
 test_begin last "last"; test_pass
 SH
+# Simulate a failure after deleting each owned resource so the regression itself
+# leaves no captures or config directories behind.
+export REAL_RM
+REAL_RM=$(command -v rm)
+mkdir "$workspace/bin"
+cat >"$workspace/bin/rm" <<'SH'
+#!/bin/bash
+set -eu
+"$REAL_RM" "$@"
+case "$CASE:$1:$2" in
+configfail:-rf:/tmp/bzr-func-config.*|capturefail:-f:/tmp/bzr-func-stdout.*)
+    echo removal-failed >>"$TRACE"; exit 39 ;;
+esac
+SH
+chmod +x "$workspace/bin/rm"
+export PATH="$workspace/bin:$PATH"
+
 run_case() {
   CASE=$1
   local expected=$2 actual=0
@@ -92,13 +130,22 @@ run_case() {
 
 run_case isolation 0
 grep -Eq 'PASSED: 2 +FAILED: 0 +SKIPPED: 7' "$workspace/out"
+run_case noclobber 0
 run_case counted 1
 grep -Eq 'PASSED: 2 +FAILED: 2 +SKIPPED: 7' "$workspace/out"
 run_case fatal 23
 [[ $(sort "$TRACE") == $'child-cleanup\nparent-cleanup\nredhat-cleanup' ]] || exit 1
+for failed_remove in configfail capturefail; do
+  run_case "$failed_remove" 23
+  grep -qx removal-failed "$TRACE"
+done
+for invalid in regressed lostids badid largeid totals; do
+  run_case "$invalid" 1
+  grep -q 'ERROR: phase 08-bugs' "$workspace/err"
+done
 run_case strict 1
 [[ $(cat "$TRACE") == parent-cleanup ]] || exit 1
-for malformed in empty short badcounter extra partial; do
+for malformed in empty short badcounter extra partial huge overflow; do
   run_case "$malformed" 1
   [[ $(cat "$TRACE") == parent-cleanup ]] || exit 1
   grep -q 'ERROR: phase 00-build' "$workspace/err"
@@ -107,22 +154,23 @@ done
 CASE=term
 : >"$TRACE"
 "$BASH" "$runner/run-tests.sh" >"$workspace/out" 2>"$workspace/err" &
-pid=$!
+phase_runner_pid=$!
 for ((attempt = 0; attempt < 250; attempt++)); do
   if grep -qx ready "$TRACE"; then break; fi
-  if ! kill -0 "$pid" 2>/dev/null; then break; fi
+  if ! kill -0 "$phase_runner_pid" 2>/dev/null; then break; fi
   sleep 0.02
 done
 if ! grep -qx ready "$TRACE"; then
   touch "$TRACE.release"
-  wait "$pid" || :
+  wait "$phase_runner_pid" || :
   echo 'TERM fixture did not become ready' >&2
   exit 1
 fi
-kill -TERM "$pid"
+kill -TERM "$phase_runner_pid"
 touch "$TRACE.release"
 status=0
-wait "$pid" || status=$?
+wait "$phase_runner_pid" || status=$?
+phase_runner_pid=''
 [[ $status == 143 && $(cat "$TRACE") == $'ready\nchild-cleanup\nparent-cleanup' ]] || exit 1
 printf 'Functional phase isolation, state, status and cleanup checks passed.\n'
 
@@ -161,6 +209,22 @@ printf 'Functional phase isolation, state, status and cleanup checks passed.\n'
   wait "$TLS_FIXTURE_PID"
   _tls_cleanup
   _tls_cleanup
+  /bin/sleep 60 &
+  ordinary_pid=$!
+  stop_fixture_process "$ordinary_pid" 2>"$workspace/normal-stop.err"
+  if [[ -s "$workspace/normal-stop.err" ]]; then
+    cat "$workspace/normal-stop.err" >&2
+    exit 1
+  fi
+  /bin/sleep 60 &
+  caller_pid=$!
+  (stop_fixture_process "$caller_pid")
+  if ! kill -0 "$caller_pid" 2>/dev/null; then
+    echo 'phase signalled a process owned by its parent' >&2
+    exit 1
+  fi
+  kill "$caller_pid" 2>/dev/null || :
+  wait "$caller_pid" 2>/dev/null || :
   printf 'remaining-cleanup\n' >>"$TRACE"
 )
 grep -qx remaining-cleanup "$TRACE"
@@ -171,6 +235,7 @@ grep -qx remaining-cleanup "$TRACE"
   printf sentinel >"$_http_fixture_port_file"
   /bin/sleep 60 &
   caller_pid=$!
+  trap 'kill "$caller_pid" 2>/dev/null || :; wait "$caller_pid" 2>/dev/null || :' EXIT
   _http_fixture_pid=$caller_pid
   export _http_fixture_pid _http_fixture_port_file
   # shellcheck disable=SC2329 # Called by the sourced phase.
@@ -187,11 +252,19 @@ grep -qx remaining-cleanup "$TRACE"
   (
     # shellcheck source=/dev/null
     source "$root/tests/functional/phases/18b-http-error-preview.sh"
+    # The other resource must be released even if process cleanup reports failure.
+    # shellcheck disable=SC2329 # stop_http_fixture calls this injected failure.
+    stop_fixture_process() { return 39; }
+    _http_fixture_pid=fixture
+    _http_fixture_port_file="$workspace/owned-port"
+    : >"$_http_fixture_port_file"
+    if stop_http_fixture; then exit 1; fi
+    [[ $_http_fixture_pid == fixture && -z $_http_fixture_port_file ]] || exit 1
+    [[ ! -e "$workspace/owned-port" ]] || exit 1
+    _http_fixture_pid=''
   )
   status=0
   kill -0 "$caller_pid" 2>/dev/null && [[ -f "$workspace/caller-file" ]] || status=1
-  kill "$caller_pid" 2>/dev/null || :
-  wait "$caller_pid" 2>/dev/null || :
   exit "$status"
 )
 printf 'TLS teardown and HTTP fixture ownership checks passed.\n'
@@ -238,9 +311,12 @@ for http_case in normal early; do
     exit 1
   }
   while IFS=$'\t' read -r fixture_pid port_file; do
-    if kill -0 "$fixture_pid" 2>/dev/null || [[ -e $port_file ]]; then
-      kill -KILL "$fixture_pid" 2>/dev/null || :
-      printf 'HTTP %s cleanup left a process or its port file\n' "$http_case" >&2
+    if kill -0 "$fixture_pid" 2>/dev/null; then
+      printf 'HTTP %s cleanup left a running fixture process\n' "$http_case" >&2
+      exit 1
+    fi
+    if [[ -e $port_file ]]; then
+      printf 'HTTP %s cleanup left its port file\n' "$http_case" >&2
       exit 1
     fi
   done <"$HTTP_FIXTURES"

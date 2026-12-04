@@ -307,9 +307,8 @@ observe_bzr_transport() {
 
 _cleanup_tmpfiles() {
     rm -f "$BZR_STDOUT" "$BZR_STDOUT_RAW" "$BZR_STDERR"
-    return 0
 }
-trap _cleanup_tmpfiles EXIT
+trap '_cleanup_tmpfiles || echo "WARNING: could not release functional capture files" >&2' EXIT
 
 # Pretty `--json` output is wrapped in the {schema_version, data} envelope (see
 # docs/bzr-cli.md). Project `.data` into $BZR_STDOUT so existing payload
@@ -1451,21 +1450,28 @@ EOF
 
 # Keep ownership until the child exits so a TERM-resistant fixture cannot
 # block cleanup or compete with the next listener.
+fixture_job_active() {
+    local active
+    # jobs filters this shell's own running and stopped children. A PID that
+    # has since been reused by another process is never an ownership token.
+    active=$(jobs -pr; jobs -ps)
+    [[ $'\n'$active$'\n' == *$'\n'"$1"$'\n'* ]]
+}
+
 stop_fixture_process() {
     local pid=$1 attempt=0
-    if kill -0 "$pid" 2>/dev/null; then
+    if fixture_job_active "$pid"; then
         kill "$pid" 2>/dev/null || :
-        while kill -0 "$pid" 2>/dev/null && [[ $attempt -lt 30 ]]; do
+        # Bash 3.2 may announce expected signal termination while polling.
+        while fixture_job_active "$pid" && [[ $attempt -lt 30 ]]; do
             sleep 0.1
             attempt=$((attempt + 1))
-        done
-        if kill -0 "$pid" 2>/dev/null; then
-            kill -KILL "$pid" 2>/dev/null || {
-                if kill -0 "$pid" 2>/dev/null; then
-                    echo "could not stop fixture process $pid" >&2
-                    return 1
-                fi
-            }
+        done 2>/dev/null
+        if fixture_job_active "$pid" && ! kill -KILL "$pid" 2>/dev/null; then
+            if fixture_job_active "$pid"; then
+                echo "could not stop fixture process $pid" >&2
+                return 1
+            fi
         fi
     fi
     wait "$pid" 2>/dev/null || :
