@@ -99,3 +99,5 @@ rejected.
 | [0116](0116-attachment-list-metadata.md) | Request metadata for attachment lists | Accepted |
 | [0118](0118-generate-native-skill-replacement-flow.md) | Generate the skill installer replacement transaction | Proposed |
 | [0120](0120-config-tempfile-ownership.md) | Preserve config paths with one cleanup owner | Accepted |
+| [0122](0122-quiet-output.md) | Scope quiet output to command writers and child stdout | Accepted |
+| [0123](0123-initial-rest-refusal.md) | Classify the first REST authentication refusal | Accepted |
