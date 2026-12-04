@@ -320,8 +320,9 @@ if [[ $_RESTRICTED_HEADER_OK -ne 1 ]]; then
 elif [[ -z "$RESTRICTED_BUG" || -z "$RESTRICTED_DEP_BUG" ]]; then
     test_skip "no restricted bug or dependency edge"
 else
-    run_bzr -vv --api rest --server restricted-header bug links "$RESTRICTED_BUG"
-    if assert_stderr_not_contains "401 received, retrying with alternate auth method" &&
+    RUST_LOG=bzr=debug run_bzr --api rest --server restricted-header bug links "$RESTRICTED_BUG"
+    if assert_stderr_contains "API response" &&
+        assert_stderr_not_contains "401 received, retrying with alternate auth method" &&
         assert_stderr_not_contains "$RESTRICTED_KEY"; then
         if [[ "$BZ_VERSION" == bz53 ]]; then
             if assert_success && assert_json '.[0].id' "$RESTRICTED_DEP_BUG"; then test_pass; fi

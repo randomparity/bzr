@@ -212,12 +212,17 @@ async fn rest_alternate_eligibility_header_read_keeps_the_original_error() {
         .mount(&mock)
         .await;
 
-    let error = test_client(&mock.uri())
+    let mut client = test_client(&mock.uri());
+    client.allow_rest_read_auth_alternate();
+    let error = client
         .search_users("alice", UserDetailLevel::Basic)
         .await
         .unwrap_err();
     assert!(matches!(error, BzrError::Api { code: 410, .. }));
-    assert_eq!(mock.received_requests().await.unwrap().len(), 1);
+    let requests = mock.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].headers.contains_key(AUTH_HEADER_NAME));
+    assert!(has_no_auth_query_param(&requests[0]));
 }
 
 #[tokio::test]
@@ -266,6 +271,30 @@ async fn rest_alternate_eligibility_requires_known_read_and_get_or_head() {
     let head = client.apply_auth(client.http.head(&url));
     assert_eq!(client.send_read(head).await.unwrap().status(), 200);
     assert_eq!(mock.received_requests().await.unwrap().len(), 5);
+}
+
+#[tokio::test]
+async fn rest_alternate_eligibility_keeps_a_non_replayable_request_single_send() {
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(query_param(AUTH_QUERY_PARAM, "test-key"))
+        .and(has_no_auth_header)
+        .respond_with(login_required())
+        .expect(1)
+        .mount(&mock)
+        .await;
+
+    let mut client = test_client_with_rest_alternate(&mock.uri());
+    client.set_retry_max(1);
+    let body = reqwest::Body::wrap(reqwest::Body::from("fixture"));
+    let builder = client.http.get(client.url("version")).body(body);
+    let request = client.apply_auth(builder);
+    assert!(request.try_clone().is_none());
+    let error = client.send_read(request).await.unwrap_err();
+
+    assert!(matches!(error, BzrError::Api { code: 410, message }
+        if message == "You must log in"));
+    assert_eq!(mock.received_requests().await.unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -328,6 +357,41 @@ async fn auth_fallback_query_param_to_header_on_401() {
         .unwrap();
     assert_eq!(users.len(), 1);
     assert_eq!(users[0].name.as_deref(), Some("bob@example.com"));
+}
+
+#[tokio::test]
+async fn rest_alternate_once_survives_an_earlier_transient_retry() {
+    let mock = MockServer::start().await;
+    Mock::given(query_param(AUTH_QUERY_PARAM, "test-key"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "0"))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&mock)
+        .await;
+    Mock::given(query_param(AUTH_QUERY_PARAM, "test-key"))
+        .respond_with(login_required())
+        .expect(1)
+        .mount(&mock)
+        .await;
+    Mock::given(wiremock::matchers::header(AUTH_HEADER_NAME, "test-key"))
+        .and(has_no_auth_query_param)
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"users": []})))
+        .expect(1)
+        .mount(&mock)
+        .await;
+
+    let mut client = test_client_with_rest_alternate(&mock.uri());
+    client.set_retry_max(1);
+    let users = client
+        .search_users("fixture", UserDetailLevel::Basic)
+        .await
+        .unwrap();
+    assert!(users.is_empty());
+    let requests = mock.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(has_no_auth_header(&requests[0]));
+    assert!(has_no_auth_header(&requests[1]));
+    assert!(has_no_auth_query_param(&requests[2]));
 }
 
 #[tokio::test]
