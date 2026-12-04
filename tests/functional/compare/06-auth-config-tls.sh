@@ -1,7 +1,11 @@
 #!/bin/bash
 r11_auth_evidence_is() {
-    local expected="$1" log="$2" line count=0
+    local expected="$1" log="$2" skip="${3:-0}" line count=0
     while IFS= read -r line; do
+        if [[ $skip -gt 0 ]]; then
+            skip=$((skip - 1))
+            continue
+        fi
         [[ $line != *"$BZR_COMPARE_API_KEY"* ]] || return 1
         [[ $line != auth-kind\ * ]] || {
             [[ $line == "auth-kind $expected count=1" ]] || return 1
@@ -23,17 +27,32 @@ r11_expected_bzr_auth_kind() {
     *) return 2 ;;
     esac
 }
+r11_proxy_drained() {
+    local status
+    status=$(curl --disable --noproxy '*' --silent --show-error --max-time 35 \
+        --output /dev/null --write-out '%{http_code}' "$1/_bzr_drain") || return 1
+    if [[ $status != 204 ]]; then
+        printf 'r11 host proxy drain expected HTTP 204, received %s\n' "$status" >&2
+        return 1
+    fi
+}
+r11_host_api_key_evidence() {
+    local url=$1 expected=$2 warmup_lines
+    run_bzr config set-server r11-auth --url "$url" \
+        --api-key-env BZR_COMPARE_API_KEY --email "$COMPARE_ADMIN_EMAIL"
+    [[ $BZR_EXIT -eq 0 ]] || return 1
+    run_bzr --server r11-auth whoami
+    [[ $BZR_EXIT -eq 0 ]] && r11_proxy_drained "$url" || return 1
+    warmup_lines=$(wc -l <"$REDHAT_SHAPE_LOG") || return 1
+    run_bzr --server r11-auth whoami
+    [[ $BZR_EXIT -eq 0 ]] && r11_proxy_drained "$url" &&
+        r11_auth_evidence_is "$expected" "$REDHAT_SHAPE_LOG" "$warmup_lines"
+}
 declare -F r11_api_key_control >/dev/null || r11_api_key_control() {
     local expected request output host_ok=0 pybz_ok=0
     expected=$(r11_expected_bzr_auth_kind "$BZ_VERSION") || return 1
-    BZR_FUNC_REDHAT_MODE=bearer-auth redhat_shape_start "$BZ_PORT" || return 1
-    run_bzr config set-server r11-auth --url "http://127.0.0.1:${REDHAT_SHAPE_PORT}" \
-        --api-key-env BZR_COMPARE_API_KEY --email "$COMPARE_ADMIN_EMAIL"
-    [[ $BZR_EXIT -ne 0 ]] || run_bzr --server r11-auth whoami
-    redhat_shape_stop || return 1
-    BZR_FUNC_REDHAT_MODE=bearer-auth redhat_shape_start "$BZ_PORT" || return 1
-    run_bzr --server r11-auth whoami
-    if [[ $BZR_EXIT -eq 0 ]] && r11_auth_evidence_is "$expected" "$REDHAT_SHAPE_LOG"; then
+    BZR_FUNC_REDHAT_MODE=bearer-auth redhat_shape_start "$BZ_PORT" --drain-auth || return 1
+    if r11_host_api_key_evidence "http://127.0.0.1:$REDHAT_SHAPE_PORT" "$expected"; then
         host_ok=1
     else
         printf 'r11 API-key host evidence expected %s; exit=%s\n' "$expected" "$BZR_EXIT" >&2

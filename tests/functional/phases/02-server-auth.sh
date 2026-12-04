@@ -214,16 +214,40 @@ run_bzr_raw --help
 if assert_success && assert_stdout_contains "Bugzilla 5.0/5.2 whoami fallback" &&
   assert_stdout_contains "5.3+/BMO-derived"; then test_pass; fi
 
-test_begin "proxy-default-ports-stay-distinct-near-limit" "proxy default ports stay valid and distinct near the limit"
-_HIGH_BACKEND_PORT=65000
-_TLS_DEFAULT_PORT=$(functional_proxy_default_port "$_HIGH_BACKEND_PORT" 1000)
-_REDHAT_DEFAULT_PORT=$(functional_proxy_default_port "$_HIGH_BACKEND_PORT" 2000)
-if [[ $_TLS_DEFAULT_PORT -eq 64000 && $_REDHAT_DEFAULT_PORT -eq 63000 ]]; then
+test_begin "parallel-host-proxy-ports" "overlapping host proxies use distinct listening ports"
+if ! tls_tools_available; then
+    test_skip "TLS proxy tools not available"
+elif (
+    unset BZR_FUNC_TLS_PORT BZR_FUNC_REDHAT_PORT
+    _PROXY_CONFIG_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/proxy-ports.XXXXXX") || exit 1
+    trap 'redhat_shape_stop || :; _tls_cleanup' EXIT
+    FUNC_CONFIG_DIR="$_PROXY_CONFIG_DIR" tls_fixture_start "$BZ_PORT" &&
+        FUNC_CONFIG_DIR="$_PROXY_CONFIG_DIR" redhat_shape_start "$BZ_PORT" || exit 1
+    _FIRST_TLS_PORT=$TLS_PORT
+    _FIRST_REDHAT_PORT=$REDHAT_SHAPE_PORT
+    (
+        # shellcheck disable=SC2034 # the helpers read this subshell's ownership state
+        TLS_FIXTURE_DIR="" TLS_FIXTURE_PID="" REDHAT_SHAPE_PID=""
+        _PEER_CONFIG_DIR=$(mktemp -d "$_PROXY_CONFIG_DIR/peer.XXXXXX") || exit 1
+        trap 'redhat_shape_stop || :; _tls_cleanup' EXIT
+        FUNC_CONFIG_DIR="$_PEER_CONFIG_DIR" tls_fixture_start "$BZ_PORT" &&
+            FUNC_CONFIG_DIR="$_PEER_CONFIG_DIR" redhat_shape_start "$BZ_PORT" || exit 1
+        [[ $TLS_PORT != "$_FIRST_TLS_PORT" && $REDHAT_SHAPE_PORT != "$_FIRST_REDHAT_PORT" ]] ||
+            exit 1
+        curl --disable --noproxy '*' -fsS --max-time 5 --cacert "$TLS_CA_CERT" \
+            "https://127.0.0.1:$TLS_PORT/rest/version" >/dev/null &&
+            curl --disable --noproxy '*' -fsS --max-time 5 \
+                "http://127.0.0.1:$REDHAT_SHAPE_PORT/rest/version" >/dev/null
+    ) || exit 1
+    curl --disable --noproxy '*' -fsS --max-time 5 --cacert "$TLS_CA_CERT" \
+        "https://127.0.0.1:$TLS_PORT/rest/version" >/dev/null &&
+        curl --disable --noproxy '*' -fsS --max-time 5 \
+            "http://127.0.0.1:$REDHAT_SHAPE_PORT/rest/version" >/dev/null
+); then
     test_pass
 else
-    test_fail "derived proxy ports must be valid and distinct"
+    test_fail "overlapping host proxies did not serve on distinct listening ports"
 fi
-unset _HIGH_BACKEND_PORT _TLS_DEFAULT_PORT _REDHAT_DEFAULT_PORT
 
 test_begin "credentialless-server-extension-order" "credentialless server info sorts two extensions"
 if BZR_FUNC_REDHAT_MODE=server-capabilities redhat_shape_start "$BZ_PORT"; then
