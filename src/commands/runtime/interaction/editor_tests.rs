@@ -70,7 +70,7 @@ fn fake_editor_executable_is_owner_only() {
 
 #[test]
 fn launch_returns_post_edit_content_via_fake_editor() {
-    let _guard = crate::ENV_LOCK.blocking_lock();
+    let lock = crate::ENV_LOCK.blocking_lock();
     #[cfg(unix)]
     let contents = r#"#!/bin/sh
 set -eu
@@ -89,9 +89,7 @@ printf '%s' "$1" > "$0.draft-path"
     );
     let (script_dir, script) = install_fake_editor(contents);
 
-    let prev = std::env::var("EDITOR").ok();
-    // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
-    unsafe { std::env::set_var("EDITOR", &script) };
+    let _editor = crate::test_helpers::ScopedEditor::replace(&lock, Some(script.as_os_str()));
 
     let result = super::launch("initial body\n", "test launch").unwrap();
     let expected = if cfg!(windows) {
@@ -101,14 +99,6 @@ printf '%s' "$1" > "$0.draft-path"
     };
     assert_eq!(result, expected);
 
-    // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
-    unsafe {
-        if let Some(p) = prev {
-            std::env::set_var("EDITOR", p);
-        } else {
-            std::env::remove_var("EDITOR");
-        }
-    }
     let draft = std::fs::read_to_string(script_dir.path().join("editor.draft-path")).unwrap();
     // create_tempfile puts drafts directly in temp_dir; Rust preserves the Unicode root.
     #[cfg(windows)]
@@ -120,25 +110,16 @@ printf '%s' "$1" > "$0.draft-path"
 
 #[test]
 fn launch_error_names_editor_command() {
-    let _guard = crate::ENV_LOCK.blocking_lock();
+    let lock = crate::ENV_LOCK.blocking_lock();
     let missing_editor =
         std::env::temp_dir().join(format!("bzr-missing-editor-{}", std::process::id()));
-    let prev = std::env::var("EDITOR").ok();
-    // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
-    unsafe { std::env::set_var("EDITOR", &missing_editor) };
+    let _editor =
+        crate::test_helpers::ScopedEditor::replace(&lock, Some(missing_editor.as_os_str()));
 
     let err = super::launch("initial\n", "test-missing-editor")
         .unwrap_err()
         .to_string();
 
-    // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
-    unsafe {
-        if let Some(p) = prev {
-            std::env::set_var("EDITOR", p);
-        } else {
-            std::env::remove_var("EDITOR");
-        }
-    }
     let missing_editor = missing_editor.to_string_lossy();
 
     assert!(
@@ -149,7 +130,7 @@ fn launch_error_names_editor_command() {
 
 #[test]
 fn launch_propagates_editor_failure_as_input_validation() {
-    let _guard = crate::ENV_LOCK.blocking_lock();
+    let lock = crate::ENV_LOCK.blocking_lock();
     #[cfg(unix)]
     let contents = "#!/bin/sh\nprintf '%s' \"$1\" > \"$0.draft-path\"\nexit 1\n";
     #[cfg(windows)]
@@ -160,9 +141,7 @@ fn launch_propagates_editor_failure_as_input_validation() {
     );
     let (script_dir, script) = install_fake_editor(contents);
 
-    let prev = std::env::var("EDITOR").ok();
-    // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
-    unsafe { std::env::set_var("EDITOR", &script) };
+    let _editor = crate::test_helpers::ScopedEditor::replace(&lock, Some(script.as_os_str()));
 
     let result = super::launch("initial\n", "test fail");
     let draft = std::fs::read_to_string(script_dir.path().join("editor.draft-path")).unwrap();
@@ -186,14 +165,6 @@ fn launch_propagates_editor_failure_as_input_validation() {
         super::launch("initial\n", "test-failed-cleanup")
     });
 
-    // SAFETY: ENV_LOCK guarantees no other thread is reading or writing the environment for the lifetime of `_guard`.
-    unsafe {
-        if let Some(p) = prev {
-            std::env::set_var("EDITOR", p);
-        } else {
-            std::env::remove_var("EDITOR");
-        }
-    }
     assert!(!draft.exists());
     for result in [result, cleanup_failure] {
         let err = result.unwrap_err();
