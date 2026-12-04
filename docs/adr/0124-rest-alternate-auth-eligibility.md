@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed for #1071. The operator approved the policy. Implementation awaits separate approval.
+Accepted (2026-12-04). The operator approved the reviewed design for #1071.
 
 ## Context
 
