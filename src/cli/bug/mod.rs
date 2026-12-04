@@ -61,12 +61,12 @@ pub(crate) struct PageArgs {
     /// Skip the first N matching bugs (manual paging past `--limit`).
     ///
     /// Repeat the search with increasing offsets. An empty page means there are
-    /// no more matches. This option is mutually exclusive with
-    /// `--paginate`. A nonzero offset cannot be combined with `--limit 0`,
-    /// because zero means an unbounded search.
+    /// no more matches. This option is mutually exclusive with `--paginate`.
+    /// A nonzero offset cannot be combined with `--limit 0`, because zero means
+    /// an unbounded search.
     #[arg(long, value_name = "N", conflicts_with = "paginate")]
     pub offset: Option<u32>,
-    /// Retrieve every matching page, looping internally past `--limit`.
+    /// Fetch successive pages when the effective limit is positive.
     ///
     /// With a positive effective limit, bzr uses it as the requested page size.
     /// It advances by the number of rows received until the server returns an

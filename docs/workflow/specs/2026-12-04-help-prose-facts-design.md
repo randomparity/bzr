@@ -36,9 +36,8 @@ the Rust exit-code type to #1087.
   empty page. A zero or unset effective limit uses a single unbounded request per
   search. `bug my` pages each selected category independently.
 - The conversion comment describes conversion without a stale numeric ceiling.
-- `api_code` prose identifies Bugzilla API faults including XML-RPC faults
-  represented as API errors. XML-RPC protocol errors can have type `api` without
-  an `api_code`.
+- `api_code` describes Bugzilla API faults, the XML-RPC fault struct fallback
+  code `-1`, and XML-RPC protocol errors with type `api` and no fault code.
 
 ## Validation
 
