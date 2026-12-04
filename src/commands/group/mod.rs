@@ -66,8 +66,8 @@ pub(crate) fn capabilities(action: &GroupAction) -> CommandCapabilities {
         }
         GroupAction::AddUser { .. } => CommandCapabilities::authenticated("group add-user"),
         GroupAction::RemoveUser { .. } => CommandCapabilities::authenticated("group remove-user"),
-        GroupAction::Create { .. } => CommandCapabilities::dry_run_mutation("group create"),
-        GroupAction::Update { .. } => CommandCapabilities::dry_run_mutation("group update"),
+        GroupAction::Create { .. } => CommandCapabilities::GROUP_CREATE,
+        GroupAction::Update { .. } => CommandCapabilities::GROUP_UPDATE,
     }
 }
 
