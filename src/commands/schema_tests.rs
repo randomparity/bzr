@@ -662,6 +662,15 @@ fn dry_run_result_schema_allows_admin_resources() {
 
 // ── Resource object types ────────────────────────────────────────────
 
+fn assert_resource_conforms(name: &str, resource: &impl serde::Serialize) {
+    let value = to_value(resource);
+    assert_conforms(name, &value);
+    assert!(
+        schema_accepts(name, &value),
+        "{name} schema rejected {value}"
+    );
+}
+
 #[test]
 fn resource_schemas_accept_sparse_serialization() {
     let id_only = json!({"id": 1});
@@ -726,11 +735,27 @@ fn resource_schema_rejects_invalid_values_in_type_unions() {
 #[test]
 fn resource_schema_accepts_fractional_bug_hours() {
     let bug = serialized_fixture::<crate::types::Bug>(json!({
-        "id": 1, "estimated_time": 2.5, "remaining_time": 0.25,
+        "id": 1, "summary": "A bug", "status": "NEW",
+        "estimated_time": 2.5, "remaining_time": 0.25,
     }));
     assert_eq!(bug["estimated_time"], json!(2.5));
     assert_eq!(bug["remaining_time"], json!(0.25));
     assert!(schema_accepts("bug", &bug));
+}
+
+#[test]
+fn product_conforms() {
+    let product: Product = serde_json::from_value(json!({
+        "id": 1, "name": "core", "description": "d", "is_active": true,
+        "components": [{
+            "id": 2, "name": "backend", "description": "c", "is_active": false,
+            "default_assignee": "a@b.c"
+        }],
+        "versions": [{"id": 3, "name": "2.0", "sort_key": -1, "is_active": true}],
+        "milestones": [{"id": 4, "name": "future", "sort_key": 1, "is_active": false}],
+    }))
+    .unwrap();
+    assert_resource_conforms("product", &product);
 }
 
 #[test]
@@ -782,7 +807,7 @@ fn comment_conforms() {
         "tags": ["needs-info", "follow-up"],
     }))
     .unwrap();
-    assert_conforms("comment", &to_value(&comment));
+    assert_resource_conforms("comment", &comment);
 }
 
 #[test]
@@ -853,7 +878,7 @@ fn attachment_conforms() {
         "data": "aGVsbG8=",
     }))
     .unwrap();
-    assert_conforms("attachment", &to_value(&attachment));
+    assert_resource_conforms("attachment", &attachment);
 }
 
 #[test]
@@ -976,7 +1001,7 @@ fn component_conforms() {
         "default_assignee": "a@b.c",
     }))
     .unwrap();
-    assert_conforms("component", &to_value(&component));
+    assert_resource_conforms("component", &component);
 }
 
 #[test]
@@ -986,7 +1011,7 @@ fn classification_conforms() {
         "products": [{"id": 2, "name": "p", "description": "pd"}],
     }))
     .unwrap();
-    assert_conforms("classification", &to_value(&classification));
+    assert_resource_conforms("classification", &classification);
 }
 
 #[test]
@@ -1029,7 +1054,7 @@ fn user_conforms() {
         "can_login": true,
     }))
     .unwrap();
-    assert_conforms("user", &to_value(&user));
+    assert_resource_conforms("user", &user);
 }
 
 #[test]
@@ -1039,7 +1064,7 @@ fn group_conforms() {
         "membership": [{"id": 2, "name": "alice", "real_name": "Alice", "email": "a@b.c"}],
     }))
     .unwrap();
-    assert_conforms("group", &to_value(&group));
+    assert_resource_conforms("group", &group);
 }
 
 #[test]
