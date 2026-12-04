@@ -509,19 +509,12 @@ pub fn write_bug_adjacency<W: Write + ?Sized>(
     out: &mut W,
 ) {
     disable_color_for_tests();
-    normalize_bug_adjacency(result);
+    for bug in &mut result.bugs {
+        bug.canonicalize_relations();
+    }
     match format {
         OutputFormat::Json | OutputFormat::Ndjson => write_json_family(result, format, out),
         OutputFormat::Table => write_bug_adjacency_table(result, width, out),
-    }
-}
-
-fn normalize_bug_adjacency(result: &mut BugAdjacencyResult) {
-    for bug in &mut result.bugs {
-        bug.blocks.sort_unstable();
-        bug.blocks.dedup();
-        bug.depends_on.sort_unstable();
-        bug.depends_on.dedup();
     }
 }
 

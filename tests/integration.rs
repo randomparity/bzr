@@ -1687,6 +1687,98 @@ async fn dispatch_cli_with_io(
 }
 
 #[tokio::test]
+async fn dispatch_caller_releases_redaction_context_between_calls() {
+    use bzr::error::{clear_error_redaction_context, BzrError};
+    use wiremock::matchers::header;
+
+    let primary_key = "fixture-redaction-primary";
+    let secondary_key = "fixture-redaction-secondary";
+    let mock = wiremock::MockServer::start().await;
+    let (tmp, _) = setup_empty_isolated_env();
+    let config_path = write_config_to(
+        &tmp,
+        &format!(
+            r#"
+default_server = "primary"
+
+[servers.primary]
+url = "{url}"
+api_key = "{primary_key}"
+auth_method = "header"
+auth_method_source = "{auth_source}"
+api_mode = "rest"
+
+[servers.secondary]
+url = "{url}"
+api_key = "{secondary_key}"
+auth_method = "header"
+auth_method_source = "{auth_source}"
+api_mode = "rest"
+"#,
+            url = mock.uri(),
+            auth_source = bzr::config::AUTH_METHOD_SOURCE_DETECTED,
+        ),
+    );
+    let masking_probe = |key: &str| BzrError::Api {
+        code: 32000,
+        message: format!("Synthetic diagnostic {key}"),
+    };
+
+    for (server, key) in [("primary", primary_key), ("secondary", secondary_key)] {
+        Mock::given(method("GET"))
+            .and(path("/rest/bug/42"))
+            .and(header("X-BUGZILLA-API-KEY", key))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "error": true,
+                "code": 32000,
+                "message": format!("Synthetic diagnostic {key}"),
+            })))
+            .expect(1)
+            .mount(&mock)
+            .await;
+
+        let (result, _) = dispatch_cli_with_output(
+            Some(&config_path),
+            &["bzr", "--server", server, "bug", "view", "42"],
+        )
+        .await;
+        let rendered = result.unwrap_err().to_string();
+        clear_error_redaction_context();
+
+        assert_eq!(
+            rendered,
+            "Bugzilla API error: Synthetic diagnostic [REDACTED] (code 32000)"
+        );
+        assert!(masking_probe(key).to_string().contains(key));
+    }
+
+    Mock::given(method("GET"))
+        .and(path("/rest/whoami"))
+        .and(header("X-BUGZILLA-API-KEY", secondary_key))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": 1,
+            "name": "fixture-user"
+        })))
+        .expect(1)
+        .mount(&mock)
+        .await;
+
+    let (result, output) = dispatch_cli_with_output(
+        Some(&config_path),
+        &["bzr", "--server", "secondary", "whoami"],
+    )
+    .await;
+    result.unwrap();
+    assert_eq!(
+        bzr::test_helpers::json_envelope_data(&output)["name"],
+        "fixture-user"
+    );
+    assert!(masking_probe(secondary_key)
+        .to_string()
+        .contains(secondary_key));
+}
+
+#[tokio::test]
 async fn e2e_bug_list_via_cli_args() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
 
@@ -2184,6 +2276,107 @@ async fn e2e_query_list_via_cli_args() {
 
     let result = dispatch_cli(Some(&config_path), &["bzr", "--json", "query", "list"]).await;
     assert!(result.is_ok(), "e2e query list: {result:?}");
+}
+
+#[tokio::test]
+async fn saved_resource_delete_isolates_namespaces() {
+    for (deleted, retained, field, value) in [
+        ("query", "template", "product", "Widget"),
+        ("template", "query", "quicksearch", "crash"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = write_config_to(
+            &tmp,
+            "[queries.demo]\nquicksearch = 'crash'\n[templates.demo]\nproduct = 'Widget'\n",
+        );
+        dispatch_cli(Some(&config), &["bzr", deleted, "delete", "demo"])
+            .await
+            .unwrap();
+        let (result, output) =
+            dispatch_cli_with_output(Some(&config), &["bzr", "--json", retained, "show", "demo"])
+                .await;
+        result.unwrap();
+        assert_eq!(bzr::test_helpers::json_envelope_data(&output)[field], value);
+    }
+}
+
+#[tokio::test]
+async fn saved_resource_delete_preserves_validation_order_and_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let initial = "[servers.bad]\nurl = 'https://example.test'\ntls_insecure_acknowledged = true\n\
+                   [queries.demo]\nquicksearch = 'crash'\n[templates.demo]\nproduct = 'Widget'\n";
+    let config = write_config_to(&tmp, initial);
+    for kind in ["query", "template"] {
+        for (operation, name, reason) in [
+            ("delete", "unknown", format!("{kind} 'unknown' not found")),
+            (
+                "delete",
+                "demo",
+                "tls_insecure_acknowledged requires tls_insecure".into(),
+            ),
+            (
+                "show",
+                "unknown",
+                "tls_insecure_acknowledged requires tls_insecure".into(),
+            ),
+        ] {
+            let (result, out) =
+                dispatch_cli_with_output(Some(&config), &["bzr", kind, operation, name]).await;
+            let err = result.unwrap_err();
+            assert_eq!(err.exit_code(), 3);
+            assert!(err.to_string().contains(&reason), "{err}");
+            assert!(out.is_empty());
+            assert_eq!(std::fs::read_to_string(&config).unwrap(), initial);
+        }
+    }
+}
+
+#[tokio::test]
+async fn user_list_detail_controls_request_and_table_for_both_commands() {
+    for group in [false, true] {
+        for detailed in [false, true] {
+            let (mock, _tmp, config) = setup_isolated_env().await;
+            let fields = if detailed {
+                "id,name,real_name,email,can_login,groups"
+            } else {
+                "id,name,real_name,email,groups"
+            };
+            let mut request = Mock::given(method("GET"))
+                .and(path("/rest/user"))
+                .and(query_param("include_fields", fields));
+            let mut argv = if group {
+                request = request
+                    .and(query_param("groups", "admin"))
+                    .and(query_param("match", "*"));
+                vec![
+                    "bzr",
+                    "--output",
+                    "table",
+                    "group",
+                    "list-users",
+                    "--group",
+                    "admin",
+                ]
+            } else {
+                request = request.and(query_param("match", "alice"));
+                vec!["bzr", "--output", "table", "user", "search", "alice"]
+            };
+            if detailed {
+                argv.push("--details");
+            }
+            request
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "users": [{"id": 1, "name": "alice", "can_login": true}]
+                })))
+                .expect(1)
+                .mount(&mock)
+                .await;
+            let (result, table) = dispatch_cli_with_output(Some(&config), &argv).await;
+            result.unwrap();
+            assert!(table.contains("alice"), "{table}");
+            assert_eq!(table.contains("CAN LOGIN"), detailed, "{table}");
+        }
+    }
 }
 
 // ── CLI parsing: --version / --help exit paths ───────────────────────
@@ -2744,6 +2937,41 @@ async fn json_output_carries_exactly_one_envelope() {
         let (result, output) = dispatch_cli_with_output(Some(&config_path), &args).await;
         assert!(result.is_ok(), "{args:?} should succeed: {result:?}");
         assert_single_envelope(&output);
+    }
+}
+
+#[tokio::test]
+async fn schema_cli_publishes_all_checked_in_documents() {
+    let schema_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("schemas");
+    let mut expected_names = Vec::new();
+    for entry in std::fs::read_dir(&schema_dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "json")
+        {
+            expected_names.push(path.file_stem().unwrap().to_str().unwrap().to_owned());
+        }
+    }
+    expected_names.sort_unstable();
+
+    let (result, output) = dispatch_cli_with_output(None, &["bzr", "schema", "--json"]).await;
+    result.expect("list the published schemas");
+    let names: Vec<String> =
+        serde_json::from_value(bzr::test_helpers::json_envelope_data(&output)).unwrap();
+    assert_eq!(
+        names,
+        expected_names,
+        "schema registry differs from the JSON files in {}",
+        schema_dir.display()
+    );
+
+    for name in expected_names {
+        let path = schema_dir.join(format!("{name}.json"));
+        let expected_body = std::fs::read_to_string(&path).unwrap();
+        let (result, body) = dispatch_cli_with_output(None, &["bzr", "schema", &name]).await;
+        assert!(result.is_ok(), "schema {name} should succeed: {result:?}");
+        assert_eq!(body, expected_body, "schema {name} differs from its file");
     }
 }
 

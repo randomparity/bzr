@@ -119,11 +119,7 @@ async fn collect_one(
     bugs: &mut BTreeMap<u64, BugAdjacencyBug>,
 ) -> Result<CachedOutcome> {
     match client.get_bug_adjacency(requested).await? {
-        Ok(mut bug) => {
-            bug.blocks.sort_unstable();
-            bug.blocks.dedup();
-            bug.depends_on.sort_unstable();
-            bug.depends_on.dedup();
+        Ok(bug) => {
             let id = bug.id;
             bugs.entry(id).or_insert(bug);
             Ok(CachedOutcome::Success(id))

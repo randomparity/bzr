@@ -41,10 +41,6 @@ pub(crate) fn register_active_credential(credential: &str) {
     }
 }
 
-pub(crate) fn register_active_api_key(api_key: &str) {
-    register_active_credential(api_key);
-}
-
 #[cfg(test)]
 pub(crate) struct ActiveApiKeyTestGuard {
     previous: Option<String>,

@@ -279,6 +279,7 @@ pub(super) async fn handle(
                     "--from-json: empty array, nothing to update".into(),
                 ));
             }
+            super::update::validate_unique_ids(entries.iter().filter_map(|entry| entry.id))?;
             let mut requests = Vec::with_capacity(entries.len());
             for (index, entry) in entries.into_iter().enumerate() {
                 requests.push(build_array_request(entry, args, index, &extra)?);

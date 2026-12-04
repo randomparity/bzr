@@ -1,10 +1,11 @@
 # 18d-dependency-analysis
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
-# orchestrator preamble plus SKILLS_PROJECT from phase 18c.
+# orchestrator preamble and the skill tree installed by phase 18c.
 # shellcheck shell=bash
 
 echo "── Phase 18d: Installed dependency analysis ──────────────"
 
+SKILLS_PROJECT="$FUNC_CONFIG_DIR/skills-project"
 _DA_SKILL_ROOT="$SKILLS_PROJECT/.agents/skills/bzr-dependency-analysis"
 _DA_SKILL_ROOT_CANONICAL=$(cd "$_DA_SKILL_ROOT" && pwd -P)
 _DA_COLLECT="$_DA_SKILL_ROOT/scripts/collect.py"
@@ -596,6 +597,10 @@ for _DA_ADJ_MODE in rest xmlrpc; do
       {requested: "'"$_DA_ROOT"'", bug_id: '"$_DA_ROOT"'},
       {requested: "'"$_DA_ALIAS"'", bug_id: '"$_DA_LEFT"'}
     ]' 'true' &&
+    assert_json 'all(.bugs[]; keys == [
+      "assigned_to", "blocks", "depends_on", "id", "last_change_time", "product",
+      "resolution", "status", "summary", "target_milestone", "version"
+    ])' 'true' &&
     assert_json '[.bugs[].id] == (['"$_DA_ROOT"', '"$_DA_LEFT"'] | sort)' 'true'; then
     test_pass
   fi
@@ -760,7 +765,6 @@ _DA_PRODUCTION_POLICY_FAILURE_ERROR="$FUNC_CONFIG_DIR/dependency-production-poli
 _DA_PRODUCTION_POLICY="$FUNC_CONFIG_DIR/dependency-production-policy.json"
 _DA_PRODUCTION_POLICY_REJECT="$FUNC_CONFIG_DIR/dependency-production-policy-reject.json"
 if redhat_shape_start "$BZ_PORT"; then
-  trap 'cleanup; redhat_shape_stop' EXIT
   _DA_PRODUCTION_POLICY_URL="http://127.0.0.1:${REDHAT_SHAPE_PORT}"
   printf '\n[servers.dependency-production-policy]\nurl = "%s"\napi_mode = "rest"\n' \
     "$_DA_PRODUCTION_POLICY_URL" >>"$_DA_CONFIG"
@@ -845,7 +849,6 @@ if redhat_shape_start "$BZ_PORT"; then
   fi
 
   redhat_shape_stop || _DA_PRODUCTION_POLICY_OK=0
-  trap cleanup EXIT
 else
   test_begin "production-policy-proxy-start-failed" "production-policy proxy rejects the legacy termless preflight"
   test_fail "production-policy proxy did not become ready: $REDHAT_SHAPE_LOG"

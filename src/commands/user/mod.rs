@@ -10,6 +10,20 @@ mod create;
 mod search;
 mod update;
 
+pub(super) fn list_projection(
+    projection_args: &crate::cli::ProjectionArgs,
+    ctx: &CommandContext,
+    w: &mut Writers<'_>,
+) -> Result<crate::validation::fields::FieldProjection> {
+    crate::validation::fields::projection_for(
+        ctx.format(),
+        projection_args.fields.as_deref(),
+        projection_args.exclude_fields.as_deref(),
+        crate::types::user::BUGZILLA_USER_FIELDS,
+        w.err,
+    )
+}
+
 pub(crate) async fn execute(
     action: &UserAction,
     ctx: &CommandContext,
@@ -62,8 +76,8 @@ pub(crate) async fn execute(
 pub(crate) fn capabilities(action: &UserAction) -> CommandCapabilities {
     match action {
         UserAction::Search { .. } => CommandCapabilities::anonymous(),
-        UserAction::Create { .. } => CommandCapabilities::dry_run_mutation("user create"),
-        UserAction::Update { .. } => CommandCapabilities::dry_run_mutation("user update"),
+        UserAction::Create { .. } => CommandCapabilities::USER_CREATE,
+        UserAction::Update { .. } => CommandCapabilities::USER_UPDATE,
     }
 }
 

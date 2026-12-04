@@ -12,5 +12,6 @@ pub mod input;
 pub mod interaction;
 pub mod invocation;
 pub(crate) mod mutation;
+pub(crate) mod saved;
 pub(crate) mod search;
 pub(crate) mod shared;

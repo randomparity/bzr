@@ -20,6 +20,7 @@ pub(super) use output::write_batch_result;
 use payload::build_update_params;
 pub(super) use payload::{build_update_params_from_draft, resolve_comment};
 use validate::validate_args;
+pub(super) use validate::validate_unique_ids;
 
 pub(super) fn validate_action(action: &BugAction) -> Result<()> {
     match action {
