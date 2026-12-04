@@ -7,8 +7,12 @@ trap 'rm -f "$scratch"/*; rmdir "$scratch"' EXIT
 
 check_fixture() {
   local phase=$1 variable=$2 template first second
-  template=$(sed -n "s|^[[:space:]]*${variable}=\$(mktemp /tmp/\([^ )/]*\))$|\1|p" "$phases/$phase.sh")
-  if [[ -z $template || $template == *$'\n'* ]]; then
+  if [[ $(grep -Ec "^[[:space:]]*${variable}=" "$phases/$phase.sh") != 1 ]]; then
+    echo "Expected one assignment for $variable in $phase" >&2
+    return 1
+  fi
+  template=$(sed -n "s|^[[:space:]]*${variable}=\$(mktemp /tmp/\([[:alnum:]_.-]*\))$|\1|p" "$phases/$phase.sh")
+  if [[ -z $template ]]; then
     echo "Expected one mktemp template for $variable in $phase" >&2
     return 1
   fi
@@ -38,8 +42,12 @@ check_fixture() {
       END { if (!closed) exit 1 }
     ' "$phases/$phase.sh" >"$first"
     chmod +x "$first"
-    if [[ $(head -n 1 "$first") != '#!/bin/sh' ]]; then
-      echo "Expected executable editor shebang in $phase" >&2
+    if ! cmp -s "$first" - <<'EXPECTED_EDITOR'
+#!/bin/sh
+: > "$1"
+EXPECTED_EDITOR
+    then
+      echo "Expected the two-line empty editor fixture in $phase" >&2
       return 1
     fi
     "$first" "$second"
