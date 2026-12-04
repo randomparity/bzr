@@ -20,13 +20,39 @@ struct ErrorResponse {
     message: Option<String>,
 }
 
+/// Require a JSON object while letting the derived reader check its original map entries.
+struct JsonObject<T>(T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for JsonObject<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct ObjectVisitor<T>(std::marker::PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for ObjectVisitor<T> {
+            type Value = JsonObject<T>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<M: serde::de::MapAccess<'de>>(
+                self,
+                map: M,
+            ) -> std::result::Result<Self::Value, M::Error> {
+                T::deserialize(serde::de::value::MapAccessDeserializer::new(map)).map(JsonObject)
+            }
+        }
+
+        deserializer.deserialize_map(ObjectVisitor(std::marker::PhantomData))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StrictAdjacencyEnvelope {
     #[serde(default)]
-    bugs: Vec<StrictAdjacencyBug>,
+    bugs: Vec<JsonObject<StrictAdjacencyBug>>,
     #[serde(default)]
-    faults: Vec<StrictAdjacencyFault>,
+    faults: Vec<JsonObject<StrictAdjacencyFault>>,
 }
 
 #[derive(Deserialize)]
@@ -239,14 +265,15 @@ impl BugzillaClient {
             });
         }
 
-        let envelope: StrictAdjacencyEnvelope = serde_json::from_str(&body).map_err(|error| {
-            BzrError::DataIntegrity(format!(
-                "invalid strict Bug.get response for '{requested}': {error}"
-            ))
-        })?;
+        let JsonObject(envelope): JsonObject<StrictAdjacencyEnvelope> = serde_json::from_str(&body)
+            .map_err(|error| {
+                BzrError::DataIntegrity(format!(
+                    "invalid strict Bug.get response for '{requested}': {error}"
+                ))
+            })?;
         match (envelope.bugs.as_slice(), envelope.faults.as_slice()) {
-            ([bug], []) => Ok(Ok(strict_bug_to_public(bug, requested)?)),
-            ([], [fault]) => Ok(Err(strict_fault_to_public(fault, requested)?)),
+            ([JsonObject(bug)], []) => Ok(Ok(strict_bug_to_public(bug, requested)?)),
+            ([], [JsonObject(fault)]) => Ok(Err(strict_fault_to_public(fault, requested)?)),
             _ => Err(BzrError::DataIntegrity(format!(
                 "strict Bug.get for '{requested}' must return exactly one bug or fault"
             ))),
@@ -538,11 +565,12 @@ fn parse_strict_adjacency_resource_error(
     body: &str,
     requested: &str,
 ) -> Result<std::result::Result<BugAdjacencyBug, BugAdjacencyError>> {
-    let resource: StrictAdjacencyResourceError = serde_json::from_str(body).map_err(|error| {
-        BzrError::DataIntegrity(format!(
-            "invalid strict Bug.get resource error for '{requested}': {error}"
-        ))
-    })?;
+    let JsonObject(resource): JsonObject<StrictAdjacencyResourceError> = serde_json::from_str(body)
+        .map_err(|error| {
+            BzrError::DataIntegrity(format!(
+                "invalid strict Bug.get resource error for '{requested}': {error}"
+            ))
+        })?;
     if !resource.error {
         return Err(BzrError::DataIntegrity(format!(
             "strict Bug.get resource response for '{requested}' is not an error"

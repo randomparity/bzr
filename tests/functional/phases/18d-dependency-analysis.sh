@@ -596,6 +596,10 @@ for _DA_ADJ_MODE in rest xmlrpc; do
       {requested: "'"$_DA_ROOT"'", bug_id: '"$_DA_ROOT"'},
       {requested: "'"$_DA_ALIAS"'", bug_id: '"$_DA_LEFT"'}
     ]' 'true' &&
+    assert_json 'all(.bugs[]; keys == [
+      "assigned_to", "blocks", "depends_on", "id", "last_change_time", "product",
+      "resolution", "status", "summary", "target_milestone", "version"
+    ])' 'true' &&
     assert_json '[.bugs[].id] == (['"$_DA_ROOT"', '"$_DA_LEFT"'] | sort)' 'true'; then
     test_pass
   fi

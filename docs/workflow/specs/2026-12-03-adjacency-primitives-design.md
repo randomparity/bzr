@@ -6,6 +6,10 @@ both relation arrays and reject unexpected fields before constructing a public n
 
 ## Design
 
+The strict REST reader requires a JSON object for the success envelope, its bug and
+fault rows, and the resource-error envelope. The typed reader consumes the original
+map entries so duplicate fields remain visible to validation.
+
 Keep each protocol's field, container, integer and resource-error checks at its
 boundary. REST already shares its version deserializer between Bug and adjacency.
 Factor the scalar-to-list conversion into the bug model and use it for the string
