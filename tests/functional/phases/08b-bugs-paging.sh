@@ -25,6 +25,13 @@ make_bug --marker "$_PGMARK" "${_PG_CREATE[@]}" --summary "paging 2" >/dev/null
 P3=$(make_bug --marker "$_PGMARK" "${_PG_CREATE[@]}" --summary "paging 3")
 PX=$(make_bug --marker "$_PGOTHER" "${_PG_CREATE[@]}" --summary "paging foreign")
 
+test_begin "bug-list-paging-help-describes-empty-page" "bug list paging help describes an empty page"
+run_bzr_raw bug list --help
+if assert_success &&
+    assert_stdout_contains "An empty page means there are no more matches" &&
+    assert_stdout_contains "server returns an empty page" &&
+    assert_stdout_contains "single unbounded request"; then test_pass; fi
+
 test_begin "bug-list-count-exact-marker-isolated" "bug list --count (exact, marker-isolated)"
 run_bzr bug list --whiteboard "$_PGMARK" --count
 if assert_success && assert_count 3; then test_pass; fi

@@ -406,11 +406,10 @@ is rejected with exit code 7 instead of sending an ambiguous window to Bugzilla.
   `--limit` is retrievable. Page through a large set by repeating with
   offsets increased by the rows actually returned; an empty page means there
   are no more matches.
-- **`--paginate`** loops internally — `--limit` becomes the requested per-page
-  size, and pagination advances by the rows the server actually returns so a
-  lower server-side cap does not skip or truncate matches. The loop ends after
-  an empty response, then emits the full result set. This is the path for
-  "process all matching bugs" workflows.
+- **`--paginate`** uses a positive effective limit as the requested page
+  size. To account for server-side page size caps, it advances by the number
+  of rows the server returns. It emits the full result set after an empty
+  page. A zero or unset effective limit uses a single unbounded request.
   (For `bug my`, each of the assigned/created/CC categories is paged
   independently and the union is de-duplicated.)
 
@@ -2877,6 +2876,7 @@ Flags use the pattern `name[status](requestee)`:
 | `review?(alice@example.com)` | Request review from alice |
 | `review+` | Grant review (no specific user) |
 | `review-` | Deny review |
+| `reviewX` | Clear an existing review flag |
 | `needinfo?(bob@example.com)` | Request needinfo from bob |
 | `approval+` | Grant approval |
 
@@ -2939,7 +2939,7 @@ then read the keys relevant to that type:
 | `resource` | string | `not_found` | The resource kind (e.g. `bug`). |
 | `identifier` | string | `not_found` | The identifier that was not found. |
 | `status` | integer | `http`, `response_too_large` | The HTTP status code. Present on `response_too_large` only when the refused response carried an error status. |
-| `api_code` | integer | `api` | The Bugzilla fault code. |
+| `api_code` | integer | `api` | Bugzilla fault code for API errors, including XML-RPC faults. XML-RPC protocol errors omit this field. |
 | `operation` | string | `response_too_large` | The operation whose response was refused. |
 | `limit_bytes` | integer | `response_too_large` | The response-body byte limit that was exceeded. |
 | `succeeded` / `failed` | integer | `batch_partial_failure` | Counts of elements that succeeded / failed. |

@@ -74,7 +74,7 @@
         },
         "api_code": {
           "type": "integer",
-          "description": "Api/XmlRpc: the Bugzilla fault code."
+          "description": "Bugzilla fault code for API errors, including XML-RPC faults. XML-RPC protocol errors omit this field."
         },
         "succeeded": {
           "type": "integer",

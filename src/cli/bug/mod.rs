@@ -60,17 +60,18 @@ pub(crate) struct SortArgs {
 pub(crate) struct PageArgs {
     /// Skip the first N matching bugs (manual paging past `--limit`).
     ///
-    /// Page through a large result set by repeating with increasing offsets;
-    /// an empty/short page means there are no more matches. Mutually exclusive
-    /// with `--paginate`. A nonzero offset cannot be combined with `--limit 0`,
+    /// Increase the offset by the number of matches displayed in each page.
+    /// An empty page means there are no more matches. Mutually exclusive with
+    /// `--paginate`. A nonzero offset cannot be combined with `--limit 0`,
     /// because zero means an unbounded search.
     #[arg(long, value_name = "N", conflicts_with = "paginate")]
     pub offset: Option<u32>,
     /// Retrieve every matching page, looping internally past `--limit`.
     ///
-    /// `--limit` becomes the per-request page size; bzr fetches pages until the
-    /// server returns a short page, then emits the full result set. Use this
-    /// for "process all matching bugs" workflows.
+    /// With a positive effective limit, bzr uses it as the requested page size.
+    /// It advances by the number of rows received until the server returns an
+    /// empty page, then emits the full result set. A zero or unset effective
+    /// limit uses a single unbounded request.
     #[arg(long)]
     pub paginate: bool,
 }
