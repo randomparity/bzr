@@ -39,7 +39,7 @@ restricted member read. The same pin on bz53 succeeds. Document the explicit que
 migration in the CLI reference. Change only the existing named server’s TOML auth_method
 value, retaining its pin marker, credential reference and TLS state. Verify recovery through
 the same migrated alias. Separately exercise a fresh unpinned profile with the
-harness email and REST selection. Its normal differential probes select query authentication
+harness email and REST selection. Existing auth detection selects query authentication
 on bz50/bz52 and header on bz53. Confirm the selected config value, displayed auth source `detected`, and successful member
 read. Select the transport on each read using the global API-mode flag. Previously probed values, untrusted cache stamps and fallback after a probe transport
 failure retain their existing connection behavior. The send path never selects a different

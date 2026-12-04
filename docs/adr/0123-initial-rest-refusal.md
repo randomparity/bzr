@@ -33,7 +33,7 @@ an existing explicitly pinned legacy profile, edit only its `auth_method` value 
 server’s TOML entry from `"header"` to `"query_param"`. Retain `auth_method_source = "pinned"`.
 This preserves the profile’s keyring reference and any recorded certificate issuer.
 
-Unpinned profiles use existing credential probes before the resource request. ADR 0059
+Fresh credentialed profiles without a trusted method use existing auth detection. ADR 0059
 records query selection on the two older stock images and header selection on the newer
 one. ADRs 0066 and 0069 govern cache provenance and inconclusive detection. No version-based
 override or new authentication probe is required. Proxy challenges without Bugzilla codes
