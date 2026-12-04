@@ -78,6 +78,47 @@ if assert_success; then
 fi
 unset _TMETA_BUG
 
+_FLAG_CONFIG="$FUNC_CONFIG_DIR/flag-validation.toml"
+(umask 077; cat >"$_FLAG_CONFIG" <<TOML
+[servers.public]
+url = "$BZ_URL"
+
+[templates.legacy-flags]
+product = "FuncTestProd"
+flags = ["bzr-bug-review-($ADMIN_EMAIL)"]
+TOML
+)
+
+test_begin "template-save-rejects-requestee" "credentialless save rejects grant with requestee"
+run_bzr --config "$_FLAG_CONFIG" --server public template save invalid-flags \
+    --flag "bzr-bug-review+($ADMIN_EMAIL)"
+if assert_exit_code 7 && assert_stderr_contains "requestee requires status '?'"; then test_pass; fi
+
+test_begin "template-update-rejects-requestee" "credentialless update rejects clear with requestee"
+run_bzr --config "$_FLAG_CONFIG" --server public template save valid-flags --flag 'bzr-bug-review?'
+if assert_success; then
+    run_bzr --config "$_FLAG_CONFIG" --server public template update valid-flags \
+        --flag "bzr-bug-reviewX($ADMIN_EMAIL)"
+    if assert_exit_code 7 && assert_stderr_contains "requestee requires status '?'"; then
+        run_bzr --config "$_FLAG_CONFIG" template show valid-flags
+        if assert_success && assert_json '.flags[0]' 'bzr-bug-review?'; then test_pass; fi
+    fi
+fi
+
+test_begin "bug-create-rejects-legacy-requestee" "bug create rejects invalid legacy flag"
+run_bzr --config "$_FLAG_CONFIG" --server public --dry-run bug create --template legacy-flags \
+    --component Backend --summary "invalid template flag" --description d \
+    --op-sys Linux --platform PC
+if assert_exit_code 7 && assert_stderr_contains "requestee requires status '?'"; then
+    run_bzr --config "$_FLAG_CONFIG" --server public template update legacy-flags --clear flags
+    if assert_success; then
+        run_bzr --config "$_FLAG_CONFIG" template show legacy-flags
+        if assert_success && assert_json '.flags' 'null' &&
+            assert_json '.product' 'FuncTestProd'; then test_pass; fi
+    fi
+fi
+unset _FLAG_CONFIG
+
 test_begin "template-delete" "template delete"
 run_bzr template delete func-tmpl
 if assert_success; then test_pass; fi

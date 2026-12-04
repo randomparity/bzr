@@ -4,11 +4,33 @@ use super::*;
 
 #[test]
 fn parse_flag_with_request() {
-    let flags = parse_flags(&["review?(alice@example.com)".into()]).unwrap();
+    let requestee = " alice+tag@example-domain.com ";
+    let flags = parse_flags(&[format!("review?({requestee})")]).unwrap();
     assert_eq!(flags.len(), 1);
     assert_eq!(flags[0].name, "review");
     assert_eq!(flags[0].status, FlagStatus::Request);
-    assert_eq!(flags[0].requestee.as_deref(), Some("alice@example.com"));
+    assert_eq!(flags[0].requestee.as_deref(), Some(requestee));
+}
+
+#[test]
+fn parse_flag_rejects_requestees_on_grant_deny_and_clear() {
+    for status in ['+', '-', 'X'] {
+        let flag = format!("needs-info{status}(alice+tag@example.com)");
+        let err = parse_flags(std::slice::from_ref(&flag)).unwrap_err();
+        assert_eq!(err.exit_code(), 7);
+        assert!(err.to_string().contains(&flag));
+        assert!(err.to_string().contains("requestee requires status '?'"));
+    }
+}
+
+#[test]
+fn parse_flag_rejects_blank_requestees() {
+    for requestee in ["", " \t", "\u{2003}"] {
+        let flag = format!("review?({requestee})");
+        let err = parse_flags(&[flag]).unwrap_err();
+        assert_eq!(err.exit_code(), 7);
+        assert!(err.to_string().contains("requestee cannot be blank"));
+    }
 }
 
 #[test]
@@ -100,6 +122,7 @@ fn parse_multiple_flags() {
     assert_eq!(flags[0].status, FlagStatus::Grant);
     assert_eq!(flags[1].name, "approval");
     assert_eq!(flags[1].status, FlagStatus::Request);
+    assert_eq!(flags[1].requestee, None);
 }
 
 #[test]
