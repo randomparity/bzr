@@ -37,20 +37,17 @@ compose with the exact #1127 head and preserve its cleanup paths.
 
 ## Validation
 
-- focused-test — Run `cargo test --quiet --test credential_command`. Add an
-  isolation test that modifies one executable, drops its fixture, and executes
-  the helper in the surviving fixture. Assert that the dropped fixture's path
-  is gone. Deliberately share an executable to
-  verify that the test detects lost isolation.
-- focused-test — Run that isolation case directly from the test binary with a
-  private PATH shim that counts and forwards helper compilations to the same
-  Rust compiler. Expect the assertion of one invocation to fail before caching
-  and pass afterward. Record matched timings with the same synthetic inputs.
-- focused-test — Use `git merge-tree --write-tree HEAD <#1127 head>` to
-  verify automatic composition and inspect the merged test file for both
-  fixture installation and #1127's test-owned cleanup.
-- Compare `git merge-tree --write-tree` for the parent and implemented #1096
-  commit against pinned #1127. Require no new conflicts and verify the merged
-  credential command test has both the cache and #1127's teardown.
+- focused-test — Run `cargo test --quiet --test credential_command`. The
+  regression asserts one successful build and distinct paths, truncates one
+  executable in place, checks its fixture is removed on drop, and runs the
+  survivor. Bypass the cache and share file contents in separate negative checks.
+- focused-test — Run the same case directly with a private PATH shim that
+  counts and forwards compilations to the same Rust compiler. Expect two
+  invocations before caching and one afterward. Record matched timings with
+  synthetic inputs. Inject a failed first attempt to verify that retry leaves
+  the successful-build assertion usable.
+- focused-test — Compare `git merge-tree --write-tree` for the parent and
+  implemented #1096 commit against pinned #1127. Require no new conflicts and
+  check the merged test file for both the cache and #1127's teardown.
 - Run the existing CLI integration tests in the same Rust test target and the
   repository's default Bugzilla functional suite.
