@@ -1576,7 +1576,7 @@ async fn run_editor_flow_returns_parsed_editor_output() {
         flags: vec![],
         template_description: None,
     };
-    let (summary, description) = super::run_editor_flow(Some("Pre-fill"), &merged).unwrap();
+    let (summary, description) = super::run_editor_flow(Some("Pre-fill"), &merged, false).unwrap();
     assert_eq!(summary, "Editor summary");
     assert_eq!(description, "Editor description");
 }

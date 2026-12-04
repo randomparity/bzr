@@ -80,6 +80,7 @@ pub(crate) struct ViewArgs {
     /// or there is no display (headless / SSH without X), the URL is
     /// printed to stdout and the command exits 0 instead of opening
     /// a browser — which keeps it safe for scripts and pipes.
+    /// With `--quiet`, the URL is resolved silently and the browser stays closed.
     /// `--fields` and `--permissive` are ignored with `--web`.
     #[arg(long)]
     pub web: bool,
