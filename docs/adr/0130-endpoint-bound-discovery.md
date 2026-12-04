@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-04), for #1054 under q1054-41c4dd06. Implementation requires approval.
+Proposed (2026-12-04), for #1054 under q1054-41c4dd06. Operator approved the contract. The corrected scope audit gates implementation.
 
 ## Context
 
@@ -20,9 +20,10 @@ credentials, TLS anchors and the insecure warning acknowledgment in the profile.
 Keep a flat mode with no version or one that neither shipped legacy derivation could produce.
 Re-probe the ambiguous pairs, per the operator decision. Read legacy files in memory and
 write the canonical table only on an existing write. Endpoint-bound migration eligibility keeps
-a previously usable profile's refresh best effort across unrelated saves. Preserve the separate auth confirmation,
+a previously usable profile's refresh best effort across unrelated saves. Keep the prior legacy
+auth method only for the changed-method warning and clear it after a confirmed refresh. Preserve the separate auth confirmation,
 capability allowlist and bug-field refresh rules. The proposed single Rust cache model changes
-only the opt-in `test-helpers` config surface, subject to explicit approval.
+only the opt-in `test-helpers` config surface, as approved by the operator.
 
 ## Consequences
 

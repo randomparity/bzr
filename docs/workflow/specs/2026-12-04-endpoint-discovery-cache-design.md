@@ -1,9 +1,9 @@
 # Endpoint-bound discovery in saved server profiles
 
 Proposed for [#1054](https://github.com/randomparity/bzr/issues/1054) under
-[q1054-41c4dd06](https://github.com/randomparity/bzr/issues/1054#issuecomment-7410792102).
-ADR 0130 records the proposed storage decision. Operator approval of the representation and
-feature-gated Rust changes is required before implementation.
+[q1054-41c4dd06](https://github.com/randomparity/bzr/issues/1054#issuecomment-7411144966).
+ADR 0130 records the storage decision. The operator approved the representation and opt-in Rust
+changes and chose “Approve and preserve the warning.” A corrected scope audit gates implementation.
 
 ## Problem
 
@@ -42,6 +42,7 @@ The optional per-profile table `[servers.NAME.discovery]` stores this metadata a
 | `server_extensions`, `server_extensions_known` | Advertised known extensions and the allowlist used |
 | `bug_field_names` | Last accepted field catalogue |
 | `legacy_refresh` | Optional per-path migration eligibility described below |
+| `legacy_auth_method` | Optional prior auth method kept only for the migration warning |
 
 Discovery stays valid until its endpoint, generation or producer-specific qualifier changes.
 URL comparison strips trailing slashes and uses exact spelling for the other components.
@@ -67,9 +68,12 @@ Freeze this legacy classifier so future probe mapping changes cannot reinterpret
 To preserve an intentional ambiguous choice, remove the flat `server_version` before the first
 canonical rewrite. The existing `--api` flag makes an invocation-specific choice.
 
-In a flat-only profile, legacy non-pinned auth and its source inform config display and the
-existing changed-method diagnostic while those legacy bytes exist. Connection selection uses the
-pin or a confirmed, bound auth observation. Import legacy extension and field subsets only when
+In a flat-only profile, legacy non-pinned auth and its source inform config display. Retain the
+prior legacy method as endpoint-bound `legacy_auth_method` across unrelated saves. Compare it
+when a confirmed refresh determines the method, emit the ADR 0066 warning if the method changed,
+and clear the prior value in that write. An unconfirmed or partial refresh retains the prior
+value. A repoint expires it with the envelope. Connection selection uses an explicit pin or a
+confirmed, bound observation, and display reads bound observations independently of this value. Import legacy extension and field subsets only when
 their recorded URLs match the normalized profile URL. Capability and field consumers retain
 their own cache qualifiers. Presence of a nested table suppresses all old observations, even
 when unusable. Flat mode classification and auth pins still apply in mixed input.
@@ -128,9 +132,8 @@ and `bug_field_names_url`. Top-level `auth_method`, `auth_method_source` and `ap
 represent policy, and the trust accessor would consult pin and bound observation. Preserve the
 operator field names and accepted TOML choices. Keep the existing `Config` and `ServerConfig`
 traits, including direct Serde deserialization from legacy and canonical TOML and canonical
-serialization. The file loader and direct Serde paths share one conversion. Approval of the exact
-feature-gated changes is required before implementation. If approval is withheld, review a
-separate storage projection before implementation.
+serialization. The file loader and direct Serde paths share one conversion. The operator approved these exact
+feature-gated changes. The corrected scope audit gates implementation.
 
 ## Success
 
