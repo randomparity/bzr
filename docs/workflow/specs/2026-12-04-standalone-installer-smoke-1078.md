@@ -1,0 +1,41 @@
+# Standalone installer smoke failure
+
+The standalone binary installers run the installed executable with `--version` after copying it
+into the destination. Both can report success when that command fails. Issue #1078 and its parent
+#1021 require the installers to fail and identify the unusable installation.
+
+## Exit behavior
+
+`install.sh` and `install.ps1` exit with status 7 when enabled post-install verification fails.
+The error names the installed executable, which stays in place for inspection or replacement.
+Success messages and PATH instructions or prompts run only after a successful or skipped smoke
+check. Download, checksum, and extraction failures keep their existing behavior.
+
+The POSIX installer already branches on the exit status and reports Linux remediation. It can
+exit in that branch. PowerShell must check the native exit status immediately after the invocation:
+Windows PowerShell can return a nonzero native exit code without raising a terminating error.
+The same error handler covers launch exceptions and nonzero exit codes, so it can report the path
+before exiting. The existing temporary download cleanup runs on either failure.
+
+## Failure model
+
+- The executable starts and exits nonzero. Both installers report the path and exit 7 without
+  proceeding to their PATH handling.
+- The executable cannot start. POSIX treats that as an unsuccessful command. PowerShell catches
+  the launch exception and reports the same path and installer status.
+- The executable exits zero, or testing has disabled verification. Both installers follow their
+  existing successful completion and PATH handling.
+
+## Verification
+
+Extend the existing standalone smoke suites, which exercise download, checksum, extraction, and
+installation from local fixtures. Run the POSIX suite under `sh` and the Windows suite under
+PowerShell 7, matching CI. Use Windows PowerShell 5.1 to compile the fixture and invoke the
+installer with `-File`, which exposes the exact process exit code. The runnable fixtures require
+`--version` and can exit nonzero without writing to stderr. A malformed Windows executable
+exercises the launch failure separately. Assert exit status, the reported path, binary retention,
+and the absence of completion and PATH output on failure.
+Verify the existing success and early-failure cases as well. Run repository lint and functional
+tests before opening the PR.
+
+Skill installers are owned by #1044. Release publishing is owned by #1079.

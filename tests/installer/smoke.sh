@@ -16,7 +16,7 @@ cleanup() { rm -rf "$WORKDIR"; }
 trap cleanup EXIT
 
 mkfixtures() {
-  # $1 = fixtures dir, $2 = tag, $3 = target
+  # $1 = fixtures dir, $2 = tag, $3 = target, $4 = smoke exit status (optional)
   fix="$1"
   tag="$2"
   target="$3"
@@ -24,8 +24,9 @@ mkfixtures() {
   mkdir -p "$fix/$staging"
   cat >"$fix/$staging/bzr" <<'STUB'
 #!/bin/sh
-echo "bzr v0.0.0-test"
+[ "$#" -eq 1 ] && [ "$1" = "--version" ] || exit 82
 STUB
+  printf 'exit %s\n' "${4:-0}" >>"$fix/$staging/bzr"
   chmod 0755 "$fix/$staging/bzr"
   echo "fake LICENSE" >"$fix/$staging/LICENSE"
   echo "fake README" >"$fix/$staging/README.md"
@@ -65,7 +66,7 @@ test_success_path() {
   BZR_BASE_URL="file://$td/releases" \
     BZR_VERSION="v0.0.0-test" \
     BZR_INSTALL_DIR="$install_dir" \
-    BZR_SKIP_SMOKE=1 \
+    BZR_SKIP_SMOKE='' \
     sh "$INSTALL_SH"
 
   [ -x "$install_dir/bzr" ] || {
@@ -73,6 +74,34 @@ test_success_path() {
     return 1
   }
   echo "smoke: success_path OK"
+}
+
+test_smoke_failure() {
+  td="$WORKDIR/smoke-failure"
+  fixtures="$td/releases/v0.0.0-test"
+  install_dir="$td/test bin"
+  target="$(detect_native_target)"
+  if [ -z "$target" ]; then
+    echo "smoke: skipping smoke_failure on unsupported host" >&2
+    return 0
+  fi
+  mkfixtures "$fixtures" "v0.0.0-test" "$target" 81
+
+  rc=0
+  BZR_BASE_URL="file://$td/releases" \
+    BZR_VERSION="v0.0.0-test" \
+    BZR_INSTALL_DIR="$install_dir" \
+    BZR_SKIP_SMOKE='' \
+    sh "$INSTALL_SH" >"$td/output" 2>&1 || rc=$?
+
+  if [ "$rc" != "7" ] || [ ! -x "$install_dir/bzr" ] ||
+    ! grep -Fq "bzr installed at $install_dir/bzr but failed to run." "$td/output" ||
+    grep -Fq -e "installed bzr to" -e "is not on your PATH" "$td/output"; then
+    echo "smoke: expected exit 7 and a failure for $install_dir/bzr, got exit $rc" >&2
+    cat "$td/output" >&2
+    return 1
+  fi
+  echo "smoke: smoke_failure OK"
 }
 
 test_checksum_mismatch() {
@@ -173,6 +202,7 @@ test_missing_dep() {
 }
 
 test_success_path
+test_smoke_failure
 test_checksum_mismatch
 test_unsupported_target
 test_missing_dep
