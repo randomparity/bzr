@@ -53,6 +53,58 @@ fn write_json_file(tmp: &tempfile::TempDir, json: &str) -> String {
 }
 
 #[tokio::test]
+async fn bug_update_rejects_duplicate_targets() {
+    let (mock, tmp, config_path) = setup_isolated_env().await;
+    let object = tmp.path().join("object.json");
+    std::fs::write(&object, r#"{"whiteboard":"do not write"}"#).unwrap();
+    let array = write_json_file(
+        &tmp,
+        r#"[{"id":42,"status":"ASSIGNED"},{"id":43,"status":"ASSIGNED"},
+            {"id":42,"whiteboard":"do not write"}]"#,
+    );
+    let actions = [
+        ("positional", make_update_action(vec![42, 43, 42])),
+        (
+            "JSON object",
+            from_json_update_action_with_ids(vec![42, 43, 42], object.to_str().unwrap()),
+        ),
+        ("JSON array", from_json_update_action(&array)),
+    ];
+
+    for (shape, action) in actions {
+        for dry_run in [false, true] {
+            let ctx = crate::commands::runtime::invocation::CommandContext::new(
+                None,
+                OutputFormat::Json,
+                None,
+            )
+            .with_config_path_override(Some(config_path.clone()))
+            .with_assume_yes(true)
+            .with_dry_run(dry_run);
+            let mut io = crate::test_helpers::CapturedIo::new();
+            let err = crate::commands::bug::execute(&action, &ctx, &mut io.writers())
+                .await
+                .unwrap_err();
+            assert_eq!(err.exit_code(), 7, "{shape}, dry_run={dry_run}: {err}");
+            let crate::error::BzrError::InputValidation {
+                message,
+                field,
+                value,
+            } = err
+            else {
+                panic!("{shape}, dry_run={dry_run}: expected input validation");
+            };
+            assert!(message.contains("bug #42 is listed more than once"));
+            assert_eq!(field.as_deref(), Some("ids"));
+            assert_eq!(value.as_deref(), Some("42"));
+            assert_eq!(io.out_str(), "", "{shape}, dry_run={dry_run}");
+            assert_eq!(io.err_str(), "", "{shape}, dry_run={dry_run}");
+            assert!(mock.received_requests().await.unwrap().is_empty());
+        }
+    }
+}
+
+#[tokio::test]
 async fn bug_update_from_json_object_uses_positional_id() {
     let (mock, tmp, config_path) = setup_isolated_env().await;
     Mock::given(method("PUT"))

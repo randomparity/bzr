@@ -1,22 +1,39 @@
-//! Field-combination validation for `bug update`, run before the API payload
-//! is built so invalid flag combinations fail fast.
+//! Target and field-combination validation for `bug update`.
+
+use std::collections::HashSet;
 
 use crate::cli::UpdateArgs;
-use crate::error::Result;
+use crate::error::{BzrError, Result};
 
 use super::BugUpdateDraft;
 
 /// Reject invalid field combinations before building the API payload.
 pub(super) fn validate_draft(draft: &BugUpdateDraft, ids: &[u64]) -> Result<()> {
     if draft.dupe_of.is_some() && (draft.status.is_some() || draft.resolution.is_some()) {
-        return Err(crate::error::BzrError::input(
+        return Err(BzrError::input(
             "--dupe-of cannot be combined with --status or --resolution".into(),
         ));
     }
     if draft.alias.is_some() && ids.len() > 1 {
-        return Err(crate::error::BzrError::input(
+        return Err(BzrError::input(
             "--alias can only be used when updating one bug".into(),
         ));
+    }
+    Ok(())
+}
+
+pub(in crate::commands::bug) fn validate_unique_ids(
+    ids: impl IntoIterator<Item = u64>,
+) -> Result<()> {
+    let mut seen = HashSet::new();
+    for id in ids {
+        if !seen.insert(id) {
+            return Err(BzrError::input_field(
+                format!("bug #{id} is listed more than once. List each bug once."),
+                "ids",
+                Some(id.to_string()),
+            ));
+        }
     }
     Ok(())
 }
@@ -34,7 +51,8 @@ pub(super) fn validate_args(args: &UpdateArgs) -> Result<()> {
             ),
         ],
     )?;
-    validate_draft(&BugUpdateDraft::from_cli(args), &args.ids)
+    validate_draft(&BugUpdateDraft::from_cli(args), &args.ids)?;
+    validate_unique_ids(args.ids.iter().copied())
 }
 
 #[cfg(test)]
