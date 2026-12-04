@@ -66,10 +66,11 @@ function Test-SuccessPath {
     $work = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("bzr-smoke-" + [Guid]::NewGuid())) -Force
     try {
         $fixtures = New-Item -ItemType Directory -Path (Join-Path $work 'releases\v0.0.0-test') -Force
-        $installDir = Join-Path $work 'bin'
+        $installDir = Join-Path $work 'test bin'
         $target = Get-NativeTarget
         if (-not $target) { [Console]::Error.WriteLine("smoke: skipping success_path (unsupported host)"); return }
-        Build-Fixture -Dir $fixtures.FullName -Tag 'v0.0.0-test' -Target $target -ExecutableExitCode 0
+        Build-Fixture -Dir $fixtures.FullName -Tag 'v0.0.0-test' -Target $target `
+            -ExecutableExitCode 0
 
         $env:BZR_BASE_URL = Convert-PathToFileUri (Join-Path $work 'releases')
         $env:BZR_VERSION = 'v0.0.0-test'
@@ -98,11 +99,16 @@ function Read-Host { 'N' }
 function Test-SmokeFailure {
     param([switch]$LaunchFailure)
     $target = Get-NativeTarget
-    if (-not $target) { [Console]::Error.WriteLine("smoke: skipping smoke_failure (unsupported host)"); return }
+    if (-not $target) {
+        [Console]::Error.WriteLine("smoke: skipping smoke_failure (unsupported host)")
+        return
+    }
 
-    $work = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("bzr-smoke-" + [Guid]::NewGuid())) -Force
+    $workPath = Join-Path $env:TEMP ("bzr-smoke-" + [Guid]::NewGuid())
+    $work = New-Item -ItemType Directory -Path $workPath
     try {
-        $fixtures = New-Item -ItemType Directory -Path (Join-Path $work 'releases\v0.0.0-test') -Force
+        $fixturePath = Join-Path $work 'releases\v0.0.0-test'
+        $fixtures = New-Item -ItemType Directory -Path $fixturePath -Force
         $installDir = Join-Path $work 'test bin'
         $installedExe = Join-Path $installDir 'bzr.exe'
         $fixtureArgs = @{ Dir = $fixtures.FullName; Tag = 'v0.0.0-test'; Target = $target }
@@ -118,10 +124,12 @@ function Test-SmokeFailure {
         $env:BZR_INSTALL_DIR = $installDir
         $env:BZR_SKIP_SMOKE = $null
         try {
-            $output = 'N' | & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $InstallPs1 2>&1
+            $output = 'N' | & powershell.exe -NoProfile -ExecutionPolicy Bypass `
+                -File $InstallPs1 2>&1
             $rc = $LASTEXITCODE
         } finally {
-            Remove-Item Env:BZR_BASE_URL, Env:BZR_VERSION, Env:BZR_INSTALL_DIR -ErrorAction SilentlyContinue
+            Remove-Item Env:BZR_BASE_URL, Env:BZR_VERSION, Env:BZR_INSTALL_DIR `
+                -ErrorAction SilentlyContinue
         }
         $output = $output -join "`n"
         if ($rc -ne 7 -or
@@ -256,7 +264,8 @@ exit $LASTEXITCODE
 '@ *>$null
             $rc = $LASTEXITCODE
         } finally {
-            Remove-Item Env:BZR_VERSION, Env:BZR_INSTALL_DIR, Env:BZR_SKIP_SMOKE, Env:BZR_INSTALL_SCRIPT -ErrorAction SilentlyContinue
+            Remove-Item Env:BZR_VERSION, Env:BZR_INSTALL_DIR, Env:BZR_SKIP_SMOKE, `
+                Env:BZR_INSTALL_SCRIPT -ErrorAction SilentlyContinue
         }
 
         if ($rc -ne 2) { throw "smoke: expected exit 2 (unsupported), got $rc" }

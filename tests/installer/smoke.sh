@@ -45,35 +45,39 @@ detect_native_target() {
   case "$os/$arch" in
   Linux/x86_64) echo x86_64-unknown-linux-gnu ;;
   Linux/aarch64 | Linux/arm64) echo aarch64-unknown-linux-gnu ;;
+  Linux/ppc64le) echo powerpc64le-unknown-linux-gnu ;;
+  Linux/s390x) echo s390x-unknown-linux-gnu ;;
   Darwin/arm64) echo aarch64-apple-darwin ;;
   *) echo "" ;;
   esac
 }
 
 test_success_path() {
-  td="$WORKDIR/success"
-  mkdir -p "$td"
+  case_name="$1"
+  skip_smoke="$2"
+  fixture_status="$3"
+  td="$WORKDIR/$case_name"
   fixtures="$td/releases/v0.0.0-test"
-  install_dir="$td/bin"
-  mkdir -p "$fixtures"
+  install_dir="$td/test bin"
   target="$(detect_native_target)"
   if [ -z "$target" ]; then
-    echo "smoke: skipping success_path on unsupported host" >&2
+    echo "smoke: skipping $case_name on unsupported host" >&2
     return 0
   fi
-  mkfixtures "$fixtures" "v0.0.0-test" "$target"
+  mkfixtures "$fixtures" "v0.0.0-test" "$target" "$fixture_status"
 
-  BZR_BASE_URL="file://$td/releases" \
+  if ! BZR_BASE_URL="file://$td/releases" \
     BZR_VERSION="v0.0.0-test" \
     BZR_INSTALL_DIR="$install_dir" \
-    BZR_SKIP_SMOKE='' \
-    sh "$INSTALL_SH"
-
-  [ -x "$install_dir/bzr" ] || {
-    echo "smoke: bzr not installed at $install_dir/bzr" >&2
+    BZR_SKIP_SMOKE="$skip_smoke" \
+    sh "$INSTALL_SH" >"$td/output" 2>&1 ||
+    [ ! -x "$install_dir/bzr" ] ||
+    ! grep -Fq "installed bzr to $install_dir/bzr" "$td/output"; then
+    echo "smoke: $case_name failed to install $install_dir/bzr" >&2
+    cat "$td/output" >&2
     return 1
-  }
-  echo "smoke: success_path OK"
+  fi
+  echo "smoke: $case_name OK"
 }
 
 test_smoke_failure() {
@@ -201,7 +205,8 @@ test_missing_dep() {
   echo "smoke: missing_dep OK"
 }
 
-test_success_path
+test_success_path success_path '' 0
+test_success_path skip_smoke 1 81
 test_smoke_failure
 test_checksum_mismatch
 test_unsupported_target
