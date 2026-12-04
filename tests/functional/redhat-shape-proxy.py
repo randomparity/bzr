@@ -14,7 +14,7 @@ import io
 import json
 import os
 import re
-import select
+import selectors
 import signal
 import socket
 import sys
@@ -664,7 +664,11 @@ class DrainServer(http.server.ThreadingHTTPServer):
             waiter = self.pending_drain
             if waiter is None:
                 return
-            idle = self.active_connections == 1 and not select.select([self], [], [], 0)[0]
+            idle = self.active_connections == 1
+            if idle:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(self, selectors.EVENT_READ)
+                    idle = not selector.select(timeout=0)
             expired = time.monotonic() >= waiter.deadline
             if expired or idle:
                 waiter.ready = not expired
@@ -1555,6 +1559,18 @@ class DrainTests(unittest.TestCase):
         server.service_actions()
         self.assertTrue(next_waiter.ready)
         self.assertIsNone(server.pending_drain)
+
+        timed_out = DrainWaiter()
+        timed_out.deadline = 0
+        server.active_connections = 2  # the control and a held peer
+        with unittest.mock.patch.object(
+            sys.modules[__name__], "DrainWaiter", return_value=timed_out
+        ):
+            self.assertEqual(server.drain(), 503)
+        self.assertIsNone(server.pending_drain)
+        server.active_connections = 0  # the expired control and peer have closed
+        self.start_server(server)
+        self.assertEqual(self.drain_status(), 204)
 
     def start_server(self, server):
         worker = threading.Thread(target=server.serve_forever, daemon=True)

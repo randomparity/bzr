@@ -219,6 +219,21 @@ if ! tls_tools_available; then
     test_skip "TLS proxy tools not available"
 elif (
     unset BZR_FUNC_TLS_PORT BZR_FUNC_REDHAT_PORT
+    _assert_released_proxy_pair() {
+        redhat_shape_stop && _tls_cleanup || return 1
+        [[ -z $TLS_FIXTURE_PID && -z $REDHAT_SHAPE_PID ]] || return 1
+        python3 - "$TLS_PORT" "$REDHAT_SHAPE_PORT" <<'PYPROBE'
+import errno
+import socket
+import sys
+
+for port in sys.argv[1:]:
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        if probe.connect_ex(("127.0.0.1", int(port))) != errno.ECONNREFUSED:
+            raise SystemExit(f"functional proxy port {port} was not released")
+PYPROBE
+    }
     _PROXY_CONFIG_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/proxy-ports.XXXXXX") || exit 1
     trap 'redhat_shape_stop || :; _tls_cleanup' EXIT
     FUNC_CONFIG_DIR="$_PROXY_CONFIG_DIR" tls_fixture_start "$BZ_PORT" &&
@@ -237,12 +252,14 @@ elif (
         curl --disable --noproxy '*' -fsS --max-time 5 --cacert "$TLS_CA_CERT" \
             "https://127.0.0.1:$TLS_PORT/rest/version" >/dev/null &&
             curl --disable --noproxy '*' -fsS --max-time 5 \
-                "http://127.0.0.1:$REDHAT_SHAPE_PORT/rest/version" >/dev/null
+                "http://127.0.0.1:$REDHAT_SHAPE_PORT/rest/version" >/dev/null &&
+            _assert_released_proxy_pair
     ) || exit 1
     curl --disable --noproxy '*' -fsS --max-time 5 --cacert "$TLS_CA_CERT" \
         "https://127.0.0.1:$TLS_PORT/rest/version" >/dev/null &&
         curl --disable --noproxy '*' -fsS --max-time 5 \
-            "http://127.0.0.1:$REDHAT_SHAPE_PORT/rest/version" >/dev/null
+            "http://127.0.0.1:$REDHAT_SHAPE_PORT/rest/version" >/dev/null &&
+        _assert_released_proxy_pair
 ); then
     test_pass
 else

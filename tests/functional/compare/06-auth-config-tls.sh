@@ -2,11 +2,11 @@
 r11_auth_evidence_is() {
     local expected="$1" log="$2" skip="${3:-0}" line count=0
     while IFS= read -r line; do
+        [[ $line != *"$BZR_COMPARE_API_KEY"* ]] || return 1
         if [[ $skip -gt 0 ]]; then
             skip=$((skip - 1))
             continue
         fi
-        [[ $line != *"$BZR_COMPARE_API_KEY"* ]] || return 1
         [[ $line != auth-kind\ * ]] || {
             [[ $line == "auth-kind $expected count=1" ]] || return 1
             count=$((count + 1))

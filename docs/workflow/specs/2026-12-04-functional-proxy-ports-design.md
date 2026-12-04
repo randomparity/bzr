@@ -16,7 +16,10 @@ from its listening socket. TLS reports after configuring the socket for
 TLS. An invalid or occupied requested port fails before publication.
 
 Before forking, the caller checks TLS material and pin preparation or
-truncates the reused Red Hat log. Overlapping Red Hat fixtures use distinct
+truncates the reused Red Hat diagnostic log. Each launcher sends stdout to a
+new private host file outside the sidecar's writable fixture mount. Startup
+reads the record there. The owning shell removes the file during startup
+or cleanup. Overlapping Red Hat fixtures use distinct
 private config directories. A preparation failure prevents launch.
 
 The shell publishes the existing URL port variable only after a complete
@@ -67,7 +70,8 @@ while the previous connection is still closing. The shell requires HTTP
 
 After the warmup drain, the comparison records the current log line count.
 After the measured invocation and its drain, it judges auth evidence after
-that count and leaves the log intact. It stops its own host proxy before
+that count and checks the entire retained log for the fixture key. It stops
+its own host proxy before
 returning on every outcome, including setup, warmup, measurement, and drain
 failure. The opt-in route is private to this comparison fixture. Sidecars
 and other host phases use their existing request handling. Phase state and
