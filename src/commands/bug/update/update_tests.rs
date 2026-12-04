@@ -57,16 +57,21 @@ async fn bug_update_rejects_duplicate_targets() {
     let (mock, tmp, config_path) = setup_isolated_env().await;
     let object = tmp.path().join("object.json");
     std::fs::write(&object, r#"{"whiteboard":"do not write"}"#).unwrap();
-    let array = write_json_file(
-        &tmp,
-        r#"[{"id":42,"status":"ASSIGNED"},{"id":43,"status":"ASSIGNED"},
-            {"id":42,"whiteboard":"do not write"}]"#,
-    );
+    let array = serde_json::json!([
+        {"id":9, "comment_file":tmp.path().join("missing-comment.txt")},
+        {"id":43, "status":"ASSIGNED"},
+        {"id":42, "status":"ASSIGNED"},
+        {"id":43, "whiteboard":"do not write"},
+        {"id":42, "whiteboard":"do not write"},
+        {"id":8, "status":"ASSIGNED"}
+    ]);
+    let array = write_json_file(&tmp, &array.to_string());
+    let ids = vec![9, 43, 42, 43, 42, 8];
     let actions = [
-        ("positional", make_update_action(vec![42, 43, 42])),
+        ("positional", make_update_action(ids.clone())),
         (
             "JSON object",
-            from_json_update_action_with_ids(vec![42, 43, 42], object.to_str().unwrap()),
+            from_json_update_action_with_ids(ids, object.to_str().unwrap()),
         ),
         ("JSON array", from_json_update_action(&array)),
     ];
@@ -94,9 +99,12 @@ async fn bug_update_rejects_duplicate_targets() {
             else {
                 panic!("{shape}, dry_run={dry_run}: expected input validation");
             };
-            assert!(message.contains("bug #42 is listed more than once"));
+            assert!(
+                message.contains("bug #43 is listed more than once"),
+                "{shape}, dry_run={dry_run}: {message}",
+            );
             assert_eq!(field.as_deref(), Some("ids"));
-            assert_eq!(value.as_deref(), Some("42"));
+            assert_eq!(value.as_deref(), Some("43"));
             assert_eq!(io.out_str(), "", "{shape}, dry_run={dry_run}");
             assert_eq!(io.err_str(), "", "{shape}, dry_run={dry_run}");
             assert!(mock.received_requests().await.unwrap().is_empty());

@@ -64,4 +64,41 @@ if [[ -n "$BUG2" ]]; then
     unset _BATCH_UPDATE_OBJECT
 else test_fail "missing BUG2 fixture"; fi
 
+test_begin "bug-update-duplicate-before-prompt" "bug update rejects duplicates before prompting"
+if [[ -z "$BUG2" ]]; then
+    test_fail "missing BUG2 fixture"
+elif python3 - "$BZR_BIN" "$BUG2" "$FUNC_CONFIG_DIR/batch-update-tty.json" <<'PYTHON'
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+binary, bug_id, fixture = sys.argv[1:]
+entries = [{"id": int(bug_id), "whiteboard": "duplicate-tty"}] * 11
+Path(fixture).write_text(json.dumps(entries), encoding="utf-8")
+master, slave = os.openpty()
+try:
+    result = subprocess.run(
+        [binary, "--json", "bug", "update", "--from-json", fixture],
+        stdin=slave,
+        capture_output=True,
+        check=False,
+        timeout=15,
+    )
+finally:
+    os.close(slave)
+    os.close(master)
+if result.returncode != 7 or result.stdout:
+    sys.exit(f"expected exit 7 with empty stdout, got exit {result.returncode}")
+error = json.loads(result.stderr)["error"]
+if error["field"] != "ids" or error["value"] != bug_id:
+    sys.exit("expected the duplicate bug ID in the input error")
+PYTHON
+then
+    test_pass
+else
+    test_fail "interactive update did not reject duplicates before prompting"
+fi
+
 echo ""
