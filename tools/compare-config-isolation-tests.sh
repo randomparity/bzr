@@ -17,7 +17,9 @@ source "$ROOT/tests/functional/compare-sha256.sh"
 fixture_tool_path() {
   local resolved
   resolved=$(command -v -- "$1") || return 1
-  [[ $resolved == /* ]] || resolved="$PWD/$resolved"
+  if [[ $resolved != /* && $(type -t -- "$1") == file ]]; then
+    resolved="$PWD/$resolved"
+  fi
   printf '%s\n' "$resolved"
 }
 

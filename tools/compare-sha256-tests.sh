@@ -11,17 +11,15 @@ source "$ROOT/tests/functional/compare-sha256.sh"
 fixture_tool_path() {
   local resolved
   resolved=$(command -v -- "$1") || return 1
-  [[ $resolved == /* ]] || resolved="$PWD/$resolved"
+  if [[ $resolved != /* && $(type -t -- "$1") == file ]]; then
+    resolved="$PWD/$resolved"
+  fi
   printf '%s\n' "$resolved"
 }
 
 NATIVE_TOOL=$(comparison_sha256_tool)
 NATIVE=$(fixture_tool_path "$NATIVE_TOOL")
-if declare -F make >/dev/null; then
-  MAKE='make'
-else
-  MAKE=$(fixture_tool_path make)
-fi
+MAKE=$(fixture_tool_path make)
 FIXTURES=$(mktemp -d)
 trap 'rm -r "$FIXTURES"' EXIT
 EXPECTED=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
@@ -76,6 +74,15 @@ for tool in sha256sum shasum; do
   printf 'checksum %s-only: digest, unequal bytes, setup, failures passed\n' "$tool"
 done
 
+# A function is a callable name, even when the current directory has a file
+# with the same name. Preserve that lookup result for make and symlink setup.
+(
+  cd "$FIXTURES/sha256sum"
+  # shellcheck disable=SC2329 # Lookup inspects this function without calling it.
+  tr() { :; }
+  export -f tr
+  [[ $(fixture_tool_path tr) == tr ]]
+)
 write_tool "$FIXTURES/both" sha256sum
 printf '#!/bin/bash\nexit 99\n' >"$FIXTURES/both/shasum"
 chmod +x "$FIXTURES/both/shasum"
