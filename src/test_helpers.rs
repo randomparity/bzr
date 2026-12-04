@@ -13,6 +13,44 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 static TRACING_REGISTRATION_SENTINEL: OnceLock<tracing::Dispatch> = OnceLock::new();
 
+/// Restores the native editor value before the fixture releases `ENV_LOCK`.
+#[cfg(test)]
+pub(crate) struct ScopedEditor<'a> {
+    previous: Option<std::ffi::OsString>,
+    lock: &'a tokio::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+impl<'a> ScopedEditor<'a> {
+    pub(crate) fn replace(
+        lock: &'a tokio::sync::MutexGuard<'static, ()>,
+        value: Option<&std::ffi::OsStr>,
+    ) -> Self {
+        let previous = std::env::var_os("EDITOR");
+        Self::write(lock, value);
+        Self { previous, lock }
+    }
+
+    fn write(_lock: &tokio::sync::MutexGuard<'_, ()>, value: Option<&std::ffi::OsStr>) {
+        // SAFETY: The borrowed ENV_LOCK guard serializes participating fixtures
+        // throughout installation and restoration, as required by ADR-0002.
+        unsafe {
+            if let Some(value) = value {
+                std::env::set_var("EDITOR", value);
+            } else {
+                std::env::remove_var("EDITOR");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl Drop for ScopedEditor<'_> {
+    fn drop(&mut self) {
+        Self::write(self.lock, self.previous.as_deref());
+    }
+}
+
 /// Captures formatted tracing events emitted by the current thread.
 pub struct TracingCapture {
     bytes: Arc<Mutex<Vec<u8>>>,
