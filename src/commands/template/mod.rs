@@ -4,14 +4,15 @@
 
 use crate::cli::TemplateAction;
 use crate::commands::runtime::invocation::CommandContext;
+use crate::commands::runtime::saved;
 use crate::error::{BzrError, Result};
+use crate::output::resources::template::{
+    write_template_detail, write_template_list, write_template_saved,
+};
 use crate::output::writers::Writers;
 use crate::types::template::BugTemplate;
 
-mod delete;
-mod list;
 mod save;
-mod show;
 mod update;
 
 #[expect(
@@ -25,10 +26,26 @@ pub(crate) async fn execute(
 ) -> Result<()> {
     match action {
         TemplateAction::Save { name, fields } => save::handle(name, fields, ctx, w),
-        TemplateAction::List => list::handle(ctx, w),
-        TemplateAction::Show { name } => show::handle(name, ctx, w),
+        TemplateAction::List => saved::list(
+            ctx,
+            |config| &config.templates,
+            |entries| write_template_list(entries, ctx.format(), w.out),
+        ),
+        TemplateAction::Show { name } => saved::show(
+            ctx,
+            "template",
+            name,
+            |config| &config.templates,
+            |value| write_template_detail(name, value, ctx.format(), w.out),
+        ),
         TemplateAction::Update(args) => update::handle(args, ctx, w),
-        TemplateAction::Delete { name } => delete::handle(name, ctx, w),
+        TemplateAction::Delete { name } => saved::delete(
+            ctx,
+            "template",
+            name,
+            |config| &mut config.templates,
+            || write_template_saved(name, "Deleted", ctx.format(), w.out),
+        ),
     }
 }
 
@@ -54,3 +71,12 @@ fn clear_template_field(template: &mut BugTemplate, field: &str) -> Result<()> {
 #[cfg(test)]
 #[path = "mod_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod delete_tests;
+
+#[cfg(test)]
+mod list_tests;
+
+#[cfg(test)]
+mod show_tests;
