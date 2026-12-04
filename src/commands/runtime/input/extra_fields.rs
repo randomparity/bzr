@@ -3,7 +3,7 @@
 //!
 //! Parsing only decides the *shape* of the map. Whether the server declares
 //! each key is settled later, against the field catalogue, by
-//! [`crate::commands::runtime::shared::field_catalogue`].
+//! [`crate::commands::runtime::shared::validate_bug_fields`].
 
 use std::collections::{BTreeMap, BTreeSet};
 

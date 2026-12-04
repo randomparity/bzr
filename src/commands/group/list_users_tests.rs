@@ -206,6 +206,7 @@ async fn group_list_users_ndjson_fields_projects_each_line() {
 #[tokio::test]
 async fn group_list_users_json_unknown_field_exits_7() {
     let (_mock, _tmp, config_path) = setup_isolated_env().await;
+    std::fs::write(&config_path, "invalid toml [").unwrap();
 
     let action = list_with(
         false,

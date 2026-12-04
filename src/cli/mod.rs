@@ -325,13 +325,14 @@ pub struct Cli {
     pub progress: Option<crate::types::ProgressFormat>,
 
     /// Preview a supported mutation without writing.
-    ///
-    /// Resolves and validates the request, then prints the would-be payload
-    /// and affected IDs with `"action":"dry-run"` instead of calling the
-    /// write API. Exits 0 on a valid request. Supported for bug mutations and
-    /// product/user/group `create` and `update`, and component `create`; used
-    /// on any other command it exits 7.
-    #[arg(long, global = true)]
+    #[arg(long, global = true, long_help = format!(
+        "Preview a supported mutation without writing.\n\n\
+         Resolves and validates the request without calling the write API. JSON output includes \
+         the action \"dry-run\" and command-specific preview details. \
+         Exits 0 on a valid request and 7 on unsupported commands. A listed group \
+         includes all its subcommands.\n\nSupported commands: {}",
+        crate::commands::runtime::invocation::capabilities::DRY_RUN_COMMANDS
+    ))]
     pub dry_run: bool,
 
     /// Skip confirmation prompts for large batch mutations.

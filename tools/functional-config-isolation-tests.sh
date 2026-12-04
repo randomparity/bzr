@@ -24,6 +24,7 @@ cp "$CALLER_CONFIG" "$CALLER_EXPECTED"
 
 RUNNER="$FIXTURES/checkout/tests/functional"
 mkdir -p "$RUNNER/phases"
+cp "$ROOT/tests/functional/test-ids.sh" "$RUNNER/"
 cp "$ROOT/tests/functional/"{run-tests.sh,lib.sh,container-env.sh} "$RUNNER/"
 for phase in "$ROOT"/tests/functional/phases/*.sh; do
   printf ':\n' >"$RUNNER/phases/${phase##*/}"

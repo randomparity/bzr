@@ -56,6 +56,10 @@ test_begin "group-update-functest-grp" "group update functest-grp"
 run_bzr group update functest-grp --description "Updated group desc"
 if assert_success; then test_pass; fi
 
+test_begin "group-update-empty-identifier" "group update rejects an empty identifier"
+run_bzr group update "" --description "Updated description"
+if assert_exit_code 7 && assert_stderr_contains "cannot be used in a REST path"; then test_pass; fi
+
 test_begin "fixture-group-enabled-for-functestprod-bugs" "fixture group enabled for FuncTestProd bugs"
 _GROUP_SQL=$(mktemp /tmp/bzr-func-group-control.XXXXXX.sql)
 cat >"$_GROUP_SQL" <<'SQL'
@@ -98,6 +102,10 @@ if ! ensure_enabled_nonmember_user; then
 elif assert_user_login_enabled "$NONMEMBER_EMAIL"; then
   test_pass
 fi
+
+test_begin "group-add-user-empty-identifier" "group add-user rejects an empty user identifier"
+run_bzr group add-user --group functest-grp --user ""
+if assert_exit_code 7 && assert_stderr_contains "cannot be used in a REST path"; then test_pass; fi
 
 test_begin "group-add-user" "group add-user"
 run_bzr group add-user --group functest-grp --user testuser@test.bzr
@@ -209,6 +217,10 @@ fi
 
 unset BZR_FUNC_INLINE_KEY
 unset _GR_PROXY_URL _GR_LIST_OK _GR_DETAIL_OK _GR_ANON_OK
+
+test_begin "group-remove-user-empty-identifier" "group remove-user rejects an empty user identifier"
+run_bzr group remove-user --group functest-grp --user ""
+if assert_exit_code 7 && assert_stderr_contains "cannot be used in a REST path"; then test_pass; fi
 
 test_begin "group-remove-user" "group remove-user"
 run_bzr group remove-user --group functest-grp --user testuser@test.bzr

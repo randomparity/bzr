@@ -11,6 +11,23 @@
 # ══════════════════════════════════════════════════════════════════════
 echo "── Phase 17b: Argument validation ──────────────────────────"
 
+_assert_flag_clear_help() {
+    run_bzr_raw "$1" "$2" --help
+    if assert_success && assert_stdout_not_contains 'name?,!'; then
+        if [[ $(grep -Fc 'nameX' "$BZR_STDOUT") == "$3" ]]; then
+            return 0
+        fi
+        test_fail "expected $3 nameX examples in $1 $2 help"
+    fi
+    return 1
+}
+
+test_begin "flag-help-describes-clear-syntax" "flag help documents the X status for clearing"
+if _assert_flag_clear_help attachment upload 1 &&
+    _assert_flag_clear_help attachment update 2 &&
+    _assert_flag_clear_help bug update 2; then test_pass; fi
+unset -f _assert_flag_clear_help
+
 # clap mutual-exclusion conflicts → exit 2, message on stderr.
 test_begin "bug-create-description-description-file-conflict" "bug create --description + --description-file conflict"
 run_bzr bug create --product P --component C --summary S --description x --description-file /tmp/none
@@ -97,7 +114,34 @@ if assert_exit_code 2 && assert_stderr_contains "unexpected argument"; then test
 # --dry-run rejected on a non-mutation command (input error, exit 7).
 test_begin "dry-run-on-non-mutation-exit-7" "--dry-run on non-mutation (exit 7)"
 run_bzr --dry-run server info
-if assert_exit_code 7 && assert_stderr_contains "only supported for bug create"; then test_pass; fi
+if assert_exit_code 7 &&
+    assert_stderr_contains "bug external-bug" &&
+    assert_stderr_contains "component update"; then test_pass; fi
+
+test_begin "dry-run-help-lists-support" "dry-run help lists supported commands"
+run_bzr_raw --help
+if assert_success &&
+    assert_stdout_contains "bug external-bug" &&
+    assert_stdout_contains "component update"; then test_pass; fi
+
+test_begin "dry-run-component-update-offline" "preview component update without credentials"
+run_bzr --server-url http://127.0.0.1:1 --dry-run component update \
+    --product P --component C --description preview
+if assert_success && assert_json '.action' "dry-run"; then test_pass; fi
+
+test_begin "dry-run-external-bug-offline" "preview external bug verbs without credentials"
+_preview_ok=true
+for _verb in add update remove; do
+    _args=(1 --tracker 7 --external-id EXT-1)
+    if [[ "$_verb" != remove ]]; then _args+=(--status NEW --description preview); fi
+    run_bzr --server-url http://127.0.0.1:1 --dry-run bug external-bug "$_verb" "${_args[@]}"
+    if ! assert_success || ! assert_json '.action' "dry-run"; then
+        _preview_ok=false
+        break
+    fi
+done
+if [[ "$_preview_ok" == true ]]; then test_pass; fi
+unset _preview_ok _verb _args
 
 test_begin "attachment-update-no-fields-rejected" "attachment update no fields rejected"
 run_bzr attachment update 1
