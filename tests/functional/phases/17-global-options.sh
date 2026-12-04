@@ -38,6 +38,46 @@ if [[ -n "$BUG1" ]]; then
     if assert_success && assert_stdout_empty; then test_pass; fi
 else test_skip "no BUG1"; fi
 
+test_begin "quiet-editor-streams" "--quiet preserves editor stdin and stderr on a terminal"
+if [[ -n "$BUG1" ]]; then
+    _QUIET_EDITOR="$FUNC_CONFIG_DIR/quiet-editor"
+    cat >"$_QUIET_EDITOR" <<'SH'
+#!/bin/sh
+set -eu
+test -t 0
+test ! -t 1
+echo "editor stdout"
+echo "editor stderr" >&2
+echo "Quiet editor fixture" > "$1"
+SH
+    chmod 700 "$_QUIET_EDITOR"
+    if EDITOR="$_QUIET_EDITOR" python3 - "$BZR_BIN" "$BUG1" <<'PYTHON'
+import os
+import select
+import subprocess
+import sys
+
+master, slave = os.openpty()
+try:
+    for command in [
+        ["--dry-run", "bug", "create", "--product", "FuncTestProd", "--component", "Backend"],
+        ["comment", "add", sys.argv[2]],
+    ]:
+        result = subprocess.run(
+            [sys.argv[1], "--quiet", *command], stdin=slave, stdout=slave,
+            stderr=subprocess.PIPE, timeout=90,
+        )
+        if result.returncode or result.stderr.splitlines() != [b"editor stderr"]:
+            sys.exit(f"{command}: exit {result.returncode}, stderr {result.stderr!r}")
+        if select.select([master], [], [], 0)[0]:
+            sys.exit(f"{command}: unexpected stdout {os.read(master, 4096)!r}")
+finally:
+    os.close(slave)
+    os.close(master)
+PYTHON
+    then test_pass; else test_fail "quiet editor stream contract failed"; fi
+else test_skip "no BUG1"; fi
+
 test_begin "quiet-suppresses-stderr-tracing" "--quiet suppresses stderr tracing"
 if [[ -n "$BUG1" ]]; then
     run_bzr_raw --quiet -vvv bug view "$BUG1"

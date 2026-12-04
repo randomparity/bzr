@@ -236,6 +236,7 @@ fn load_template(
 fn run_editor_flow(
     summary_pre_fill: Option<&str>,
     merged: &MergedFields,
+    quiet: bool,
 ) -> Result<(String, String)> {
     let preview = merged.preview_params();
     let template_buf = build_editor_template(
@@ -243,7 +244,7 @@ fn run_editor_flow(
         merged.template_description.as_deref(),
         &preview,
     );
-    let raw = editor::launch(&template_buf, "bug-create")?;
+    let raw = editor::launch(&template_buf, "bug-create", quiet)?;
     parse_editor_buffer(&raw)
 }
 
@@ -410,7 +411,7 @@ pub(super) async fn handle(
     let (resolved_summary, final_description): (Option<String>, Option<String>) =
         if editor_flow_active {
             let (parsed_summary, parsed_description) =
-                run_editor_flow(summary.as_deref(), &merged)?;
+                run_editor_flow(summary.as_deref(), &merged, w.stdout_suppressed())?;
             (Some(parsed_summary), Some(parsed_description))
         } else {
             (summary.clone(), resolved_description)

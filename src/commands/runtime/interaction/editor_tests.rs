@@ -91,7 +91,7 @@ printf '%s' "$1" > "$0.draft-path"
 
     let _editor = crate::test_helpers::ScopedEditor::replace(&lock, Some(script.as_os_str()));
 
-    let result = super::launch("initial body\n", "test launch").unwrap();
+    let result = super::launch("initial body\n", "test launch", false).unwrap();
     let expected = if cfg!(windows) {
         "edited content\r\n"
     } else {
@@ -116,7 +116,7 @@ fn launch_error_names_editor_command() {
     let _editor =
         crate::test_helpers::ScopedEditor::replace(&lock, Some(missing_editor.as_os_str()));
 
-    let err = super::launch("initial\n", "test-missing-editor")
+    let err = super::launch("initial\n", "test-missing-editor", false)
         .unwrap_err()
         .to_string();
 
@@ -143,7 +143,7 @@ fn launch_propagates_editor_failure_as_input_validation() {
 
     let _editor = crate::test_helpers::ScopedEditor::replace(&lock, Some(script.as_os_str()));
 
-    let result = super::launch("initial\n", "test fail");
+    let result = super::launch("initial\n", "test fail", false);
     let draft = std::fs::read_to_string(script_dir.path().join("editor.draft-path")).unwrap();
     // create_tempfile puts drafts directly in temp_dir; Rust preserves the Unicode root.
     #[cfg(windows)]
@@ -162,7 +162,7 @@ fn launch_propagates_editor_failure_as_input_validation() {
         .with_writer(std::fs::File::create(&log).unwrap())
         .finish();
     let cleanup_failure = tracing::subscriber::with_default(subscriber, || {
-        super::launch("initial\n", "test-failed-cleanup")
+        super::launch("initial\n", "test-failed-cleanup", false)
     });
 
     assert!(!draft.exists());
@@ -189,7 +189,7 @@ fn edit_file_reports_invalid_utf8_in_saved_draft() {
     let (_script_dir, script) = install_fake_editor("@echo off\r\nexit /b 0\r\n");
     #[cfg(windows)]
     let editor = script.to_str().unwrap();
-    let err = super::edit_file(editor, &draft).unwrap_err();
+    let err = super::edit_file(editor, &draft, false).unwrap_err();
     assert!(matches!(&err, crate::error::BzrError::Io(cause)
         if cause.kind() == std::io::ErrorKind::InvalidData));
     let message = err.to_string();
