@@ -156,9 +156,11 @@ run_runtime_tests() (
     slug_index=$((slug_index + 1))
   done
 
-  CURRENT_TEST='already seen description'
+  TEST_ID_PREFIX=compare
   CURRENT_TEST_GROUP=08-bugs
-  SEEN_TEST_IDS=$'\n08-bugs/already-seen\n'
+  SEEN_TEST_IDS=$'\n'
+  test_begin already-seen 'already seen description' >"$runtime_output"
+  test_pass
   duplicate_before_current=$CURRENT_TEST
   duplicate_before_seen=$SEEN_TEST_IDS
   set +e
@@ -166,13 +168,20 @@ run_runtime_tests() (
   duplicate_status=$?
   set -e
   [[ $duplicate_status -eq 2 ]] || fail_runtime 'duplicate ID did not return 2'
-  grep -Fq "duplicate functional test ID '08-bugs/already-seen'" "$runtime_error" ||
+  grep -Fq "duplicate functional test ID 'compare/08-bugs/already-seen'" "$runtime_error" ||
     fail_runtime 'duplicate ID stderr omitted the full ID'
   [[ $CURRENT_TEST == "$duplicate_before_current" ]] ||
     fail_runtime 'duplicate ID changed CURRENT_TEST'
   [[ $SEEN_TEST_IDS == "$duplicate_before_seen" ]] ||
     fail_runtime 'duplicate ID changed SEEN_TEST_IDS'
-  test_begin distinct-after-duplicate 'distinct after duplicate' >"$runtime_output"
+  [[ ! -s $runtime_output && $TEST_RESULT_PENDING -eq 1 && $LAST_TEST_RESULT == PASS ]] ||
+    fail_runtime 'duplicate ID rendered or cleared the pending comparison result'
+  test_begin distinct 'distinct test' >"$runtime_output"
+  local expected_output=$'PASS\n  TEST  [compare/08-bugs/distinct] distinct test ... '
+  [[ $(<"$runtime_output") == "$expected_output" ]] ||
+    fail_runtime 'accepted ID did not render the pending result before the new test'
+  [[ $SEEN_TEST_IDS == "$duplicate_before_seen"'compare/08-bugs/distinct'$'\n' ]] ||
+    fail_runtime 'accepted ID did not append to the existing history'
 
   printf 'semantic functional-test runtime tests passed\n'
 )
@@ -183,6 +192,8 @@ if [[ ${1:-} == --runtime-only ]]; then
 fi
 
 valid=$(new_fixture valid)
+printf 'test_begin "show-config" "same slug in a different phase"\n' \
+  >>"$valid/tests/functional/phases/08-bugs.sh"
 expect_allowed valid "$valid"
 
 missing_default_prefix=$(new_fixture missing-default-prefix)
@@ -327,8 +338,14 @@ expect_rejected indented-invalid "$indented_invalid" "noncanonical test_begin"
 
 duplicate_id=$(new_fixture duplicate-id)
 printf '%s\n' \
-  'test_begin "create-bug" "first description"' \
-  'test_begin "create-bug" "second description"' \
+  'case "$mode" in' \
+  'rest)' \
+  '  test_begin "create-bug" "first description"' \
+  '  ;;' \
+  'xmlrpc)' \
+  '  test_begin "create-bug" "second description"' \
+  '  ;;' \
+  'esac' \
   >"$duplicate_id/tests/functional/phases/08-bugs.sh"
 expect_rejected duplicate-id "$duplicate_id" "duplicate functional test ID: 08-bugs/create-bug"
 

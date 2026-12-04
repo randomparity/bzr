@@ -5,6 +5,8 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tests/functional/container-env.sh
 source "$SCRIPT_DIR/container-env.sh"
+# shellcheck source=tests/functional/test-ids.sh
+source "$SCRIPT_DIR/test-ids.sh"
 
 # ── Version ──────────────────────────────────────────────────────────
 
@@ -104,26 +106,22 @@ test_begin() {
 
     local slug="$1"
     local description="$2"
-    local phase_re='^[0-9]{2}[a-z]?-[a-z0-9]+(-[a-z0-9]+)*$'
-    local slug_re='^[a-z0-9]+(-[a-z0-9]+)*$'
     local test_id
 
-    if [[ ! $CURRENT_TEST_GROUP =~ $phase_re ]]; then
+    if [[ ! $CURRENT_TEST_GROUP =~ ^${FUNCTIONAL_TEST_PHASE_PATTERN}$ ]]; then
         printf "test_begin: invalid functional test group '%s'\n" "$CURRENT_TEST_GROUP" >&2
         return 2
     fi
-    if [[ ! $slug =~ $slug_re ]]; then
+    if [[ ! $slug =~ ^${FUNCTIONAL_TEST_SLUG_PATTERN}$ ]]; then
         printf "test_begin: invalid functional test slug '%s'\n" "$slug" >&2
         return 2
     fi
 
-    test_id="${TEST_ID_PREFIX:+$TEST_ID_PREFIX/}$CURRENT_TEST_GROUP/$slug"
-    case $SEEN_TEST_IDS in
-    *$'\n'"$test_id"$'\n'*)
+    format_functional_test_id test_id "${TEST_ID_PREFIX:-}" "$CURRENT_TEST_GROUP" "$slug"
+    if functional_test_id_seen "$SEEN_TEST_IDS" "$test_id"; then
         printf "test_begin: duplicate functional test ID '%s'\n" "$test_id" >&2
         return 2
-        ;;
-    esac
+    fi
 
     _render_test_result
     SEEN_TEST_IDS="${SEEN_TEST_IDS}${test_id}"$'\n'

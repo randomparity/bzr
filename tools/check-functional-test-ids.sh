@@ -2,6 +2,9 @@
 set -euo pipefail
 
 export LC_ALL=C
+checker_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=tests/functional/test-ids.sh
+source "$checker_dir/../tests/functional/test-ids.sh"
 
 if [[ $# -ne 1 && $# -ne 3 ]]; then
   printf 'usage: %s <repo-root> [runner-relative-path phase-dir-relative-path]\n' "$0" >&2
@@ -30,8 +33,9 @@ fi
 
 runner="$repo_root/$runner_relative_path"
 phases_dir="$repo_root/$phase_dir_relative_path"
-phase_re='^[0-9]{2}[a-z]?-[a-z0-9]+(-[a-z0-9]+)*$'
-call_re='^[[:space:]]*test_begin[[:space:]]+"([a-z0-9]+(-[a-z0-9]+)*)"[[:space:]]+"[^"]*"[[:space:]]*$'
+phase_re="^${FUNCTIONAL_TEST_PHASE_PATTERN}$"
+call_re="^[[:space:]]*test_begin[[:space:]]+\"(${FUNCTIONAL_TEST_SLUG_PATTERN})\""
+call_re+='[[:space:]]+"[^"]*"[[:space:]]*$'
 errors=0
 
 error() {
@@ -190,6 +194,7 @@ case $occurrence_status in
 esac
 
 seen_ids=$'\n'
+full_id=
 while IFS=: read -r file line content; do
   [[ -n $file ]] || continue
   if [[ ! $content =~ $call_re ]]; then
@@ -198,15 +203,12 @@ while IFS=: read -r file line content; do
   fi
   slug=${BASH_REMATCH[1]}
   phase=$(basename "$file" .sh)
-  full_id="${test_id_prefix:+$test_id_prefix/}$phase/$slug"
-  case $seen_ids in
-  *$'\n'"$full_id"$'\n'*)
+  format_functional_test_id full_id "$test_id_prefix" "$phase" "$slug"
+  if functional_test_id_seen "$seen_ids" "$full_id"; then
     error "duplicate functional test ID: $full_id ($file:$line)"
-    ;;
-  *)
+  else
     seen_ids="${seen_ids}${full_id}"$'\n'
-    ;;
-  esac
+  fi
 done <"$occurrences"
 
 if [[ $errors -ne 0 ]]; then
