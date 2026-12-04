@@ -383,15 +383,6 @@ pub(super) fn colorize_status(status: &str) -> ColoredString {
     }
 }
 
-pub(super) fn mask_api_key(key: &str) -> String {
-    if key.chars().count() > 8 {
-        let prefix: String = key.chars().take(8).collect();
-        format!("{prefix}...")
-    } else {
-        "***".into()
-    }
-}
-
 #[cfg(test)]
 #[path = "formatting_tests.rs"]
 mod tests;

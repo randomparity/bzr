@@ -246,6 +246,41 @@ if assert_success && assert_json '.default_server' "altsrv" &&
 rm -rf "$_ALT_DIR"
 unset _ALT_DIR
 
+_MASK_CONFIG="$FUNC_CONFIG_DIR/masking.toml"
+cat >"$_MASK_CONFIG" <<EOF
+[servers.inline]
+url = "$BZ_URL"
+api_key = "test-api-key-fixture"
+[servers.token]
+url = "$BZ_URL"
+token = "test-token-fixture"
+[servers.public]
+url = "$BZ_URL"
+EOF
+
+test_begin "config-show-masks-inline-credentials-in-table" "config show masks table credentials"
+run_bzr_raw --config "$_MASK_CONFIG" --output table config show
+if assert_success &&
+    assert_stdout_contains '^  API Key  *\*\*\*$' &&
+    assert_stdout_contains '^  Token  *\*\*\*$' &&
+    assert_stdout_contains '^  API Key  *none$' &&
+    assert_stdout_contains '^  API Key Source  inline$' &&
+    assert_stdout_contains '^  API Key Source  token$' &&
+    assert_stdout_contains '^  API Key Source  none$' &&
+    assert_stdout_not_contains 'test-api' &&
+    assert_stdout_not_contains 'test-tok'; then test_pass; fi
+
+_MASK_VALUES='.servers | [ .inline.api_key, .inline.api_key_source, .token.api_key,
+    .token.api_key_source, .public.api_key, .public.api_key_source ] | join(" ")'
+test_begin "config-show-masks-inline-credentials-in-json" "config show masks JSON credentials"
+run_bzr --config "$_MASK_CONFIG" config show
+if assert_success && assert_json "$_MASK_VALUES" '*** inline *** token none none'; then test_pass; fi
+
+test_begin "config-show-masks-inline-credentials-in-ndjson" "config show masks NDJSON credentials"
+run_bzr_raw --config "$_MASK_CONFIG" --output ndjson config show
+if assert_success && assert_json "$_MASK_VALUES" '*** inline *** token none none'; then test_pass; fi
+unset _MASK_CONFIG _MASK_VALUES
+
 # config show provenance display (ADR-0069): the three auth-method-source states
 # plus the credentialless path. Self-contained (no network) — writes --config files.
 _PROV_DIR=$(mktemp -d /tmp/bzr-func-altcfg.XXXXXX)
