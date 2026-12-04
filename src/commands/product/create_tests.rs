@@ -123,6 +123,28 @@ async fn product_create_from_json_sends_merged_body() {
     assert_eq!(parsed["action"], "created");
 }
 
+#[test]
+fn product_create_overlays_false_empty_and_null() {
+    let tmp = tempfile::tempdir().unwrap();
+    let input = write_json_file(
+        &tmp,
+        r#"{"name":"FromJson","description":"From JSON","version":null,"is_open":true}"#,
+    );
+    let params = super::build_params(&super::CreateArgs {
+        from_json: Some(&input),
+        name: None,
+        description: Some(""),
+        version: None,
+        is_open: Some(false),
+    })
+    .unwrap();
+
+    assert_eq!(params.name, "FromJson");
+    assert!(params.description.is_empty());
+    assert_eq!(params.version, "unspecified");
+    assert!(!params.is_open);
+}
+
 #[tokio::test]
 async fn product_from_json_rejects_unknown_field() {
     let (_mock, tmp, config_path) = setup_isolated_env().await;
