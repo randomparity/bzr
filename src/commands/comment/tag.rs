@@ -1,7 +1,8 @@
 use crate::commands::runtime::invocation::CommandContext;
 use crate::error::{BzrError, Result};
 use crate::output::escape_terminal_controls;
-use crate::output::result_types::{write_result, TagResult};
+use crate::output::resources::comment::TagResult;
+use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
 use crate::types::comment::UpdateCommentTagsParams;
 

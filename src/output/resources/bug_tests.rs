@@ -1994,3 +1994,115 @@ fn alias_see_also_empty_exclusion_and_escaping() {
     assert!(table.contains("a\\u{1b}[2J"));
     assert!(table.contains("b\\u{1b}[2J"));
 }
+
+#[test]
+fn batch_result_json_shape() {
+    let result = BatchResult::new(vec![1, 2], vec![BatchFailure::new(3, "permission denied")]);
+    let json: serde_json::Value = serde_json::to_value(&result).unwrap();
+    assert_eq!(json["resource"], "bug");
+    assert_eq!(json["action"], "updated");
+    assert_eq!(json["succeeded"][0], 1);
+    assert_eq!(json["failed"][0]["id"], 3);
+    assert_eq!(json["failed"][0]["error"], "permission denied");
+    assert!(
+        json["failed"][0].get("step").is_none(),
+        "plain failures must omit step, got: {json}"
+    );
+}
+
+#[test]
+fn batch_failure_comment_tags_carries_the_step() {
+    let f = BatchFailure::comment_tags(3, "not found");
+    let json: serde_json::Value = serde_json::to_value(&f).unwrap();
+    assert_eq!(json["id"], 3);
+    assert_eq!(json["error"], "not found");
+    assert_eq!(json["step"], "comment_tags");
+}
+
+#[test]
+fn create_failure_create_is_byte_compatible() {
+    let f = CreateFailure::create(2, "boom");
+    let json: serde_json::Value = serde_json::to_value(&f).unwrap();
+    assert_eq!(json["index"], 2);
+    assert_eq!(json["error"], "boom");
+    assert!(json.get("bug_id").is_none());
+    assert!(json.get("step").is_none());
+    assert!(json.get("file").is_none());
+}
+
+#[test]
+fn create_failure_sub_step_includes_optional_fields() {
+    let f = CreateFailure::sub_step(0, 7, "attachment", Some("t.log".into()), "500");
+    let json: serde_json::Value = serde_json::to_value(&f).unwrap();
+    assert_eq!(json["index"], 0);
+    assert_eq!(json["bug_id"], 7);
+    assert_eq!(json["step"], "attachment");
+    assert_eq!(json["file"], "t.log");
+    assert_eq!(json["error"], "500");
+}
+
+#[test]
+fn create_failure_sub_step_comment_omits_file() {
+    let f = CreateFailure::sub_step(1, 9, "comment", None, "down");
+    let json: serde_json::Value = serde_json::to_value(&f).unwrap();
+    assert_eq!(json["bug_id"], 9);
+    assert_eq!(json["step"], "comment");
+    assert!(json.get("file").is_none());
+}
+
+#[test]
+fn sub_step_failure_comment_shape() {
+    let f = SubStepFailure::comment("x");
+    let json: serde_json::Value = serde_json::to_value(&f).unwrap();
+    assert_eq!(json["step"], "comment");
+    assert_eq!(json["error"], "x");
+    assert!(json.get("file").is_none());
+}
+
+#[test]
+fn sub_step_failure_attachment_shape() {
+    let f = SubStepFailure::attachment("trace.log", "boom");
+    let json: serde_json::Value = serde_json::to_value(&f).unwrap();
+    assert_eq!(json["step"], "attachment");
+    assert_eq!(json["file"], "trace.log");
+    assert_eq!(json["error"], "boom");
+}
+
+#[test]
+fn compound_create_result_json_shape() {
+    let result = CompoundCreateResult::new(7, vec![SubStepFailure::comment("x")]);
+    let json: serde_json::Value = serde_json::to_value(&result).unwrap();
+    assert_eq!(json["resource"], "bug");
+    assert_eq!(json["action"], "created");
+    assert_eq!(json["id"], 7);
+    assert_eq!(json["failed"][0]["step"], "comment");
+    assert_eq!(json["failed"][0]["error"], "x");
+}
+
+#[test]
+fn multi_bug_view_result_serializes_with_empty_failed() {
+    let result = MultiBugViewResult {
+        bugs: vec![],
+        failed: vec![],
+    };
+    let v = serde_json::to_value(&result).unwrap();
+    assert!(v.get("bugs").unwrap().is_array());
+    assert!(v.get("failed").unwrap().is_array());
+    assert_eq!(v["bugs"].as_array().unwrap().len(), 0);
+    assert_eq!(v["failed"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn multi_bug_view_result_serializes_with_failure_id_as_string() {
+    let result = MultiBugViewResult {
+        bugs: vec![],
+        failed: vec![BugViewFailure {
+            id: "my-alias".into(),
+            error: "bug not found: my-alias".into(),
+        }],
+    };
+    let v = serde_json::to_value(&result).unwrap();
+    let failed = &v["failed"][0];
+    assert_eq!(failed["id"], "my-alias");
+    assert_eq!(failed["error"], "bug not found: my-alias");
+}

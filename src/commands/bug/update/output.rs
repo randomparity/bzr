@@ -2,7 +2,8 @@
 //! the JSON/NDJSON batch envelope, and the dry-run preview.
 
 use crate::output::escape_terminal_controls;
-use crate::output::result_types::{write_result, BatchResult, DryRunResult, ResourceKind};
+use crate::output::resources::bug::BatchResult;
+use crate::output::result_types::{write_result, DryRunResult, ResourceKind};
 use crate::output::writers::Writers;
 use crate::types::bug::UpdateBugParams;
 use crate::types::output::OutputFormat;

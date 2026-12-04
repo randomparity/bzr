@@ -1,7 +1,8 @@
 use crate::commands::runtime::invocation::CommandContext;
 use crate::config::{Config, ConfigChange, ConfigValidation, KeyringRef};
 use crate::error::Result;
-use crate::output::result_types::{write_result, ConfigResult};
+use crate::output::resources::config::ConfigResult;
+use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
 
 /// Remove a server alias, dropping its keychain entry only when unreferenced.
