@@ -219,11 +219,9 @@ where
 impl ProfileInput {
     fn into_profile(mut self, method: Option<AuthMethod>, pinned: bool) -> ServerConfig {
         let auth_method = method.filter(|_| pinned);
-        let api_mode = self.api_mode.filter(|mode| match &self.server_version {
-            None => true,
-            Some(version) => version
-                .as_str()
-                .is_some_and(|version| !legacy_mode_matches(*mode, version)),
+        let legacy_version = self.server_version.as_ref().and_then(toml::Value::as_str);
+        let api_mode = self.api_mode.filter(|mode| {
+            legacy_version.is_none_or(|version| !legacy_mode_matches(*mode, version))
         });
         let discovery = match self.discovery.take() {
             Some(value) => Discovery::decode(&self.url, value),

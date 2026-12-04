@@ -220,11 +220,21 @@ fn config_discovery_unknown_or_stale() {
 #[test]
 fn discovery_review_ignores_malformed_superseded_flat_observations() {
     let fixture = "url = 'https://example.test'\nserver_extensions = false\n\
+        api_mode = 'xmlrpc'\nserver_version = 5\n\
         auth_method = 'retired-method'\nauth_method_source = 5\nbug_field_names = 5\n[discovery]\n\
         url = 'https://example.test'\ngeneration = 1\napi_mode = 'rest'\nserver_version = '5.2'";
     let profile: ServerConfig =
         toml::from_str(fixture).expect("canonical discovery supersedes flat cache");
     assert_eq!(profile.discovered_mode(), Some(ApiMode::Rest));
+    assert_eq!(
+        profile.api_mode,
+        Some(ApiMode::XmlRpc),
+        "explicit override is preserved"
+    );
+    let saved = toml::to_string(&profile).expect("profile serializes");
+    let table: toml::Table = toml::from_str(&saved).expect("read canonical output");
+    assert_eq!(table["api_mode"].as_str(), Some("xmlrpc"));
+    assert!(table.get("server_version").is_none());
     assert!(!profile.auth_method_is_trusted());
     assert!(toml::from_str::<ServerConfig>(
         "url = 'https://example.test'\nauth_method = 'retired-method'\nauth_method_source = 'pinned'"
