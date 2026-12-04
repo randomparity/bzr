@@ -77,29 +77,28 @@ impl BugzillaClient {
         restrict_login: bool,
     ) -> Result<String> {
         let restrict_login = if restrict_login { "1" } else { "0" };
-        let response: LoginResponse = self
-            .get_json_query(
-                "login",
-                &[
-                    ("login", email),
-                    ("password", password),
-                    ("restrict_login", restrict_login),
-                ],
-            )
-            .await?;
+        let request = self.apply_auth(self.http.get(self.url("login")).query(&[
+            ("login", email),
+            ("password", password),
+            ("restrict_login", restrict_login),
+        ]));
+        let response: LoginResponse = self.parse_json(self.send(request).await?).await?;
         Ok(response.token)
     }
 
     async fn rest_logout(&self, token: &str) -> Result<()> {
-        let _: serde_json::Value = self
-            .get_json_query("logout", &[("Bugzilla_token", token)])
-            .await?;
+        let request = self.apply_auth(
+            self.http
+                .get(self.url("logout"))
+                .query(&[("Bugzilla_token", token)]),
+        );
+        let _: serde_json::Value = self.parse_json(self.send(request).await?).await?;
         Ok(())
     }
 
     pub async fn whoami(&self) -> Result<WhoamiResponse> {
         let req = self.apply_auth(self.http.get(self.url("whoami")));
-        let resp = self.send(req).await;
+        let resp = self.send_read(req).await;
         match resp {
             Ok(r) => self.parse_json(r).await,
             Err(BzrError::Api { code: 32614, .. } | BzrError::HttpStatus { status: 404, .. }) => {

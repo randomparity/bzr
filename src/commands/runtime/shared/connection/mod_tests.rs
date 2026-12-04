@@ -938,3 +938,72 @@ async fn tls_insecure_acknowledgment_anonymous_warning_contract() {
         assert!(output.contains("created Bugzilla client"), "{output}");
     }
 }
+
+#[tokio::test]
+async fn rest_alternate_connection_policy_respects_pins_and_base_routes() {
+    use crate::client::UserDetailLevel;
+    use crate::config::{AUTH_METHOD_SOURCE_DETECTED, AUTH_METHOD_SOURCE_PINNED};
+
+    for (method_name, source, base_suffix, alternate) in [
+        ("header", AUTH_METHOD_SOURCE_PINNED, "", false),
+        ("query_param", AUTH_METHOD_SOURCE_PINNED, "", false),
+        (
+            "query_param",
+            AUTH_METHOD_SOURCE_DETECTED,
+            "?fixture=1",
+            false,
+        ),
+        (
+            "query_param",
+            AUTH_METHOD_SOURCE_DETECTED,
+            "#fixture",
+            false,
+        ),
+        (
+            "query_param",
+            AUTH_METHOD_SOURCE_DETECTED,
+            "/bugzilla",
+            true,
+        ),
+    ] {
+        let mock = MockServer::start().await;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let config = write_config(
+            &tmp,
+            &format!("{}{base_suffix}", mock.uri()),
+            &format!(
+                "api_mode = \"rest\"\nauth_method = \"{method_name}\"\n\
+                 auth_method_source = \"{source}\"\ntls_insecure = true",
+            ),
+        );
+        Mock::given(path("/bugzilla/rest/user"))
+            .and(wiremock::matchers::header(
+                crate::bugzilla_auth::AUTH_HEADER_NAME,
+                "test-key",
+            ))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"users": []})),
+            )
+            .expect(u64::from(alternate))
+            .with_priority(1)
+            .mount(&mock)
+            .await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(401))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let client = super::connect_and_configure(&ctx_at(&config, None))
+            .await
+            .unwrap();
+        let result = client.search_users("fixture", UserDetailLevel::Basic).await;
+        if alternate {
+            assert!(result.unwrap().is_empty());
+        } else {
+            assert!(matches!(
+                result,
+                Err(BzrError::HttpStatus { status: 401, .. })
+            ));
+        }
+    }
+}

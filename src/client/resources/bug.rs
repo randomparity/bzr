@@ -431,7 +431,11 @@ impl BugzillaClient {
             req_builder = req_builder.query(&[("include_fields", BUG_SEARCH_DEFAULT_FIELDS)]);
         }
         let req = self.apply_auth(req_builder);
-        let resp = self.send(req).await?;
+        let resp = if params.raw_params.is_empty() {
+            self.send_read(req).await?
+        } else {
+            self.send(req).await?
+        };
         let data: BugListResponse = self.parse_json(resp).await?;
         Ok(data.bugs)
     }
@@ -496,8 +500,11 @@ impl BugzillaClient {
         request: reqwest::RequestBuilder,
         id: &str,
     ) -> Result<reqwest::Response> {
+        if id.is_empty() {
+            return self.send(request).await;
+        }
         let label = (!id.bytes().all(|b| b.is_ascii_digit())).then_some("REST bug lookup");
-        self.send_with_diagnostic_label(request, label).await
+        self.send_read_with_diagnostic_label(request, label).await
     }
 
     async fn get_bug_rest(
@@ -631,7 +638,7 @@ impl BugzillaClient {
             .get(self.url(&format!("bug/{id}")))
             .query(&[("include_fields", LINKS_INCLUDE_FIELDS)]);
         let req = self.apply_auth(req_builder);
-        let result: Result<BugLinksResponse> = match self.send(req).await {
+        let result: Result<BugLinksResponse> = match self.send_read(req).await {
             Ok(resp) => self.parse_json(resp).await,
             Err(error) => Err(error),
         };
@@ -710,7 +717,7 @@ impl BugzillaClient {
             }
             req_builder = req_builder.query(&[("include_fields", LINKS_INCLUDE_FIELDS)]);
             let req = self.apply_auth(req_builder);
-            let resp = self.send(req).await?;
+            let resp = self.send_read(req).await?;
             let data: BugLinksResponse = self.parse_json(resp).await?;
             nodes.extend(data.bugs);
         }

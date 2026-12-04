@@ -103,6 +103,9 @@ impl ConnectContext {
             request_timeout: self.request_timeout,
             retry_max: self.retry_max,
         })?;
+        if self.initial_auth_pin.is_none() {
+            client.allow_rest_read_auth_alternate();
+        }
         client.config_path.clone_from(&self.config_path_override);
         Ok(client)
     }

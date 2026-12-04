@@ -317,15 +317,17 @@ fi
 test_begin "header-auth-member-reads-the-restricted-root" "pinned header reports the restricted root's initial REST result"
 if [[ $_RESTRICTED_HEADER_OK -ne 1 ]]; then
     test_fail "restricted header alias setup failed"
-elif [[ -z "$RESTRICTED_BUG" ]]; then
-    test_skip "no restricted bug"
+elif [[ -z "$RESTRICTED_BUG" || -z "$RESTRICTED_DEP_BUG" ]]; then
+    test_skip "no restricted bug or dependency edge"
 else
-    run_bzr --api rest --server restricted-header bug links "$RESTRICTED_BUG"
-    if [[ "$BZ_VERSION" == bz53 ]]; then
-        if assert_success && assert_stderr_not_contains "$RESTRICTED_KEY"; then test_pass; fi
-    elif assert_exit_code 4 && assert_stderr_json '.error.api_code' "102" &&
+    run_bzr -vv --api rest --server restricted-header bug links "$RESTRICTED_BUG"
+    if assert_stderr_not_contains "401 received, retrying with alternate auth method" &&
         assert_stderr_not_contains "$RESTRICTED_KEY"; then
-        test_pass
+        if [[ "$BZ_VERSION" == bz53 ]]; then
+            if assert_success && assert_json '.[0].id' "$RESTRICTED_DEP_BUG"; then test_pass; fi
+        elif assert_exit_code 4 && assert_stderr_json '.error.api_code' "102"; then
+            test_pass
+        fi
     fi
 fi
 
