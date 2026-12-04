@@ -283,18 +283,13 @@ pub(crate) struct UpdateArgs {
     /// usage error (exit 7).
     #[arg(long, value_name = "PATH")]
     pub field_json: Option<String>,
-    /// Only apply the update if the bug has not changed since this time
-    /// (optimistic concurrency).
+    /// Check each target's last-change time before writing.
     ///
-    /// Pass the `last_change_time` value from a preceding `bug view` (an
-    /// ISO-8601 timestamp). Before writing, bzr re-reads each target bug
-    /// and refuses the update if its current `last_change_time` differs,
-    /// exiting 14 (collision) without writing — so a read-modify-write
-    /// agent will not silently clobber a concurrent edit. The check is
-    /// client-side (Bugzilla's REST `Bug.update` has no atomic
-    /// compare-and-set), so a narrow window remains between the re-read
-    /// and the write. With multiple IDs, all are checked first and any
-    /// mismatch aborts the whole batch before any write.
+    /// Pass the `last_change_time` from a preceding `bug view`. bzr checks
+    /// every target before writing. A mismatch aborts the entire batch with
+    /// exit code 14 for positional or JSON object input, or 11 for JSON array
+    /// input. The checks run in the client. A bug can still change between
+    /// its check and its update.
     #[arg(long, value_name = "TIMESTAMP")]
     pub expect_unchanged_since: Option<String>,
 }
