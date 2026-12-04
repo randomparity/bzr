@@ -1,6 +1,6 @@
 #!/bin/bash
 r11_auth_evidence_is() {
-    local expected="$1" log="$2" skip="${3:-0}" line count=0
+    local expected="$1" log="$2" skip="${3:-0}" line="" count=0
     while IFS= read -r line; do
         [[ $line != *"$BZR_COMPARE_API_KEY"* ]] || return 1
         if [[ $skip -gt 0 ]]; then
@@ -12,7 +12,8 @@ r11_auth_evidence_is() {
             count=$((count + 1))
         }
     done <"$log"
-    [[ $count -gt 0 ]]
+    # The last read can fail at EOF after assigning an unterminated record.
+    [[ -z $line && $count -gt 0 ]]
 }
 r11_adapter_result_is() {
     local operation="$1" input="$2" output="$3" filter="$4"
@@ -56,7 +57,6 @@ declare -F r11_api_key_control >/dev/null || r11_api_key_control() {
         host_ok=1
     else
         printf 'r11 API-key host evidence expected %s; exit=%s\n' "$expected" "$BZR_EXIT" >&2
-        awk '/^auth-kind / { print "host " $0 }' "$REDHAT_SHAPE_LOG" >&2
     fi
     redhat_shape_stop || return 1
     pybz_proxy_start redhat 18080 >/dev/null || return 1

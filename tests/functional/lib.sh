@@ -304,9 +304,16 @@ observe_bzr_transport() {
 }
 
 _cleanup_tmpfiles() {
-    rm -f "$BZR_STDOUT" "$BZR_STDOUT_RAW" "$BZR_STDERR"
+    local result=0
+    rm -f "$BZR_STDOUT" "$BZR_STDOUT_RAW" "$BZR_STDERR" || result=1
+    if [[ -d ${PROXY_LOG_DIR:-} ]]; then
+        rm -r -- "$PROXY_LOG_DIR" || result=1
+    fi
+    return "$result"
 }
 trap '_cleanup_tmpfiles || echo "WARNING: could not release functional capture files" >&2' EXIT
+# Keep host proxy logs outside the writable comparison-sidecar mount.
+PROXY_LOG_DIR=$(mktemp -d /tmp/bzr-func-proxy.XXXXXX) || return 1
 
 # Pretty `--json` output is wrapped in the {schema_version, data} envelope (see
 # docs/bzr-cli.md). Project `.data` into $BZR_STDOUT so existing payload
@@ -1465,7 +1472,7 @@ tls_fixture_start() {
         return 1
     fi
 
-    local log="$TLS_FIXTURE_DIR/proxy.log" port=""
+    local log="$PROXY_LOG_DIR/tls-proxy.log" port=""
     # The sidecar can write to FUNC_CONFIG_DIR. Keep readiness on the host.
     if ! TLS_FIXTURE_READY_FILE=$(mktemp /tmp/bzr-proxy-ready.XXXXXX); then
         _tls_cleanup
@@ -1550,7 +1557,7 @@ redhat_shape_start() {
     # shellcheck disable=SC2034 # published for the functional phases
     REDHAT_SHAPE_PORT=""
     validate_proxy_port "$requested_port" || return 1
-    REDHAT_SHAPE_LOG="$FUNC_CONFIG_DIR/redhat-shape-proxy.log"
+    REDHAT_SHAPE_LOG="$PROXY_LOG_DIR/redhat-shape-proxy.log"
     if ! : >"$REDHAT_SHAPE_LOG"; then
         echo "redhat_shape_start: could not reset startup log $REDHAT_SHAPE_LOG" >&2
         return 1

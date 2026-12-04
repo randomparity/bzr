@@ -220,33 +220,28 @@ if ! tls_tools_available; then
 elif (
     unset BZR_FUNC_TLS_PORT BZR_FUNC_REDHAT_PORT
     _assert_released_proxy_pair() {
+        local tls_pid=$TLS_FIXTURE_PID redhat_pid=$REDHAT_SHAPE_PID
         redhat_shape_stop && _tls_cleanup || return 1
-        [[ -z $TLS_FIXTURE_PID && -z $REDHAT_SHAPE_PID ]] || return 1
-        python3 - "$TLS_PORT" "$REDHAT_SHAPE_PORT" <<'PYPROBE'
-import errno
-import socket
-import sys
-
-for port in sys.argv[1:]:
-    with socket.socket() as probe:
-        probe.settimeout(1)
-        if probe.connect_ex(("127.0.0.1", int(port))) != errno.ECONNREFUSED:
-            raise SystemExit(f"functional proxy port {port} was not released")
-PYPROBE
+        [[ -z $TLS_FIXTURE_PID && -z $REDHAT_SHAPE_PID ]] &&
+            ! fixture_job_active "$tls_pid" && ! fixture_job_active "$redhat_pid"
     }
     _PROXY_CONFIG_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/proxy-ports.XXXXXX") || exit 1
+    _PROXY_DIAGNOSTICS=$(mktemp -d "$PROXY_LOG_DIR/parent.XXXXXX") || exit 1
     trap 'redhat_shape_stop || :; _tls_cleanup' EXIT
-    FUNC_CONFIG_DIR="$_PROXY_CONFIG_DIR" tls_fixture_start "$BZ_PORT" &&
-        FUNC_CONFIG_DIR="$_PROXY_CONFIG_DIR" redhat_shape_start "$BZ_PORT" || exit 1
+    FUNC_CONFIG_DIR="$_PROXY_CONFIG_DIR" PROXY_LOG_DIR="$_PROXY_DIAGNOSTICS" \
+        tls_fixture_start "$BZ_PORT" &&
+        PROXY_LOG_DIR="$_PROXY_DIAGNOSTICS" redhat_shape_start "$BZ_PORT" || exit 1
     _FIRST_TLS_PORT=$TLS_PORT
     _FIRST_REDHAT_PORT=$REDHAT_SHAPE_PORT
     (
         # shellcheck disable=SC2034 # the helpers read this subshell's ownership state
         TLS_FIXTURE_DIR="" TLS_FIXTURE_PID="" REDHAT_SHAPE_PID=""
         _PEER_CONFIG_DIR=$(mktemp -d "$_PROXY_CONFIG_DIR/peer.XXXXXX") || exit 1
+        _PEER_DIAGNOSTICS=$(mktemp -d "$PROXY_LOG_DIR/peer.XXXXXX") || exit 1
         trap 'redhat_shape_stop || :; _tls_cleanup' EXIT
-        FUNC_CONFIG_DIR="$_PEER_CONFIG_DIR" tls_fixture_start "$BZ_PORT" &&
-            FUNC_CONFIG_DIR="$_PEER_CONFIG_DIR" redhat_shape_start "$BZ_PORT" || exit 1
+        FUNC_CONFIG_DIR="$_PEER_CONFIG_DIR" PROXY_LOG_DIR="$_PEER_DIAGNOSTICS" \
+            tls_fixture_start "$BZ_PORT" &&
+            PROXY_LOG_DIR="$_PEER_DIAGNOSTICS" redhat_shape_start "$BZ_PORT" || exit 1
         [[ $TLS_PORT != "$_FIRST_TLS_PORT" && $REDHAT_SHAPE_PORT != "$_FIRST_REDHAT_PORT" ]] ||
             exit 1
         curl --disable --noproxy '*' -fsS --max-time 5 --cacert "$TLS_CA_CERT" \
