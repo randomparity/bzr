@@ -741,19 +741,31 @@ if _credential_import_replay; then test_pass; fi
 unset -f _credential_import_replay
 
 # Socket-activated services and agent runners connect bzr's standard streams to sockets.
+# Darwin reports a different terminal-query errno for each socket family.
 _CC_SOCKET="$_CC_DIR/socket-stream.py"
 cat >"$_CC_SOCKET" <<'PYTHON'
 import socket
 import subprocess
 import sys
 
-stream, binary = sys.argv[1:]
-ours, theirs = socket.socketpair()
+family, stream, binary = sys.argv[1:]
+if family == "unix":
+    ours, theirs = socket.socketpair()
+else:
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        theirs = socket.create_connection(listener.getsockname())
+        ours, _ = listener.accept()
+ours.settimeout(60)
 streams = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
 streams[stream] = theirs.fileno()
-with subprocess.Popen([binary, "--json", "--server", "dynamic", "whoami"], **streams) as lookup:
-    theirs.close()
+lookup = subprocess.Popen([binary, "--json", "--server", "dynamic", "whoami"], **streams)
+theirs.close()
+try:
     out, err = lookup.communicate(timeout=60)
+except subprocess.TimeoutExpired:
+    lookup.kill()
+    lookup.wait()
+    sys.exit("bzr did not finish within 60 seconds")
 with ours, ours.makefile("rb") as peer:
     received = b"" if stream == "stdin" else peer.read()
 sys.stdout.buffer.write(received if stream == "stdout" else out)
@@ -761,25 +773,27 @@ sys.stderr.buffer.write(received if stream == "stderr" else err)
 sys.exit(lookup.returncode)
 PYTHON
 _credential_socket_streams() {
-    local stream calls
-    for stream in stdin stdout stderr; do
-        calls=$(wc -l <"$_CC_CALLS")
-        if ! XDG_CONFIG_HOME="$_CC_DIR" BZR_CONFIG='' BZR_FUNCTIONAL_COMMAND_KEY="$API_KEY" \
-            python3 "$_CC_SOCKET" "$stream" "$BZR_BIN" >"$_CC_DIR/socket.out" 2>"$_CC_DIR/socket.err"; then
-            test_fail "lookup with a socket $stream failed: $(head -c 400 "$_CC_DIR/socket.err")"
-            return 1
-        fi
-        if ! jq -e '.data.auth_mode == "api_key"' "$_CC_DIR/socket.out" >/dev/null; then
-            test_fail "lookup with a socket $stream did not authenticate with the helper key"
-            return 1
-        fi
-        if [[ $(wc -l <"$_CC_CALLS") -ne $((calls + 1)) ]]; then
-            test_fail "lookup with a socket $stream did not run the helper once"
-            return 1
-        fi
+    local family stream calls
+    for family in unix tcp; do
+        for stream in stdin stdout stderr; do
+            calls=$(wc -l <"$_CC_CALLS")
+            if ! XDG_CONFIG_HOME="$_CC_DIR" BZR_CONFIG='' BZR_FUNCTIONAL_COMMAND_KEY="$API_KEY" \
+                python3 "$_CC_SOCKET" "$family" "$stream" "$BZR_BIN" >"$_CC_DIR/socket.out" 2>"$_CC_DIR/socket.err"; then
+                test_fail "lookup with a $family socket $stream failed: $(head -c 400 "$_CC_DIR/socket.err")"
+                return 1
+            fi
+            if ! jq -e '.data.auth_mode == "api_key"' "$_CC_DIR/socket.out" >/dev/null; then
+                test_fail "lookup with a $family socket $stream did not authenticate with the helper key"
+                return 1
+            fi
+            if [[ $(wc -l <"$_CC_CALLS") -ne $((calls + 1)) ]]; then
+                test_fail "lookup with a $family socket $stream did not run the helper once"
+                return 1
+            fi
+        done
     done
 }
-test_begin "credential-command-socket-streams" "helper launches when stdin, stdout or stderr is a socket"
+test_begin "credential-command-socket-streams" "helper launches when stdin, stdout or stderr is a Unix or TCP socket"
 if _credential_socket_streams; then test_pass; fi
 unset -f _credential_socket_streams
 unset -f _credential_query_selection

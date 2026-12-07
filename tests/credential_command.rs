@@ -509,7 +509,6 @@ fn credential_command_inherits_the_callers_stdin_and_stderr() {
 #[test]
 fn credential_command_launches_when_a_standard_stream_is_a_socket() {
     use std::io::Read as _;
-    use std::os::unix::net::UnixStream;
     use std::process::Stdio;
     let fixture = Fixture::new();
     fixture.config(
@@ -518,36 +517,54 @@ fn credential_command_launches_when_a_standard_stream_is_a_socket() {
         "fail",
         "http://127.0.0.1:1",
     );
-    for (launches, stream) in ["stdin", "stdout", "stderr"].into_iter().enumerate() {
-        let (mut peer, socket) = UnixStream::pair().unwrap();
-        let socket = Stdio::from(std::os::fd::OwnedFd::from(socket));
-        let mut command = fixture.cli();
-        command
-            .arg("whoami")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        match stream {
-            "stdin" => command.stdin(socket),
-            "stdout" => command.stdout(socket),
-            _ => command.stderr(socket),
-        };
-        let child = command.spawn().unwrap();
-        // Close the parent's copy so the peer reads EOF once bzr and its helper exit.
-        drop(command);
-        let mut output = child.wait_with_output().unwrap();
-        match stream {
-            "stdout" => peer.read_to_end(&mut output.stdout).unwrap(),
-            "stderr" => peer.read_to_end(&mut output.stderr).unwrap(),
-            _ => 0,
-        };
-        Fixture::assert_refused(&output, "17");
-        assert_eq!(
-            fs::read_to_string(&fixture.marker).unwrap().lines().count(),
-            launches + 1,
-            "helper did not launch with a socket {stream}"
-        );
+    let mut launches = 0;
+    for stream in ["stdin", "stdout", "stderr"] {
+        for (family, (mut peer, socket)) in ["unix", "tcp"].into_iter().zip(socket_pairs()) {
+            let socket = Stdio::from(socket);
+            let mut command = fixture.cli();
+            command
+                .arg("whoami")
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            match stream {
+                "stdin" => command.stdin(socket),
+                "stdout" => command.stdout(socket),
+                _ => command.stderr(socket),
+            };
+            let child = command.spawn().unwrap();
+            // Close the parent's copy so the peer reads EOF once bzr and its helper exit.
+            drop(command);
+            let mut output = child.wait_with_output().unwrap();
+            match stream {
+                "stdout" => peer.read_to_end(&mut output.stdout).unwrap(),
+                "stderr" => peer.read_to_end(&mut output.stderr).unwrap(),
+                _ => 0,
+            };
+            Fixture::assert_refused(&output, "17");
+            launches += 1;
+            assert_eq!(
+                fs::read_to_string(&fixture.marker).unwrap().lines().count(),
+                launches,
+                "helper did not launch with a {family} socket {stream}"
+            );
+        }
     }
+}
+
+/// Darwin reports a different `tcgetpgrp` errno for each socket family.
+#[cfg(unix)]
+fn socket_pairs() -> [(Box<dyn std::io::Read>, std::os::fd::OwnedFd); 2] {
+    use std::net::{TcpListener, TcpStream};
+    use std::os::unix::net::UnixStream;
+    let (unix_peer, unix_end) = UnixStream::pair().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let tcp_end = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (tcp_peer, _) = listener.accept().unwrap();
+    [
+        (Box::new(unix_peer), unix_end.into()),
+        (Box::new(tcp_peer), tcp_end.into()),
+    ]
 }
 
 #[cfg(windows)]
