@@ -14,8 +14,8 @@ installer-smoke matrix. A published crate version cannot be replaced.
 ## Decision
 Every package publisher is a job inside the tag-triggered `release.yml`.
 Each publisher (`crates-io`, `homebrew`, and `bottles-merge` through
-`homebrew`) waits, directly or transitively, for `release` and every
-`installer-smoke` leg, and carries exactly the stable-only condition
+`homebrew`) waits, directly or transitively, for `preflight`, `release`, and
+every `installer-smoke` leg, and carries exactly the stable-only condition
 `${{ !contains(github.ref_name, '-') }}` with no status function, and neither
 an upstream job nor a step of `preflight`, `release`, or `installer-smoke` sets
 `continue-on-error`, so a failed, cancelled, or skipped upstream job skips it.

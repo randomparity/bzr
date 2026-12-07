@@ -7,7 +7,8 @@ set -euo pipefail
 workflows=${1:-.github/workflows}
 release="$workflows/release.yml"
 stable_guard="\${{ !contains(github.ref_name, '-') }}"
-required_needs=(release installer-smoke)
+# preflight carries the only tag/Cargo.toml version check.
+required_needs=(preflight release installer-smoke)
 # Jobs whose steps must not tolerate failure: the tag/version check and the
 # verification the publishers wait for.
 verification_jobs=(preflight release installer-smoke)
@@ -15,6 +16,10 @@ q="'"
 # Publishing credentials in any reference form, or every secret at once.
 secret_use="secrets([.]|[[][${q}\"])(CARGO_REGISTRY_TOKEN|HOMEBREW_TAP_TOKEN)"
 secret_use+="|secrets:[[:space:]]*inherit|toJSON[(]secrets"
+# A real crates.io publish, including a toolchain override such as cargo +stable.
+publish_use="cargo([[:space:]]+[+][^[:space:]]+)?[[:space:]]+publish"
+# A line chaining commands may hide a real publish behind a dry run.
+chained="&&|[|][|]|;"
 failures=0
 
 fail() {
@@ -23,10 +28,10 @@ fail() {
 }
 
 # A publisher is any line using a publishing credential or a real crates.io
-# publish. --dry-run publishes nothing, so it is not a publisher.
+# publish. A lone --dry-run publishes nothing, so it is not a publisher.
 is_publisher_line() {
   [[ $1 =~ $secret_use ]] ||
-    { [[ $1 =~ cargo[[:space:]]+publish ]] && [[ ! $1 =~ --dry-run ]]; }
+    { [[ $1 =~ $publish_use ]] && { [[ ! $1 =~ --dry-run ]] || [[ $1 =~ $chained ]]; }; }
 }
 
 if [[ ! -f $release ]]; then
@@ -55,9 +60,15 @@ fi
 # success for the jobs that need it. Inside the required jobs themselves a
 # step-level continue-on-error would mask a failed verification the same way.
 graph_errors=$(awk -v guard="$stable_guard" -v required="${required_needs[*]}" \
-  -v verification="${verification_jobs[*]}" -v secret_use="$secret_use" '
+  -v verification="${verification_jobs[*]}" -v secret_use="$secret_use" \
+  -v publish_use="$publish_use" -v chained="$chained" '
+  function publishes(line) {
+    if (line ~ secret_use) return 1
+    return line ~ publish_use && (line !~ /--dry-run/ || line ~ chained)
+  }
   /^jobs:$/ { in_jobs = 1; next }
   in_jobs && /^[^ #]/ { in_jobs = 0 }
+  !in_jobs && publishes($0) { print "publishing credential or command outside jobs: " $0 }
   !in_jobs { next }
   /^  [A-Za-z0-9_-]+:$/ {
     job = substr($0, 3, length($0) - 3); order[++count] = job
@@ -85,8 +96,7 @@ graph_errors=$(awk -v guard="$stable_guard" -v required="${required_needs[*]}" \
     value = $0; sub(/^ +(- )?continue-on-error:[[:space:]]*/, "", value)
     if (value != "false") step_tolerant[job] = value
   }
-  $0 ~ secret_use { pub[job] = 1 }
-  /cargo[[:space:]]+publish/ && !/--dry-run/ { pub[job] = 1 }
+  publishes($0) { pub[job] = 1 }
   END {
     nreq = split(required, req, " ")
     nver = split(verification, ver, " ")
@@ -127,7 +137,7 @@ if [[ -n $graph_errors ]]; then
 fi
 
 if ((failures > 0)); then
-  echo "Package publication must wait for release and installer-smoke (ADR 0140)." >&2
+  echo "Package publication must wait for preflight, release and installer-smoke (ADR 0140)." >&2
   exit 1
 fi
 echo "release workflow gates: OK"
