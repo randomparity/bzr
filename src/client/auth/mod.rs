@@ -79,7 +79,7 @@
 //!
 //! | Cached state (credentialed)        | Behavior                                                            |
 //! |------------------------------------|--------------------------------------------------------------------|
-//! | auth + mode both cached            | No re-detection; TLS-probe only (so cert rotation still surfaces).  |
+//! | auth + mode both cached            | No re-detection; HTTPS default-trust or pinned endpoints are TLS-probed (ADR 0141). |
 //! | auth cached, mode missing          | Re-detect mode; persist with `persist_auth=false` (keep cached auth).|
 //! | auth missing, mode cached          | Full detect; persist with `persist_auth=true` (treated as uncached for auth).|
 //! | nothing cached                     | Full detect; persist with `persist_auth=true`.                      |
@@ -199,6 +199,36 @@ pub async fn detect_server_settings(
         api_mode,
         server_version: version,
         auth_method_probed: detected.probed,
+    })
+}
+
+fn warn_plaintext_auth(base: &str) {
+    if !base.starts_with("https://") {
+        tracing::warn!(
+            url = base,
+            "server URL is not HTTPS -- API key will be sent in plaintext"
+        );
+    }
+}
+
+/// Read the version through an operator-selected auth method.
+pub(crate) async fn detect_version_with_auth_method(
+    url: &str,
+    api_key: &str,
+    method: AuthMethod,
+    tls_config: &crate::tls::TlsConfig,
+    request_timeout: std::time::Duration,
+) -> Result<DetectedServerSettings> {
+    warn_plaintext_auth(url.trim_end_matches('/'));
+    let http = crate::tls::build_tls_client(tls_config, request_timeout)?;
+    let (server_version, api_mode) =
+        super::version::detect_version_and_mode_checked(&http, url, Some((api_key, method)))
+            .await?;
+    Ok(DetectedServerSettings {
+        auth_method: None,
+        api_mode,
+        server_version,
+        auth_method_probed: false,
     })
 }
 
@@ -333,12 +363,7 @@ async fn detect_auth_method(
         });
     }
 
-    if !base.starts_with("https://") {
-        tracing::warn!(
-            url = base,
-            "server URL is not HTTPS -- API key will be sent in plaintext"
-        );
-    }
+    warn_plaintext_auth(base);
 
     let key_header = HeaderValue::from_str(api_key)
         .map_err(|_| BzrError::config("invalid API key characters"))?;

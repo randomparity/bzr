@@ -1468,7 +1468,7 @@ fn parse_config_path_flag() {
 #[test]
 fn quiet_help_mentions_tracing_is_suppressed() {
     let help = Cli::command().render_long_help().to_string();
-    assert!(help.contains("tracing logs are also suppressed"), "{help}");
+    assert!(help.contains("Tracing logs are also suppressed"), "{help}");
 }
 
 #[test]

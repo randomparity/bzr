@@ -48,5 +48,33 @@ if assert_success; then
     fi
 fi
 
-unset _CC CID LCT
+test_begin "bug-update-expect-unchanged-since-aborts-whole-batch" "batch collision prevents writes"
+MATCH_ID=$(make_bug --marker "collision-original" "${_CC[@]}" --summary "matching batch target")
+COLLISION_ID=$(make_bug "${_CC[@]}" --summary "changed batch target")
+run_bzr bug view "$MATCH_ID"
+if assert_success && assert_json_exists '.last_change_time'; then
+    LCT=$(jq -r '.last_change_time' "$BZR_STDOUT")
+    # Advance the second target beyond the first target's timestamp before the guarded command.
+    sleep 1
+    run_bzr bug update "$COLLISION_ID" --whiteboard "collision-changed"
+    if assert_success; then
+        if wait_for_changed "$COLLISION_ID" "$LCT"; then
+            run_bzr --yes bug update "$MATCH_ID" "$COLLISION_ID" \
+                --expect-unchanged-since "$LCT" --whiteboard "collision-unexpected"
+            if assert_exit_code 14 && assert_stderr_json '.error.bug_id' "$COLLISION_ID"; then
+                run_bzr bug view "$MATCH_ID"
+                if assert_success && assert_json '.whiteboard' "collision-original"; then
+                    run_bzr bug view "$COLLISION_ID"
+                    if assert_success && assert_json '.whiteboard' "collision-changed"; then
+                        test_pass
+                    fi
+                fi
+            fi
+        else
+            test_fail "second target's last_change_time did not advance beyond the first target's"
+        fi
+    fi
+fi
+
+unset _CC CID LCT MATCH_ID COLLISION_ID
 echo ""

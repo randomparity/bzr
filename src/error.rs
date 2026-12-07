@@ -26,7 +26,7 @@ pub enum BzrError {
     #[error("TOML serialize error: {0}")]
     TomlSerialize(#[from] toml::ser::Error),
 
-    #[error("XML-RPC error: {0}")]
+    #[error("XML-RPC error: {}", crate::bugzilla_auth::redact_api_key(.0))]
     XmlRpc(String),
 
     #[error("{resource} not found: {id}")]

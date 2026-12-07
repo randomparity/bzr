@@ -17,8 +17,8 @@ pub(crate) fn default_provider() -> Arc<rustls::crypto::CryptoProvider> {
 }
 
 /// Create a `rustls::ConfigBuilder` with the default provider and safe
-/// protocol versions. Shared by `build_ca_cert_config`,
-/// `build_pinned_config`, and `probe_server_cert`.
+/// protocol versions. Shared by the custom CA and pin verifier builders and
+/// the server certificate probe.
 pub(crate) fn base_tls_builder(
     context: &str,
 ) -> crate::error::Result<rustls::ConfigBuilder<rustls::ClientConfig, rustls::WantsVerifier>> {
@@ -41,31 +41,30 @@ pub struct TlsConfig {
     pub server_name: Option<String>,
 }
 
-/// Apply the verification mode encoded in `TlsConfig` to a builder.
-///
-/// Selects:
-/// 1. `insecure` — accept all certs (`danger_accept_invalid_certs`)
-/// 2. `ca_cert_path` — custom CA added to root store
-/// 3. `pin_sha256` — pinned certificate fingerprint verification
-/// 4. None — default system roots
-fn apply_tls_verification(
-    mut builder: reqwest::ClientBuilder,
-    config: &TlsConfig,
-) -> crate::error::Result<reqwest::ClientBuilder> {
-    if config.insecure {
-        builder = builder.danger_accept_invalid_certs(true);
-    } else if let Some(ca_path) = &config.ca_cert_path {
-        let tls_config = verifier::build_ca_cert_config(ca_path)?;
-        builder = builder.use_preconfigured_tls(tls_config);
-    } else if let Some(pin) = &config.pin_sha256 {
-        let tls_config = verifier::build_pinned_config(
-            pin,
-            config.pin_issuer_der.as_deref(),
-            config.server_name.as_deref().unwrap_or("unknown"),
-        )?;
-        builder = builder.use_preconfigured_tls(tls_config);
+enum Verification {
+    Default,
+    Insecure,
+    Custom(verifier::PreparedVerifier),
+}
+
+impl Verification {
+    fn prepare(config: &TlsConfig) -> crate::error::Result<Self> {
+        if config.insecure {
+            return Ok(Self::Insecure);
+        }
+        if let Some(ca_path) = &config.ca_cert_path {
+            return verifier::prepare_ca_cert_verifier(ca_path).map(Self::Custom);
+        }
+        if let Some(pin) = &config.pin_sha256 {
+            return verifier::prepare_pin_verifier(
+                pin,
+                config.pin_issuer_der.as_deref(),
+                config.server_name.as_deref().unwrap_or("unknown"),
+            )
+            .map(Self::Custom);
+        }
+        Ok(Self::Default)
     }
-    Ok(builder)
 }
 
 /// Redirect history length at which the API client refuses another hop.
@@ -102,7 +101,11 @@ pub fn build_tls_client(
     config: &TlsConfig,
     request_timeout: std::time::Duration,
 ) -> crate::error::Result<reqwest::Client> {
-    build_client(config, request_timeout, same_origin_redirect_policy())
+    build_client(
+        &Verification::prepare(config)?,
+        request_timeout,
+        same_origin_redirect_policy(),
+    )
 }
 
 /// Build a `reqwest::Client` with the configured TLS verification mode and
@@ -111,11 +114,34 @@ pub(crate) fn build_no_redirect_tls_client(
     config: &TlsConfig,
     request_timeout: std::time::Duration,
 ) -> crate::error::Result<reqwest::Client> {
-    build_client(config, request_timeout, reqwest::redirect::Policy::none())
+    build_client(
+        &Verification::prepare(config)?,
+        request_timeout,
+        reqwest::redirect::Policy::none(),
+    )
+}
+
+/// Build the ordinary and strict HTTP clients for the same trust profile.
+pub(crate) fn build_tls_client_pair(
+    config: &TlsConfig,
+    request_timeout: std::time::Duration,
+) -> crate::error::Result<(reqwest::Client, reqwest::Client)> {
+    let verification = Verification::prepare(config)?;
+    let ordinary = build_client(
+        &verification,
+        request_timeout,
+        same_origin_redirect_policy(),
+    )?;
+    let strict = build_client(
+        &verification,
+        request_timeout,
+        reqwest::redirect::Policy::none(),
+    )?;
+    Ok((ordinary, strict))
 }
 
 fn build_client(
-    config: &TlsConfig,
+    verification: &Verification,
     request_timeout: std::time::Duration,
     redirect: reqwest::redirect::Policy,
 ) -> crate::error::Result<reqwest::Client> {
@@ -123,9 +149,15 @@ fn build_client(
         .connect_timeout(crate::http::CONNECT_TIMEOUT)
         .timeout(request_timeout)
         .redirect(redirect);
-    apply_tls_verification(builder, config)?
-        .build()
-        .map_err(crate::error::BzrError::Http)
+    let builder = match verification {
+        Verification::Default => builder,
+        Verification::Insecure => builder.danger_accept_invalid_certs(true),
+        Verification::Custom(prepared) => {
+            // Finalization gives each HTTP client its own TLS session state.
+            builder.use_preconfigured_tls(prepared.clone().with_no_client_auth())
+        }
+    };
+    builder.build().map_err(crate::error::BzrError::Http)
 }
 
 /// Build a `reqwest::Client` for cert-detection probes.

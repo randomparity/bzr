@@ -351,10 +351,10 @@ async fn create_product_forbidden() {
 }
 
 #[tokio::test]
-async fn update_product_sends_put() {
+async fn rest_identifier_update_product_sends_put() {
     let mock = MockServer::start().await;
     Mock::given(method("PUT"))
-        .and(path("/rest/product/Widget"))
+        .and(path("/rest/product/Widget%202%2E0"))
         .and(body_json(serde_json::json!({
             "description": "Updated desc",
         })))
@@ -370,7 +370,7 @@ async fn update_product_sends_put() {
         description: Some("Updated desc".into()),
         ..Default::default()
     };
-    client.update_product("Widget", &params).await.unwrap();
+    client.update_product("Widget 2.0", &params).await.unwrap();
 }
 
 #[tokio::test]

@@ -4,7 +4,7 @@ BZR_COMPARE_BIN ?= $(CURDIR)/target/release/bzr
 
 .PHONY: setup check-rust ensure-components ensure-coverage-prereqs ensure-checksum-prereq ensure-mutants-prereq install-hooks \
         check-commit build release test test-verbose test-fast test-one coverage fmt clippy lint check-build-script check-test-layout check-functional-test-ids \
-        check-no-spawn check-release-security-notes check-shell clean help man \
+        check-no-spawn check-release-security-notes check-release-workflow check-shell clean help man \
         skills-test \
         mutants mutants-fast mutants-list audit-mutant-skips \
         functional-build functional-start functional-test functional-stop functional-compare functional-compare-all \
@@ -118,7 +118,7 @@ check-commit: ## Check formatting, lint and tests before committing
 	$(MAKE) clippy
 	$(MAKE) test
 
-lint: fmt clippy check-build-script check-test-layout check-functional-test-ids check-no-spawn check-release-security-notes check-shell ## Run all linters
+lint: fmt clippy check-build-script check-test-layout check-functional-test-ids check-no-spawn check-release-security-notes check-release-workflow check-shell ## Run all linters
 
 check-build-script: ## Run dependency-free build-script validation tests
 	@mkdir -p target
@@ -149,23 +149,30 @@ check-no-spawn: ## Guard the single-threaded-runtime assumption (CONC-3)
 check-release-security-notes: ## Validate release-note security assessments
 	bash tools/check-release-security-notes-tests.sh
 
+check-release-workflow: ## Verify package publishers wait for release and installer smoke
+	bash tools/check-release-workflow-gates-tests.sh
+	bash tools/check-release-workflow-gates.sh .github/workflows
+
 check-shell: ## Lint shell scripts (shellcheck + shfmt, POSIX and bash)
 	bash tools/compare-sha256-tests.sh
 	bash tools/functional-build-tests.sh
+	bash tools/functional-fixture-temp-tests.sh
 	bash tools/functional-runtime-env-tests.sh
+	bash tools/functional-phase-tests.sh
 	@command -v shellcheck >/dev/null || { echo "ERROR: shellcheck is required for this guard"; echo "  Install: brew install shellcheck  |  apt-get install shellcheck"; exit 1; }
 	@command -v shfmt >/dev/null || { echo "ERROR: shfmt is required for this guard"; echo "  Install: brew install shfmt  |  https://github.com/mvdan/sh/releases"; exit 1; }
 	shellcheck -s sh install.sh tests/installer/smoke.sh
-	shellcheck -s bash tools/*.sh tests/functional/compare-sha256.sh
+	shellcheck -s bash tools/*.sh tests/functional/compare-sha256.sh tests/functional/test-ids.sh
 	# container-env.sh must stay in the shellcheck list below: lib.sh and
 	# setup-bugzilla.sh `source` it, and shellcheck only follows that
 	# (SC1091, info-only) when the sourced file is a listed input.
 	# record-demo.sh's sources are silenced by their own disable=SC1091
 	# directives, so listing container-env.sh never changes its result.
-	shellcheck -s bash tests/functional/lib.sh tests/functional/run-tests.sh tests/functional/run-compare.sh tests/functional/run-rhbz-compare.sh tests/functional/compare-sha256.sh tests/functional/run-compare-all.sh tests/functional/run-all-versions.sh tests/functional/setup-bugzilla.sh tests/functional/container-env.sh tests/functional/keyring-test.sh tests/functional/phases/*.sh tests/functional/compare/*.sh tests/functional/compare/rhbz/*.sh tests/functional/pybz/*.sh tests/functional/versions/*/entrypoint.sh
+	shellcheck -s bash tests/functional/test-ids.sh tests/functional/lib.sh tests/functional/run-tests.sh tests/functional/run-compare.sh tests/functional/run-rhbz-compare.sh tests/functional/compare-sha256.sh tests/functional/run-compare-all.sh tests/functional/run-all-versions.sh tests/functional/setup-bugzilla.sh tests/functional/container-env.sh tests/functional/keyring-test.sh tests/functional/phases/*.sh tests/functional/compare/*.sh tests/functional/compare/rhbz/*.sh tests/functional/pybz/*.sh tests/functional/versions/*/entrypoint.sh
 	bash -n tools/record-demo.sh tests/functional/lib.sh tests/functional/run-tests.sh tests/functional/run-compare.sh tests/functional/run-rhbz-compare.sh tests/functional/compare-sha256.sh tests/functional/run-compare-all.sh tests/functional/run-all-versions.sh tests/functional/setup-bugzilla.sh tests/functional/container-env.sh tests/functional/keyring-test.sh tests/functional/phases/*.sh tests/functional/compare/*.sh tests/functional/compare/rhbz/*.sh tests/functional/pybz/*.sh tests/functional/versions/*/entrypoint.sh
 	shfmt -d -ln posix -i 2 install.sh tests/installer/smoke.sh
-	shfmt -d -ln bash -i 2 tools/*.sh
+	bash -n tests/functional/test-ids.sh
+	shfmt -d -ln bash -i 2 tools/*.sh tests/functional/test-ids.sh
 
 clean: ## Remove build artifacts
 	$(CARGO) clean

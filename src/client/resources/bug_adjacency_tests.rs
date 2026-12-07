@@ -78,6 +78,9 @@ async fn bug_adjacency_rest_uses_single_query_identity_and_trailing_slash() {
     let bug = client.get_bug_adjacency("42").await.unwrap().unwrap();
 
     assert_eq!(bug.id, 42);
+    assert_eq!(bug.blocks, [8, 9]);
+    assert_eq!(bug.depends_on, [2, 3]);
+    assert_eq!(bug.version.unwrap(), ["unspecified"]);
     let requests = server.received_requests().await.unwrap();
     assert_eq!(requests.len(), 1);
     let pairs = requests[0]
