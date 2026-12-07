@@ -35,7 +35,9 @@ PowerShell 7, matching CI. Use Windows PowerShell 5.1 to compile the fixture and
 installer with `-File`, which exposes the exact process exit code. The runnable fixtures require
 `--version` and can exit nonzero without writing to stderr. A malformed Windows executable
 exercises the launch failure separately. Assert exit status, the reported path, binary retention,
-and the absence of completion and PATH output on failure.
+and the absence of completion and PATH output on failure. Run the POSIX native-exit failure both
+with an interpreter line and without one, so the shell's executable-text fallback is covered. On
+Windows, an enabled successful check must also produce the completion message and the PATH notice.
 Verify the existing success and early-failure cases as well. Run repository lint and functional
 tests before opening the PR.
 

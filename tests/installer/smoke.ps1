@@ -78,17 +78,22 @@ function Test-SuccessPath {
         $env:BZR_INSTALL_SCRIPT = $InstallPs1
         $env:BZR_SKIP_SMOKE = $null
         try {
-            & powershell -NoProfile -ExecutionPolicy Bypass -Command @'
+            $output = & powershell -NoProfile -ExecutionPolicy Bypass -Command @'
 function Read-Host { 'N' }
 & $env:BZR_INSTALL_SCRIPT
-'@
-            if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed with exit $LASTEXITCODE" }
+'@ 2>&1
+            $rc = $LASTEXITCODE
         } finally {
             Remove-Item Env:BZR_BASE_URL, Env:BZR_VERSION, Env:BZR_INSTALL_DIR, Env:BZR_INSTALL_SCRIPT, Env:BZR_SKIP_SMOKE -ErrorAction SilentlyContinue
         }
 
-        if (-not (Test-Path (Join-Path $installDir 'bzr.exe'))) {
-            throw "smoke: bzr.exe not installed at $installDir\bzr.exe"
+        $output = $output -join "`n"
+        $installedExe = Join-Path $installDir 'bzr.exe'
+        if ($rc -ne 0 -or
+            -not (Test-Path -LiteralPath $installedExe -PathType Leaf) -or
+            -not $output.Contains("installed bzr to $installedExe") -or
+            -not $output.Contains("$installDir is not on your PATH")) {
+            throw "smoke: expected $installedExe with completion and PATH output, got exit $rc. $output"
         }
         [Console]::Error.WriteLine("smoke: success_path OK")
     } finally {
