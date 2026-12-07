@@ -32,7 +32,9 @@ The output fails `schemas/dry-run-result.json` (resource not in the enum, `ids` 
    `18d`. Narrated history (`docs/workflow/`, `docs/superpowers/`, `docs/adr/`, `CHANGELOG.md`,
    `docs/bzr-cli.md`'s "Schema 3.0.8 publishes …" sentence) is not re-pinned. The pybz
    fake-wrapper fixture echoes an opaque string and is not a version pin.
-5. `docs/bzr-cli.md` `bzr bug external-bug` section: document the preview shape.
+5. `docs/bzr-cli.md` `bzr bug external-bug` section: document the preview shape;
+   `content/skills/bzr-dry-run-confirm/SKILL.md`: say the external-bug `changes` is an
+   operation summary, not the XML-RPC request body.
 
 No ownership transition: the command keeps its preview; the shared `DryRunResult` type gains
 one resource label. Excluded: capability support (#1055), live success-result shape (#1058),
@@ -46,16 +48,17 @@ schema-checker/test-validator changes (#1072).
 2. Invariants and assets at stake
    - The preview makes no network request and resolves no credential.
    - The preview text equals the decoded CLI text byte for byte.
-   - The published schema accepts every payload bzr emits and rejects malformed external-bug
-     previews; every other resource's acceptance is unchanged.
+   - The published schema accepts every external-bug preview bzr emits and rejects malformed
+     ones; acceptance for every other resource is unchanged.
    - `schema_version` follows ADR 0007.
 3. Accepted failure classes
    - A preview can echo a bug ID, tracker ID or external ID that the server would reject.
    - An installed copy of the dependency-analysis skill older than this release rejects the
      4.x envelope with `collection-schema-version` until reinstalled (ADR 0143).
    - The repository's internal schema checker ignores `allOf`/`if`/`then` and
-     `minItems`/`maxItems`; the conditional branch is proven with a Draft 2020-12 validator
-     during development, not by CI (#1072 owns checker support).
+     `minItems`/`maxItems`; CI checks the `$defs` variants and the conditional's wiring
+     structurally, and the full conditional is proven with a Draft 2020-12 validator during
+     development (checker support is a follow-up candidate).
 4. Covered elsewhere
    - Capability probing and refusal for live mutations: #1055. Live success output: #1058.
 
@@ -85,11 +88,14 @@ No trust boundary is added or widened: the preview serializes local CLI argument
   current Debug string).
 - `focused-test`: criterion 6 internal-checker arm in `src/commands/schema_tests.rs`, using
   the existing `schema_accepts`/`value_matches_schema` against the top level and
-  `$defs/external_bug_changes` (no checker change).
+  `$defs/external_bug_changes`, plus a structural assertion that the `allOf` branch keys on
+  `resource == "external_bug"` and references `#/$defs/external_bug_changes` (no checker
+  change).
 - `manual-check`: criterion 6 Draft 2020-12 arm via `uv run --with jsonschema` over the
   emitted previews and the malformed cases; recorded in the PR body.
 - `focused-test`: criterion 7 in `src/output` envelope tests and
   `content/skills/bzr-dependency-analysis/tests/test_collect.py` (`make skills-test`).
-- `functional`: `tests/functional/phases/17b-arg-validation.sh` asserts exact JSON envelope
-  and NDJSON records for all three verbs against an unreachable inline server URL with no
-  credentials; `18a` asserts the 4.0.0 envelope.
+- `functional`: `tests/functional/phases/17b-arg-validation.sh` compares `jq -cS` of the
+  projected `.data` and of the single `run_bzr_raw --output ndjson` line to expected literals
+  for all three verbs, and checks the raw JSON envelope's keys (not its version value), against
+  an unreachable inline server URL with no credentials; `18a` asserts the 4.0.0 envelope.
