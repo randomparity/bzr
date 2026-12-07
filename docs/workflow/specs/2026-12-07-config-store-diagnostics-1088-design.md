@@ -28,7 +28,8 @@ All changes are in `src/config/store.rs`; no ownership transition, no caller mig
    already be visible; check it before retrying`.
 4. Test seams: `TempIoFailure::LockBusy` and `TempIoFailure::LockError` make the try-lock step
    report contention or an OS error, mirroring the existing `ParentSync` seam.
-5. Docs: `docs/bzr-cli.md` exit-code row 6 and the `bzr config` section; one functional phase.
+5. Docs: `docs/bzr-cli.md` exit-code row 6, the `bzr config` section, and the Authentication
+   permission-warning sentence (now hidden by `--quiet`); one functional phase.
 
 Unchanged (operator decision): config-policy errors (no parent, no config dir, re-entrancy,
 parse, serialize, temp-name collision limit), the PID/counter allocator, atomic rename,
@@ -75,4 +76,7 @@ No trust boundary is added or widened; paths are local operator input and are no
   stays readable (root).
 - `focused-test`: criteria 5–6 binary arm in `tests/functional/phases/01-config.sh`,
   skipped as root; default lock-wait visibility stays covered by `08f-bug-saved-search.sh`.
+- `focused-test`: the `--quiet` half of criterion 1 for the lock-wait notice follows from
+  the shared `bzr=warn`/`off` directive (`src/main_tests.rs`) plus the functional quiet case
+  on a sibling event of the same target; no lock-specific quiet test is added.
 - `task-test-not-applicable`: `docs/bzr-cli.md` prose has no executable consumer.

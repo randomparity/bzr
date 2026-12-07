@@ -28,14 +28,19 @@ retrying. Config-policy errors, including the temp-name collision limit, stay ex
 ## Consequences
 
 Scripts that matched the old `warning:` prefix or relied on these notices under `--quiet`
-see the tracing format (`WARN bzr::config::store: …`) or nothing. Scripts that branched on
+see the tracing format (`WARN bzr::config::store: …`) or nothing. The broad-permission
+warning, which flags possible credential exposure, is now hidden under `--quiet` or a
+`RUST_LOG` that excludes `bzr=warn`, like every other tracing warning. Scripts that branched on
 exit 3 for a lock or directory-sync failure now see exit 6. Windows still skips the
 directory sync and the permission check.
 
 ## Considered & rejected
 
-- **Keep direct stderr writes.** judgment: the only bzr warnings that bypass `--quiet` and
-  the log filter, and the only ones without terminal escaping.
+- **Keep direct stderr writes.** verified: `store.rs` at 9d65b1e1 writes them with
+  `writeln!(stderr)` and no escaping, so `RUST_LOG` cannot filter them. Command warnings sent
+  through `Writers` stderr also survive `--quiet` (`src/main.rs` builds `Writers::quiet` with
+  the real stderr), but the store has no `Writers`. The operator chose tracing semantics for
+  these three diagnostics.
 - **Pass `Writers` into the store.** judgment: changes every `Config` write entry point for
   three diagnostics; tracing already reaches stderr with the invocation's filter.
 - **Keep exit 3 for lock and directory failures.** judgment: exit 3 directs the user to the

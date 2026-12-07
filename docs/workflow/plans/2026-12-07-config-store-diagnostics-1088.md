@@ -39,10 +39,11 @@ mod_tests.rs ~10, functional phase ~40, docs ~5.
 
 Verification:
 - `Mode: focused-test` — contended lock emits WARN: `store_tests.rs`
-  `lock_contention_emits_a_warning_event`; red: `TempIoFailure::LockBusy` absent (compile
-  error), then no `WARN` line while the notice uses `writeln!`; green:
+  `lock_contention_emits_a_warning_event`; red (seam added, old `writeln!` kept): capture has
+  no `WARN` line; green:
   `make test-one T=lock_contention_emits < /dev/null`.
-- `Mode: focused-test` — lock OS error is exit 6: `lock_os_error_is_io`; red: exit 3; green:
+- `Mode: focused-test` — lock OS error is exit 6: `lock_os_error_is_io`; red (seam added, old
+  `BzrError::config` mapping kept): exit 3; green:
   `make test-one T=lock_os_error_is_io < /dev/null`.
 
 Interfaces: adds `TempIoFailure::{LockBusy, LockError}` (store_tests.rs) and private
@@ -88,9 +89,10 @@ fn lock_os_error_is_io() {
 }
 ```
 
-2. Run both focused commands; expect compile failure, then (after adding only the variants)
-   the two assertion failures named above.
-3. In `store.rs` replace `acquire_exclusive_lock` and add `try_lock_config`:
+2. In `store.rs` add `try_lock_config` (below) and change only the `match file.try_lock()`
+   in `acquire_exclusive_lock` to `match try_lock_config(file)`, keeping the old `writeln!` and
+   `BzrError::config` mapping. Run both focused commands; expect the two red failures above.
+3. In `store.rs` replace `acquire_exclusive_lock` (keep `try_lock_config`):
 
 ```rust
 fn acquire_exclusive_lock(file: &fs::File, lock_path: &Path) -> Result<()> {
@@ -292,7 +294,8 @@ unset _DIAG_DIR _DIAG_CONFIG
    `make check-functional-test-ids` validates the new ids; there is no separate registry.
 2. `docs/bzr-cli.md`: row 6 becomes `IO error (filesystem failure, including config lock and
    config directory sync; after a failed directory sync the new config may already be in
-   place)`; in `## bzr config` add: config writes take `config.lock` next to the file, print a
+   place)`; in the Authentication section, qualify the Unix permission-warning sentence with
+   "(a tracing warning, hidden by `--quiet`)"; in `## bzr config` add: config writes take `config.lock` next to the file, print a
    warning while another bzr process holds it, and, like the Unix permission warnings, those
    warnings are tracing output that `--quiet` or a `RUST_LOG` excluding `bzr=warn` hides.
 3. Run `make lint`, `make test < /dev/null`, `make functional-test-all`. Commit
