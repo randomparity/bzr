@@ -63,7 +63,8 @@ a pin, and saved profiles reject the pair at load. The `url` crate lowercases th
    - An `http` URL that redirects to `https` was never probed over TLS; the command's client
      still enforces same-origin redirects.
 4. Covered elsewhere
-   - Per-call trust rebuild in auth detection: follow-up candidate from #1091.
+   - Per-call trust rebuild in auth detection: no live owner; returned to the campaign as a
+     follow-up candidate (adjacent note from #1091).
    - Shared HTTP transport and request replay: #1052.
 
 ## Threat model
