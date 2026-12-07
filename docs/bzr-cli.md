@@ -1600,7 +1600,7 @@ Update metadata on an existing attachment.
 bzr attachment update 67890 --summary "Updated patch"
 bzr attachment update 67890 --obsolete
 bzr attachment update 67890 --no-private
-bzr attachment update 67890 --flag "review+(alice@example.com)"
+bzr attachment update 67890 --flag "review+"
 ```
 
 Each boolean property is a `--x` / `--no-x` pair: pass `--x` to set it true,
@@ -2922,6 +2922,11 @@ Flags use the pattern `name[status](requestee)`:
 | `reviewX` | Clear an existing review flag |
 | `needinfo?(bob@example.com)` | Request needinfo from bob |
 | `approval+` | Grant approval |
+
+A requestee is only valid with `?`, and it cannot be empty or blank. A
+requestee on `+`, `-`, or `X`, or an empty `()` on `?`, is an input error
+(exit 7) whose message names the flag with the requestee shown as
+`[REDACTED]`.
 
 The `--flag` option is available on `bzr bug update`, `bzr attachment upload`, and `bzr attachment update`. It can be repeated to set multiple flags.
 

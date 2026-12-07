@@ -46,7 +46,7 @@ Operate on bugs.
     --keywords --groups --flag`.
   - Exits 11 when the bug is created but the "Cloned from bug #N" comment fails;
     the new bug ID is still printed.
-- `bzr bug update 12345 --status RESOLVED --resolution FIXED --flag "review+(a@b.com)"`
+- `bzr bug update 12345 --status RESOLVED --resolution FIXED --flag "review+"`
   - `--expect-unchanged-since <last_change_time>`   # abort (exit 14) on mid-air collision
   - `--comment <body>` / `--comment-file <path|->` post a comment atomically with
     the field changes, so no second `comment add` call is needed.
