@@ -409,7 +409,10 @@ has already verified the tag version matches `Cargo.toml`. The job:
 - Publishes with `cargo publish --locked`
 
 If `release` or any `installer-smoke` leg fails, neither `crates-io` nor
-`homebrew` runs and nothing is published. After fixing a transient failure,
+`homebrew` runs, so crates.io and the Homebrew tap are not updated. A smoke
+failure still leaves the GitHub Release public, because `release` creates it
+first; mark it as partial as described in the security assessment section
+above. After fixing a transient failure,
 re-run the failed jobs; GitHub re-runs their dependent publishers with them.
 `make check-release-workflow` verifies this ordering without running the
 workflow ([ADR 0140](docs/adr/0140-gate-package-publication-on-release-verification.md)).
