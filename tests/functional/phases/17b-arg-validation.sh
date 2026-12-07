@@ -164,7 +164,9 @@ run_bzr attachment upload "$BUG1" "$FUNC_ATTACH_FILE" --summary "invalid flag" \
 if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then test_pass; fi
 
 test_begin "attachment-update-rejects-requestee" "attachment update rejects clear with requestee"
-run_bzr attachment update "$ATTACH_ID" --flag "bzr-attachment-reviewX($ADMIN_EMAIL)"
+# Phases run isolated, so no attachment ID is shared here; the flag check
+# precedes any request, and a bypass would surface as a server error instead.
+run_bzr attachment update 1 --flag "bzr-attachment-reviewX($ADMIN_EMAIL)"
 if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then test_pass; fi
 
 test_begin "flag-requestee-error-redacts-json" "requestee rejection redacts value in JSON error"
