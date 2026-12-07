@@ -87,14 +87,14 @@ Replace the arithmetic assertion with overlapping same-backend launches.
 Clear explicit overrides only within the regression, use private config
 directories and retain the TLS tool gate. Exercise both listeners, stop one
 owner while its peer still responds, then verify both ports are released.
-Permanent fixtures check explicit success, malformed overrides, startup
-preparation failures, readiness on the wrong stream and a child that exits
-without reporting. In a disposable network namespace they verify, for both
-proxies, port release after startup rollback, an immediate explicit-port
-retry and rejection of an occupied explicit port. Stale readiness, a
-reporting child that has exited and a live child that never reports are
-exact-head one-off checks: a permanent case would race the post-report
-liveness window or spend the full startup deadline. The TLS comparison double
+Permanent fixtures check explicit success, malformed overrides, readiness
+on the wrong stream and a child that exits without reporting. In a
+disposable network namespace they verify, for both proxies, port release
+after startup rollback, an immediate explicit-port retry and rejection of
+an occupied explicit port. Startup preparation failures, stale readiness,
+a reporting child that has exited and a live child that never reports are
+exact-head one-off checks. A permanent case for the last two would race
+the post-report liveness window or spend the full startup deadline. The TLS comparison double
 stays alive after reporting and its owning trap stops it before file cleanup.
 
 Independently exercise the active-worker and queued-connection drain checks.
