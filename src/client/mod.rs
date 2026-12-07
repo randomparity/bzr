@@ -1,3 +1,4 @@
+pub(crate) use auth::detect_version_with_auth_method;
 pub(crate) mod attachment_stream;
 pub(crate) mod auth;
 pub(crate) use auth::{
@@ -114,6 +115,8 @@ pub struct BugzillaClient {
     auth: Option<PreparedAuth>,
     pub(super) api_key: Option<String>,
     pub(super) api_mode: ApiMode,
+    /// Whether the caller selected a mode rather than connection discovery.
+    pub(crate) api_mode_explicit: bool,
     pub(super) xmlrpc: XmlRpcClient,
     pub(super) strict_xmlrpc: Box<XmlRpcClient>,
     /// Email hint for the Bugzilla 5.0/5.2 whoami fallback via user lookup.
@@ -256,6 +259,7 @@ impl BugzillaClient {
             auth,
             api_key: credential.map(String::from),
             api_mode,
+            api_mode_explicit: true,
             xmlrpc,
             strict_xmlrpc,
             email_hint: email_hint.map(String::from),

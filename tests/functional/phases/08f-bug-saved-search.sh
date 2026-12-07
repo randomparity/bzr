@@ -193,9 +193,11 @@ with tempfile.TemporaryDirectory() as directory:
     # Check the config before a second probe can fill in any missing keys. One
     # valid cache hit below accounts for this single set of capability keys.
     saved = config.read_text()
-    for key in ("server_extensions", "server_extensions_url", "server_extensions_known"):
+    for key in ("server_extensions", "server_extensions_known"):
         if len(re.findall(rf"^{key}\s*=", saved, re.MULTILINE)) != 1:
             raise RuntimeError(f"expected exactly one stored {key}")
+    if "[servers.original.discovery]" not in saved:
+        raise RuntimeError("expected the capability answer in endpoint-bound discovery")
     if not re.search(r"^server_extensions\s*=\s*\[\s*\]", saved, re.MULTILINE):
         raise RuntimeError("expected an empty stock-server capability list")
     # The explicit original must hit its cache. The implicit default must still be

@@ -358,6 +358,10 @@ default_server = "test"
 
 [servers.test]
 url = "http://example.invalid"
+[servers.test.discovery]
+url = "http://example.invalid"
+generation = 1
+api_mode = "rest"
 server_version = "{version}"
 "#
     );
@@ -629,4 +633,17 @@ fn warn_comment_tags_failed_escapes_the_server_error() {
         !out.contains('\u{1b}') && !out.contains('\u{202e}'),
         "no raw control may reach stderr: {out:?}"
     );
+}
+
+#[test]
+fn discovery_review_minor_update_warning_escapes_version_controls() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config_path = config_with_server_version(&tmp, r"5.0.6\nfixture");
+    let ctx = ctx_with_config(&config_path);
+    let mut io = CapturedIo::new();
+
+    warn_if_minor_update_unsupported(&ctx, true, &mut io.writers());
+
+    assert_eq!(io.err_str().lines().count(), 1);
+    assert!(io.err_str().contains(r"5.0.6\nfixture"));
 }
