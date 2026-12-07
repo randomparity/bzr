@@ -33,7 +33,7 @@ mod_tests.rs ~10, functional phase ~40, docs ~5.
 | `src/config/store_tests.rs` | two seam variants; new tests; parent-sync test asserts exit 6 |
 | `src/config/mod_tests.rs` | missing-parent test asserts exit 6 and guidance |
 | `tests/functional/phases/01-config.sh` | permission-warning and `0300`-directory cases |
-| `docs/bzr-cli.md` | exit-code row 6; `bzr config` section paragraph |
+| `docs/bzr-cli.md` | exit-code row 6; `bzr config` section paragraph; Authentication permission-warning sentence |
 
 ## Task 1: Lock notice and lock errors
 
