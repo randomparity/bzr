@@ -382,7 +382,7 @@ bzr query run my-open-bugs
 
 ```bash
 bzr bug history 12345 --since 2025-01-01
-bzr bug update 12345 --status RESOLVED --resolution FIXED --flag "review+(alice@example.com)"
+bzr bug update 12345 --status RESOLVED --resolution FIXED --flag "review+"
 bzr comment add 12345 --body "I can reproduce this on Fedora 42"
 bzr comment tag 98765 --add needs-info
 bzr attachment upload 12345 patch.diff --flag "review?(alice@example.com)"
