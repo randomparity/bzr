@@ -62,7 +62,7 @@ test_begin "fixture-second-credentialed-identity" "fixture: second credentialed 
 # any server message.
 run_bzr user create --email "$RESTRICTED_USER" --full-name "Restricted Member" \
     --password "RestrictPass1!"
-_RU_SQL=$(mktemp /tmp/bzr-func-restricted-key.XXXXXX.sql)
+_RU_SQL=$(mktemp /tmp/bzr-func-restricted-key.XXXXXX)
 cat >"$_RU_SQL" <<SQL
 INSERT IGNORE INTO user_api_keys (user_id, api_key, description, revoked)
 SELECT userid, '${RESTRICTED_KEY}', 'functional-test-restricted', 0
@@ -114,7 +114,7 @@ run_bzr group create --name "$RESTRICTED_GROUP" --description "restricted access
 if ! assert_success; then
     : # assert_success already recorded the failure
 else
-    _RG_SQL=$(mktemp /tmp/bzr-func-restricted-ctl.XXXXXX.sql)
+    _RG_SQL=$(mktemp /tmp/bzr-func-restricted-ctl.XXXXXX)
     cat >"$_RG_SQL" <<SQL
 INSERT INTO group_control_map
     (group_id, product_id, entry, membercontrol, othercontrol, canedit,
@@ -197,6 +197,20 @@ if [[ -n "$RESTRICTED_BUG" ]]; then
         test_pass
     fi
 else test_skip "no restricted bug"; fi
+
+test_begin "permissive-rest-view-keeps-inaccessible-id" "permissive REST view returns the public bug and records the restricted ID"
+if [[ -z "$RESTRICTED_BUG" ]]; then
+    test_skip "no restricted bug"
+else
+    _RL_PUBLIC=$(make_bug "${_RA[@]}" --summary "public member read")
+    if [[ -z "$_RL_PUBLIC" ]]; then
+        test_fail "could not create public member-read fixture"
+    else
+        run_bzr --api rest --server restricted bug view "$_RL_PUBLIC" "$RESTRICTED_BUG" --permissive
+        if assert_success && assert_json '.bugs[0].id' "$_RL_PUBLIC" &&
+            assert_json '.failed[0].id' "$RESTRICTED_BUG"; then test_pass; fi
+    fi
+fi
 
 test_begin "group-member-sees-the-restricted-bug" "group member sees the restricted bug"
 # The reporter's actual scenario, and the direction the suite could not
@@ -288,12 +302,8 @@ if [[ -n "$RESTRICTED_BUG" ]] && [[ -n "$RESTRICTED_DEP_BUG" ]]; then
     fi
 else test_skip "no restricted bug or dependency edge"; fi
 
-# A restricted alias authenticating by header. On a stock Bugzilla the direct
-# endpoint answers a header-auth key with 401/102 — which bzr's alternate-auth
-# retry repairs — while the *search* endpoint answers the same credentials 200
-# with no rows, which no retry can see. That asymmetry is the reported defect,
-# so this alias is the configuration where a member's `bug links` actually
-# failed while `bug view` on the same bug succeeded.
+# ADR 0123: the legacy REST endpoints can report code 102 even for a group
+# member when the configured header credential is ignored.
 _RESTRICTED_HEADER_OK=0
 test_begin "fixture-restricted-header-auth-alias" "fixture: restricted header-auth alias"
 run_bzr config set-server "restricted-header" --url "$BZ_URL" \
@@ -304,55 +314,64 @@ if assert_success; then
     test_pass
 fi
 
-test_begin "header-auth-member-reads-the-restricted-root" "header-auth member reads the restricted root"
-# The issue's headline scenario, on the images where it is reachable.
-#
-# Reverting the root read to the search endpoint reddens this at exit 2 *only
-# where the server ignores `X-BUGZILLA-API-KEY`* — bz50 and bz52. On bz53 the
-# header is mapped onto `Bugzilla_api_key`, so even the pre-fix search read was
-# credentialed and already exited 0, and this assertion does not discriminate
-# there. The direction that reddens on every image is the anonymous one above,
-# which is why that one carries the defect rather than this one.
-#
-# It asserts the exit code and the root's readability, not the graph's contents,
-# and the boundary is deliberate: the root read draws the 401 that the
-# alternate-auth retry repairs, while the *related*-id batch stays on the search
-# endpoint, which answers the same header credential 200-with-no-rows and never
-# faults. So on this alias the neighbour is silently dropped and REST returns a
-# shorter graph than XML-RPC. That gap is the related-id half of the same
-# structural defect, left in place on purpose (a related-id omission is
-# skippable by design), and it is asserted against on the query-parameter
-# alias below, where both endpoints honour the credential.
-#
-# The two guards are graded deliberately. A missing bug or edge is the
-# best-effort fixture every consumer of $RESTRICTED_BUG in this phase skips on;
-# a failed transport alias is a setup failure this file already treats as one
-# (see the alias fixture above).
-if [[ $_RESTRICTED_HEADER_OK -ne 1 ]] || [[ $_RESTRICTED_ALIASES_OK -ne 1 ]]; then
-    test_fail "restricted transport alias setup failed"
+test_begin "header-auth-member-reads-the-restricted-root" "pinned header reports the restricted root's initial REST result"
+if [[ $_RESTRICTED_HEADER_OK -ne 1 ]]; then
+    test_fail "restricted header alias setup failed"
 elif [[ -z "$RESTRICTED_BUG" ]]; then
     test_skip "no restricted bug"
 else
-    run_bzr_raw --json --server restricted-header bug links "$RESTRICTED_BUG"
-    _RL_REST_EXIT=$BZR_EXIT
-    # This alias is what makes the header-to-query-parameter retry reachable on
-    # `bug links`, and that retry moves the key into the request URL. The phase
-    # guards the query_param alias the same way further down, for the same
-    # reason: a deployment that echoes the URI back in its error text would
-    # surface the key.
-    if ! assert_stderr_not_contains "$RESTRICTED_KEY"; then
-        : # assert_stderr_not_contains already recorded the failure
-    else
-        run_bzr_raw --json --server restricted-xmlrpc bug links "$RESTRICTED_BUG"
-        if [[ $_RL_REST_EXIT -ne 0 ]]; then
-            test_fail "header-auth rest links exited $_RL_REST_EXIT, expected 0"
-        elif [[ $_RL_REST_EXIT -ne $BZR_EXIT ]]; then
-            test_fail "rest exit $_RL_REST_EXIT != xmlrpc exit $BZR_EXIT"
-        else
-            test_pass
+    run_bzr --api rest --server restricted-header bug links "$RESTRICTED_BUG"
+    if [[ "$BZ_VERSION" == bz53 ]]; then
+        if assert_success && assert_stderr_not_contains "$RESTRICTED_KEY"; then test_pass; fi
+    elif assert_exit_code 4 && assert_stderr_json '.error.api_code' "102" &&
+        assert_stderr_not_contains "$RESTRICTED_KEY"; then
+        test_pass
+    fi
+fi
+
+test_begin "query-pin-restores-restricted-member-read" "changing the same profile to query auth permits the restricted member read"
+if [[ -z "$RESTRICTED_DEP_BUG" || -z "$RESTRICTED_BUG" ]]; then
+    test_skip "no restricted dependency fixture"
+elif python3 - "$XDG_CONFIG_HOME/bzr/config.toml" <<'PYTHON'
+from pathlib import Path
+import re
+import sys
+
+config = Path(sys.argv[1])
+source = config.read_text()
+updated, count = re.subn(
+    r'(?m)(^\[servers\.restricted-header\]\n(?:[^\[\n][^\n]*\n)*?auth_method = )"header"$',
+    r'\1"query_param"', source,
+)
+if count != 1:
+    sys.exit("expected one pinned header method in restricted-header")
+config.write_text(updated)
+PYTHON
+then
+    run_bzr --api rest --server restricted-header bug links "$RESTRICTED_BUG"
+    if assert_success && assert_json '.[0].id' "$RESTRICTED_DEP_BUG"; then test_pass; fi
+else
+    test_fail "could not update the pinned profile"
+fi
+
+test_begin "detected-auth-reads-restricted-root" "fresh REST profile selects a working method for member access"
+if [[ -z "$RESTRICTED_BUG" || -z "$RESTRICTED_DEP_BUG" ]]; then
+    test_skip "no restricted dependency fixture"
+else
+    run_bzr config set-server restricted-auto --url "$BZ_URL" \
+        --api-key "$RESTRICTED_KEY" --email "$RESTRICTED_USER"
+    if assert_success; then
+        run_bzr --api rest --server restricted-auto bug links "$RESTRICTED_BUG"
+        if assert_success && assert_json '.[0].id' "$RESTRICTED_DEP_BUG"; then
+            _RL_METHOD=query_param
+            if [[ "$BZ_VERSION" == bz53 ]]; then _RL_METHOD=header; fi
+            run_bzr config show
+            if assert_success && assert_json '.servers["restricted-auto"].auth_method' "$_RL_METHOD" &&
+                assert_json '.servers["restricted-auto"].auth_method_source' "detected"; then
+                test_pass
+            fi
         fi
     fi
-    unset _RL_REST_EXIT
 fi
 
 test_begin "credentialed-rest-links-match-the-xmlrpc-oracle" "credentialed rest links match the xmlrpc oracle"
@@ -364,14 +383,14 @@ if [[ $_RESTRICTED_ALIASES_OK -ne 1 ]]; then
 elif [[ -z "$RESTRICTED_BUG" ]] || [[ -z "$RESTRICTED_DEP_BUG" ]]; then
     test_skip "no restricted bug or dependency edge"
 else
-    run_bzr_raw --json --server restricted-rest bug links "$RESTRICTED_BUG"
+    run_bzr_raw --json --api rest --server restricted-rest bug links "$RESTRICTED_BUG"
     _RL_REST_EXIT=$BZR_EXIT
     _RL_REST_OUT=$(cat "$BZR_STDOUT")
     # This alias authenticates by query parameter, so its key travels in the
     # request URL on every one of these reads.
     _RL_KEY_CLEAN=0
     assert_stderr_not_contains "$RESTRICTED_KEY" && _RL_KEY_CLEAN=1
-    run_bzr_raw --json --server restricted-xmlrpc bug links "$RESTRICTED_BUG"
+    run_bzr_raw --json --api xmlrpc --server restricted-xmlrpc bug links "$RESTRICTED_BUG"
     _RL_XMLRPC_EXIT=$BZR_EXIT
     _RL_XMLRPC_OUT=$(cat "$BZR_STDOUT")
     if [[ $_RL_KEY_CLEAN -ne 1 ]]; then
@@ -405,7 +424,7 @@ if assert_success; then
     run_bzr component create --product "$RESTRICTED_PRODUCT" --name RestrictComp \
         --description "restricted component" --default-assignee "$ADMIN_EMAIL"
     if assert_success; then
-        _RP_SQL=$(mktemp /tmp/bzr-func-restricted-prod.XXXXXX.sql)
+        _RP_SQL=$(mktemp /tmp/bzr-func-restricted-prod.XXXXXX)
         cat >"$_RP_SQL" <<SQL
 INSERT INTO group_control_map
     (group_id, product_id, entry, membercontrol, othercontrol, canedit,
@@ -468,7 +487,7 @@ if assert_success; then
         --name "$DEFAULT_GROUP_COMPONENT" --description "default group component" \
         --default-assignee "$ADMIN_EMAIL"
     if assert_success; then
-        _DG_SQL=$(mktemp /tmp/bzr-func-default-group.XXXXXX.sql)
+        _DG_SQL=$(mktemp /tmp/bzr-func-default-group.XXXXXX)
         cat >"$_DG_SQL" <<SQL
 INSERT INTO group_control_map
     (group_id, product_id, entry, membercontrol, othercontrol, canedit,

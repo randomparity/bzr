@@ -51,6 +51,7 @@ pub struct Writers<'a> {
     pub out: &'a mut dyn Write,
     pub err: &'a mut dyn Write,
     table_width: TableWidth,
+    stdout_suppressed: bool,
 }
 
 impl<'a> Writers<'a> {
@@ -67,7 +68,27 @@ impl<'a> Writers<'a> {
             out,
             err,
             table_width,
+            stdout_suppressed: false,
         }
+    }
+
+    /// Install a sink for command stdout, suppress editor stdout, and skip browser launches.
+    /// Replacing `out` later changes only the destination for command writes.
+    pub fn quiet(
+        sink: &'a mut std::io::Sink,
+        err: &'a mut dyn Write,
+        table_width: TableWidth,
+    ) -> Self {
+        Self {
+            out: sink,
+            err,
+            table_width,
+            stdout_suppressed: true,
+        }
+    }
+
+    pub(crate) fn stdout_suppressed(&self) -> bool {
+        self.stdout_suppressed
     }
 
     pub fn table_width(&self) -> Option<usize> {

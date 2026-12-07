@@ -109,12 +109,13 @@ async fn resolve_extensions(
 ) -> Result<Resolved> {
     if let Some(CachedServer {
         extensions: Some(extensions),
+        cache_key,
         ..
     }) = &cached_server
     {
         return Ok(Resolved {
             extensions: extensions.clone(),
-            cached: true,
+            cached: *cache_key,
         });
     }
 
@@ -134,7 +135,8 @@ async fn resolve_extensions(
     // connection and an unreadable config both reach here with nothing to
     // write, and neither should be told its answer was cached.
     let cached = cached_server
-        .is_some_and(|server| persist_extensions(config_path, &server, client.base_url(), &names));
+        .is_some_and(|server| persist_extensions(config_path, &server, client.base_url(), &names))
+        .then_some("discovery.server_extensions");
     Ok(Resolved {
         extensions: names,
         cached,
@@ -144,7 +146,7 @@ async fn resolve_extensions(
 /// A resolved capability answer and whether it is backed by the config cache.
 struct Resolved {
     extensions: Vec<String>,
-    cached: bool,
+    cached: Option<&'static str>,
 }
 
 /// Read the configured server's name and any cached extension list.
@@ -159,27 +161,27 @@ fn cached_server_and_extensions<'a>(
     let config = Config::load_at(config_path).ok()?;
     let name = client.server_name();
     let srv = config.servers.get(name)?;
-    if srv.url.trim_end_matches('/') != client.base_url() {
+    if !srv.matches_endpoint(client.base_url()) {
         return None;
     }
-    // Trust the cache only while it still describes this URL *and* was written
-    // against the same capability allowlist. A name re-pointed at another host
-    // would otherwise inherit an answer that lets the gate pass for a server
-    // that never advertised it; a cache written before a capability was added
-    // to the table would otherwise report it as "not advertised".
-    let url_matches = srv.server_extensions_url.as_deref() == Some(srv.url.as_str());
-    let allowlist_matches = srv
-        .server_extensions_known
-        .as_deref()
-        .is_some_and(|known| known == known_capabilities());
-    let cached = if url_matches && allowlist_matches {
-        srv.server_extensions.clone()
-    } else {
-        None
-    };
+    let cached = srv.discovery_for(client.base_url()).filter(|cache| {
+        cache
+            .server_extensions_known
+            .as_deref()
+            .is_some_and(|known| known == known_capabilities())
+    });
+    let extensions = cached.and_then(|cache| cache.server_extensions.clone());
+    let cache_key = cached.map(|cache| {
+        if cache.imported_legacy {
+            "server_extensions"
+        } else {
+            "discovery.server_extensions"
+        }
+    });
     Some(CachedServer {
         name,
-        extensions: cached,
+        extensions,
+        cache_key,
     })
 }
 
@@ -187,6 +189,7 @@ fn cached_server_and_extensions<'a>(
 struct CachedServer<'a> {
     name: &'a str,
     extensions: Option<Vec<String>>,
+    cache_key: Option<&'static str>,
 }
 
 /// `KNOWN_CAPABILITIES` as an owned sorted vector, for comparison against the
@@ -200,7 +203,7 @@ fn known_capabilities() -> Vec<String> {
     known
 }
 
-/// Cache the probed extension list under the config lock, returning whether the cache backs it.
+/// Cache the probed extension list under the config lock, returning whether it was written.
 ///
 /// Best-effort: a server removed concurrently, or a config that cannot be
 /// written, costs one extra probe next time and is not worth failing a
@@ -216,29 +219,32 @@ fn persist_extensions(
     names: &[String],
 ) -> bool {
     let server_name = server.name;
+    let mut wrote = false;
     let result = Config::update_locked_if_at(config_path, ConfigValidation::Required, |config| {
-        // An error aborts the transaction, preserving the replacement file as written.
-        let srv = config
+        let Some(cache) = config
             .servers
             .get_mut(server_name)
-            .filter(|srv| srv.url.trim_end_matches('/') == probed_url)
-            .ok_or_else(|| {
-                BzrError::config(format!("server '{server_name}' was removed or repointed"))
-            })?;
+            .and_then(|srv| srv.discovery_mut(probed_url))
+        else {
+            return Ok(ConfigChange::Skip);
+        };
         let mut change = ConfigChange::Skip;
-        change.set(&mut srv.server_extensions_url, Some(srv.url.clone()));
-        change.set(&mut srv.server_extensions_known, Some(known_capabilities()));
-        change.set(&mut srv.server_extensions, Some(names.to_vec()));
+        change.set(
+            &mut cache.server_extensions_known,
+            Some(known_capabilities()),
+        );
+        change.set(&mut cache.server_extensions, Some(names.to_vec()));
+        wrote = change == ConfigChange::Write;
         Ok(change)
     });
     if let Err(error) = result {
         tracing::debug!("could not cache server extensions for '{server_name}': {error}");
         return false;
     }
-    true
+    wrote
 }
 
-fn unsupported(subject: &Subject<'_>, cacheable: bool) -> BzrError {
+fn unsupported(subject: &Subject<'_>, cache_key: Option<&str>) -> BzrError {
     let Subject {
         capability,
         operation,
@@ -246,12 +252,12 @@ fn unsupported(subject: &Subject<'_>, cacheable: bool) -> BzrError {
     } = *subject;
     // Only a configured server has a cached answer to explain; an inline
     // `--server-url` connection probes every time.
-    let cache_note = if cacheable {
-        " This answer is cached per server: if the server has since been \
-         upgraded, clear `server_extensions` for it in config.toml to re-probe."
-    } else {
-        ""
-    };
+    let cache_note = cache_key.map_or_else(String::new, |key| {
+        format!(
+            " This answer is cached per server: if the server has since been \
+             upgraded, clear `{key}` for it in config.toml to re-probe."
+        )
+    });
     BzrError::UnsupportedServerCapability {
         capability: capability.to_string(),
         status: CAPABILITY_ABSENT,
