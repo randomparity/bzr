@@ -1,7 +1,7 @@
 use crate::client::UserDetailLevel;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::error::Result;
-use crate::output::resources::user::{write_users, write_users_detailed};
+use crate::output::resources::user::write_users;
 use crate::output::writers::Writers;
 
 pub(super) async fn handle(
@@ -11,33 +11,12 @@ pub(super) async fn handle(
     ctx: &CommandContext,
     w: &mut Writers<'_>,
 ) -> Result<()> {
-    let projection = crate::validation::fields::projection_for(
-        ctx.format(),
-        projection_args.fields.as_deref(),
-        projection_args.exclude_fields.as_deref(),
-        crate::types::user::BUGZILLA_USER_FIELDS,
-        w.err,
-    )?;
+    let projection = crate::commands::user::list_projection(projection_args, ctx, w)?;
     let client = crate::commands::runtime::shared::connect_and_configure(ctx).await?;
-    let detail_level = user_detail_level(details);
+    let detail_level = UserDetailLevel::from_details(details);
     let users = client.search_users(query, detail_level).await?;
-    match detail_level {
-        UserDetailLevel::Basic => {
-            write_users(&users, ctx.format(), &projection, w.table_width(), w.out);
-        }
-        UserDetailLevel::Detailed => {
-            write_users_detailed(&users, ctx.format(), &projection, w.table_width(), w.out);
-        }
-    }
+    write_users(&users, detail_level, ctx.format(), &projection, w);
     Ok(())
-}
-
-const fn user_detail_level(details: bool) -> UserDetailLevel {
-    if details {
-        UserDetailLevel::Detailed
-    } else {
-        UserDetailLevel::Basic
-    }
 }
 
 #[cfg(test)]

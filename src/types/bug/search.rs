@@ -276,6 +276,10 @@ impl SearchParams {
         })
     }
 
+    pub(crate) fn has_quicksearch(&self) -> bool {
+        self.quicksearch.is_some() || self.raw_params.iter().any(|(key, _)| key == "quicksearch")
+    }
+
     fn has_mapped_filters(&self) -> bool {
         FIELD_MAPPINGS
             .iter()
@@ -301,16 +305,10 @@ impl SearchParams {
 
     /// Returns true if any *structured* filter is set.
     ///
-    /// Differs from [`Self::has_filters`] by excluding `quicksearch` and
-    /// `summary`, which are free-text predicates evaluated by the same
-    /// server-side parser regardless of transport (REST vs XML-RPC).
-    ///
-    /// Used by hybrid mode to decide whether an empty REST result warrants
-    /// an XML-RPC retry: only structured filters are retried, since they
-    /// are the cases where a buggy REST extension can disagree with the
-    /// XML-RPC implementation. An empty quicksearch or summary result is
-    /// authoritative - retrying via XML-RPC will return the same set
-    /// (and may incur a long timeout on servers with slow XML-RPC).
+    /// Differs from [`Self::has_filters`] by excluding typed `quicksearch`
+    /// and `summary`. Hybrid also checks `has_quicksearch` independently:
+    /// raw URL parameters and structured filters can coexist with quicksearch,
+    /// which must never be retried through XML-RPC after an empty REST result.
     ///
     /// `saved_search` is excluded for the same reason: a saved search is
     /// resolved by one server-side path on both transports, so an empty REST

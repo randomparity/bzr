@@ -2,6 +2,8 @@
 
 use crate::error::BzrError;
 use crate::tls::TlsConfig;
+use wiremock::matchers::method;
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::super::test_helpers::{connect_context, write_config};
 
@@ -375,4 +377,66 @@ fn persist_rotated_pin_propagates_config_errors() {
     let config_path = crate::test_helpers::write_config_to(&tmp, "malformed TOML");
     let ctx = connect_context("test", "https://example.com", None, Some(config_path));
     assert!(super::persist_rotated_pin(&ctx, ROTATED_PIN, "accepted issuer").is_err());
+}
+
+#[test]
+fn cached_probe_can_decide_trust_matches_trust_inputs() {
+    let default = TlsConfig::default();
+    let pinned = TlsConfig {
+        pin_sha256: Some("sha256//test".into()),
+        ..Default::default()
+    };
+    let custom_ca = TlsConfig {
+        ca_cert_path: Some("/path/ca.pem".into()),
+        ..Default::default()
+    };
+    let insecure = TlsConfig {
+        insecure: true,
+        ..Default::default()
+    };
+    let cases = [
+        ("https://bz.example", &default, true),
+        ("https://bz.example", &pinned, true),
+        ("https://bz.example", &custom_ca, false),
+        ("https://bz.example", &insecure, false),
+        ("http://bz.example", &default, false),
+        ("HTTP://bz.example", &pinned, false),
+        ("not a url", &default, true),
+    ];
+    for (url, tls, expected) in cases {
+        assert_eq!(
+            super::cached_probe_can_decide_trust(url, tls),
+            expected,
+            "{url} with {tls:?}"
+        );
+    }
+}
+
+/// The probe must not follow redirects: a 301 to another host would make a
+/// first-use or rotation prompt describe one endpoint while trusting another.
+#[tokio::test]
+async fn probe_tls_does_not_follow_redirects() {
+    let primary = MockServer::start().await;
+    let secondary = MockServer::start().await;
+    Mock::given(method("HEAD"))
+        .respond_with(
+            ResponseTemplate::new(301).insert_header("Location", secondary.uri().as_str()),
+        )
+        .expect(1)
+        .mount(&primary)
+        .await;
+    Mock::given(method("HEAD"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&secondary)
+        .await;
+
+    let result = super::probe_tls(
+        &primary.uri(),
+        &TlsConfig::default(),
+        crate::http::REQUEST_TIMEOUT,
+    )
+    .await;
+
+    assert!(result.is_ok(), "a 301 completes the probe: {result:?}");
 }

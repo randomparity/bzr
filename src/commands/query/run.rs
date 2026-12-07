@@ -6,7 +6,7 @@ use crate::commands::runtime::search::execution::{
 use crate::commands::runtime::search::fields::canonical_field_list;
 use crate::commands::runtime::search::policy::ensure_no_paging_with_count;
 use crate::config::Config;
-use crate::error::{BzrError, Result};
+use crate::error::Result;
 use crate::output::writers::Writers;
 
 pub(super) async fn handle(
@@ -41,7 +41,7 @@ pub(super) async fn handle(
     let saved = config
         .queries
         .get(name.as_str())
-        .ok_or_else(|| BzrError::config(format!("query '{name}' not found")))?;
+        .ok_or_else(|| crate::commands::runtime::saved::missing("query", name))?;
 
     let run_ctx = ctx.with_server_selection(
         server_override.as_deref(),

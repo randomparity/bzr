@@ -215,6 +215,14 @@ printf '%s' '{"product":"FuncTestProd","component":"Backend","summary":"no desc 
 run_bzr bug create --from-json "$_FJ/comment-tag-no-desc.json"
 if assert_exit_code 7 && assert_stderr_contains "--comment-tag"; then test_pass; fi
 
+test_begin "bug-update-clears-existing-flag" "bug update clears an existing flag with the X status"
+run_bzr bug update "$FID" --flag 'bzr-bug-reviewX'
+if assert_success; then
+    run_bzr bug view "$FID"
+    if assert_success &&
+        assert_json '[.flags[]? | select(.name == "bzr-bug-review")] | length' "0"; then test_pass; fi
+fi
+
 rm -r "$_FJ"
 unset _CF _FJ _WB _GROUP_WB CFID FID OID MID GID CCID JCID _CA_FILE _CA_MARK TID
 echo ""

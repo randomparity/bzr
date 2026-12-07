@@ -172,6 +172,69 @@ async fn server_extensions_non_string_version_is_an_error() {
 }
 
 #[tokio::test]
+async fn server_extensions_excludes_a_cut_placeholder_from_both_errors() {
+    let placeholder = "sample-value";
+    let _context = crate::bugzilla_auth::active_api_key_test_guard(Some(placeholder));
+    let label = "p".repeat(super::EXTENSION_NAME_PREVIEW_MAX_BYTES - 2);
+    let name = format!("{label}{placeholder}");
+
+    for (fixture, expected) in [
+        (
+            NON_STRUCT_EXTENSION_VALUE,
+            format!("XML-RPC error: expected a struct for extension '{label}' in the response"),
+        ),
+        (
+            NON_STRING_VERSION,
+            format!("XML-RPC error: expected a string version for extension '{label}'"),
+        ),
+    ] {
+        let mock = MockServer::start().await;
+        let response = fixture.replace("RedHat", &name);
+        let err = mount(&mock, &response)
+            .await
+            .server_extensions()
+            .await
+            .unwrap_err();
+
+        assert!(err.to_string() == expected);
+        assert_eq!(err.exit_code(), 4);
+        assert_eq!(err.error_type(), "api");
+    }
+}
+
+#[tokio::test]
+async fn server_extensions_malformed_name_respects_the_utf8_byte_cutoff() {
+    let label = "p".repeat(127);
+    let response = NON_STRING_VERSION.replace("RedHat", &format!("{label}é"));
+    let mock = MockServer::start().await;
+    let err = mount(&mock, &response)
+        .await
+        .server_extensions()
+        .await
+        .unwrap_err();
+
+    assert!(
+        err.to_string()
+            == format!("XML-RPC error: expected a string version for extension '{label}'")
+    );
+}
+
+#[tokio::test]
+async fn server_extensions_preserves_valid_names_longer_than_the_preview() {
+    let name = "é".repeat(super::EXTENSION_NAME_PREVIEW_MAX_BYTES);
+    let response = ADVERTISED.replace("RedHat", &name);
+    let mock = MockServer::start().await;
+    let extensions = mount(&mock, &response)
+        .await
+        .server_extensions()
+        .await
+        .unwrap()
+        .extensions;
+
+    assert_eq!(extensions[&name].version.as_deref(), Some("1.0"));
+}
+
+#[tokio::test]
 async fn server_extensions_non_struct_response_is_an_error() {
     let mock = MockServer::start().await;
     mount(&mock, NON_STRUCT_RESPONSE)

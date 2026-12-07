@@ -796,3 +796,126 @@ async fn paginate_stdout_identical_with_and_without_progress() {
         "stdout must be byte-identical regardless of --progress"
     );
 }
+
+#[tokio::test]
+async fn fetch_all_pages_quicksearch_warns_once_and_uses_rest() {
+    let mock = MockServer::start().await;
+    for (offset, body) in [
+        ("0", bugs_body(2)),
+        ("2", serde_json::json!({"bugs": [{"id": 3}]})),
+        ("3", serde_json::json!({"bugs": []})),
+    ] {
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .and(query_param("quicksearch", "summary:marker"))
+            .and(query_param("limit", "2"))
+            .and(query_param("offset", offset))
+            .and(query_param("include_fields", "id,summary"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .expect(1)
+            .mount(&mock)
+            .await;
+    }
+    let client = crate::client::test_helpers::test_client_xmlrpc(&mock.uri());
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+    let bugs = fetch_all_pages_with_cap(
+        &client,
+        &SearchParams {
+            quicksearch: Some("summary:marker".into()),
+            limit: Some(2),
+            include_fields: Some("summary".into()),
+            exclude_fields: Some("id".into()),
+            ..Default::default()
+        },
+        3,
+        None,
+        &mut crate::test_helpers::CapturedIo::new().writers(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        bugs.iter().map(|bug| bug.id).collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
+    assert_eq!(
+        capture
+            .output()
+            .matches("quicksearch requires REST API")
+            .count(),
+        1
+    );
+    let requests = mock.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(requests
+        .iter()
+        .all(|request| request.method.as_str() == "GET"));
+}
+
+#[tokio::test]
+async fn fetch_page_quicksearch_warning_policy_covers_raw_and_typed_queries() {
+    for (mode, explicit, warns) in [
+        (crate::types::ApiMode::Rest, true, false),
+        (crate::types::ApiMode::Hybrid, true, false),
+        (crate::types::ApiMode::XmlRpc, false, false),
+        (crate::types::ApiMode::XmlRpc, true, true),
+    ] {
+        for (raw, other_raw) in [(false, false), (true, false), (true, true)] {
+            let mock = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/rest/bug"))
+                .and(query_param("quicksearch", "marker"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(bugs_body(1)))
+                .expect(1)
+                .mount(&mock)
+                .await;
+            let mut client = test_client(&mock.uri());
+            client.api_mode = mode;
+            client.api_mode_explicit = explicit;
+            let mut params = if raw {
+                SearchParams {
+                    raw_params: vec![("quicksearch".into(), "marker".into())],
+                    ..Default::default()
+                }
+            } else {
+                SearchParams {
+                    quicksearch: Some("marker".into()),
+                    ..Default::default()
+                }
+            };
+            if other_raw {
+                params.raw_params.extend([
+                    ("f1".into(), "status_whiteboard".into()),
+                    ("o1".into(), "substring".into()),
+                    ("v1".into(), "marker".into()),
+                ]);
+            }
+            let generic_warning = other_raw && mode != crate::types::ApiMode::Rest;
+            let (capture, _guard) =
+                crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+            let page = fetch_page(
+                &client,
+                &params,
+                false,
+                None,
+                &mut crate::test_helpers::CapturedIo::new().writers(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(page.bugs.len(), 1);
+            assert_eq!(
+                capture.output().contains("quicksearch requires REST API"),
+                warns && !generic_warning
+            );
+            assert_eq!(
+                capture
+                    .output()
+                    .contains("query contains raw URL parameters"),
+                generic_warning
+            );
+            assert_eq!(
+                capture.output().matches("ignoring configured").count(),
+                usize::from(warns || generic_warning)
+            );
+        }
+    }
+}
