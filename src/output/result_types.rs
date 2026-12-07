@@ -90,6 +90,8 @@ pub enum ResourceKind {
     Component,
     #[serde(rename = "server")]
     Server,
+    #[serde(rename = "external_bug")]
+    ExternalBug,
 }
 
 /// Action type for mutation result payloads.

@@ -7,9 +7,64 @@ use crate::commands::runtime::shared::{
     connect_and_configure, require_server_capability, EXTERNAL_BUGS_EXTENSION,
 };
 use crate::error::{BzrError, Result};
-use crate::output::result_types::write_result;
+use crate::output::result_types::{write_result, DryRunResult, ResourceKind};
 use crate::output::writers::Writers;
 use crate::types::bug::ExternalBugMutation;
+use serde::Serialize;
+
+/// The `changes` object of an external-bug `--dry-run` preview: the requested operation and
+/// the decoded CLI values, not the XML-RPC request body.
+#[derive(Debug, Serialize)]
+#[serde(tag = "operation", rename_all = "lowercase")]
+enum ExternalBugChanges<'a> {
+    Add {
+        tracker_id: u64,
+        external_id: &'a str,
+        status: &'a str,
+        description: &'a str,
+    },
+    Update {
+        tracker_id: u64,
+        external_id: &'a str,
+        status: &'a str,
+        description: &'a str,
+    },
+    Remove {
+        tracker_id: u64,
+        external_id: &'a str,
+    },
+}
+
+/// The target bug ID and the preview `changes` for `action`.
+fn preview(action: &ExternalBugAction) -> (u64, ExternalBugChanges<'_>) {
+    match action {
+        ExternalBugAction::Add(args) => (
+            args.id,
+            ExternalBugChanges::Add {
+                tracker_id: args.tracker,
+                external_id: &args.external_id,
+                status: &args.status,
+                description: &args.description,
+            },
+        ),
+        ExternalBugAction::Update(args) => (
+            args.id,
+            ExternalBugChanges::Update {
+                tracker_id: args.tracker,
+                external_id: &args.external_id,
+                status: &args.status,
+                description: &args.description,
+            },
+        ),
+        ExternalBugAction::Remove(args) => (
+            args.id,
+            ExternalBugChanges::Remove {
+                tracker_id: args.tracker,
+                external_id: &args.external_id,
+            },
+        ),
+    }
+}
 
 fn require_text(value: &str, flag: &str) -> Result<()> {
     if value.trim().is_empty() {
@@ -41,8 +96,9 @@ pub(super) async fn handle(
 ) -> Result<()> {
     validate(&args.action)?;
     if ctx.dry_run() {
+        let (id, changes) = preview(&args.action);
         write_result(
-            &serde_json::json!({"resource": "external_bug", "action": "dry-run", "changes": format!("{:?}", args.action)}),
+            &DryRunResult::new(ResourceKind::ExternalBug, &[id], &changes),
             "Would mutate an external bug link",
             ctx.format(),
             w.out,
