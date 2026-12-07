@@ -8,6 +8,13 @@ workflows=${1:-.github/workflows}
 release="$workflows/release.yml"
 stable_guard="\${{ !contains(github.ref_name, '-') }}"
 required_needs=(release installer-smoke)
+# Jobs whose steps must not tolerate failure: the tag/version check and the
+# verification the publishers wait for.
+verification_jobs=(preflight release installer-smoke)
+q="'"
+# Publishing credentials in any reference form, or every secret at once.
+secret_use="secrets([.]|[[][${q}\"])(CARGO_REGISTRY_TOKEN|HOMEBREW_TAP_TOKEN)"
+secret_use+="|secrets:[[:space:]]*inherit|toJSON[(]secrets"
 failures=0
 
 fail() {
@@ -18,7 +25,7 @@ fail() {
 # A publisher is any line using a publishing credential or a real crates.io
 # publish. --dry-run publishes nothing, so it is not a publisher.
 is_publisher_line() {
-  [[ $1 =~ secrets\.(CARGO_REGISTRY_TOKEN|HOMEBREW_TAP_TOKEN) ]] ||
+  [[ $1 =~ $secret_use ]] ||
     { [[ $1 =~ cargo[[:space:]]+publish ]] && [[ ! $1 =~ --dry-run ]]; }
 }
 
@@ -47,7 +54,8 @@ fi
 # status function or continue-on-error, either of which lets a failure count as
 # success for the jobs that need it. Inside the required jobs themselves a
 # step-level continue-on-error would mask a failed verification the same way.
-graph_errors=$(awk -v guard="$stable_guard" -v required="${required_needs[*]}" '
+graph_errors=$(awk -v guard="$stable_guard" -v required="${required_needs[*]}" \
+  -v verification="${verification_jobs[*]}" -v secret_use="$secret_use" '
   /^jobs:$/ { in_jobs = 1; next }
   in_jobs && /^[^ #]/ { in_jobs = 0 }
   !in_jobs { next }
@@ -55,6 +63,7 @@ graph_errors=$(awk -v guard="$stable_guard" -v required="${required_needs[*]}" '
     job = substr($0, 3, length($0) - 3); order[++count] = job
     needs[job] = ""; cond[job] = ""; next
   }
+  /^  [^ #]/ { print "unsupported job key form: " $0; job = ""; next }
   job == "" { next }
   /^    needs:/ {
     value = $0; sub(/^    needs:[[:space:]]*/, "", value)
@@ -75,13 +84,14 @@ graph_errors=$(awk -v guard="$stable_guard" -v required="${required_needs[*]}" '
     value = $0; sub(/^ +(- )?continue-on-error:[[:space:]]*/, "", value)
     if (value != "false") step_tolerant[job] = value
   }
-  /secrets\.(CARGO_REGISTRY_TOKEN|HOMEBREW_TAP_TOKEN)/ { pub[job] = 1 }
+  $0 ~ secret_use { pub[job] = 1 }
   /cargo[[:space:]]+publish/ && !/--dry-run/ { pub[job] = 1 }
   END {
     nreq = split(required, req, " ")
-    for (r = 1; r <= nreq; r++)
-      if (req[r] in step_tolerant)
-        print "required job " req[r] " has a step with continue-on-error: " step_tolerant[req[r]]
+    nver = split(verification, ver, " ")
+    for (v = 1; v <= nver; v++)
+      if (ver[v] in step_tolerant)
+        print "verification job " ver[v] " has a step with continue-on-error: " step_tolerant[ver[v]]
     for (i = 1; i <= count; i++) {
       p = order[i]
       if (!(p in pub)) continue
