@@ -314,4 +314,40 @@ if assert_success && assert_json '.servers.cred.auth_method' "null" &&
 rm -rf "$_PROV_DIR"
 unset _PROV_DIR
 
+# Config-store diagnostics (ADR 0142): broad-permission warnings are tracing
+# warnings that --quiet hides, and a directory sync failure after the config
+# was replaced reports I/O (exit 6) with guidance to check the new config.
+_DIAG_DIR=$(mktemp -d /tmp/bzr-func-config-diag.XXXXXX)
+_DIAG_CONFIG="$_DIAG_DIR/config.toml"
+printf '[servers.diag]\nurl = "%s"\n' "$BZ_URL" >"$_DIAG_CONFIG"
+chmod 644 "$_DIAG_CONFIG"
+
+test_begin "config-broad-permission-warning" "config show warns on a broad config mode"
+run_bzr --config "$_DIAG_CONFIG" config show
+if assert_success && assert_stderr_contains 'WARN' &&
+    assert_stderr_contains 'overly broad permissions'; then test_pass; fi
+
+test_begin "config-broad-permission-warning-quiet" "--quiet hides the config mode warning"
+run_bzr --config "$_DIAG_CONFIG" --quiet config show
+if assert_success && assert_stderr_not_contains 'overly broad permissions'; then test_pass; fi
+
+chmod 600 "$_DIAG_CONFIG"
+test_begin "config-post-replacement-sync-io" "unreadable config dir reports exit 6 after replace"
+if [[ $(id -u) -eq 0 ]]; then
+    test_skip "root can read a mode 0300 directory"
+else
+    chmod 300 "$_DIAG_DIR"
+    run_bzr --config "$_DIAG_CONFIG" config set-server diag2 --url "$BZ_URL"
+    chmod 700 "$_DIAG_DIR"
+    if assert_exit_code 6 && assert_stderr_contains 'may already be visible'; then
+        if grep -Fq '[servers.diag2]' "$_DIAG_CONFIG"; then
+            test_pass
+        else
+            test_fail "config was not replaced before the directory sync failed"
+        fi
+    fi
+fi
+rm -rf "$_DIAG_DIR"
+unset _DIAG_DIR _DIAG_CONFIG
+
 echo ""
