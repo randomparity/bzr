@@ -117,6 +117,7 @@ name = "bzr"
 version = "0.11.1-dev"
 dependencies = [
  "base64",
+ "bytes",
  "clap",
  "clap_complete",
  "colored",

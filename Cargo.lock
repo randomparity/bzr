@@ -268,6 +268,7 @@ version = "0.11.1-dev"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.22.1",
+ "bytes",
  "bzr",
  "clap",
  "clap_complete",
