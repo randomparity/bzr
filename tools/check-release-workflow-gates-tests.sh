@@ -19,7 +19,12 @@ on:
     tags: ['v*']
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo fake-version-check
   release:
+    needs: preflight
     runs-on: ubuntu-latest
     steps:
       - run: echo fake-release
@@ -162,9 +167,6 @@ insert_after "$dir/release.yml" "      - run: echo fake-bottles" "        contin
 expect_allowed "a warn-only step outside the required jobs" "$dir"
 
 dir=$(new_fixture preflight-step-continue)
-insert_after "$dir/release.yml" "jobs:" "  preflight:"
-insert_after "$dir/release.yml" "  preflight:" "    steps:"
-insert_after "$dir/release.yml" "    steps:" "      - run: echo fake-version-check"
 insert_after "$dir/release.yml" "      - run: echo fake-version-check" \
   "        continue-on-error: true"
 expect_rejected "a preflight step that continues on error" "$dir" \
@@ -178,6 +180,30 @@ expect_rejected "a job key with a trailing comment" "$dir" "unsupported job key 
 dir=$(new_fixture spaced-job-key)
 replace_line "$dir/release.yml" "  crates-io:" "  crates-io: "
 expect_rejected "a job key with trailing whitespace" "$dir" "unsupported job key form"
+
+dir=$(new_fixture preflight-detached)
+replace_line "$dir/release.yml" "    needs: preflight" "    needs: []"
+expect_rejected "publishers that do not reach preflight" "$dir" \
+  "publisher crates-io does not wait for preflight"
+
+dir=$(new_fixture top-level-secret)
+insert_after "$dir/release.yml" "name: Release" "env:"
+insert_after "$dir/release.yml" "env:" \
+  "  CARGO_REGISTRY_TOKEN: \${{ secrets.CARGO_REGISTRY_TOKEN }}"
+expect_rejected "a workflow-level publishing secret" "$dir" \
+  "publishing credential or command outside jobs"
+
+dir=$(new_fixture chained-dry-run)
+printf '%s\n' "jobs:" "  check:" "    steps:" \
+  "      - run: cargo publish --dry-run && cargo publish --locked" >"$dir/other.yml"
+expect_rejected "a real publish chained after a dry run" "$dir" \
+  "other.yml publishes outside release.yml"
+
+dir=$(new_fixture toolchain-publish)
+printf '%s\n' "jobs:" "  check:" "    steps:" "      - run: cargo +stable publish --locked" \
+  >"$dir/other.yml"
+expect_rejected "a publish with a toolchain override" "$dir" \
+  "other.yml publishes outside release.yml"
 
 dir=$(new_fixture separate-crates)
 printf 'on: push\njobs:\n  publish:\n    steps:\n      - run: cargo publish --locked\n' \

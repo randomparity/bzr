@@ -56,11 +56,13 @@ The check script enforces, reading YAML only:
 2. A publisher is a job in `release.yml` referencing
    `CARGO_REGISTRY_TOKEN` or `HOMEBREW_TAP_TOKEN` through `secrets.` or
    `secrets['…']`, using `secrets: inherit` or `toJSON(secrets`, or running
-   `cargo publish` without `--dry-run`. At least one exists.
+   `cargo [+toolchain] publish` without `--dry-run` or on a line that chains
+   commands. At least one exists, and no such line sits outside `jobs:`.
 3. Each publisher's `if` is exactly `${{ !contains(github.ref_name, '-') }}`.
-4. Each publisher's transitive `needs` include `release` and
-   `installer-smoke`, every name resolves to a job, no upstream job's `if`
-   uses a status function, no upstream job sets a job-level
+4. Each publisher's transitive `needs` include `preflight` (the only
+   tag/version check), `release`, and `installer-smoke`, every name resolves
+   to a job, no upstream job's `if` uses a status function, no upstream job
+   sets a job-level
    `continue-on-error` other than `false`, and no step of `preflight`,
    `release`, or `installer-smoke` sets one (warn-only steps elsewhere, such
    as the build job's package lint, stay allowed).
