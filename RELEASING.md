@@ -414,6 +414,9 @@ failure still leaves the GitHub Release public, because `release` creates it
 first; mark it as partial as described in the security assessment section
 above. After fixing a transient failure,
 re-run the failed jobs; GitHub re-runs their dependent publishers with them.
+Re-run only while that tag is still the newest stable release: the `homebrew`
+job does not compare versions, so a late re-run of an older tag would move the
+tap back to it.
 `make check-release-workflow` verifies this ordering without running the
 workflow ([ADR 0140](docs/adr/0140-gate-package-publication-on-release-verification.md)).
 
