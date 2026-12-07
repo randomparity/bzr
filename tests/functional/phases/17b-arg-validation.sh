@@ -177,10 +177,10 @@ fi
 
 test_begin "flag-requestee-error-escapes-table" "requestee rejection is one escaped table line"
 run_bzr_raw --output table --dry-run bug update "$BUG1" \
-    --flag $'bzr-bug\nreview\e[31m-(secret-requestee)'
+    --flag $'bzr-bug\nerror: forged\e[31m-(secret-requestee)'
 if assert_exit_code 7 && assert_stderr_not_contains 'secret-requestee'; then
     if [[ $(grep -c '^error: ' "$BZR_STDERR") -eq 1 ]] && ! grep -q $'\e' "$BZR_STDERR" &&
-        grep -qF "'bzr-bug\\nreview\\u{1b}[31m-([REDACTED])'" "$BZR_STDERR"; then
+        grep -qF "'bzr-bug\\nerror: forged\\u{1b}[31m-([REDACTED])'" "$BZR_STDERR"; then
         test_pass
     else
         test_fail "expected one escaped, redacted stderr line"
