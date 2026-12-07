@@ -287,8 +287,10 @@ _PROV_DIR=$(mktemp -d /tmp/bzr-func-altcfg.XXXXXX)
 
 test_begin "config-show-auth-source-detected" "config show: detected provenance"
 printf 'default_server = "det"\n[servers.det]\nurl = "http://example.invalid:1"\napi_key = "k"\nauth_method = "header"\nauth_method_source = "differential-probe"\n' >"$_PROV_DIR/det.toml"
+cp "$_PROV_DIR/det.toml" "$_PROV_DIR/det-original.toml"
 run_bzr --config "$_PROV_DIR/det.toml" config show
-if assert_success && assert_json '.servers.det.auth_method_source' "detected"; then
+if assert_success && assert_json '.servers.det.auth_method_source' "detected" &&
+    cmp -s "$_PROV_DIR/det.toml" "$_PROV_DIR/det-original.toml"; then
     run_bzr_raw --config "$_PROV_DIR/det.toml" config show --output table
     if assert_success && assert_stdout_contains "Auth Source"; then test_pass; fi
 fi

@@ -129,16 +129,14 @@ impl ServerDisplayInfo {
                 DisplayCredentialSource::Invalid,
             ),
         };
+        let (auth_method, auth_method_source) = srv.displayed_auth();
         Self {
             url: srv.url.clone(),
             email: srv.email.clone(),
             api_key,
             api_key_source,
-            auth_method: srv.auth_method,
-            auth_method_source: auth_source_display(
-                srv.auth_method,
-                srv.auth_method_source.as_deref(),
-            ),
+            auth_method,
+            auth_method_source: auth_source_display(auth_method, auth_method_source),
             tls_insecure: srv.tls_insecure,
             tls_ca_cert: srv.tls_ca_cert.as_ref().map(|p| p.display().to_string()),
             tls_pin: srv.tls_pin_sha256.as_ref().map(|pin| {

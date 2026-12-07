@@ -86,6 +86,15 @@ impl BugzillaClient {
         self.send_with_retries(builder, None, None).await
     }
 
+    /// [`Self::send`] with a diagnostic label replacing a private request path.
+    pub(super) async fn send_with_diagnostic_label(
+        &self,
+        builder: RequestBuilder,
+        label: Option<&'static str>,
+    ) -> Result<reqwest::Response> {
+        self.send_with_retries(builder, label, None).await
+    }
+
     /// A known read may change credential placement once under ADR 0124.
     pub(super) async fn send_read(&self, builder: RequestBuilder) -> Result<reqwest::Response> {
         self.send_read_with_diagnostic_label(builder, None).await

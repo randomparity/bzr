@@ -368,17 +368,29 @@ if [[ -z $_SA_BOUND_FAIL ]]; then test_pass; else test_fail "$_SA_BOUND_FAIL"; f
 unset _SA_BOUND_FAIL
 
 test_begin "credentialless-detection-persists-profile-version" "credentialless detection stores the version on the named profile"
-_sa_server_set public api_mode server_version
+_sa_server_set public.discovery api_mode server_version
 run_bzr --server public server info
-if assert_success && assert_json_exists '.version' &&
-    assert_json '.version' "$(_sa_server_key public server_version)"; then test_pass; fi
+_SA_VERSION=$(_sa_server_key public.discovery server_version)
+_SA_MODE=$(_sa_server_key public.discovery api_mode)
+# A legacy pair lacks an endpoint binding. An anonymous call refreshes it.
+if assert_success && assert_json '.version' "$_SA_VERSION" && [[ -n $_SA_MODE ]]; then
+    run_bzr config set-server migration-public --url "$BZ_URL"
+    if assert_success; then
+        _sa_server_set migration-public "api_mode = \"$_SA_MODE\"" "server_version = \"$_SA_VERSION\""
+        run_bzr --server migration-public server info
+        if assert_success && assert_json '.version' "$(_sa_server_key migration-public.discovery server_version)" &&
+            [[ -z $(_sa_server_key migration-public api_mode) ]] &&
+            [[ $(_sa_server_key migration-public.discovery generation) == 1 ]]; then test_pass; fi
+    fi
+fi
+unset _SA_MODE _SA_VERSION
 
 test_begin "auth-method-stamp-written-by-detection" "detection stamps the auth_method provenance"
 _SA_STAMP_FAIL=""
-_SA_DETECTED_METHOD=$(_sa_server_key auto auth_method)
+_SA_DETECTED_METHOD=$(_sa_server_key auto.discovery auth_method)
 if [[ -z $_SA_DETECTED_METHOD ]]; then
     _SA_STAMP_FAIL="auto server has no detected auth_method to stamp"
-elif [[ $(_sa_server_key auto auth_method_source) != "differential-probe" ]]; then
+elif [[ $(_sa_server_key auto.discovery auth_method_source) != "differential-probe" ]]; then
     _SA_STAMP_FAIL="detection did not stamp auth_method_source=differential-probe"
 elif [[ $(_sa_server_key test auth_method_source) != "pinned" ]]; then
     # Phase 1 configured `test` with `--auth-method query_param`.
@@ -392,26 +404,26 @@ test_begin "auth-method-unstamped-entry-redetects" "an unstamped auth_method is 
 # the stamp is removed, so what re-detects here is the ADR-0066 gate and not
 # some other difference.
 _SA_REDETECT_FAIL=""
-_sa_server_set auto 'auth_method = "header"' auth_method_source
-if [[ $(_sa_server_key auto auth_method) != "header" ]] ||
-    [[ -n $(_sa_server_key auto auth_method_source) ]]; then
+_sa_server_set auto.discovery 'auth_method = "header"' auth_method_source
+if [[ $(_sa_server_key auto.discovery auth_method) != "header" ]] ||
+    [[ -n $(_sa_server_key auto.discovery auth_method_source) ]]; then
     # Without this the case passes vacuously when the edit misses the table:
     # `auto` would still be correctly stamped and take the cached path.
-    _SA_REDETECT_FAIL="fixture edit did not land on [servers.auto]"
+    _SA_REDETECT_FAIL="fixture edit did not land on [servers.auto.discovery]"
 fi
 RUST_LOG=bzr=debug run_bzr --server auto whoami
 if [[ -n $_SA_REDETECT_FAIL ]]; then
     : # already failed on the fixture plant
 elif [[ $BZR_EXIT -ne 0 ]]; then
     _SA_REDETECT_FAIL="re-detecting connect exited $BZR_EXIT"
-elif [[ $(_sa_server_key auto auth_method_source) != "differential-probe" ]]; then
+elif [[ $(_sa_server_key auto.discovery auth_method_source) != "differential-probe" ]]; then
     _SA_REDETECT_FAIL="re-detection did not re-stamp the auth_method"
 else
     case "$BZ_VERSION" in
     bz50 | bz52)
         # The versions the differential probe changed the answer for: the
         # planted `header` must be overturned, and the change announced.
-        if [[ $(_sa_server_key auto auth_method) != "query_param" ]]; then
+        if [[ $(_sa_server_key auto.discovery auth_method) != "query_param" ]]; then
             _SA_REDETECT_FAIL="stale header was not corrected to query_param"
         elif ! grep -q "re-detected auth method" "$BZR_STDERR"; then
             _SA_REDETECT_FAIL="changed auth method was not announced on stderr"
@@ -429,7 +441,7 @@ test_begin "auth-method-pin-survives-connect" "a pinned auth_method is neither r
 # rather than on an auth failure. A pin overwritten by detection would show up
 # as the stamp flipping to differential-probe.
 _SA_PIN_FAIL=""
-_SA_PIN_METHOD=$(_sa_server_key auto auth_method)
+_SA_PIN_METHOD=$(_sa_server_key auto.discovery auth_method)
 run_bzr config set-server pinned --url "$BZ_URL" --api-key "$API_KEY" \
     --email "$ADMIN_EMAIL" --auth-method "$_SA_PIN_METHOD"
 if [[ $BZR_EXIT -ne 0 ]]; then
@@ -439,8 +451,8 @@ else
     run_bzr --server pinned whoami
     if [[ $BZR_EXIT -ne 0 ]]; then
         _SA_PIN_FAIL="first pinned connect exited $BZR_EXIT"
-    elif [[ -z $(_sa_server_key pinned api_mode) ||
-        $(_sa_server_key pinned server_version) != "$(_sa_server_key public server_version)" ]]; then
+    elif [[ -z $(_sa_server_key pinned.discovery api_mode) ||
+        $(_sa_server_key pinned.discovery server_version) != "$(_sa_server_key public.discovery server_version)" ]]; then
         _SA_PIN_FAIL="pinned connect did not persist the observed API mode and version"
     elif [[ $(_sa_server_key pinned auth_method_source) != "pinned" ]]; then
         _SA_PIN_FAIL="api_mode detection overwrote the pin marker"
@@ -474,17 +486,17 @@ test_begin "auth-method-stamp-ignored-without-credentials" "an unknown stamp loa
 # still deserialize (or the config file becomes unreadable to every command),
 # and a server with no credential must never consult or rewrite the stamp.
 _SA_ANON_FAIL=""
-_sa_server_set public 'auth_method = "header"' 'auth_method_source = "from-the-future"'
+_sa_server_set public.discovery 'auth_method = "header"' 'auth_method_source = "from-the-future"'
 run_bzr --server public server info
 if [[ $BZR_EXIT -ne 0 ]]; then
     _SA_ANON_FAIL="credentialless connect with an unknown stamp exited $BZR_EXIT"
 elif ! jq -e '.version' "$BZR_STDOUT" >/dev/null; then
     _SA_ANON_FAIL="credentialless server info returned no version"
-elif [[ $(_sa_server_key public auth_method_source) != "from-the-future" ]]; then
+elif [[ $(_sa_server_key public.discovery auth_method_source) != "from-the-future" ]]; then
     _SA_ANON_FAIL="a credentialless connect rewrote the stamp"
 fi
 # Leave `public` as later phases expect it.
-_sa_server_set public auth_method auth_method_source
+_sa_server_set public.discovery auth_method auth_method_source
 if [[ -z $_SA_ANON_FAIL ]]; then test_pass; else test_fail "$_SA_ANON_FAIL"; fi
 unset _SA_ANON_FAIL _SA_DETECTED_METHOD _SA_CONFIG
 unset -f _sa_server_key _sa_server_set
@@ -499,6 +511,13 @@ cat >"$_CC_HELPER" <<'HELPER'
 #!/bin/sh
 set -eu
 printf 'run\n' >>"$1"
+if [ "$2" = prompt ]; then
+  printf '%s\n' "$$" >"$1.pid"
+  printf 'fixture ready\n' >&2
+  IFS= read -r response
+  printf 'prompt read: %s\n' "$response" >&2
+  exit 17
+fi
 if [ "$2" = fail ]; then
   printf 'SYNTHETIC_PRIVATE_STDOUT\n'
   exit 17
@@ -527,6 +546,28 @@ if assert_success; then
     fi
 fi
 
+test_begin "credential-command-automatic-reaping" "automatic child reaping refuses the helper before execution"
+if (
+    trap '' CHLD
+    exec python3 -c 'import signal, sys; sys.exit(signal.getsignal(signal.SIGCHLD) != signal.SIG_IGN)'
+); then
+    _CC_STATUS=0
+    (
+        trap '' CHLD
+        export XDG_CONFIG_HOME="$_CC_DIR" BZR_CONFIG=''
+        exec "$BZR_BIN" --server dynamic whoami
+    ) >"$_CC_DIR/reap.out" 2>"$_CC_DIR/reap.err" || _CC_STATUS=$?
+    if [[ $_CC_STATUS -eq 3 && ! -e $_CC_CALLS ]] &&
+        grep -q 'requires a waitable child' "$_CC_DIR/reap.err"; then
+        test_pass
+    else
+        test_fail "expected a configuration error before the helper ran (exit $_CC_STATUS)"
+    fi
+    unset _CC_STATUS
+else
+    test_skip "host resets ignored SIGCHLD on exec"
+fi
+
 test_begin "credential-command-whoami" "command-backed key authenticates once"
 _run_credential_fixture --server dynamic whoami
 if assert_success && assert_json '.auth_mode' api_key && assert_json '.server_name' dynamic; then
@@ -542,6 +583,122 @@ if assert_success; then
         if [[ $(wc -l <"$_CC_CALLS") -eq 2 ]]; then test_pass; else test_fail "failed helper retried"; fi
     fi
 fi
+# Bounded benign service, with independent stop files for each test invocation.
+_CC_LIFETIME="$_CC_DIR/lifetime.py"
+cat >"$_CC_LIFETIME" <<'PYTHON'
+import os
+import pathlib
+import subprocess
+import sys
+import time
+
+mode, marker = sys.argv[1:]
+marker = pathlib.Path(marker)
+if mode == "child":
+    temporary = marker.with_suffix(".tmp")
+    temporary.write_text(str(os.getpid()))
+    temporary.replace(marker.with_suffix(".pid"))
+    end = time.monotonic() + 45
+    tick = 0
+    while not marker.with_suffix(".stop").exists() and time.monotonic() < end:
+        marker.with_suffix(".heartbeat").write_text(str(tick))
+        tick += 1
+        time.sleep(0.05)
+else:
+    subprocess.Popen([sys.executable, __file__, "child", str(marker)],
+                     stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     stdout=None if mode == "hold" else subprocess.DEVNULL)
+    ready = time.monotonic() + 3
+    while not marker.with_suffix(".pid").exists() and time.monotonic() < ready:
+        time.sleep(0.01)
+    if not marker.with_suffix(".pid").exists():
+        raise RuntimeError("bounded lifetime fixture did not start")
+    if mode == "service":
+        print(os.environ["BZR_FUNCTIONAL_COMMAND_KEY"])
+PYTHON
+
+_credential_lifetime() {
+  local mode="$1" marker="$_CC_DIR/$1" argv alive
+  argv=$(jq -cn --arg script "$_CC_LIFETIME" --arg mode "$mode" --arg marker "$marker" \
+    '["python3",$script,$mode,$marker]')
+  _run_credential_fixture config set-server dynamic --url "$BZ_URL" \
+    --email "$ADMIN_EMAIL" --api-key-command "$argv"
+  assert_success || return 1
+  _run_credential_fixture --server dynamic whoami
+  # Observe actual process existence, independently of the CLI's bounded return.
+  if ! alive=$(python3 - "$marker.pid" "$mode" <<'PYTHON'
+import os
+import pathlib
+import sys
+import time
+
+pid = int(pathlib.Path(sys.argv[1]).read_text())
+if pid <= 0:
+    raise ValueError("fixture must publish a positive PID")
+end = time.monotonic() + 1
+while True:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        print(0)
+        break
+    if sys.argv[2] == "service" or time.monotonic() >= end:
+        print(1)
+        break
+    time.sleep(0.01)
+PYTHON
+  ); then
+    touch "$marker.stop"
+    test_fail "could not observe the published fixture process"
+    return 1
+  fi
+  touch "$marker.stop"
+  if [[ $mode == service ]]; then
+    assert_success && assert_json '.auth_mode' api_key || return 1
+    [[ $alive -eq 1 ]] || {
+      test_fail "successful lookup terminated its service"
+      return 1
+    }
+  else
+    assert_exit_code 3 && assert_stderr_contains 'timed out' || return 1
+    [[ $alive -eq 0 ]] || {
+      test_fail "timeout left its stdout-holding descendant alive"
+      return 1
+    }
+  fi
+}
+
+test_begin "credential-command-service-survives" "successful helper leaves its service running"
+if _credential_lifetime service; then test_pass; fi
+
+test_begin "credential-command-descendant-timeout" "timeout terminates an exited helper's attached descendant"
+if _credential_lifetime hold; then test_pass; fi
+unset -f _credential_lifetime
+unset _CC_LIFETIME
+
+_credential_terminal() {
+  local mode program argv
+  printf '%s\n' '#!/bzr-fixture-missing-interpreter' >"$_CC_DIR/broken"
+  chmod 700 "$_CC_DIR/broken"
+  for mode in foreign prompt spawn-failure suspend; do
+    program=$_CC_HELPER
+    if [[ $mode == spawn-failure ]]; then program=$_CC_DIR/broken; fi
+    argv=$(jq -cn --arg exe "$program" --arg marker "$_CC_DIR/terminal" '[$exe,$marker,"prompt"]')
+    _run_credential_fixture config set-server dynamic --url "$BZ_URL" --email "$ADMIN_EMAIL" \
+      --api-key-command "$argv"
+    assert_success || return 1
+    XDG_CONFIG_HOME="$_CC_DIR" BZR_CONFIG='' python3 "$SCRIPT_DIR/fixtures/credential-helper-terminal.py" \
+      "$BZR_BIN" "$_CC_DIR/terminal.pid" "$mode" || {
+      test_fail "credential helper terminal ownership failed in $mode"
+      return 1
+    }
+  done
+}
+
+test_begin "credential-command-terminal" "interactive helpers respect terminal ownership"
+if _credential_terminal; then test_pass; fi
+unset -f _credential_terminal
+
 _credential_query_selection() {
     _run_credential_fixture config set-server dynamic --url "$BZ_URL" --email "$ADMIN_EMAIL" --api-key-command "$_CC_OK"
     assert_success || return 1
@@ -582,6 +739,63 @@ _credential_import_replay() {
 test_begin "credential-command-query-import-replay" "standalone URL query save and update select the helper only on replay"
 if _credential_import_replay; then test_pass; fi
 unset -f _credential_import_replay
+
+# Socket-activated services and agent runners connect bzr's standard streams to sockets.
+# Darwin reports a different terminal-query errno for each socket family.
+_CC_SOCKET="$_CC_DIR/socket-stream.py"
+cat >"$_CC_SOCKET" <<'PYTHON'
+import socket
+import subprocess
+import sys
+
+family, stream, binary = sys.argv[1:]
+if family == "unix":
+    ours, theirs = socket.socketpair()
+else:
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        theirs = socket.create_connection(listener.getsockname())
+        ours, _ = listener.accept()
+ours.settimeout(60)
+streams = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
+streams[stream] = theirs.fileno()
+lookup = subprocess.Popen([binary, "--json", "--server", "dynamic", "whoami"], **streams)
+theirs.close()
+try:
+    out, err = lookup.communicate(timeout=60)
+except subprocess.TimeoutExpired:
+    lookup.kill()
+    lookup.wait()
+    sys.exit("bzr did not finish within 60 seconds")
+with ours, ours.makefile("rb") as peer:
+    received = b"" if stream == "stdin" else peer.read()
+sys.stdout.buffer.write(received if stream == "stdout" else out)
+sys.stderr.buffer.write(received if stream == "stderr" else err)
+sys.exit(lookup.returncode)
+PYTHON
+_credential_socket_streams() {
+    local family stream calls
+    for family in unix tcp; do
+        for stream in stdin stdout stderr; do
+            calls=$(wc -l <"$_CC_CALLS")
+            if ! XDG_CONFIG_HOME="$_CC_DIR" BZR_CONFIG='' BZR_FUNCTIONAL_COMMAND_KEY="$API_KEY" \
+                python3 "$_CC_SOCKET" "$family" "$stream" "$BZR_BIN" >"$_CC_DIR/socket.out" 2>"$_CC_DIR/socket.err"; then
+                test_fail "lookup with a $family socket $stream failed: $(head -c 400 "$_CC_DIR/socket.err")"
+                return 1
+            fi
+            if ! jq -e '.data.auth_mode == "api_key"' "$_CC_DIR/socket.out" >/dev/null; then
+                test_fail "lookup with a $family socket $stream did not authenticate with the helper key"
+                return 1
+            fi
+            if [[ $(wc -l <"$_CC_CALLS") -ne $((calls + 1)) ]]; then
+                test_fail "lookup with a $family socket $stream did not run the helper once"
+                return 1
+            fi
+        done
+    done
+}
+test_begin "credential-command-socket-streams" "helper launches when stdin, stdout or stderr is a Unix or TCP socket"
+if _credential_socket_streams; then test_pass; fi
+unset -f _credential_socket_streams
 unset -f _credential_query_selection
 unset -f _run_credential_fixture
-unset _CC_DIR _CC_HELPER _CC_CALLS _CC_OK _CC_BAD
+unset _CC_DIR _CC_HELPER _CC_CALLS _CC_OK _CC_BAD _CC_SOCKET

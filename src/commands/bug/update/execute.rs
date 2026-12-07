@@ -54,13 +54,18 @@ pub(crate) fn warn_if_minor_update_unsupported(
     let Ok((name, server)) = config.resolve_server(ctx.server()) else {
         return;
     };
-    let Some(version) = server.server_version.as_deref() else {
+    let Some((_, version)) = server
+        .discovery_for(&server.url)
+        .and_then(crate::config::Discovery::version)
+    else {
         return;
     };
     let (major, minor) = crate::client::parse_major_minor(version);
     let below_floor = matches!((major, minor), (Some(m), Some(n)) if (m, n) < MINOR_UPDATE_FLOOR);
     if below_floor {
         let (floor_major, floor_minor) = MINOR_UPDATE_FLOOR;
+        let name = crate::output::escape_terminal_controls(name);
+        let version = crate::output::escape_terminal_controls(version);
         let _ = writeln!(
             w.err,
             "warning: --minor-update requested but server '{name}' reports Bugzilla {version}, \

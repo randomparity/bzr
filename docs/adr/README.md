@@ -98,3 +98,4 @@ rejected.
 | [0104](0104-method-safe-status-retries.md) | Require safe methods for HTTP status retries | Accepted |
 | [0116](0116-attachment-list-metadata.md) | Request metadata for attachment lists | Accepted |
 | [0118](0118-generate-native-skill-replacement-flow.md) | Generate the skill installer replacement transaction | Proposed |
+| [0120](0120-config-tempfile-ownership.md) | Preserve config paths with one cleanup owner | Accepted |

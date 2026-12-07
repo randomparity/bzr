@@ -9,19 +9,23 @@ use crate::client::BugzillaClient;
 use crate::client::DetectedServerSettings;
 use crate::commands::runtime::invocation::inline_server::{InlineServer, INLINE_SERVER_NAME};
 use crate::commands::runtime::invocation::CommandContext;
-use crate::config::{Config, ConfigChange, ConfigValidation, ServerConfig};
+use crate::config::{Config, ConfigChange, ConfigValidation, LegacyRefresh, ServerConfig};
 use crate::credentials::ResolvedCredential;
 use crate::error::Result;
 use crate::tls::TlsConfig;
 use crate::types::transport::{ApiMode, AuthMethod};
 
-use super::detect::{persist_detected_settings, pinned_auth_method};
+use super::detect::{persist_detected_settings, warn_on_auth_method_change};
 
 pub(super) struct ConnectContext {
     pub(super) server_name: String,
     pub(super) url: String,
     /// Explicit auth choice when this target was resolved, for the locked settings write.
     pub(super) initial_auth_pin: Option<AuthMethod>,
+    pub(super) initial_cached_auth: Option<AuthMethod>,
+    pub(super) prior_auth_for_diagnostic: Option<AuthMethod>,
+    pub(super) bound_mode: Option<ApiMode>,
+    pub(super) best_effort_settings: bool,
     pub(super) api_key: Option<String>,
     pub(super) token: Option<String>,
     pub(super) email: Option<String>,
@@ -48,10 +52,37 @@ impl ConnectContext {
         settings: &DetectedServerSettings,
         persist_auth: bool,
     ) -> Result<()> {
-        if self.persist {
-            persist_detected_settings(self, settings, persist_auth)?;
+        if !self.persist {
+            return Ok(());
         }
-        Ok(())
+        match persist_detected_settings(self, settings, persist_auth) {
+            Err(error) if self.best_effort_settings => {
+                if let Some(method) = settings.auth_method.filter(|_| {
+                    persist_auth && settings.auth_method_probed && self.initial_auth_pin.is_none()
+                }) {
+                    warn_on_auth_method_change(
+                        &self.server_name,
+                        self.prior_auth_for_diagnostic,
+                        method,
+                    );
+                }
+                tracing::warn!(
+                    "could not record re-detected auth or version settings for server '{}': {error}; \
+                     continuing with the detected values, which will be detected again next run",
+                    self.server_name
+                );
+                Ok(())
+            }
+            result => result,
+        }
+    }
+
+    pub(super) fn mode_after_detection(&self, settings: &DetectedServerSettings) -> ApiMode {
+        let observed = settings.server_version.as_ref().map(|_| settings.api_mode);
+        self.api_override
+            .or(observed)
+            .or(self.bound_mode)
+            .unwrap_or(settings.api_mode)
     }
 
     /// Apply `mutator` to the config under the lock, unless this is an ephemeral
@@ -106,6 +137,7 @@ impl ConnectContext {
         if self.initial_auth_pin.is_none() {
             client.allow_rest_read_auth_alternate();
         }
+        client.api_mode_explicit = self.api_override.is_some();
         client.config_path.clone_from(&self.config_path_override);
         Ok(client)
     }
@@ -140,14 +172,6 @@ pub(super) struct ConnectTarget {
     pub(super) cached_auth: Option<AuthMethod>,
     pub(super) cached_mode: Option<ApiMode>,
     pub(super) pin_current_cert: bool,
-    /// Whether this target has a cached `auth_method` that was withheld only
-    /// because its provenance stamp is missing or unrecognised (ADR-0066).
-    ///
-    /// Such a server connected without touching the config file before the
-    /// stamp existed, so failing it outright when the stamp cannot be written
-    /// back would turn a working read-only-config deployment into a permanent
-    /// error. The re-detection still runs; only its persistence is best-effort.
-    pub(super) auth_stamp_refresh: bool,
 }
 
 /// Resolve the connection target. When an inline server is set on the command
@@ -189,6 +213,10 @@ fn resolve_inline_target(
         server_name: INLINE_SERVER_NAME.to_string(),
         url: srv.url.clone(),
         initial_auth_pin: None,
+        initial_cached_auth: None,
+        prior_auth_for_diagnostic: None,
+        bound_mode: None,
+        best_effort_settings: false,
         api_key: crate::credentials::resolve_optional_api_key(&srv, INLINE_SERVER_NAME)?,
         token: None,
         email: srv.email.clone(),
@@ -205,7 +233,6 @@ fn resolve_inline_target(
         cached_auth: None,
         cached_mode: None,
         pin_current_cert: inline.tls.pin_now,
-        auth_stamp_refresh: false,
     })
 }
 
@@ -238,25 +265,32 @@ async fn resolve_config_target(
         Some(ResolvedCredential::Token(value)) => (None, Some(value)),
         None => (None, None),
     };
-    // A cached auth method is trusted only while its provenance stamp names a
-    // marker this build knows (ADR-0066). An unstamped value may predate the
-    // differential probe and be silently wrong for this server, so report no
-    // cached auth and let the caller's detect arm re-probe and re-stamp it.
-    let auth_trusted = srv.auth_method_is_trusted();
-    let cached_auth = if api_key.is_some() && auth_trusted {
-        srv.auth_method
+    let discovery = srv.discovery_for(&srv.url);
+    let cached_auth = api_key.as_ref().and_then(|_| srv.reusable_auth_method());
+    let bound_mode = srv.discovered_mode();
+    let refresh_path = if api_key.is_some() {
+        LegacyRefresh::ApiKeySettings
     } else {
-        None
+        LegacyRefresh::AnonymousMode
     };
-    let auth_stamp_refresh = api_key.is_some() && srv.auth_method.is_some() && !auth_trusted;
+    let best_effort_settings = token.is_none()
+        && discovery.is_some_and(|cache| {
+            cache.legacy_refresh.contains(&refresh_path)
+                || api_key.is_some() && !srv.auth_method_is_trusted() && cache.auth_method.is_some()
+        });
     let ctx = ConnectContext {
         server_name: server_name.to_string(),
         url: srv.url.clone(),
-        initial_auth_pin: pinned_auth_method(srv),
+        initial_auth_pin: srv.pinned_auth_method(),
+        initial_cached_auth: discovery.and_then(crate::config::Discovery::confirmed_auth),
+        prior_auth_for_diagnostic: discovery
+            .and_then(crate::config::Discovery::previous_auth_for_diagnostic),
+        bound_mode,
+        best_effort_settings,
         api_key,
         token,
         email: srv.email.clone(),
-        api_override,
+        api_override: api_override.or(srv.api_mode),
         request_timeout: command.request_timeout(),
         retry_max: command.retry_max(),
         config_path_override: config_path,
@@ -267,9 +301,8 @@ async fn resolve_config_target(
         tls_config,
         tls_insecure_acknowledged: srv.tls_insecure_acknowledged,
         cached_auth,
-        cached_mode: srv.api_mode,
+        cached_mode: srv.api_mode.or(bound_mode),
         pin_current_cert: false,
-        auth_stamp_refresh,
     })
 }
 
