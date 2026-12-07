@@ -4,7 +4,7 @@ BZR_COMPARE_BIN ?= $(CURDIR)/target/release/bzr
 
 .PHONY: setup check-rust ensure-components ensure-coverage-prereqs ensure-checksum-prereq ensure-mutants-prereq install-hooks \
         check-commit build release test test-verbose test-fast test-one coverage fmt clippy lint check-build-script check-test-layout check-functional-test-ids \
-        check-no-spawn check-release-security-notes check-shell clean help man \
+        check-no-spawn check-release-security-notes check-release-workflow check-shell clean help man \
         skills-test \
         mutants mutants-fast mutants-list audit-mutant-skips \
         functional-build functional-start functional-test functional-stop functional-compare functional-compare-all \
@@ -118,7 +118,7 @@ check-commit: ## Check formatting, lint and tests before committing
 	$(MAKE) clippy
 	$(MAKE) test
 
-lint: fmt clippy check-build-script check-test-layout check-functional-test-ids check-no-spawn check-release-security-notes check-shell ## Run all linters
+lint: fmt clippy check-build-script check-test-layout check-functional-test-ids check-no-spawn check-release-security-notes check-release-workflow check-shell ## Run all linters
 
 check-build-script: ## Run dependency-free build-script validation tests
 	@mkdir -p target
@@ -148,6 +148,10 @@ check-no-spawn: ## Guard the single-threaded-runtime assumption (CONC-3)
 
 check-release-security-notes: ## Validate release-note security assessments
 	bash tools/check-release-security-notes-tests.sh
+
+check-release-workflow: ## Verify package publishers wait for release and installer smoke
+	bash tools/check-release-workflow-gates-tests.sh
+	bash tools/check-release-workflow-gates.sh .github/workflows
 
 check-shell: ## Lint shell scripts (shellcheck + shfmt, POSIX and bash)
 	bash tools/compare-sha256-tests.sh
