@@ -18,8 +18,9 @@ Each publisher (`crates-io`, `homebrew`, and `bottles-merge` through
 `installer-smoke` leg, and carries exactly the stable-only condition
 `${{ !contains(github.ref_name, '-') }}` with no status function, and neither
 an upstream job nor a step of `preflight`, `release`, or `installer-smoke` sets
-`continue-on-error`, so a failed, cancelled, or skipped upstream job skips it. `publish-crates.yml` is removed; its
-tag/version check is the existing `preflight` job. Permissions, secrets,
+`continue-on-error`, so a failed, cancelled, or skipped upstream job skips it.
+`publish-crates.yml` is removed; its tag/version check is the existing
+`preflight` job. Permissions, secrets,
 action pins, the dbus prerequisite, and the dry-run step move unchanged.
 `tools/check-release-workflow-gates.sh` (`make check-release-workflow`) fails
 when a publisher lacks these gates, when a publishing credential or real

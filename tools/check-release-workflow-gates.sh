@@ -67,7 +67,8 @@ graph_errors=$(awk -v guard="$stable_guard" -v required="${required_needs[*]}" \
   job == "" { next }
   /^    needs:/ {
     value = $0; sub(/^    needs:[[:space:]]*/, "", value)
-    if (value == "" || value ~ /^[|>]/) print "job " job " uses an unsupported multi-line needs form"
+    if (value == "" || value ~ /^[|>]/)
+      print "job " job " uses an unsupported multi-line needs form"
     gsub(/[][,]/, " ", value); needs[job] = value; next
   }
   /^    if:/ {
@@ -91,12 +92,14 @@ graph_errors=$(awk -v guard="$stable_guard" -v required="${required_needs[*]}" \
     nver = split(verification, ver, " ")
     for (v = 1; v <= nver; v++)
       if (ver[v] in step_tolerant)
-        print "verification job " ver[v] " has a step with continue-on-error: " step_tolerant[ver[v]]
+        print "verification job " ver[v] " has a step with continue-on-error: " \
+          step_tolerant[ver[v]]
     for (i = 1; i <= count; i++) {
       p = order[i]
       if (!(p in pub)) continue
       found++
-      if (cond[p] != guard) print "publisher " p " must use exactly: if: " guard " (found: " cond[p] ")"
+      if (cond[p] != guard)
+        print "publisher " p " must use exactly: if: " guard " (found: " cond[p] ")"
       split("", seen); head = 1; tail = 0; queue[++tail] = p
       while (head <= tail) {
         n = split(needs[queue[head++]], parents, " ")
