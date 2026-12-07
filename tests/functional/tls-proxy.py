@@ -10,7 +10,8 @@ Usage:
     tls-proxy.py <listen_port> <backend_host> <backend_port> <certfile> <keyfile> [request_log]
 
 When ``request_log`` is given, each forwarded request appends ``METHOD PATH`` to
-it, so a phase can assert the request sequence a command sent.
+it (query string dropped), so a phase can assert the request sequence a command
+sent.
 
 Stdlib only (ssl, http.server, http.client) so it runs anywhere python3 does,
 with no third-party packages.
@@ -55,7 +56,8 @@ def _make_handler(backend_host, backend_port, request_log):  # noqa: C901
 
         def _forward(self, method):
             if request_log is not None:
-                _record_request(request_log, method, self.path)
+                # Drop the query string so a query-parameter API key never lands on disk.
+                _record_request(request_log, method, self.path.partition("?")[0])
             server = typing.cast(http.server.HTTPServer, self.server)
             request_path, query_separator, query = self.path.partition("?")
             redirects = {
