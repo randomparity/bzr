@@ -26,23 +26,29 @@ install_with() {
 }
 
 # Print the skills one installer should deliver according to the README's
-# "## Skills" table. Every data row must name one skill and carry an explicit
-# standalone marker; any other row fails with its line number instead of being
-# dropped from the comparison.
+# "## Skills" table. Every line of that section containing a pipe must be the
+# expected header, the separator, or a data row naming one skill with an
+# explicit standalone marker; anything else fails with its line number instead
+# of dropping out of the comparison.
 documented_inventory() {
   awk -F '|' -v installer="$1" '
     function fail(reason) {
-      printf "README Skills table line %d: %s: %s\n", NR, reason, $0 > "/dev/stderr"
+      printf "README Skills table line %d: %s: %s\n", NR, reason, raw > "/dev/stderr"
       failed = 1
       exit 1
     }
+    { sub(/\r$/, ""); raw = $0 }
     /^## / { in_skills = ($0 == "## Skills"); next }
-    !in_skills || $0 !~ /^\|/ { next }
+    !in_skills || $0 !~ /\|/ { next }
+    $0 !~ /^(   |  | )?\|/ { fail("table row does not start with |") }
     {
       for (i = 2; i <= 3; i++) gsub(/^[[:blank:]]+|[[:blank:]]+$/, "", $i)
       rows++
     }
-    rows == 1 || (rows == 2 && $0 ~ /^[|: -]+$/) { next }
+    rows == 1 && ($2 != "Skill" || $3 != "Standalone") { fail("expected the Skill | Standalone header") }
+    rows == 1 { next }
+    rows == 2 && raw !~ /^[ |:-]+$/ { fail("expected the header separator") }
+    rows == 2 { next }
     $2 !~ /^`[a-z0-9]+(-[a-z0-9]+)*`$/ { fail("skill cell is not one backticked skill name") }
     $3 != "Yes" && $3 != "—" { fail("standalone marker is neither Yes nor —") }
     installer == "rust" || $3 == "Yes" { print substr($2, 2, length($2) - 2) }
@@ -70,15 +76,17 @@ assert_documented_inventory() {
 }
 
 # write_inventory: a README fixture whose Skills table ends with the rows read
-# from stdin, framed by tables outside the Skills section.
+# from stdin, framed by valid-looking tables in other sections.
 write_inventory() {
   {
     cat <<'EOF'
 # Fixture
 
-| Other | Table |
-| ----- | ----- |
-| `not-a-skill` | maybe |
+## Other
+
+| Skill | Standalone | Purpose |
+| ----- | ---------- | ------- |
+| `before-table` | Yes | Outside the Skills section |
 
 ## Skills
 
@@ -92,12 +100,21 @@ EOF
 
 ## Install
 
-| `after-table` | no |
+| `after-table` | Yes | Outside the Skills section |
 EOF
   } >"$TEST_ROOT/inventory.md"
 }
 
-# assert_inventory_rejected <name> <expected-diagnostic>, with the row on stdin
+# assert_inventory <name> <installer> <expected>
+assert_inventory() {
+  if actual=$(documented_inventory "$2" "$TEST_ROOT/inventory.md"); then
+    assert_eq "$1" "$3" "$actual"
+  else
+    _fail "$1" "the inventory parser rejected the fixture"
+  fi
+}
+
+# assert_inventory_rejected <name> <expected-diagnostic>, with the rows on stdin
 assert_inventory_rejected() {
   write_inventory
   if diagnostic=$(documented_inventory rust "$TEST_ROOT/inventory.md" 2>&1 >/dev/null); then
@@ -108,15 +125,23 @@ assert_inventory_rejected() {
 }
 
 write_inventory </dev/null
-assert_eq "padded Markdown cells preserve standalone membership" "bzr-included" \
-  "$(documented_inventory posix "$TEST_ROOT/inventory.md")"
-assert_eq "binary inventory reads only the Skills table" "bzr-included
-bzr-binary-only" "$(documented_inventory rust "$TEST_ROOT/inventory.md")"
+assert_inventory "padded Markdown cells preserve standalone membership" posix "bzr-included"
+assert_inventory "binary inventory reads only the Skills table" rust "bzr-included
+bzr-binary-only"
 write_inventory <<'EOF'
 | `bug-summary` | Yes | Unprefixed skill |
+   | `bzr-indented` | — | Indented row |
 EOF
-assert_eq "unprefixed skill names stay in the standalone inventory" "bzr-included
-bug-summary" "$(documented_inventory posix "$TEST_ROOT/inventory.md")"
+assert_inventory "unprefixed skill names stay in the standalone inventory" posix "bzr-included
+bug-summary"
+assert_inventory "indented rows stay in the binary inventory" rust "bzr-included
+bzr-binary-only
+bug-summary
+bzr-indented"
+awk '{ printf "%s\r\n", $0 }' "$TEST_ROOT/inventory.md" >"$TEST_ROOT/crlf.md"
+mv "$TEST_ROOT/crlf.md" "$TEST_ROOT/inventory.md"
+assert_inventory "CRLF line endings keep the inventory" posix "bzr-included
+bug-summary"
 assert_inventory_rejected "misspelled standalone marker fails" \
   "standalone marker is neither Yes nor —" <<'EOF'
 | `bzr-weekly-status` | yes | Report |
@@ -125,6 +150,20 @@ assert_inventory_rejected "unnamed skill row fails" \
   "skill cell is not one backticked skill name" <<'EOF'
 | bzr-plain | Yes | Unquoted name |
 EOF
+assert_inventory_rejected "row without a leading pipe fails" \
+  "table row does not start with |" <<'EOF'
+`bzr-bare` | Yes | No leading pipe |
+EOF
+cat >"$TEST_ROOT/inventory.md" <<'EOF'
+## Skills
+
+| `bzr-first` | Yes | No header |
+EOF
+if diagnostic=$(documented_inventory rust "$TEST_ROOT/inventory.md" 2>&1 >/dev/null); then
+  _fail "missing table header fails" "a headerless table was accepted"
+else
+  assert_contains "missing table header fails" "$diagnostic" "expected the Skill | Standalone header"
+fi
 printf '%s\n' '## Skills' '' 'No table.' >"$TEST_ROOT/inventory.md"
 if documented_inventory rust "$TEST_ROOT/inventory.md" >/dev/null 2>&1; then
   _fail "missing Skills table fails" "an empty inventory was accepted"

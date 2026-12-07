@@ -24,9 +24,10 @@ under #1022. The wrapper implementation and reporting payload work belong to
 
 - Covered — omitted or invented groups and direct verbs, failed help probes,
   unavailable explicit binaries, and README-to-install inventory mismatch.
-  Every data row of the README Skills table must hold one backticked skill
-  name and a `Yes` or `—` standalone marker, so a malformed row fails rather
-  than dropping out of the comparison.
+  Every line of the README Skills section that contains a pipe must be the
+  table header, its separator, or a row holding one backticked skill name and
+  a `Yes` or `—` standalone marker, so a malformed row fails rather than
+  dropping out of the comparison.
 - Accepted — the check inventories visible help one level below the top level.
   Flags and deeper commands have separate checks and reference coverage.
 - Detection — a named diagnostic and nonzero status for inventory drift or
