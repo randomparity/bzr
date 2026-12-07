@@ -70,12 +70,7 @@ fn undeclared(key: &str) -> BzrError {
 /// A missing config, an unreadable one, or a server without an entry all mean
 /// "no fast path" rather than an error — the probe answers authoritatively.
 ///
-/// The cache is bound to the URL it was probed from, following
-/// `server_extensions_url` (ADR 0052). Re-pointing a server name at a
-/// different host must not let the old host's catalogue accept a key the new
-/// one does not declare: that key would go on the wire for Bugzilla to ignore
-/// silently, which is the failure this validation exists to prevent. A URL
-/// mismatch is a cache miss, and a miss always re-probes.
+/// A catalogue applies only to the profile and endpoint that produced it.
 fn cached_names(
     config_path_override: Option<&std::path::Path>,
     client: &BugzillaClient,
@@ -83,15 +78,11 @@ fn cached_names(
     let server_name = client.server_name();
     let config = Config::load_at(config_path_override).ok()?;
     let server = config.servers.get(server_name)?;
-    if server.url.trim_end_matches('/') != client.base_url()
-        || server.bug_field_names_url.as_deref()? != server.url
-    {
-        tracing::debug!(
-            "cached bug field names for '{server_name}' came from a different URL; ignoring"
-        );
-        return None;
-    }
-    server.bug_field_names.clone()
+    let names = &server.discovery_for(client.base_url())?.bug_field_names;
+    names
+        .as_ref()
+        .filter(|names| names.len() <= MAX_CACHED_FIELD_NAMES)
+        .cloned()
 }
 
 /// Upper bound on the number of names cached to disk. The config is parsed on
@@ -124,16 +115,15 @@ fn persist_names(
     }
     let result =
         Config::update_locked_if_at(config_path_override, ConfigValidation::Required, |config| {
-            let srv = config
+            let Some(cache) = config
                 .servers
                 .get_mut(server_name)
-                .filter(|srv| srv.url.trim_end_matches('/') == client.base_url())
-                .ok_or_else(|| {
-                    BzrError::config(format!("server '{server_name}' was removed or repointed"))
-                })?;
+                .and_then(|srv| srv.discovery_mut(client.base_url()))
+            else {
+                return Ok(ConfigChange::Skip);
+            };
             let mut change = ConfigChange::Skip;
-            change.set(&mut srv.bug_field_names, Some(names.to_vec()));
-            change.set(&mut srv.bug_field_names_url, Some(srv.url.clone()));
+            change.set(&mut cache.bug_field_names, Some(names.to_vec()));
             Ok(change)
         });
     if let Err(e) = result {

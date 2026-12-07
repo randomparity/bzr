@@ -143,9 +143,14 @@ default_server = "test"
 [servers.test]
 url = "{server_url}"
 api_key = "test-key"
+
+[servers.test.discovery]
+url = "{server_url}"
+generation = 1
 auth_method = "header"
 auth_method_source = "{source}"
 api_mode = "rest"
+server_version = "5.2"
 "#,
         source = crate::config::AUTH_METHOD_SOURCE_DETECTED,
     )
