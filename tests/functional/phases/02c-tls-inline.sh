@@ -247,7 +247,12 @@ test_begin "saved-tls-ca-cert-skips-cached-probe" "cached custom-CA server skips
 run_bzr --config "$_tls_ca_config" config set-server ca --url "$TLS_URL" --tls-ca-cert "$TLS_CA_CERT"
 if assert_success; then
     run_bzr --config "$_tls_ca_config" --server ca server info </dev/null
-    if assert_success; then
+    if ! assert_success; then
+        :
+    elif ! grep -q '^api_mode = ' "$_tls_ca_config"; then
+        # Positive control: without a saved mode the next run re-detects instead.
+        test_fail "warming did not record an API mode, so the next run is not cached"
+    else
         : >"$TLS_REQUEST_LOG"
         run_bzr --config "$_tls_ca_config" --server ca server info </dev/null
         if assert_success && assert_json_exists '.version'; then
