@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::os::unix::fs::OpenOptionsExt as _;
 
 use crate::error::{io_with_context, BzrError, Result};
+#[cfg(unix)]
+use crate::output::escape_terminal_controls;
 
 use super::Config;
 
@@ -328,23 +330,32 @@ fn open_lock_file(lock_path: &Path) -> Result<fs::File> {
 /// Take the exclusive advisory lock, giving the user feedback if another
 /// `bzr` process already holds it. A bare blocking `lock()` would hang the
 /// CLI with no output under contention; instead we `try_lock` first and only
-/// fall back to blocking after printing a one-line notice to stderr, so the
-/// wait is visible rather than a silent freeze.
+/// fall back to blocking after a warn-level tracing event, so the wait is
+/// visible on stderr at the default log filter rather than a silent freeze.
+/// OS lock failures are I/O errors (ADR 0142).
 fn acquire_exclusive_lock(file: &fs::File, lock_path: &Path) -> Result<()> {
     let lock_err = |e: std::io::Error| {
-        BzrError::config(format!("could not lock {}: {e}", lock_path.display()))
+        io_with_context(format!("lock config file '{}'", lock_path.display()), &e)
     };
-    match file.try_lock() {
+    match try_lock_config(file) {
         Ok(()) => Ok(()),
-        Err(std::fs::TryLockError::WouldBlock) => {
-            let _ = writeln!(
-                std::io::stderr(),
-                "waiting for another bzr process to finish writing the config…"
-            );
+        Err(fs::TryLockError::WouldBlock) => {
+            tracing::warn!("waiting for another bzr process to finish writing the config…");
             file.lock().map_err(lock_err)
         }
-        Err(std::fs::TryLockError::Error(e)) => Err(lock_err(e)),
+        Err(fs::TryLockError::Error(e)) => Err(lock_err(e)),
     }
+}
+
+fn try_lock_config(file: &fs::File) -> std::result::Result<(), fs::TryLockError> {
+    #[cfg(test)]
+    {
+        if tests::fail_temp_io(tests::TempIoFailure::LockBusy).is_err() {
+            return Err(fs::TryLockError::WouldBlock);
+        }
+        tests::fail_temp_io(tests::TempIoFailure::LockError).map_err(fs::TryLockError::Error)?;
+    }
+    file.try_lock()
 }
 
 #[derive(Debug)]
@@ -467,23 +478,35 @@ pub(super) fn fsync_parent_dir(path: &std::path::Path) -> Result<()> {
     let Some(dir) = path.parent() else {
         return Ok(());
     };
-    let handle = fs::File::open(dir).map_err(|e| {
-        BzrError::config(format!(
-            "failed to open config parent directory '{}' for fsync: {e}",
-            dir.display()
-        ))
-    })?;
+    let handle = fs::File::open(dir)
+        .map_err(|e| after_replacement_error("open config parent directory", dir, path, &e))?;
     #[cfg(test)]
     let sync_result =
         tests::fail_temp_io(tests::TempIoFailure::ParentSync).and_then(|()| handle.sync_all());
     #[cfg(not(test))]
     let sync_result = handle.sync_all();
-    sync_result.map_err(|e| {
-        BzrError::config(format!(
-            "failed to fsync config parent directory '{}': {e}",
-            dir.display()
-        ))
-    })
+    sync_result.map_err(|e| after_replacement_error("fsync config parent directory", dir, path, &e))
+}
+
+/// Report a directory-durability failure that follows the rename: `path` already
+/// holds the new config, so the caller must check it rather than assume the old
+/// one survived (ADR 0142).
+#[cfg(unix)]
+fn after_replacement_error(
+    operation: &str,
+    dir: &Path,
+    path: &Path,
+    error: &std::io::Error,
+) -> BzrError {
+    BzrError::Io(std::io::Error::new(
+        error.kind(),
+        format!(
+            "{operation} '{}': {error}; '{}' was already replaced, so the new config may \
+             already be visible; check it before retrying",
+            dir.display(),
+            path.display()
+        ),
+    ))
 }
 
 #[cfg(not(unix))]
@@ -558,18 +581,17 @@ fn warn_if_path_permissions_too_open(path: &std::path::Path, mask: u32, kind: &s
         return;
     }
 
-    warn_security(&format!(
-        "{kind} '{}' has overly broad permissions ({:o}); expected owner-only access. Fix with `chmod {}` '{}'",
-        path.display(),
+    let shown = escape_terminal_controls(&path.display().to_string());
+    let mode_fix = if kind == "config directory" {
+        "700"
+    } else {
+        "600"
+    };
+    tracing::warn!(
+        "{kind} '{shown}' has overly broad permissions ({:o}); expected owner-only access. \
+         Fix with `chmod {mode_fix}` '{shown}'",
         mode & 0o777,
-        if kind == "config directory" { "700" } else { "600" },
-        path.display()
-    ));
-}
-
-#[cfg(unix)]
-fn warn_security(message: &str) {
-    let _ = writeln!(std::io::stderr(), "warning: {message}");
+    );
 }
 
 #[cfg(test)]
