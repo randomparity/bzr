@@ -51,11 +51,8 @@ check_fixture() {
       return 1
     fi
     chmod +x "$first"
-    if ! cmp -s "$first" - <<'EXPECTED_EDITOR'
-#!/bin/sh
-: > "$1"
-EXPECTED_EDITOR
-    then
+    local expected_editor=$'#!/bin/sh\n: > "$1"\n'
+    if ! printf '%s' "$expected_editor" | cmp -s "$first" -; then
       echo "Expected the two-line empty editor fixture in $phase" >&2
       return 1
     fi
