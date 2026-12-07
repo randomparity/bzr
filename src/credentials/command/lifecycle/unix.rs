@@ -1,9 +1,10 @@
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, ExitStatus};
 
+use rustix::fs::{fstat, FileType};
 use rustix::process::{self, Pid, Signal, WaitId, WaitIdOptions};
 use rustix::termios::{tcgetpgrp, tcsetpgrp};
 
@@ -30,8 +31,11 @@ impl Terminal {
                         original,
                     ));
                 }
-                // macOS reports a socket stream with EOPNOTSUPP rather than ENOTTY.
+                // macOS reports an AF_UNIX socket with EOPNOTSUPP rather than ENOTTY.
                 Err(rustix::io::Errno::NOTTY | rustix::io::Errno::OPNOTSUPP) => {}
+                // A socket is never a terminal; macOS reports other families with other
+                // errnos, such as ENXIO for AF_INET.
+                Err(_) if is_socket(fd) => {}
                 Err(error) => return Err(error.into()),
             }
         }
@@ -79,6 +83,10 @@ impl Terminal {
         }
         transfer_foreground(&self.file, self.original)
     }
+}
+
+fn is_socket(fd: BorrowedFd<'_>) -> bool {
+    fstat(fd).is_ok_and(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::Socket)
 }
 
 fn require_waitable_child() -> io::Result<()> {
