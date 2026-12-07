@@ -40,21 +40,21 @@ already compiled into the binary.
 
 ## Success
 
-1. With temporary local instrumentation, bytes copied at the reqwest-to-`Reader` handoff equal
-   the bytes received before the change and are zero after it, for a 3 MiB and a 65,537-byte
-   payload over REST and XML-RPC. No speed claim.
+1. A loopback HTTP fixture serves generated REST and XML-RPC attachment bodies to the
+   `bzr attachment download` binary, built from the base and the change commits with the same
+   temporary `peek` instrumentation. Copied bytes at the reqwest-to-`Reader` handoff equal the
+   received bytes before and zero after, for 3 MiB and 65,537-byte payloads. No speed claim.
 2. For those four transfers, stdout is byte-for-byte identical to the generated payload.
 3. Empty chunks at leading, interleaved and trailing positions parse to the same payload as the
    unsplit input, for both protocols.
-4. `Cargo.lock` gains only the `bytes` edge on `bzr`; `fuzz/Cargo.lock` changes only if cargo
-   requires the same edge.
+4. `Cargo.lock` and `fuzz/Cargo.lock` each gain only the `bytes` edge on `bzr`.
 
 ## Validation
 
 - `focused-test`: `mod_tests.rs` empty-chunk regression for JSON and XML; shown to fail when
-  the `peek` loop is changed to stop at the first empty chunk. Existing tests still pass.
+  the `peek` loop is changed to stop at the first empty chunk.
 - `task-test-not-applicable`: copy counts (criterion 1) need pointer-level instrumentation that
   is not committed; the counts are recorded in the PR body.
 - `focused-test`: functional download phases on real Bugzilla containers, all versions.
-- `task-test-not-applicable`: dependency graph (criterion 4) is checked by `cargo tree`,
-  `cargo deny check` and the lockfile diff, not by a unit test.
+- `task-test-not-applicable`: dependency graph (criterion 4) is checked by the lockfile diffs,
+  `cargo deny check` and `cargo +nightly check --manifest-path fuzz/Cargo.toml`.
