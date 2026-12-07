@@ -16,7 +16,8 @@ check_fixture() {
     echo "Expected one assignment for $variable in $phase" >&2
     return 1
   fi
-  template=$(sed -n "s|^[[:space:]]*${variable}=\$(mktemp /tmp/\([[:alnum:]_.-]*\))$|\1|p" "$phases/$phase.sh")
+  local assignment="^[[:space:]]*${variable}=\$(mktemp /tmp/\([[:alnum:]_.-]*\))$"
+  template=$(sed -n "s|$assignment|\1|p" "$phases/$phase.sh")
   if [[ -z $template ]]; then
     echo "Expected one mktemp template for $variable in $phase" >&2
     return 1
@@ -37,7 +38,7 @@ check_fixture() {
 
   if [[ $variable == EDITOR_SCRIPT ]]; then
     # Copy only the literal heredoc. Treat phase commands as data in this guard.
-    awk -v start="cat >\"\$EDITOR_SCRIPT\" <<'SH'" -v mode="chmod +x \"\$EDITOR_SCRIPT\"" '
+    if ! awk -v start="cat >\"\$EDITOR_SCRIPT\" <<'SH'" -v mode="chmod +x \"\$EDITOR_SCRIPT\"" '
       !body && $0 == start { body = 1; next }
       body && $0 == "SH" {
         closed = (getline > 0 && $0 == mode)
@@ -45,7 +46,10 @@ check_fixture() {
       }
       body { print }
       END { if (!closed) exit 1 }
-    ' "$phases/$phase.sh" >"$first"
+    ' "$phases/$phase.sh" >"$first"; then
+      echo "Expected a closed editor heredoc followed by chmod +x in $phase" >&2
+      return 1
+    fi
     chmod +x "$first"
     if ! cmp -s "$first" - <<'EXPECTED_EDITOR'
 #!/bin/sh
