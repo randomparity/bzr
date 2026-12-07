@@ -40,9 +40,10 @@ a pin, and saved profiles reject the pair at load. The `url` crate lowercases th
    connects with zero probe requests.
 2. A cached `https` custom-CA endpoint connects with zero probe requests.
 3. A cached `https` endpoint with default trust or a leaf pin sends one `HEAD /` before the
-   command's first request, still does not follow a redirect, and an untrusted, rotated or
-   reissued-by-another-issuer certificate reaches the first-use prompt, rotation prompt or
-   issuer-change failure before any command request.
+   command's first request, and the probe does not follow a redirect. An untrusted certificate
+   reaches the first-use prompt and a rotated leaf reaches the rotation prompt before any
+   command request. The issuer-change arm shares the pin-verifier branch with rotation and is
+   not changed.
 4. Insecure profiles still skip the probe; cold-start, partial-cache, token and inline paths
    send the same requests as before.
 
@@ -79,11 +80,11 @@ a pin, and saved profiles reject the pair at load. The `url` crate lowercases th
 ## Validation
 
 - `focused-test`: predicate table in `tls_trust_tests.rs` (http, `HTTP://`, https default, pin,
-  CA, insecure, unparseable).
-- `focused-test`: `mod_tests.rs` cached-path cases — http default and pinned send zero `HEAD`;
-  an HTTPS loopback fixture shows custom-CA zero connections, pinned `HEAD /` with no redirect
-  follow, a rotated pin rejected by the rotation prompt and default trust reaching the
-  first-use refusal.
+  CA, insecure, unparseable), and a direct `probe_tls` test that a `301` is not followed.
+- `focused-test`: `mod_tests.rs` cached `http` cases (default trust, saved pin, anonymous) send
+  no request.
 - `focused-test`: functional phase `02c-tls-inline.sh` reads a request log from
-  `tls-proxy.py`: a warmed saved CA server sends no `HEAD`, a warmed pinned server sends `HEAD /`
-  first, and a rotated pin fails with the rotation refusal after only `HEAD /`.
+  `tls-proxy.py`. Warmed saved profiles: custom CA sends no `HEAD`; a pin sends `HEAD /` before
+  the command's `GET`; a rotated pin fails with the rotation refusal and no request reaches the
+  proxy; a cached default-trust profile fails with the first-use refusal after only the
+  certificate-capture `HEAD /`.
