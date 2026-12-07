@@ -800,6 +800,21 @@ bzr bug external-bug remove 12345 --tracker 7 --external-id EXT-1
 the linked issue identifier. Add and update require non-empty `--status` and
 `--description`; remove targets the same `(bug, tracker, external-id)` link.
 
+`--dry-run` validates the arguments and prints a preview without connecting or
+reading credentials. The preview is a `dry-run-result` (`bzr schema
+dry-run-result`) whose `ids` holds the one bug ID given and whose `changes`
+names the operation and the values as typed; it does not check that the bug,
+tracker, or link exists:
+
+```json
+{"resource": "external_bug", "action": "dry-run", "ids": [12345],
+ "changes": {"operation": "remove", "tracker_id": 7, "external_id": "EXT-1"}}
+```
+
+`add` and `update` previews also carry `status` and `description`. `--json`
+wraps the preview in the usual envelope; `--output ndjson` prints it as one
+bare line.
+
 ### `bzr bug my`
 
 Show bugs related to the authenticated user. Defaults to bugs assigned to you.
