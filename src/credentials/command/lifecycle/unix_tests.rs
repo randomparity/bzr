@@ -29,6 +29,23 @@ fn credential_command_terminal_error_restores_the_callers_signal_mask() {
 }
 
 #[test]
+fn credential_command_classifies_every_socket_family_as_a_non_terminal() {
+    use std::os::fd::AsFd;
+    let (unix, _peer) = std::os::unix::net::UnixStream::pair().expect("unix socket fixture");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("tcp listener fixture");
+    let tcp = std::net::TcpStream::connect(listener.local_addr().expect("listener address"))
+        .expect("tcp socket fixture");
+    let udp = std::net::UdpSocket::bind("127.0.0.1:0").expect("udp socket fixture");
+    for socket in [unix.as_fd(), tcp.as_fd(), listener.as_fd(), udp.as_fd()] {
+        assert!(super::is_socket(socket));
+    }
+    let null = File::open("/dev/null").expect("character device fixture");
+    let (reader, _writer) = std::io::pipe().expect("pipe fixture");
+    assert!(!super::is_socket(null.as_fd()));
+    assert!(!super::is_socket(reader.as_fd()));
+}
+
+#[test]
 fn credential_command_foreground_capture_requires_the_invokers_group() {
     let file = File::open("/dev/null").expect("descriptor fixture");
     let group = process::getpgrp();
