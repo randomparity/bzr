@@ -12,6 +12,16 @@ Providing a requestee with one of those statuses is an input error (exit 7).
 An explicit empty or whitespace-only requestee on a request is also an input
 error. The error identifies the offending flag and how to correct it.
 
+## Rejection diagnostics
+
+Both requestee rejections use the existing structured input attribution with
+field `flags`, for `--flag` and for the `flags` key of structured input. The
+rejected value is the flag name with terminal controls escaped (ADR 0070), its
+status, and `([REDACTED])` in place of the requestee. The human message quotes
+that value, so it never echoes requestee text and a newline or escape sequence
+in the input cannot add a physical line or reach the terminal. This changes no
+error schema or renderer. The existing malformed-syntax errors keep their text.
+
 Keep the existing interpretation of flag names and status delimiters. Preserve
 the supplied requestee value after checking it for blankness so Bugzilla still
 interprets nonblank user identifiers. The public Rust payload types and server
@@ -44,4 +54,6 @@ Exercise the CLI consumers in the functional harness. Check that invalid
 flags in previously saved templates fail when applied and that a mixed-validity
 JSON batch exits before executing its first operation. Verify requests with and
 without a requestee by reading the bugs back from Bugzilla. Check template
-validation without credentials.
+validation without credentials. Assert the redacted `field` and `value` in JSON
+and NDJSON errors, a single escaped table line for a name with a newline and an
+escape sequence, and the same redaction for structured JSON input.
