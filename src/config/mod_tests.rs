@@ -1023,12 +1023,18 @@ fn fsync_parent_dir_errors_when_parent_cannot_be_opened() {
     let parent = tmp.path().join("missing-parent");
     let path = parent.join("config.toml");
 
-    let err = super::fsync_parent_dir(&path).unwrap_err().to_string();
+    let error = super::fsync_parent_dir(&path).unwrap_err();
+    assert_eq!(error.exit_code(), 6);
+    let err = error.to_string();
     let parent = parent.to_string_lossy();
 
     assert!(
         err.contains("open config parent directory") && err.contains(parent.as_ref()),
         "error should name parent directory and failed operation, got: {err}"
+    );
+    assert!(
+        err.contains("may already be visible"),
+        "error should say the config may already be replaced, got: {err}"
     );
 }
 

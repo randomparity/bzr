@@ -278,6 +278,8 @@ pub(super) enum TempIoFailure {
     Sync,
     #[cfg(unix)]
     ParentSync,
+    LockBusy,
+    LockError,
 }
 
 thread_local! {
@@ -556,8 +558,107 @@ fn parent_sync_failure_reports_error_after_visible_replacement() {
     let result = atomic_write(&path, "new");
     FAIL_TEMP_IO.with(|failure| failure.set(None));
     let error = result.unwrap_err();
-    assert_eq!(error.exit_code(), 3);
-    assert!(error.to_string().contains("fsync config parent directory"));
+    assert_eq!(error.exit_code(), 6);
+    let message = error.to_string();
+    assert!(
+        message.contains("fsync config parent directory"),
+        "{message}"
+    );
+    assert!(message.contains("may already be visible"), "{message}");
+    assert_eq!(fs::read(&path).unwrap(), b"new");
+    assert!(temp_siblings(&path).is_empty());
+}
+
+fn unlocked_config_lock(dir: &Path) -> (fs::File, std::path::PathBuf) {
+    let lock_path = dir.join("config.lock");
+    (super::open_lock_file(&lock_path).unwrap(), lock_path)
+}
+
+#[test]
+fn lock_contention_emits_a_warning_event() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, lock_path) = unlocked_config_lock(dir.path());
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+    FAIL_TEMP_IO.with(|fault| fault.set(Some(TempIoFailure::LockBusy)));
+    let result = super::acquire_exclusive_lock(&file, &lock_path);
+    FAIL_TEMP_IO.with(|fault| fault.set(None));
+    result.unwrap();
+    let output = capture.output();
+    assert_eq!(output.matches("WARN").count(), 1, "{output}");
+    assert!(
+        output.contains("waiting for another bzr process"),
+        "{output}"
+    );
+    file.unlock().unwrap();
+}
+
+#[test]
+fn lock_os_error_is_io() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, lock_path) = unlocked_config_lock(dir.path());
+    FAIL_TEMP_IO.with(|fault| fault.set(Some(TempIoFailure::LockError)));
+    let result = super::acquire_exclusive_lock(&file, &lock_path);
+    FAIL_TEMP_IO.with(|fault| fault.set(None));
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 6);
+    let message = error.to_string();
+    assert!(message.contains("lock config file"), "{message}");
+    assert!(
+        message.contains(&lock_path.display().to_string()),
+        "{message}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn broad_permissions_emit_escaped_warning_events() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("dir\u{1b}[31m");
+    fs::create_dir(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = dir.join("config.toml");
+    fs::write(&path, "").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+    super::warn_if_path_permissions_too_open(&dir, 0o077, "config directory");
+    super::warn_if_path_permissions_too_open(&path, 0o077, "config file");
+    let output = capture.output();
+    assert_eq!(output.matches("WARN").count(), 2, "{output}");
+    assert!(output.contains("config directory"), "{output}");
+    assert!(output.contains("chmod 700"), "{output}");
+    assert!(output.contains("chmod 600"), "{output}");
+    assert!(output.contains("dir\\u{1b}[31m"), "{output}");
+    assert!(!output.contains('\u{1b}'), "{output}");
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_directory_reports_io_after_replacement() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("write-only");
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("config.toml");
+    atomic_write(&path, "old").unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o300)).unwrap();
+    let readable = fs::read_dir(&dir).is_ok();
+    let result = atomic_write(&path, "new");
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    if readable {
+        result.unwrap();
+        return;
+    }
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 6);
+    let message = error.to_string();
+    assert!(
+        message.contains("open config parent directory"),
+        "{message}"
+    );
+    assert!(message.contains("may already be visible"), "{message}");
     assert_eq!(fs::read(&path).unwrap(), b"new");
     assert!(temp_siblings(&path).is_empty());
 }
