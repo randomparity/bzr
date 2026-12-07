@@ -1360,13 +1360,14 @@ assert_user_group_membership() {
 # TLS-terminating reverse proxy so the ad-hoc --server-tls-* trust flags can be
 # exercised end-to-end. State is published through globals consumed by
 # phases/02c-tls-inline.sh: TLS_PORT, TLS_CA_CERT, TLS_GOOD_PIN, TLS_FIXTURE_DIR,
-# TLS_FIXTURE_PID. See docs/superpowers/specs/2026-06-23-issue-406-*.md.
+# TLS_FIXTURE_PID, TLS_REQUEST_LOG (one `METHOD PATH` line per forwarded request). See docs/superpowers/specs/2026-06-23-issue-406-*.md.
 TLS_FIXTURE_DIR=""
 TLS_FIXTURE_PID=""
 TLS_FIXTURE_READY_FILE=""
 TLS_PORT=""
 TLS_CA_CERT=""
 TLS_GOOD_PIN=""
+TLS_REQUEST_LOG=""
 
 new_proxy_log() {
     # An inherited capture path gives all owning shells one private cleanup root.
@@ -1487,8 +1488,9 @@ tls_fixture_start() {
         _tls_cleanup
         return 1
     fi
+    TLS_REQUEST_LOG="$TLS_FIXTURE_DIR/requests.log"
     python3 "$SCRIPT_DIR/tls-proxy.py" "$requested_port" 127.0.0.1 "$backend_port" \
-        "$TLS_FIXTURE_DIR/server.crt" "$TLS_FIXTURE_DIR/server.key" \
+        "$TLS_FIXTURE_DIR/server.crt" "$TLS_FIXTURE_DIR/server.key" "$TLS_REQUEST_LOG" \
         >"$TLS_FIXTURE_READY_FILE" 2>"$log" &
     TLS_FIXTURE_PID=$!
     if wait_for_proxy_port "$TLS_FIXTURE_PID" "$TLS_FIXTURE_READY_FILE" port &&
@@ -1546,6 +1548,7 @@ _tls_cleanup() {
         rm -rf "$TLS_FIXTURE_DIR"
         TLS_FIXTURE_DIR=""
     fi
+    TLS_REQUEST_LOG=""
     return 0
 }
 
