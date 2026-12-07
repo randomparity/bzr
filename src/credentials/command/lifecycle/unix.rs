@@ -30,7 +30,8 @@ impl Terminal {
                         original,
                     ));
                 }
-                Err(rustix::io::Errno::NOTTY) => {}
+                // macOS reports a socket stream with EOPNOTSUPP rather than ENOTTY.
+                Err(rustix::io::Errno::NOTTY | rustix::io::Errno::OPNOTSUPP) => {}
                 Err(error) => return Err(error.into()),
             }
         }
