@@ -3294,8 +3294,9 @@ For REST requests, a pinned auth method stays in use after a refusal. With
 automatically selected query-parameter auth, a known read may try header auth once
 per REST request when the server returns an eligible authentication refusal.
 Header auth stays in the header. Writes, login, and logout keep the configured
-method. If a legacy server requires query authentication, set that method explicitly
-for the profile while preserving its credentials and TLS settings.
+method. If a legacy server requires query authentication, pin it with
+`--auth-method query_param` on the `set-server` line above. `set-server` replaces
+the whole entry, so re-supply every credential and TLS option the profile uses.
 
 To generate an API key:
 
