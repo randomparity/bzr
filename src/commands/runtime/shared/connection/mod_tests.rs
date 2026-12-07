@@ -263,29 +263,14 @@ async fn credentialless_cached_mode_builds_anonymous_client() {
     let tmp = tempfile::TempDir::new().unwrap();
     let config_path = write_credentialless_config(&tmp, &server.uri(), "api_mode = \"rest\"");
 
-    Mock::given(method("HEAD"))
-        .respond_with(ResponseTemplate::new(404))
-        .expect(1)
-        .mount(&server)
-        .await;
-
     let result = super::connect_and_configure(&ctx_at(&config_path, None)).await;
     assert!(
         result.is_ok(),
         "credentialless cached mode should build an anonymous client: {:?}",
         result.err()
     );
-
-    let requests = server.received_requests().await.unwrap();
-    assert_eq!(requests.len(), 1);
-    assert!(requests[0]
-        .headers
-        .get(crate::bugzilla_auth::AUTH_HEADER_NAME)
-        .is_none());
-    assert!(requests[0]
-        .url
-        .query_pairs()
-        .all(|(name, _)| name != crate::bugzilla_auth::AUTH_QUERY_PARAM));
+    // A plain-HTTP cached endpoint is never probed (ADR 0141).
+    assert!(server.received_requests().await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -768,44 +753,33 @@ async fn connect_client_partial_cache_redetects_api_mode() {
     );
 }
 
-/// Cached-path connect should probe TLS via a HEAD request whenever
-/// verification is enabled, so TLS cert errors (TOFU, pin mismatch,
-/// issuer change) surface at connect-time rather than being deferred to
-/// the first real API call.
+/// A plain-HTTP cached endpoint performs no handshake, so the probe could
+/// never reach a trust decision and is skipped (ADR 0141).
 #[tokio::test]
-async fn cached_path_probes_tls_when_default_trust() {
+async fn cached_http_path_skips_probe_with_default_trust() {
     let mock = MockServer::start().await;
     let tmp = tempfile::TempDir::new().unwrap();
     let config_path = write_config(&tmp, &mock.uri(), CACHED_SERVER);
 
-    // The probe sends a HEAD to the server URL. Wiremock returns 404 for
-    // unmounted paths; the probe treats any non-transport error response
-    // as "TLS handshake completed, no error to surface." We mount an
-    // explicit expectation here to assert the probe actually fires.
     Mock::given(method("HEAD"))
         .respond_with(ResponseTemplate::new(404))
-        .expect(1)
+        .expect(0)
         .mount(&mock)
         .await;
 
     let result = super::connect_and_configure(&ctx_at(&config_path, None)).await;
     assert!(
         result.is_ok(),
-        "cached path with default trust should still succeed after probe"
+        "cached http path with default trust should succeed without a probe"
     );
-    // Mock expectation verified on drop.
 }
 
-/// Pinned cached path must also probe — without this, a rotated cert
-/// would only surface lazily from the first real API call, bypassing
-/// the rotation prompt.
+/// A saved pin on a plain-HTTP endpoint is never consulted by a handshake, so
+/// the cached path skips the probe there too.
 #[tokio::test]
-async fn cached_path_probes_tls_when_pinned() {
+async fn cached_http_path_skips_probe_when_pinned() {
     let mock = MockServer::start().await;
     let tmp = tempfile::TempDir::new().unwrap();
-    // Cached config with a pinned fingerprint. Wiremock is HTTP, so the
-    // pinned verifier is never invoked; the probe HEAD reaches the
-    // server normally and returns 404.
     let config_path = write_config(
         &tmp,
         &mock.uri(),
@@ -816,50 +790,15 @@ async fn cached_path_probes_tls_when_pinned() {
 
     Mock::given(method("HEAD"))
         .respond_with(ResponseTemplate::new(404))
-        .expect(1)
+        .expect(0)
         .mount(&mock)
         .await;
 
     let result = super::connect_and_configure(&ctx_at(&config_path, None)).await;
     assert!(
         result.is_ok(),
-        "cached path with pinned cert should still succeed after probe"
+        "cached http path with a saved pin should succeed without a probe"
     );
-}
-
-/// The probe must not follow HTTP redirects. If it did, a 301/302 from
-/// the configured server URL to a different host would pin (or
-/// `PIN_MISMATCH` against) the redirect target's certificate — i.e., the
-/// prompt would describe one endpoint while validating another.
-#[tokio::test]
-async fn cached_path_probe_does_not_follow_redirects() {
-    let primary = MockServer::start().await;
-    let secondary = MockServer::start().await;
-    let tmp = tempfile::TempDir::new().unwrap();
-    let config_path = write_config(&tmp, &primary.uri(), CACHED_SERVER);
-
-    // Primary: 301 -> secondary URI. Secondary: any HEAD must NOT be
-    // received (probe should treat the 301 as a completed handshake and
-    // stop there).
-    Mock::given(method("HEAD"))
-        .respond_with(
-            ResponseTemplate::new(301).insert_header("Location", secondary.uri().as_str()),
-        )
-        .expect(1)
-        .mount(&primary)
-        .await;
-    Mock::given(method("HEAD"))
-        .respond_with(ResponseTemplate::new(200))
-        .expect(0)
-        .mount(&secondary)
-        .await;
-
-    let result = super::connect_and_configure(&ctx_at(&config_path, None)).await;
-    assert!(
-        result.is_ok(),
-        "probe should treat 301 as connect-success and not chase redirects"
-    );
-    // Secondary's expect(0) verified on drop — no hit means no redirect followed.
 }
 
 /// Cached-path with default trust where the probe fails on a non-TLS
@@ -873,7 +812,7 @@ async fn cached_path_proceeds_when_probe_fails_on_non_tls_error() {
     // _tls_failure should return Ok(None) for that, and the cached
     // path should fall through to building the client with cached
     // settings.
-    let config_path = write_config(&tmp, "http://127.0.0.1:1", CACHED_SERVER);
+    let config_path = write_config(&tmp, "https://127.0.0.1:1", CACHED_SERVER);
 
     let result = super::connect_and_configure(&ctx_at(&config_path, None)).await;
     assert!(

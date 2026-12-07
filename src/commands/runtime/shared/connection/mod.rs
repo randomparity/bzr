@@ -78,12 +78,9 @@ pub async fn connect_and_configure(command: &CommandContext) -> Result<BugzillaC
     // they take the detect path and persist nothing.
     let (auth, resolved_mode) = match (cached_auth, cached_mode) {
         (Some(method), Some(mode)) => {
-            // Even with full cache, surface TLS errors at connect-time so
-            // TOFU and pin-rotation prompts can fire. Skipped only when
-            // verification is explicitly disabled (`tls_insecure`); for
-            // pinned servers and custom-CA servers we still probe so a
-            // rotated cert / issuer change is caught here rather than at
-            // the first real API call.
+            // Probe before the command so first-use and pin-rotation prompts
+            // fire ahead of any request. Skipped where the probe cannot change
+            // trust: insecure, custom-CA and plain-HTTP endpoints (ADR 0141).
             if let Some(client) = probe_cached_connection(&ctx, &tls_config).await? {
                 return Ok(client);
             }
