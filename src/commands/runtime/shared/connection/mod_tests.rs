@@ -847,6 +847,57 @@ async fn cached_path_skips_probe_when_insecure() {
     );
 }
 
+/// On a cached `https` endpoint the probe runs only where it can change trust
+/// (ADR 0141). The listener never answers, so a probe times out as a non-TLS
+/// failure and connect proceeds; a connection left in the accept queue is the
+/// evidence that the probe reached the configured endpoint.
+#[tokio::test]
+async fn cached_https_path_probes_only_where_trust_can_change() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let ca_path = tmp.path().join("ca.pem");
+    let ca = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
+    std::fs::write(&ca_path, ca.cert.pem()).unwrap();
+    let cases = [
+        ("default trust", String::new(), true),
+        (
+            "leaf pin",
+            "tls_pin_sha256 = \"sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"".to_owned(),
+            true,
+        ),
+        (
+            "custom CA",
+            format!("tls_ca_cert = {:?}", ca_path.display().to_string()),
+            false,
+        ),
+        ("insecure", "tls_insecure = true".to_owned(), false),
+    ];
+    for (name, extra, expect_probe) in cases {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!(
+            "https://127.0.0.1:{}",
+            listener.local_addr().unwrap().port()
+        );
+        let case_dir = tempfile::TempDir::new().unwrap();
+        let config_path = write_config(&case_dir, &url, &format!("{CACHED_SERVER}\n{extra}"));
+        let ctx =
+            ctx_at(&config_path, None).with_request_timeout(std::time::Duration::from_millis(200));
+
+        let result = super::connect_and_configure(&ctx).await;
+
+        assert!(
+            result.is_ok(),
+            "{name}: cached connect failed: {:?}",
+            result.err()
+        );
+        assert_eq!(
+            listener.accept().is_ok(),
+            expect_probe,
+            "{name}: probe connection presence"
+        );
+    }
+}
+
 #[tokio::test]
 async fn tls_insecure_acknowledgment_warning_contract() {
     for acknowledged in [
