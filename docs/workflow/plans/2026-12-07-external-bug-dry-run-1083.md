@@ -38,6 +38,7 @@ functional ~40, docs ~15.
 | version pins | `docs/bzr-cli.md`, `README.md`, `content/skills/…`, phases `08e`, `18a`, `18c`, `18d` |
 | `tests/functional/phases/17b-arg-validation.sh` | exact JSON + NDJSON previews, credentialless |
 | `docs/bzr-cli.md` | external-bug preview paragraph |
+| `content/skills/bzr-dry-run-confirm/SKILL.md` | external-bug `changes` is an operation summary |
 
 ## Task 1: Typed preview
 
@@ -79,7 +80,9 @@ Verification:
   `assert_conforms` + `schema_accepts` for each verb) and
   `external_bug_changes_variants_are_closed` (existing `value_matches_schema` on
   `$defs/external_bug_changes`: rejects missing field, remove with `status`, unknown key,
-  unknown operation, `tracker_id: 0`, empty `external_id`); red before the schema edit;
+  unknown operation, `tracker_id: 0`, empty `external_id`) and
+  `external_bug_conditional_is_wired` (structural: `allOf[0].if` resource const and
+  `then.properties.changes.$ref`); red before the schema edit;
   green: `make test-one T=external_bug_ < /dev/null`.
 - `Mode: manual-check` — Draft 2020-12 validation of emitted previews plus spec criterion 6
   negatives and the generic two-ID `bug` control, via `uv run --with jsonschema python3 -I`.
@@ -103,10 +106,12 @@ test candidates to `4.x` and its mismatch case to `3.0.10`/`5.0.0`; grep for rem
 
 Verification:
 - `Mode: functional` — `17b-arg-validation.sh` `dry-run-external-bug-offline` compares
-  `jq -cS` of the raw JSON envelope and of the single NDJSON line to expected literals for
-  each verb; `make functional-test` (Docker) then `make functional-test-all`.
+  `jq -cS` of the projected `.data` and of the single `run_bzr_raw --output ndjson` line to
+  expected literals for each verb, and checks the raw envelope keys only (18a owns the version
+  value); `make functional-test` (Docker) then `make functional-test-all`.
 - `Mode: task-test-not-applicable` — `docs/bzr-cli.md` prose.
 
-Steps: extend the phase; document the preview in the external-bug section; `make lint`;
+Steps: extend the phase; document the preview in the external-bug section and the
+dry-run-confirm skill; `make lint`;
 commit `test(functional): assert typed external-bug dry-run previews` and
 `docs(cli): document external-bug dry-run preview`.

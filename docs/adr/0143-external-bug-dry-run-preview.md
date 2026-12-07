@@ -38,9 +38,10 @@ The preview is a `DryRunResult` like every other dry run:
 Consumers that parsed the Debug string must read the typed fields. Consumers that compare the
 `schema_version` major (the bundled dependency-analysis skill does) must accept `4`; an older
 installed copy of that skill reports `collection-schema-version` until it is reinstalled. The
-live add/update/remove success output is unchanged (owned by #1058). The schema's
-conditional branch is not evaluated by the repository's internal schema checker; it is proven
-with a Draft 2020-12 validator during development, and checker support is owned by #1072.
+live add/update/remove success output is unchanged. The repository's internal schema checker
+does not evaluate `allOf`/`if`/`then` or `minItems`/`maxItems`: CI checks the closed `changes`
+variants directly and pins the conditional's wiring structurally, and the full conditional is
+proven with a Draft 2020-12 validator during development.
 
 ## Considered & rejected
 
