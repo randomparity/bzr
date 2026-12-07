@@ -92,7 +92,7 @@ Agent note: at an interactive TTY, `bzr` defaults to table output. For agent wor
 | 3 | Config or TOML parse error |
 | 4 | Bugzilla API or XML-RPC error |
 | 5 | HTTP/network error |
-| 6 | IO error |
+| 6 | IO error (a filesystem failure, including acquiring the config lock or syncing the config directory; after a failed directory sync the new config may already be in place, so check it before retrying) |
 | 7 | Input validation error (e.g. invalid flag syntax, empty comment) |
 | 8 | Response deserialization error |
 | 9 | Authentication error |
@@ -2129,6 +2129,11 @@ bzr --dry-run component update --product Fedora --component kernel \
 
 Configuration is stored in `~/.config/bzr/config.toml`. Multiple servers can be configured and switched between using aliases.
 
+Config writes take an advisory lock on `config.lock` beside the config file. While another
+bzr process holds it, bzr prints a warning that it is waiting. That warning and the Unix
+permission warnings are tracing output on stderr: `--quiet`, or a `RUST_LOG` that excludes
+`bzr=warn`, hides them.
+
 ### `bzr config import-bugzillarc`
 
 Import server URLs and API keys from python-bugzilla configuration. Without `--path`, bzr reads
@@ -3262,7 +3267,7 @@ For REST connections to `bugzilla.redhat.com`, bzr sends configured API keys as
 transport. Other hosts retain their configured or detected API-key header/query
 method; XML-RPC continues to place API keys in its request body.
 
-`bzr` authenticates using Bugzilla API keys when a command needs an identity or write access. Public Bugzilla servers can omit credentials for read-only commands; writes and identity-derived reads such as `whoami` and `bug my` fail fast until a credential source is configured. Prefer `--api-key-env` so the secret is resolved at runtime rather than stored in `~/.config/bzr/config.toml`. On Unix systems, `bzr` warns if the config directory or config file permissions are broader than owner-only access. On first credentialed use, it auto-detects whether your server supports header-based auth (`X-BUGZILLA-API-KEY`) or query parameter auth (`Bugzilla_api_key`), and caches the result.
+`bzr` authenticates using Bugzilla API keys when a command needs an identity or write access. Public Bugzilla servers can omit credentials for read-only commands; writes and identity-derived reads such as `whoami` and `bug my` fail fast until a credential source is configured. Prefer `--api-key-env` so the secret is resolved at runtime rather than stored in `~/.config/bzr/config.toml`. On Unix systems, `bzr` warns if the config directory or config file permissions are broader than owner-only access (a tracing warning, hidden by `--quiet`). On first credentialed use, it auto-detects whether your server supports header-based auth (`X-BUGZILLA-API-KEY`) or query parameter auth (`Bugzilla_api_key`), and caches the result.
 
 For username/password login, configure a named server with no API-key source and run
 `bzr --server <NAME> auth login --email <EMAIL>`; it prompts with hidden input, or accepts
