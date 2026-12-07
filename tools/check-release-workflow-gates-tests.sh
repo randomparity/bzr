@@ -80,7 +80,8 @@ insert_after() {
     echo "fixture anchor not found in $file: $anchor" >&2
     return 1
   }
-  awk -v anchor="$anchor" -v line="$line" '{ print } $0 == anchor && !done { print line; done = 1 }' \
+  awk -v anchor="$anchor" -v line="$line" \
+    '{ print } $0 == anchor && !done { print line; done = 1 }' \
     "$file" >"$file.tmp"
   mv "$file.tmp" "$file"
 }
@@ -114,7 +115,8 @@ expect_rejected "crates-io without installer-smoke" "$dir" \
   "publisher crates-io does not wait for installer-smoke"
 
 dir=$(new_fixture homebrew-release-only)
-replace_line "$dir/release.yml" "    needs: [release, installer-smoke]" "    needs: [installer-smoke]"
+replace_line "$dir/release.yml" "    needs: [release, installer-smoke]" \
+  "    needs: [installer-smoke]"
 replace_line "$dir/release.yml" "    needs: [release, installer-smoke]" "    needs: release"
 expect_rejected "homebrew without installer-smoke" "$dir" \
   "publisher homebrew does not wait for installer-smoke"
@@ -136,7 +138,8 @@ expect_rejected "an upstream job that ignores failure" "$dir" \
   "job installer-smoke (upstream of crates-io) overrides failure propagation"
 
 dir=$(new_fixture upstream-continue)
-insert_after "$dir/release.yml" "  installer-smoke:" "    continue-on-error: \${{ matrix.os == 'windows-latest' }}"
+insert_after "$dir/release.yml" "  installer-smoke:" \
+  "    continue-on-error: \${{ matrix.os == 'windows-latest' }}"
 expect_rejected "an upstream job that continues on error" "$dir" \
   "job installer-smoke (upstream of crates-io) sets continue-on-error"
 
@@ -162,7 +165,8 @@ dir=$(new_fixture preflight-step-continue)
 insert_after "$dir/release.yml" "jobs:" "  preflight:"
 insert_after "$dir/release.yml" "  preflight:" "    steps:"
 insert_after "$dir/release.yml" "    steps:" "      - run: echo fake-version-check"
-insert_after "$dir/release.yml" "      - run: echo fake-version-check" "        continue-on-error: true"
+insert_after "$dir/release.yml" "      - run: echo fake-version-check" \
+  "        continue-on-error: true"
 expect_rejected "a preflight step that continues on error" "$dir" \
   "verification job preflight has a step with continue-on-error: true"
 
