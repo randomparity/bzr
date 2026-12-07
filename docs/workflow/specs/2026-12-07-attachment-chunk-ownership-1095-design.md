@@ -57,4 +57,4 @@ already compiled into the binary.
   is not committed; the counts are recorded in the PR body.
 - `focused-test`: functional download phases on real Bugzilla containers, all versions.
 - `task-test-not-applicable`: dependency graph (criterion 4) is checked by the lockfile diffs,
-  `cargo deny check` and `cargo +nightly check --manifest-path fuzz/Cargo.toml`.
+  `cargo deny check` and a nightly `RUSTFLAGS="--cfg fuzzing"` check of `fuzz/Cargo.toml`.
