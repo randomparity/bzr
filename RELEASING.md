@@ -42,9 +42,9 @@ landed, so when breaking changes or new features have accumulated the
 release-prep PR bumps to the next minor instead — this is how `0.4.5-dev`
 shipped as `0.5.0`. The suffix makes development builds clearly
 distinguishable from the most recent release in `bzr --version` output, and
-SemVer correctly orders `0.4.5-dev < 0.5.0`. `publish-crates.yml` gates
-anything containing `-` out of crates.io publishes, so dev builds cannot
-accidentally publish.
+SemVer correctly orders `0.4.5-dev < 0.5.0`. The `crates-io` job in
+`release.yml` gates anything containing `-` out of crates.io publishes, so dev
+builds cannot accidentally publish.
 
 Each binary embeds the short SHA of the source checkout via
 `build.rs`, so `bzr --version` prints `bzr 0.4.0-dev (97e0d35a)` —
@@ -244,8 +244,9 @@ pushing a tag. If the tag-triggered validation fails or a required correction
 is discovered after the tag is public, do not move or reuse that tag. First
 determine whether crates.io or another channel partially published the original
 version and clearly mark any partial GitHub Release. Correct the notes, then
-cut a new patch version; the independent crates.io workflow may already have
-published the original version.
+cut a new patch version. Package publication waits for the GitHub Release and
+installer smoke, so a tag whose release-note validation failed publishes no
+package.
 
 ## Release checklist
 
@@ -255,7 +256,7 @@ published the original version.
    - Release candidate: `version = "0.2.0-rc5"` for tag `v0.2.0-rc5`
    - Beta / alpha: same pattern (`0.3.0-beta.1`, etc.)
 
-   Cargo's semver supports prerelease identifiers, and `bzr --version` reads from `Cargo.toml`, so keeping the two aligned means the binary always reports the same string as the tag the user installed. The `installer-smoke` job in `release.yml` validates this on every tag push by comparing the running binary's `--version` output against the Cargo.toml field (substring match — the git-SHA suffix from `build.rs` does not affect it). Prerelease tags are not published to crates.io — `publish-crates.yml`'s `if: !contains(github.ref_name, '-')` gates them out.
+   Cargo's semver supports prerelease identifiers, and `bzr --version` reads from `Cargo.toml`, so keeping the two aligned means the binary always reports the same string as the tag the user installed. The `installer-smoke` job in `release.yml` validates this on every tag push by comparing the running binary's `--version` output against the Cargo.toml field (substring match — the git-SHA suffix from `build.rs` does not affect it). Prerelease tags are not published to crates.io — the `crates-io` job's `if: !contains(github.ref_name, '-')` gates them out.
 
    Run `cargo build` (or `cargo check`) after the bump so `Cargo.lock` regenerates with the new version.
    `fuzz/` is outside the workspace and pins `bzr` in its own lockfile, so also run
@@ -316,7 +317,7 @@ git tag -a vX.Y.Z -m "bzr vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
-Pushing the tag triggers `release.yml` (multi-arch build, GitHub Release, installer smoke, Homebrew tap bump on stable tags) and `publish-crates.yml` (crates.io publish on stable tags). Both workflows verify the tag version matches `Cargo.toml`.
+Pushing the tag triggers `release.yml`: it verifies the tag version matches `Cargo.toml`, then runs the multi-arch build, GitHub Release, and installer smoke, and only on stable tags whose release and installer smoke succeeded publishes to crates.io and bumps the Homebrew tap.
 
 ## What automation does
 
@@ -367,8 +368,9 @@ newer macOS version. Check the installed version, binary checksum and
 Homebrew's `poured_from_bottle` receipt; a source fallback does not establish
 bottle compatibility. A deployment target alone is not runtime proof.
 
-The `homebrew` job in `release.yml` runs after the `release` job on stable
-(non-prerelease) `v*` tags only (`if: !contains(github.ref_name, '-')`). It:
+The `homebrew` job in `release.yml` runs after the `release` job and every
+`installer-smoke` leg succeed, on stable (non-prerelease) `v*` tags only
+(`if: !contains(github.ref_name, '-')`). It:
 
 - Downloads the just-published release tarballs for macOS arm64 and Linux
   x86_64/aarch64
@@ -399,13 +401,20 @@ until `bzr` has a stable track record across multiple releases.
 
 ### crates.io publish
 
-Pushing a `v*` tag also triggers `.github/workflows/publish-crates.yml`, which:
+The `crates-io` job in `release.yml` runs after the `release` job and every
+`installer-smoke` leg succeed, on stable `v*` tags only. The `preflight` job
+has already verified the tag version matches `Cargo.toml`. The job:
 
-- Verifies the tag version matches `Cargo.toml`
-- Runs `cargo publish --dry-run`
+- Runs `cargo publish --dry-run --locked`
 - Publishes with `cargo publish --locked`
 
-This workflow requires the repository secret `CARGO_REGISTRY_TOKEN`.
+If `release` or any `installer-smoke` leg fails, neither `crates-io` nor
+`homebrew` runs and nothing is published. After fixing a transient failure,
+re-run the failed jobs; GitHub re-runs their dependent publishers with them.
+`make check-release-workflow` verifies this ordering without running the
+workflow ([ADR 0140](docs/adr/0140-gate-package-publication-on-release-verification.md)).
+
+This job requires the repository secret `CARGO_REGISTRY_TOKEN`.
 
 Create the token from crates.io and store it in GitHub Actions secrets as:
 
@@ -420,8 +429,8 @@ Create the token from crates.io and store it in GitHub Actions secrets as:
    [Advisory surfaces to review](#advisory-surfaces-to-review)) and run the
    generated-note and security-assessment validation command above.
 5. Push the validated tag (`git push origin vX.Y.Z`)
-6. Confirm `release.yml` succeeds (preflight → manpages → build → release → installer-smoke → homebrew)
-7. Confirm `publish-crates.yml` succeeds (stable tags only)
+6. Confirm `release.yml` succeeds (preflight → manpages → build → release → installer-smoke → crates-io and homebrew)
+7. Confirm the `crates-io` job published the crate (stable tags only)
 8. Verify installation from crates.io:
 
 ```bash
