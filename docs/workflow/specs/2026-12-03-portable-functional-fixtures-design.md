@@ -16,9 +16,12 @@ The phase continues to clean up the exact path it allocated.
 ## Verification
 
 The focused shell regression reads the seven templates from the phase assignments,
-checks that each assignment occurs once with terminal XXXXXX, relocates their basenames into a private directory, and runs the system mktemp
-twice with both files live. Distinct content must survive in both. Removing the
-first file must leave the second readable. Execute the real phase editor by path on a nonempty file and verify it still exists and is empty.
+checks that each assignment occurs once with terminal XXXXXX, relocates their
+basenames into a private directory, and runs the system mktemp twice with both
+files live. Distinct content must survive in both. Removing the first file must
+leave the second readable. Reject an editor phase containing a NUL byte before
+extracting its heredoc, then execute the real phase editor by path on a
+nonempty file and verify it still exists and is empty.
 Run this check with native tools on macOS and Linux. Run the macOS matrix for
 bz50, bz52 and bz53 using the system mktemp and version-specific container images,
 with shared image, container and port overrides unset. Record each arm’s result.
