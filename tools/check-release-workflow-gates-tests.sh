@@ -147,16 +147,33 @@ expect_allowed "an upstream job with continue-on-error false" "$dir"
 dir=$(new_fixture smoke-step-continue)
 insert_after "$dir/release.yml" "      - run: echo fake-smoke" "        continue-on-error: true"
 expect_rejected "a smoke step that continues on error" "$dir" \
-  "required job installer-smoke has a step with continue-on-error: true"
+  "verification job installer-smoke has a step with continue-on-error: true"
 
 dir=$(new_fixture release-step-continue)
 insert_after "$dir/release.yml" "      - run: echo fake-release" "        continue-on-error: true"
 expect_rejected "a release step that continues on error" "$dir" \
-  "required job release has a step with continue-on-error: true"
+  "verification job release has a step with continue-on-error: true"
 
 dir=$(new_fixture other-step-continue)
 insert_after "$dir/release.yml" "      - run: echo fake-bottles" "        continue-on-error: true"
 expect_allowed "a warn-only step outside the required jobs" "$dir"
+
+dir=$(new_fixture preflight-step-continue)
+insert_after "$dir/release.yml" "jobs:" "  preflight:"
+insert_after "$dir/release.yml" "  preflight:" "    steps:"
+insert_after "$dir/release.yml" "    steps:" "      - run: echo fake-version-check"
+insert_after "$dir/release.yml" "      - run: echo fake-version-check" "        continue-on-error: true"
+expect_rejected "a preflight step that continues on error" "$dir" \
+  "verification job preflight has a step with continue-on-error: true"
+
+dir=$(new_fixture commented-job-key)
+printf '%s\n' "  npm:  # extra publisher" "    steps:" "      - run: cargo publish --locked" \
+  >>"$dir/release.yml"
+expect_rejected "a job key with a trailing comment" "$dir" "unsupported job key form"
+
+dir=$(new_fixture spaced-job-key)
+replace_line "$dir/release.yml" "  crates-io:" "  crates-io: "
+expect_rejected "a job key with trailing whitespace" "$dir" "unsupported job key form"
 
 dir=$(new_fixture separate-crates)
 printf 'on: push\njobs:\n  publish:\n    steps:\n      - run: cargo publish --locked\n' \
@@ -173,6 +190,22 @@ jobs:
 EOF
 expect_rejected "a tap credential in another workflow" "$dir" \
   "tap.yaml publishes outside release.yml"
+
+dir=$(new_fixture bracket-secret)
+cat >"$dir/other.yml" <<'EOF'
+jobs:
+  publish:
+    env:
+      T: ${{ secrets['CARGO_REGISTRY_TOKEN'] }}
+EOF
+expect_rejected "a bracketed publishing secret in another workflow" "$dir" \
+  "other.yml publishes outside release.yml"
+
+dir=$(new_fixture inherited-secrets)
+printf '%s\n' "jobs:" "  call:" "    uses: ./.github/workflows/x.yml" "    secrets: inherit" \
+  >"$dir/other.yml"
+expect_rejected "inherited secrets in another workflow" "$dir" \
+  "other.yml publishes outside release.yml"
 
 dir=$(new_fixture dispatch-trigger)
 insert_after "$dir/release.yml" "    tags: ['v*']" "  workflow_dispatch:"
