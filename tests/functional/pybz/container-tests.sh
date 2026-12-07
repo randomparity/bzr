@@ -4048,6 +4048,16 @@ PYPROBE
             printf '%s retry did not bind the released port %s\n' "$name" "$bound_port" >&2
             return 1
         fi
+        # A peer owner requesting the port the retry now holds must fail unpublished.
+        if (
+            TLS_FIXTURE_DIR='' TLS_FIXTURE_PID='' REDHAT_SHAPE_PID=''
+            trap 'redhat_shape_stop || :; _tls_cleanup' EXIT
+            export "$requested_port=$bound_port"
+            "$start" 1 2>/dev/null || [[ -n ${!port_variable} ]]
+        ); then
+            printf '%s accepted the occupied explicit port %s\n' "$name" "$bound_port" >&2
+            return 1
+        fi
         "$stop"
     done
 )
