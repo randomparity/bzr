@@ -214,6 +214,7 @@ test_missing_dep() {
 test_success_path success_path '' 0
 test_success_path skip_smoke 1 81
 test_smoke_failure smoke_failure 81 /bin/sh
+test_smoke_failure text_fallback_failure 81 ''
 test_smoke_failure launch_failure 0 "$WORKDIR/missing-interpreter"
 test_checksum_mismatch
 test_unsupported_target
