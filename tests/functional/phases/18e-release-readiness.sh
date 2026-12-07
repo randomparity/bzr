@@ -135,7 +135,6 @@ fi
 
 test_begin "red-hat-shaped-bug-fields-normalize-to-arrays" "Red Hat-shaped bug fields normalize to arrays"
 if redhat_shape_start "$BZ_PORT"; then
-  trap 'cleanup; redhat_shape_stop' EXIT
   _RR_REDHAT_URL="http://127.0.0.1:${REDHAT_SHAPE_PORT}"
   run_bzr_raw --json --server-url "$_RR_REDHAT_URL" bug list \
     --product "$_RR_PRODUCT" --limit 100 --paginate --sort bug_id --order asc \
@@ -164,7 +163,6 @@ if redhat_shape_start "$BZ_PORT"; then
     _RR_REDHAT_OK=0
   fi
   redhat_shape_stop || _RR_REDHAT_OK=0
-  trap cleanup EXIT
   if [[ $_RR_REDHAT_OK -eq 1 ]]; then test_pass; else
     test_fail "Red Hat-shaped read failed; proxy log: $REDHAT_SHAPE_LOG"
   fi

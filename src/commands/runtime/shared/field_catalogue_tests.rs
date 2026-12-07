@@ -34,13 +34,9 @@ fn ctx_for(config_path: &Path) -> CommandContext {
 }
 
 fn cached_names(config_path: &Path) -> Option<Vec<String>> {
-    crate::config::Config::load_at(Some(config_path))
-        .unwrap()
-        .servers
-        .get("test")
-        .unwrap()
-        .bug_field_names
-        .clone()
+    let config = crate::config::Config::load_at(Some(config_path)).unwrap();
+    let profile = &config.servers["test"];
+    profile.discovery_for(&profile.url)?.bug_field_names.clone()
 }
 
 async fn mount_catalogue(server: &MockServer, names: &[&str], expected_calls: u64) {
@@ -304,12 +300,11 @@ async fn server_absent_from_config_validates_without_persisting() {
         "an absent server is not resurrected by the persist"
     );
     assert_eq!(
-        config.servers["other"].bug_field_names,
+        config.servers["other"]
+            .discovery_for(&server.uri())
+            .unwrap()
+            .bug_field_names,
         Some(vec!["cf_other".to_owned()])
-    );
-    assert_eq!(
-        config.servers["other"].bug_field_names_url.as_deref(),
-        Some(server.uri().as_str())
     );
 }
 
@@ -496,8 +491,10 @@ async fn connected_cache_distinguishes_a_named_profile_from_an_inline_connection
         .await
         .unwrap_err();
     assert_eq!(error.exit_code(), 7);
+    let config = crate::test_helpers::load_config_at(&config_path);
+    let profile = &config.servers["(inline)"];
     assert_eq!(
-        crate::test_helpers::load_config_at(&config_path).servers["(inline)"].bug_field_names,
+        profile.discovery_for(&profile.url).unwrap().bug_field_names,
         Some(vec!["cf_named".to_owned()])
     );
 }
@@ -526,10 +523,7 @@ fn repeated_cache_write_preserves_field_config_bytes() {
         std::fs::write(&path, stale).unwrap();
         super::persist_names(Some(&path), &client, &names);
         let saved = &crate::test_helpers::load_config_at(&path).servers["test"];
-        assert_eq!(
-            saved.bug_field_names_url.as_deref(),
-            Some(saved.url.as_str())
-        );
-        assert_eq!(saved.bug_field_names.as_deref(), Some(names.as_slice()));
+        let cache = saved.discovery_for(url).unwrap();
+        assert_eq!(cache.bug_field_names.as_deref(), Some(names.as_slice()));
     }
 }

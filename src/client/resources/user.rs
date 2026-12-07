@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::client::encode_path;
-use crate::client::{BugzillaClient, UserDetailLevel, UserSearchResponse};
+use crate::client::{encode_rest_identifier, BugzillaClient, UserDetailLevel, UserSearchResponse};
 use crate::error::{BzrError, Result};
 use crate::types::transport::ApiMode;
 use crate::types::user::{BugzillaUser, CreateUserParams, UpdateUserParams, WhoamiResponse};
@@ -148,27 +147,20 @@ impl BugzillaClient {
 
     pub async fn create_user(&self, params: &CreateUserParams) -> Result<u64> {
         match self.api_mode {
-            ApiMode::Rest => self.post_json_id("user", params).await,
             ApiMode::XmlRpc => self.xmlrpc_client().create_user(params).await,
             ApiMode::Hybrid if params.login.is_some() => {
                 self.xmlrpc_client().create_user(params).await
             }
-            ApiMode::Hybrid => match self.post_json_id("user", params).await {
-                Ok(id) => Ok(id),
-                Err(e) if e.is_transport_failure() => {
-                    tracing::info!("REST user creation failed ({e}), retrying via XML-RPC");
-                    self.xmlrpc_client().create_user(params).await
-                }
-                Err(e) => Err(e),
-            },
+            // A failed response cannot prove that user creation was not applied.
+            ApiMode::Rest | ApiMode::Hybrid => self.post_json_id("user", params).await,
         }
     }
 
     /// Update a user's profile fields.
     pub async fn update_user(&self, user: &str, updates: &UpdateUserParams) -> Result<()> {
+        let identifier = encode_rest_identifier(user, "user")?;
         let request = UpdateUserRequest::from(updates);
-        self.put_json(&format!("user/{}", encode_path(user)), &request)
-            .await
+        self.put_json(&format!("user/{identifier}"), &request).await
     }
 }
 

@@ -4,6 +4,9 @@
 
 Accepted
 
+> **Amended by [0137](0137-functional-proxy-port-allocation.md)** (2026-12-04) — host
+> proxies now take their listen port at bind time; the fixed-offset clause no longer applies.
+
 ## Context
 
 `tests/functional/setup-bugzilla.sh` starts each Bugzilla version's container

@@ -14,58 +14,131 @@ use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
 use crate::types::output::OutputFormat;
 
-/// Build the `(name, embedded-json)` registry from a bare list of schema names,
-/// deriving each `schemas/<name>.json` path so a name is written exactly once.
-macro_rules! schema_registry {
-    ($($name:literal),* $(,)?) => {
-        &[ $( ($name, include_str!(concat!("../../schemas/", $name, ".json"))) ),* ]
-    };
-}
-
 /// Every published schema as `(name, schema-json)`, embedded from `schemas/`.
 /// Names are agent-facing and stable; keep this list sorted for the `schema`
 /// listing and the not-found hint.
-pub(crate) const SCHEMAS: &[(&str, &str)] = schema_registry![
-    "action-result",
-    "attachment",
-    "attachment-download-batch-result",
-    "attachment-upload-batch-result",
-    "batch-create-result",
-    "batch-result",
-    "bug",
-    "bug-adjacency",
-    "bug-create-input",
-    "bug-update-input",
-    "classification",
-    "comment",
-    "component",
-    "component-create-input",
-    "compound-create-result",
-    "config-result",
-    "count-result",
-    "download-result",
-    "dry-run-result",
-    "envelope",
-    "error",
-    "field-name",
-    "field-value",
-    "group",
-    "group-create-input",
-    "group-update-input",
-    "history",
-    "membership-result",
-    "multi-bug-view",
-    "product",
-    "product-create-input",
-    "product-update-input",
-    "search-result",
-    "server-capabilities",
-    "tag-result",
-    "upload-result",
-    "user",
-    "user-create-input",
-    "user-update-input",
-    "whoami",
+pub(crate) const SCHEMAS: &[(&str, &str)] = &[
+    (
+        "action-result",
+        include_str!("../../schemas/action-result.json"),
+    ),
+    ("attachment", include_str!("../../schemas/attachment.json")),
+    (
+        "attachment-download-batch-result",
+        include_str!("../../schemas/attachment-download-batch-result.json"),
+    ),
+    (
+        "attachment-upload-batch-result",
+        include_str!("../../schemas/attachment-upload-batch-result.json"),
+    ),
+    (
+        "batch-create-result",
+        include_str!("../../schemas/batch-create-result.json"),
+    ),
+    (
+        "batch-result",
+        include_str!("../../schemas/batch-result.json"),
+    ),
+    ("bug", include_str!("../../schemas/bug.json")),
+    (
+        "bug-adjacency",
+        include_str!("../../schemas/bug-adjacency.json"),
+    ),
+    (
+        "bug-create-input",
+        include_str!("../../schemas/bug-create-input.json"),
+    ),
+    (
+        "bug-update-input",
+        include_str!("../../schemas/bug-update-input.json"),
+    ),
+    (
+        "classification",
+        include_str!("../../schemas/classification.json"),
+    ),
+    ("comment", include_str!("../../schemas/comment.json")),
+    ("component", include_str!("../../schemas/component.json")),
+    (
+        "component-create-input",
+        include_str!("../../schemas/component-create-input.json"),
+    ),
+    (
+        "compound-create-result",
+        include_str!("../../schemas/compound-create-result.json"),
+    ),
+    (
+        "config-result",
+        include_str!("../../schemas/config-result.json"),
+    ),
+    (
+        "count-result",
+        include_str!("../../schemas/count-result.json"),
+    ),
+    (
+        "download-result",
+        include_str!("../../schemas/download-result.json"),
+    ),
+    (
+        "dry-run-result",
+        include_str!("../../schemas/dry-run-result.json"),
+    ),
+    ("envelope", include_str!("../../schemas/envelope.json")),
+    ("error", include_str!("../../schemas/error.json")),
+    ("field-name", include_str!("../../schemas/field-name.json")),
+    (
+        "field-value",
+        include_str!("../../schemas/field-value.json"),
+    ),
+    ("group", include_str!("../../schemas/group.json")),
+    (
+        "group-create-input",
+        include_str!("../../schemas/group-create-input.json"),
+    ),
+    (
+        "group-update-input",
+        include_str!("../../schemas/group-update-input.json"),
+    ),
+    ("history", include_str!("../../schemas/history.json")),
+    (
+        "membership-result",
+        include_str!("../../schemas/membership-result.json"),
+    ),
+    (
+        "multi-bug-view",
+        include_str!("../../schemas/multi-bug-view.json"),
+    ),
+    ("product", include_str!("../../schemas/product.json")),
+    (
+        "product-create-input",
+        include_str!("../../schemas/product-create-input.json"),
+    ),
+    (
+        "product-update-input",
+        include_str!("../../schemas/product-update-input.json"),
+    ),
+    (
+        "search-result",
+        include_str!("../../schemas/search-result.json"),
+    ),
+    (
+        "server-capabilities",
+        include_str!("../../schemas/server-capabilities.json"),
+    ),
+    ("tag-result", include_str!("../../schemas/tag-result.json")),
+    (
+        "upload-result",
+        include_str!("../../schemas/upload-result.json"),
+    ),
+    ("user", include_str!("../../schemas/user.json")),
+    (
+        "user-create-input",
+        include_str!("../../schemas/user-create-input.json"),
+    ),
+    (
+        "user-update-input",
+        include_str!("../../schemas/user-update-input.json"),
+    ),
+    ("whoami", include_str!("../../schemas/whoami.json")),
 ];
 
 /// Look up a schema by name.

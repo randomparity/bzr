@@ -131,8 +131,7 @@ pub(crate) fn get_optional_string_list(
 ) -> Result<Option<Vec<String>>> {
     match m.get(key) {
         None => Ok(None),
-        Some(Value::String(value)) if value.is_empty() => Ok(None),
-        Some(Value::String(value)) => Ok(Some(vec![value.clone()])),
+        Some(Value::String(value)) => Ok(crate::types::bug::scalar_string_list(value.clone())),
         Some(Value::Array(values)) => values
             .iter()
             .enumerate()

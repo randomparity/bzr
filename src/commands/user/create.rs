@@ -1,5 +1,6 @@
 use serde::Deserialize;
 
+use crate::commands::runtime::input::from_json;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::mutation::{self, Committed, DryRunPreview};
 use crate::error::Result;
@@ -51,20 +52,12 @@ pub(super) async fn handle(
 }
 
 fn build_params(args: &CreateArgs<'_>) -> Result<CreateUserParams> {
-    let mut input = if let Some(arg) = args.from_json {
-        crate::commands::runtime::input::from_json::read_object::<JsonCreateUser>(arg)?
-    } else {
-        JsonCreateUser::default()
-    };
-    crate::commands::runtime::input::from_json::merge_string(&mut input.email, args.email);
-    crate::commands::runtime::input::from_json::merge_string(&mut input.login, args.login);
-    crate::commands::runtime::input::from_json::merge_string(&mut input.full_name, args.full_name);
-    crate::commands::runtime::input::from_json::merge_string(&mut input.password, args.password);
+    let input: JsonCreateUser = from_json::read_object_or_default(args.from_json)?;
     Ok(CreateUserParams {
-        email: crate::commands::runtime::input::from_json::required_string(input.email, "email")?,
-        login: input.login,
-        full_name: input.full_name,
-        password: input.password,
+        email: from_json::required_string(from_json::overlay(args.email, input.email), "email")?,
+        login: from_json::overlay(args.login, input.login),
+        full_name: from_json::overlay(args.full_name, input.full_name),
+        password: from_json::overlay(args.password, input.password),
     })
 }
 

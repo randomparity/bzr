@@ -22,7 +22,7 @@ enum AlternateAuth {
     /// unrelated to authentication. Establishing that consumed the body, so the
     /// refusal travels as the error it will be reported as.
     Refused(BzrError),
-    /// The original 401 stands: no retry was possible, or the retry proved
+    /// The original 401 stands: the retry proved
     /// authentication itself failed, or it said nothing that distinguishes the
     /// two.
     Original,
@@ -32,7 +32,8 @@ enum AlternateAuth {
 /// `Bugzilla/WebService/Constants.pm`: "Authentication errors are usually
 /// 300-400", plus the historical `login_required` at 410. Every other code
 /// Bugzilla maps onto HTTP 401 — 102, 106, 109, 110, 113, 115, 120, 504, 505 —
-/// refuses a caller who did authenticate. Keying on the band rather than an
+/// reports a policy refusal, including on servers that ignored the credential.
+/// Keying on the band rather than an
 /// enumerated list matters because `REST_STATUS_CODE_MAP` is extended at
 /// runtime through the `webservice_status_code_map` hook. The band is
 /// `300..=399`: 400 is Bugzilla's own `STATUS_BAD_REQUEST` and no
@@ -175,14 +176,31 @@ impl BugzillaClient {
             status = %resp.status(),
             "API response"
         );
-        if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
-            match self.retry_with_alternate_auth(retry_builder, label).await? {
-                AlternateAuth::Replace(retried) => return Ok(retried),
-                AlternateAuth::Refused(err) => return Err(err),
-                AlternateAuth::Original => {}
-            }
+        let status = resp.status();
+        if status != reqwest::StatusCode::UNAUTHORIZED
+            || !matches!(
+                self.auth,
+                Some(PreparedAuth::Header(_) | PreparedAuth::QueryParam(_))
+            )
+        {
+            return Ok(resp);
         }
-        Ok(resp)
+        let Some(clone) = retry_builder else {
+            return Ok(resp);
+        };
+        let body = crate::http::read_body_bounded(resp, "error response")
+            .await
+            .map_err(|err| Self::error_from_body_read_failure(status, err))?;
+        if Self::initial_bugzilla_error_code(&body)
+            .is_some_and(|code| !code_proves_auth_failure(code))
+        {
+            return Err(Self::error_from_status_body(status, &body));
+        }
+        match self.retry_with_alternate_auth(clone, label).await? {
+            AlternateAuth::Replace(retried) => Ok(retried),
+            AlternateAuth::Refused(err) => Err(err),
+            AlternateAuth::Original => Err(Self::error_from_status_body(status, &body)),
+        }
     }
 
     /// On 401, retry the request with the alternate auth method (header ↔ query
@@ -192,18 +210,9 @@ impl BugzillaClient {
     /// body can (ADR 0057).
     async fn retry_with_alternate_auth(
         &self,
-        retry_builder: Option<RequestBuilder>,
+        clone: RequestBuilder,
         label: Option<&'static str>,
     ) -> Result<AlternateAuth> {
-        if !matches!(
-            self.auth,
-            Some(PreparedAuth::Header(_) | PreparedAuth::QueryParam(_))
-        ) {
-            return Ok(AlternateAuth::Original);
-        }
-        let Some(clone) = retry_builder else {
-            return Ok(AlternateAuth::Original);
-        };
         tracing::debug!("401 received, retrying with alternate auth method");
         let retried = Self::send_once(self.apply_alternate_auth(clone)?, label).await?;
         let status = retried.status();

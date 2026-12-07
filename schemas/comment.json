@@ -10,11 +10,11 @@
       "minimum": 0
     },
     "bug_id": {
-      "type": "integer",
+      "type": ["integer", "null"],
       "minimum": 0
     },
     "text": {
-      "type": "string"
+      "type": ["string", "null"]
     },
     "creator": {
       "type": ["string", "null"]
@@ -23,11 +23,11 @@
       "type": ["string", "null"]
     },
     "count": {
-      "type": "integer",
+      "type": ["integer", "null"],
       "minimum": 0
     },
     "is_private": {
-      "type": "boolean"
+      "type": ["boolean", "null"]
     },
     "attachment_id": {
       "type": ["integer", "null"],

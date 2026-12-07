@@ -1,8 +1,7 @@
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 
-use crate::client::encode_path;
-use crate::client::BugzillaClient;
+use crate::client::{encode_rest_identifier, BugzillaClient};
 use crate::error::{BzrError, Result};
 use crate::types::deserialization::u64_from_number_or_string;
 use crate::types::product::{CreateProductParams, Product, ProductListType, UpdateProductParams};
@@ -71,7 +70,8 @@ impl BugzillaClient {
     }
 
     pub async fn update_product(&self, name: &str, updates: &UpdateProductParams) -> Result<()> {
-        self.put_json(&format!("product/{}", encode_path(name)), updates)
+        let identifier = encode_rest_identifier(name, "product")?;
+        self.put_json(&format!("product/{identifier}"), updates)
             .await
     }
 
