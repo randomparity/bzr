@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/randomparity/bzr/schemas/dry-run-result.json",
   "title": "DryRunResult",
-  "description": "Preview emitted by `--dry-run` mutations.",
+  "description": "Preview emitted by `--dry-run` mutations. An `external_bug` preview carries exactly one target bug ID and a closed, operation-tagged `changes` object.",
   "type": "object",
   "properties": {
     "resource": {
       "type": "string",
-      "enum": ["bug", "attachment", "comment", "user", "group", "product", "component", "server"]
+      "enum": ["bug", "attachment", "comment", "user", "group", "product", "component", "server", "external_bug"]
     },
     "action": {
       "type": "string",
@@ -31,5 +31,58 @@
     "ids",
     "changes"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": { "resource": { "const": "external_bug" } },
+        "required": ["resource"]
+      },
+      "then": {
+        "properties": {
+          "action": { "const": "dry-run" },
+          "ids": { "minItems": 1, "maxItems": 1 },
+          "changes": { "$ref": "#/$defs/external_bug_changes" }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "external_bug_changes": {
+      "description": "Requested ExternalBugs operation and its decoded CLI values (not the XML-RPC request body).",
+      "oneOf": [
+        { "$ref": "#/$defs/external_bug_link_write" },
+        {
+          "type": "object",
+          "properties": {
+            "operation": { "const": "remove" },
+            "tracker_id": { "$ref": "#/$defs/external_bug_tracker_id" },
+            "external_id": { "$ref": "#/$defs/external_bug_text" }
+          },
+          "required": ["operation", "tracker_id", "external_id"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "external_bug_link_write": {
+      "type": "object",
+      "properties": {
+        "operation": { "enum": ["add", "update"] },
+        "tracker_id": { "$ref": "#/$defs/external_bug_tracker_id" },
+        "external_id": { "$ref": "#/$defs/external_bug_text" },
+        "status": { "$ref": "#/$defs/external_bug_text" },
+        "description": { "$ref": "#/$defs/external_bug_text" }
+      },
+      "required": ["operation", "tracker_id", "external_id", "status", "description"],
+      "additionalProperties": false
+    },
+    "external_bug_tracker_id": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "external_bug_text": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
 }
