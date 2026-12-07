@@ -77,6 +77,9 @@ a pin, and saved profiles reject the pair at load. The `url` crate lowercases th
   hostname checks and redirect policy. Default and pinned HTTPS keep the probe and its
   no-redirect client, so prompts still describe the configured endpoint.
 - Out of scope. Plain HTTP offers no transport authenticity before or after this change.
+- Test-only request log. The functional TLS proxy appends `METHOD PATH` per request to a file in
+  its mode-700 fixture directory, removed on cleanup. It drops the query string, where a
+  query-parameter API key could ride, and writes no headers.
 
 ## Validation
 
