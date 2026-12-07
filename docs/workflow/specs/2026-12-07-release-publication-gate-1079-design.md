@@ -96,7 +96,8 @@ Errors name the file, job, and violated rule; the script exits 1.
 4. Covered elsewhere
    - Installer smoke correctness: #1078 / `installer-smoke`.
    - Tag/`Cargo.toml` agreement: `preflight`.
-   - Workflow syntax and security lint: actionlint and zizmor.
+   - Workflow syntax and security lint: actionlint and zizmor, run by hand
+     (no repository gate runs them; follow-up candidate).
 
 ## Threat model
 
