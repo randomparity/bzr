@@ -1,7 +1,9 @@
+mod discovery;
 mod file_identity;
 mod model;
 mod store;
 
+pub(crate) use discovery::{Discovery, LegacyRefresh};
 pub(crate) use store::{ConfigChange, ConfigValidation};
 
 pub use model::{

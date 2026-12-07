@@ -68,8 +68,8 @@ tests/functional/setup-bugzilla.sh stop
 | `BZR_FUNC_TIMEOUT` | `90` (`240` for bz52/bz53) | Health check timeout in seconds |
 | `BZR_FUNC_KEEP` | `(unset)` | Any non-empty value keeps the container after `run-tests.sh` exits instead of reclaiming it |
 | `BZR_BIN` | `target/release/bzr` | Pre-built checkout release binary; see path requirement below (skips cargo build) |
-| `BZR_FUNC_TLS_PORT` | `(resolved backend port) + 1000` | Host port the TLS proxy listens on for the ad-hoc TLS phase |
-| `BZR_FUNC_REDHAT_PORT` | `(resolved backend port) + 2000` | Host port for the Red Hat response-shape profile |
+| `BZR_FUNC_TLS_PORT` | (listener-assigned) | Host port for the ad-hoc TLS proxy |
+| `BZR_FUNC_REDHAT_PORT` | (listener-assigned) | Host port for the Red Hat response-shape profile |
 
 The full suite requires the selected binary's directory-canonicalized path to be
 `<checkout>/target/release/bzr`, matching the installed dependency-analysis proof.
@@ -83,7 +83,7 @@ Absent or non-executable overrides retain the default release-build fallback.
 
 ## Test Structure
 
-Tests run in dependency order across the phase files sourced by
+Tests run in dependency order. Each phase is sourced in a foreground Bash subshell by
 `tests/functional/run-tests.sh`:
 
 1. Build and isolated config setup
@@ -100,6 +100,12 @@ Tests run in dependency order across the phase files sourced by
 The suite creates real Bugzilla data in the running container and reads it back
 through the CLI. Count and paging assertions use per-run unique whiteboard
 markers so repeated runs against an already-started container stay stable.
+
+The runner shares the selected binary, bug fixture IDs, cumulative test results,
+the isolated configuration, installed skills and fixture files. Other shell
+variables, functions, working-directory changes and traps end with each phase.
+A TERM sent only to the runner PID waits for the foreground phase to finish;
+the runner then cleans up and exits 143 before starting another phase.
 
 ## Stable Test References
 
@@ -135,7 +141,7 @@ TLS-terminating reverse proxy (`tests/functional/tls-proxy.py`, python3 stdlib)
 that fronts the running container:
 
 ```
-bzr --(HTTPS, 127.0.0.1:$BZR_FUNC_TLS_PORT)--> tls-proxy.py --(HTTP, container)--> Bugzilla
+bzr --(HTTPS, 127.0.0.1:$TLS_PORT)--> tls-proxy.py --(HTTP, container)--> Bugzilla
 ```
 
 `openssl` generates a throwaway CA and a leaf certificate (with an

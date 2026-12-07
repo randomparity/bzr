@@ -16,7 +16,7 @@ use super::target::ConnectContext;
 /// changes the request counts a cached-path test asserts on.
 pub(super) const CACHED_SERVER: &str = concat!(
     "auth_method = \"header\"\n",
-    "auth_method_source = \"differential-probe\"\n",
+    "auth_method_source = \"pinned\"\n",
     "api_mode = \"rest\"",
 );
 
@@ -34,6 +34,10 @@ pub(super) fn connect_context(
         server_name: server_name.to_string(),
         url: url.to_string(),
         initial_auth_pin: None,
+        initial_cached_auth: None,
+        prior_auth_for_diagnostic: None,
+        bound_mode: None,
+        best_effort_settings: false,
         api_key: Some("test-key".to_string()),
         token: None,
         email: None,

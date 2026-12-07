@@ -11,6 +11,23 @@
 # ══════════════════════════════════════════════════════════════════════
 echo "── Phase 17b: Argument validation ──────────────────────────"
 
+_assert_flag_clear_help() {
+    run_bzr_raw "$1" "$2" --help
+    if assert_success && assert_stdout_not_contains 'name?,!'; then
+        if [[ $(grep -Fc 'nameX' "$BZR_STDOUT") == "$3" ]]; then
+            return 0
+        fi
+        test_fail "expected $3 nameX examples in $1 $2 help"
+    fi
+    return 1
+}
+
+test_begin "flag-help-describes-clear-syntax" "flag help documents the X status for clearing"
+if _assert_flag_clear_help attachment upload 1 &&
+    _assert_flag_clear_help attachment update 2 &&
+    _assert_flag_clear_help bug update 2; then test_pass; fi
+unset -f _assert_flag_clear_help
+
 # clap mutual-exclusion conflicts → exit 2, message on stderr.
 test_begin "bug-create-description-description-file-conflict" "bug create --description + --description-file conflict"
 run_bzr bug create --product P --component C --summary S --description x --description-file /tmp/none

@@ -129,7 +129,11 @@ if assert_success && assert_json_valid &&
     assert_json '.properties.error.type' "object" &&
     assert_json_exists '.properties.error.required | index("type")' &&
     assert_json_exists '.properties.error.required | index("message")' &&
-    assert_json_exists '.properties.error.required | index("exit_code")'; then test_pass; fi
+    assert_json_exists '.properties.error.required | index("exit_code")' &&
+    assert_json '.properties.error.properties.api_code.description |
+        contains("including XML-RPC faults") and
+        contains("REST errors without a code and XML-RPC fault structs " +
+            "without an integer faultCode use -1.") and contains("protocol errors omit")' "true"; then test_pass; fi
 
 # Error JSON routes to stderr even under --json, so assert there.
 test_begin "schema-unknown-name-input-error-exit-7" "schema unknown name (input error, exit 7)"

@@ -345,3 +345,55 @@ async fn token_current_credentials_proof_uses_token_transport() {
 
     client.prove_current_credentials().await.unwrap();
 }
+
+#[tokio::test]
+async fn rest_identifier_rejection_happens_before_any_resource_request() {
+    use crate::types::{UpdateGroupParams, UpdateProductParams, UpdateUserParams};
+
+    let mock = wiremock::MockServer::start().await;
+    let client = test_helpers::test_client(&mock.uri());
+
+    for identifier in ["", ".", ".."] {
+        let results = [
+            (
+                "classification",
+                client.get_classification(identifier).await.map(drop),
+            ),
+            (
+                "product",
+                client
+                    .update_product(identifier, &UpdateProductParams::default())
+                    .await,
+            ),
+            (
+                "group",
+                client
+                    .update_group(identifier, &UpdateGroupParams::default())
+                    .await,
+            ),
+            (
+                "user",
+                client
+                    .update_user(identifier, &UpdateUserParams::default())
+                    .await,
+            ),
+            (
+                "user",
+                client.add_user_to_group(identifier, "editbugs").await,
+            ),
+            (
+                "user",
+                client.remove_user_from_group(identifier, "editbugs").await,
+            ),
+        ];
+        for (resource, result) in results {
+            let error = result.unwrap_err();
+            assert_eq!(error.error_type(), "input");
+            let detail = error.structured_detail();
+            assert_eq!(detail["field"], resource);
+            assert_eq!(detail["value"], identifier);
+        }
+    }
+
+    assert!(mock.received_requests().await.unwrap().is_empty());
+}

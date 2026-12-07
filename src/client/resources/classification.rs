@@ -1,7 +1,6 @@
 use serde::Deserialize;
 
-use crate::client::encode_path;
-use crate::client::BugzillaClient;
+use crate::client::{encode_rest_identifier, BugzillaClient};
 use crate::error::{BzrError, Result};
 use crate::types::classification::Classification;
 
@@ -12,8 +11,9 @@ struct ClassificationResponse {
 
 impl BugzillaClient {
     pub async fn get_classification(&self, name: &str) -> Result<Classification> {
+        let identifier = encode_rest_identifier(name, "classification")?;
         let data: ClassificationResponse = self
-            .get_json(&format!("classification/{}", encode_path(name)))
+            .get_json(&format!("classification/{identifier}"))
             .await?;
         data.classifications
             .into_iter()

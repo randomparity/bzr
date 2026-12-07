@@ -11,12 +11,30 @@ if (-not (Test-Path $InstallPs1)) {
 }
 
 function Build-Fixture {
-    param([string]$Dir, [string]$Tag, [string]$Target)
+    param([string]$Dir, [string]$Tag, [string]$Target, [int]$ExecutableExitCode)
     $staging = "bzr-$Tag-$Target"
     $stagingDir = Join-Path $Dir $staging
     New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
-    # Stub bzr.exe -- content doesn't have to be runnable when BZR_SKIP_SMOKE=1
-    Set-Content -Path (Join-Path $stagingDir 'bzr.exe') -Value 'fake bzr binary' -NoNewline
+    $exe = Join-Path $stagingDir 'bzr.exe'
+    if ($PSBoundParameters.ContainsKey('ExecutableExitCode')) {
+        # Windows PowerShell can emit a console executable with Add-Type.
+        $builder = Join-Path $Dir 'build-fixture.ps1'
+        Set-Content -LiteralPath $builder @'
+param([string]$Executable, [int]$ExitCode)
+$ErrorActionPreference = 'Stop'
+Add-Type -OutputAssembly $Executable -OutputType ConsoleApplication -TypeDefinition @"
+public static class BzrFixture {
+    public static int Main(string[] args) {
+        return args.Length == 1 && args[0] == "--version" ? $ExitCode : 82;
+    }
+}
+"@
+'@
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $builder $exe $ExecutableExitCode
+        if ($LASTEXITCODE -ne 0) { throw "fixture build failed with exit $LASTEXITCODE" }
+    } else {
+        Set-Content -LiteralPath $exe -Value 'fake bzr binary' -NoNewline
+    }
     Set-Content -Path (Join-Path $stagingDir 'LICENSE') -Value 'fake LICENSE' -NoNewline
     Set-Content -Path (Join-Path $stagingDir 'README.md') -Value 'fake README' -NoNewline
     Compress-Archive -Path $stagingDir -DestinationPath (Join-Path $Dir "$staging.zip")
@@ -48,30 +66,89 @@ function Test-SuccessPath {
     $work = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("bzr-smoke-" + [Guid]::NewGuid())) -Force
     try {
         $fixtures = New-Item -ItemType Directory -Path (Join-Path $work 'releases\v0.0.0-test') -Force
-        $installDir = Join-Path $work 'bin'
+        $installDir = Join-Path $work 'test bin'
         $target = Get-NativeTarget
         if (-not $target) { [Console]::Error.WriteLine("smoke: skipping success_path (unsupported host)"); return }
-        Build-Fixture -Dir $fixtures.FullName -Tag 'v0.0.0-test' -Target $target
+        Build-Fixture -Dir $fixtures.FullName -Tag 'v0.0.0-test' -Target $target `
+            -ExecutableExitCode 0
 
         $env:BZR_BASE_URL = Convert-PathToFileUri (Join-Path $work 'releases')
         $env:BZR_VERSION = 'v0.0.0-test'
         $env:BZR_INSTALL_DIR = $installDir
         $env:BZR_INSTALL_SCRIPT = $InstallPs1
-        $env:BZR_SKIP_SMOKE = '1'
+        $env:BZR_SKIP_SMOKE = $null
         try {
-            & powershell -NoProfile -ExecutionPolicy Bypass -Command @'
+            $output = & powershell -NoProfile -ExecutionPolicy Bypass -Command @'
 function Read-Host { 'N' }
 & $env:BZR_INSTALL_SCRIPT
-'@
-            if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed with exit $LASTEXITCODE" }
+'@ 2>&1
+            $rc = $LASTEXITCODE
         } finally {
             Remove-Item Env:BZR_BASE_URL, Env:BZR_VERSION, Env:BZR_INSTALL_DIR, Env:BZR_INSTALL_SCRIPT, Env:BZR_SKIP_SMOKE -ErrorAction SilentlyContinue
         }
 
-        if (-not (Test-Path (Join-Path $installDir 'bzr.exe'))) {
-            throw "smoke: bzr.exe not installed at $installDir\bzr.exe"
+        $output = $output -join "`n"
+        $installedExe = Join-Path $installDir 'bzr.exe'
+        if ($rc -ne 0 -or
+            -not (Test-Path -LiteralPath $installedExe -PathType Leaf) -or
+            -not $output.Contains("installed bzr to $installedExe") -or
+            -not $output.Contains("$installDir is not on your PATH")) {
+            throw "smoke: expected $installedExe with completion and PATH output, got exit $rc. $output"
         }
         [Console]::Error.WriteLine("smoke: success_path OK")
+    } finally {
+        Remove-Item -Recurse -Force $work
+    }
+}
+
+function Test-SmokeFailure {
+    param([switch]$LaunchFailure)
+    $target = Get-NativeTarget
+    if (-not $target) {
+        [Console]::Error.WriteLine("smoke: skipping smoke_failure (unsupported host)")
+        return
+    }
+
+    $workPath = Join-Path $env:TEMP ("bzr-smoke-" + [Guid]::NewGuid())
+    $work = New-Item -ItemType Directory -Path $workPath
+    try {
+        $fixturePath = Join-Path $work 'releases\v0.0.0-test'
+        $fixtures = New-Item -ItemType Directory -Path $fixturePath -Force
+        $installDir = Join-Path $work 'test bin'
+        $installedExe = Join-Path $installDir 'bzr.exe'
+        $fixtureArgs = @{ Dir = $fixtures.FullName; Tag = 'v0.0.0-test'; Target = $target }
+        $case = 'launch_failure'
+        $nativeStatus = 81
+        if (-not $LaunchFailure) {
+            $fixtureArgs.ExecutableExitCode = $nativeStatus
+            $case = 'native_exit'
+        }
+        Build-Fixture @fixtureArgs
+
+        $env:BZR_BASE_URL = Convert-PathToFileUri (Join-Path $work 'releases')
+        $env:BZR_VERSION = 'v0.0.0-test'
+        $env:BZR_INSTALL_DIR = $installDir
+        $env:BZR_SKIP_SMOKE = $null
+        try {
+            $output = 'N' | & powershell.exe -NoProfile -ExecutionPolicy Bypass `
+                -File $InstallPs1 2>&1
+            $rc = $LASTEXITCODE
+        } finally {
+            Remove-Item Env:BZR_BASE_URL, Env:BZR_VERSION, Env:BZR_INSTALL_DIR `
+                -ErrorAction SilentlyContinue
+        }
+        $output = $output -join "`n"
+        if ($rc -ne 7 -or
+            -not (Test-Path -LiteralPath $installedExe -PathType Leaf) -or
+            -not $output.Contains("bzr installed at $installedExe but failed to run:") -or
+            $output -match 'installed bzr to|is not on your PATH|Add bzr to your PATH') {
+            throw "smoke: expected failure for $installedExe with exit 7, got $rc. $output"
+        }
+
+        if (-not $LaunchFailure -and -not $output.Contains("exited with status $nativeStatus")) {
+            throw "smoke: expected the executable to return $nativeStatus. $output"
+        }
+        [Console]::Error.WriteLine("smoke: $case OK")
     } finally {
         Remove-Item -Recurse -Force $work
     }
@@ -187,13 +264,18 @@ function Test-UnsupportedTarget {
         $env:BZR_VERSION = 'v0.0.0-test'
         $env:BZR_INSTALL_DIR = $installDir
         $env:BZR_SKIP_SMOKE = '1'
-        # Force install.ps1 to read this fake arch via PROCESSOR_ARCHITEW6432.
-        $env:PROCESSOR_ARCHITEW6432 = 'IA64'
+        $env:BZR_INSTALL_SCRIPT = $InstallPs1
         try {
-            & powershell -NoProfile -ExecutionPolicy Bypass -File $InstallPs1 *>$null
+            & powershell -NoProfile -ExecutionPolicy Bypass -Command @'
+# Set the fake architecture in the installer's own process, not via the parent environment.
+$env:PROCESSOR_ARCHITEW6432 = 'IA64'
+& $env:BZR_INSTALL_SCRIPT
+exit $LASTEXITCODE
+'@ *>$null
             $rc = $LASTEXITCODE
         } finally {
-            Remove-Item Env:BZR_VERSION, Env:BZR_INSTALL_DIR, Env:BZR_SKIP_SMOKE, Env:PROCESSOR_ARCHITEW6432 -ErrorAction SilentlyContinue
+            Remove-Item Env:BZR_VERSION, Env:BZR_INSTALL_DIR, Env:BZR_SKIP_SMOKE, `
+                Env:BZR_INSTALL_SCRIPT -ErrorAction SilentlyContinue
         }
 
         if ($rc -ne 2) { throw "smoke: expected exit 2 (unsupported), got $rc" }
@@ -204,6 +286,8 @@ function Test-UnsupportedTarget {
 }
 
 Test-SuccessPath
+Test-SmokeFailure
+Test-SmokeFailure -LaunchFailure
 Test-PathPrompt
 Test-ChecksumMismatch
 Test-UnsupportedTarget
