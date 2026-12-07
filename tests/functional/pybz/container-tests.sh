@@ -3994,6 +3994,64 @@ PYPROBE
     _tls_cleanup
 )
 
+# Expire readiness only after the child has bound and reported its port.
+run_controlled_proxy_rollback() (
+    local name pid_variable port_variable start stop requested_port bound_pid bound_port
+    FUNC_CONFIG_DIR=$(mktemp -d)
+    trap 'redhat_shape_stop || :; _tls_cleanup; rm -r "$FUNC_CONFIG_DIR"' EXIT
+    unset BZR_FUNC_TLS_PORT BZR_FUNC_REDHAT_PORT
+    eval "$(declare -f wait_for_proxy_port | sed '1s/^wait_for_proxy_port /reported_proxy_port /')"
+    expire_after_report() {
+        bound_pid=$1
+        reported_proxy_port "$@" && bound_port=${!3}
+        return 1
+    }
+
+    for name in tls redhat; do
+        if [[ $name == tls ]]; then
+            pid_variable=TLS_FIXTURE_PID port_variable=TLS_PORT
+            start=tls_fixture_start stop=_tls_cleanup requested_port=BZR_FUNC_TLS_PORT
+        else
+            pid_variable=REDHAT_SHAPE_PID port_variable=REDHAT_SHAPE_PORT
+            start=redhat_shape_start stop=redhat_shape_stop requested_port=BZR_FUNC_REDHAT_PORT
+        fi
+        bound_pid='' bound_port=''
+        eval "$(declare -f expire_after_report | sed '1s/^expire_after_report /wait_for_proxy_port /')"
+        if "$start" 1 2>/dev/null; then
+            printf '%s startup succeeded despite an expired readiness wait\n' "$name" >&2
+            return 1
+        fi
+        if [[ -z $bound_port || -z $bound_pid || -n ${!pid_variable} || -n ${!port_variable} ]]; then
+            printf '%s rollback kept ownership or never bound a port\n' "$name" >&2
+            return 1
+        fi
+        if kill -0 "$bound_pid" 2>/dev/null; then
+            printf '%s rollback left its child running\n' "$name" >&2
+            return 1
+        fi
+        python3 - "$bound_port" <<'PYPROBE'
+import errno
+import socket
+import sys
+
+with socket.socket() as probe:
+    probe.settimeout(1)
+    if probe.connect_ex(("127.0.0.1", int(sys.argv[1]))) != errno.ECONNREFUSED:
+        raise SystemExit(f"rolled-back listener {sys.argv[1]} was not released")
+PYPROBE
+
+        eval "$(declare -f reported_proxy_port | sed '1s/^reported_proxy_port /wait_for_proxy_port /')"
+        export "$requested_port=$bound_port"
+        "$start" 1
+        unset "$requested_port"
+        if [[ ${!port_variable} != "$bound_port" ]]; then
+            printf '%s retry did not bind the released port %s\n' "$name" "$bound_port" >&2
+            return 1
+        fi
+        "$stop"
+    done
+)
+
 run_container_fixture() (
     local runtime
     local checkout_id
@@ -4031,8 +4089,9 @@ run_container_fixture() (
     "$runtime" run --rm --network none --volume "$(pybz_fixture_source_volume "$runtime")" \
         "$fixture_image" bash -euc "
         source /work/lib.sh
-        $(declare -f run_controlled_proxy_reuse)
+        $(declare -f run_controlled_proxy_reuse run_controlled_proxy_rollback)
         run_controlled_proxy_reuse
+        run_controlled_proxy_rollback
     "
     package_version=$("$runtime" run --rm "$fixture_image" python -c \
         'from importlib.metadata import version; print(version("python-bugzilla"))')
