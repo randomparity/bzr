@@ -17,10 +17,12 @@ error. The error identifies the offending flag and how to correct it.
 Both requestee rejections use the existing structured input attribution with
 field `flags`, for `--flag` and for the `flags` key of structured input. The
 rejected value is the flag name with terminal controls escaped (ADR 0070), its
-status, and `([REDACTED])` in place of the requestee. The human message quotes
-that value, so it never echoes requestee text and a newline or escape sequence
-in the input cannot add a physical line or reach the terminal. This changes no
-error schema or renderer. The existing malformed-syntax errors keep their text.
+status, and `([REDACTED])` in place of the requestee. A name containing `(`
+may carry requestee text from an earlier group, so the name is also redacted
+from its first `(`. The human message quotes that value, so it never echoes
+requestee text and a newline or escape sequence in the input cannot add a
+physical line or reach the terminal. This changes no error schema or renderer.
+The existing malformed-syntax errors keep their text.
 
 Keep the existing interpretation of flag names and status delimiters. Preserve
 the supplied requestee value after checking it for blankness so Bugzilla still

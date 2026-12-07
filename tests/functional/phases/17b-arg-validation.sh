@@ -1,8 +1,8 @@
 # 17b-arg-validation
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
 # orchestrator preamble (constants, shared globals, cleanup trap).
-# Reads: none (needs only the configured default server for the dispatch-level
-# checks). Creates: none. CLI-parse invariants — these fail before any network,
+# Reads: BUG1, BUG3 (flag-requestee checks, which still reject before any
+# request); otherwise only the configured default server. Creates: none. CLI-parse invariants — these fail before any network,
 # so they are grouped here rather than scattered across server-dependent phases.
 # shellcheck shell=bash
 
@@ -164,8 +164,9 @@ run_bzr attachment upload "$BUG1" "$FUNC_ATTACH_FILE" --summary "invalid flag" \
 if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then test_pass; fi
 
 test_begin "attachment-update-rejects-requestee" "attachment update rejects clear with requestee"
-# Phases run isolated, so no attachment ID is shared here; the flag check
-# precedes any request, and a bypass would surface as a server error instead.
+# Phases run isolated, so no attachment ID is shared here. The flag check
+# precedes any request (attachment update has no --dry-run), so a bypass
+# would not exit 7 with the requestee message.
 run_bzr attachment update 1 --flag "bzr-attachment-reviewX($ADMIN_EMAIL)"
 if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then test_pass; fi
 
@@ -203,7 +204,7 @@ run_bzr bug update --from-json - <<JSON
 JSON
 if assert_exit_code 7 && assert_stderr_json '.error.field' 'flags' &&
     assert_stderr_json '.error.value' 'bzr-bug-reviewX([REDACTED])' &&
-    assert_stderr_not_contains 'secret-requestee'; then
+    assert_stderr_not_contains 'secret-requestee' && assert_stderr_not_contains 'forged'; then
     test_pass
 fi
 
