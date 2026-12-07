@@ -1360,7 +1360,8 @@ assert_user_group_membership() {
 # TLS-terminating reverse proxy so the ad-hoc --server-tls-* trust flags can be
 # exercised end-to-end. State is published through globals consumed by
 # phases/02c-tls-inline.sh: TLS_PORT, TLS_CA_CERT, TLS_GOOD_PIN, TLS_FIXTURE_DIR,
-# TLS_FIXTURE_PID, TLS_REQUEST_LOG (one `METHOD PATH` line per forwarded request). See docs/superpowers/specs/2026-06-23-issue-406-*.md.
+# TLS_FIXTURE_PID, TLS_REQUEST_LOG (one `METHOD PATH` line per forwarded request).
+# See docs/superpowers/specs/2026-06-23-issue-406-*.md.
 TLS_FIXTURE_DIR=""
 TLS_FIXTURE_PID=""
 TLS_FIXTURE_READY_FILE=""
