@@ -129,19 +129,39 @@ run_bzr --server-url http://127.0.0.1:1 --dry-run component update \
     --product P --component C --description preview
 if assert_success && assert_json '.action' "dry-run"; then test_pass; fi
 
+# The preview is offline: an unreachable inline URL and no credential must still succeed.
+# JSON is checked on the projected `.data` (18a owns the envelope version); NDJSON must be
+# exactly one bare record holding the same object.
+_external_bug_preview_matches() {
+    local verb=$1
+    local -x EXPECTED_PREVIEW=$2
+    shift 2
+    run_bzr --server-url http://127.0.0.1:1 --dry-run bug external-bug "$verb" "$@"
+    assert_success || return 1
+    assert_raw_json 'keys | join(",")' "data,schema_version" || return 1
+    assert_json '. == ($ENV.EXPECTED_PREVIEW | fromjson)' true || return 1
+    run_bzr_raw --server-url http://127.0.0.1:1 --output ndjson --dry-run \
+        bug external-bug "$verb" "$@"
+    assert_success || return 1
+    assert_ndjson_line_count 1 || return 1
+    assert_raw_json 'has("schema_version")' false || return 1
+    assert_json '. == ($ENV.EXPECTED_PREVIEW | fromjson)' true
+}
+
 test_begin "dry-run-external-bug-offline" "preview external bug verbs without credentials"
-_preview_ok=true
-for _verb in add update remove; do
-    _args=(1 --tracker 7 --external-id EXT-1)
-    if [[ "$_verb" != remove ]]; then _args+=(--status NEW --description preview); fi
-    run_bzr --server-url http://127.0.0.1:1 --dry-run bug external-bug "$_verb" "${_args[@]}"
-    if ! assert_success || ! assert_json '.action' "dry-run"; then
-        _preview_ok=false
-        break
-    fi
-done
-if [[ "$_preview_ok" == true ]]; then test_pass; fi
-unset _preview_ok _verb _args
+_text='  café "ready"  '
+_head='{"resource":"external_bug","action":"dry-run","ids":[1],"changes":{"operation":'
+_target='"tracker_id":7,"external_id":"EXT-1"'
+_write="${_target},\"status\":\"NEW\",\"description\":\"  café \\\"ready\\\"  \"}}"
+_link=(1 --tracker 7 --external-id EXT-1)
+if _external_bug_preview_matches add "${_head}\"add\",${_write}" \
+    "${_link[@]}" --status NEW --description "$_text" &&
+    _external_bug_preview_matches update "${_head}\"update\",${_write}" \
+        "${_link[@]}" --status NEW --description "$_text" &&
+    _external_bug_preview_matches remove "${_head}\"remove\",${_target}}}" "${_link[@]}"; then
+    test_pass
+fi
+unset _text _head _target _write _link
 
 _FLAG_REQUESTEE_STATUS="requestee requires status '?'"
 
