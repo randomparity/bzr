@@ -323,7 +323,8 @@ printf '[servers.diag]\nurl = "%s"\n' "$BZ_URL" >"$_DIAG_CONFIG"
 chmod 644 "$_DIAG_CONFIG"
 
 test_begin "config-broad-permission-warning" "config show warns on a broad config mode"
-run_bzr --config "$_DIAG_CONFIG" config show
+# Pin the filter: an inherited RUST_LOG may exclude bzr=warn (ADR 0142).
+RUST_LOG=bzr=warn run_bzr --config "$_DIAG_CONFIG" config show
 if assert_success && assert_stderr_contains 'WARN' &&
     assert_stderr_contains 'overly broad permissions'; then test_pass; fi
 
