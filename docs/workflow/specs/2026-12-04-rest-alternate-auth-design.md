@@ -1,7 +1,7 @@
 # REST alternate authentication eligibility
 
 Issue #1071, scope `q1071-ad4d82a0`.
-Decision [ADR 0124](../../adr/0124-rest-alternate-auth-eligibility.md).
+Decision [ADR 0139](../../adr/0139-rest-alternate-auth-eligibility.md).
 
 ## Problem
 

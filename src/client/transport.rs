@@ -95,7 +95,7 @@ impl BugzillaClient {
         self.send_with_retries(builder, label, None).await
     }
 
-    /// A known read may change credential placement once under ADR 0124.
+    /// A known read may change credential placement once under ADR 0139.
     pub(super) async fn send_read(&self, builder: RequestBuilder) -> Result<reqwest::Response> {
         self.send_read_with_diagnostic_label(builder, None).await
     }

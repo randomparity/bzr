@@ -1,4 +1,4 @@
-# ADR 0124 — Limit alternate REST auth to one read using header auth
+# ADR 0139 — Limit alternate REST auth to one read using header auth
 
 ## Status
 
