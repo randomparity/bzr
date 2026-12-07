@@ -10,6 +10,8 @@ into the destination. Both can report success when that command fails. Issue #10
 The error names the installed executable, which stays in place for inspection or replacement.
 Success messages and PATH instructions or prompts run only after a successful or skipped smoke
 check. Download, checksum, and extraction failures keep their existing behavior.
+This supersedes the 2026-05-04 installer design's statement that a failed smoke check is still a
+successful install (exit 0), and adds status 7 to its exit-code tables.
 
 The POSIX installer uses the exit status of its existing shell invocation, including the shell's
 fallback for executable text. It does not inspect the file format or check version output, and it

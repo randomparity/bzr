@@ -267,7 +267,7 @@ function Test-UnsupportedTarget {
         $env:BZR_INSTALL_SCRIPT = $InstallPs1
         try {
             & powershell -NoProfile -ExecutionPolicy Bypass -Command @'
-# Windows can reset processor architecture variables when starting a process.
+# Set the fake architecture in the installer's own process, not via the parent environment.
 $env:PROCESSOR_ARCHITEW6432 = 'IA64'
 & $env:BZR_INSTALL_SCRIPT
 exit $LASTEXITCODE
