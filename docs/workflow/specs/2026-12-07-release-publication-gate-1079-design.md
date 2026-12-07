@@ -59,8 +59,10 @@ The check script enforces, reading YAML only:
 3. Each publisher's `if` is exactly `${{ !contains(github.ref_name, '-') }}`.
 4. Each publisher's transitive `needs` include `release` and
    `installer-smoke`, every name resolves to a job, no upstream job's `if`
-   uses a status function, and no upstream job sets a job-level
-   `continue-on-error` other than `false`.
+   uses a status function, no upstream job sets a job-level
+   `continue-on-error` other than `false`, and no step of `release` or
+   `installer-smoke` sets one (warn-only steps elsewhere, such as the build
+   job's package lint, stay allowed).
 5. No other `*.yml`/`*.yaml` workflow contains a publisher line.
 6. Multi-line `needs`/`if` forms are rejected as unsupported.
 

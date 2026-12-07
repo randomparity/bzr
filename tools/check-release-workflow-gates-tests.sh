@@ -144,6 +144,20 @@ dir=$(new_fixture upstream-continue-false)
 insert_after "$dir/release.yml" "  installer-smoke:" "    continue-on-error: false"
 expect_allowed "an upstream job with continue-on-error false" "$dir"
 
+dir=$(new_fixture smoke-step-continue)
+insert_after "$dir/release.yml" "      - run: echo fake-smoke" "        continue-on-error: true"
+expect_rejected "a smoke step that continues on error" "$dir" \
+  "required job installer-smoke has a step with continue-on-error: true"
+
+dir=$(new_fixture release-step-continue)
+insert_after "$dir/release.yml" "      - run: echo fake-release" "        continue-on-error: true"
+expect_rejected "a release step that continues on error" "$dir" \
+  "required job release has a step with continue-on-error: true"
+
+dir=$(new_fixture other-step-continue)
+insert_after "$dir/release.yml" "      - run: echo fake-bottles" "        continue-on-error: true"
+expect_allowed "a warn-only step outside the required jobs" "$dir"
+
 dir=$(new_fixture separate-crates)
 printf 'on: push\njobs:\n  publish:\n    steps:\n      - run: cargo publish --locked\n' \
   >"$dir/publish-crates.yml"

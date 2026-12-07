@@ -45,7 +45,8 @@ fi
 # Check the job graph: every publisher carries the stable-only guard, waits
 # (directly or transitively) for each required job, and no upstream job uses a
 # status function or continue-on-error, either of which lets a failure count as
-# success for the jobs that need it.
+# success for the jobs that need it. Inside the required jobs themselves a
+# step-level continue-on-error would mask a failed verification the same way.
 graph_errors=$(awk -v guard="$stable_guard" -v required="${required_needs[*]}" '
   /^jobs:$/ { in_jobs = 1; next }
   in_jobs && /^[^ #]/ { in_jobs = 0 }
@@ -70,10 +71,17 @@ graph_errors=$(awk -v guard="$stable_guard" -v required="${required_needs[*]}" '
     if (value != "false") tolerant[job] = value
     next
   }
+  /^      +(- )?continue-on-error:/ {
+    value = $0; sub(/^ +(- )?continue-on-error:[[:space:]]*/, "", value)
+    if (value != "false") step_tolerant[job] = value
+  }
   /secrets\.(CARGO_REGISTRY_TOKEN|HOMEBREW_TAP_TOKEN)/ { pub[job] = 1 }
   /cargo[[:space:]]+publish/ && !/--dry-run/ { pub[job] = 1 }
   END {
     nreq = split(required, req, " ")
+    for (r = 1; r <= nreq; r++)
+      if (req[r] in step_tolerant)
+        print "required job " req[r] " has a step with continue-on-error: " step_tolerant[req[r]]
     for (i = 1; i <= count; i++) {
       p = order[i]
       if (!(p in pub)) continue
