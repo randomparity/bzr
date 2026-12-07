@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{BufWriter, Read, Seek, SeekFrom, Take, Write};
 
 use base64::Engine;
+use bytes::Bytes;
 
 use crate::error::{io_with_context, BzrError, Result};
 
@@ -73,14 +74,14 @@ async fn extract_with_limit(
 enum Source {
     Http(reqwest::Response),
     #[cfg(test)]
-    Chunks(std::collections::VecDeque<Vec<u8>>),
+    Chunks(std::collections::VecDeque<Bytes>),
 }
 
 async fn extract_source(response: Source, protocol: Protocol, limit: u64) -> Result<Extracted> {
     let file = tempfile::tempfile().map_err(staging_io)?;
     let mut reader = Reader {
         response,
-        chunk: Vec::new(),
+        chunk: Bytes::new(),
         position: 0,
         body: Vec::new(),
         limit,
@@ -113,7 +114,7 @@ async fn extract_source(response: Source, protocol: Protocol, limit: u64) -> Res
 
 struct Reader {
     response: Source,
-    chunk: Vec<u8>,
+    chunk: Bytes,
     position: usize,
     body: Vec<u8>,
     limit: u64,
@@ -126,7 +127,7 @@ impl Reader {
     async fn peek(&mut self) -> Result<Option<u8>> {
         while self.position == self.chunk.len() {
             let chunk = match &mut self.response {
-                Source::Http(response) => response.chunk().await?.map(|chunk| chunk.to_vec()),
+                Source::Http(response) => response.chunk().await?,
                 #[cfg(test)]
                 Source::Chunks(chunks) => chunks.pop_front(),
             };
