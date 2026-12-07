@@ -25,14 +25,32 @@ install_with() {
   esac
 }
 
+# Print the skills one installer should deliver according to the README's
+# "## Skills" table. Every data row must name one skill and carry an explicit
+# standalone marker; any other row fails with its line number instead of being
+# dropped from the comparison.
 documented_inventory() {
   awk -F '|' -v installer="$1" '
-    {
-      gsub(/^[[:blank:]]+|[[:blank:]]+$/, "", $2)
-      gsub(/^[[:blank:]]+|[[:blank:]]+$/, "", $3)
+    function fail(reason) {
+      printf "README Skills table line %d: %s: %s\n", NR, reason, $0 > "/dev/stderr"
+      failed = 1
+      exit 1
     }
-    $2 ~ /^`bzr-[a-z0-9-]+`$/ && (installer == "rust" || $3 == "Yes") {
-      print substr($2, 2, length($2) - 2)
+    /^## / { in_skills = ($0 == "## Skills"); next }
+    !in_skills || $0 !~ /^\|/ { next }
+    {
+      for (i = 2; i <= 3; i++) gsub(/^[[:blank:]]+|[[:blank:]]+$/, "", $i)
+      rows++
+    }
+    rows == 1 || (rows == 2 && $0 ~ /^[|: -]+$/) { next }
+    $2 !~ /^`[a-z0-9]+(-[a-z0-9]+)*`$/ { fail("skill cell is not one backticked skill name") }
+    $3 != "Yes" && $3 != "—" { fail("standalone marker is neither Yes nor —") }
+    installer == "rust" || $3 == "Yes" { print substr($2, 2, length($2) - 2) }
+    END {
+      if (!failed && rows < 3) {
+        print "README has no Skills table data rows" > "/dev/stderr"
+        exit 1
+      }
     }
   ' "$2"
 }
@@ -51,14 +69,68 @@ assert_documented_inventory() {
   assert_eq "$installer fresh install matches the README inventory" "$expected" "$installed"
 }
 
-cat >"$TEST_ROOT/inventory.md" <<'EOF'
+# write_inventory: a README fixture whose Skills table ends with the rows read
+# from stdin, framed by tables outside the Skills section.
+write_inventory() {
+  {
+    cat <<'EOF'
+# Fixture
+
+| Other | Table |
+| ----- | ----- |
+| `not-a-skill` | maybe |
+
+## Skills
+
 | Skill | Standalone | Purpose |
 | ----- | ---------- | ------- |
 |  `bzr-included`   |  Yes   | Included skill |
 | `bzr-binary-only` | — | Bundled skill |
 EOF
+    cat
+    cat <<'EOF'
+
+## Install
+
+| `after-table` | no |
+EOF
+  } >"$TEST_ROOT/inventory.md"
+}
+
+# assert_inventory_rejected <name> <expected-diagnostic>, with the row on stdin
+assert_inventory_rejected() {
+  write_inventory
+  if diagnostic=$(documented_inventory rust "$TEST_ROOT/inventory.md" 2>&1 >/dev/null); then
+    _fail "$1" "a malformed row was accepted"
+  else
+    assert_contains "$1" "$diagnostic" "$2"
+  fi
+}
+
+write_inventory </dev/null
 assert_eq "padded Markdown cells preserve standalone membership" "bzr-included" \
   "$(documented_inventory posix "$TEST_ROOT/inventory.md")"
+assert_eq "binary inventory reads only the Skills table" "bzr-included
+bzr-binary-only" "$(documented_inventory rust "$TEST_ROOT/inventory.md")"
+write_inventory <<'EOF'
+| `bug-summary` | Yes | Unprefixed skill |
+EOF
+assert_eq "unprefixed skill names stay in the standalone inventory" "bzr-included
+bug-summary" "$(documented_inventory posix "$TEST_ROOT/inventory.md")"
+assert_inventory_rejected "misspelled standalone marker fails" \
+  "standalone marker is neither Yes nor —" <<'EOF'
+| `bzr-weekly-status` | yes | Report |
+EOF
+assert_inventory_rejected "unnamed skill row fails" \
+  "skill cell is not one backticked skill name" <<'EOF'
+| bzr-plain | Yes | Unquoted name |
+EOF
+printf '%s\n' '## Skills' '' 'No table.' >"$TEST_ROOT/inventory.md"
+if documented_inventory rust "$TEST_ROOT/inventory.md" >/dev/null 2>&1; then
+  _fail "missing Skills table fails" "an empty inventory was accepted"
+else
+  _pass "missing Skills table fails"
+fi
 
 installers="rust posix"
 if command -v pwsh >/dev/null 2>&1; then
