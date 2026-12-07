@@ -2924,7 +2924,7 @@ Flags use the pattern `name[status](requestee)`:
 | `approval+` | Grant approval |
 
 A requestee is only valid with `?`, and it cannot be empty or blank. A
-requestee on `+`, `-`, or `X`, or an empty `()` on `?`, is an input error
+requestee on `+`, `-`, or `X`, or an empty or blank `()` on `?`, is an input error
 (exit 7) whose message names the flag with the requestee shown as
 `[REDACTED]`.
 

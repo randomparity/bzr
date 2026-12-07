@@ -90,9 +90,8 @@ fn parse_requestee(
 /// with terminal controls escaped (ADR 0070) and redacts the requestee text.
 /// The structured `value` is this synthetic redacted form, not the raw input.
 ///
-/// A name holding `(` can only come from input with several parenthesized
-/// groups, whose earlier groups may be requestee text, so everything from the
-/// name's first `(` is redacted as well.
+/// A name holding `(` may contain requestee text from an earlier group, so
+/// everything from the name's first `(` is redacted as well.
 fn requestee_error(name: &str, status: FlagStatus, reason: &str) -> BzrError {
     let shown_name = match name.split_once('(') {
         Some((prefix, _)) => format!("{prefix}([REDACTED])"),
