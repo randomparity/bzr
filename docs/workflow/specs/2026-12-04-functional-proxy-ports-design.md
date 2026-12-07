@@ -13,7 +13,9 @@ The shell requests port zero unless an existing `BZR_FUNC_TLS_PORT` or
 `BZR_FUNC_REDHAT_PORT` override supplies a port. Each proxy binds loopback
 and flushes one `BZR_PROXY_READY <port>` line on stdout with the actual port
 from its listening socket. TLS reports after configuring the socket for
-TLS. An invalid or occupied requested port fails before publication.
+TLS. An invalid requested port, or one already bound on loopback, fails
+before publication. On BSD and macOS hosts the proxies' address reuse lets
+a loopback bind shadow a wildcard listener on the same port.
 
 Before forking, the caller checks TLS material and pin preparation and
 allocates a fresh diagnostic file for each launch. Both proxies write
@@ -86,7 +88,7 @@ process ownership remain with #1049, comparison helper extraction with
 Replace the arithmetic assertion with overlapping same-backend launches.
 Clear explicit overrides only within the regression, use private config
 directories and retain the TLS tool gate. Exercise both listeners, stop one
-owner while its peer still responds, then verify both ports are released.
+owner while its peer still responds, then verify both owners exited.
 Permanent fixtures check explicit success, malformed overrides, readiness
 on the wrong stream and a child that exits without reporting. In a
 disposable network namespace they verify, for both proxies, port release
@@ -97,10 +99,13 @@ exact-head one-off checks. A permanent case for the last two would race
 the post-report liveness window or spend the full startup deadline. The TLS comparison double
 stays alive after reporting and its owning trap stops it before file cleanup.
 
-Independently exercise the active-worker and queued-connection drain checks.
-Exercise a second control while the first worker finishes teardown, an
-abandoned control that reaches its deadline, overlap rejection, and a
-fresh control that succeeds on the same listener. Verify immediate cleanup
-for each host comparison failure. Run the sidecar fixtures and the default
-real Bugzilla functional suite. Check compatibility against the parked
-phase-state and comparison-sidecar commits.
+The Red Hat proxy's `--self-test` independently exercises the active-worker
+and queued-connection drain checks, a second control while the first
+worker finishes teardown, an abandoned control that reaches its deadline,
+overlap rejection, and a fresh control that succeeds on the same listener.
+Contributors run it by hand; no gate runs it. Cleanup after each host
+comparison failure has no permanent fixture, because the comparison
+fixture replaces the whole control. Run the sidecar fixtures and the
+default real Bugzilla functional suite at the exact head. Check
+compatibility against the parked phase-state and comparison-sidecar
+commits.
