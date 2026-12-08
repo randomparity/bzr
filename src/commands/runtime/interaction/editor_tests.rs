@@ -416,4 +416,12 @@ fn launch_hints_quoting_when_a_spaced_path_fails_to_spawn() {
         message.contains("quote a program path that contains spaces"),
         "{message}"
     );
+    let quoted = format!("{} --wait", crate::test_helpers::editor_value(&value));
+    let _quoted =
+        crate::test_helpers::ScopedEditor::replace(&lock, Some(std::ffi::OsStr::new(&quoted)));
+    let message = super::launch("initial\n", "test-quoted-spawn", false)
+        .unwrap_err()
+        .to_string();
+    assert!(message.contains("failed to launch editor"), "{message}");
+    assert!(!message.contains("quote a program path"), "{message}");
 }

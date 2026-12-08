@@ -20,7 +20,8 @@ or an unquoted path, spaces included, works.
   value, a whitespace-only value, or an empty program word (`''` or `""` first) fails with
   `BzrError::InputValidation` (exit 7). The message names the configured value and says to
   quote a program path containing spaces or to unset `EDITOR`. No draft is created.
-- **Spawn hint.** When the value has more than one word, the spawn-failure message becomes
+- **Spawn hint.** When the value begins with a bare (unquoted) program word followed by
+  whitespace, as an unquoted spaced path does, the spawn-failure message becomes
   "failed to launch editor '<value>' for '<draft>' as program '<program>'; quote a program path
   that contains spaces: <os error>" (still exit 6), so an unquoted spaced path fails fast with
   the offending value and the remedy (operator decision, #1074).

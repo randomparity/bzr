@@ -69,9 +69,9 @@ SH
 else test_skip "no BUG1"; fi
 
 # A quoted program path with a space plus a quoted argument (ADR 0150).
-_ARGV_EDITOR="$FUNC_CONFIG_DIR/editor dir/argv editor"
+_ARGV_EDITOR="$FUNC_CONFIG_DIR/argv dir/argv editor"
 _ARGV_RECORD="$FUNC_CONFIG_DIR/argv-record"
-mkdir -p "$FUNC_CONFIG_DIR/editor dir"
+mkdir -p "$FUNC_CONFIG_DIR/argv dir"
 cat >"$_ARGV_EDITOR" <<'SH'
 #!/bin/sh
 set -eu
@@ -109,6 +109,28 @@ if [[ -n "$BUG1" ]]; then
         test_fail "expected exit 7 for an unterminated EDITOR quote, got $_rc"
     elif [[ -e "$_ARGV_RECORD" ]]; then
         test_fail "the editor ran despite a malformed EDITOR value"
+    else
+        test_pass
+    fi
+else test_skip "no BUG1"; fi
+
+test_begin "comment-add-editor-unquoted-spaced-path" "comment add fails an unquoted spaced EDITOR path with a quoting hint (exit 6)"
+if [[ -n "$BUG1" ]]; then
+    rm -f "$_ARGV_RECORD"
+    _ARGV_STDERR="$FUNC_CONFIG_DIR/argv-stderr"
+    if _comment_add_at_tty ARGV_RECORD="$_ARGV_RECORD" \
+        EDITOR="$_ARGV_EDITOR" 2>"$_ARGV_STDERR"; then
+        _rc=0
+    else
+        _rc=$?
+    fi
+    if [[ "$_rc" -ne 6 ]]; then
+        test_fail "expected exit 6 for an unquoted spaced EDITOR path, got $_rc"
+    elif [[ -e "$_ARGV_RECORD" ]]; then
+        test_fail "the editor ran despite an unquoted spaced EDITOR path"
+    elif ! grep -qF "quote a program path that contains spaces" "$_ARGV_STDERR" ||
+        ! grep -qF "$_ARGV_EDITOR" "$_ARGV_STDERR"; then
+        test_fail "exit-6 error did not name the EDITOR value and the quoting remedy"
     else
         test_pass
     fi
