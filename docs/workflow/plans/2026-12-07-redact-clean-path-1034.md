@@ -11,8 +11,9 @@ or the active key is present. Spec:
 Tech stack: Rust 1.89.0 (MSRV, pinned by `rust-toolchain.toml`), `proptest = "1"`
 (existing dev-dependency).
 
-Expected implementation size: 110–150 changed lines (M) — `src/bugzilla_auth.rs` ~35 changed,
-`src/bugzilla_auth_tests.rs` ~95 added (three tests, a property test, and its reference copy).
+Expected implementation size: 170–210 changed lines (M) — `src/bugzilla_auth.rs` ~35 changed,
+`src/bugzilla_auth_tests.rs` ~105 added (four tests, a property test, and its reference copy),
+`src/test_alloc.rs` ~50 new, `src/lib.rs` 2 added.
 
 ## Global Constraints
 
@@ -29,6 +30,8 @@ Expected implementation size: 110–150 changed lines (M) — `src/bugzilla_auth
 | --- | --- | --- |
 | `src/bugzilla_auth.rs` | params × suffixes consts, `format!` markers, copy-always redaction | `CREDENTIAL_MARKERS`, `Option`/`Cow` redaction |
 | `src/bugzilla_auth_tests.rs` | redaction + lookahead tests iterating params × suffixes | lookahead test iterates `CREDENTIAL_MARKERS`; new tests below |
+| `src/test_alloc.rs` (new) | — | `#[cfg(test)]` counting global allocator + `allocations_during` |
+| `src/lib.rs` | module list | adds `#[cfg(test)] mod test_alloc;` |
 
 No caller migration: `src/error.rs`, `src/http.rs`, `src/client/auth/mod.rs`,
 `src/client/response.rs`, and `src/xmlrpc/resources/server.rs` use `redact_api_key` /
@@ -39,7 +42,10 @@ No caller migration: `src/error.rs`, `src/http.rs`, `src/client/auth/mod.rs`,
 Interfaces consumed: `ACTIVE_API_KEY`, `MIN_BARE_KEY_LEN`, `ends_api_key_value`,
 `longest_len`, `AUTH_QUERY_PARAM`, `TOKEN_QUERY_PARAM`, `active_api_key_test_guard`
 (all existing in `src/bugzilla_auth.rs`).
-Interfaces provided: `const CREDENTIAL_MARKERS: [&str; 6]`,
+Also creates `src/test_alloc.rs` and adds to `src/lib.rs`, next to the `tests` module:
+`#[cfg(test)] mod test_alloc;`.
+Interfaces provided: `pub(crate) fn test_alloc::allocations_during<T>(f: impl FnOnce() -> T) -> (T, usize)`,
+`const CREDENTIAL_MARKERS: [&str; 6]`,
 `fn redact_marked_api_key(msg: &str, marker: &str) -> Option<String>`,
 `fn redact_credentials(msg: &str) -> std::borrow::Cow<'_, str>`.
 
@@ -54,8 +60,11 @@ Interfaces provided: `const CREDENTIAL_MARKERS: [&str; 6]`,
 - Mode: focused-test — output equivalence. Proptest
   `redaction_matches_pre_change_implementation`; red is not expected (equivalence holds by
   construction); bite is proved by temporarily dropping the `contains` guard's key-length
-  check or reordering markers and observing failure, then restoring.
-- Mode: task-test-not-applicable — allocation counts; reason in the spec's Validation.
+  check and observing failure (step 8), then restoring. Marker order does not change the
+  output, so reordering is a bite check for the pin test only.
+- Mode: focused-test — clean-path allocation count. Test
+  `redact_api_key_allocates_only_its_result_on_clean_text`; red on the unchanged code
+  (assertion `19 != 1`); green with the same command.
 
 ### Steps
 
@@ -91,8 +100,81 @@ fn redact_credentials_borrows_text_without_credentials() {
 }
 ```
 
-   Run `make test-one T=bugzilla_auth < /dev/null`; expect compile errors naming
-   `CREDENTIAL_MARKERS` and `redact_credentials`.
+   Create `src/test_alloc.rs`:
+
+```rust
+//! Test-only global allocator that counts the current thread's allocator calls.
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+thread_local! {
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+struct CountingAllocator;
+
+fn record_allocation() {
+    // `try_with` because the allocator also runs during thread teardown.
+    let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
+}
+
+// SAFETY: every method forwards its arguments unchanged to `System`, which
+// upholds `GlobalAlloc`'s contract; counting touches only a const-initialized
+// thread-local `Cell` and never allocates.
+unsafe impl GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        record_allocation();
+        // SAFETY: the caller's `alloc` contract is passed through unchanged.
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        record_allocation();
+        // SAFETY: the caller's `alloc_zeroed` contract is passed through unchanged.
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        record_allocation();
+        // SAFETY: the caller's `realloc` contract is passed through unchanged.
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: the caller's `dealloc` contract is passed through unchanged.
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static GLOBAL: CountingAllocator = CountingAllocator;
+
+/// Run `f` and return its result with the allocator calls it made on this thread.
+pub(crate) fn allocations_during<T>(f: impl FnOnce() -> T) -> (T, usize) {
+    let before = ALLOCATIONS.with(Cell::get);
+    let result = f();
+    (result, ALLOCATIONS.with(Cell::get) - before)
+}
+```
+
+   and add the test to `src/bugzilla_auth_tests.rs`:
+
+```rust
+#[test]
+fn redact_api_key_allocates_only_its_result_on_clean_text() {
+    let clean = "HTTP 500: internal server error while processing the request";
+    let (_, without_key) = crate::test_alloc::allocations_during(|| redact_api_key(clean));
+    assert_eq!(without_key, 1, "clean text without an active key");
+    let _guard = active_api_key_test_guard(Some("configured-secret"));
+    let (_, with_key) = crate::test_alloc::allocations_during(|| redact_api_key(clean));
+    assert_eq!(with_key, 1, "clean text with an active key");
+}
+```
+
+   Before writing the other tests, run `make test-one T=allocates_only < /dev/null` and expect `assertion left == right failed`
+   with `left: 19`. Then run `make test-one T=bugzilla_auth < /dev/null`; expect compile
+   errors naming `CREDENTIAL_MARKERS` and `redact_credentials`.
 
 2. In `src/bugzilla_auth.rs`, add `use std::borrow::Cow;` and replace the two consts and
    `MARKER_PREVIEW_LOOKAHEAD` with:
@@ -242,8 +324,8 @@ proptest::proptest! {
    `key.len() >= MIN_BARE_KEY_LEN &&` from `redact_credentials`, observe the property test
    fail (key `"secret-"`); restore both.
 
-9. Re-run the out-of-tree allocation probe against the new code; expect 1 call on clean text
-   with or without an active key.
+9. Re-run `make test-one T=allocates_only < /dev/null`; expect pass (1 call on clean text
+   with or without an active key).
 
 10. `make lint`, then commit:
     `perf(auth): skip redaction copies when no credential is present`.

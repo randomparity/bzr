@@ -35,12 +35,15 @@ zero and grows on the second argument; the issue counted the 13 buffers.)
   marker passes in the same order and applies the bare active-key pass only when the
   redacted text `contains` the key (length floor unchanged). `redact_api_key` keeps its
   signature `fn(&str) -> String` and returns `redact_credentials(msg).into_owned()`, so its
-  seven call sites are untouched.
+  production callers are untouched.
 - `safe_api_key_preview_boundary` iterates `CREDENTIAL_MARKERS`; its logic is otherwise
   unchanged, and `api_key_preview_lookahead()` (#1094) keeps its value.
+- A `#[cfg(test)]` counting `#[global_allocator]` (`src/test_alloc.rs`, declared from
+  `src/lib.rs`) counts the current thread's allocator calls so a unit test can pin the
+  clean-path count; it never compiles into a release or `test-helpers` build.
 - No ownership transition, no new dependency, no CLI/output/schema/exit-code change.
-  Returning `Cow` from `redact_api_key` itself would save the last allocation but edit seven
-  callers for an error-path saving; not done.
+  Returning `Cow` from `redact_api_key` itself would save the last allocation but edit every
+  caller for an error-path saving; not done.
 
 ### Failure model
 
@@ -67,8 +70,8 @@ zero and grows on the second argument; the issue counted the 13 buffers.)
 ## Success
 
 1. For text containing none of the six markers and not containing the active key (or with no
-   active key), `redact_credentials` returns `Cow::Borrowed` and `redact_api_key` performs
-   exactly one allocation (its returned `String`). Measured again with the same probe.
+   active key), `redact_credentials` returns `Cow::Borrowed` and `redact_api_key` makes at
+   most one allocator call (its returned `String`; zero for empty text).
 2. Neither function in `src/bugzilla_auth.rs` calls `format!` to build a marker.
 3. For every input in the property domain, `redact_api_key` equals the pre-change
    implementation byte for byte; all existing tests in `src/bugzilla_auth_tests.rs` and the
@@ -83,7 +86,6 @@ zero and grows on the second argument; the issue counted the 13 buffers.)
   literal list; green with the same command.
 - Mode: focused-test — proptest `redaction_matches_pre_change_implementation` against a
   test-local copy of the main `9def9fce` algorithm; green with the same command.
-- Mode: task-test-not-applicable — allocation counts: measured with an out-of-tree counting
-  allocator probe and reported in the PR; an in-tree `#[global_allocator]` would instrument
-  the whole lib test binary for one assertion that criterion 1's `Cow::Borrowed` test
-  already proves structurally.
+- Mode: focused-test — `redact_api_key_allocates_only_its_result_on_clean_text` counts
+  allocator calls through `crate::test_alloc::allocations_during`: 1 for non-empty clean
+  text with and without an active key; red on main (19 and 20), green with the same command.
