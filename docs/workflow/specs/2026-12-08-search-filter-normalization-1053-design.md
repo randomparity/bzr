@@ -28,16 +28,19 @@ Ownership transition [criteria 1, 2]:
 | --- | --- | --- |
 | Search validation (3 rules) | both adapters + REST-only check | `NormalizedBugSearch::new` |
 | Positive filters, chart terms, scalar filters | `append_*` (REST), `add_vec_filters` + inline list (XML-RPC) | `NormalizedBugSearch` fields |
-| `id` forcing | `force_id_fields` in `client/resources/bug.rs` | `types/bug/fields.rs` (also used by `get_bug`) |
+| `id` forcing | `force_id_fields` in `client/resources/bug.rs` | `types/bug/normalized_search.rs` (also used by `get_bug`) |
 | Default include list | REST tail append; XML-RPC `add_field_lists` | `NormalizedBugSearch::include_fields` |
 
 New module `src/types/bug/normalized_search.rs` (crate-private) holds
-`NormalizedBugSearch<'a>`: `source: &'a SearchParams`, `positive: Vec<PositiveFilter>`,
+`NormalizedBugSearch<'a>`, which keeps no reference to `SearchParams`, so an adapter cannot
+re-derive filters from it. `pub(crate)` data fields: `positive: Vec<PositiveFilter>`,
 `charts: Vec<ChartTerm>` (canonical order), `scalar_filters` (`cc`, `alias`, `summary`,
 `savedsearch`, `creation_time`, `last_change_time`), `include_fields: String`,
-`exclude_fields: Option<String>`. Pass-through scalars with no derivation (`id`, `limit`,
-`offset`, `sharer_id`, `quicksearch`, `order`, `raw_params`) are read from `source`; their
-encodings are protocol-specific (`xmlrpc_id` range checks, REST repetition).
+`exclude_fields: Option<String>`, and the pass-through scalars `ids`, `limit`, `offset`,
+`sharer_id`, `quicksearch`, `order`, `raw_params` (encodings stay protocol-specific:
+`xmlrpc_id` range checks, REST repetition). Two private fields hold the Hybrid predicates
+(`has_quicksearch()`, `has_structured_filters()` accessors); being private, they also make
+`NormalizedBugSearch::new` the only constructor outside the module.
 
 Callers migrated: `BugSearch::execute` builds the normalized search once and passes it to
 `search_bugs_rest`, `search_bugs_hybrid` and `XmlRpcClient::search_bugs`, which now take
@@ -99,7 +102,8 @@ empty-result retry predicate; CLI flags, output, exit codes, schemas.
   REST query pairs, the XML-RPC body in `xmlrpc` mode, and the Hybrid REST-empty→XML-RPC retry;
   the XML-RPC bodies carry no `order` member.
 - Functional phase 08 returns the same id set for that filter shape under `--api rest`,
-  `xmlrpc` and `hybrid`.
+  `xmlrpc` and `hybrid`. The hybrid arm takes the REST path (non-empty result); the
+  REST-empty→XML-RPC retry is observable only in the unit test above.
 
 ## Validation
 
