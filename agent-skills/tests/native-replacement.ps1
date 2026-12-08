@@ -157,7 +157,24 @@ function Test-NativeReplacement {
     $nestedLink = Join-Path $target 'nested-link'
     [IO.File]::WriteAllText((Join-Path $outside 'keep'), 'outside bytes')
     New-Item -ItemType $linkType -Path $nestedLink -Target $outside | Out-Null
-    Invoke-Standalone $installer 0 -Force
+    if ($windows) {
+        # A directory reparse point may be a mounted volume, so cleanup refuses it (ADR 0149).
+        Invoke-Standalone $installer 1 -Force
+        Assert-Contains $diagnostic "'$nestedLink' is on another mount"
+        [IO.Directory]::Delete($nestedLink)
+        Invoke-Standalone $installer 0 -Force
+        New-Item -ItemType $linkType -Path $nestedLink -Target $outside | Out-Null
+        Invoke-CheckedProcess $bzr $installArgs 10
+        Assert-Contains $diagnostic 'mount-free ownership'
+        $uninstallArgs = @('-NoProfile', '-NonInteractive', '-File', $installer, '-Agent',
+            'standard', '-Uninstall')
+        Invoke-CheckedProcess $pwsh $uninstallArgs 1
+        Assert-Contains $diagnostic 'uninstall: REFUSE'
+        Assert-Equal ([IO.File]::ReadAllText((Join-Path $nestedLink 'keep'))) 'outside bytes' 'junction kept'
+        [IO.Directory]::Delete($nestedLink)
+    } else {
+        Invoke-Standalone $installer 0 -Force
+    }
     Assert-Payload
     Assert-Equal ([IO.File]::ReadAllText((Join-Path $outside 'keep'))) 'outside bytes' 'nested link'
 
@@ -173,6 +190,20 @@ $faultStubs = {
     $realInheritance = ${function:Set-InstalledInheritance}
     $realRemove = ${function:Remove-ReplacementTree}
     $realOperation = ${function:Invoke-ReplacementOperation}
+    $realBoundary = ${function:Find-MountBoundary}
+
+    function Find-MountBoundary {
+        param($Path)
+        if (($fault -eq 'mount-inspect' -and $State -eq 'inspect') -or
+            ($fault -eq 'mount-discard' -and $State -eq 'discard_aside')) {
+            return (Join-Path $Path 'mounted')
+        }
+        if (($fault -eq 'mount-error' -and $State -eq 'inspect') -or
+            ($fault -eq 'mount-discard-error' -and $State -eq 'discard_aside')) {
+            throw 'injected mount check error'
+        }
+        & $realBoundary $Path
+    }
 
     function Invoke-ReplacementOperation {
         param($Context, $State)
@@ -334,7 +365,8 @@ function Test-Fault {
     $fixture = Join-Path $fixtureDir 'install.ps1'
     $body = "`$fault = '$FaultName'`n" + $faultStubs.ToString() + "`n# Entry point"
     [IO.File]::WriteAllText($fixture, $source.Replace('# Entry point', $body))
-    $warning = $FaultName -like 'inherit_*' -or $FaultName -in 'discard', 'discard_aside-unknown'
+    $warning = $FaultName -like 'inherit_*' -or
+        $FaultName -in 'discard', 'discard_aside-unknown', 'mount-discard', 'mount-discard-error'
     $exitCode = if ($warning) { 0 } else { 1 }
     Invoke-Standalone $fixture $exitCode -Force:($FaultName -in 'recheck-file', 'recheck-link')
     Assert-Contains $diagnostic $Message
@@ -387,6 +419,62 @@ function Test-Fault {
     Write-Output "ok - $FaultName"
 }
 
+function Test-UninstallMount {
+    param([string]$FaultName, [string]$Message)
+    $case = (New-Item -ItemType Directory -Path (Join-Path $testRoot $FaultName)).FullName
+    $env:BZR_SKILL_DEST_ROOT = $case
+    $dest = Join-Path $case '.agents/skills'
+    $target = Join-Path $dest $skill
+    [void][IO.Directory]::CreateDirectory($target)
+    [IO.File]::WriteAllText((Join-Path $target 'SKILL.md'), 'old')
+    [IO.File]::WriteAllText((Join-Path $target $sentinel), 'managed')
+    $stubs = {
+        $SkillNames = @('bzr-reference')
+        $realBoundary = ${function:Find-MountBoundary}
+        $realRemove = ${function:Remove-ReplacementTree}
+        function Find-MountBoundary {
+            param($Path)
+            $detached = (Split-Path -Leaf $Path).StartsWith('.bzr-skill.rm.')
+            if (($fault -eq 'uninstall-target' -and -not $detached) -or
+                ($fault -eq 'uninstall-aside' -and $detached)) {
+                return (Join-Path $Path 'mounted')
+            }
+            if ($fault -eq 'uninstall-aside-error' -and $detached) {
+                throw 'injected mount check error'
+            }
+            & $realBoundary $Path
+        }
+        function Remove-ReplacementTree {
+            param($Path)
+            if ($fault -eq 'uninstall-remove') { throw 'injected removal failure' }
+            & $realRemove $Path
+        }
+    }
+    $fixture = Join-Path $fixtureDir 'install.ps1'
+    $body = "`$fault = '$FaultName'`n" + $stubs.ToString() + "`n# Entry point"
+    [IO.File]::WriteAllText($fixture, $source.Replace('# Entry point', $body))
+    $expected = if ($FaultName -eq 'uninstall-clean') { 0 } else { 1 }
+    $arguments = @('-NoProfile', '-NonInteractive', '-File', $fixture, '-Agent', 'standard',
+        '-Uninstall')
+    Invoke-CheckedProcess $pwsh $arguments $expected
+    Assert-Contains ($output + $diagnostic) $Message
+    $detached = @(Get-ChildItem -Force -LiteralPath $dest -Filter '.bzr-skill.rm.*')
+    if ($FaultName -eq 'uninstall-target') {
+        Assert-Tree $target old
+        Assert-Equal $detached.Count 0 "$FaultName moved nothing"
+    } elseif ($FaultName -eq 'uninstall-clean') {
+        Assert-Tree $target absent
+        Assert-Equal $detached.Count 0 "$FaultName removed the detached copy"
+    } else {
+        Assert-Tree $target absent
+        Assert-Equal $detached.Count 1 "$FaultName retained the detached copy"
+        Assert-Tree $detached[0].FullName old
+        Assert-Contains $diagnostic "uninstall: ERROR retained $($detached[0].FullName)"
+        Assert-Equal $output.Contains('uninstall: removed') $false "$FaultName claims no removal"
+    }
+    Write-Output "ok - $FaultName"
+}
+
 $testRoot = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) (
             'bzr native replacement ' + [Guid]::NewGuid()))).FullName
 $savedDest = $env:BZR_SKILL_DEST_ROOT
@@ -430,6 +518,15 @@ try {
     Test-Fault discard discard_aside new absent old 'injected cleanup failure'
     Test-Fault discard_aside-unknown discard_aside new absent absent 'lost acknowledgement'
     Test-Fault clean_stage-unknown clean_stage old absent absent 'lost acknowledgement'
+    Test-Fault mount-inspect clean_stage old absent absent "mounted' is on another mount"
+    Test-Fault mount-error clean_stage old absent absent 'injected mount check error'
+    Test-Fault mount-discard discard_aside new absent old 'replacement committed; retained previous skill'
+    Test-Fault mount-discard-error discard_aside new absent old 'injected mount check error'
+    Test-UninstallMount uninstall-clean 'uninstall: removed'
+    Test-UninstallMount uninstall-target 'uninstall: REFUSE'
+    Test-UninstallMount uninstall-aside "mounted' is on another mount"
+    Test-UninstallMount uninstall-aside-error 'injected mount check error'
+    Test-UninstallMount uninstall-remove 'injected removal failure'
 } finally {
     $env:BZR_SKILL_DEST_ROOT = $savedDest
     $env:BZR_SKILL_TARBALL_URL = $savedArchive
