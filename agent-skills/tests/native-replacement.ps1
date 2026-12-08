@@ -184,7 +184,6 @@ function Test-NativeReplacement {
 # entry point, operation adapter and generated lookup in the execution path.
 $faultStubs = {
     $script:SourceCommitOverride = 'fixture'
-    $SkillNames = @('bzr-reference')
     $realMove = ${function:Move-ReplacementEntry}
     $realRead = ${function:Get-EntryAttributes}
     $realInheritance = ${function:Set-InstalledInheritance}
@@ -279,7 +278,6 @@ function Test-Staging {
     $target = [IO.Directory]::CreateDirectory((Join-Path $dest $skill)).FullName
     [IO.File]::WriteAllText((Join-Path $target 'SKILL.md'), 'old')
     $stubs = {
-        $SkillNames = @('bzr-reference')
         $script:SourceCommitOverride = 'fixture'
         $realReserve = ${function:New-ReplacementWorkspace}
         function New-ReplacementWorkspace {
@@ -419,6 +417,20 @@ function Test-Fault {
     Write-Output "ok - $FaultName"
 }
 
+# Uninstall finds what this shell's standalone install wrote; Windows PowerShell 5.1
+# writes its sentinel with a BOM and CRLF line endings (ADR 0154).
+function Test-DiscoveredUninstall {
+    $case = (New-Item -ItemType Directory -Path (Join-Path $testRoot 'discovered')).FullName
+    $env:BZR_SKILL_DEST_ROOT = $case
+    $target = Join-Path $case ".agents/skills/$skill"
+    Invoke-Standalone $installer 0
+    $uninstallArgs = @('-NoProfile', '-NonInteractive', '-File', $installer, '-Agent',
+        'standard', '-Uninstall')
+    Invoke-CheckedProcess $pwsh $uninstallArgs 0
+    Assert-Contains $output "uninstall: removed $target"
+    Assert-Equal (Test-Path -LiteralPath $target) $false 'discovered skill removed'
+}
+
 function Test-UninstallMount {
     param([string]$FaultName, [string]$Message)
     $case = (New-Item -ItemType Directory -Path (Join-Path $testRoot $FaultName)).FullName
@@ -427,9 +439,9 @@ function Test-UninstallMount {
     $target = Join-Path $dest $skill
     [void][IO.Directory]::CreateDirectory($target)
     [IO.File]::WriteAllText((Join-Path $target 'SKILL.md'), 'old')
-    [IO.File]::WriteAllText((Join-Path $target $sentinel), 'managed')
+    $owned = "managed-by: bzr-skill`ninstalled-skill: $skill`nsource-version: old`nsource-commit: old`n"
+    [IO.File]::WriteAllText((Join-Path $target $sentinel), $owned)
     $stubs = {
-        $SkillNames = @('bzr-reference')
         $realBoundary = ${function:Find-MountBoundary}
         $realRemove = ${function:Remove-ReplacementTree}
         function Find-MountBoundary {
@@ -485,6 +497,8 @@ try {
     $env:BZR_SKILL_REF = $null
     Test-NativeReplacement
     Write-Output 'ok - binary and standalone replacement, force policy and link refusal'
+    Test-DiscoveredUninstall
+    Write-Output 'ok - standalone uninstall discovers its own installation'
 
     $source = [IO.File]::ReadAllText($installer)
     $fixtureDir = (New-Item -ItemType Directory -Path (Join-Path $testRoot 'agent-skills')).FullName

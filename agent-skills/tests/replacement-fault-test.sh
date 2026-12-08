@@ -19,7 +19,7 @@ run_fixture() (
   # shellcheck source=/dev/null
   . "$work/installer.sh"
   unset BZR_SKILL_TARBALL_URL BZR_SKILL_REF
-  export SKILL_NAMES="$skill" SKILLS_SRC="$work/content"
+  export SKILLS_SRC="$work/content"
   export VERSION_FILE="$HERE/../VERSION" SOURCE_COMMIT_OVERRIDE=fixture
 
   mktemp() {
@@ -139,7 +139,8 @@ exercise() {
   if [ "$2" = existing ]; then
     mkdir "$target"
     printf 'old payload\n' >"$target/SKILL.md"
-    : >"$target/.bzr-skill-managed"
+    printf 'managed-by: bzr-skill\ninstalled-skill: %s\nsource-version: old\nsource-commit: old\n' \
+      "$skill" >"$target/.bzr-skill-managed"
   fi
   shift 2
   out=$(BZR_SKILL_DEST_ROOT="$root" run_fixture "$@" 2>&1) && rc=0 || rc=$?

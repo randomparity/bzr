@@ -11,23 +11,24 @@ and bumping the version are one change, not two.
 
 ## Skills
 
-The table lists the full `bzr skills install` bundle. The POSIX and PowerShell
-standalone installers install the six marked skills.
+`bzr skills install` and the POSIX and PowerShell standalone installers each
+install every skill in their payload ([ADR 0154](../docs/adr/0154-standalone-skill-inventory-from-payload.md)).
+A pinned or older standalone payload installs the skills it contains.
 
-| Skill | Standalone | Purpose |
-|-------|------------|---------|
-| `bzr-reference` | Yes | Command surface, `--json`, auth, and safe command use |
-| `bzr-setup` | Yes | Configure a Bugzilla server and credentials |
-| `bzr-file-bug` | Yes | File a well-formed bug |
-| `bzr-triage-bug` | Yes | Read before updating an existing bug |
-| `bzr-search-report` | Yes | Search and build a digest with `--json` and `jq` |
-| `bzr-bulk-triage` | Yes | Preview and update batches of bugs |
-| `bzr-dry-run-confirm` | — | Preview, verify, and apply a mutation |
-| `bzr-dependency-analysis` | — | Collect and visualize Bugzilla dependency graphs |
-| `bzr-project-manager-reporting` | — | Turn Bugzilla search results into a project report |
-| `bzr-release-readiness` | — | Report release progress, blockers, and missing evidence |
-| `bzr-release-tracking` | — | Track and reconcile bugs on a release milestone |
-| `bzr-weekly-status` | — | Compare weekly snapshots and summarize changes |
+| Skill | Purpose |
+|-------|---------|
+| `bzr-reference` | Command surface, `--json`, auth, and safe command use |
+| `bzr-setup` | Configure a Bugzilla server and credentials |
+| `bzr-file-bug` | File a well-formed bug |
+| `bzr-triage-bug` | Read before updating an existing bug |
+| `bzr-search-report` | Search and build a digest with `--json` and `jq` |
+| `bzr-bulk-triage` | Preview and update batches of bugs |
+| `bzr-dry-run-confirm` | Preview, verify, and apply a mutation |
+| `bzr-dependency-analysis` | Collect and visualize Bugzilla dependency graphs |
+| `bzr-project-manager-reporting` | Turn Bugzilla search results into a project report |
+| `bzr-release-readiness` | Report release progress, blockers, and missing evidence |
+| `bzr-release-tracking` | Track and reconcile bugs on a release milestone |
+| `bzr-weekly-status` | Compare weekly snapshots and summarize changes |
 
 ## Install
 
@@ -75,7 +76,11 @@ Standalone targets: `standard`/`bob`/`codex` → `~/.agents/skills`, `claude` �
 `~/.claude/skills`, `all` → both. Run with no `--agent` to be prompted (a
 terminal is required; the piped form must pass `--agent`). Other flags:
 `--dry-run`, `--force` (overwrite a foreign same-named folder), `--uninstall`,
-`--list`. Windows: `install.ps1` with the same options.
+`--list`. Windows: `install.ps1` with the same options. `--list` and `--uninstall`
+act on the skill folders in each destination whose `.bzr-skill-managed` file is a
+well-formed `bzr-skill` record naming that folder, whichever payload installed them.
+Install stops before writing anything when the payload holds an entry that is not a
+skill directory with a `SKILL.md` file.
 
 Run one installer at a time per destination. Force only permits replacing a foreign
 directory. Regular files and symlinks are refused. If a move has an uncertain
@@ -115,7 +120,8 @@ They require a POSIX environment, `sh`, Python 3.9+ (standard library only), `jq
 utilities, and `sha256sum` or `shasum`. Missing Python stops validation; installers do not provision it.
 Use the installed skill's absolute root and explicit interpreters as shown in its instructions.
 The compiled `bzr skills install` command provides the reporting programs; the operator provides
-these runtimes. Standalone installers retain six core skills and do not install reporting.
+these runtimes. Standalone installers deliver the same skill folders, including these
+programs, from their own payload.
 Live collection requires Bugzilla connectivity; processing existing evidence does not need a checkout or download.
 [ADR 0145](../docs/adr/0145-embedded-reporting-runtime.md) records ownership and the retained
 offline delivery contract. `make skills-test` exercises the installed reporting runtimes from
