@@ -239,6 +239,69 @@ pub(crate) fn backoff_delay(attempt: u32, retry_after: Option<Duration>) -> Dura
         None => base,
     }
 }
+/// Run `attempt` under the transient-retry policy and return the last
+/// response without checking its status.
+///
+/// A response is retried for 429/5xx only when `method` is safe: neither status
+/// proves a write was not applied, and bzr's PUT `Bug.update` is not
+/// effect-idempotent (#1016). A transport error is retried per
+/// [`should_retry_transport`]. An unknown method is unsafe. A builder whose
+/// body cannot be cloned gets one attempt. `retry_max` counts retries, so `0`
+/// means exactly one attempt.
+pub(crate) async fn send_with_retry_budget<F>(
+    builder: reqwest::RequestBuilder,
+    method: Option<&reqwest::Method>,
+    retry_max: u32,
+    mut attempt: F,
+) -> crate::error::Result<reqwest::Response>
+where
+    F: AsyncFnMut(reqwest::RequestBuilder) -> crate::error::Result<reqwest::Response>,
+{
+    let safe = method.is_some_and(reqwest::Method::is_safe);
+    let mut retries: u32 = 0;
+    loop {
+        let Some(this) = builder.try_clone() else {
+            return attempt(builder).await;
+        };
+        match attempt(this).await {
+            Ok(resp)
+                if retries < retry_max && should_retry_status(resp.status().as_u16(), safe) =>
+            {
+                let status = resp.status().as_u16();
+                let retry_after = resp
+                    .headers()
+                    .get(reqwest::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(parse_retry_after);
+                sleep_before_retry(retries, retry_after, &format!("HTTP {status}")).await;
+            }
+            Err(e) if retries < retry_max && is_transient(&e, safe) => {
+                sleep_before_retry(retries, None, &e.to_string()).await;
+            }
+            result => return result,
+        }
+        retries += 1;
+    }
+}
+
+/// Whether an error is a transient transport failure worth retrying for a
+/// request with the given method safety.
+fn is_transient(err: &crate::error::BzrError, safe: bool) -> bool {
+    matches!(err, crate::error::BzrError::Http(e) if should_retry_transport(e, safe))
+}
+
+/// Sleep for the backoff interval before the next retry, logging the reason.
+async fn sleep_before_retry(attempt: u32, retry_after: Option<Duration>, reason: &str) {
+    let delay = backoff_delay(attempt, retry_after);
+    tracing::warn!(
+        attempt = attempt + 1,
+        delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
+        reason,
+        "transient failure; retrying after backoff"
+    );
+    tokio::time::sleep(delay).await;
+}
+
 /// Cap applied to opportunistic XML-RPC retries triggered when a primary
 /// REST request succeeded with no rows. The full `REQUEST_TIMEOUT` is too
 /// generous here: REST already returned an answer, and a slow XML-RPC
