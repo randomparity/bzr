@@ -67,9 +67,11 @@ pub(crate) enum CommentAction {
     ///
     /// The comment body is resolved in this order of precedence:
     /// `--body "..."`, `--body-file PATH`, piped stdin, then
-    /// `$EDITOR` (when stdin is a terminal and no flag is set). A
-    /// value of `-` for `--body` or `--body-file` reads the body
-    /// from stdin (`echo text | bzr comment add 1 --body -`).
+    /// `$EDITOR` (when stdin is a terminal and no flag is set).
+    /// `$EDITOR` may carry arguments; quote a program path that
+    /// contains spaces. A value of `-` for `--body` or
+    /// `--body-file` reads the body from stdin
+    /// (`echo text | bzr comment add 1 --body -`).
     /// `--body` and `--body-file` are mutually exclusive. Empty
     /// bodies are rejected with exit code 7 (input validation).
     ///
@@ -95,7 +97,8 @@ pub(crate) enum CommentAction {
         /// A value of `-` reads the body from stdin. Mutually
         /// exclusive with `--body-file`. When both are omitted, bzr
         /// reads from stdin if it's piped, otherwise it opens
-        /// `$EDITOR` (or `vi` if `$EDITOR` is unset). Empty bodies
+        /// `$EDITOR` (or `vi` if `$EDITOR` is unset); quote an
+        /// `$EDITOR` program path that contains spaces. Empty bodies
         /// are rejected with exit code 7.
         #[arg(long, conflicts_with = "body_file")]
         body: Option<String>,
