@@ -43,7 +43,9 @@ keep both scripts runnable with no binary and no generator.
 
 - A fresh standalone install from a checkout installs the same skills as
   `bzr skills install` built from that checkout. This includes the reporting
-  skills; their runtimes stay operator-provided (ADR 0145).
+  skills; their runtimes stay operator-provided (ADR 0145). Standalone staging
+  leaves out each skill's direct `tests/` directory, as `build.rs` does (ADR 0151),
+  for the checkout and for pinned archives alike.
 - Pinning v0.5.0 now succeeds with five skills; it used to exit 1. Pinning v0.8.2
   now installs eight skills; it used to install six.
 - Uninstall now removes owned skills installed by the binary or from another ref.
