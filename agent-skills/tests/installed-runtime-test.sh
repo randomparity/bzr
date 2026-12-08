@@ -14,10 +14,6 @@ cd "$WORK/report project"
 "$WORK/bzr" skills install --agent standard --project "$PWD" >"$WORK/install.json"
 dependency="$PWD/.agents/skills/bzr-dependency-analysis/scripts"
 weekly="$PWD/.agents/skills/bzr-weekly-status/scripts"
-# Runtime proof never discovers installed test fixtures; packaging classification is separate.
-for skill in "${dependency%/scripts}" "${weekly%/scripts}"; do
-  [[ ! -d "$skill/tests" ]] || mv "$skill/tests" "$WORK/${skill##*/}-tests"
-done
 
 # The boundary fixture rejects unexpected calls; the installed collector owns traversal.
 cat >"$WORK/fixture-bzr" <<'SH'

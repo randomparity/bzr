@@ -34,6 +34,12 @@ ANALYZER = importlib.util.module_from_spec(ANALYZE_SPEC)
 ANALYZE_SPEC.loader.exec_module(ANALYZER)
 
 
+def collection_path(case: str) -> Path:
+    if case == "cycle":
+        return SKILL_ROOT / "reference" / "cycle.collection.json"
+    return FIXTURES / f"{case}.collection.json"
+
+
 class AnalyzerTestCase(unittest.TestCase):
     maxDiff = None
 
@@ -43,9 +49,7 @@ class AnalyzerTestCase(unittest.TestCase):
             input_path = root / "collection.json"
             output_path = root / "nested" / "analysis.json"
             if isinstance(collection, str):
-                input_path.write_bytes(
-                    (FIXTURES / f"{collection}.collection.json").read_bytes()
-                )
+                input_path.write_bytes(collection_path(collection).read_bytes())
             elif isinstance(collection, bytes):
                 input_path.write_bytes(collection)
             else:
@@ -75,7 +79,7 @@ class AnalyzerTestCase(unittest.TestCase):
         return output, json.loads(output)
 
     def load_collection(self, case):
-        return json.loads((FIXTURES / f"{case}.collection.json").read_text())
+        return json.loads(collection_path(case).read_text())
 
     def collection_with_isolated_nodes(self, count):
         collection = self.load_collection("branch")
