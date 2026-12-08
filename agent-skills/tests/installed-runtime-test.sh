@@ -27,11 +27,11 @@ fields=id,summary,status,resolution,assigned_to,last_change_time,blocks,depends_
 preflight="--server primary --json bug list --id 1 --limit 1 --offset 0"
 case "$*" in
 "$preflight --fields id --sort bug_id --order asc")
-  printf '{"schema_version":"3.0.10","data":[{"id":1}]}\n'
+  printf '{"schema_version":"4.0.0","data":[{"id":1}]}\n'
   ;;
 "--server primary --json bug view 1 --fields $fields")
   cat <<'JSON'
-{"schema_version":"3.0.10","data":{"id":1,"summary":"Installed <runtime>",
+{"schema_version":"4.0.0","data":{"id":1,"summary":"Installed <runtime>",
 "status":"NEW","resolution":"","assigned_to":"owner@example.test",
 "last_change_time":"2026-08-27T12:00:00Z","blocks":[],"depends_on":[]}}
 JSON
