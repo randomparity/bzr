@@ -254,6 +254,35 @@ for capture in empty whitespace multiple null wrong-type nul; do
   [[ ! -s "$WORK/rejected-fingerprint" ]]
 done
 cmp "$WORK/fingerprint-before" "$WORK/fingerprint-after"
+# The installed capture recipe refuses an imported paging offset before any collection.
+printf '%s\n' 'default_server="imported"' '[servers.imported]' \
+  'url="https://bugzilla.example.test"' 'api_mode="rest"' 'server_version="5.2"' \
+  >"$WORK/import.toml"
+"$WORK/bzr" --config "$WORK/import.toml" query save offset-import \
+  --from-url 'https://bugzilla.example.test/buglist.cgi?product=Example&offset=2' >/dev/null
+cp "$WORK/import.toml" "$WORK/import-saved.toml"
+"$WORK/bzr" --config "$WORK/import.toml" query show offset-import --json >"$WORK/offset-query.json"
+python3 - "$weekly/../SKILL.md" "$WORK/installed-capture.sh" <<'PYTHON'
+import re
+import sys
+from pathlib import Path
+
+text = Path(sys.argv[1]).read_text()
+match = re.search(r"^fingerprint_capture\(\) \{\n.*?^\}", text, re.M | re.S)
+assert match is not None
+Path(sys.argv[2]).write_text(match.group(0) + "\n")
+PYTHON
+offset_exit=0
+(
+  export SKILL_ROOT=${weekly%/scripts} VALIDATOR="$weekly/validate-json.sh"
+  export QUERY_DEFINITION="$WORK/offset-definition.json"
+  # shellcheck source=/dev/null
+  source "$WORK/installed-capture.sh"
+  fingerprint_capture "$WORK/offset-query.json"
+) >"$WORK/offset-fingerprint" 2>"$WORK/offset.err" || offset_exit=$?
+[[ "$offset_exit" -ne 0 && ! -s "$WORK/offset-fingerprint" ]]
+grep -q 'paging offset' "$WORK/offset.err"
+cmp "$WORK/import.toml" "$WORK/import-saved.toml"
 fingerprint=$(cat "$WORK/fingerprint-before")
 snapshot_root="$PWD/snapshots"
 mkdir -p "$snapshot_root/.staging"

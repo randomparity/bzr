@@ -70,7 +70,7 @@ PYTHON
 case "$privacy_status" in
 0) ;;
 3)
-  printf 'scope-fingerprint: private temporary storage unavailable\n' >&2
+  printf 'scope-fingerprint: private temporary storage unavailable\n' >&2 || exit 3
   exit 3
   ;;
 *) exit 4 ;;

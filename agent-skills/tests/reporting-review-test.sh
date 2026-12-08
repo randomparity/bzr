@@ -104,6 +104,45 @@ SKILL_ROOT=$(cd "$SCRIPTS/.." && pwd -P)
 CURRENT="$WORK/render.json" TEXT=$(cat "$WORK/text") \
 SKILL_ROOT="$SKILL_ROOT" VALIDATOR="$SCRIPTS/validate-json.sh" sh "$WORK/render.sh" >"$WORK/rendered"
 cmp "$WORK/render-expected" "$WORK/rendered"
+# Rendering applies the validator readiness precondition before any structured read.
+mkdir "$WORK/validator-directory"
+for validator in "$WORK/missing-validator" "$WORK/validator-directory"; do
+  expect_status 4 env CURRENT="$WORK/render.json" SKILL_ROOT="$SKILL_ROOT" \
+    VALIDATOR="$validator" sh "$WORK/render.sh"
+done
+
+# Owned inline includes resolve only the installed sibling, never a same-named project module.
+PINNED="$WORK/installed \"skill\" dir"
+mkdir -p "$PINNED/scripts" "$WORK/project"
+cp "$SCRIPTS/"*.sh "$SCRIPTS/"*.jq "$PINNED/scripts/"
+{
+  cat "$SCRIPTS/report-contract.jq"
+  printf 'def permitted_stream_keys: true;\n'
+} >"$WORK/project/report-contract.jq"
+printf 'def spreadsheet_text: "project";\ndef html_text: "project";\n' \
+  >"$WORK/project/safe-output.jq"
+mkdir "$WORK/report/.staging/project-shadowed"
+cp "$WORK/shadowed" "$WORK/report/.staging/project-shadowed/snapshot.json"
+(
+  cd "$WORK/project"
+  expect_status 2 sh "$PINNED/scripts/select-baseline.sh" "$WORK/shadowed" "$WORK/missing" '["id"]'
+  expect_status 2 sh "$PINNED/scripts/publish-run.sh" "$WORK/report" project-shadowed \
+    "$WORK/report/.staging/project-shadowed"
+  CURRENT="$WORK/render.json" SKILL_ROOT="$PINNED" VALIDATOR="$PINNED/scripts/validate-json.sh" \
+    sh "$WORK/render.sh" >"$WORK/rendered"
+  cmp "$WORK/render-expected" "$WORK/rendered"
+  mv "$PINNED/scripts/report-contract.jq" "$PINNED/scripts/safe-output.jq" "$WORK/"
+  expect_status 4 sh "$PINNED/scripts/select-baseline.sh" "$WORK/current" "$WORK/missing" '["id"]'
+  mkdir "$WORK/report/.staging/project-benign"
+  cp "$WORK/benign" "$WORK/report/.staging/project-benign/snapshot.json"
+  expect_status 2 sh "$PINNED/scripts/publish-run.sh" "$WORK/report" project-benign \
+    "$WORK/report/.staging/project-benign"
+  render_status=0
+  CURRENT="$WORK/render.json" SKILL_ROOT="$PINNED" VALIDATOR="$PINNED/scripts/validate-json.sh" \
+    sh "$WORK/render.sh" >"$WORK/rendered" 2>/dev/null || render_status=$?
+  [[ "$render_status" -ne 0 && ! -s "$WORK/rendered" ]]
+)
+[[ ! -e "$WORK/report/runs/project-shadowed" && ! -e "$WORK/report/runs/project-benign" ]]
 
 # Caller banners are benign executable-boundary behavior, not input data.
 real_python=$(command -v python3)
@@ -192,6 +231,16 @@ PRIVACY_PYTHON
       PRIVACY_READ_MARKER="$WORK/read-marker" sh "$SCRIPTS/scope-fingerprint.sh" <"$WORK/definition"
     [[ ! -e "$WORK/read-marker" ]]
   done
+  # A closed diagnostic stream cannot turn the privacy refusal into a generic failure.
+  closed_privacy() {
+    env TMPDIR="$WORK/acl-parent" PATH="$WORK/observe-bin:$PATH" \
+      REAL_CAT="$real_cat" REAL_PYTHON3="$real_python" PRIVACY_API="$WORK/privacy-api.py" \
+      PRIVACY_MODE=ownership-disabled PRIVACY_OBSERVATION="$WORK/observed" \
+      PRIVACY_READ_MARKER="$WORK/read-marker" sh "$SCRIPTS/scope-fingerprint.sh" \
+      <"$WORK/definition" 2>&-
+  }
+  expect_status 3 closed_privacy
+  [[ ! -e "$WORK/read-marker" ]]
   chmod -N "$WORK/acl-parent"
 fi
 printf 'reporting-review: publication, lookup, diagnostics, rendering, startup and privacy passed\n'

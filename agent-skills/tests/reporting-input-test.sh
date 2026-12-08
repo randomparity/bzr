@@ -165,13 +165,33 @@ root = Path(sys.argv[1])
 PYTHON
 expect_status 2 fingerprint_capture "$WORK/query-utf8"
 expect_status 2 fingerprint_capture "$WORK/query-number"
-# A file literally named '-' must remain distinct from valid input on stdin.
-printf '{"data":{"kind":"list"}}' >"$WORK/stdin"
-printf '{"data":{"kind":01}}' >"$WORK/-"
+# A file literally named '-' must remain distinct from a different valid definition on stdin.
+printf '{"data":{"kind":"list","product":["stdin"]}}' >"$WORK/stdin"
+printf '{"data":{"kind":"list","product":["file"]}}' >"$WORK/-"
 (
   cd "$WORK"
-  expect_status 2 fingerprint_capture - <"$WORK/stdin"
+  fingerprint_capture - <"$WORK/stdin" >"$WORK/dash-hash"
 )
+python3 - "$WORK/dash-hash" <<'PYTHON'
+import hashlib
+import sys
+from pathlib import Path
+
+expected = hashlib.sha256(b'{"kind":"list","product":["file"]}').hexdigest()
+assert Path(sys.argv[1]).read_text().strip() == expected
+PYTHON
+# A retained imported paging offset is refused before collection; zero offsets are page-independent.
+for offset in 2 abc; do
+  printf '{"data":{"kind":"url","product":["E"],"raw_params":[["offset","0"],["offset","%s"]]}}' \
+    "$offset" >"$WORK/query-offset"
+  cp "$WORK/query-offset" "$WORK/query-offset-saved"
+  expect_status 5 fingerprint_capture "$WORK/query-offset"
+  cmp "$WORK/query-offset" "$WORK/query-offset-saved"
+done
+printf '{"data":{"kind":"url","product":["E"],"raw_params":[["offset","00"],["x","1"]]}}' \
+  >"$WORK/query-zero-offset"
+fingerprint_capture "$WORK/query-zero-offset" >"$WORK/zero-offset-hash"
+[[ $(cat "$WORK/zero-offset-hash") =~ ^[a-f0-9]{64}$ ]]
 
 # A valid snapshot with a malformed byte/number is otherwise accepted by jq's domain reader.
 printf '{"data":[{"id":1,"summary":"exact","status":"NEW","resolution":""}]}' >"$WORK/bugs"
@@ -215,6 +235,10 @@ done
 BUGS="$WORK/bugs" sh "$WORK/build-recipe.sh"
 sh "$WORK/compare-recipe.sh"
 jq -e '.baseline == true' "$STAGING_DIR/comparison.json" >/dev/null
+# The comparison precheck never compiles a same-named module from the working directory.
+mkdir "$WORK/project"
+printf 'def project_module_loaded\n' >"$WORK/project/report-contract.jq"
+(cd "$WORK/project" && sh "$WORK/compare-recipe.sh")
 python3 - "$WORK" <<'PYTHON'
 import sys
 from pathlib import Path
@@ -259,6 +283,24 @@ for input in "$WORK"/snapshot-*; do
   [[ ! -e "$WORK/report/latest" && ! -e "$WORK/report/runs/${input##*/}" ]]
 done
 expect_status 1 sh "$SCRIPTS/select-baseline.sh" "$WORK/current" "$WORK/empty-history" '["id"]'
+# A listed run whose own lookup fails is inaccessible history, never no-match or a fallback.
+cp "$WORK/current" "$STAGING_DIR/snapshot.json"
+unreachable=$(printf '%040d' 0 | tr 0 z)
+mkdir -p "$WORK/long/report/runs/a" "$WORK/long/report/runs/$unreachable"
+jq '.created_at="2026-08-21T12:00:00Z"' "$WORK/current" >"$WORK/long/report/runs/a/snapshot.json"
+cp "$WORK/current" "$WORK/long/report/runs/$unreachable/snapshot.json"
+runs_length=$(($(getconf PATH_MAX /) - 20))
+runs_suffix=/long/report/runs
+padding=$((runs_length - ${#WORK} - ${#runs_suffix}))
+long_report="$WORK/long$(printf "%0${padding}d" 0 | tr 0 /)/report"
+[[ ${#long_report} -eq $((runs_length - 5)) ]]
+for history in mixed alone; do
+  [[ "$history" != alone ]] || rm -r "$WORK/long/report/runs/a"
+  rm -f "$STAGING_DIR/comparison.json"
+  expect_status 3 sh "$SCRIPTS/select-baseline.sh" "$WORK/current" "$long_report/runs" '["id"]'
+  expect_status 3 env SNAPSHOT_ROOT="$long_report" sh "$WORK/compare-recipe.sh"
+  [[ ! -s "$STAGING_DIR/comparison.json" ]]
+done
 
 # Runtime and tool boundaries are mocked, never the byte/domain logic.
 mkdir "$WORK/runtime"

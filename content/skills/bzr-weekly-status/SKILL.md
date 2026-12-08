@@ -49,11 +49,12 @@ bzr query run core-weekly \
   --limit 100 --paginate --json
 ```
 
-Do not let a saved or imported row limit truncate a completeness-required report: inspect `query
-show`, supply a positive page size with `--limit 100 --paginate` even when the saved limit is absent
-or zero, and fail rather than claiming completeness when
-the server response is partial or inaccessible. Use `bzr bug history <id> --json` or `bug view`
-only for bounded IDs whose change cannot be established from the snapshots.
+Do not let a saved or imported row limit or offset truncate a completeness-required report: run the
+step 2 definition capture before collecting (it refuses a retained nonzero `offset`), supply a
+positive page size with `--limit 100 --paginate` even when the saved limit is absent or zero, and
+fail rather than claiming completeness when the server response is partial or inaccessible. Use
+`bzr bug history <id> --json` or `bug view` only for bounded IDs whose change cannot be established
+from the snapshots.
 
 ## 2. Build snapshot version 1
 
@@ -79,7 +80,10 @@ fingerprint_capture() {
   sh "$VALIDATOR" "$capture" || return $?
   jq -se 'if length == 1 and (.[0] | type == "object") and
       (.[0].data | type == "object") then .[0].data
-    else error("query show must contain exactly one definition object") end' \
+    else error("query show must contain exactly one definition object") end |
+    if any(.raw_params[]?; .[0] == "offset" and (.[1] | test("^0+$") | not))
+    then error("saved query retains a paging offset; save a page-independent query")
+    else . end' \
     -- "$capture" > "$QUERY_DEFINITION" || return $?
   sh "$SKILL_ROOT/scripts/scope-fingerprint.sh" < "$QUERY_DEFINITION" || return $?
 }
@@ -92,7 +96,9 @@ from its newly created directory and verifies owner/mode and volume ownership; f
 before query bytes are written. It does not change the temporary parent or install runtimes.
 
 The helper sorts object keys and membership arrays and omits volatile display metadata, the human name, and source URL. The agent never
-implements URL parsing itself.
+implements URL parsing itself. Capture the definition before collecting: an imported `offset` other
+than zero would start pagination after the first matches, so the capture refuses it (status 5)
+without changing the saved query. Save a page-independent query instead.
 
 Collect canonical report fields, overriding saved exclusions for this invocation without changing
 its saved definition. Check success before building; a failed/empty output file is not an empty bug set:
@@ -143,9 +149,9 @@ scope fingerprint are equal and the old field set contains every field required 
 set -eu
 validate_snapshot_file() {
   [ -f "$VALIDATOR" ] && [ -r "$VALIDATOR" ] || return 4
+  modules=$(jq -n --arg dir "$SKILL_ROOT/scripts" '$dir') || return 4
   sh "$VALIDATOR" "$1" || return $?
-  jq --stream -en -L "$SKILL_ROOT/scripts" '
-    include "report-contract";
+  jq --stream -en "include \"report-contract\" {search: $modules};"'
     reduce inputs as $event (true; . and ($event | permitted_stream_keys))
   ' -- "$1" > /dev/null || return $?
 }
@@ -232,13 +238,16 @@ Treat Bugzilla strings as untrusted:
 - For HTML, escape text and attributes; generate links only after parsing and accepting `http` or
   `https`. Never concatenate Bugzilla text into markup.
 
-Load the installed escaping module with an explicit lookup directory, for example:
+Load the installed escaping module from a pinned search path, so a same-named module in the project
+directory is never used, for example:
 
 ```sh
+[ -f "$VALIDATOR" ] && [ -r "$VALIDATOR" ] || exit 4
+modules=$(jq -n --arg dir "$SKILL_ROOT/scripts" '$dir') || exit 4
 sh "$VALIDATOR" "$CURRENT" || exit $?
-jq -r -L "$SKILL_ROOT/scripts" 'include "safe-output"; .bugs[].summary | spreadsheet_text' \
+jq -r "include \"safe-output\" {search: $modules};"' .bugs[].summary | spreadsheet_text' \
   -- "$CURRENT" || exit $?
-jq -r -L "$SKILL_ROOT/scripts" 'include "safe-output"; .bugs[].summary | html_text' \
+jq -r "include \"safe-output\" {search: $modules};"' .bugs[].summary | html_text' \
   -- "$CURRENT" || exit $?
 ```
 
@@ -266,8 +275,7 @@ report it and never delete an older run.
 
 ## Demonstration
 
-From the repository, `tools/record-demo.sh --weekly-status` records a real two-run workflow against
-the functional Bugzilla container. Its driver installs this skill, collects a baseline, executes the
-shipped fingerprint, snapshot-builder, publisher, baseline-selector, and comparator helpers, changes
-one seeded bug, then publishes and displays the comparison. The script renders
-`docs/assets/bzr-weekly-status-demo.gif` when `asciinema` and `agg` are available.
+The repository's `tools/record-demo.sh --weekly-status` recording predates these installed helper
+contracts and is not yet verified against them; do not treat it as a compatibility check for this
+installed workflow. It renders `docs/assets/bzr-weekly-status-demo.gif` when `asciinema` and `agg`
+are available.
