@@ -7,7 +7,7 @@ Architecture: `Containment::follow_stop` (Unix lifecycle) consumes a pending sto
 helper group leader, returns the terminal to bzr's group, stops bzr's own process group, and on
 continuation re-hands the terminal and continues the helper. `collect` polls it each iteration and
 subtracts the returned interval from elapsed time. Spec:
-`docs/workflow/specs/2026-12-07-helper-job-control-1132-design.md`; decision: ADR 0146.
+`docs/workflow/specs/2026-12-07-helper-job-control-1132-design.md`; decision: ADR 0148.
 
 Tech stack: Rust 1.89 (MSRV, `rust-toolchain.toml`), `rustix =1.1.6` (`fs`, `process`,
 `termios`), `libc =0.2.183`, tokio current-thread runtime; Python 3 functional fixture.
