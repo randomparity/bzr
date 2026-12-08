@@ -79,8 +79,8 @@ change does not edit `src/skills/embedded_tests.rs`.
   `source-version` and `source-commit` present with ASCII values;
   `managed-by` equal to `bzr-skill` and `installed-skill` equal to the
   directory's name. The scripts also reject any line with a character outside
-  printable ASCII (NUL excepted in the POSIX reader, as in the binary), which is
-  stricter than the binary and only narrows removal.
+  printable ASCII, NUL included, which is stricter than the binary and only
+  narrows removal. Keys compare case-sensitively, as in the binary.
   Every bzr installer since v0.5.0, and the binary, writes
   such a sentinel, so a skill installed by `bzr skills install` or from another
   ref is found the same way.

@@ -173,12 +173,12 @@ function Test-SentinelOwns {
     # its culture-aware string overload treats U+FEFF as ignorable, matching every string.
     if ($text.Length -gt 0 -and [int]$text[0] -eq 0xFEFF) { $text = $text.Substring(1) }
     $lines = $text -split "`n"
-    $fields = @{}
+    $fields = [Collections.Generic.Dictionary[string, string]]::new([StringComparer]::Ordinal)
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $line = $lines[$i]
         $last = $i -eq $lines.Count - 1
         if ($last -and $line -eq '') { break }
-        if ($line.EndsWith("`r")) {
+        if ($line.EndsWith([string][char]13, [StringComparison]::Ordinal)) {
             if ($last) { return $false }
             $line = $line.Substring(0, $line.Length - 1)
         }
@@ -187,8 +187,10 @@ function Test-SentinelOwns {
         if ($fields.ContainsKey($key)) { return $false }
         $fields[$key] = $Matches[2]
     }
-    return ($fields['managed-by'] -ceq 'bzr-skill' -and $fields['installed-skill'] -ceq $Skill -and
-        [bool]$fields['source-version'] -and [bool]$fields['source-commit'])
+    foreach ($key in 'managed-by', 'installed-skill', 'source-version', 'source-commit') {
+        if (-not $fields.ContainsKey($key)) { return $false }
+    }
+    return ($fields['managed-by'] -ceq 'bzr-skill' -and $fields['installed-skill'] -ceq $Skill)
 }
 
 # Return the bzr-owned skills in one destination, in ordinal order.

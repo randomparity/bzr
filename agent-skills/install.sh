@@ -172,13 +172,14 @@ payload_skills() {
 }
 
 # Succeed when $1/$SENTINEL passes the binary's sentinel reader for skill $2
-# (src/skills/installer.rs parse_sentinel). Lines with other non-printable bytes
-# are also rejected, which only narrows what uninstall may remove; awk passes NUL,
-# which the binary's reader also accepts.
+# (src/skills/installer.rs parse_sentinel). A NUL byte (which some awks cut a
+# line at) or any other non-printable byte is also rejected, which only narrows
+# what uninstall may remove.
 sentinel_owns() {
   sentinel="$1/$SENTINEL"
   [ -f "$sentinel" ] && [ ! -L "$sentinel" ] || return 1
   size=$(wc -c <"$sentinel") && [ "$size" -le 16384 ] || return 1
+  [ "$(tr -d '\000' <"$sentinel" | wc -c)" -eq "$size" ] || return 1
   case $(tail -c 1 "$sentinel" | od -An -tx1) in *0d*) return 1 ;; esac
   SKILL="$2" LC_ALL=C awk '
     NR == 1 { sub(/^\357\273\277/, "") }
