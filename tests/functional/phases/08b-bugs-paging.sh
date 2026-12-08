@@ -81,6 +81,74 @@ test_begin "bug-list-sort-bug-id-order-asc" "bug list --sort bug_id --order asc"
 run_bzr bug list --whiteboard "$_PGMARK" --sort bug_id --order asc
 if assert_success && assert_json '[.[].id][0]' "$P1" && assert_json '[.[].id][-1]' "$P3"; then test_pass; fi
 
+# #1017: the typed order reaches the server over explicit XML-RPC, without
+# credentials, and on the Hybrid empty-REST fallback. Summaries are chosen so
+# the expected order matches neither ascending nor descending bug id: a
+# summary tie (S1, S3) must be broken by the bug_id tie-breaker.
+_SOMARK="sorttest$$x${RANDOM}"
+S1=$(make_bug --marker "$_SOMARK" "${_PG_CREATE[@]}" --summary "sort b")
+S2=$(make_bug --marker "$_SOMARK" "${_PG_CREATE[@]}" --summary "sort a")
+S3=$(make_bug --marker "$_SOMARK" "${_PG_CREATE[@]}" --summary "sort b")
+_SO_DESC="$S1,$S3,$S2"
+_SO_ASC="$S2,$S1,$S3"
+_SO_IDS='[.[].id] | map(tostring) | join(",")'
+
+test_begin "bug-list-rest-sort-summary-desc-breaks-ties-by-id" "REST --sort short_desc desc breaks ties by bug id"
+run_bzr --api rest bug list --whiteboard "$_SOMARK" --sort short_desc --order desc
+if assert_success && assert_json "$_SO_IDS" "$_SO_DESC"; then test_pass; fi
+
+test_begin "bug-list-xmlrpc-sort-summary-desc-breaks-ties-by-id" "XML-RPC --sort short_desc desc breaks ties by bug id"
+run_bzr --api xmlrpc bug list --whiteboard "$_SOMARK" --sort short_desc --order desc
+if assert_success && assert_json "$_SO_IDS" "$_SO_DESC"; then test_pass; fi
+
+test_begin "bug-list-xmlrpc-sort-summary-asc" "XML-RPC --sort short_desc asc"
+run_bzr --api xmlrpc bug list --whiteboard "$_SOMARK" --sort short_desc --order asc
+if assert_success && assert_json "$_SO_IDS" "$_SO_ASC"; then test_pass; fi
+
+test_begin "bug-list-xmlrpc-sort-orders-across-pages" "XML-RPC sorted --paginate keeps order across pages"
+run_bzr --api xmlrpc bug list --whiteboard "$_SOMARK" --sort short_desc --order desc --paginate --limit 2
+if assert_success && assert_json "$_SO_IDS" "$_SO_DESC"; then test_pass; fi
+
+test_begin "bug-list-xmlrpc-sort-anonymous" "XML-RPC --sort without credentials"
+run_bzr --server public --api xmlrpc bug list --whiteboard "$_SOMARK" --sort short_desc --order desc
+if assert_success && assert_json "$_SO_IDS" "$_SO_DESC"; then test_pass; fi
+
+# REST search answers empty through this fixture, so Hybrid must fall back to
+# the live XML-RPC endpoint, which only returns the expected order if bzr
+# forwarded it.
+_SO_RUNTIME=$(container_runtime)
+_SO_CONTAINER=$(bugzilla_container_name)
+_SO_REMOTE=/var/www/html/bugzilla/rest-empty-search.cgi
+_SO_READY=0
+if with_runtime_environment "$_SO_RUNTIME" cp "$SCRIPT_DIR/fixtures/rest-empty-search.cgi" \
+    "$_SO_CONTAINER:$_SO_REMOTE" &&
+    with_runtime_environment "$_SO_RUNTIME" exec "$_SO_CONTAINER" chmod 755 "$_SO_REMOTE"; then
+    _SO_READY=1
+fi
+
+test_begin "bug-list-hybrid-fallback-sort-profile" "configure authenticated REST-empty search fixture"
+run_bzr config set-server sort-fallback --url "$BZ_URL/rest-empty-search.cgi" \
+    --api-key "$API_KEY" --auth-method query_param --email "$ADMIN_EMAIL"
+if assert_success; then test_pass; fi
+
+for _so_actor in authenticated anonymous; do
+    _SO_ARGS=(--server-url "$BZ_URL/rest-empty-search.cgi")
+    if [[ $_so_actor == authenticated ]]; then
+        _SO_ARGS=(--server sort-fallback)
+        test_begin "bug-list-hybrid-fallback-sort-authenticated" "Hybrid empty-REST fallback forwards --sort with auth"
+    else
+        test_begin "bug-list-hybrid-fallback-sort-anonymous" "Hybrid empty-REST fallback forwards --sort anonymously"
+    fi
+    if [[ $_SO_READY -eq 1 ]]; then
+        run_bzr -v "${_SO_ARGS[@]}" --api hybrid --retry 0 bug list --whiteboard "$_SOMARK" \
+            --sort short_desc --order desc
+        if assert_success && assert_stderr_contains "retrying via XML-RPC" &&
+            assert_json "$_SO_IDS" "$_SO_DESC"; then test_pass; fi
+    else
+        test_fail "could not install REST-empty search fixture"
+    fi
+done
+
 # Discriminating filter: this run's own bug is present, the foreign-marker bug
 # is absent — proving --whiteboard actually filters rather than returning all.
 test_begin "filter-isolates-own-fixture-present-from-foreign-absent" "filter isolates own fixture (present) from foreign (absent)"
@@ -107,5 +175,6 @@ run_bzr bug list --version "$_VVA"
 if assert_success && assert_json_exists ".[] | select(.id==$VBA)" &&
     assert_json "[.[] | select(.id==$VBB)] | length" "0"; then test_pass; fi
 
+unset _SOMARK S1 S2 S3 _SO_DESC _SO_ASC _SO_IDS _SO_RUNTIME _SO_CONTAINER _SO_REMOTE _SO_READY _SO_ARGS _so_actor
 unset _PGMARK _PGOTHER _PG_CREATE _PG_PAGE_COUNT P1 P3 PX _VPA _VPB _VVA _VVB VBA VBB
 echo ""
