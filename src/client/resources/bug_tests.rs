@@ -2100,8 +2100,9 @@ async fn quicksearch_transport_error_omits_query_from_error_and_retry_warning() 
 // ── #1053: one chart order across REST, XML-RPC and Hybrid fallback ──
 
 /// Positive product, negated status, explicit-substring whiteboard, and a
-/// non-default order with its tie-breaker. Status precedes whiteboard in `FIELD_MAPPINGS`, so this is the shape
-/// whose chart numbering used to differ between the transports.
+/// non-default order with its tie-breaker. Status precedes whiteboard in
+/// `FIELD_MAPPINGS`, so this is the shape whose chart numbering used to differ
+/// between the transports.
 fn mixed_chart_params() -> SearchParams {
     SearchParams {
         product: vec!["P".into()],
