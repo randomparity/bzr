@@ -15,8 +15,10 @@ ADR: `docs/adr/0154-standalone-skill-inventory-from-payload.md`.
 
 This plan implements the operator-selected options P1-A, P2-A, P3-A (2026-12-08).
 
-Expected implementation size: 300–420 changed lines (M) — ~60 install.sh, ~60 install.ps1,
-~180 fixtures and assertions in two suites, ~40 compat/native/functional, ~30 docs.
+Expected implementation size: about 790 changed lines (corrected after the build from 300–420) —
+~130 install.sh, ~135 install.ps1, ~350 fixtures and assertions in two suites, ~140
+compat/native/fault/functional, ~50 docs. The first estimate counted additions only and missed
+that the malformed-payload and discovery fixtures are written once per suite. Scope is unchanged.
 
 ## Global Constraints
 
