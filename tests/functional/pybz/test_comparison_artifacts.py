@@ -42,9 +42,10 @@ class SourceStateTests(unittest.TestCase):
             self.assertNotEqual(initial, artifacts.input_digest(root))
             file.write_bytes(b"one")
             extra = source / "odd\nname"
-            (root / ".gitignore").write_text("odd*\n")
             extra.write_bytes(b"")
             self.assertNotEqual(initial, artifacts.input_digest(root))
+            (root / ".gitignore").write_text("odd*\n")
+            self.assertEqual(initial, artifacts.input_digest(root))
             extra.unlink()
             self.assertEqual(initial, artifacts.input_digest(root))
             file.unlink()
@@ -481,7 +482,6 @@ class SnapshotTests(unittest.TestCase):
                 ".cargo/mutants.toml",
                 "rust-toolchain.toml",
                 "src/a.rs",
-                "src/gen.rs",
                 "src/new.rs",
             ],
         )
@@ -506,6 +506,10 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(os.readlink(self.snapshot / "src/inside"), "a.rs")
         for name, make in (
             ("escape", lambda p: p.symlink_to("../../secret")),
+            (
+                "chain",
+                lambda p: (p.symlink_to("up/.."), (p.parent / "up").symlink_to("..")),
+            ),
             ("nested", lambda p: subprocess.run(["git", "init", "-q", p], check=True)),
         ):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as fresh:
@@ -513,7 +517,10 @@ class SnapshotTests(unittest.TestCase):
                 make(path)
                 with self.assertRaisesRegex(ValueError, "build input"):
                     artifacts.capture(self.root, self.revision, Path(fresh))
-                shutil.rmtree(path) if path.is_dir() else path.unlink()
+                shutil.rmtree(
+                    path
+                ) if path.is_dir() and not path.is_symlink() else path.unlink()
+                (path.parent / "up").unlink(missing_ok=True)
 
     def test_edit_during_capture_fails(self):
         live = self.root / "src/a.rs"

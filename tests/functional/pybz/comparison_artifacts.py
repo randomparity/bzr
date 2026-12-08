@@ -48,7 +48,16 @@ def checkout_root():
 
 def input_names(root):
     listed = subprocess.check_output(
-        ["git", "ls-files", "-cz", "--others", "--", *BUILD_INPUTS], cwd=root
+        [
+            "git",
+            "ls-files",
+            "-cz",
+            "--others",
+            "--exclude-standard",
+            "--",
+            *BUILD_INPUTS,
+        ],
+        cwd=root,
     ) + subprocess.check_output(
         ["git", "ls-files", "-cz", "--", *TRACKED_BUILD_INPUTS], cwd=root
     )
@@ -98,11 +107,7 @@ def copy_executable(source, destination):
 def copy_entry(source, destination, name):
     info = os.lstat(source)
     if stat.S_ISLNK(info.st_mode):
-        link = os.readlink(source)
-        resolved = os.path.normpath(os.path.join(os.path.dirname(name), link))
-        if os.path.isabs(link) or resolved == ".." or resolved.startswith("../"):
-            raise ValueError(f"build input link leaves the snapshot: {name} -> {link}")
-        os.symlink(link, destination)
+        os.symlink(os.readlink(source), destination)
     elif stat.S_ISREG(info.st_mode):
         with open(source, "rb") as stream:
             write_new(destination, stream, 0o700 if info.st_mode & 0o111 else 0o600)
@@ -121,6 +126,13 @@ def capture(root, revision, snapshot):
         destination = snapshot / os.fsdecode(name)
         destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         copy_entry(source, destination, os.fsdecode(name))
+    contained = snapshot.resolve()
+    for name in names:
+        copied = snapshot / os.fsdecode(name)
+        if copied.is_symlink() and not copied.resolve().is_relative_to(contained):
+            raise ValueError(
+                f"build input link leaves the snapshot: {os.fsdecode(name)}"
+            )
     git = snapshot / ".git"
     for directory in (git, git / "objects", git / "refs"):
         directory.mkdir(mode=0o700)
@@ -312,8 +324,6 @@ def builder_image(runtime, image, platform):
 
 
 def builder_command(runtime, root, source, platform, image_id, version, revision):
-    if ":" in str(source):
-        raise ValueError(f"snapshot path {source} cannot be mounted; set TMPDIR")
     cache = (
         "bzr-compare-"
         + hashlib.sha256(

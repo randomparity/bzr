@@ -175,7 +175,7 @@ host bzr configuration directory is still shared with the sidecar, as before.
 
 On macOS, keep Docker Desktop or the Podman machine running with `/tmp` shared. The
 first incompatible executable triggers a rebuild from a snapshot of the working
-sources: tracked and untracked files under `Makefile`,
+sources: tracked and untracked, non-ignored files under `Makefile`,
 `tests/functional/pybz/native-release.mk`, `Cargo.toml`, `Cargo.lock`,
 `rust-toolchain.toml`, `build.rs`, `src`, `content`, `schemas` and `xtask`, tracked
 files under `.cargo`, and the current commit ID. Other checkout files, untracked
