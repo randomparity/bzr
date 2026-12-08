@@ -1,7 +1,6 @@
 """Prepare and verify the two executables used by one comparison invocation."""
 
 import errno
-import filecmp
 import hashlib
 import json
 import os
@@ -40,6 +39,16 @@ SNAPSHOT_MOUNT = "/src"
 def output(*args, cwd=None):
     value = subprocess.check_output(args, cwd=cwd).decode()
     return value[:-1] if value.endswith("\n") else value
+
+
+def container(args, operation, remedy, **kwargs):
+    """Run a container command; on failure name the operation and its remedy."""
+    try:
+        return subprocess.run(args, check=True, **kwargs)
+    except subprocess.CalledProcessError as error:
+        raise ValueError(
+            f"{operation} failed with exit status {error.returncode}; {remedy}"
+        ) from None
 
 
 def checkout_root():
@@ -161,18 +170,21 @@ def local_probe(binary):
 
 def sidecar_probe(runtime, sidecar, binary):
     """Send bytes, not host paths: the sidecar's /work mount is writable."""
+    remedy = f"check that {runtime} and the sidecar {sidecar} are running, then rerun"
     with open(binary, "rb") as stream:
-        subprocess.run(
+        container(
             [runtime, "exec", "-i", sidecar, "sh", "-c", SIDECAR_PUBLISH],
+            f"copying bzr into {sidecar}",
+            remedy,
             stdin=stream,
-            check=True,
         )
     with open(__file__, "rb") as script:
-        probe = subprocess.run(
+        probe = container(
             [runtime, "exec", "-i", sidecar, "python", "-", "probe"],
+            f"probing bzr inside {sidecar}",
+            remedy,
             stdin=script,
             stdout=subprocess.PIPE,
-            check=True,
         )
     return json.loads(probe.stdout)
 
@@ -312,10 +324,11 @@ def builder_image(runtime, image, platform):
 
     found = inspect()
     if found is None or found[1:] != [platform]:
-        subprocess.run(
+        container(
             [runtime, "pull", "--platform", platform, image],
+            f"pulling builder image {image} for {platform}",
+            "allow registry access or pull the image manually, then rerun",
             stdout=sys.stderr,
-            check=True,
         )
         found = inspect()
     if found is None:
@@ -384,8 +397,12 @@ def linux_release(runtime, sidecar, root, source, revision, destination):
         runtime, root, source, platform, builder, version, revision
     )
     with open(__file__, "rb") as script:
-        built = subprocess.run(
-            command, stdin=script, stdout=subprocess.PIPE, check=True
+        built = container(
+            command,
+            f"building bzr for {platform}",
+            "fix the Cargo or builder diagnostics above, then rerun",
+            stdin=script,
+            stdout=subprocess.PIPE,
         ).stdout
     with tempfile.TemporaryFile() as stream:
         stream.write(built)
@@ -400,7 +417,7 @@ def version_of(binary):
     return version
 
 
-def rebuild(runtime, sidecar, stage, selected, candidate):
+def rebuild(runtime, sidecar, stage):
     """Build both executables from one snapshot and stage them privately."""
     root = checkout_root()
     host = stage / "host-bzr"
@@ -408,21 +425,9 @@ def rebuild(runtime, sidecar, stage, selected, candidate):
     with tempfile.TemporaryDirectory(prefix="source-", dir=stage) as snapshot:
         source = Path(snapshot)
         capture(root, revision, source)
-        if os.environ.get("BZR_COMPARE_BIN"):
-            with tempfile.TemporaryDirectory(prefix="native-", dir=stage) as target:
-                reference = native_release(root, target, source)
-                if not filecmp.cmp(reference, candidate, shallow=False):
-                    raise ValueError(
-                        f"{selected} cannot run in {sidecar} and cannot be verified as this "
-                        "checkout's native release; unset BZR_COMPARE_BIN or use a compatible host"
-                    )
-            candidate.rename(host)
-        else:
-            native = native_release(
-                root, root / "target" / "bzr-compare-native", source
-            )
-            # A fresh inode preserves macOS executable-signature validity.
-            copy_executable(native, host)
+        native = native_release(root, root / "target" / "bzr-compare-native", source)
+        # A fresh inode preserves macOS executable-signature validity.
+        copy_executable(native, host)
         expected = version_of(host)
         if not expected.endswith(f" ({revision[:8]})"):
             raise ValueError(
@@ -444,10 +449,28 @@ def prepare(runtime, sidecar, stage, selected):
         return
     candidate = stage / "selected-bzr"
     copy_executable(selected, candidate)
-    expected = version_of(candidate)
+    try:
+        expected = version_of(candidate)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        if isinstance(error, OSError):
+            reason = error.strerror
+        elif isinstance(error, subprocess.CalledProcessError):
+            reason = f"exit status {error.returncode}"
+        else:
+            reason = "no bzr version string"
+        raise ValueError(
+            f"{selected} did not report a bzr version on this host ({reason}); select a bzr "
+            "executable built for this host, or unset BZR_COMPARE_BIN to use the checkout build"
+        ) from None
     kind, result = sidecar_probe(runtime, sidecar, candidate)
+    if kind == "incompatible" and os.environ.get("BZR_COMPARE_BIN"):
+        raise ValueError(
+            f"{selected} cannot run in {sidecar} ({result}); unset BZR_COMPARE_BIN to build "
+            "this checkout for both locations, or run the selected release on a compatible "
+            "Linux host"
+        )
     if kind == "incompatible":
-        expected = rebuild(runtime, sidecar, stage, selected, candidate)
+        expected = rebuild(runtime, sidecar, stage)
         kind, result = sidecar_probe(runtime, sidecar, linux)
     else:
         candidate.rename(host)

@@ -7,7 +7,7 @@ The current runner copies the host executable for each invocation. A macOS relea
 fails when Linux executes it. ADRs 0044 and 0050 govern the existing network topology.
 
 The sidecar is network-facing and mounts the run's configuration directory read-write at
-`/work`. The host executable, the staged bytes, any native reference build, the source
+`/work`. The host executable, the staged bytes, the source
 snapshot and the readiness marker never live in that mount, and a fallback build must not
 read sources that can change while it runs. The host bzr configuration directory remains
 in that mount, as in the existing topology; separating it is outside this change.
@@ -23,7 +23,7 @@ direct runner invocation. A command-line Make assignment keeps ordinary Make sem
 Each invocation owns a private host staging directory (mode 0700, created fresh with
 `mktemp -d`) outside every container mount. The standalone runner creates and removes its
 own; the matrix creates one for all versions and removes it at exit. The selected bytes,
-the host executable, any native reference build, the source snapshot and the readiness
+the host executable, the source snapshot and the readiness
 marker live only there. Files are created exclusively, without following links. Host
 commands run only the staged host executable, whose bzr version is verified there.
 
@@ -47,12 +47,12 @@ is `target/bzr-compare-native` in the checkout; the checkout's own `target/relea
 not used as the host executable.
 
 An explicit selection pins the caller's bytes, including when its path names the default.
-If they cannot run in the sidecar, compare them byte for byte with an independent native
-release built from the snapshot into a new per-run target directory. Never take the
-caller's selected file itself as the reference. Only exact agreement authorizes a Linux
-rebuild. The failure diagnostic explains how to use the checkout default or run the
-selected release in a compatible Linux environment. Same-source releases built with other
-flags may differ. No sidecar pathname override is introduced.
+If they cannot run in the sidecar, the preflight fails at once, before any build, naming the
+selected path. The diagnostic explains how to use the checkout default (unset the override)
+or run the selected release in a compatible Linux environment. A byte comparison with a
+fresh native build cannot authorize a Linux rebuild here: a snapshot build embeds its own
+source path, so no caller-built release could match it. No sidecar pathname override is
+introduced.
 
 ## Immutable build inputs
 
@@ -119,8 +119,9 @@ version strings must contain the expected revision.
 Host execution failure, staging or container infrastructure failure, unprovable source,
 an inputs change during capture, an unsafe snapshot entry, a builder image that cannot be
 resolved for the sidecar platform, missing dependencies, Cargo errors and a failed final
-sidecar smoke test are preflight failures. Identify the operation, selected binary or
-builder platform, and remedy. Keep the original command's diagnostic. Confirm a known
+sidecar smoke test are preflight failures. Identify the operation, the operator's selected
+path (never the private staged copy) or builder platform, and remedy. A failed container
+command names what it was doing and what to check before rerunning. Keep the original command's diagnostic. Confirm a known
 format incompatibility before choosing a rebuild. A sidecar Python subprocess probe can
 distinguish an OS exec-format error from a program that exits nonzero. Check that the file
 exists before interpreting a missing dynamic loader. A daemon failure or program error must
@@ -137,8 +138,8 @@ the locally installed Rust 1.89 Bookworm image and the observed Cargo registry u
 precondition for the tests.
 
 Exercise directly usable external and checkout binaries, an incompatible external release,
-an incompatible implicit default, an explicit selection at the default path, a mismatched
-file with an identical version, staging/daemon/compilation errors, and an unusable Linux
+an incompatible implicit default, an incompatible explicit selection (failing without a
+build), a selection the host cannot run, staging/daemon/compilation errors, and an unusable Linux
 result. Include spaces, a linked checkout, and an environment-supplied pathname containing
 `$` through both Make entry points. Show that staging stays outside the sidecar mount and
 that sidecar writes to `/work` cannot replace the host executable. Show that both builds read

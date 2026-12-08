@@ -366,6 +366,14 @@ class StagingTests(FakeRuntimeCase):
         self.assertFalse(any(str(self.root) in call for call in self.calls()))
         self.assertIn(artifacts.SIDECAR_BZR, self.calls()[0])
 
+    def test_container_failure_names_operation_and_remedy(self):
+        binary = self.root / "host bzr"
+        binary.write_bytes(b"executable bytes")
+        with self.assertRaisesRegex(
+            ValueError, "copying bzr into other failed with exit status 9; check that"
+        ):
+            artifacts.sidecar_probe(str(self.runtime), "other", binary)
+
 
 class BuilderTests(FakeRuntimeCase):
     def command(self, image_id):
@@ -703,14 +711,25 @@ class SelectionTests(unittest.TestCase):
         self.native.assert_not_called()
         self.linux.assert_not_called()
 
-    def test_incompatible_explicit_mismatch_fails_before_linux_build(self):
+    def test_incompatible_explicit_selection_fails_without_builds(self):
         os.environ["BZR_COMPARE_BIN"] = str(self.selected)
-        self.reference.write_text(self.reference.read_text() + "# other flags\n")
         self.probe.return_value = ["incompatible", "ENOEXEC"]
-        with self.assertRaisesRegex(ValueError, "unset BZR_COMPARE_BIN"):
+        with self.assertRaisesRegex(ValueError, "unset BZR_COMPARE_BIN") as caught:
             self.prepare()
+        self.assertIn(str(self.selected), str(caught.exception))
+        self.capture.assert_not_called()
+        self.native.assert_not_called()
         self.linux.assert_not_called()
         self.assertFalse((self.stage / "ready").exists())
+
+    def test_host_incompatible_selection_names_operator_path(self):
+        os.environ["BZR_COMPARE_BIN"] = str(self.selected)
+        self.selected.write_bytes(b"foreign machine code")
+        with self.assertRaisesRegex(ValueError, "built for this host") as caught:
+            self.prepare()
+        self.assertIn(str(self.selected), str(caught.exception))
+        self.assertNotIn("selected-bzr", str(caught.exception))
+        self.probe.assert_not_called()
 
     def test_default_refreshes_and_builds_once(self):
         self.selected.write_text("#!/bin/sh\necho 'bzr 0.1 (stale)'\n")

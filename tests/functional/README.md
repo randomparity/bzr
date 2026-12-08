@@ -190,13 +190,11 @@ checks its staged executable.
 
 `BZR_COMPARE_BIN` explicitly selects a file or a command on PATH; an environment value
 is used literally, including through Make. When the selected binary cannot execute in
-the sidecar, the runner must match its bytes to an independent standard native build of
-the snapshot. Native builds use the same trusted Make `CARGO` recipe and Cargo
-configuration as `make release`, including shell assignments and quoted arguments.
-Separate native builds can differ in byte content even when they report the same
-revision and use the same flags. Unset the override to use the checkout build, or use
-the selected release on a compatible Linux host. Compilation and provenance errors stop
-the run before any comparison phase.
+the sidecar, the run stops before any build: unset the override to build this checkout for
+both locations, or use the selected release on a compatible Linux host. The default native
+rebuild uses the same trusted Make `CARGO` recipe and Cargo configuration as
+`make release`, including shell assignments and quoted arguments. Compilation and
+provenance errors stop the run before any comparison phase.
 
 The default native rebuild keeps its Cargo target in `target/bzr-compare-native`; remove
 that directory to reclaim it. The builder prints its cache name, which follows the
@@ -204,7 +202,7 @@ checkout, builder image ID, toolchain and platform, so a refreshed Rust image st
 new volumes. Reclaim them with `docker volume rm NAME-target NAME-registry` (or
 `podman volume rm`), replacing NAME with the printed cache name; list older ones with
 `docker volume ls --filter name=bzr-compare-`. The runner removes its staging
-directory, snapshot and the temporary native reference build for explicit selections.
+directory and snapshot.
 
 ## RHBZ Core Comparison
 

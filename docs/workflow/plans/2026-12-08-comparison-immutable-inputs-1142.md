@@ -52,7 +52,9 @@ Files: `comparison_artifacts.py`, tests.
 `snapshot(root, revision, destination)` copies the allowlisted inputs, writes `.git/HEAD`
 plus empty `objects` and `refs`, and returns the snapshot digest. `prepare` checks HEAD and
 digests around the capture, then passes the snapshot to `native_release` (persistent target
-`<root>/target/bzr-compare-native`, or a per-run reference target) and to `linux_release`.
+`<root>/target/bzr-compare-native`) and to `linux_release`. Operator decision A (after the
+confirming review): an incompatible explicit selection fails before any build, and every
+preflight error names the operator's path or the failed container operation with a remedy.
 `native-release.mk` adds a literal `--manifest-path` for the snapshot; Make still runs in
 the checkout. The native recipe runs `$(CARGO) clean --release --locked -p bzr` with the
 same target and manifest before building. The post-build live-tree check is removed.
