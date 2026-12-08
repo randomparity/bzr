@@ -69,13 +69,9 @@ impl XmlRpcClient {
 
         let body = build_request(method, params);
         let url = format!("{}/xmlrpc.cgi", self.base_url);
+        tracing::debug!(method, "XML-RPC call");
 
-        tracing::debug!(
-            method,
-            url = %self.base_url,
-            "XML-RPC call"
-        );
-
+        // One attempt: XML-RPC retries are #1027's decision (ADR 0147).
         let resp = self
             .http
             .post(&url)
@@ -83,31 +79,19 @@ impl XmlRpcClient {
             .body(body)
             .send()
             .await?;
+        tracing::debug!(
+            url = crate::http::safe_url(resp.url()),
+            status = %resp.status(),
+            "XML-RPC response"
+        );
 
         let status = resp.status();
-        if (require_success && !status.is_success())
-            || (!require_success && (status.is_client_error() || status.is_server_error()))
-        {
-            let body = match crate::http::read_body_bounded(resp, "XML-RPC error response").await {
-                Ok(body) => body,
-                // Reporting a refusal as HttpStatus would classify it as a
-                // transport failure, and `dispatch_xmlrpc_first` would answer it
-                // by re-fetching over REST — the second bounded read the bound
-                // exists to prevent. Keep the status on the variant instead.
-                Err(crate::http::BodyReadError::TooLarge {
-                    operation,
-                    limit_bytes,
-                }) => {
-                    return Err(BzrError::ResponseTooLarge {
-                        operation,
-                        limit_bytes,
-                        status: Some(status.as_u16()),
-                    });
-                }
-                Err(crate::http::BodyReadError::Transport(e)) => {
-                    format!("<failed to read response body: {e}>")
-                }
-            };
+        if crate::http::is_error_status(status) || (require_success && !status.is_success()) {
+            // An over-limit refusal stays `ResponseTooLarge` (with the status):
+            // reported as `HttpStatus` it would read as a transport failure, and
+            // `dispatch_xmlrpc_first` would answer it by re-fetching over REST —
+            // the second bounded read the bound exists to prevent.
+            let body = crate::http::read_refused_body(resp, "XML-RPC error response").await?;
             trace_http_error(status, &body);
             return Err(BzrError::HttpStatus {
                 status: status.as_u16(),

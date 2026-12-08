@@ -378,3 +378,28 @@ async fn xmlrpc_connect_failure_is_single_attempt() {
         "XML-RPC retried: {log}"
     );
 }
+
+#[tokio::test]
+async fn xmlrpc_debug_log_omits_base_url_userinfo() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    let base = server.uri().replacen("http://", "http://user:secret@", 1);
+    let client = XmlRpcClient::new(test_http_client(), &base, None);
+
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::DEBUG);
+    let _ = client.call("Bug.get", BTreeMap::new()).await;
+
+    let log = capture.output();
+    assert!(
+        log.contains("/xmlrpc.cgi"),
+        "response URL must be logged: {log}"
+    );
+    assert!(
+        !log.contains("secret"),
+        "userinfo leaked into the log: {log}"
+    );
+}
