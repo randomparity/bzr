@@ -579,7 +579,9 @@ Bugzilla state, then runs the shipped selector, comparator, and atomic publisher
 ![Snapshot-based weekly status demonstration](docs/assets/bzr-weekly-status-demo.gif)
 
 Regenerate it against a fresh functional container with
-`tools/record-demo.sh --weekly-status`.
+`tools/record-demo.sh --weekly-status`; see the
+[demo recordings guide](https://github.com/randomparity/bzr/blob/main/docs/dev/demo-recordings.md)
+for prerequisites and the callers of each demo script.
 
 ## Documentation
 
