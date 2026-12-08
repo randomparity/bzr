@@ -33,17 +33,12 @@ Baseline at `ef322ac9`, disposable bz50 functional container, release build:
 
 In scope, all under the frozen surface:
 
-- **Weekly driver** (`tools/run-weekly-status-demo.sh`): one function performs the installed
-  `bzr-weekly-status` SKILL.md recipe for a run — capture `query show`, validate it, extract
-  `.data` (refusing a nonzero `offset`), fingerprint it with `sh scope-fingerprint.sh`; collect
-  with `--exclude-fields "" --limit 100 --paginate`; validate; build with `build-snapshot.jq`
-  into a private `mkdir -m 700` child of `snapshots/.staging/`; check the snapshot is nonempty;
-  run `sh select-baseline.sh` and map 0 → compare with `--slurpfile previous`, 1 → compare with
-  `--argjson previous null` and write the baseline sentence, any other status → exit with it;
-  write `report.md`; publish with `sh publish-run.sh`. Every helper is run through `sh`; every
-  step's failure is propagated explicitly (`|| return $?`), not left to `set -e` inside command
-  substitution. The script performs a baseline run, a `bzr bug update` of the seeded bug, and a
-  comparison run, then prints the comparison summary. Its arguments are unchanged.
+- **Weekly driver** (`tools/run-weekly-status-demo.sh`, arguments unchanged): one function runs
+  the installed SKILL.md recipe once — helpers through `sh`, `validate-json.sh` before each JSON
+  read, fingerprint of the extracted `.data` definition, `--limit 100 --paginate` collection, a
+  private `mkdir -m 700` staging child, selector 0 → compare, 1 → baseline, other → exit with it,
+  `sh publish-run.sh`. Failures propagate with `|| return $?`, not `set -e` in substitutions. The
+  script runs it for the baseline, updates the seeded bug, runs it again, and prints the summary.
 - **Recorder** (`tools/record-demo.sh`):
   - seeding uses `--platform`;
   - the weekly PTY driver `cd`s into `$workdir/project` (received as `WEEKLY_DEMO_WORKDIR`, not
@@ -54,8 +49,9 @@ In scope, all under the frozen surface:
     the GIF's directory and `mv`s it over the GIF only after `agg` succeeds, removing the temporary
     file on failure;
   - the default/weekly arm records with `asciinema rec --return` from `REPO_ROOT`, rejects a cast
-    containing `BZ_URL`, the work directory, `REPO_ROOT`, or the API key (the same scan the
-    fixture modes run), and renders through that function;
+    containing `BZ_URL`, either spelling of the work directory (`mktemp` and `pwd -P`),
+    `REPO_ROOT`, the API key, or `BZR_API_KEY` (the fixture modes' terms), and renders through
+    that function;
   - the dependency-analysis arm records into a staging directory under `docs/assets/`, runs its
     existing privacy check on the staged cast, renders the GIF through the same function, then
     moves the cast into place.
@@ -109,8 +105,10 @@ default `bzr-demo.gif`; adding a functional phase for the weekly driver (follow-
    with mode 0644 publishes a baseline run stating the first-run sentence and a comparison whose
    transitions are `status` and `whiteboard`; a selector status of 3 makes the driver exit 3
    without publishing.
-5. `docs/dev/demo-recordings.md` names, for each of the three scripts, every caller found by
-   `rg -l` for its file name outside `docs/workflow/` and `CHANGELOG.md` at the branch head.
+5. `docs/dev/demo-recordings.md` names, for each of the three scripts, every documented or
+   executable caller found by `rg -l` for its file name at the branch head, excluding
+   `docs/workflow/`, `CHANGELOG.md`, ADRs (decision records, cited as decisions), the sourced
+   `tests/functional/container-env.sh` (a callee), and published `docs/assets/` files.
 
 ## Validation
 
