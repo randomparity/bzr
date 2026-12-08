@@ -124,7 +124,8 @@ bootstrap via fresh `--out` or moving `man/` aside, recovery for each interrupti
 `README.md` adds one sentence beside `make man`. Verification — Mode:
 task-test-not-applicable: human-readable prose with no executable consumer.
 
-End-to-end (not a test file): run `cargo run -p xtask --no-default-features --release --locked
+`main_tests.rs` also gains `generate_man_twice_installs_direct_clap_mangen_bytes`, the
+in-process form of the check below. End-to-end: run `cargo run -p xtask --no-default-features --release --locked
 -- man --out "$T"` twice into one fresh temp dir; second run reports `unchanged` for every page;
 `diff -r` against `origin/main`'s xtask output (direct `clap_mangen`) in another fresh dir, excluding the manifest, is empty; `ls "$T"/*.1` excludes the
 manifest; `groff -man -Tutf8` renders `bzr.1` where installed. Then `make lint`,

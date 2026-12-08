@@ -40,6 +40,13 @@ archive pages without running the generator.
 
 [formula]: ../../homebrew/bzr.rb.template
 
+`xtask/Cargo.toml` disables default features on its `bzr` dependency, so
+manpage generation does not require the keyring backends. Its rendering and
+error-reporting dependencies (`clap_mangen` and `anyhow`), and the
+record hashing and staging dependencies (`sha2` and `tempfile`), belong to this
+separate package rather than the root package's production dependencies.
+The workspace still shares one lockfile.
+
 ## Output ownership
 
 Generation reconciles each output directory against a reserved record,
@@ -59,7 +66,8 @@ output directory, then checks before changing anything:
   The run lists every collision and exits without changing any file.
 - A recorded page that is no longer generated is removed only when it is a
   regular file matching its record. Otherwise it is left in place, reported as
-  `kept stale <name>`, and dropped from the record; later runs ignore it.
+  `kept stale <name>`, and dropped from the record. Later runs ignore it
+  unless a command of that name is generated again, which makes it a collision.
 - A malformed, unreadable, linked, or non-regular record halts the run.
 - Files that are neither recorded nor generated are never inspected.
 
@@ -89,12 +97,6 @@ names the operation and path. Rerun the same command:
 - A killed run can leave a `.bzr-manpages-stage-*` directory; no run deletes
   it. Remove it by hand. Package and release globs select only `*.1` files, so
   neither it nor the record is shipped.
-
-`xtask/Cargo.toml` disables default features on its `bzr` dependency, so
-manpage generation does not require the keyring backends. Its rendering and
-error-reporting dependencies (`clap_mangen` and `anyhow`) belong to this
-separate package rather than the root package's production dependencies.
-The workspace still shares one lockfile.
 
 ## Ownership comparison and decision
 

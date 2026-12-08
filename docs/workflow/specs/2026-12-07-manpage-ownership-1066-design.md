@@ -25,12 +25,12 @@ release and package globs. Nothing records which files the generator wrote.
 Algorithm (`generate`):
 
 1. `create_dir_all(out)`; index the literal names of `read_dir(out)` once.
-2. Stage: `tempfile::Builder::new().prefix(".bzr-manpages-stage-").tempdir_in(out)`; render
-   with `clap_mangen::generate_to`; every staged entry must be a regular file whose name passes
-   `is_page_name`, else fail before mutation.
-3. Load the old manifest with `symlink_metadata`: `NotFound` → none; present but not literally
+2. Load the old manifest with `symlink_metadata`: `NotFound` → none; present but not literally
    indexed → alias error; not a regular file, unreadable, or `parse` error → error naming the
    path.
+3. Stage: `tempfile::Builder::new().prefix(".bzr-manpages-stage-").tempdir_in(out)`; render
+   with `clap_mangen::generate_to`; every staged entry must be a regular file whose name passes
+   `is_page_name`, else fail before mutation.
 4. Preflight every active name (staged) and every stale name (recorded, not staged):
    - active, absent → create; present but not literally indexed → alias collision; not a
      regular file, unrecorded, or hash ≠ record → collision; hash = desired → unchanged,
