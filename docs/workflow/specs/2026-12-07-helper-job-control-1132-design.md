@@ -1,6 +1,6 @@
 # Credential helper job control (#1132) — design
 
-Decision record: [ADR 0146](../../adr/0146-credential-helper-job-control.md).
+Decision record: [ADR 0148](../../adr/0148-credential-helper-job-control.md).
 
 ## Problem
 

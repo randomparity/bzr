@@ -1,4 +1,4 @@
-# 0146: Credential helpers follow the invoking shell's job control
+# 0148: Credential helpers follow the invoking shell's job control
 
 ## Status
 
