@@ -1,8 +1,8 @@
 # Standalone installers install the payload's skill inventory (#1178)
 
-Status: design under review. Three policy choices (P1–P3 below) await an operator
-decision; each lists its options and the recommended one. The rest of the design
-assumes the recommended options. Decision record:
+Status: decided. On 2026-12-08 the operator selected the recommended option of each
+policy choice (P1-A, P2-A, P3-A below) and approved the partial supersession of
+ADR 0145. Decision record:
 [ADR 0154](../../adr/0154-standalone-skill-inventory-from-payload.md).
 
 ## Problem
@@ -46,7 +46,7 @@ and the shared mount checker (#1128, ADR 0149), which stays byte-identical; and 
 skill payload test layout, `build.rs` and `src/skills/embedded*` (#1065). This
 change does not edit `src/skills/embedded_tests.rs`.
 
-### Policy choices (operator decision pending)
+### Policy choices (decided: P1-A, P2-A, P3-A)
 
 **P1. Inventory for a checkout, pinned ref or custom archive.**
 - **P1-A (recommended): the valid skills the selected payload provides.** A valid
