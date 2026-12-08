@@ -311,3 +311,6 @@ pub mod test_helpers;
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod test_alloc;
