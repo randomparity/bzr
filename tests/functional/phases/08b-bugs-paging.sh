@@ -148,6 +148,9 @@ for _so_actor in authenticated anonymous; do
         test_fail "could not install REST-empty search fixture"
     fi
 done
+if [[ $_SO_READY -eq 1 ]]; then
+    with_runtime_environment "$_SO_RUNTIME" exec "$_SO_CONTAINER" rm -f "$_SO_REMOTE"
+fi
 
 # Discriminating filter: this run's own bug is present, the foreign-marker bug
 # is absent — proving --whiteboard actually filters rather than returning all.
