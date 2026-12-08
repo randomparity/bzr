@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirEntry, Metadata};
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{anyhow, bail, Context, Result};
 use tempfile::TempDir;
@@ -26,7 +26,7 @@ const RECOVERY_HINT: &str = "the previous .bzr-manpages-v1 is still authoritativ
      see \"Interrupted runs\" in docs/dev/manpages.md";
 
 /// What one generation run did.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Summary {
     pub written: usize,
     pub unchanged: usize,
@@ -257,7 +257,7 @@ fn apply(out: &Path, stage_dir: &Path, plan: &Plan, staged: Staged) -> Result<()
         fs::remove_file(&path)
             .with_context(|| format!("removing stale {}; {RECOVERY_HINT}", path.display()))?;
     }
-    let manifest: PathBuf = stage_dir.join(MANIFEST_NAME);
+    let manifest = stage_dir.join(MANIFEST_NAME);
     let record = Manifest { entries: staged }.render();
     fs::write(&manifest, record)
         .with_context(|| format!("writing {}; {RECOVERY_HINT}", manifest.display()))?;
