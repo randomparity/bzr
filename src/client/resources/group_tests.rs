@@ -423,6 +423,47 @@ async fn xmlrpc_mode_get_group_bypasses_rest() {
     assert_eq!(info.name.as_deref(), Some("admin"));
 }
 
+/// The configured `--retry` budget reaches the XML-RPC client (#1027).
+#[tokio::test]
+async fn xmlrpc_get_group_honors_configured_retry_budget() {
+    let mock = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(ResponseTemplate::new(503).insert_header("Retry-After", "0"))
+        .up_to_n_times(1)
+        .mount(&mock)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_string(xmlrpc_group_response(
+                1,
+                "admin",
+                "Administrators",
+            )),
+        )
+        .mount(&mock)
+        .await;
+
+    let client = super::BugzillaClient::new(crate::client::BugzillaClientConfig {
+        base_url: &mock.uri(),
+        credential: Some("test-key"),
+        token: None,
+        auth_method: Some(AuthMethod::Header),
+        api_mode: ApiMode::XmlRpc,
+        email_hint: None,
+        server_name: "test",
+        tls_config: &crate::tls::TlsConfig::default(),
+        request_timeout: crate::http::REQUEST_TIMEOUT,
+        retry_max: 1,
+    })
+    .unwrap();
+
+    let info = client.get_group("admin").await.unwrap();
+    assert_eq!(info.name.as_deref(), Some("admin"));
+    assert_eq!(mock.received_requests().await.unwrap().len(), 2);
+}
+
 #[tokio::test]
 async fn hybrid_get_group_api_error_does_not_fall_back() {
     let mock = MockServer::start().await;

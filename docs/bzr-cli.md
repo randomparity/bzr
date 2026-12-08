@@ -51,7 +51,7 @@ For installation and quick start, see [README.md](../README.md).
 | `--quiet` | Suppress command stdout, editor stdout and tracing logs. Errors still use stderr. |
 | `--api <MODE>` | Override preferred API transport: `rest`, `xmlrpc`, or `hybrid`. Some operations use transport-specific exceptions when one Bugzilla API cannot provide equivalent behavior. Auto-detected from server version if not set. |
 | `--timeout <SECS>` | Per-request timeout in seconds (default 30). Takes precedence over `BZR_TIMEOUT`. The 10s connect timeout is unaffected. |
-| `--retry <N>` | For cloneable requests in the REST retry loop, retry transient failures up to N times with exponential backoff honoring `Retry-After`. HTTP 429/5xx responses and read timeouts are retried only for safe reads (GET/HEAD): a write may already have been applied. Connect failures may retry any HTTP method; a later redirect/auth hop failure does not prove the original write was never received. Default 0 (disabled); max 10. The final response keeps its usual error type and details. |
+| `--retry <N>` | For cloneable requests in the shared REST and XML-RPC retry loop, retry transient failures up to N times with exponential backoff honoring `Retry-After`. HTTP 429/5xx responses and read timeouts are retried only for safe reads — REST GET/HEAD and the XML-RPC read methods `Bug.get`, `Bug.search`, `Bug.comments`, `Bug.attachments`, `Group.get`, and `Bugzilla.extensions` — because a write may already have been applied. Connect failures may retry any request; a later redirect/auth hop failure does not prove the original write was never received. Default 0 (disabled); max 10. The final response keeps its usual error type and details. |
 | `--progress <FORMAT>` | Emit structured progress events on stderr for long operations. `ndjson` streams newline-delimited JSON (`page`/`batch`/`done`, and `error` on failure) during `bug list`/`search --paginate`, `query run --paginate`, and `bug create`/`update --from-json` array form. stdout is unaffected; absent the flag stderr stays silent (or `-v` logs). Only `ndjson` is supported. Intended for non-verbose runs, since `-v` log lines interleave on the same stream. |
 | `--dry-run` | Preview a supported mutation without writing. Resolves and validates the request without calling the write API. JSON output includes `"action":"dry-run"` and command-specific preview details. Exits 0 on a valid request. See `bzr --help` for the complete list of supported commands, including the `bug external-bug` subcommands. On any other command it exits 7. `bug clone` still reads the source bug to build the preview. |
 | `-y, --yes` | Skip the confirmation prompt for a large batch mutation. A `bug update`/`resolve`/`close`/`reopen` or `attachment upload` targeting more than 10 bugs prompts for confirmation at an interactive terminal; `--yes` bypasses it. Non-interactive runs (piped stdin, agents) never prompt, so this is only needed in an interactive session. |
@@ -59,9 +59,16 @@ For installation and quick start, see [README.md](../README.md).
 | `-h, --help` | Print help |
 | `-V, --version` | Print version |
 
-`--retry` controls the shared REST transient-retry loop. XML-RPC calls bypass
-that loop, and resource-level Hybrid fallbacks are independent of the retry
-budget. Hybrid `user create` selects XML-RPC before dispatch when a separate
+`--retry` controls the shared transient-retry loop for REST and XML-RPC calls
+in every API mode, including XML-RPC-only operations such as `bug tag` under
+`--api rest`. Every XML-RPC call is an HTTP POST, so replay safety follows the
+XML-RPC method name: the read methods listed above retry like REST GET, every
+other XML-RPC method retries only connect failures, and the strict lookups
+behind `bug adjacency` never retry. Resource-level Hybrid
+fallbacks are decided independently of the retry budget, and a Hybrid read that
+falls back spends a budget on each protocol. The Hybrid structured-search
+fallback to XML-RPC stays inside its 8-second cap: retries that outrun it end
+with the cap's warning and the empty REST result. Hybrid `user create` selects XML-RPC before dispatch when a separate
 login is supplied through `--login` or the JSON `login` field in `--from-json`;
 otherwise it uses REST and returns that helper’s result unchanged.
 A REST creation error, including plaintext HTTP 429, does not trigger XML-RPC

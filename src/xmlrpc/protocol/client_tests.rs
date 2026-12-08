@@ -346,9 +346,9 @@ async fn an_over_limit_error_body_is_refused_not_reclassified() {
 // ── Single attempt (#1052, #1027) ───────────────────────────────────
 
 /// A connect error is the one failure the shared retry policy retries for a
-/// POST, so it is where a budget leaking into XML-RPC would show.
+/// POST, so it is where a budget leaking into a zero-budget client would show.
 #[tokio::test]
-async fn xmlrpc_connect_failure_is_single_attempt() {
+async fn xmlrpc_connect_failure_without_budget_is_single_attempt() {
     // Reserve a local port without listening so every connect is refused.
     let socket = tokio::net::TcpSocket::new_v4().unwrap();
     socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
@@ -402,4 +402,137 @@ async fn xmlrpc_debug_log_omits_base_url_userinfo() {
         !log.contains("secret"),
         "userinfo leaked into the log: {log}"
     );
+}
+
+// ── #1027: --retry budget with method-aware replay (ADR 0153) ──────
+
+const READ_METHODS: [&str; 6] = [
+    "Bug.attachments",
+    "Bug.comments",
+    "Bug.get",
+    "Bug.search",
+    "Bugzilla.extensions",
+    "Group.get",
+];
+
+const WRITE_METHODS: [&str; 6] = [
+    "Bug.update_tags",
+    "Component.update",
+    "ExternalBugs.add_external_bug",
+    "User.create",
+    "User.login",
+    "User.logout",
+];
+
+/// A server answering `failures` transient 503s before a valid response.
+async fn transient_then_ok(failures: u64) -> MockServer {
+    let mock = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(ResponseTemplate::new(503).insert_header("Retry-After", "0"))
+        .up_to_n_times(failures)
+        .mount(&mock)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_string(crate::test_helpers::xmlrpc_bug_response(42, "retried")),
+        )
+        .mount(&mock)
+        .await;
+    mock
+}
+
+fn budgeted_client(base_url: &str, retry_max: u32) -> XmlRpcClient {
+    let mut client = XmlRpcClient::new(test_http_client(), base_url, None);
+    client.set_retry_max(retry_max);
+    client
+}
+
+async fn request_count(mock: &MockServer) -> usize {
+    mock.received_requests().await.unwrap().len()
+}
+
+#[tokio::test]
+async fn xmlrpc_read_methods_retry_a_transient_status() {
+    for name in READ_METHODS {
+        let mock = transient_then_ok(1).await;
+        let client = budgeted_client(&mock.uri(), 1);
+        let result = client.call(name, BTreeMap::new()).await;
+        assert!(result.is_ok(), "{name}: {result:?}");
+        assert_eq!(request_count(&mock).await, 2, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn xmlrpc_write_methods_are_not_replayed_after_a_status() {
+    for name in WRITE_METHODS {
+        let mock = transient_then_ok(1).await;
+        let client = budgeted_client(&mock.uri(), 1);
+        let result = client.call(name, BTreeMap::new()).await;
+        assert!(
+            matches!(result, Err(BzrError::HttpStatus { status: 503, .. })),
+            "{name}: {result:?}"
+        );
+        assert_eq!(request_count(&mock).await, 1, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn xmlrpc_strict_call_ignores_the_retry_budget() {
+    let mock = transient_then_ok(1).await;
+    let client = budgeted_client(&mock.uri(), 1);
+    let result = client.call_strict("Bug.get", BTreeMap::new()).await;
+    assert!(
+        matches!(result, Err(BzrError::HttpStatus { status: 503, .. })),
+        "{result:?}"
+    );
+    assert_eq!(request_count(&mock).await, 1);
+}
+
+#[tokio::test]
+async fn xmlrpc_read_without_budget_sends_once() {
+    let mock = transient_then_ok(1).await;
+    let client = budgeted_client(&mock.uri(), 0);
+    let result = client.call("Bug.get", BTreeMap::new()).await;
+    assert!(
+        matches!(result, Err(BzrError::HttpStatus { status: 503, .. })),
+        "{result:?}"
+    );
+    assert_eq!(request_count(&mock).await, 1);
+}
+
+/// A connect error precedes dispatch, so a budgeted write retries it like a
+/// REST POST does; a strict call still sends once.
+#[tokio::test]
+async fn xmlrpc_connect_failure_retries_writes_but_not_strict_calls() {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let base = format!("http://{}", socket.local_addr().unwrap());
+    let http = reqwest::Client::builder()
+        .no_proxy()
+        .connect_timeout(std::time::Duration::from_secs(1))
+        .build()
+        .unwrap();
+    let mut client = XmlRpcClient::new(http, &base, None);
+    client.set_retry_max(1);
+
+    for (strict, expected_retries) in [(false, 1), (true, 0)] {
+        let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+        let result = if strict {
+            client.call_strict("Bug.get", BTreeMap::new()).await
+        } else {
+            client.call("Bug.update_tags", BTreeMap::new()).await
+        };
+        assert!(
+            matches!(result, Err(BzrError::Http(ref e)) if e.is_connect()),
+            "strict={strict}: {result:?}"
+        );
+        assert_eq!(
+            capture.output().matches("retrying after backoff").count(),
+            expected_retries,
+            "strict={strict}"
+        );
+    }
 }
