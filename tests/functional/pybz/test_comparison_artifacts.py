@@ -72,6 +72,8 @@ class SourceStateTests(unittest.TestCase):
             self.assertEqual(
                 artifacts.local_probe(binary), ["failed", "exit status 126"]
             )
+            binary.write_text("#!/bin/sh\nkill -KILL $$\n")
+            self.assertEqual(artifacts.local_probe(binary), ["failed", "signal 9"])
             binary.unlink()
             with self.assertRaises(FileNotFoundError):
                 artifacts.local_probe(binary)
@@ -727,10 +729,16 @@ class SelectionTests(unittest.TestCase):
     def test_program_failure_in_sidecar_names_operator_path(self):
         self.probe.return_value = ["failed", "exit status 127"]
         with self.assertRaisesRegex(
-            ValueError, "exited with exit status 127"
+            ValueError, "failed with exit status 127"
         ) as caught:
             self.prepare()
         self.assertIn(str(self.selected), str(caught.exception))
+        self.assertNotIn("unset BZR_COMPARE_BIN", str(caught.exception))
+        shutil.rmtree(self.stage)
+        self.stage.mkdir(mode=0o700)
+        os.environ["BZR_COMPARE_BIN"] = str(self.selected)
+        with self.assertRaisesRegex(ValueError, "unset BZR_COMPARE_BIN"):
+            self.prepare()
         self.capture.assert_not_called()
         self.native.assert_not_called()
         self.linux.assert_not_called()

@@ -171,7 +171,8 @@ def local_probe(binary):
     try:
         return ["version", output(binary, "--version")]
     except subprocess.CalledProcessError as error:
-        return ["failed", f"exit status {error.returncode}"]
+        code = error.returncode
+        return ["failed", f"exit status {code}" if code >= 0 else f"signal {-code}"]
     except OSError as error:
         if error.errno not in (errno.ENOEXEC, errno.ENOENT):
             raise
@@ -474,10 +475,14 @@ def prepare(runtime, sidecar, stage, selected):
         ) from None
     kind, result = sidecar_probe(runtime, sidecar, candidate)
     if kind == "failed":
+        remedy = (
+            "unset BZR_COMPARE_BIN to build this checkout for both locations"
+            if os.environ.get("BZR_COMPARE_BIN")
+            else "select a compatible executable with BZR_COMPARE_BIN"
+        )
         raise ValueError(
-            f"{selected} exited with {result} inside {sidecar}; see its error above. Select "
-            "an executable linked for the sidecar's Linux libraries, or unset BZR_COMPARE_BIN "
-            "to build this checkout for both locations"
+            f"{selected} failed with {result} inside {sidecar}; see its error above. Use "
+            f"an executable linked for the sidecar's Linux libraries, or {remedy}"
         )
     if kind == "incompatible" and os.environ.get("BZR_COMPARE_BIN"):
         raise ValueError(
