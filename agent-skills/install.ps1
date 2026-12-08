@@ -21,7 +21,6 @@ $ScriptDir = if ($MyInvocation.MyCommand -is [Management.Automation.ExternalScri
 $script:SkillsSrc = if ($ScriptDir) { Join-Path (Split-Path -Parent $ScriptDir) 'content/skills' }
 $script:VersionFile = if ($ScriptDir) { Join-Path $ScriptDir 'VERSION' }
 $Sentinel = '.bzr-skill-managed'
-$SkillNames = @('bzr-reference', 'bzr-setup', 'bzr-file-bug', 'bzr-triage-bug', 'bzr-search-report', 'bzr-bulk-triage')
 $DestRoot = if ($env:BZR_SKILL_DEST_ROOT) { $env:BZR_SKILL_DEST_ROOT } else { $HOME }
 $AgentsDir = Join-Path $DestRoot '.agents/skills'
 $ClaudeDir = Join-Path $DestRoot '.claude/skills'
@@ -123,9 +122,86 @@ function Resolve-SkillsSrc {
         elseif ($env:BZR_SKILL_TARBALL_URL) { 'remote:url' } else { "remote:$ref" }
 }
 
-function Test-Owned {
-    param([string]$Folder)
-    Test-Path (Join-Path $Folder $Sentinel)
+function Test-SkillName {
+    param([string]$Name)
+    $Name -cmatch '\A[a-z0-9]+(-[a-z0-9]+)*\z'
+}
+
+# Return the payload's skills in ordinal order (ADR 0154). Top-level dot entries and
+# directories without files are ignored; any other entry stops the run.
+function Get-PayloadSkills {
+    $invalid = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
+    $names = [Collections.Generic.List[string]]::new()
+    foreach ($entry in Get-ChildItem -LiteralPath $script:SkillsSrc -Force) {
+        if ($entry.Name.StartsWith('.')) { continue }
+        $isDir = ($entry.Attributes -band $invalid) -eq [IO.FileAttributes]::Directory
+        if ($isDir -and -not (Get-ChildItem -LiteralPath $entry.FullName -Recurse -File -Force)) {
+            continue
+        }
+        $entrypoint = $null
+        if ($isDir) {
+            $entrypoint = Get-ChildItem -LiteralPath $entry.FullName -Force |
+                Where-Object { $_.Name -ceq 'SKILL.md' -and -not ($_.Attributes -band $invalid) }
+        }
+        if (-not (Test-SkillName $entry.Name) -or -not $entrypoint) {
+            throw "payload entry is not a skill directory with SKILL.md: $($entry.FullName)"
+        }
+        $names.Add($entry.Name)
+    }
+    if ($names.Count -eq 0) { throw "payload has no skills: $script:SkillsSrc" }
+    $sorted = $names.ToArray()
+    [Array]::Sort($sorted, [StringComparer]::Ordinal)
+    $sorted
+}
+
+# True when the folder's sentinel passes the binary's sentinel reader for $Skill
+# (src/skills/installer.rs parse_sentinel). Lines outside printable ASCII are also
+# rejected, which only narrows what uninstall may remove.
+function Test-SentinelOwns {
+    param([string]$Folder, [string]$Skill)
+    $path = Join-Path $Folder $Sentinel
+    $invalid = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
+    $attributes = Get-EntryAttributes $path
+    if ($null -eq $attributes -or ($attributes -band $invalid)) { return $false }
+    $bytes = [IO.File]::ReadAllBytes($path)
+    if ($bytes.Length -gt 16384) { return $false }
+    try {
+        $text = [Text.UTF8Encoding]::new($false, $true).GetString($bytes)
+    } catch {
+        return $false
+    }
+    $lines = $text.TrimStart([char]0xFEFF) -split "`n"
+    $fields = @{}
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        $last = $i -eq $lines.Count - 1
+        if ($last -and $line -eq '') { break }
+        if ($line.EndsWith("`r")) {
+            if ($last) { return $false }
+            $line = $line.Substring(0, $line.Length - 1)
+        }
+        if ($line -cnotmatch '\A([^:]+): ([\x20-\x7e]+)\z') { return $false }
+        $key = $Matches[1]
+        if ($fields.ContainsKey($key)) { return $false }
+        $fields[$key] = $Matches[2]
+    }
+    return ($fields['managed-by'] -ceq 'bzr-skill' -and $fields['installed-skill'] -ceq $Skill -and
+        [bool]$fields['source-version'] -and [bool]$fields['source-commit'])
+}
+
+# Return the bzr-owned skills in one destination, in ordinal order.
+function Get-DiscoveredSkills {
+    param([string]$Dest)
+    if (-not (Test-Path -LiteralPath $Dest -PathType Container)) { return @() }
+    $names = foreach ($entry in Get-ChildItem -LiteralPath $Dest -Directory -Force) {
+        if ((Test-SkillName $entry.Name) -and -not (Test-IsSymlink $entry.FullName) -and
+            (Test-SentinelOwns $entry.FullName $entry.Name)) {
+            $entry.Name
+        }
+    }
+    $sorted = [string[]]@($names)
+    [Array]::Sort($sorted, [StringComparer]::Ordinal)
+    $sorted
 }
 
 # Read the directory entry itself, including dangling links. Permission and I/O
@@ -703,6 +779,8 @@ function Install-Skill {
 function Invoke-Install {
     param([string[]]$Dests)
 
+    $skills = Get-PayloadSkills
+
     if (-not (Get-Command bzr -ErrorAction SilentlyContinue)) {
         Write-Warning 'bzr not found on PATH; install it from https://github.com/randomparity/bzr'
     }
@@ -712,7 +790,7 @@ function Invoke-Install {
 
         if ($DryRun) {
             Write-Output "plan: install into $dest"
-            $SkillNames | ForEach-Object { Write-Output "  - $_" }
+            $skills | ForEach-Object { Write-Output "  - $_" }
             continue
         }
 
@@ -727,7 +805,7 @@ function Invoke-Install {
             }
         }
 
-        foreach ($s in $SkillNames) {
+        foreach ($s in $skills) {
             if (Install-Skill $s $dest) {
                 Write-Output "install: ok   $s -> $dest"
             } else {
@@ -779,23 +857,8 @@ function Invoke-Uninstall {
     foreach ($dest in $Dests) {
         Assert-NoSymlinkPath $dest
 
-        if (-not (Test-Path $dest)) { continue }
-
-        foreach ($s in $SkillNames) {
-            $target = Join-Path $dest $s
-
-            if (Test-IsSymlink $target) {
-                Write-Output "uninstall: skip $target (symlink, not touching)"
-                continue
-            }
-
-            if (-not (Test-Path $target)) { continue }
-
-            if (Test-Owned $target) {
-                Remove-OwnedSkill $dest $s
-            } else {
-                Write-Output "uninstall: skip $target (foreign folder)"
-            }
+        foreach ($s in Get-DiscoveredSkills $dest) {
+            Remove-OwnedSkill $dest $s
         }
     }
 }
@@ -818,22 +881,16 @@ function Invoke-List {
         Assert-NoSymlinkPath $dest
         Write-Output "destination: $dest"
 
-        foreach ($s in $SkillNames) {
-            $target = Join-Path $dest $s
-
-            if (Test-IsSymlink $target) {
-                Write-Output ("  {0,-18} symlink (shadowed)" -f $s)
-            } elseif (-not (Test-Path $target)) {
-                Write-Output ("  {0,-18} absent" -f $s)
-            } elseif (Test-Owned $target) {
-                $iv = Get-SentinelVersion $target
-                if ($iv -eq $cur) {
-                    Write-Output ("  {0,-18} present ({1})" -f $s, $iv)
-                } else {
-                    Write-Output ("  {0,-18} present, stale (installed {1}, source {2}) -- re-run install.ps1" -f $s, $iv, $cur)
-                }
+        $names = @(Get-DiscoveredSkills $dest)
+        if ($names.Count -eq 0) { Write-Output '  (no bzr-managed skills)' }
+        foreach ($s in $names) {
+            $iv = Get-SentinelVersion (Join-Path $dest $s)
+            if ($iv -eq $cur) {
+                Write-Output ("  {0,-18} present ({1})" -f $s, $iv)
+            } elseif ($SkillsSrc -and (Test-Path -LiteralPath (Join-Path $SkillsSrc $s) -PathType Container)) {
+                Write-Output ("  {0,-18} present, stale (installed {1}, source {2}) -- re-run install.ps1" -f $s, $iv, $cur)
             } else {
-                Write-Output ("  {0,-18} shadowed (foreign folder)" -f $s)
+                Write-Output ("  {0,-18} present (installed {1}, not in this payload)" -f $s, $iv)
             }
         }
     }

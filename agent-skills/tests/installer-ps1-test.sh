@@ -33,6 +33,13 @@ run_ps "$root"
 assert_eq "ps1 clean install exits 0" "0" "$PS_RC"
 assert_file "ps1 installs SKILL.md" "$root/.agents/skills/bzr-reference/SKILL.md"
 assert_file "ps1 stamps sentinel" "$root/.agents/skills/bzr-reference/.bzr-skill-managed"
+expected=$(for skill in "$HERE"/../../content/skills/*; do
+  [ -f "$skill/SKILL.md" ] && printf '%s\n' "${skill##*/}"
+done | LC_ALL=C sort)
+installed=$(for skill in "$root"/.agents/skills/*; do
+  printf '%s\n' "${skill##*/}"
+done | LC_ALL=C sort)
+assert_eq "ps1 checkout install matches payload directories" "$expected" "$installed"
 
 root="$fx/foreign"
 mkdir -p "$root/.agents/skills/bzr-reference"
@@ -68,13 +75,26 @@ pwsh -NoProfile -Command '& ([scriptblock]::Create((Get-Content -Raw ./install.p
 assert_eq "pathless -Help exits 0" "0" "$PS_RC"
 assert_contains "pathless -Help prints usage" "$(cat output)" 'Usage: install.ps1'
 
+# write_skills <root> <marker> [names...]; the default is the six names of v0.7.0.
 write_skills() {
-  for skill in \
-    bzr-reference bzr-setup bzr-file-bug bzr-triage-bug \
-    bzr-search-report bzr-bulk-triage; do
-    mkdir -p "$1/$skill"
-    printf '%s\n' "$2" >"$1/$skill/SKILL.md"
+  skills_root=$1
+  marker=$2
+  shift 2
+  [ "$#" -gt 0 ] || set -- bzr-reference bzr-setup bzr-file-bug bzr-triage-bug \
+    bzr-search-report bzr-bulk-triage
+  for skill in "$@"; do
+    mkdir -p "$skills_root/$skill"
+    printf '%s\n' "$marker" >"$skills_root/$skill/SKILL.md"
   done
+}
+FIVE="bzr-reference bzr-setup bzr-file-bug bzr-triage-bug bzr-search-report"
+SEVEN="$FIVE bzr-bulk-triage bzr-new-skill"
+count_skills() {
+  n=0
+  for entry in "$1"/*; do
+    [ -d "$entry" ] && n=$((n + 1))
+  done
+  printf '%s\n' "$n"
 }
 
 archive_install() {
@@ -85,10 +105,12 @@ archive_install() {
   mkdir -p "$source_root/agent-skills"
   printf '%s\n' "$version" >"$source_root/agent-skills/VERSION"
   if [ "$layout" != historical ]; then
-    write_skills "$source_root/content/skills" "$expected"
+    # shellcheck disable=SC2086 # the name list splits on purpose
+    write_skills "$source_root/content/skills" "$expected" $SEVEN
   fi
   if [ "$layout" = historical ]; then
-    write_skills "$source_root/agent-skills/skills" "$expected"
+    # shellcheck disable=SC2086 # v0.5.0 shipped five skills
+    write_skills "$source_root/agent-skills/skills" "$expected" $FIVE
   elif [ "$layout" = both ]; then
     write_skills "$source_root/agent-skills/skills" "HISTORICAL-LOSES"
   fi
@@ -116,9 +138,130 @@ archive_install() {
   assert_eq "ps1 $layout payload" "$expected" "$marker"
   assert_contains "ps1 $layout version" "$sentinel" "source-version: $version"
   assert_contains "ps1 $layout ref" "$sentinel" "source-commit: $commit"
+  assert_eq "ps1 $layout skill count" "$4" "$(count_skills "$root/.agents/skills")"
 }
 
-archive_install current CURRENT-ONLY CURRENT-9.9.1
-archive_install historical HISTORICAL-ONLY HISTORICAL-9.9.2
-archive_install both CURRENT-WINS BOTH-9.9.3
+archive_install current CURRENT-ONLY CURRENT-9.9.1 7
+archive_install historical HISTORICAL-ONLY HISTORICAL-9.9.2 5
+archive_install both CURRENT-WINS BOTH-9.9.3 7
+
+# A pinned dry-run plans the archive's skills, writes nothing, and leaves no temp dir.
+root="$fx/dest dry-run"
+tmpd="$fx/tmp dry-run"
+mkdir "$tmpd"
+PS_RC=0
+TMPDIR="$tmpd" BZR_SKILL_DEST_ROOT="$root" BZR_SKILL_REF=pinned \
+  BZR_SKILL_TARBALL_URL="$fx/current.zip" pwsh -NoProfile -File "$PS1" -Agent standard -DryRun \
+  >"$fx/output" 2>"$fx/error" || PS_RC=$?
+assert_eq "ps1 pinned dry-run exits 0" "0" "$PS_RC"
+assert_contains "ps1 pinned dry-run names the archive's skills" "$(cat "$fx/output")" "bzr-new-skill"
+assert_no_path "ps1 pinned dry-run writes nothing" "$root/.agents"
+assert_eq "ps1 pinned dry-run leaves no temp dir" "" "$(ls -A "$tmpd")"
+
+# A malformed payload entry stops install and dry-run before any write (ADR 0154).
+make_checkout() {
+  mkdir -p "$1/agent-skills"
+  cp "$PS1" "$1/agent-skills/install.ps1"
+  printf '%s\n' 'CHECKOUT-1.0.0' >"$1/agent-skills/VERSION"
+  write_skills "$1/content/skills" "CHECKOUT" bzr-reference bzr-setup
+}
+for defect in stray-file link no-entrypoint lowercase-entrypoint bad-name; do
+  co="$fx/checkout-$defect"
+  make_checkout "$co"
+  payload="$co/content/skills"
+  case "$defect" in
+  stray-file) printf 'notes\n' >"$payload/notes.txt" ;;
+  link) ln -s bzr-reference "$payload/bzr-link" ;;
+  no-entrypoint) mkdir "$payload/bzr-nomd" && printf 'x\n' >"$payload/bzr-nomd/README.md" ;;
+  lowercase-entrypoint) mkdir "$payload/bzr-case" && printf 'x\n' >"$payload/bzr-case/skill.md" ;;
+  bad-name) mkdir "$payload/Bzr_X" && printf 'x\n' >"$payload/Bzr_X/SKILL.md" ;;
+  esac
+  for mode in install dry-run; do
+    root="$fx/dest $defect $mode"
+    PS_RC=0
+    if [ "$mode" = dry-run ]; then
+      BZR_SKILL_DEST_ROOT="$root" pwsh -NoProfile -File "$co/agent-skills/install.ps1" \
+        -Agent standard -DryRun >"$fx/output" 2>"$fx/error" || PS_RC=$?
+    else
+      BZR_SKILL_DEST_ROOT="$root" pwsh -NoProfile -File "$co/agent-skills/install.ps1" \
+        -Agent standard >"$fx/output" 2>"$fx/error" || PS_RC=$?
+    fi
+    assert_eq "ps1 $defect payload refuses $mode" "1" "$PS_RC"
+    assert_contains "ps1 $defect payload $mode names the entry" "$(cat "$fx/error")" \
+      "payload entry is not a skill directory with SKILL.md"
+    assert_no_path "ps1 $defect payload $mode writes nothing" "$root/.agents"
+  done
+done
+
+# Top-level dot entries and directories without files do not stop an install.
+co="$fx/checkout-dot"
+make_checkout "$co"
+printf 'finder\n' >"$co/content/skills/.DS_Store"
+mkdir "$co/content/skills/bzr-empty"
+root="$fx/dest dot"
+PS_RC=0
+BZR_SKILL_DEST_ROOT="$root" pwsh -NoProfile -File "$co/agent-skills/install.ps1" -Agent standard \
+  >"$fx/output" 2>"$fx/error" || PS_RC=$?
+assert_eq "ps1 dot entry does not stop install" "0" "$PS_RC"
+assert_eq "ps1 dot entry install delivers the two skills" "2" "$(count_skills "$root/.agents/skills")"
+
+# List and uninstall act on the bzr-owned skills of each destination (ADR 0154).
+# plant <dir> <sentinel bytes as a printf format>
+plant() {
+  mkdir -p "$1"
+  printf 'payload\n' >"$1/SKILL.md"
+  # shellcheck disable=SC2059 # the format carries the fixture's exact bytes
+  printf "$2" >"$1/.bzr-skill-managed"
+}
+root="$fx/discovery"
+agents="$root/.agents/skills"
+claude="$root/.claude/skills"
+plant "$agents/bzr-zeta" \
+  'managed-by: bzr-skill\ninstalled-skill: bzr-zeta\nsource-version: 0.0.9\nsource-commit: ref\n'
+plant "$claude/bzr-eta" '\357\273\277managed-by: bzr-skill\r\ninstalled-skill: bzr-eta\r\nsource-version: 0.0.9\r\nsource-commit: ps51\r\n'
+plant "$claude/bzr-zeta" ''
+plant "$agents/bzr-setup" \
+  'managed-by: bzr-skill\ninstalled-skill: other\nsource-version: 0.0.9\nsource-commit: x\n'
+plant "$agents/bzr-file-bug" \
+  'managed-by: bzr-skill\ninstalled-skill: bzr-file-bug\nsource-version: 0.0.9\n'
+plant "$agents/bzr-dup" 'managed-by: bzr-skill\ninstalled-skill: bzr-dup\ninstalled-skill: bzr-dup\nsource-version: 1\nsource-commit: x\n'
+plant "$agents/bzr-cr" \
+  'managed-by: bzr-skill\ninstalled-skill: bzr-cr\nsource-version: 1\nsource-commit: x\r'
+mkdir -p "$agents/bzr-foreign"
+printf 'mine\n' >"$agents/bzr-foreign/keep.txt"
+plant "$root/elsewhere/bzr-link" \
+  'managed-by: bzr-skill\ninstalled-skill: bzr-link\nsource-version: 1\nsource-commit: x\n'
+ln -s "$root/elsewhere/bzr-link" "$agents/bzr-link"
+run_pathless() {
+  PS_RC=0
+  BZR_SKILL_DEST_ROOT="$root" pwsh -NoProfile -Command \
+    "& ([scriptblock]::Create((Get-Content -Raw ./install.ps1))) $*" \
+    >"$fx/output" 2>"$fx/error" || PS_RC=$?
+}
+run_pathless -List
+listing=$(cat "$fx/output")
+assert_eq "ps1 pathless list exits 0" "0" "$PS_RC"
+assert_contains "ps1 list shows an other-ref skill" "$listing" \
+  "$(printf '%-18s present (installed 0.0.9, not in this payload)' bzr-zeta)"
+assert_contains "ps1 list reads a BOM+CRLF sentinel" "$listing" \
+  "$(printf '%-18s present (installed 0.0.9, not in this payload)' bzr-eta)"
+for name in bzr-setup bzr-file-bug bzr-dup bzr-cr bzr-foreign bzr-link; do
+  assert_not_contains "ps1 list omits $name" "$listing" "$name"
+done
+run_pathless -Agent all -Uninstall
+assert_eq "ps1 pathless uninstall exits 0 ($(cat "$fx/error"))" "0" "$PS_RC"
+assert_no_path "ps1 uninstall removes an other-ref skill" "$agents/bzr-zeta"
+assert_no_path "ps1 uninstall removes a BOM+CRLF skill" "$claude/bzr-eta"
+assert_file "ps1 uninstall keeps a name owned only in the other destination" \
+  "$claude/bzr-zeta/SKILL.md"
+for name in bzr-setup bzr-file-bug bzr-dup bzr-cr; do
+  assert_file "ps1 uninstall keeps $name with a rejected sentinel" "$agents/$name/SKILL.md"
+done
+assert_file "ps1 uninstall keeps a foreign folder" "$agents/bzr-foreign/keep.txt"
+assert_file "ps1 uninstall leaves a link target" "$root/elsewhere/bzr-link/SKILL.md"
+if [ -L "$agents/bzr-link" ]; then
+  _pass "ps1 uninstall leaves a link"
+else
+  _fail "ps1 uninstall leaves a link" "the link at $agents/bzr-link is gone"
+fi
 report "installer-ps1-test"

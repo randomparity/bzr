@@ -7,7 +7,7 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SKILLS_SRC="$SCRIPT_DIR/../content/skills"
 VERSION_FILE="$SCRIPT_DIR/VERSION"
 SENTINEL=".bzr-skill-managed"
-SKILL_NAMES="bzr-reference bzr-setup bzr-file-bug bzr-triage-bug bzr-search-report bzr-bulk-triage"
+SKILLS=""
 DEST_ROOT="${BZR_SKILL_DEST_ROOT:-$HOME}"
 AGENTS_DIR="$DEST_ROOT/.agents/skills"
 CLAUDE_DIR="$DEST_ROOT/.claude/skills"
@@ -140,6 +140,73 @@ resolve_skills_src() {
   fi
 }
 
+valid_skill_name() {
+  case "$1" in
+  '' | -* | *- | *--* | *[!abcdefghijklmnopqrstuvwxyz0123456789-]*) return 1 ;;
+  esac
+}
+
+# Set SKILLS to the payload's skills, in glob order (ADR 0154). Top-level dot
+# entries and directories without files are ignored; any other entry stops the run.
+payload_skills() {
+  SKILLS=""
+  for entry in "$SKILLS_SRC"/*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    if [ -d "$entry" ] && [ ! -L "$entry" ] && [ -z "$(find "$entry" -type f -print)" ]; then
+      continue
+    fi
+    entrypoint=""
+    if [ -d "$entry" ] && [ ! -L "$entry" ]; then
+      for file in "$entry"/*; do
+        if [ "${file##*/}" = SKILL.md ] && [ -f "$file" ] && [ ! -L "$file" ]; then
+          entrypoint=1
+        fi
+      done
+    fi
+    if ! valid_skill_name "${entry##*/}" || [ -z "$entrypoint" ]; then
+      die "payload entry is not a skill directory with SKILL.md: $entry"
+    fi
+    SKILLS="$SKILLS ${entry##*/}"
+  done
+  [ -n "$SKILLS" ] || die "payload has no skills: $SKILLS_SRC"
+}
+
+# Succeed when $1/$SENTINEL passes the binary's sentinel reader for skill $2
+# (src/skills/installer.rs parse_sentinel). Lines outside printable ASCII are
+# also rejected, which only narrows what uninstall may remove.
+sentinel_owns() {
+  sentinel="$1/$SENTINEL"
+  [ -f "$sentinel" ] && [ ! -L "$sentinel" ] || return 1
+  size=$(wc -c <"$sentinel") && [ "$size" -le 16384 ] || return 1
+  case $(tail -c 1 "$sentinel" | od -An -tx1) in *0d*) return 1 ;; esac
+  SKILL="$2" LC_ALL=C awk '
+    NR == 1 { sub(/^\357\273\277/, "") }
+    { sub(/\r$/, "") }
+    /\r/ || /[^ -~]/ || !/^[^:]+: ./ { bad = 1; next }
+    {
+      split_at = index($0, ": ")
+      key = substr($0, 1, split_at - 1)
+      if (key in seen) bad = 1
+      seen[key] = substr($0, split_at + 2)
+    }
+    END {
+      exit !(!bad && seen["managed-by"] == "bzr-skill" &&
+        seen["installed-skill"] == ENVIRON["SKILL"] &&
+        seen["source-version"] != "" && seen["source-commit"] != "")
+    }' "$sentinel"
+}
+
+# Print the bzr-owned skills in destination $1, one per line, sorted.
+discovered_skills() {
+  for entry in "$1"/*; do
+    name=${entry##*/}
+    if valid_skill_name "$name" && [ -d "$entry" ] && [ ! -L "$entry" ] &&
+      sentinel_owns "$entry" "$name"; then
+      printf '%s\n' "$name"
+    fi
+  done | LC_ALL=C sort
+}
+
 cleanup() {
   [ -n "$TMP_FETCH_DIR" ] && rm -rf "$TMP_FETCH_DIR"
   if [ "$AGENTS_LOCK_HELD" -eq 1 ]; then release_lock "$AGENTS_DIR"; fi
@@ -222,11 +289,6 @@ probe_bzr() {
 
 ensure_dir() {
   [ -d "$1" ] || mkdir -p "$1" || die "cannot create $1"
-}
-
-is_owned() {
-  # $1 = folder path. Owned iff it contains the sentinel.
-  [ -f "$1/$SENTINEL" ]
 }
 
 write_sentinel() {
@@ -667,11 +729,11 @@ do_install() {
   for dest in "$@"; do
     if [ "$DRY_RUN" -eq 1 ]; then
       printf 'plan: install into %s\n' "$dest"
-      for s in $SKILL_NAMES; do printf '  - %s\n' "$s"; done
+      for s in $SKILLS; do printf '  - %s\n' "$s"; done
       continue
     fi
     ensure_dir "$dest"
-    for s in $SKILL_NAMES; do
+    for s in $SKILLS; do
       if install_skill "$s" "$dest"; then
         printf 'install: ok   %s -> %s\n' "$s" "$dest"
       else
@@ -683,21 +745,11 @@ do_install() {
   return "$rc"
 }
 
+# Remove one discovered skill folder; callers pass only discovered_skills names.
 uninstall_skill() {
   skill="$1"
   dest="$2"
   target="$dest/$skill"
-  if [ -L "$target" ]; then
-    printf 'uninstall: skip %s: symlink, not touching\n' "$target" >&2
-    return 0
-  fi
-  if [ ! -e "$target" ]; then
-    return 0
-  fi
-  if ! is_owned "$target"; then
-    printf 'uninstall: skip %s: foreign folder (no sentinel)\n' "$target"
-    return 0
-  fi
   if ! mount_free "$target"; then
     printf 'uninstall: REFUSE %s: cannot establish mount-free ownership: %s\n' "$target" "$reason" >&2
     return 1
@@ -732,7 +784,7 @@ do_uninstall() {
     acquire_lock "$dest"
   done
   for dest in "$@"; do
-    for s in $SKILL_NAMES; do
+    for s in $(discovered_skills "$dest"); do
       uninstall_skill "$s" "$dest" || rc=1
     done
   done
@@ -742,7 +794,7 @@ do_uninstall() {
 sentinel_version() {
   # $1 = folder. Echo the recorded source-version or empty.
   [ -f "$1/$SENTINEL" ] || return 0
-  awk -F': ' '/^source-version:/ {print $2; exit}' "$1/$SENTINEL"
+  awk -F': ' '/^source-version:/ {sub(/\r$/, "", $2); print $2; exit}' "$1/$SENTINEL"
 }
 
 do_list() {
@@ -750,22 +802,17 @@ do_list() {
   cur=$(source_version)
   for dest in "$@"; do
     printf 'destination: %s\n' "$dest"
-    for s in $SKILL_NAMES; do
-      target="$dest/$s"
-      if [ -L "$target" ]; then
-        printf '  %-18s symlink (shadowed)\n' "$s"
-      elif [ ! -e "$target" ]; then
-        printf '  %-18s absent\n' "$s"
-      elif is_owned "$target"; then
-        iv=$(sentinel_version "$target")
-        if [ "$iv" = "$cur" ]; then
-          printf '  %-18s present (%s)\n' "$s" "$iv"
-        else
-          printf '  %-18s present, stale (installed %s, source %s) -- re-run install.sh\n' \
-            "$s" "$iv" "$cur"
-        fi
+    names=$(discovered_skills "$dest")
+    [ -n "$names" ] || printf '  (no bzr-managed skills)\n'
+    for s in $names; do
+      iv=$(sentinel_version "$dest/$s")
+      if [ "$iv" = "$cur" ]; then
+        printf '  %-18s present (%s)\n' "$s" "$iv"
+      elif [ -d "$SKILLS_SRC/$s" ]; then
+        printf '  %-18s present, stale (installed %s, source %s) -- re-run install.sh\n' \
+          "$s" "$iv" "$cur"
       else
-        printf '  %-18s shadowed (foreign folder)\n' "$s"
+        printf '  %-18s present (installed %s, not in this payload)\n' "$s" "$iv"
       fi
     done
   done
@@ -777,12 +824,11 @@ main() {
   install)
     [ -n "$AGENT" ] || prompt_agent
     dests=$(resolve_destinations "$AGENT") || die "unknown agent: $AGENT"
-    if [ "$DRY_RUN" -ne 1 ]; then
-      probe_bzr
-      trap cleanup EXIT
-      trap 'exit 1' INT TERM
-      resolve_skills_src
-    fi
+    if [ "$DRY_RUN" -ne 1 ]; then probe_bzr; fi
+    trap cleanup EXIT
+    trap 'exit 1' INT TERM
+    resolve_skills_src
+    payload_skills
     ;;
   uninstall)
     [ -n "$AGENT" ] || die "no --agent given (try --help)"

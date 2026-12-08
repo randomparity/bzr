@@ -8,6 +8,13 @@ INSTALL="$HERE/../install.sh"
 SENTINEL=".bzr-skill-managed"
 
 newroot() { mktemp -d; }
+count_skills() {
+  n=0
+  for entry in "$1"/*; do
+    [ -d "$entry" ] && n=$((n + 1))
+  done
+  printf '%s\n' "$n"
+}
 
 # --help exits 0 and mentions usage
 out=$("$INSTALL" --help 2>&1) && rc=0 || rc=$?
@@ -26,6 +33,7 @@ out=$(BZR_SKILL_DEST_ROOT="$root" "$INSTALL" --agent standard --dry-run 2>&1) &&
 assert_eq "dry-run exits 0" "0" "$rc"
 assert_contains "dry-run names reference" "$out" "bzr-reference"
 assert_contains "dry-run names triage" "$out" "bzr-triage-bug"
+assert_contains "dry-run names every payload skill" "$out" "bzr-weekly-status"
 assert_contains "dry-run targets agents dir" "$out" ".agents/skills"
 assert_no_path "dry-run wrote nothing" "$root/.agents/skills/bzr-reference"
 rm -rf "$root"
@@ -136,8 +144,27 @@ rm -f "$root/.agents/skills/bzr-setup/$SENTINEL"
 out=$(BZR_SKILL_DEST_ROOT="$root" "$INSTALL" --agent standard --list 2>&1) && rc=0 || rc=$?
 assert_eq "list exits 0" "0" "$rc"
 assert_contains "list shows present" "$out" "present"
-assert_contains "list flags stale" "$out" "stale"
-assert_contains "list flags shadowed" "$out" "shadowed"
+assert_contains "list flags stale" "$out" "bzr-file-bug       present, stale (installed 0.0.1"
+assert_not_contains "list omits a folder without a sentinel" "$out" "bzr-setup"
+rm -rf "$root"
+
+# list reports an empty destination
+root=$(newroot)
+out=$(BZR_SKILL_DEST_ROOT="$root" "$INSTALL" --agent standard --list 2>&1) && rc=0 || rc=$?
+assert_eq "empty list exits 0" "0" "$rc"
+assert_contains "empty list says so" "$out" "(no bzr-managed skills)"
+rm -rf "$root"
+
+# A fresh checkout install delivers exactly the payload's skills (ADR 0154).
+root=$(newroot)
+BZR_SKILL_DEST_ROOT="$root" "$INSTALL" --agent standard >/dev/null 2>&1
+expected=$(for skill in "$HERE"/../../content/skills/*; do
+  [ -f "$skill/SKILL.md" ] && printf '%s\n' "${skill##*/}"
+done | LC_ALL=C sort)
+installed=$(for skill in "$root"/.agents/skills/*; do
+  printf '%s\n' "${skill##*/}"
+done | LC_ALL=C sort)
+assert_eq "checkout install matches payload directories" "$expected" "$installed"
 rm -rf "$root"
 
 # install warns (but succeeds) when bzr is not on PATH.
@@ -201,26 +228,32 @@ rm -rf "$root"
 # ensure a transition archive prefers the current source when both are present.
 fxroot=$(mktemp -d)
 
+# write_skills <root> <marker> [names...]; the default is the six names of v0.7.0.
 write_skills() {
   root="$1"
   marker="$2"
-  for skill in \
-    bzr-reference bzr-setup bzr-file-bug bzr-triage-bug \
-    bzr-search-report bzr-bulk-triage; do
+  shift 2
+  [ "$#" -gt 0 ] || set -- bzr-reference bzr-setup bzr-file-bug bzr-triage-bug \
+    bzr-search-report bzr-bulk-triage
+  for skill in "$@"; do
     mkdir -p "$root/$skill"
     printf '%s\n' "$marker" >"$root/$skill/SKILL.md"
   done
 }
+FIVE="bzr-reference bzr-setup bzr-file-bug bzr-triage-bug bzr-search-report"
+SEVEN="$FIVE bzr-bulk-triage bzr-new-skill"
 
 current_root="$fxroot/current/bzr-fixture"
 mkdir -p "$current_root/content" "$current_root/agent-skills"
-write_skills "$current_root/content/skills" "CURRENT-ONLY"
+# shellcheck disable=SC2086 # the name lists split on purpose
+write_skills "$current_root/content/skills" "CURRENT-ONLY" $SEVEN
 printf '%s\n' 'CURRENT-9.9.1' >"$current_root/agent-skills/VERSION"
 (cd "$fxroot/current" && tar czf "$fxroot/current.tgz" bzr-fixture)
 
 historical_root="$fxroot/historical/bzr-fixture"
 mkdir -p "$historical_root/agent-skills"
-write_skills "$historical_root/agent-skills/skills" "HISTORICAL-ONLY"
+# shellcheck disable=SC2086 # v0.5.0 shipped five skills
+write_skills "$historical_root/agent-skills/skills" "HISTORICAL-ONLY" $FIVE
 printf '%s\n' 'HISTORICAL-9.9.2' >"$historical_root/agent-skills/VERSION"
 (cd "$fxroot/historical" && tar czf "$fxroot/historical.tgz" bzr-fixture)
 
@@ -241,6 +274,7 @@ marker=$(cat "$root/.agents/skills/bzr-reference/SKILL.md" 2>/dev/null || true)
 assert_contains "current-layout remote installs canonical payload" "$marker" "CURRENT-ONLY"
 sv=$(cat "$root/.agents/skills/bzr-reference/$SENTINEL")
 assert_contains "current-layout remote uses canonical version" "$sv" "CURRENT-9.9.1"
+assert_eq "current-layout remote installs all seven skills" "7" "$(count_skills "$root/.agents/skills")"
 assert_eq "no temp workdir leaked on success" "" "$(ls -A "$tmpd")"
 rm -rf "$root" "$tmpd"
 
@@ -256,6 +290,7 @@ assert_contains "historical-layout remote installs fallback payload" "$marker" "
 sv=$(cat "$root/.agents/skills/bzr-reference/$SENTINEL")
 assert_contains "historical-layout remote uses fallback version" "$sv" "HISTORICAL-9.9.2"
 assert_contains "raw piped installer stamps pinned ref" "$sv" "source-commit: remote:pinned-old"
+assert_eq "five-skill historical archive installs five" "5" "$(count_skills "$root/.agents/skills")"
 rm -rf "$root"
 
 # During the transition, the canonical payload must win over the legacy copy.
@@ -284,6 +319,136 @@ root=$(newroot)
 out=$(BZR_SKILL_DEST_ROOT="$root" BZR_SKILL_TARBALL_URL="/nonexistent/x.tgz" \
   "$INSTALL" --agent standard --list 2>&1) && rc=0 || rc=$?
 assert_eq "list does not fetch" "0" "$rc"
+rm -rf "$root"
+
+# A pinned dry-run plans the archive's skills, writes nothing, and leaves no temp dir.
+root=$(newroot)
+tmpd=$(mktemp -d)
+out=$(TMPDIR="$tmpd" BZR_SKILL_DEST_ROOT="$root" BZR_SKILL_REF=pinned \
+  BZR_SKILL_TARBALL_URL="$fxroot/current.tgz" "$INSTALL" --agent standard --dry-run 2>&1) &&
+  rc=0 || rc=$?
+assert_eq "pinned dry-run exits 0" "0" "$rc"
+assert_contains "pinned dry-run names the archive's skills" "$out" "bzr-new-skill"
+assert_no_path "pinned dry-run writes nothing" "$root/.agents"
+assert_eq "pinned dry-run leaves no temp dir" "" "$(ls -A "$tmpd")"
+rm -rf "$root" "$tmpd"
+
+# A malformed payload entry stops install and dry-run before any write (ADR 0154).
+# make_checkout <dir>: a private copy of the installer beside a two-skill payload.
+make_checkout() {
+  mkdir -p "$1/agent-skills"
+  cp "$INSTALL" "$1/agent-skills/install.sh"
+  printf '%s\n' 'CHECKOUT-1.0.0' >"$1/agent-skills/VERSION"
+  write_skills "$1/content/skills" "CHECKOUT" bzr-reference bzr-setup
+}
+for defect in stray-file link no-entrypoint lowercase-entrypoint bad-name; do
+  co="$fxroot/checkout-$defect"
+  make_checkout "$co"
+  payload="$co/content/skills"
+  case "$defect" in
+  stray-file) printf 'notes\n' >"$payload/notes.txt" ;;
+  link) ln -s bzr-reference "$payload/bzr-link" ;;
+  no-entrypoint) mkdir "$payload/bzr-nomd" && printf 'x\n' >"$payload/bzr-nomd/README.md" ;;
+  lowercase-entrypoint) mkdir "$payload/bzr-case" && printf 'x\n' >"$payload/bzr-case/skill.md" ;;
+  bad-name) mkdir "$payload/Bzr_X" && printf 'x\n' >"$payload/Bzr_X/SKILL.md" ;;
+  esac
+  for mode in install dry-run; do
+    root=$(newroot)
+    if [ "$mode" = dry-run ]; then
+      out=$(BZR_SKILL_DEST_ROOT="$root" sh "$co/agent-skills/install.sh" --agent standard \
+        --dry-run 2>&1) && rc=0 || rc=$?
+    else
+      out=$(BZR_SKILL_DEST_ROOT="$root" sh "$co/agent-skills/install.sh" --agent standard 2>&1) &&
+        rc=0 || rc=$?
+    fi
+    assert_eq "$defect payload refuses $mode" "1" "$rc"
+    assert_contains "$defect payload $mode names the entry" "$out" \
+      "payload entry is not a skill directory with SKILL.md"
+    assert_no_path "$defect payload $mode writes nothing" "$root/.agents"
+    rm -rf "$root"
+  done
+done
+
+# Top-level dot entries and directories without files do not stop an install.
+co="$fxroot/checkout-dot"
+make_checkout "$co"
+printf 'finder\n' >"$co/content/skills/.DS_Store"
+mkdir "$co/content/skills/bzr-empty"
+root=$(newroot)
+out=$(BZR_SKILL_DEST_ROOT="$root" sh "$co/agent-skills/install.sh" --agent standard 2>&1) &&
+  rc=0 || rc=$?
+assert_eq "dot entry does not stop install" "0" "$rc"
+assert_eq "dot entry install delivers the two skills" "2" "$(count_skills "$root/.agents/skills")"
+rm -rf "$root"
+
+# A refused remote payload leaves no temp dir either.
+bad_root="$fxroot/bad/bzr-fixture"
+mkdir -p "$bad_root/content" "$bad_root/agent-skills"
+write_skills "$bad_root/content/skills" "BAD"
+printf 'stray\n' >"$bad_root/content/skills/notes.txt"
+(cd "$fxroot/bad" && tar czf "$fxroot/bad.tgz" bzr-fixture)
+root=$(newroot)
+tmpd=$(mktemp -d)
+out=$(TMPDIR="$tmpd" BZR_SKILL_DEST_ROOT="$root" BZR_SKILL_TARBALL_URL="$fxroot/bad.tgz" \
+  "$INSTALL" --agent standard --dry-run 2>&1) && rc=0 || rc=$?
+assert_eq "refused remote dry-run exits 1" "1" "$rc"
+assert_eq "refused remote dry-run leaves no temp dir" "" "$(ls -A "$tmpd")"
+rm -rf "$root" "$tmpd"
+
+# list and uninstall act on the bzr-owned skills of each destination (ADR 0154).
+# plant <dir> <sentinel bytes as a printf format>
+plant() {
+  mkdir -p "$1"
+  printf 'payload\n' >"$1/SKILL.md"
+  # shellcheck disable=SC2059 # the format carries the fixture's exact bytes
+  printf "$2" >"$1/$SENTINEL"
+}
+root=$(newroot)
+agents="$root/.agents/skills"
+claude="$root/.claude/skills"
+plant "$agents/bzr-zeta" \
+  'managed-by: bzr-skill\ninstalled-skill: bzr-zeta\nsource-version: 0.0.9\nsource-commit: ref\n'
+plant "$claude/bzr-eta" '\357\273\277managed-by: bzr-skill\r\ninstalled-skill: bzr-eta\r\nsource-version: 0.0.9\r\nsource-commit: ps51\r\n'
+plant "$claude/bzr-zeta" ''
+plant "$agents/bzr-setup" \
+  'managed-by: bzr-skill\ninstalled-skill: other\nsource-version: 0.0.9\nsource-commit: x\n'
+plant "$agents/bzr-file-bug" \
+  'managed-by: bzr-skill\ninstalled-skill: bzr-file-bug\nsource-version: 0.0.9\n'
+plant "$agents/bzr-dup" 'managed-by: bzr-skill\ninstalled-skill: bzr-dup\ninstalled-skill: bzr-dup\nsource-version: 1\nsource-commit: x\n'
+plant "$agents/bzr-cr" \
+  'managed-by: bzr-skill\ninstalled-skill: bzr-cr\nsource-version: 1\nsource-commit: x\r'
+mkdir -p "$agents/bzr-foreign"
+printf 'mine\n' >"$agents/bzr-foreign/keep.txt"
+plant "$root/elsewhere/bzr-link" \
+  'managed-by: bzr-skill\ninstalled-skill: bzr-link\nsource-version: 1\nsource-commit: x\n'
+ln -s "$root/elsewhere/bzr-link" "$agents/bzr-link"
+mkdir "$root/raw"
+out=$(cd "$root/raw" && BZR_SKILL_DEST_ROOT="$root" sh -s -- --agent all --list <"$INSTALL" 2>&1) &&
+  rc=0 || rc=$?
+assert_eq "raw list exits 0" "0" "$rc"
+assert_contains "list shows an other-ref skill" "$out" \
+  "$(printf '%-18s present (installed 0.0.9, not in this payload)' bzr-zeta)"
+assert_contains "list reads a BOM+CRLF sentinel" "$out" \
+  "$(printf '%-18s present (installed 0.0.9, not in this payload)' bzr-eta)"
+for name in bzr-setup bzr-file-bug bzr-dup bzr-cr bzr-foreign bzr-link; do
+  assert_not_contains "list omits $name" "$out" "$name"
+done
+out=$(cd "$root/raw" && BZR_SKILL_DEST_ROOT="$root" sh -s -- --agent all --uninstall \
+  <"$INSTALL" 2>&1) && rc=0 || rc=$?
+assert_eq "raw uninstall exits 0" "0" "$rc"
+assert_no_path "uninstall removes an other-ref skill" "$agents/bzr-zeta"
+assert_no_path "uninstall removes a BOM+CRLF skill" "$claude/bzr-eta"
+assert_file "uninstall keeps a name owned only in the other destination" "$claude/bzr-zeta/SKILL.md"
+for name in bzr-setup bzr-file-bug bzr-dup bzr-cr; do
+  assert_file "uninstall keeps $name with a rejected sentinel" "$agents/$name/SKILL.md"
+done
+assert_file "uninstall keeps a foreign folder" "$agents/bzr-foreign/keep.txt"
+assert_file "uninstall leaves a link target" "$root/elsewhere/bzr-link/SKILL.md"
+if [ -L "$agents/bzr-link" ]; then
+  _pass "uninstall leaves a link"
+else
+  _fail "uninstall leaves a link" "the link at $agents/bzr-link is gone"
+fi
 rm -rf "$root"
 rm -rf "$fxroot"
 
