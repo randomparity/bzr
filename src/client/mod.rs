@@ -236,8 +236,7 @@ impl BugzillaClient {
             }
         };
 
-        let http = crate::tls::build_tls_client(tls_config, request_timeout)?;
-        let strict_http = crate::tls::build_no_redirect_tls_client(tls_config, request_timeout)?;
+        let (http, strict_http) = crate::tls::build_tls_client_pair(tls_config, request_timeout)?;
 
         // Always construct the XML-RPC client — even in REST mode, some
         // methods (e.g. Group.get on Bugzilla 5.3+) require XML-RPC fallback

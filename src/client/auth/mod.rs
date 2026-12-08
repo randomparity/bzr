@@ -79,7 +79,7 @@
 //!
 //! | Cached state (credentialed)        | Behavior                                                            |
 //! |------------------------------------|--------------------------------------------------------------------|
-//! | auth + mode both cached            | No re-detection; TLS-probe only (so cert rotation still surfaces).  |
+//! | auth + mode both cached            | No re-detection; HTTPS default-trust or pinned endpoints are TLS-probed (ADR 0141). |
 //! | auth cached, mode missing          | Re-detect mode; persist with `persist_auth=false` (keep cached auth).|
 //! | auth missing, mode cached          | Full detect; persist with `persist_auth=true` (treated as uncached for auth).|
 //! | nothing cached                     | Full detect; persist with `persist_auth=true`.                      |

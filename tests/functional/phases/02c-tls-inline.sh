@@ -229,6 +229,79 @@ if assert_success; then
     fi
 fi
 
+# Cached probe policy (ADR 0141). The proxy logs one `METHOD PATH` line per
+# forwarded request; a request whose handshake fails never reaches the log.
+test_begin "saved-tls-pin-probes-cached-endpoint" "cached pinned server probes before the command"
+: >"$TLS_REQUEST_LOG"
+run_bzr --config "$_tls_pin_config" --server pinned server info </dev/null
+if assert_success && assert_json_exists '.version'; then
+    if [[ $(head -n 1 "$TLS_REQUEST_LOG") == "HEAD /" ]] && grep -q '^GET ' "$TLS_REQUEST_LOG"; then
+        test_pass
+    else
+        test_fail "expected HEAD / before the command's requests: $(tr '\n' ' ' <"$TLS_REQUEST_LOG")"
+    fi
+fi
+
+_tls_ca_config="${TLS_FIXTURE_DIR}/saved-ca.toml"
+test_begin "saved-tls-ca-cert-skips-cached-probe" "cached custom-CA server skips the probe"
+run_bzr --config "$_tls_ca_config" config set-server ca --url "$TLS_URL" --tls-ca-cert "$TLS_CA_CERT"
+if assert_success; then
+    run_bzr --config "$_tls_ca_config" --server ca server info </dev/null
+    if ! assert_success; then
+        :
+    elif ! grep -q '^api_mode = ' "$_tls_ca_config"; then
+        # Positive control: without a saved mode the next run re-detects instead.
+        test_fail "warming did not record an API mode, so the next run is not cached"
+    else
+        : >"$TLS_REQUEST_LOG"
+        run_bzr --config "$_tls_ca_config" --server ca server info </dev/null
+        if assert_success && assert_json_exists '.version'; then
+            if grep -q '^HEAD ' "$TLS_REQUEST_LOG"; then
+                test_fail "cached custom-CA server sent a HEAD probe"
+            elif ! grep -q '^GET ' "$TLS_REQUEST_LOG"; then
+                test_fail "request log recorded no command request"
+            else
+                test_pass
+            fi
+        fi
+    fi
+fi
+
+test_begin "saved-tls-rotated-pin-refused-before-command" "rotated pin is refused before any request"
+_tls_rotated_config="${TLS_FIXTURE_DIR}/saved-pin-rotated.toml"
+_tls_stale_pin="sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+sed "s|^tls_pin_sha256 = .*|tls_pin_sha256 = \"${_tls_stale_pin}\"|" \
+    "$_tls_pin_config" >"$_tls_rotated_config"
+chmod 600 "$_tls_rotated_config"
+if ! grep -qF "$_tls_stale_pin" "$_tls_rotated_config"; then
+    test_fail "could not replace the saved pin in the copied config"
+else
+    : >"$TLS_REQUEST_LOG"
+    run_bzr --config "$_tls_rotated_config" --server pinned server info </dev/null
+    if assert_failure && assert_stderr_contains 'certificate rotation rejected'; then
+        if [[ -s $TLS_REQUEST_LOG ]]; then
+            test_fail "a request passed the rotated pin: $(tr '\n' ' ' <"$TLS_REQUEST_LOG")"
+        else
+            test_pass
+        fi
+    fi
+fi
+
+test_begin "saved-tls-default-trust-prompts-before-command" "cached default-trust server reaches first use first"
+_tls_default_config="${TLS_FIXTURE_DIR}/saved-default.toml"
+printf '[servers.plain]\nurl = "%s"\napi_mode = "rest"\n' "$TLS_URL" >"$_tls_default_config"
+chmod 600 "$_tls_default_config"
+: >"$TLS_REQUEST_LOG"
+run_bzr --config "$_tls_default_config" --server plain server info </dev/null
+if assert_failure && assert_stderr_contains 'TLS certificate not trusted'; then
+    # The one logged request is the first-use certificate capture, not the command.
+    if [[ $(cat "$TLS_REQUEST_LOG") == "HEAD /" ]]; then
+        test_pass
+    else
+        test_fail "expected only the certificate-capture HEAD /: $(tr '\n' ' ' <"$TLS_REQUEST_LOG")"
+    fi
+fi
+
 # Keep the chain trusted while changing only the leaf's DNS identity. Connecting
 # to localhost requires no extra DNS alias and keeps resolution out of cargo tests.
 _tls_cleanup

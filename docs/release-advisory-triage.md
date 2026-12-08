@@ -16,8 +16,8 @@ alert was resolved; verify the version range before calling it vulnerable.
 
 Use a clean checkout of that commit. Record Cargo/rustc versions, build host,
 Cargo configuration and feature flags. Compare the table below with that commit's
-[release workflow](../.github/workflows/release.yml),
-[publish workflow](../.github/workflows/publish-crates.yml),
+[release workflow](../.github/workflows/release.yml) (which also publishes the
+crate; commits before ADR 0140 published it from `publish-crates.yml` instead),
 [workspace manifest](../Cargo.toml), [xtask manifest](../xtask/Cargo.toml), and
 [Cross configuration](../Cross.toml). Changes to those inputs invalidate an old
 conclusion. Do not silently substitute your host target or enable all features.
@@ -242,8 +242,8 @@ For each affected use, record:
    trust checks rather than assuming a different job is an isolation boundary.
 
 Current release builds have id-token/attestations write, the release job writes
-contents, publish-crates receives CARGO_REGISTRY_TOKEN, and Homebrew/post-release
-jobs have separate write capabilities. An action need not be in the binary to
+contents, the release workflow's crates-io job receives CARGO_REGISTRY_TOKEN,
+and Homebrew/post-release jobs have separate write capabilities. An action need not be in the binary to
 compromise a release. Even a read-only CI job can expose supplied secrets or
 produce an artifact later trusted by a publishing job.
 

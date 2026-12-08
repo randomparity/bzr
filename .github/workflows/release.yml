@@ -523,16 +523,45 @@ jobs:
           }
           Write-Host "binary version: OK"
 
+  # Publish the crate to crates.io on stable releases, only after the GitHub
+  # Release exists and every installer-smoke leg verified it (ADR 0140). The
+  # tag/Cargo.toml version match is enforced once, by `preflight`.
+  crates-io:
+    name: Publish to crates.io
+    needs: [release, installer-smoke]
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install libdbus-1-dev
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@193d6aa1dbbc28bd2c0a6b0e327cfdce68baaf6e  # stable
+
+      - name: Dry run publish
+        run: cargo publish --dry-run --locked
+
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked
+
   # Bump randomparity/homebrew-tap on stable releases. This used to be a
   # separate workflow triggered by `release: published`, but the release
   # event from a GITHUB_TOKEN-authenticated `gh release create` does not
   # fire downstream workflows (well-known GH Actions safeguard against
   # workflow recursion), so the bump never ran for v0.2.0. Folding the
   # logic into release.yml as a job that depends on `release` removes the
-  # event-cascade dependency entirely.
+  # event-cascade dependency entirely. Like crates-io, it also waits for every
+  # installer-smoke leg before publishing (ADR 0140).
   homebrew:
     name: Bump randomparity/homebrew-tap
-    needs: release
+    needs: [release, installer-smoke]
     if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     permissions:

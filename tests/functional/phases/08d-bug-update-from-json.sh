@@ -54,13 +54,32 @@ if assert_exit_code 11 &&
 
 test_begin "bug-update-from-json-stdin-with-cli-override" "bug update --from-json stdin with CLI override"
 _UJ_FOUR=$(make_bug "${_UJ_CREATE[@]}" --summary "update json override")
-write_json_fixture "$_UJ_DIR/stdin.json" \
-    "{\"id\":$_UJ_FOUR,\"priority\":\"Low\",\"whiteboard\":\"json-loses\"}"
-run_bzr bug update --from-json - --whiteboard "cli-wins" <"$_UJ_DIR/stdin.json"
+cat >"$_UJ_DIR/stdin.json" <<JSON
+{
+  "id":$_UJ_FOUR, "priority":"Low", "whiteboard":"json-loses",
+  "flags":["bzr-bug-reviewX(old@example.invalid)"]
+}
+JSON
+run_bzr bug update --from-json - --whiteboard "cli-wins" \
+    --flag 'bzr_bug_review?' <"$_UJ_DIR/stdin.json"
 if assert_success; then
     run_bzr bug view "$_UJ_FOUR"
-    if assert_json '.priority' "Low" &&
-        assert_json '.whiteboard' "cli-wins"; then test_pass; fi
+    if assert_success && assert_json '.priority' "Low" &&
+        assert_json '.whiteboard' "cli-wins" &&
+        assert_json '.flags | length' '1' && assert_json '.flags[0].name' 'bzr_bug_review' &&
+        assert_json '.flags[0].status' '?'; then test_pass; fi
+fi
+
+test_begin "bug-update-json-rejects-blank-requestee" "blank requestee blocks update batch"
+run_bzr bug update --from-json - <<JSON
+[
+  {"id":$_UJ_FOUR,"whiteboard":"invalid-batch-wrote"},
+  {"id":$_UJ_THREE,"flags":["bzr-bug-review?(  )"]}
+]
+JSON
+if assert_exit_code 7 && assert_stderr_contains "requestee cannot be blank"; then
+    run_bzr bug view "$_UJ_FOUR"
+    if assert_success && assert_json '.whiteboard' 'cli-wins'; then test_pass; fi
 fi
 
 test_begin "bug-update-from-json-unknown-key" "bug update --from-json unknown key"

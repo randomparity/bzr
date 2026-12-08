@@ -256,6 +256,8 @@ BZR_STDOUT=$(mktemp /tmp/bzr-func-stdout.XXXXXX)
 # the projected payload (see _project_envelope).
 BZR_STDOUT_RAW=$(mktemp /tmp/bzr-func-stdout-raw.XXXXXX)
 BZR_STDERR=$(mktemp /tmp/bzr-func-stderr.XXXXXX)
+# Lazily create this host-only sibling when a host proxy actually starts.
+PROXY_LOG_DIR="$BZR_STDERR.proxy"
 BZR_EXIT=0
 # Read by comparison phases after observe_bzr_transport returns.
 # shellcheck disable=SC2034
@@ -304,10 +306,14 @@ observe_bzr_transport() {
 }
 
 _cleanup_tmpfiles() {
-    rm -f "$BZR_STDOUT" "$BZR_STDOUT_RAW" "$BZR_STDERR"
+    local result=0
+    rm -f "$BZR_STDOUT" "$BZR_STDOUT_RAW" "$BZR_STDERR" || result=1
+    if [[ -d $PROXY_LOG_DIR && ! -L $PROXY_LOG_DIR && -O $PROXY_LOG_DIR ]]; then
+        rm -r -- "$PROXY_LOG_DIR" || result=1
+    fi
+    return "$result"
 }
 trap '_cleanup_tmpfiles || echo "WARNING: could not release functional capture files" >&2' EXIT
-
 # Pretty `--json` output is wrapped in the {schema_version, data} envelope (see
 # docs/bzr-cli.md). Project `.data` into $BZR_STDOUT so existing payload
 # assertions read it directly; non-enveloped output (schema documents,
@@ -1354,21 +1360,59 @@ assert_user_group_membership() {
 # TLS-terminating reverse proxy so the ad-hoc --server-tls-* trust flags can be
 # exercised end-to-end. State is published through globals consumed by
 # phases/02c-tls-inline.sh: TLS_PORT, TLS_CA_CERT, TLS_GOOD_PIN, TLS_FIXTURE_DIR,
-# TLS_FIXTURE_PID. See docs/superpowers/specs/2026-06-23-issue-406-*.md.
+# TLS_FIXTURE_PID, TLS_REQUEST_LOG (one `METHOD PATH` line per forwarded request).
+# See docs/superpowers/specs/2026-06-23-issue-406-*.md.
 TLS_FIXTURE_DIR=""
 TLS_FIXTURE_PID=""
+TLS_FIXTURE_READY_FILE=""
 TLS_PORT=""
 TLS_CA_CERT=""
 TLS_GOOD_PIN=""
+TLS_REQUEST_LOG=""
 
-functional_proxy_default_port() {
-    local backend_port="$1"
-    local offset="$2"
-    if [[ $((backend_port + offset)) -le 65535 ]]; then
-        printf '%d\n' "$((backend_port + offset))"
-    else
-        printf '%d\n' "$((backend_port - offset))"
+new_proxy_log() {
+    # An inherited capture path gives all owning shells one private cleanup root.
+    if ! mkdir -m 700 -- "$PROXY_LOG_DIR" 2>/dev/null &&
+        ! [[ -d $PROXY_LOG_DIR && ! -L $PROXY_LOG_DIR && -O $PROXY_LOG_DIR ]]; then
+        printf 'could not create private functional proxy diagnostics in %s\n' "$PROXY_LOG_DIR" >&2
+        return 1
     fi
+    mktemp "$PROXY_LOG_DIR/$1.XXXXXX"
+}
+
+clear_proxy_ready_file() {
+    local variable=$1 path=${!1:-}
+    if [[ -n $path ]]; then
+        rm -f -- "$path" || return 1
+        printf -v "$variable" '%s' ''
+    fi
+}
+
+validate_proxy_port() {
+    local port=$1 decimal='^0*([0-9]{1,5})$'
+    if [[ $port =~ $decimal ]] && (( 10#${BASH_REMATCH[1]} <= 65535 )); then
+        return 0
+    fi
+    printf 'invalid functional proxy port %s; use a decimal port from 0 to 65535\n' "$port" >&2
+    return 1
+}
+
+wait_for_proxy_port() {
+    local pid=$1 log=$2 result=$3 deadline=$((SECONDS + 30)) line
+    local ready_line='^BZR_PROXY_READY ([1-9][0-9]{0,4})$'
+    while [[ $SECONDS -lt $deadline ]] && fixture_job_active "$pid"; do
+        if [[ -f $log ]]; then
+            while IFS= read -r line && [[ $SECONDS -lt $deadline ]]; do
+                if [[ $line =~ $ready_line && ${BASH_REMATCH[1]} -le 65535 ]]; then
+                    fixture_job_active "$pid" || return 1
+                    printf -v "$result" '%s' "${BASH_REMATCH[1]}"
+                    return 0
+                fi
+            done <"$log"
+        fi
+        sleep 0.1
+    done
+    return 1
 }
 
 # tls_tools_available — returns 0 iff the host tooling for the HTTPS fixture is
@@ -1380,74 +1424,84 @@ tls_tools_available() {
         command -v curl >/dev/null 2>&1
 }
 
-# tls_fixture_start <backend_port> [dns_name] — generate a CA + leaf cert, compute the leaf
-# pin, launch the TLS reverse proxy in front of 127.0.0.1:<backend_port>, and
-# wait for it to accept TLS. Returns non-zero (after cleaning up) if the proxy
-# does not become ready, so the caller can fail the phase without hanging.
-tls_fixture_start() {
-    if [[ -n $TLS_FIXTURE_PID ]]; then
-        echo "tls_fixture_start still owns process $TLS_FIXTURE_PID; stop it before restarting" >&2
-        return 1
-    fi
-    local backend_port="$1"
-    local dns_name="${2:-localhost}"
-    TLS_PORT="${BZR_FUNC_TLS_PORT:-$(functional_proxy_default_port "$backend_port" 1000)}"
-    if [[ -d ${FUNC_CONFIG_DIR:-} ]]; then
-        TLS_FIXTURE_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/tls.XXXXXX")
-    else
-        TLS_FIXTURE_DIR=$(mktemp -d /tmp/bzr-func-tls.XXXXXX)
-    fi
-    chmod 700 "$TLS_FIXTURE_DIR"
-    TLS_CA_CERT="$TLS_FIXTURE_DIR/ca.pem"
-
+# Generate certificate material before starting the listening process.
+prepare_tls_fixture() {
+    local dns_name=$1
     local ca_key="$TLS_FIXTURE_DIR/ca.key"
     local key="$TLS_FIXTURE_DIR/server.key"
     local crt="$TLS_FIXTURE_DIR/server.crt"
     local csr="$TLS_FIXTURE_DIR/server.csr"
     local ext="$TLS_FIXTURE_DIR/ext.cnf"
+    local pin
+    TLS_CA_CERT="$TLS_FIXTURE_DIR/ca.pem"
 
-    # Self-signed CA (trust anchor for the --server-tls-ca-cert case).
     openssl req -x509 -newkey rsa:2048 -nodes \
         -keyout "$ca_key" -out "$TLS_CA_CERT" \
         -subj "/CN=bzr-func-test-ca" -days 2 \
         -addext "basicConstraints=critical,CA:TRUE" \
-        -addext "keyUsage=critical,keyCertSign,cRLSign" >/dev/null 2>&1
+        -addext "keyUsage=critical,keyCertSign,cRLSign" >/dev/null 2>&1 || return 1
 
-    # Keep the IP SAN for existing consumers; the DNS SAN also exercises name
-    # verification, including a deliberately mismatched name in phase 02c.
-    # serverAuth EKU is required by rustls.
+    # Keep the IP SAN for existing consumers and the DNS SAN for name checks.
     openssl req -newkey rsa:2048 -nodes \
-        -keyout "$key" -out "$csr" -subj "/CN=127.0.0.1" >/dev/null 2>&1
-    cat >"$ext" <<EOF
+        -keyout "$key" -out "$csr" -subj "/CN=127.0.0.1" >/dev/null 2>&1 || return 1
+    cat >"$ext" <<EOF || return 1
 subjectAltName=IP:127.0.0.1,DNS:${dns_name}
 basicConstraints=CA:FALSE
 keyUsage=digitalSignature,keyEncipherment
 extendedKeyUsage=serverAuth
 EOF
     openssl x509 -req -in "$csr" -CA "$TLS_CA_CERT" -CAkey "$ca_key" \
-        -CAcreateserial -out "$crt" -days 2 -extfile "$ext" >/dev/null 2>&1
-    chmod 600 "$ca_key" "$TLS_CA_CERT" "$key" "$crt" "$csr" "$ext"
+        -CAcreateserial -out "$crt" -days 2 -extfile "$ext" >/dev/null 2>&1 || return 1
+    chmod 600 "$ca_key" "$TLS_CA_CERT" "$key" "$crt" "$csr" "$ext" || return 1
 
-    # Pin = sha256// + base64(SHA-256(leaf DER)), matching
-    # src/tls/fingerprint.rs::compute_fingerprint.
+    # Match src/tls/fingerprint.rs::compute_fingerprint.
+    pin=$(openssl x509 -in "$crt" -outform DER |
+        openssl dgst -sha256 -binary | openssl base64 -A) || return 1
+    [[ -n $pin ]] || return 1
     # shellcheck disable=SC2034 # consumed by phases/02c-tls-inline.sh
-    TLS_GOOD_PIN="sha256//$(openssl x509 -in "$crt" -outform DER |
-        openssl dgst -sha256 -binary | openssl base64 -A)"
+    TLS_GOOD_PIN="sha256//$pin"
+}
 
-    python3 "$SCRIPT_DIR/tls-proxy.py" "$TLS_PORT" 127.0.0.1 "$backend_port" \
-        "$crt" "$key" >"$TLS_FIXTURE_DIR/proxy.log" 2>&1 &
+tls_fixture_start() {
+    if [[ -n $TLS_FIXTURE_PID ]]; then
+        echo "tls_fixture_start still owns process $TLS_FIXTURE_PID; stop it before restarting" >&2
+        return 1
+    fi
+    clear_proxy_ready_file TLS_FIXTURE_READY_FILE || return 1
+    local backend_port=$1 dns_name=${2:-localhost} requested_port=${BZR_FUNC_TLS_PORT:-0}
+    # shellcheck disable=SC2034 # published for the functional phases
+    TLS_PORT=""
+    validate_proxy_port "$requested_port" || return 1
+    local template=/tmp/bzr-func-tls.XXXXXX
+    if [[ -d ${FUNC_CONFIG_DIR:-} ]]; then
+        template="$FUNC_CONFIG_DIR/tls.XXXXXX"
+    fi
+    TLS_FIXTURE_DIR=$(mktemp -d "$template") || return 1
+    if ! chmod 700 "$TLS_FIXTURE_DIR" || ! prepare_tls_fixture "$dns_name"; then
+        echo "tls_fixture_start: could not prepare TLS material in $TLS_FIXTURE_DIR" >&2
+        _tls_cleanup
+        return 1
+    fi
+
+    local log port=""
+    # The sidecar can write to FUNC_CONFIG_DIR. Keep both files on the host.
+    if ! log=$(new_proxy_log tls) || ! TLS_FIXTURE_READY_FILE=$(new_proxy_log ready); then
+        _tls_cleanup
+        return 1
+    fi
+    TLS_REQUEST_LOG="$TLS_FIXTURE_DIR/requests.log"
+    python3 "$SCRIPT_DIR/tls-proxy.py" "$requested_port" 127.0.0.1 "$backend_port" \
+        "$TLS_FIXTURE_DIR/server.crt" "$TLS_FIXTURE_DIR/server.key" "$TLS_REQUEST_LOG" \
+        >"$TLS_FIXTURE_READY_FILE" 2>"$log" &
     TLS_FIXTURE_PID=$!
-    local attempt=0
-    while [[ $attempt -lt 30 ]]; do
-        if curl -sk "https://127.0.0.1:${TLS_PORT}/rest/version" >/dev/null 2>&1; then
-            return 0
-        fi
-        sleep 1
-        attempt=$((attempt + 1))
-    done
-
-    echo "tls_fixture_start: proxy not ready on port ${TLS_PORT} after 30s" >&2
-    tail -5 "$TLS_FIXTURE_DIR/proxy.log" >&2 2>/dev/null || true
+    if wait_for_proxy_port "$TLS_FIXTURE_PID" "$TLS_FIXTURE_READY_FILE" port &&
+        clear_proxy_ready_file TLS_FIXTURE_READY_FILE; then
+        # shellcheck disable=SC2034 # published for the functional phases
+        TLS_PORT=$port
+        return 0
+    fi
+    printf 'tls_fixture_start: no ready listener (requested port %s)\n' "$requested_port" >&2
+    tail -5 "$log" >&2 2>/dev/null || :
     _tls_cleanup
     return 1
 }
@@ -1490,16 +1544,19 @@ _tls_cleanup() {
         stop_fixture_process "$TLS_FIXTURE_PID" || return 0
         TLS_FIXTURE_PID=""
     fi
+    clear_proxy_ready_file TLS_FIXTURE_READY_FILE || return 1
     if [[ -n "${TLS_FIXTURE_DIR:-}" ]] && [[ -d "$TLS_FIXTURE_DIR" ]]; then
         rm -rf "$TLS_FIXTURE_DIR"
         TLS_FIXTURE_DIR=""
     fi
+    TLS_REQUEST_LOG=""
     return 0
 }
 
 # ── Red Hat response-shape fixture (issue #589) ─────────────────────
 REDHAT_SHAPE_PORT=""
 REDHAT_SHAPE_PID=""
+REDHAT_SHAPE_READY_FILE=""
 REDHAT_SHAPE_LOG=""
 
 redhat_shape_start() {
@@ -1507,24 +1564,27 @@ redhat_shape_start() {
         echo "redhat_shape_start still owns process $REDHAT_SHAPE_PID; stop it before restarting" >&2
         return 1
     fi
-    local backend_port="$1"
-    REDHAT_SHAPE_PORT="${BZR_FUNC_REDHAT_PORT:-$(functional_proxy_default_port "$backend_port" 2000)}"
-    REDHAT_SHAPE_LOG="$FUNC_CONFIG_DIR/redhat-shape-proxy.log"
-    python3 "$SCRIPT_DIR/redhat-shape-proxy.py" "$REDHAT_SHAPE_PORT" \
-        "$backend_port" >"$REDHAT_SHAPE_LOG" 2>&1 &
+    clear_proxy_ready_file REDHAT_SHAPE_READY_FILE || return 1
+    local backend_port=$1 requested_port=${BZR_FUNC_REDHAT_PORT:-0} port=""
+    shift
+    # shellcheck disable=SC2034 # published for the functional phases
+    REDHAT_SHAPE_PORT=""
+    validate_proxy_port "$requested_port" || return 1
+    REDHAT_SHAPE_LOG=$(new_proxy_log redhat) || return 1
+    REDHAT_SHAPE_READY_FILE=$(new_proxy_log ready) || return 1
+    python3 "$SCRIPT_DIR/redhat-shape-proxy.py" "$requested_port" "$backend_port" "$@" \
+        >"$REDHAT_SHAPE_READY_FILE" 2>>"$REDHAT_SHAPE_LOG" &
     REDHAT_SHAPE_PID=$!
 
-    local attempt=0
-    while [[ $attempt -lt 30 ]]; do
-        if curl -sf "http://127.0.0.1:${REDHAT_SHAPE_PORT}/_bzr_ready" >/dev/null 2>&1; then
-            return 0
-        fi
-        sleep 1
-        attempt=$((attempt + 1))
-    done
+    if wait_for_proxy_port "$REDHAT_SHAPE_PID" "$REDHAT_SHAPE_READY_FILE" port &&
+        clear_proxy_ready_file REDHAT_SHAPE_READY_FILE; then
+        # shellcheck disable=SC2034 # published for the functional phases
+        REDHAT_SHAPE_PORT=$port
+        return 0
+    fi
     echo "redhat_shape_start: proxy not ready; log: $REDHAT_SHAPE_LOG" >&2
-    tail -5 "$REDHAT_SHAPE_LOG" >&2 2>/dev/null || true
-    redhat_shape_stop
+    tail -5 "$REDHAT_SHAPE_LOG" >&2 2>/dev/null || :
+    redhat_shape_stop || return 1
     return 1
 }
 
@@ -1533,5 +1593,5 @@ redhat_shape_stop() {
         stop_fixture_process "$REDHAT_SHAPE_PID" || return 1
         REDHAT_SHAPE_PID=""
     fi
-    return 0
+    clear_proxy_ready_file REDHAT_SHAPE_READY_FILE
 }

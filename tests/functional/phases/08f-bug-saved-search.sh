@@ -151,8 +151,9 @@ from pathlib import Path
 def run_after_config_change(command, config, replacement):
     with config.with_name("config.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        # The wait notice is a bzr=warn tracing event; pin the filter (ADR 0142).
         with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                              bufsize=0) as child:
+                              bufsize=0, env=dict(os.environ, RUST_LOG="bzr=warn")) as child:
             try:
                 notice = b"waiting for another bzr process"
                 pending = b""

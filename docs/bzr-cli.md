@@ -92,7 +92,7 @@ Agent note: at an interactive TTY, `bzr` defaults to table output. For agent wor
 | 3 | Config or TOML parse error |
 | 4 | Bugzilla API or XML-RPC error |
 | 5 | HTTP/network error |
-| 6 | IO error |
+| 6 | IO error (a filesystem failure, including acquiring the config lock or syncing the config directory; after a failed directory sync the new config may already be in place, so check it before retrying) |
 | 7 | Input validation error (e.g. invalid flag syntax, empty comment) |
 | 8 | Response deserialization error |
 | 9 | Authentication error |
@@ -727,11 +727,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `3.0.10` envelope contains a closed result object:
+Under `--json`, the usual `4.0.0` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "3.0.10",
+  "schema_version": "4.0.0",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -799,6 +799,21 @@ bzr bug external-bug remove 12345 --tracker 7 --external-id EXT-1
 `--tracker` is the configured external-tracker ID, while `--external-id` is
 the linked issue identifier. Add and update require non-empty `--status` and
 `--description`; remove targets the same `(bug, tracker, external-id)` link.
+
+`--dry-run` validates the arguments and prints a preview without connecting or
+reading credentials. The preview is a `dry-run-result` (`bzr schema
+dry-run-result`) whose `ids` holds the one bug ID given and whose `changes`
+names the operation and the values as typed; it does not check that the bug,
+tracker, or link exists:
+
+```json
+{"resource": "external_bug", "action": "dry-run", "ids": [12345],
+ "changes": {"operation": "remove", "tracker_id": 7, "external_id": "EXT-1"}}
+```
+
+`add` and `update` previews also carry `status` and `description`. `--json`
+wraps the preview in the usual envelope; `--output ndjson` prints it as one
+bare line.
 
 ### `bzr bug my`
 
@@ -1600,7 +1615,7 @@ Update metadata on an existing attachment.
 bzr attachment update 67890 --summary "Updated patch"
 bzr attachment update 67890 --obsolete
 bzr attachment update 67890 --no-private
-bzr attachment update 67890 --flag "review+(alice@example.com)"
+bzr attachment update 67890 --flag "review+"
 ```
 
 Each boolean property is a `--x` / `--no-x` pair: pass `--x` to set it true,
@@ -2128,6 +2143,11 @@ bzr --dry-run component update --product Fedora --component kernel \
 ## `bzr config` -- Configuration Management
 
 Configuration is stored in `~/.config/bzr/config.toml`. Multiple servers can be configured and switched between using aliases.
+
+Config writes take an advisory lock on `config.lock` beside the config file. While another
+bzr process holds it, bzr prints a warning that it is waiting. That warning and the Unix
+permission warnings are tracing output on stderr: `--quiet`, or a `RUST_LOG` that excludes
+`bzr=warn`, hides them.
 
 ### `bzr config import-bugzillarc`
 
@@ -2923,6 +2943,11 @@ Flags use the pattern `name[status](requestee)`:
 | `needinfo?(bob@example.com)` | Request needinfo from bob |
 | `approval+` | Grant approval |
 
+A requestee is only valid with `?`, and it cannot be empty or blank. A
+requestee on `+`, `-`, or `X`, or an empty or blank `()` on `?`, is an input error
+(exit 7) whose message names the flag with the requestee shown as
+`[REDACTED]`.
+
 The `--flag` option is available on `bzr bug update`, `bzr attachment upload`, and `bzr attachment update`. It can be repeated to set multiple flags.
 
 ---
@@ -2935,7 +2960,7 @@ Every pretty `--json` response is wrapped in a stable envelope:
 
 ```json
 {
-  "schema_version": "3.0.10",
+  "schema_version": "4.0.0",
   "data": <the command's payload>
 }
 ```
@@ -2950,7 +2975,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 ```
 
 `--json` error output carries the version too, beside an `error` object:
-`{"schema_version":"3.0.10","error":{"type":...,"message":...,"exit_code":...}}`.
+`{"schema_version":"4.0.0","error":{"type":...,"message":...,"exit_code":...}}`.
 
 Two outputs are deliberately **not** enveloped:
 
@@ -3257,7 +3282,7 @@ For REST connections to `bugzilla.redhat.com`, bzr sends configured API keys as
 transport. Other hosts retain their configured or detected API-key header/query
 method; XML-RPC continues to place API keys in its request body.
 
-`bzr` authenticates using Bugzilla API keys when a command needs an identity or write access. Public Bugzilla servers can omit credentials for read-only commands; writes and identity-derived reads such as `whoami` and `bug my` fail fast until a credential source is configured. Prefer `--api-key-env` so the secret is resolved at runtime rather than stored in `~/.config/bzr/config.toml`. On Unix systems, `bzr` warns if the config directory or config file permissions are broader than owner-only access. On first credentialed use, it auto-detects whether your server supports header-based auth (`X-BUGZILLA-API-KEY`) or query parameter auth (`Bugzilla_api_key`), and caches the result.
+`bzr` authenticates using Bugzilla API keys when a command needs an identity or write access. Public Bugzilla servers can omit credentials for read-only commands; writes and identity-derived reads such as `whoami` and `bug my` fail fast until a credential source is configured. Prefer `--api-key-env` so the secret is resolved at runtime rather than stored in `~/.config/bzr/config.toml`. On Unix systems, `bzr` warns if the config directory or config file permissions are broader than owner-only access (a tracing warning, hidden by `--quiet`). On first credentialed use, it auto-detects whether your server supports header-based auth (`X-BUGZILLA-API-KEY`) or query parameter auth (`Bugzilla_api_key`), and caches the result.
 
 For username/password login, configure a named server with no API-key source and run
 `bzr --server <NAME> auth login --email <EMAIL>`; it prompts with hidden input, or accepts
