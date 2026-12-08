@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::types::AuthMethod;
+use proptest::strategy::Strategy;
 
 #[test]
 fn apply_auth_to_request_adds_header_auth() {
@@ -408,10 +409,8 @@ fn api_key_preview_lookahead_covers_markers_without_an_active_key() {
 
 #[test]
 fn marker_preview_lookahead_covers_every_credential_marker() {
-    for parameter in CREDENTIAL_QUERY_PARAMS {
-        for suffix in CREDENTIAL_MARKER_SUFFIXES {
-            assert!(parameter.len() + suffix.len() <= MARKER_PREVIEW_LOOKAHEAD);
-        }
+    for marker in CREDENTIAL_MARKERS {
+        assert!(marker.len() <= MARKER_PREVIEW_LOOKAHEAD);
     }
 }
 
@@ -426,4 +425,129 @@ fn api_key_preview_lookahead_grows_to_a_long_active_key() {
 fn api_key_preview_lookahead_ignores_keys_below_the_bare_minimum() {
     let _guard = active_api_key_test_guard(Some("short"));
     assert_eq!(api_key_preview_lookahead(), "Bugzilla_api_key%3D".len());
+}
+
+#[test]
+fn redact_api_key_allocates_only_its_result_on_clean_text() {
+    let clean = "HTTP 500: internal server error while processing the request";
+    // Warm the thread-locals first: on targets whose std keeps TLS destructors in a
+    // Rust `Vec`, first-touch registration would otherwise be counted here.
+    let _ = redact_api_key(clean);
+    let (_, empty) = crate::test_alloc::allocations_during(|| redact_api_key(""));
+    assert_eq!(empty, 0, "empty text");
+    let (_, without_key) = crate::test_alloc::allocations_during(|| redact_api_key(clean));
+    assert_eq!(without_key, 1, "clean text without an active key");
+    let _guard = active_api_key_test_guard(Some("configured-secret"));
+    let (_, with_key) = crate::test_alloc::allocations_during(|| redact_api_key(clean));
+    assert_eq!(with_key, 1, "clean text with an active key");
+}
+
+#[test]
+fn credential_markers_are_every_parameter_suffix_spelling() {
+    let expected: Vec<String> = [AUTH_QUERY_PARAM, TOKEN_QUERY_PARAM]
+        .iter()
+        .flat_map(|parameter| ["=", "%3D", "%3d"].map(|suffix| format!("{parameter}{suffix}")))
+        .collect();
+    assert_eq!(CREDENTIAL_MARKERS.to_vec(), expected);
+}
+
+#[test]
+fn redact_credentials_borrows_text_without_credentials() {
+    let _guard = active_api_key_test_guard(Some("configured-secret"));
+    for clean in [
+        "",
+        "HTTP 500: internal error",
+        "Bugzilla_api_key missing",
+        "Bugzilla_token%3",
+    ] {
+        assert!(
+            matches!(redact_credentials(clean), std::borrow::Cow::Borrowed(text) if text == clean),
+            "clean text was copied: {clean:?}"
+        );
+    }
+    assert!(matches!(
+        redact_credentials("x Bugzilla_api_key=k"),
+        std::borrow::Cow::Owned(_)
+    ));
+    assert!(matches!(
+        redact_credentials("x configured-secret"),
+        std::borrow::Cow::Owned(_)
+    ));
+}
+
+/// `redact_api_key` as of 9def9fce, the oracle for the #1034 allocation refactor.
+/// A deliberate change to redaction semantics updates or retires this copy with it.
+fn pre_change_redact_api_key(msg: &str) -> String {
+    fn marked(msg: &str, marker: &str) -> String {
+        let mut out = String::with_capacity(msg.len());
+        let mut rest = msg;
+        while let Some(idx) = rest.find(marker) {
+            out.push_str(&rest[..idx + marker.len()]);
+            out.push_str("[REDACTED]");
+            let value = &rest[idx + marker.len()..];
+            let end = value.find(ends_api_key_value).unwrap_or(value.len());
+            rest = &value[end..];
+        }
+        out.push_str(rest);
+        out
+    }
+    let mut redacted = msg.to_string();
+    for parameter in ["Bugzilla_api_key", "Bugzilla_token"] {
+        for suffix in ["=", "%3D", "%3d"] {
+            redacted = marked(&redacted, &format!("{parameter}{suffix}"));
+        }
+    }
+    ACTIVE_API_KEY.with(|slot| match slot.borrow().as_deref() {
+        Some(key) if key.len() >= MIN_BARE_KEY_LEN => redacted.replace(key, "[REDACTED]"),
+        _ => redacted,
+    })
+}
+
+fn redaction_fragment() -> impl Strategy<Value = String> {
+    proptest::prop_oneof![
+        proptest::sample::select(vec![
+            "Bugzilla_api_key=",
+            "Bugzilla_api_key%3D",
+            "Bugzilla_api_key%3d",
+            "Bugzilla_token=",
+            "Bugzilla_token%3D",
+            "Bugzilla_token%3d",
+            "Bugzilla_api_key",
+            "Bugzilla_",
+            "%3",
+            "=",
+            "secret-key",
+            "secret-",
+            "[REDACTED]",
+            " ",
+            "\n",
+            "&",
+            ")",
+            "\"",
+            "'",
+            "<",
+            ">",
+            "#",
+            "é",
+            "😀",
+        ])
+        .prop_map(str::to_string),
+        "[a-z0-9]{1,6}",
+    ]
+}
+
+proptest::proptest! {
+    #[test]
+    fn redaction_matches_pre_change_implementation(
+        fragments in proptest::collection::vec(redaction_fragment(), 0..40),
+        // Keys overlapping a marker or the placeholder exercise the order of the
+        // marker passes against the bare-key pass.
+        key in proptest::option::of(proptest::sample::select(vec![
+            "secret-key", "secret-", "short", "REDACTED]", "Bugzilla_api_key=", "key=secret",
+        ])),
+    ) {
+        let _guard = active_api_key_test_guard(key);
+        let text = fragments.concat();
+        proptest::prop_assert_eq!(redact_api_key(&text), pre_change_redact_api_key(&text));
+    }
 }
