@@ -469,6 +469,25 @@ function Test-UninstallMount {
     Write-Output "ok - $FaultName"
 }
 
+# Legacy native argument passing drops embedded quotes; the checked path must survive it.
+function Test-MountCheckPath {
+    if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { return }
+    $ast = [Management.Automation.Language.Parser]::ParseFile($installer, [ref]$null, [ref]$null)
+    $names = @('Find-MountBoundary', 'Get-MountBoundaryProgram')
+    foreach ($definition in $ast.FindAll({
+                param($node)
+                $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+                $names -contains $node.Name
+            }, $true)) {
+        . ([scriptblock]::Create($definition.Extent.Text))
+    }
+    $PSNativeCommandArgumentPassing = 'Legacy'
+    $quoted = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'quoted"skill dir')).FullName
+    [void][IO.Directory]::CreateDirectory((Join-Path $quoted 'nested'))
+    Assert-Equal (Find-MountBoundary $quoted) $null 'mount check of a quoted path'
+    Write-Output 'ok - mount check keeps a quoted path under legacy argument passing'
+}
+
 $testRoot = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) (
             'bzr native replacement ' + [Guid]::NewGuid()))).FullName
 $savedDest = $env:BZR_SKILL_DEST_ROOT
@@ -479,6 +498,7 @@ try {
     $env:BZR_SKILL_REF = $null
     Test-NativeReplacement
     Write-Output 'ok - binary and standalone replacement, force policy and link refusal'
+    Test-MountCheckPath
 
     $source = [IO.File]::ReadAllText($installer)
     $fixtureDir = (New-Item -ItemType Directory -Path (Join-Path $testRoot 'agent-skills')).FullName

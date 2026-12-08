@@ -703,6 +703,11 @@ uninstall_skill() {
     return 1
   fi
   aside="$dest/.bzr-skill.rm.$skill.$$"
+  # mv nests the target inside an existing directory, such as an earlier retained aside.
+  if [ -e "$aside" ] || [ -L "$aside" ]; then
+    printf 'uninstall: ERROR moving %s: %s already exists\n' "$target" "$aside" >&2
+    return 1
+  fi
   mv "$target" "$aside" || {
     printf 'uninstall: ERROR moving %s\n' "$target" >&2
     return 1

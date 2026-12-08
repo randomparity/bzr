@@ -377,9 +377,17 @@ function Remove-ReplacementTree {
 function Find-MountBoundary {
     param([string]$Path)
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
-        # The program travels on stdin: pwsh 7.0-7.2 mangles quotes in native arguments.
-        $program = (Get-MountBoundaryProgram) + "`n" + 'mount_boundary "$1" /proc/self/mountinfo'
-        $found = @($program | & /bin/sh -s -- $Path)
+        # The program travels on stdin and the path in the environment: legacy native
+        # argument passing (pwsh 7.0-7.2, or opted into later) rewrites embedded quotes.
+        $program = (Get-MountBoundaryProgram) + "`n" +
+            'mount_boundary "$BZR_MOUNT_BOUNDARY_ROOT" /proc/self/mountinfo'
+        $saved = $env:BZR_MOUNT_BOUNDARY_ROOT
+        $env:BZR_MOUNT_BOUNDARY_ROOT = $Path
+        try {
+            $found = @($program | & /bin/sh -s)
+        } finally {
+            $env:BZR_MOUNT_BOUNDARY_ROOT = $saved
+        }
         if ($LASTEXITCODE -ne 0) { throw "mount check for '$Path' exited $LASTEXITCODE" }
         if ($found.Count) { return $found[0] }
         return $null

@@ -325,6 +325,17 @@ old_target
 assert_contains "uninstall refuses a mounted target" "$out" \
   "uninstall: REFUSE $target: cannot establish mount-free ownership: '$target/mounted' is on another mount"
 
+# The fixture subshell shares this shell's $$, so this is the name uninstall picks.
+occupied="$work/uninstall_occupied/.agents/skills/.bzr-skill.rm.$skill.$$"
+mkdir -p "$occupied"
+printf 'retained bytes\n' >"$occupied/SKILL.md"
+exercise uninstall_occupied existing --uninstall
+assert_eq "occupied aside name exits 1" 1 "$rc"
+old_target
+assert_eq "occupied aside keeps its bytes" "retained bytes" "$(cat "$occupied/SKILL.md")"
+assert_no_path "occupied aside is not nested into" "$occupied/$skill"
+assert_contains "occupied aside is reported" "$out" "uninstall: ERROR moving $target: $occupied already exists"
+
 for scenario in uninstall_aside rm_failure; do
   exercise "$scenario" existing --uninstall
   assert_eq "$scenario exits 1" 1 "$rc"

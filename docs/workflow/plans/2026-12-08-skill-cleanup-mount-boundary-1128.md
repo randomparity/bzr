@@ -161,8 +161,10 @@ function Find-MountBoundary {
     param([string]$Path)
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
         # stdin avoids legacy native argument quoting on pwsh 7.0-7.2.
-        $program = (Get-MountBoundaryProgram) + "`n" + 'mount_boundary "$1" /proc/self/mountinfo'
-        $found = @($program | & /bin/sh -s -- $Path)
+        $program = (Get-MountBoundaryProgram) + "`n" +
+            'mount_boundary "$BZR_MOUNT_BOUNDARY_ROOT" /proc/self/mountinfo'
+        $env:BZR_MOUNT_BOUNDARY_ROOT = $Path   # restored in finally
+        $found = @($program | & /bin/sh -s)
         if ($LASTEXITCODE -ne 0) { throw "mount check exited $LASTEXITCODE" }
         if ($found.Count) { return $found[0] }
         return $null
