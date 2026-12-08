@@ -1220,26 +1220,38 @@ async fn search_bugs_role_negations_use_nowordssubstr() {
 }
 
 #[tokio::test]
-async fn search_bugs_rejects_zero_word_role_negations_before_rest_request() {
-    for params in [
-        SearchParams {
-            assigned_to: vec!["!".into()],
-            ..Default::default()
-        },
-        SearchParams {
-            creator: vec!["! , \t".into()],
-            ..Default::default()
-        },
-        SearchParams {
-            qa_contact: vec!["! ,,".into()],
-            ..Default::default()
-        },
-    ] {
-        let mock = MockServer::start().await;
-        let client = test_client(&mock.uri());
-        let err = client.search_bugs(&params).await.unwrap_err();
-        assert!(matches!(err, BzrError::InputValidation { .. }));
-        assert!(mock.received_requests().await.unwrap().is_empty());
+async fn search_bugs_rejects_invalid_filters_before_any_request_in_every_api_mode() {
+    let clients: [fn(&str) -> BugzillaClient; 3] = [
+        test_client,
+        crate::client::test_helpers::test_client_xmlrpc,
+        test_client_hybrid,
+    ];
+    for make_client in clients {
+        for params in [
+            SearchParams {
+                assigned_to: vec!["!".into()],
+                ..Default::default()
+            },
+            SearchParams {
+                creator: vec!["! , \t".into()],
+                ..Default::default()
+            },
+            SearchParams {
+                qa_contact: vec!["! ,,".into()],
+                ..Default::default()
+            },
+            SearchParams {
+                whiteboard: vec!["!exact".into()],
+                whiteboard_type: Some(crate::types::bug::MatchType::Equals),
+                ..Default::default()
+            },
+        ] {
+            let mock = MockServer::start().await;
+            let client = make_client(&mock.uri());
+            let err = client.search_bugs(&params).await.unwrap_err();
+            assert!(matches!(err, BzrError::InputValidation { .. }));
+            assert!(mock.received_requests().await.unwrap().is_empty());
+        }
     }
 }
 
