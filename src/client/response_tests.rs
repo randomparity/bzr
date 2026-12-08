@@ -1418,7 +1418,7 @@ fn preview_char_count_matches_unbounded_label() {
 }
 
 #[test]
-fn serialized_preview_source_accepts_exactly_the_capture_limit() {
+fn serialized_preview_source_caps_a_multi_mib_value() {
     let value = serde_json::json!({ "bugs": vec!["x".repeat(1024); 4096] });
     let source = serialized_preview_source(&value);
     let limit = preview_capture_limit();
@@ -1428,6 +1428,21 @@ fn serialized_preview_source_accepts_exactly_the_capture_limit() {
         source.len()
     );
     assert_eq!(bounded_preview(&value), unbounded_preview(&value));
+}
+
+#[test]
+fn serialized_preview_source_keeps_a_value_of_exactly_the_limit() {
+    let _redaction_guard = crate::bugzilla_auth::active_api_key_test_guard(None);
+    let limit = preview_capture_limit();
+    let exact = serde_json::Value::String("a".repeat(limit - 2));
+    assert_eq!(
+        serialized_preview_source(&exact),
+        serde_json::to_string(&exact).unwrap()
+    );
+
+    let over = serde_json::Value::String("a".repeat(limit - 1));
+    let over_json = serde_json::to_string(&over).unwrap();
+    assert_eq!(serialized_preview_source(&over), over_json[..limit]);
 }
 
 #[test]

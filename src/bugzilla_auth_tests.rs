@@ -407,6 +407,15 @@ fn api_key_preview_lookahead_covers_markers_without_an_active_key() {
 }
 
 #[test]
+fn marker_preview_lookahead_covers_every_credential_marker() {
+    for parameter in CREDENTIAL_QUERY_PARAMS {
+        for suffix in CREDENTIAL_MARKER_SUFFIXES {
+            assert!(parameter.len() + suffix.len() <= MARKER_PREVIEW_LOOKAHEAD);
+        }
+    }
+}
+
+#[test]
 fn api_key_preview_lookahead_grows_to_a_long_active_key() {
     let key = "k".repeat(4096);
     let _guard = active_api_key_test_guard(Some(&key));
