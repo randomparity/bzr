@@ -22,31 +22,6 @@ fn has_no_auth_query_param(req: &wiremock::Request) -> bool {
 }
 
 #[test]
-fn safe_url_strips_query_params() {
-    let url = reqwest::Url::parse(&format!(
-        "https://bugzilla.example.com/rest/bug/1?{}=secret",
-        crate::bugzilla_auth::AUTH_QUERY_PARAM
-    ))
-    .unwrap();
-    let safe = BugzillaClient::safe_url(&url);
-    assert!(
-        !safe.contains("secret"),
-        "API key should be stripped: {safe}"
-    );
-    assert!(
-        safe.contains("/rest/bug/1"),
-        "path should be preserved: {safe}"
-    );
-}
-
-#[test]
-fn safe_url_preserves_path() {
-    let url = reqwest::Url::parse("https://bugzilla.example.com/rest/bug/42").unwrap();
-    let safe = BugzillaClient::safe_url(&url);
-    assert_eq!(safe, "https://bugzilla.example.com/rest/bug/42");
-}
-
-#[test]
 fn apply_auth_adds_query_param_credentials() {
     let client = test_client_query_param("https://bugzilla.example.com");
     let request = client

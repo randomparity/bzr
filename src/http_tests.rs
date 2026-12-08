@@ -1,5 +1,8 @@
 #![expect(clippy::disallowed_methods, clippy::unwrap_used, clippy::panic)]
 
+use std::io::{Read as _, Write as _};
+use std::net::TcpListener;
+
 use super::*;
 
 // ── Timeout + retry helpers (#311) ──────────────────────────────────
@@ -349,4 +352,117 @@ async fn retry_transport_distinguishes_safe_and_unsafe_read_timeouts() {
     assert!(!error.is_connect());
     assert!(should_retry_transport(&error, true));
     assert!(!should_retry_transport(&error, false));
+}
+
+// ── Shared refusal policy (#1052) ───────────────────────────────────
+
+fn spawn_truncated_http_error_server() -> (String, std::thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = std::thread::spawn(move || {
+        let Ok((mut stream, _addr)) = listener.accept() else {
+            return;
+        };
+        let _ = stream.read(&mut [0_u8; 1024]);
+        let _ = stream
+            .write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 32\r\n\r\noops");
+    });
+
+    (format!("http://127.0.0.1:{port}"), handle)
+}
+
+#[test]
+fn is_error_status_matches_4xx_and_5xx() {
+    use reqwest::StatusCode;
+    for (status, expected) in [
+        (StatusCode::OK, false),
+        (StatusCode::NO_CONTENT, false),
+        (StatusCode::FOUND, false),
+        (StatusCode::BAD_REQUEST, true),
+        (StatusCode::NOT_FOUND, true),
+        (StatusCode::INTERNAL_SERVER_ERROR, true),
+        (StatusCode::SERVICE_UNAVAILABLE, true),
+    ] {
+        assert_eq!(is_error_status(status), expected, "{status}");
+    }
+}
+
+#[test]
+fn safe_url_strips_query_params() {
+    let url = reqwest::Url::parse(&format!(
+        "https://user:pass@bugzilla.example.com/rest/bug/1?{}=secret",
+        crate::bugzilla_auth::AUTH_QUERY_PARAM
+    ))
+    .unwrap();
+    let safe = safe_url(&url);
+    assert!(
+        !safe.contains("secret"),
+        "API key should be stripped: {safe}"
+    );
+    assert!(
+        !safe.contains("pass"),
+        "userinfo should be stripped: {safe}"
+    );
+    assert!(
+        safe.contains("/rest/bug/1"),
+        "path should be preserved: {safe}"
+    );
+}
+
+#[test]
+fn safe_url_preserves_path() {
+    let url = reqwest::Url::parse("https://bugzilla.example.com/rest/bug/42").unwrap();
+    assert_eq!(safe_url(&url), "https://bugzilla.example.com/rest/bug/42");
+}
+
+/// The sole producer of the `status` key that `schemas/error.json` publishes
+/// for `response_too_large`.
+#[test]
+fn refused_body_too_large_reports_response_too_large_with_the_status() {
+    let error = refused_body_read_error(
+        reqwest::StatusCode::SERVICE_UNAVAILABLE,
+        BodyReadError::TooLarge {
+            operation: "error response".to_owned(),
+            limit_bytes: 67_108_864,
+        },
+    );
+
+    assert_eq!(error.exit_code(), 16);
+    assert_eq!(error.error_type(), "response_too_large");
+    let detail = error.structured_detail();
+    assert_eq!(detail["status"], 503);
+    assert_eq!(detail["operation"], "error response");
+    assert_eq!(detail["limit_bytes"], 67_108_864_u64);
+}
+
+/// A transport failure keeps the shape it had before the bound existed: the
+/// status, and the read error as the body preview.
+#[tokio::test]
+async fn refused_body_transport_failure_still_reports_http_status() {
+    let (url, handle) = spawn_truncated_http_error_server();
+    let mut response = reqwest::Client::new().get(url).send().await.unwrap();
+    // The declared body outruns what the server wrote, so the error surfaces on
+    // a later chunk, not the first.
+    let transport = loop {
+        match response.chunk().await {
+            Ok(Some(_)) => {}
+            Ok(None) => panic!("server closed cleanly; expected a truncated body"),
+            Err(error) => break error,
+        }
+    };
+    handle.join().unwrap();
+
+    let error = refused_body_read_error(
+        reqwest::StatusCode::BAD_GATEWAY,
+        BodyReadError::Transport(transport),
+    );
+
+    let crate::error::BzrError::HttpStatus { status, body } = error else {
+        panic!("expected HttpStatus, got {error:?}");
+    };
+    assert_eq!(status, 502);
+    assert!(
+        body.contains("failed to read response body"),
+        "preview must carry the read error: {body}",
+    );
 }
