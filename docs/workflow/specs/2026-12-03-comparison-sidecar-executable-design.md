@@ -76,7 +76,10 @@ an actionable diagnostic when the checkout has no verifiable Git HEAD.
 The snapshot must be a coherent capture of the checkout. Read the full HEAD and the input
 digest before copying, then the snapshot's digest, then HEAD and the live digest again.
 Any disagreement stops the run before either build, asking the operator to retry with
-stable sources. Edits after the capture affect neither build. Remove the snapshot when the
+stable sources. Edits to the snapshot inputs after the capture affect neither build. The
+native build's host tooling (the Make recipe and Cargo configuration discovered from the
+checkout, including untracked `.cargo` files) is read live, exactly as `make release` reads
+it, and is not part of the binding. Remove the snapshot when the
 acquisition ends.
 
 Snapshot files are written with fresh modification times, but the binding does not rely
