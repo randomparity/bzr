@@ -135,7 +135,7 @@ cp "$WORK/shadowed" "$WORK/report/.staging/project-shadowed/snapshot.json"
   expect_status 4 sh "$PINNED/scripts/select-baseline.sh" "$WORK/current" "$WORK/missing" '["id"]'
   mkdir "$WORK/report/.staging/project-benign"
   cp "$WORK/benign" "$WORK/report/.staging/project-benign/snapshot.json"
-  expect_status 2 sh "$PINNED/scripts/publish-run.sh" "$WORK/report" project-benign \
+  expect_status 4 sh "$PINNED/scripts/publish-run.sh" "$WORK/report" project-benign \
     "$WORK/report/.staging/project-benign"
   render_status=0
   CURRENT="$WORK/render.json" SKILL_ROOT="$PINNED" VALIDATOR="$PINNED/scripts/validate-json.sh" \

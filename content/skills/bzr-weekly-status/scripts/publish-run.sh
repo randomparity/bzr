@@ -36,6 +36,10 @@ validator=$script_dir/validate-json.sh
 sh "$validator" "$staging/snapshot.json" || exit $?
 # Pin owned includes to this directory so a caller's working directory cannot supply them.
 contract="include \"report-contract\" {search: $(jq -n --arg dir "$script_dir" '$dir')};"
+jq -n "$contract true" >/dev/null 2>&1 || {
+  echo "publish-run: validation unavailable" >&2
+  exit 4
+}
 if ! jq --stream -en "$contract"'
   reduce inputs as $event (true; . and ($event | permitted_stream_keys))
 ' -- "$staging/snapshot.json" >/dev/null; then
