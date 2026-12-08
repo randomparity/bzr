@@ -563,6 +563,25 @@ if [[ -n "$BUG1" ]]; then
     if assert_success; then test_pass; fi
 else test_skip "no BUG1"; fi
 
+# #1053: an explicit match-type chart and a negation on an earlier field are
+# numbered identically by every transport. The hybrid arm takes the REST path
+# here (non-empty result); its XML-RPC retry is covered by unit tests.
+test_begin "bug-list-mixed-charts-all-api-modes" "explicit and negated charts agree across API modes"
+if [[ -n "$BUG1" && -n "$BUG2" ]]; then
+    _MC_OK=1
+    for _MC_API in rest xmlrpc hybrid; do
+        run_bzr --api "$_MC_API" bug list --id "$BUG1" --id "$BUG2" --status '!CLOSED' \
+            --whiteboard wip --status-whiteboard-type substring --fields id
+        # Stop at the first failing mode: test_fail is not idempotent.
+        if ! { assert_success && assert_json "[.[].id] == [$BUG1]" true; }; then
+            _MC_OK=0
+            break
+        fi
+    done
+    if [[ $_MC_OK -eq 1 ]]; then test_pass; fi
+    unset _MC_OK _MC_API
+else test_skip "no BUG1/BUG2"; fi
+
 test_begin "bug-view-verify-update" "bug view (verify update)"
 if [[ -n "$BUG1" ]]; then
     run_bzr bug view "$BUG1"
