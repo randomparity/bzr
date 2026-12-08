@@ -254,7 +254,11 @@ jobs:
             "launch_returns_post_edit_content_via_fake_editor",
             "launch_error_names_editor_command",
             "launch_propagates_editor_failure_as_input_validation",
-            "edit_file_reports_invalid_utf8_in_saved_draft"
+            "edit_file_reports_invalid_utf8_in_saved_draft",
+            "windows_grammar_follows_c_runtime_rules",
+            "launch_passes_editor_arguments_before_draft",
+            "launch_rejects_malformed_editor_without_draft",
+            "launch_hints_quoting_when_a_spaced_path_fails_to_spawn"
           )
           foreach ($test in $expected) {
             if ($listed -cnotcontains "${interaction}${test}: test") {

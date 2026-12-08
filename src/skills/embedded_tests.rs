@@ -46,6 +46,31 @@ fn embeds_normalized_payload_paths_and_each_skill_entrypoint() {
 }
 
 #[test]
+fn omits_repository_test_directories_from_the_embedded_payload() {
+    for file in embedded::files() {
+        let path = file.relative_path;
+        assert!(
+            !path
+                .split_once('/')
+                .is_some_and(|(_, within_skill)| within_skill.starts_with("tests/")),
+            "embedded repository test file: {path}"
+        );
+    }
+}
+
+#[test]
+fn embedded_files_never_reference_the_excluded_skill_test_directory() {
+    for file in embedded::files() {
+        let text = String::from_utf8_lossy(file.bytes);
+        assert!(
+            !text.contains("SKILL_ROOT/tests/") && !text.contains("SKILL_ROOT}/tests/"),
+            "{} references a skill tests/ path that is not installed",
+            file.relative_path
+        );
+    }
+}
+
+#[test]
 fn embeds_complete_dependency_analysis_payload() {
     let paths: Vec<_> = embedded::files()
         .iter()
@@ -56,41 +81,11 @@ fn embeds_complete_dependency_analysis_payload() {
         paths,
         vec![
             "SKILL.md",
+            "reference/cycle.collection.json",
             "reference/presentation-report.md",
             "scripts/analyze.py",
             "scripts/collect.py",
             "scripts/render.py",
-            "tests/fixtures/alias-collapse.expected.json",
-            "tests/fixtures/alias-collapse.policy.json",
-            "tests/fixtures/branch.analysis.json",
-            "tests/fixtures/branch.collection.json",
-            "tests/fixtures/cross-server.analysis.json",
-            "tests/fixtures/cross-server.collection.json",
-            "tests/fixtures/cycle.analysis.json",
-            "tests/fixtures/cycle.collection.json",
-            "tests/fixtures/diamond.analysis.json",
-            "tests/fixtures/diamond.collection.json",
-            "tests/fixtures/empty-partial.analysis.json",
-            "tests/fixtures/empty-partial.collection.json",
-            "tests/fixtures/hostile.analysis.json",
-            "tests/fixtures/hostile.expected.md",
-            "tests/fixtures/hostile.expected.mmd",
-            "tests/fixtures/inaccessible.analysis.json",
-            "tests/fixtures/inaccessible.collection.json",
-            "tests/fixtures/missing.analysis.json",
-            "tests/fixtures/missing.collection.json",
-            "tests/fixtures/presentation.analysis.json",
-            "tests/fixtures/presentation.expected.html",
-            "tests/fixtures/recording_runner.py",
-            "tests/fixtures/resolved.analysis.json",
-            "tests/fixtures/resolved.collection.json",
-            "tests/fixtures/stale.analysis.json",
-            "tests/fixtures/stale.collection.json",
-            "tests/skill-contract.sh",
-            "tests/test_analyze.py",
-            "tests/test_collect.py",
-            "tests/test_presentation.py",
-            "tests/test_render.py",
         ]
     );
 }
@@ -113,7 +108,6 @@ fn embeds_complete_project_manager_reporting_payload() {
             "assets/demo-report.md",
             "reference/artifact-safety.md",
             "reference/report-template.md",
-            "tests/run.sh",
         ]
     );
 }

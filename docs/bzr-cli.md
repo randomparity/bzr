@@ -80,6 +80,7 @@ Agent note: at an interactive TTY, `bzr` defaults to table output. For agent wor
 | `NO_COLOR` | Disables stdout color when present at any value (`colored` crate behavior), unless `CLICOLOR_FORCE=1` is also set, which outranks it. Suppresses stderr tracing color only when non-empty, so `NO_COLOR=` leaves it on, per the no-color.org convention `tracing-subscriber` follows. |
 | `CLICOLOR` | Set to `0` to disable stdout color (standard convention respected by the `colored` crate). Does not affect the stderr diagnostic stream. |
 | `CLICOLOR_FORCE` | Set to `1` to force stdout color, outranking both `CLICOLOR=0` and `NO_COLOR`. It has no effect once stdout is redirected, because bzr disables color for a non-TTY stdout first, and it does not affect the stderr diagnostic stream. |
+| `EDITOR` | Editor for `comment add` and `bug create` at a terminal; `vi` when unset. bzr splits the value into a program and arguments itself, without a shell and without expanding `$VAR`, `%VAR%`, `~` or globs. On Unix it uses POSIX quoting (`'...'`, `"..."`, backslash); on Windows it uses the C runtime rules (`"..."`, backslashes before a quote). Quote a program path that contains spaces: `'/opt/My Editor/edit' --wait` on Unix, `"C:\Program Files\Ed\ed.exe" -n` on Windows; an unquoted spaced path runs only its first word, so it usually fails to launch (exit 6) with a quoting hint, or runs a different program if that first word names one. On Windows a bare program name is looked up only as `<name>.exe`, so name `.cmd`/`.bat` editors with their extension (`code.cmd --wait`). The draft path is appended as the last argument. An unterminated quote, a trailing unescaped backslash (Unix), or an empty program exits 7. |
 | `RUST_LOG` | Override log verbosity (e.g. `bzr=debug`). |
 
 ## Exit Codes
@@ -940,7 +941,7 @@ Highest priority first:
 1. `--description "text"` — literal value.
 2. `--description-file PATH` — UTF-8 file contents.
 3. Piped stdin — when stdin is not a TTY (e.g. `echo body | bzr bug create ...`).
-4. `$EDITOR` — when stdin is a TTY and no explicit source is supplied. The buffer is pre-filled with `--summary` (if given) and any saved-template `description` body, followed by a `git commit -v`-style sentinel divider with informational field reminders.
+4. `$EDITOR` — when stdin is a TTY and no explicit source is supplied. The buffer is pre-filled with `--summary` (if given) and any saved-template `description` body, followed by a `git commit -v`-style sentinel divider with informational field reminders. `$EDITOR` may carry arguments; quote a program path that contains spaces (see `EDITOR` under [Environment Variables](#environment-variables)).
 
 A value of `-` for `--description` or `--description-file` reads the description from stdin (e.g. `... --description -`).
 
@@ -988,7 +989,7 @@ mutually exclusive with `--from-json`.
 | 2 | Conflicting flags (e.g. `--description` and `--description-file` both set, or a compound flag with `--from-json`) |
 | 4 | Bugzilla API error (e.g. server requires `--op-sys` and it wasn't provided) |
 | 6 | Unreadable `--with-attachment` / JSON `attachments[].file` |
-| 7 | Input validation: missing `--summary` outside the editor flow; missing or unreadable `--description-file`; empty stdin without an explicit description; empty editor buffer; `$EDITOR` exited non-zero; empty `--with-comment` body; more `--attachment-description` than `--with-attachment`; `--comment-tag` without a description; malformed `--from-json` (bad JSON, unknown key, wrong shape, or missing required field) |
+| 7 | Input validation: missing `--summary` outside the editor flow; missing or unreadable `--description-file`; empty stdin without an explicit description; empty editor buffer; `$EDITOR` malformed or exited non-zero; empty `--with-comment` body; more `--attachment-description` than `--with-attachment`; `--comment-tag` without a description; malformed `--from-json` (bad JSON, unknown key, wrong shape, or missing required field) |
 | 9 | Authentication failure |
 | 11 | Partial failure: one or more elements of a `--from-json` array failed to create, **or** a compound sub-step (comment/attachment/comment_tags) failed after the bug was created |
 
@@ -1374,7 +1375,7 @@ single `No comments.` line in table mode, and empty stdout under
 
 ### `bzr comment add`
 
-Add a comment to a bug. The body is resolved in this order: `--body <TEXT>`, `--body-file <PATH>`, piped stdin, then `$EDITOR` (falls back to `vi`) at a TTY. A value of `-` for `--body` or `--body-file` reads from stdin. `--body` and `--body-file` are mutually exclusive (clap rejects with exit code 2). Add `--private` to mark the comment as visible only to users with elevated permissions on the server.
+Add a comment to a bug. The body is resolved in this order: `--body <TEXT>`, `--body-file <PATH>`, piped stdin, then `$EDITOR` (falls back to `vi`) at a TTY. `$EDITOR` may carry arguments; quote a program path that contains spaces (see `EDITOR` under [Environment Variables](#environment-variables)). A value of `-` for `--body` or `--body-file` reads from stdin. `--body` and `--body-file` are mutually exclusive (clap rejects with exit code 2). Add `--private` to mark the comment as visible only to users with elevated permissions on the server.
 
 ```bash
 bzr comment add 12345 --body "Confirmed on Fedora 42"
