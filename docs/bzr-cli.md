@@ -2464,9 +2464,14 @@ stable and let bzr alone reap the helper until lookup and cleanup finish.
 
 On Unix, foreground helpers receive terminal control for prompts. bzr restores it
 when collection ends or startup fails. Other foreground jobs retain their terminal.
-At a helper prompt, Ctrl-Z suspends the helper while bzr continues waiting. The shell
-cannot resume this lookup with `fg`. When the 30-second deadline expires, bzr terminates
-the suspended helper and its attached descendants and returns terminal control.
+At a helper prompt, Ctrl-Z suspends the whole command: bzr returns the terminal to its
+own job and stops it, so the shell regains the terminal. `fg` gives the terminal back to
+the helper and resumes its prompt. After `bg`, a helper process that reads the terminal
+itself stops again until `fg`; a prompt in one of its child processes keeps waiting until
+the deadline. The suspension bzr performs after the helper stops does not count toward the
+30-second deadline; other stops of the bzr job do. When bzr did not hold the terminal at
+launch, a stopped helper stays stopped until the deadline terminates it and its attached
+descendants.
 A successful lookup leaves background services running. Services must close or
 redirect their copies of credential stdout so lookup can complete. Ordinary errors
 (such as oversized output or a nonzero exit) clean up the direct helper without
