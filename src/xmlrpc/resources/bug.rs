@@ -118,7 +118,9 @@ impl XmlRpcClient {
         for &(key, value) in &search.scalar_filters {
             rpc_params.insert(key.into(), Value::from(value));
         }
-        // `search.order` is not forwarded over XML-RPC; #1017 owns that change.
+        if let Some(order) = search.order {
+            rpc_params.insert("order".into(), Value::from(order));
+        }
         if !search.ids.is_empty() {
             let ids: Vec<Value> = search
                 .ids

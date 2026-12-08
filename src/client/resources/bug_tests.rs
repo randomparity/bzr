@@ -2099,8 +2099,8 @@ async fn quicksearch_transport_error_omits_query_from_error_and_retry_warning() 
 
 // ── #1053: one chart order across REST, XML-RPC and Hybrid fallback ──
 
-/// Positive product, negated status, explicit-substring whiteboard, and an
-/// order. Status precedes whiteboard in `FIELD_MAPPINGS`, so this is the shape
+/// Positive product, negated status, explicit-substring whiteboard, and a
+/// non-default order with its tie-breaker. Status precedes whiteboard in `FIELD_MAPPINGS`, so this is the shape
 /// whose chart numbering used to differ between the transports.
 fn mixed_chart_params() -> SearchParams {
     SearchParams {
@@ -2108,10 +2108,13 @@ fn mixed_chart_params() -> SearchParams {
         status: vec!["!CLOSED".into()],
         whiteboard: vec!["wip".into()],
         whiteboard_type: Some(crate::types::bug::MatchType::Substring),
-        order: Some("bug_id".into()),
+        order: Some(MIXED_ORDER.into()),
         ..Default::default()
     }
 }
+
+/// `--sort priority --order desc` as the CLI resolves it.
+const MIXED_ORDER: &str = "priority DESC, bug_id";
 
 /// The one expected chart order every transport must send.
 const MIXED_CHARTS: [(&str, &str, &str); 2] = [
@@ -2130,7 +2133,7 @@ fn rest_query_has_mixed_charts(request: &wiremock::Request) -> bool {
                 && has(format!("o{n}"), operator)
                 && has(format!("v{n}"), value)
         })
-        && has("order".into(), "bug_id")
+        && has("order".into(), MIXED_ORDER)
         && has("product".into(), "P")
 }
 
@@ -2149,7 +2152,7 @@ fn xmlrpc_body_has_mixed_charts(request: &wiremock::Request) -> bool {
                 && member(format!("o{n}"), operator)
                 && member(format!("v{n}"), value)
         })
-        && !body.contains("<name>order</name>")
+        && member("order".into(), MIXED_ORDER)
 }
 
 #[tokio::test]
@@ -2173,9 +2176,7 @@ async fn shared_chart_order_rest() {
 }
 
 #[tokio::test]
-async fn shared_chart_order_xmlrpc_without_order() {
-    // XML-RPC `order` forwarding is #1017's; until it lands the body must not
-    // carry an `order` member.
+async fn shared_chart_order_xmlrpc() {
     let mock = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/xmlrpc.cgi"))
