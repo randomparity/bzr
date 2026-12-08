@@ -72,7 +72,8 @@ shared by both scripts (criteria 2–3). No compatibility path is retained.
   kernel's mount table and `stat`.
 - Controls: the shell compares mount table paths in the kernel's escaped form and reports them
   escaped; Rust decodes before comparing; names never reach a command
-  line except as quoted arguments; an unreadable table or failed walk refuses or retains.
+  line except as quoted arguments, and PowerShell hands the path to `/bin/sh` in the
+  environment; an unreadable table or failed walk refuses or retains.
 - Out of scope: another user racing the walk (destination is private, ADR 0118).
 
 ## Success
