@@ -3315,6 +3315,14 @@ bzr config set-server myserver --url https://bugzilla.example.com --api-key-env 
 
 `bzr` records which of the two wrote the cached value. A value it detected itself is re-probed once after an upgrade that changed how detection works, so a server cached by an older `bzr` is corrected on its next credentialed use rather than staying wrong; when the re-probe changes the method, `bzr` warns and names the `--auth-method` command that pins the old value back. A value you set with `--auth-method` is a deliberate pin and is never re-probed. A value cached before `bzr` began recording this is re-probed once, which will overwrite a pin set that long ago — re-run the `--auth-method` line above to restore it.
 
+For REST requests, a pinned auth method stays in use after a refusal. With
+automatically selected query-parameter auth, a known read may try header auth once
+per REST request when the server returns an eligible authentication refusal.
+Header auth stays in the header. Writes, login, and logout keep the configured
+method. If a legacy server requires query authentication, pin it with
+`--auth-method query_param` on the `set-server` line above. `set-server` replaces
+the whole entry, so re-supply every credential and TLS option the profile uses.
+
 To generate an API key:
 
 1. Log in to your Bugzilla instance

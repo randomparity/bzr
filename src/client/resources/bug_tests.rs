@@ -4,7 +4,9 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::client::test_helpers::{test_client, test_client_hybrid};
+use crate::client::test_helpers::{
+    test_client, test_client_hybrid, test_client_with_rest_alternate,
+};
 
 #[tokio::test]
 async fn qa_contact_projection_default_rest_reads_request_and_preserve_contact() {
@@ -231,7 +233,7 @@ async fn get_bug_alias_auth_retry_keeps_lookup_label() {
     let mock = MockServer::start().await;
     Mock::given(header_exists(crate::bugzilla_auth::AUTH_HEADER_NAME))
         .and(path("/rest/bug/diagnosticMarker"))
-        .respond_with(ResponseTemplate::new(401))
+        .respond_with(ResponseTemplate::new(200).set_body_string("malformed JSON"))
         .expect(1)
         .mount(&mock)
         .await;
@@ -240,11 +242,11 @@ async fn get_bug_alias_auth_retry_keeps_lookup_label() {
         "test-key",
     ))
     .and(path("/rest/bug/diagnosticMarker"))
-    .respond_with(ResponseTemplate::new(200).set_body_string("malformed JSON"))
+    .respond_with(ResponseTemplate::new(401))
     .expect(1)
     .mount(&mock)
     .await;
-    let error = test_client(&mock.uri())
+    let error = test_client_with_rest_alternate(&mock.uri())
         .get_bug("diagnosticMarker", None, None)
         .await
         .unwrap_err();
@@ -1945,6 +1947,49 @@ async fn alias_see_also_default_rest_reads() {
             output["see_also"],
             serde_json::json!(["https://example.com/bug/1"])
         );
+    }
+}
+
+#[tokio::test]
+async fn rest_alternate_route_identity_distinguishes_known_and_opaque_searches() {
+    for opaque in [false, true] {
+        let mock = MockServer::start().await;
+        Mock::given(path("/rest/bug"))
+            .and(query_param(
+                crate::bugzilla_auth::AUTH_QUERY_PARAM,
+                "test-key",
+            ))
+            .respond_with(ResponseTemplate::new(401))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        Mock::given(path("/rest/bug"))
+            .and(wiremock::matchers::header(
+                crate::bugzilla_auth::AUTH_HEADER_NAME,
+                "test-key",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs": []})))
+            .expect(u64::from(!opaque))
+            .mount(&mock)
+            .await;
+
+        let mut params = SearchParams::default();
+        if opaque {
+            params
+                .raw_params
+                .push(("extension_filter".into(), "fixture".into()));
+        }
+        let result = test_client_with_rest_alternate(&mock.uri())
+            .search_bugs(&params)
+            .await;
+        if opaque {
+            assert!(matches!(
+                result,
+                Err(BzrError::HttpStatus { status: 401, .. })
+            ));
+        } else {
+            assert_eq!(result.unwrap().len(), 0);
+        }
     }
 }
 
