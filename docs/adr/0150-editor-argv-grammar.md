@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Proposed (pending the operator's compatibility decision on #1074)
 
 ## Context
 
@@ -43,6 +43,8 @@ shell runs and nothing is expanded: `$VAR`, `%VAR%`, `~`, globs and `| ; & < >` 
 - On Windows Rust still runs `.cmd`/`.bat` editors through `cmd.exe` and refuses arguments it
   cannot escape for it (`InvalidInput`, I/O exit 6); native programs decode their own command
   line, so bzr guarantees the words it passes to `Command`, not every child's decoding.
+- On Windows Rust looks up a bare program name only as `<name>.exe`, so a `.cmd` shim such as
+  VS Code's `code` must be named with its extension (`code.cmd --wait`).
 - Both grammars are unit-tested on every host, and CI runs the editor launch tests natively on
   `windows-latest`; the functional suite exercises only the Unix arm.
 
@@ -56,6 +58,8 @@ shell runs and nothing is expanded: `$VAR`, `%VAR%`, `~`, globs and `| ; & < >` 
 - **One portable grammar on every platform.** verified: the POSIX escape-character rule
   (XCU 2.2.1) turns the common unquoted Windows value `C:\tools\edit.exe` into
   `C:toolsedit.exe`.
+- **Pass the Windows argument tail with `raw_arg`.** judgment: fit — it bypasses Rust's
+  batch-file escaping, so `.cmd`/`.bat` editors would get `cmd.exe` interpretation.
 - **Add the `shell-words` crate.** judgment: cost — a new dependency for about 60 lines, and
   it covers only the Unix arm.
 - **Keep the whole value when it names an existing file.** judgment: fit — a filesystem
