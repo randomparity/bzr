@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Release-readiness demo report helper. Callers and the decision that keeps this
+# script are listed in docs/dev/demo-recordings.md.
 # shellcheck disable=SC2016 # Backticks below are literal Markdown delimiters.
 set -euo pipefail
 

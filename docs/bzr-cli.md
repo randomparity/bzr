@@ -2464,9 +2464,15 @@ stable and let bzr alone reap the helper until lookup and cleanup finish.
 
 On Unix, foreground helpers receive terminal control for prompts. bzr restores it
 when collection ends or startup fails. Other foreground jobs retain their terminal.
-At a helper prompt, Ctrl-Z suspends the helper while bzr continues waiting. The shell
-cannot resume this lookup with `fg`. When the 30-second deadline expires, bzr terminates
-the suspended helper and its attached descendants and returns terminal control.
+At a helper prompt, Ctrl-Z suspends the whole command: bzr returns the terminal to its
+own job and stops it, so the shell regains the terminal. `fg` gives the terminal back to
+the helper and resumes its prompt. After `bg`, a helper that reads the terminal, directly
+or through one of its child processes, stops again until `fg`. If the helper ignores
+SIGTTIN, a child's prompt instead keeps waiting until the deadline. The suspension bzr
+performs after the helper stops does not count toward the 30-second deadline; other stops
+of the bzr job do. When bzr did not hold the terminal at
+launch, a stopped helper stays stopped until the deadline terminates it and its attached
+descendants.
 A successful lookup leaves background services running. Services must close or
 redirect their copies of credential stdout so lookup can complete. Ordinary errors
 (such as oversized output or a nonzero exit) clean up the direct helper without
@@ -2833,6 +2839,13 @@ permissions after activation. A permission adjustment failure warns with the ins
 path. A backup cleanup warning leaves the installed skill active.
 A restored or retained original keeps its previous permissions, including on Windows.
 Existing readers can retain access to the reported recovery path.
+A skill directory owns only the storage on its own mount. Replacement refuses (exit 10)
+when anything below the existing directory belongs to another mount, or when that cannot
+be checked: a Linux mount point (bind mounts included), a directory on another device, or a
+Windows directory junction, mount point or link. If the detached backup reaches another
+mount after activation, the install succeeds with a warning that names the retained backup.
+On Windows any directory reparse point counts, including cloud-sync placeholders such as
+OneDrive folders, so keep managed skills outside cloud-synced folders.
 On Linux, the installer verifies that its empty reservation is a directory owned by the
 effective user, with no group or other access, before writing payloads. If that check
 fails, it attempts to remove the empty reservation and reports any cleanup error.

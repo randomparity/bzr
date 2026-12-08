@@ -2,15 +2,20 @@
 
 use std::collections::BTreeMap;
 
-use super::{add_vec_filters, extract_bugs, value_to_bug};
+use super::{extract_bugs, value_to_bug};
 use crate::error::BzrError;
 use crate::test_helpers::xmlrpc_bug_response;
-use crate::types::bug::ExternalBugMutation;
+use crate::types::bug::{Bug, ExternalBugMutation, NormalizedBugSearch};
 use crate::types::SearchParams;
 use crate::xmlrpc::protocol::Value;
 use crate::xmlrpc::protocol::XmlRpcClient;
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
+
+/// Normalize `params` the way `BugSearch::execute` does, then call the adapter.
+async fn search(client: &XmlRpcClient, params: &SearchParams) -> crate::error::Result<Vec<Bug>> {
+    client.search_bugs(&NormalizedBugSearch::new(params)?).await
+}
 
 #[test]
 fn qa_contact_projection_xmlrpc_preserves_optional_contact() {
@@ -213,7 +218,7 @@ async fn search_bugs_returns_results() {
         ..Default::default()
     };
 
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert_eq!(bugs.len(), 1);
     assert_eq!(bugs[0].id, 42);
     assert_eq!(bugs[0].summary.as_deref(), Some("Test bug"));
@@ -263,7 +268,7 @@ async fn search_bugs_empty_result() {
         ..Default::default()
     };
 
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert!(bugs.is_empty());
 }
 
@@ -275,7 +280,7 @@ async fn search_bugs_rejects_id_outside_xmlrpc_integer_range() {
         ..Default::default()
     };
 
-    let err = client.search_bugs(&params).await.unwrap_err();
+    let err = search(&client, &params).await.unwrap_err();
 
     assert!(matches!(
         err,
@@ -399,7 +404,7 @@ async fn search_bugs_multi_value_sends_array() {
         status: vec!["NEW".into(), "ASSIGNED".into()],
         ..Default::default()
     };
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert_eq!(bugs.len(), 1);
 }
 
@@ -424,7 +429,7 @@ async fn search_bugs_negation_sends_boolean_chart() {
         status: vec!["!CLOSED".into()],
         ..Default::default()
     };
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert_eq!(bugs.len(), 1);
 }
 
@@ -447,23 +452,7 @@ async fn search_bugs_explicit_match_type_sends_boolean_chart() {
         whiteboard_type: Some(crate::types::bug::MatchType::Equals),
         ..Default::default()
     };
-    assert_eq!(client.search_bugs(&params).await.unwrap().len(), 1);
-}
-
-#[tokio::test]
-async fn search_bugs_xmlrpc_rejects_negation_with_explicit_match_type_before_request() {
-    let mock = MockServer::start().await;
-    let client = XmlRpcClient::new(test_http_client(), &mock.uri(), Some("test-key"));
-    let params = SearchParams {
-        whiteboard: vec!["!exact".into()],
-        whiteboard_type: Some(crate::types::bug::MatchType::Equals),
-        ..Default::default()
-    };
-
-    let err = client.search_bugs(&params).await.unwrap_err();
-    assert!(matches!(err, BzrError::InputValidation { .. }));
-    assert!(err.to_string().contains("--status-whiteboard-type"));
-    assert!(mock.received_requests().await.unwrap().is_empty());
+    assert_eq!(search(&client, &params).await.unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -489,21 +478,7 @@ async fn search_bugs_xmlrpc_role_negations_use_nowordssubstr() {
         qa_contact: vec!["!carol".into()],
         ..Default::default()
     };
-    client.search_bugs(&params).await.unwrap();
-}
-
-#[tokio::test]
-async fn search_bugs_xmlrpc_rejects_zero_word_role_negation_before_request() {
-    let mock = MockServer::start().await;
-    let client = XmlRpcClient::new(test_http_client(), &mock.uri(), Some("test-key"));
-    let params = SearchParams {
-        assigned_to: vec!["! , \t".into()],
-        ..Default::default()
-    };
-
-    let err = client.search_bugs(&params).await.unwrap_err();
-    assert!(matches!(err, BzrError::InputValidation { .. }));
-    assert!(mock.received_requests().await.unwrap().is_empty());
+    search(&client, &params).await.unwrap();
 }
 
 #[tokio::test]
@@ -532,7 +507,7 @@ async fn search_bugs_fields_and_ids_use_xmlrpc_arrays() {
         exclude_fields: Some("cc".into()),
         ..Default::default()
     };
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert_eq!(bugs.len(), 1);
     assert_eq!(bugs[0].id, 42);
 }
@@ -779,23 +754,6 @@ fn value_to_bug_converts_custom_field_scalars_without_failing() {
     assert_eq!(bug.custom_fields["cf_data"], serde_json::json!("AQID"));
 }
 
-#[test]
-fn add_vec_filters_increments_chart_index_per_negation() {
-    let params = SearchParams {
-        product: vec!["!Bad".into(), "!Worse".into()],
-        ..Default::default()
-    };
-    let mut rpc = BTreeMap::new();
-    add_vec_filters(&mut rpc, &params);
-
-    assert_eq!(rpc.get("f1").and_then(Value::as_str), Some("product"));
-    assert_eq!(rpc.get("o1").and_then(Value::as_str), Some("notequals"));
-    assert_eq!(rpc.get("v1").and_then(Value::as_str), Some("Bad"));
-    assert_eq!(rpc.get("f2").and_then(Value::as_str), Some("product"));
-    assert_eq!(rpc.get("o2").and_then(Value::as_str), Some("notequals"));
-    assert_eq!(rpc.get("v2").and_then(Value::as_str), Some("Worse"));
-}
-
 #[tokio::test]
 async fn search_bugs_sends_creation_time_and_last_change_time() {
     let mock = MockServer::start().await;
@@ -822,7 +780,7 @@ async fn search_bugs_sends_creation_time_and_last_change_time() {
         last_change_time: Some("2026-04-15T00:00:00Z".into()),
         ..Default::default()
     };
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert_eq!(bugs.len(), 1);
 }
 
@@ -843,7 +801,7 @@ async fn search_bugs_xmlrpc_sends_whiteboard() {
         whiteboard: vec!["needs-review".into()],
         ..Default::default()
     };
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert_eq!(bugs.len(), 1);
 }
 
@@ -864,7 +822,7 @@ async fn search_bugs_xmlrpc_sends_resolution() {
         resolution: vec!["FIXED".into()],
         ..Default::default()
     };
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert_eq!(bugs.len(), 1);
 }
 
@@ -889,7 +847,7 @@ async fn search_bugs_xmlrpc_negation_whiteboard_uses_notsubstring() {
         whiteboard: vec!["!wip".into()],
         ..Default::default()
     };
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert_eq!(bugs.len(), 1);
 }
 
@@ -910,7 +868,7 @@ async fn search_bugs_xmlrpc_sends_target_milestone() {
         target_milestone: vec!["5.0".into()],
         ..Default::default()
     };
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert_eq!(bugs.len(), 1);
 }
 
@@ -931,7 +889,7 @@ async fn search_bugs_xmlrpc_sends_version() {
         version: vec!["9.4".into()],
         ..Default::default()
     };
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert_eq!(bugs.len(), 1);
 }
 
@@ -952,7 +910,7 @@ async fn search_bugs_xmlrpc_sends_op_sys() {
         op_sys: vec!["Linux".into()],
         ..Default::default()
     };
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert_eq!(bugs.len(), 1);
 }
 
@@ -975,7 +933,7 @@ async fn search_bugs_xmlrpc_sends_platform() {
         platform: vec!["x86_64".into()],
         ..Default::default()
     };
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert_eq!(bugs.len(), 1);
 }
 
@@ -996,7 +954,7 @@ async fn search_bugs_xmlrpc_sends_qa_contact() {
         qa_contact: vec!["qa@example.com".into()],
         ..Default::default()
     };
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert_eq!(bugs.len(), 1);
 }
 
@@ -1017,7 +975,7 @@ async fn search_bugs_xmlrpc_sends_url() {
         url: vec!["github.com/foo".into()],
         ..Default::default()
     };
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert_eq!(bugs.len(), 1);
 }
 
@@ -1042,7 +1000,7 @@ async fn search_bugs_xmlrpc_negation_resolution_uses_notequals() {
         resolution: vec!["!FIXED".into()],
         ..Default::default()
     };
-    let bugs = client.search_bugs(&params).await.unwrap();
+    let bugs = search(&client, &params).await.unwrap();
     assert_eq!(bugs.len(), 1);
 }
 
@@ -1063,7 +1021,7 @@ async fn search_bugs_sends_saved_search_and_sharer_id_xmlrpc() {
         sharer_id: Some(112_233),
         ..Default::default()
     };
-    client.search_bugs(&params).await.unwrap();
+    search(&client, &params).await.unwrap();
 
     let requests = mock.received_requests().await.unwrap();
     let body = String::from_utf8(requests[0].body.clone()).unwrap();
@@ -1119,7 +1077,7 @@ async fn quicksearch_xmlrpc_adapter_rejects_before_network() {
             ..Default::default()
         },
     ] {
-        let error = client.search_bugs(&params).await.unwrap_err();
+        let error = search(&client, &params).await.unwrap_err();
         assert_eq!(error.exit_code(), 7);
         assert!(error.to_string().contains("quicksearch requires REST API"));
         assert!(error.to_string().contains("--api rest"));

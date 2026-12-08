@@ -3,6 +3,7 @@ use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, ExitStatus};
+use std::time::{Duration, Instant};
 
 use rustix::fs::{fstat, FileType};
 use rustix::process::{self, Pid, Signal, WaitId, WaitIdOptions};
@@ -154,6 +155,39 @@ impl Containment {
         }))
     }
 
+    /// Suspends the invoking job while the helper is stopped, then resumes the helper.
+    ///
+    /// Returns how long this process stayed suspended, so the caller can exclude it
+    /// from the helper deadline.
+    pub(super) fn follow_stop(&self) -> io::Result<Duration> {
+        let Some(terminal) = &self.terminal else {
+            return Ok(Duration::ZERO);
+        };
+        let options = WaitIdOptions::STOPPED | WaitIdOptions::NOHANG;
+        let stopped = match process::waitid(WaitId::Pid(self.group), options) {
+            Ok(Some(stopped)) => stopped,
+            // Linux reports ECHILD for an unreaped exited child unless WEXITED is requested;
+            // `status` observes that exit.
+            Ok(None) | Err(rustix::io::Errno::CHILD) => return Ok(Duration::ZERO),
+            Err(error) => return Err(error.into()),
+        };
+        if tcgetpgrp(&terminal.file)? == self.group {
+            transfer_foreground(&terminal.file, terminal.original)?;
+        }
+        let suspended = Instant::now();
+        // Linux stops the caller before kill returns only on the thread-group leader; the
+        // current-thread runtime keeps lookup there (`make check-no-spawn`).
+        process::kill_current_process_group(job_stop_signal(stopped.stopping_signal()))?;
+        let elapsed = suspended.elapsed();
+        if tcgetpgrp(&terminal.file)? == terminal.original {
+            transfer_foreground(&terminal.file, self.group)?;
+        }
+        match process::kill_process_group(self.group, Signal::CONT) {
+            Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(elapsed),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     pub(super) fn terminate(&self) -> io::Result<()> {
         // The direct child has never been reaped, so this is still our group identity.
         match process::kill_process_group(self.group, Signal::KILL) {
@@ -166,6 +200,15 @@ impl Containment {
         self.terminal
             .as_ref()
             .map_or(Ok(()), |tty| tty.restore(Some(self.group)))
+    }
+}
+
+/// Terminal-access stops keep their meaning for the shell; any other stop is a suspension.
+fn job_stop_signal(helper: Option<i32>) -> Signal {
+    match helper {
+        Some(libc::SIGTTIN) => Signal::TTIN,
+        Some(libc::SIGTTOU) => Signal::TTOU,
+        _ => Signal::TSTP,
     }
 }
 

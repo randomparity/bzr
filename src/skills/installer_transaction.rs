@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use super::replacement::{next, Outcome, State};
 use super::{
-    append_detail, entry_metadata, inspect_target, io_error, temporary_path, write_staged_skill,
-    FileOperations, ResolvedDestination,
+    append_detail, entry_metadata, inspect_target, io_error, mount_boundary_reason,
+    require_mount_free, temporary_path, write_staged_skill, FileOperations, ResolvedDestination,
 };
 use crate::error::{BzrError, Result};
 
@@ -198,7 +198,9 @@ impl Transaction<'_> {
                 ))
             })?;
         match inspect_target(&self.target, self.skill, ops) {
-            Ok(true) => Ok(Outcome::Ok),
+            Ok(true) => require_mount_free(&self.target, ops)
+                .map(|()| Outcome::Ok)
+                .map_err(OperationError::Failed),
             Ok(false) => Ok(Outcome::Absent),
             Err(error) => Err(OperationError::Failed(error)),
         }
@@ -245,6 +247,16 @@ impl Transaction<'_> {
     }
 
     fn discard_aside(&self, ops: &mut impl FileOperations) -> Operation {
+        // The replacement already committed; a backup reaching another mount is kept.
+        if let Some(reason) = mount_boundary_reason(&self.aside, ops) {
+            return Err(OperationError::Failed(BzrError::DataIntegrity(format!(
+                "installed '{}' at '{}'; replacement committed; retained previous skill at \
+                 '{}': {reason}; unmount or move it, then remove the directory",
+                self.skill,
+                self.target.display(),
+                self.aside.display()
+            ))));
+        }
         ops.remove_dir_all(&self.aside).map_err(|error| {
             OperationError::Failed(BzrError::Io(std::io::Error::new(
                 error.kind(),

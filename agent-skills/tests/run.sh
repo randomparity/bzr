@@ -23,6 +23,7 @@ fi
 # Generated native installer flows
 python3 "$HERE/../../tools/generate-skill-replacement.py" --check || rc=1
 run "replacement-drift-test.sh"
+run "mount-boundary-test.sh"
 
 # Content checks
 sh "$HERE/validate-skills.sh" || rc=1

@@ -10,6 +10,7 @@ use windows as platform;
 
 use std::io;
 use std::process::{Child, Command, ExitStatus};
+use std::time::Duration;
 
 pub(super) struct RunningChild {
     pub(super) child: Child,
@@ -35,6 +36,18 @@ impl RunningChild {
         #[cfg(windows)]
         {
             self.child.try_wait()
+        }
+    }
+
+    /// Propagates a helper stop to the invoking job; returns the time spent suspended.
+    pub(super) fn follow_stop(&self) -> io::Result<Duration> {
+        #[cfg(unix)]
+        {
+            self.containment.follow_stop()
+        }
+        #[cfg(windows)]
+        {
+            Ok(Duration::ZERO)
         }
     }
 

@@ -87,6 +87,65 @@ pub(crate) async fn read_body_within(
         .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
 }
 
+/// Whether a status is a refusal every caller classifies rather than parses:
+/// 4xx or 5xx. Strict callers additionally refuse any other non-2xx status.
+pub(crate) fn is_error_status(status: reqwest::StatusCode) -> bool {
+    status.is_client_error() || status.is_server_error()
+}
+
+/// Read a refused response's body under [`MAX_RESPONSE_BODY_BYTES`].
+///
+/// `operation` names the read in a `ResponseTooLarge` message, so each
+/// protocol keeps its own wording.
+pub(crate) async fn read_refused_body(
+    response: reqwest::Response,
+    operation: &str,
+) -> crate::error::Result<String> {
+    let status = response.status();
+    read_body_bounded(response, operation)
+        .await
+        .map_err(|error| refused_body_read_error(status, error))
+}
+
+/// Classify a failed body read on a response that already carried a refusal
+/// status.
+///
+/// A refusal outranks the status: an ordinary 4xx or 5xx is already reported
+/// by the normal path, and what the operator needs to know is that this one
+/// arrived with a body bzr would not buffer. The status rides along on the
+/// variant so nothing is lost. A transport failure keeps its existing shape —
+/// the status is still meaningful, and surfacing the read error as the body
+/// text beats swallowing it into an empty string.
+fn refused_body_read_error(
+    status: reqwest::StatusCode,
+    error: BodyReadError,
+) -> crate::error::BzrError {
+    match error {
+        BodyReadError::TooLarge {
+            operation,
+            limit_bytes,
+        } => crate::error::BzrError::ResponseTooLarge {
+            operation,
+            limit_bytes,
+            status: Some(status.as_u16()),
+        },
+        BodyReadError::Transport(e) => {
+            let body = format!("<failed to read response body: {e}>");
+            crate::error::BzrError::HttpStatus {
+                status: status.as_u16(),
+                body: diagnostic_body_preview(&body),
+            }
+        }
+    }
+}
+
+/// Origin and path only: never userinfo, the query (which may carry
+/// `Bugzilla_api_key`), or the fragment. The REST and XML-RPC send paths log
+/// URLs through this.
+pub(crate) fn safe_url(url: &reqwest::Url) -> String {
+    format!("{}{}", url.origin().ascii_serialization(), url.path())
+}
+
 /// Base unit for exponential backoff between transient retries.
 const RETRY_BACKOFF_BASE: Duration = Duration::from_millis(500);
 /// Upper bound on any single backoff sleep, including a server `Retry-After`.
@@ -180,6 +239,69 @@ pub(crate) fn backoff_delay(attempt: u32, retry_after: Option<Duration>) -> Dura
         None => base,
     }
 }
+/// Run `attempt` under the transient-retry policy and return the last
+/// response without checking its status.
+///
+/// A response is retried for 429/5xx only when `method` is safe: neither status
+/// proves a write was not applied, and bzr's PUT `Bug.update` is not
+/// effect-idempotent (#1016). A transport error is retried per
+/// [`should_retry_transport`]. An unknown method is unsafe. A builder whose
+/// body cannot be cloned gets one attempt. `retry_max` counts retries, so `0`
+/// means exactly one attempt.
+pub(crate) async fn send_with_retry_budget<F>(
+    builder: reqwest::RequestBuilder,
+    method: Option<&reqwest::Method>,
+    retry_max: u32,
+    mut attempt: F,
+) -> crate::error::Result<reqwest::Response>
+where
+    F: AsyncFnMut(reqwest::RequestBuilder) -> crate::error::Result<reqwest::Response>,
+{
+    let safe = method.is_some_and(reqwest::Method::is_safe);
+    let mut retries: u32 = 0;
+    loop {
+        let Some(this) = builder.try_clone() else {
+            return attempt(builder).await;
+        };
+        match attempt(this).await {
+            Ok(resp)
+                if retries < retry_max && should_retry_status(resp.status().as_u16(), safe) =>
+            {
+                let status = resp.status().as_u16();
+                let retry_after = resp
+                    .headers()
+                    .get(reqwest::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(parse_retry_after);
+                sleep_before_retry(retries, retry_after, &format!("HTTP {status}")).await;
+            }
+            Err(e) if retries < retry_max && is_transient(&e, safe) => {
+                sleep_before_retry(retries, None, &e.to_string()).await;
+            }
+            result => return result,
+        }
+        retries += 1;
+    }
+}
+
+/// Whether an error is a transient transport failure worth retrying for a
+/// request with the given method safety.
+fn is_transient(err: &crate::error::BzrError, safe: bool) -> bool {
+    matches!(err, crate::error::BzrError::Http(e) if should_retry_transport(e, safe))
+}
+
+/// Sleep for the backoff interval before the next retry, logging the reason.
+async fn sleep_before_retry(attempt: u32, retry_after: Option<Duration>, reason: &str) {
+    let delay = backoff_delay(attempt, retry_after);
+    tracing::warn!(
+        attempt = attempt + 1,
+        delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
+        reason,
+        "transient failure; retrying after backoff"
+    );
+    tokio::time::sleep(delay).await;
+}
+
 /// Cap applied to opportunistic XML-RPC retries triggered when a primary
 /// REST request succeeded with no rows. The full `REQUEST_TIMEOUT` is too
 /// generous here: REST already returned an answer, and a slow XML-RPC

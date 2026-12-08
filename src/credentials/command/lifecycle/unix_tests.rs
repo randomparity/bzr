@@ -175,3 +175,13 @@ fn credential_command_requires_a_waitable_child_before_launch() {
         assert_eq!(effective_policy(), before);
     }
 }
+
+#[test]
+fn credential_command_job_stop_keeps_terminal_access_signals() {
+    use super::{job_stop_signal, Signal};
+    assert_eq!(job_stop_signal(Some(libc::SIGTTIN)), Signal::TTIN);
+    assert_eq!(job_stop_signal(Some(libc::SIGTTOU)), Signal::TTOU);
+    for other in [Some(libc::SIGTSTP), Some(libc::SIGSTOP), None] {
+        assert_eq!(job_stop_signal(other), Signal::TSTP);
+    }
+}

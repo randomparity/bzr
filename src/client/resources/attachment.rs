@@ -249,7 +249,7 @@ impl BugzillaClient {
                 .get(self.url(&format!("bug/attachment/{attachment_id}"))),
         );
         let response = self.send_read(request).await?;
-        let safe_url = Self::safe_url(response.url());
+        let safe_url = crate::http::safe_url(response.url());
         let extracted = extract(response, Protocol::Json).await?;
         let value = Self::parse_body_to_value(&extracted.body, &safe_url)?;
         let attachment = select_attachment(&value, attachment_id, true)?;
