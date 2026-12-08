@@ -490,13 +490,18 @@ def prepare(runtime, sidecar, stage, selected):
     linux = stage / "sidecar-bzr"
     ready = stage / "ready"
     if ready.exists():
-        stale = f"the staged comparison executables are stale; remove {stage} and rerun"
-        expected = checked_version(host, "the staged host executable", stale)
+        # Executables accepted by an earlier version in this run must still pass.
+        recheck = (
+            f"check that {sidecar} runs the same python-bugzilla image, then rerun"
+        )
+        expected = checked_version(
+            host, "the host executable accepted earlier", recheck
+        )
         result = sidecar_probe(runtime, sidecar, linux)
         if result != ["version", expected]:
             raise ValueError(
-                f"the staged sidecar executable reported {result[1]!r} inside {sidecar}, "
-                f"expected {expected!r}; {stale}"
+                f"the executable accepted earlier reported {result[1]!r} inside {sidecar}, "
+                f"expected {expected!r}; {recheck}"
             )
         return
     candidate = stage / "selected-bzr"
@@ -505,12 +510,12 @@ def prepare(runtime, sidecar, stage, selected):
     kind, result = sidecar_probe(runtime, sidecar, candidate)
     if kind == "failed":
         remedy = selection_remedy(
-            "unset BZR_COMPARE_BIN to build this checkout for both locations",
+            "select one built against the sidecar's C library",
             "select a compatible executable with BZR_COMPARE_BIN",
         )
         raise ValueError(
-            f"{selected} failed with {result} inside {sidecar}; see its error above. Use "
-            f"an executable linked for the sidecar's Linux libraries, or {remedy}"
+            f"{selected} failed with {result} inside {sidecar}; see its error above. The "
+            f"sidecar can load it but not run it; {remedy}"
         )
     if kind == "incompatible" and os.environ.get("BZR_COMPARE_BIN"):
         raise ValueError(

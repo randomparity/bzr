@@ -729,7 +729,7 @@ class SelectionTests(unittest.TestCase):
     def test_program_failure_in_sidecar_names_operator_path(self):
         self.probe.return_value = ["failed", "exit status 127"]
         with self.assertRaisesRegex(
-            ValueError, "failed with exit status 127"
+            ValueError, "failed with exit status 127.*select a compatible executable"
         ) as caught:
             self.prepare()
         self.assertIn(str(self.selected), str(caught.exception))
@@ -737,8 +737,9 @@ class SelectionTests(unittest.TestCase):
         shutil.rmtree(self.stage)
         self.stage.mkdir(mode=0o700)
         os.environ["BZR_COMPARE_BIN"] = str(self.selected)
-        with self.assertRaisesRegex(ValueError, "unset BZR_COMPARE_BIN"):
+        with self.assertRaisesRegex(ValueError, "the sidecar's C library") as caught:
             self.prepare()
+        self.assertNotIn("unset", str(caught.exception))
         self.capture.assert_not_called()
         self.native.assert_not_called()
         self.linux.assert_not_called()
@@ -770,18 +771,20 @@ class SelectionTests(unittest.TestCase):
         self.assertNotIn("host-bzr", str(caught.exception))
         self.linux.assert_not_called()
 
-    def test_stale_ready_stage_names_remedy(self):
+    def test_changed_sidecar_after_acceptance_names_remedy(self):
         self.probe.return_value = ["version", self.version]
         self.prepare()
         self.probe.return_value = ["version", "bzr 0.0 (other)"]
-        with self.assertRaisesRegex(ValueError, "stale; remove .* and rerun") as caught:
+        with self.assertRaisesRegex(ValueError, "same python-bugzilla image") as caught:
             self.prepare()
         self.assertIn("bzr 0.0 (other)", str(caught.exception))
+        self.assertNotIn(str(self.stage), str(caught.exception))
         (self.stage / "host-bzr").write_text("#!/bin/sh\nexit 4\n")
         with self.assertRaisesRegex(
-            ValueError, "staged host executable did not report"
-        ):
+            ValueError, "accepted earlier did not report"
+        ) as caught:
             self.prepare()
+        self.assertNotIn(str(self.stage), str(caught.exception))
 
     def test_host_incompatible_selection_names_operator_path(self):
         os.environ["BZR_COMPARE_BIN"] = str(self.selected)
