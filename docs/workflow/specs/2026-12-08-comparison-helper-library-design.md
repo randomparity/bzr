@@ -13,10 +13,10 @@ after `lib.sh` only by comparison consumers. Function bodies move byte-for-byte.
 - Moves: `PYBZ_RUNTIME` initialization, `run_bzr_in_pybz`, every `pybz_*` and
   `_pybz_*` helper, `_run_pybz_command`, `run_pybz`, `run_pybz_adapter`,
   `pybz_write_api_key_identity_request`, the `RESOURCE_*` state and every `resource_*`
-  helper (including the resource gap helpers), and `seed_comparison_attachment_flag_type`.
-- Stays in `lib.sh`: test lifecycle and `expect_gap` (it mutates the shared counters the
-  common summary renders), capture and envelope projection, `observe_bzr_transport`,
-  test IDs, SQL, and the host TLS and Red Hat shape proxies.
+  helper, `expect_gap`, and `seed_comparison_attachment_flag_type`.
+- Stays in `lib.sh`: test lifecycle, the counters and gap rendering `expect_gap` mutates,
+  capture and envelope projection, `observe_bzr_transport`, test IDs, SQL, and the host
+  TLS and Red Hat shape proxies.
 - Caller migration: `run-compare.sh`, `run-rhbz-compare.sh`, `pybz/container-tests.sh`
   and the functional-tests workflow's fallback sidecar stop step source `compare-lib.sh`.
   `tools/compare-config-isolation-tests.sh` copies it into its synthetic checkout and moves
