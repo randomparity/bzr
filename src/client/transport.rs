@@ -125,22 +125,33 @@ impl BugzillaClient {
         // may have already applied it. `send_with_retry_budget` gates on `is_safe()`,
         // not `is_idempotent()`, because bzr's PUT `Bug.update` is not
         // effect-idempotent — `--work-time` is additive and `--comment` posts
-        // atomically. An undeterminable method is treated as unsafe.
-        let method = builder
-            .try_clone()
-            .and_then(|clone| clone.build().ok())
-            .map(|request| request.method().clone());
-        if !matches!(method, Some(Method::GET | Method::HEAD)) {
+        // atomically. A builder that cannot build fails before the loop.
+        let (method, builder) = Self::split_method(builder, label)?;
+        if !matches!(method, Method::GET | Method::HEAD) {
             alternate_key = None;
         }
         let response = crate::http::send_with_retry_budget(
             builder,
-            method.as_ref().is_some_and(Method::is_safe),
+            method.is_safe(),
             self.retry_max,
             async |request| self.send_raw(request, label, &mut alternate_key).await,
         )
         .await?;
         self.check_response_status(response).await
+    }
+
+    /// The request's method, read from the one built request instead of a throwaway copy
+    /// (#1033). A builder that cannot build fails here with the error its send would return.
+    fn split_method(
+        builder: RequestBuilder,
+        label: Option<&'static str>,
+    ) -> Result<(Method, RequestBuilder)> {
+        let (client, request) = builder.build_split();
+        let request = request.map_err(|error| without_private_url(error, label))?;
+        Ok((
+            request.method().clone(),
+            RequestBuilder::from_parts(client, request),
+        ))
     }
 
     /// One request attempt: send, log, and perform the 401 alternate-auth
@@ -256,13 +267,10 @@ impl BugzillaClient {
         builder: RequestBuilder,
         label: Option<&'static str>,
     ) -> Result<reqwest::Response> {
-        let mut response = builder.send().await.map_err(|error| {
-            if label.is_some() {
-                error.without_url()
-            } else {
-                error
-            }
-        })?;
+        let mut response = builder
+            .send()
+            .await
+            .map_err(|error| without_private_url(error, label))?;
         if let Some(label) = label {
             response.extensions_mut().insert(DiagnosticLabel(label));
         }
@@ -274,6 +282,15 @@ impl BugzillaClient {
             Some(label) => label.0.to_owned(),
             None => crate::http::safe_url(response.url()),
         }
+    }
+}
+
+/// Drop the URL from a transport error whose path a diagnostic label replaces.
+fn without_private_url(error: reqwest::Error, label: Option<&'static str>) -> reqwest::Error {
+    if label.is_some() {
+        error.without_url()
+    } else {
+        error
     }
 }
 
