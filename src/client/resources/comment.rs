@@ -1,7 +1,6 @@
 use serde::Deserialize;
 
-use crate::client::encode_path;
-use crate::client::BugzillaClient;
+use crate::client::{encode_path, encode_rest_identifier, BugzillaClient};
 use crate::error::Result;
 use crate::types::comment::{AddCommentParams, Comment, UpdateCommentTagsParams};
 
@@ -71,7 +70,7 @@ impl BugzillaClient {
                     .get(self.url(&path_str))
                     .query(&[("new_since", since)]),
             );
-            let resp = self.send(req).await?;
+            let resp = self.send_read(req).await?;
             self.parse_json_value(resp).await?
         } else {
             self.get_json_value(&path_str).await?
@@ -137,8 +136,13 @@ impl BugzillaClient {
     }
 
     pub async fn search_comment_tags(&self, query: &str) -> Result<Vec<String>> {
-        self.get_json(&format!("bug/comment/tags/{}", encode_path(query)))
-            .await
+        let Ok(segment) = encode_rest_identifier(query, "comment tag") else {
+            let path = format!("bug/comment/tags/{}", encode_path(query));
+            let request = self.apply_auth(self.http.get(self.url(&path)));
+            let response = self.send(request).await?;
+            return self.parse_json(response).await;
+        };
+        self.get_json(&format!("bug/comment/tags/{segment}")).await
     }
 
     pub async fn add_comment(&self, bug_id: u64, params: &AddCommentParams) -> Result<u64> {

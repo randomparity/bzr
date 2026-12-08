@@ -107,7 +107,7 @@ impl BugzillaClient {
                 .get(self.url("group"))
                 .query(&[("names", group), ("membership", "1")]),
         );
-        let resp = self.send(req).await?;
+        let resp = self.send_read(req).await?;
         let data: GroupResponse = self.parse_json(resp).await?;
         data.groups
             .into_iter()

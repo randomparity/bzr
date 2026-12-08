@@ -962,6 +962,87 @@ async fn tls_insecure_acknowledgment_anonymous_warning_contract() {
 }
 
 #[tokio::test]
+async fn rest_alternate_connection_policy_respects_pins_and_base_routes() {
+    use crate::client::UserDetailLevel;
+    use crate::config::{AUTH_METHOD_SOURCE_DETECTED, AUTH_METHOD_SOURCE_PINNED};
+
+    for (method_name, source, base_suffix, alternate) in [
+        ("header", AUTH_METHOD_SOURCE_PINNED, "", false),
+        ("query_param", AUTH_METHOD_SOURCE_PINNED, "", false),
+        (
+            "query_param",
+            AUTH_METHOD_SOURCE_DETECTED,
+            "?fixture=1",
+            false,
+        ),
+        (
+            "query_param",
+            AUTH_METHOD_SOURCE_DETECTED,
+            "#fixture",
+            false,
+        ),
+        (
+            "query_param",
+            AUTH_METHOD_SOURCE_DETECTED,
+            "/bugzilla",
+            true,
+        ),
+    ] {
+        let mock = MockServer::start().await;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let endpoint = format!("{}{base_suffix}", mock.uri());
+        let (pin, discovered) = if source == AUTH_METHOD_SOURCE_PINNED {
+            (
+                format!("auth_method = '{method_name}'\nauth_method_source = '{source}'\n"),
+                String::new(),
+            )
+        } else {
+            (
+                String::new(),
+                format!("auth_method = '{method_name}'\nauth_method_source = '{source}'\n"),
+            )
+        };
+        let config = write_config(
+            &tmp,
+            &endpoint,
+            &format!(
+                "{pin}tls_insecure = true\n[servers.test.discovery]\nurl = '{endpoint}'\n\
+                 generation = 1\napi_mode = 'rest'\nserver_version = '5.2'\n{discovered}",
+            ),
+        );
+        Mock::given(path("/bugzilla/rest/user"))
+            .and(wiremock::matchers::header(
+                crate::bugzilla_auth::AUTH_HEADER_NAME,
+                "test-key",
+            ))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"users": []})),
+            )
+            .expect(u64::from(alternate))
+            .with_priority(1)
+            .mount(&mock)
+            .await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(401))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let client = super::connect_and_configure(&ctx_at(&config, None))
+            .await
+            .unwrap();
+        let result = client.search_users("fixture", UserDetailLevel::Basic).await;
+        if alternate {
+            assert!(result.unwrap().is_empty());
+        } else {
+            assert!(matches!(
+                result,
+                Err(BzrError::HttpStatus { status: 401, .. })
+            ));
+        }
+    }
+}
+
+#[tokio::test]
 async fn discovery_legacy_read_only_survives_an_unrelated_canonical_write() {
     let mock = MockServer::start().await;
     let tmp = tempfile::tempdir().unwrap();
