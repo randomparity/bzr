@@ -6,9 +6,8 @@ use crate::client::{encode_path, BugzillaClient};
 use crate::error::{BzrError, Result, BUGZILLA_INTERNAL_ERROR};
 use crate::http::XMLRPC_FALLBACK_TIMEOUT;
 use crate::types::bug::{
-    partition_filters, Bug, BugLinksNode, CreateBugParams, HistoryEntry, SearchParams,
-    UpdateBugParams, BUG_SEARCH_DEFAULT_FIELDS, FIELD_MAPPINGS, LINKS_ID_CHUNK,
-    LINKS_INCLUDE_FIELDS,
+    force_id_fields, Bug, BugLinksNode, CreateBugParams, HistoryEntry, NormalizedBugSearch,
+    SearchParams, UpdateBugParams, LINKS_ID_CHUNK, LINKS_INCLUDE_FIELDS,
 };
 use crate::types::transport::ApiMode;
 
@@ -17,42 +16,6 @@ const BUG_VIEW_DEFAULT_FIELDS: &str =
     assigned_to,qa_contact,priority,severity,creation_time,last_change_time,creator,\
     url,whiteboard,keywords,alias,see_also,blocks,depends_on,cc,op_sys,platform,deadline,\
     target_milestone,groups,estimated_time,remaining_time,flags";
-
-/// Ensure `id` is present in an include list and absent from an exclude list,
-/// so the non-defaulted `Bug.id` always deserializes. `None` include is left
-/// as-is (the search sinks inject `BUG_SEARCH_DEFAULT_FIELDS`, which leads with
-/// `id`). Returns owned strings only when a change is needed.
-fn force_id_fields(
-    include: Option<&str>,
-    exclude: Option<&str>,
-) -> (Option<String>, Option<String>) {
-    let has_id = |list: &str| list.split(',').any(|t| t.trim().eq_ignore_ascii_case("id"));
-
-    let include = include.map(|list| {
-        if has_id(list) {
-            list.to_string()
-        } else {
-            format!("id,{list}")
-        }
-    });
-
-    let exclude = exclude.and_then(|list| {
-        if !has_id(list) {
-            return Some(list.to_string());
-        }
-        let kept: Vec<&str> = list
-            .split(',')
-            .filter(|t| !t.trim().eq_ignore_ascii_case("id"))
-            .collect();
-        if kept.is_empty() {
-            None
-        } else {
-            Some(kept.join(","))
-        }
-    });
-
-    (include, exclude)
-}
 
 #[derive(Deserialize)]
 struct BugLinksResponse {
@@ -95,150 +58,52 @@ struct HistoryBugEntry {
     history: Vec<HistoryEntry>,
 }
 
-/// Appends positive (non-negated) values from multi-value `SearchParams`
-/// fields as repeated query params (e.g. `&status=NEW&status=ASSIGNED`).
-fn append_multi_value_params(
-    mut builder: reqwest::RequestBuilder,
-    params: &SearchParams,
-) -> reqwest::RequestBuilder {
-    for mapping in FIELD_MAPPINGS {
-        if params.match_type_for(mapping.field).is_some() {
-            continue;
-        }
-        let (positive, _) = partition_filters(params.get_field(mapping.field));
-        for v in positive {
-            builder = builder.query(&[(mapping.struct_field, v)]);
-        }
-    }
-    builder
-}
-
-fn append_explicit_match_type_params(
-    mut builder: reqwest::RequestBuilder,
-    params: &SearchParams,
-) -> reqwest::RequestBuilder {
-    let mut idx = 1u32;
-    for mapping in FIELD_MAPPINGS {
-        let Some(match_type) = params.match_type_for(mapping.field) else {
-            continue;
-        };
-        for value in params.get_field(mapping.field) {
-            let f_key = format!("f{idx}");
-            let o_key = format!("o{idx}");
-            let v_key = format!("v{idx}");
-            builder = builder.query(&[
-                (&f_key, mapping.internal_name),
-                (&o_key, match_type.as_str()),
-                (&v_key, value),
-            ]);
-            idx += 1;
-        }
-    }
-    builder
-}
-
-/// Appends negated values (prefixed with `!`) as Bugzilla boolean chart
-/// parameters (`fN`, `oN`, `vN` triples with `notequals` operator).
+/// Serialize a normalized search as REST `GET /rest/bug` query pairs.
 ///
-/// Multiple negated values on the same field each get their own triple and
-/// are combined with AND (Bugzilla default when no `j_top` join is set).
-/// E.g. `--status '!CLOSED' --status '!VERIFIED'` produces
-/// `f1=bug_status&o1=notequals&v1=CLOSED&f2=bug_status&o2=notequals&v2=VERIFIED`,
-/// meaning "status != CLOSED AND status != VERIFIED" — the desired behavior.
-fn append_negated_params(
-    mut builder: reqwest::RequestBuilder,
-    params: &SearchParams,
-) -> reqwest::RequestBuilder {
-    let mut idx = 1 + FIELD_MAPPINGS
-        .iter()
-        .filter(|mapping| params.match_type_for(mapping.field).is_some())
-        .map(|mapping| {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "a CLI invocation cannot supply more than u32 boolean-chart values"
-            )]
-            let count = params.get_field(mapping.field).len() as u32;
-            count
-        })
-        .sum::<u32>();
-    for mapping in FIELD_MAPPINGS {
-        let (_, negated) = partition_filters(params.get_field(mapping.field));
-        for v in negated {
-            let f_key = format!("f{idx}");
-            let o_key = format!("o{idx}");
-            let v_key = format!("v{idx}");
-            builder = builder.query(&[
-                (&f_key, mapping.internal_name),
-                (&o_key, mapping.negation_operator.as_str()),
-                (&v_key, v),
-            ]);
-            idx += 1;
+/// Multi-value filters repeat their key; charts are numbered from 1 in the
+/// normalized canonical order; URL-imported raw parameters go last, verbatim.
+fn rest_search_query(search: &NormalizedBugSearch<'_>) -> Vec<(String, String)> {
+    let mut query: Vec<(String, String)> = Vec::new();
+    for filter in &search.positive {
+        for value in &filter.values {
+            query.push((filter.key.to_owned(), (*value).to_owned()));
         }
     }
-    builder
-}
-
-/// Appends the remaining single-value `Option` and scalar fields from
-/// `SearchParams` as query parameters. These were previously handled by
-/// serde `Serialize` on the struct; now all query encoding is explicit.
-fn append_option_params(
-    mut builder: reqwest::RequestBuilder,
-    params: &SearchParams,
-) -> reqwest::RequestBuilder {
-    let option_fields: &[(&str, &Option<String>)] = &[
-        ("cc", &params.cc),
-        ("alias", &params.alias),
-        ("summary", &params.summary),
-        ("quicksearch", &params.quicksearch),
-        ("savedsearch", &params.saved_search),
-        ("include_fields", &params.include_fields),
-        ("exclude_fields", &params.exclude_fields),
-        ("creation_time", &params.creation_time),
-        ("last_change_time", &params.last_change_time),
-        ("order", &params.order),
+    for (term, n) in search.charts.iter().zip(1u32..) {
+        query.push((format!("f{n}"), term.field.to_owned()));
+        query.push((format!("o{n}"), term.operator.to_owned()));
+        query.push((format!("v{n}"), term.value.to_owned()));
+    }
+    let optional = [
+        ("quicksearch", search.quicksearch),
+        ("include_fields", Some(search.include_fields.as_str())),
+        ("exclude_fields", search.exclude_fields.as_deref()),
+        ("order", search.order),
     ];
-    for &(key, value) in option_fields {
-        if let Some(v) = value {
-            builder = builder.query(&[(key, v.as_str())]);
+    let strings = search.scalar_filters.iter().copied().chain(
+        optional
+            .into_iter()
+            .filter_map(|(key, value)| value.map(|value| (key, value))),
+    );
+    query.extend(strings.map(|(key, value)| (key.to_owned(), value.to_owned())));
+    let numbers = [
+        ("limit", search.limit.map(u64::from)),
+        ("offset", search.offset.map(u64::from)),
+        ("sharer_id", search.sharer_id),
+    ];
+    for (key, value) in numbers {
+        if let Some(value) = value {
+            query.push((key.to_owned(), value.to_string()));
         }
     }
-    if let Some(limit) = params.limit {
-        builder = builder.query(&[("limit", limit)]);
-    }
-    if let Some(offset) = params.offset {
-        builder = builder.query(&[("offset", offset)]);
-    }
-    if let Some(sharer_id) = params.sharer_id {
-        builder = builder.query(&[("sharer_id", sharer_id)]);
-    }
-    builder
-}
-
-/// Returns true if any multi-value filter field contains negated values (prefixed with `!`).
-fn has_negated_filters(params: &SearchParams) -> bool {
-    FIELD_MAPPINGS
-        .iter()
-        .any(|m| params.get_field(m.field).iter().any(|v| v.starts_with('!')))
-}
-
-/// Returns true if `raw_params` contains boolean chart parameters (`fN`, `oN`, `vN`
-/// where N is a positive integer).
-fn has_raw_boolean_chart_params(params: &SearchParams) -> bool {
-    params.raw_params.iter().any(|(k, _)| {
-        k.len() >= 2
-            && matches!(k.as_bytes()[0], b'f' | b'o' | b'v')
-            && k[1..].parse::<u32>().is_ok_and(|n| n >= 1)
-    })
-}
-
-/// Appends raw key-value parameters to the request builder verbatim.
-/// Used for URL-imported queries with boolean chart params that
-/// `bzr` does not natively model.
-fn append_raw_params(
-    builder: reqwest::RequestBuilder,
-    raw_params: &[(String, String)],
-) -> reqwest::RequestBuilder {
-    builder.query(raw_params)
+    query.extend(
+        search
+            .ids
+            .iter()
+            .map(|id| ("id".to_owned(), id.to_string())),
+    );
+    query.extend(search.raw_params.iter().cloned());
+    query
 }
 
 pub(crate) struct BugSearch<'a> {
@@ -314,12 +179,12 @@ impl BugzillaClient {
         search.execute(params).await
     }
 
-    async fn search_bugs_configured(&self, params: &SearchParams) -> Result<Vec<Bug>> {
+    async fn search_bugs_configured(&self, search: &NormalizedBugSearch<'_>) -> Result<Vec<Bug>> {
         match self.api_mode {
-            ApiMode::Rest => self.search_bugs_rest(params).await,
-            ApiMode::XmlRpc => self.xmlrpc_client().search_bugs(params).await,
+            ApiMode::Rest => self.search_bugs_rest(search).await,
+            ApiMode::XmlRpc => self.xmlrpc_client().search_bugs(search).await,
             ApiMode::Hybrid => {
-                self.search_bugs_hybrid(params, XMLRPC_FALLBACK_TIMEOUT)
+                self.search_bugs_hybrid(search, XMLRPC_FALLBACK_TIMEOUT)
                     .await
             }
         }
@@ -340,11 +205,11 @@ impl BugzillaClient {
     /// suite. Production callers pass [`XMLRPC_FALLBACK_TIMEOUT`].
     pub(crate) async fn search_bugs_hybrid(
         &self,
-        params: &SearchParams,
+        search: &NormalizedBugSearch<'_>,
         fallback_timeout: Duration,
     ) -> Result<Vec<Bug>> {
-        let rest_bugs = self.search_bugs_rest(params).await?;
-        if !rest_bugs.is_empty() || params.has_quicksearch() || !params.has_structured_filters() {
+        let rest_bugs = self.search_bugs_rest(search).await?;
+        if !rest_bugs.is_empty() || search.has_quicksearch() || !search.has_structured_filters() {
             return Ok(rest_bugs);
         }
         tracing::info!(
@@ -352,7 +217,7 @@ impl BugzillaClient {
              retrying via XML-RPC"
         );
         let xmlrpc = self.xmlrpc_client();
-        if let Ok(result) = tokio::time::timeout(fallback_timeout, xmlrpc.search_bugs(params)).await
+        if let Ok(result) = tokio::time::timeout(fallback_timeout, xmlrpc.search_bugs(search)).await
         {
             result
         } else {
@@ -367,39 +232,10 @@ impl BugzillaClient {
     }
 }
 
-fn validate_role_negations(params: &SearchParams) -> Result<()> {
-    if let Some((flag, value)) = params.invalid_explicit_match_type() {
-        return Err(BzrError::input(format!(
-            "{flag} cannot be combined with negated value '{value}'; select a negating match type instead"
-        )));
-    }
-    let Some((flag, value)) = params.invalid_role_negation() else {
-        return Ok(());
-    };
-    Err(BzrError::input(format!(
-        "{flag} negation '{value}' must contain a role substring after '!'"
-    )))
-}
-
 impl BugSearch<'_> {
     pub(crate) async fn execute(&mut self, params: &SearchParams) -> Result<Vec<Bug>> {
-        validate_role_negations(params)?;
+        let search = NormalizedBugSearch::new(params)?;
         tracing::debug!(?params, %self.client.api_mode, "search parameters");
-        // Guarantee `id` is fetched so the non-defaulted `Bug.id` deserializes,
-        // even when the caller passed an id-less `--fields`. Only clone when
-        // normalization actually changed something, keeping the common
-        // no-`--fields` path allocation-free.
-        let (inc, exc) = force_id_fields(
-            params.include_fields.as_deref(),
-            params.exclude_fields.as_deref(),
-        );
-        let normalized =
-            (inc != params.include_fields || exc != params.exclude_fields).then(|| SearchParams {
-                include_fields: inc,
-                exclude_fields: exc,
-                ..params.clone()
-            });
-        let params = normalized.as_ref().unwrap_or(params);
         if let Some(reason) = self.warning.take() {
             tracing::warn!(
                 "{reason}; ignoring configured {} mode",
@@ -407,42 +243,22 @@ impl BugSearch<'_> {
             );
         }
         if self.force_rest {
-            self.client.search_bugs_rest(params).await
+            self.client.search_bugs_rest(&search).await
         } else {
-            self.client.search_bugs_configured(params).await
+            self.client.search_bugs_configured(&search).await
         }
     }
 }
 
 impl BugzillaClient {
-    async fn search_bugs_rest(&self, params: &SearchParams) -> Result<Vec<Bug>> {
-        if has_negated_filters(params) && has_raw_boolean_chart_params(params) {
-            return Err(crate::error::BzrError::input(
-                "cannot combine negated filters (e.g. --status '!CLOSED') with a \
-             URL-imported query containing boolean chart parameters; the chart \
-             indices would collide"
-                    .into(),
-            ));
-        }
-
-        let mut req_builder = self.http.get(self.url("bug"));
-        req_builder = append_multi_value_params(req_builder, params);
-        req_builder = append_explicit_match_type_params(req_builder, params);
-        req_builder = append_negated_params(req_builder, params);
-        req_builder = append_option_params(req_builder, params);
-
-        for id in &params.id {
-            req_builder = req_builder.query(&[("id", id)]);
-        }
-
-        req_builder = append_raw_params(req_builder, &params.raw_params);
-
-        if params.include_fields.is_none() {
-            req_builder = req_builder.query(&[("include_fields", BUG_SEARCH_DEFAULT_FIELDS)]);
-        }
-        let req = self.apply_auth(req_builder);
-        let label = params.has_quicksearch().then_some("REST bug quicksearch");
-        let resp = if params.raw_params.is_empty() {
+    async fn search_bugs_rest(&self, search: &NormalizedBugSearch<'_>) -> Result<Vec<Bug>> {
+        let req = self.apply_auth(
+            self.http
+                .get(self.url("bug"))
+                .query(&rest_search_query(search)),
+        );
+        let label = search.has_quicksearch().then_some("REST bug quicksearch");
+        let resp = if search.raw_params.is_empty() {
             self.send_read_with_diagnostic_label(req, label).await?
         } else {
             self.send_with_diagnostic_label(req, label).await?

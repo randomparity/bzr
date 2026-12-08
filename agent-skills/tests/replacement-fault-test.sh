@@ -83,6 +83,9 @@ run_fixture() (
     esac
   }
   rm() {
+    case "$fault:$2" in
+    rm_failure:*/.bzr-skill.rm.*) return 1 ;;
+    esac
     case "$2" in
     */stage | */aside)
       printf '%s\n' "$state" >>"$log"
@@ -97,6 +100,21 @@ run_fixture() (
     printf '%s\n' "$state" >>"$log"
     command rmdir "$@"
   }
+  # Simulate storage mounted below a managed tree without mounting anything.
+  mount_boundary() {
+    case "$fault:$state:$1" in
+    mount_inspect:inspect:* | mount_discard:discard_aside:* | \
+      uninstall_target:uninstall:*/"$skill" | uninstall_aside:uninstall:*/.bzr-skill.rm.*)
+      printf '%s/mounted\n' "$1"
+      ;;
+    check_error:inspect:* | discard_error:discard_aside:* | \
+      uninstall_error:uninstall:*/.bzr-skill.rm.*)
+      echo 'injected mount check error' >&2
+      return 1
+      ;;
+    esac
+  }
+  state=uninstall
   if [ "$fault" = foreign_scratch ]; then
     for path in "$dest/.bzr-skill.stage.$skill.$$" "$dest/.bzr-skill.old.$skill.$$"; do
       mkdir "$path"
@@ -272,5 +290,67 @@ failed
 retained directory absent directory restore
 old_target
 assert_file "uncertain restore retains new stage" "$scratch/stage/nested/proof"
+
+exercise mount_inspect existing
+failed
+old_target
+no_scratch
+assert_contains "mount below target refuses replacement" "$out" \
+  "REFUSE $target: cannot establish mount-free ownership: '$target/mounted' is on another mount"
+assert_not_contains "mount refusal moves nothing" "$ops" detach
+
+exercise check_error existing
+failed
+old_target
+no_scratch
+assert_contains "failed mount check refuses replacement" "$out" "cannot inspect mounts below $target"
+assert_contains "failed mount check keeps its cause" "$out" "injected mount check error"
+
+for scenario in mount_discard discard_error; do
+  exercise "$scenario" existing
+  assert_eq "$scenario retained backup is a successful install" 0 "$rc"
+  assert_contains "$scenario retained backup warns" "$out" \
+    "install: warning: discard_aside: replacement committed; retained previous skill at '$scratch/aside'"
+  assert_eq "$scenario retained backup keeps old copy" "old payload" "$(cat "$scratch/aside/SKILL.md")"
+  assert_eq "$scenario retained backup commits new copy" "new payload" "$(cat "$target/SKILL.md")"
+  case $scenario in
+  mount_discard) reason="'$scratch/aside/mounted' is on another mount" ;;
+  *) reason="cannot inspect mounts below $scratch/aside" ;;
+  esac
+  assert_contains "$scenario retained backup names its reason" "$out" "$reason"
+done
+
+exercise uninstall_clean existing --uninstall
+assert_eq "mount-free uninstall exits 0" 0 "$rc"
+assert_no_path "mount-free uninstall removes target" "$target"
+set -- "$dest"/.bzr-skill.rm.*
+assert_no_path "mount-free uninstall removes detached copy" "$1"
+
+exercise uninstall_target existing --uninstall
+assert_eq "uninstall refusal exits 1" 1 "$rc"
+old_target
+assert_contains "uninstall refuses a mounted target" "$out" \
+  "uninstall: REFUSE $target: cannot establish mount-free ownership: '$target/mounted' is on another mount"
+
+# The fixture subshell shares this shell's $$, so this is the name uninstall picks.
+occupied="$work/uninstall_occupied/.agents/skills/.bzr-skill.rm.$skill.$$"
+mkdir -p "$occupied"
+printf 'retained bytes\n' >"$occupied/SKILL.md"
+exercise uninstall_occupied existing --uninstall
+assert_eq "occupied aside name exits 1" 1 "$rc"
+old_target
+assert_eq "occupied aside keeps its bytes" "retained bytes" "$(cat "$occupied/SKILL.md")"
+assert_no_path "occupied aside is not nested into" "$occupied/$skill"
+assert_contains "occupied aside is reported" "$out" "uninstall: ERROR moving $target: $occupied already exists"
+
+for scenario in uninstall_aside uninstall_error rm_failure; do
+  exercise "$scenario" existing --uninstall
+  assert_eq "$scenario exits 1" 1 "$rc"
+  assert_no_path "$scenario detached the target" "$target"
+  set -- "$dest"/.bzr-skill.rm.*
+  assert_eq "$scenario retains the detached copy" "old payload" "$(cat "$1/SKILL.md")"
+  assert_contains "$scenario reports the retained path" "$out" "uninstall: ERROR retained $1"
+  assert_not_contains "$scenario does not claim removal" "$out" "uninstall: removed"
+done
 
 report "replacement-fault-test"

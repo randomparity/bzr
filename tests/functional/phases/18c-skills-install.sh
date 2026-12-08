@@ -247,6 +247,26 @@ else
   [[ $FAIL_COUNT -gt 0 ]] || test_fail "owned skill was not replaced from embedded payload"
 fi
 
+# A mount-free nested tree is replaced and its backup removed without a warning;
+# mounted storage needs privileges the harness lacks, so the boundary arms are
+# covered by fault injection in agent-skills/tests and src/skills tests (ADR 0149).
+test_begin "skills-install-removes-a-mount-free-nested-backup" "skills install removes a mount-free nested backup"
+_SK_TARGET="$SKILLS_PROJECT/.agents/skills/bzr-reference"
+mkdir -p "$_SK_TARGET/local/deeper"
+printf 'local bytes\n' >"$_SK_TARGET/local/deeper/file"
+run_bzr skills install --agent standard --project "$SKILLS_PROJECT"
+_SK_RESIDUE=$(find "$SKILLS_PROJECT/.agents/skills" -maxdepth 1 -name '.bzr-skill.*' | wc -l)
+if assert_success &&
+  [[ -f "$_SK_TARGET/SKILL.md" ]] &&
+  [[ ! -e "$_SK_TARGET/local" ]] &&
+  [[ ! -s "$BZR_STDERR" ]] &&
+  [[ $((_SK_RESIDUE)) -eq 0 ]]; then
+  test_pass
+else
+  [[ $FAIL_COUNT -gt 0 ]] || test_fail "nested managed tree left a backup or warning"
+fi
+unset _SK_RESIDUE _SK_TARGET
+
 SKILLS_HOME="$FUNC_CONFIG_DIR/skills-home"
 mkdir "$SKILLS_HOME"
 SKILLS_HOME_CANONICAL=$(cd "$SKILLS_HOME" && pwd -P)

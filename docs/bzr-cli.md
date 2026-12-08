@@ -2840,6 +2840,13 @@ permissions after activation. A permission adjustment failure warns with the ins
 path. A backup cleanup warning leaves the installed skill active.
 A restored or retained original keeps its previous permissions, including on Windows.
 Existing readers can retain access to the reported recovery path.
+A skill directory owns only the storage on its own mount. Replacement refuses (exit 10)
+when anything below the existing directory belongs to another mount, or when that cannot
+be checked: a Linux mount point (bind mounts included), a directory on another device, or a
+Windows directory junction, mount point or link. If the detached backup reaches another
+mount after activation, the install succeeds with a warning that names the retained backup.
+On Windows any directory reparse point counts, including cloud-sync placeholders such as
+OneDrive folders, so keep managed skills outside cloud-synced folders.
 On Linux, the installer verifies that its empty reservation is a directory owned by the
 effective user, with no group or other access, before writing payloads. If that check
 fails, it attempts to remove the empty reservation and reports any cleanup error.
