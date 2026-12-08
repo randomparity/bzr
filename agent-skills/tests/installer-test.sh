@@ -421,6 +421,8 @@ plant "$agents/bzr-cr" \
   'managed-by: bzr-skill\ninstalled-skill: bzr-cr\nsource-version: 1\nsource-commit: x\r'
 plant "$agents/bzr-bom2" '\357\273\277\357\273\277managed-by: bzr-skill\ninstalled-skill: bzr-bom2\nsource-version: 1\nsource-commit: x\n'
 plant "$agents/bzr-midcr" 'managed-by: bzr-skill\ninstalled-skill: bzr-midcr\nsource-version: 1\nsource-commit: x\nke\ry: v\n'
+plant "$agents/bzr-upper" 'MANAGED-BY: bzr-skill\nINSTALLED-SKILL: bzr-upper\nSOURCE-VERSION: 1\nSOURCE-COMMIT: x\n'
+plant "$agents/bzr-nul" 'managed-by: bzr-skill\000junk\ninstalled-skill: bzr-nul\nsource-version: 1\nsource-commit: x\n'
 mkdir -p "$agents/bzr-foreign"
 printf 'mine\n' >"$agents/bzr-foreign/keep.txt"
 plant "$root/elsewhere/bzr-link" \
@@ -434,7 +436,7 @@ assert_contains "list shows an other-ref skill" "$out" \
   "$(printf '%-18s present (installed 0.0.9)' bzr-zeta)"
 assert_contains "list reads a BOM+CRLF sentinel" "$out" \
   "$(printf '%-18s present (installed 0.0.9)' bzr-eta)"
-for name in bzr-setup bzr-file-bug bzr-dup bzr-cr bzr-bom2 bzr-midcr bzr-foreign bzr-link; do
+for name in bzr-setup bzr-file-bug bzr-dup bzr-cr bzr-bom2 bzr-midcr bzr-upper bzr-nul bzr-foreign bzr-link; do
   assert_not_contains "list omits $name" "$out" "$name"
 done
 out=$(cd "$root/raw" && BZR_SKILL_DEST_ROOT="$root" sh -s -- --agent all --uninstall \
@@ -443,7 +445,7 @@ assert_eq "raw uninstall exits 0" "0" "$rc"
 assert_no_path "uninstall removes an other-ref skill" "$agents/bzr-zeta"
 assert_no_path "uninstall removes a BOM+CRLF skill" "$claude/bzr-eta"
 assert_file "uninstall keeps a name owned only in the other destination" "$claude/bzr-zeta/SKILL.md"
-for name in bzr-setup bzr-file-bug bzr-dup bzr-cr bzr-bom2 bzr-midcr; do
+for name in bzr-setup bzr-file-bug bzr-dup bzr-cr bzr-bom2 bzr-midcr bzr-upper bzr-nul; do
   assert_file "uninstall keeps $name with a rejected sentinel" "$agents/$name/SKILL.md"
 done
 assert_file "uninstall keeps a foreign folder" "$agents/bzr-foreign/keep.txt"
