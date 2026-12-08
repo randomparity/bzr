@@ -317,6 +317,40 @@ fn batch_create_result_conforms() {
     assert_conforms("batch-create-result", &to_value(&batch));
 }
 
+/// Builds each sub-step failure the way `bug create --from-json` does: the
+/// compound runner's `SubStepFailure` copied into `CreateFailure::sub_step`.
+#[test]
+fn batch_create_result_schema_accepts_every_sub_step() {
+    let sub_steps = [
+        SubStepFailure::comment("comment service unavailable"),
+        SubStepFailure::attachment("trace.log", "413 payload too large"),
+        SubStepFailure::comment_tags("comment tag too long"),
+    ];
+    let failed = sub_steps
+        .into_iter()
+        .map(|sub| CreateFailure::sub_step(1, 11, sub.step, sub.file, sub.error))
+        .collect();
+    let batch = to_value(&BatchCreateResult::new(vec![11], failed));
+    assert!(
+        schema_accepts("batch-create-result", &batch),
+        "rejected {batch}"
+    );
+}
+
+#[test]
+fn batch_create_result_schema_rejects_unknown_step() {
+    let batch = json!({
+        "resource": "bug",
+        "action": "created",
+        "created": [11],
+        "failed": [{"index": 1, "bug_id": 11, "step": "comment_tag", "error": "x"}]
+    });
+    assert!(
+        !schema_accepts("batch-create-result", &batch),
+        "accepted {batch}"
+    );
+}
+
 #[test]
 fn compound_create_result_conforms() {
     let result = CompoundCreateResult::new(
