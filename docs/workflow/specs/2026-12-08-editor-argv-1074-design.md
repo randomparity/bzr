@@ -34,7 +34,7 @@ the contract above.
 | --- | --- | --- |
 | Unquoted path with a space or tab, e.g. `/opt/My Editor/edit` or `C:\Program Files\Ed\ed.exe` | launches it | runs the first word (`/opt/My`) with the rest as arguments: usually I/O exit 6, or a different program if that prefix exists |
 | Unix path with a literal `'`, `"` or `\`, unquoted | launches it | quote removal: a different path, or exit 7 for an unmatched quote |
-| `code --wait`, `'/opt/My Editor/edit' -n` | exit 6 | launches with the arguments |
+| `code --wait`, `'/opt/My Editor/edit' -n` | exit 6 | launches with the arguments (Windows: a bare name resolves only to `.exe`; write `code.cmd --wait`) |
 | Leading or trailing whitespace (` vi`) | exit 6 | launches `vi` |
 | empty or whitespace-only | exit 6 | exit 7 |
 | Windows unquoted `C:\tools\edit.exe`, unset, bare `vi` | launches | unchanged |
@@ -49,7 +49,9 @@ the contract above.
   already runs on `windows-latest`; that job's required-test list gains the new launch tests.
 - Tests that set `EDITOR` to a fixture under a spaced temp directory quote it with the new
   `test_helpers::editor_value(program: &str) -> String`.
-- `docs/bzr-cli.md` — an `EDITOR` row in "Environment Variables" states the grammar.
+- `docs/bzr-cli.md` — an `EDITOR` row in "Environment Variables" states the grammar and the
+  Windows `.exe`-only bare-name lookup; the `bug create` exit-7 list (and its source in
+  `src/cli/bug/create.rs`) names a malformed `$EDITOR`; `src/cli/comment.rs` points at the row.
 - `tests/functional/phases/15-comments.sh` — a quoted program path containing a space, with a
   quoted argument, receives the expected argv and posts the comment; an unterminated quote
   exits 7 without running the editor.
