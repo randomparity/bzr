@@ -1,4 +1,12 @@
-"""Forward to real Bugzilla, then inject 429 after successful target requests."""
+"""Forward to real Bugzilla, then inject 429 after successful target requests.
+
+Usage: retry-status-proxy.py UPSTREAM METHOD PATH PORT_FILE COUNTS_FILE
+       [XMLRPC_METHOD read|write]
+
+With XMLRPC_METHOD, only POSTs whose body names that XML-RPC method count as
+targets; `read` injects on the first attempt only, like a GET, so a retry can
+succeed, and `write` injects on every applied attempt.
+"""
 
 import http.client
 import http.server
@@ -14,8 +22,27 @@ if upstream.hostname is None:
 upstream_host = upstream.hostname
 target_method, target_path = sys.argv[2:4]
 port_file, counts_file = map(Path, sys.argv[4:6])
+xmlrpc_method, xmlrpc_class = (sys.argv[6:8] + [None, None])[:2]
+if xmlrpc_method is not None and xmlrpc_class not in ("read", "write"):
+    raise ValueError(f"XML-RPC replay class {xmlrpc_class!r} must be read or write")
 attempts: "list[int]" = []
 MAX_BODY_BYTES = 1024 * 1024
+
+
+def is_target(command: str, path: str, body: bytes) -> bool:
+    if command != target_method or urlsplit(path).path != target_path:
+        return False
+    if xmlrpc_method is None:
+        return True
+    return f"<methodName>{xmlrpc_method}</methodName>".encode() in body
+
+
+def upstream_succeeded(status: int, data: bytes) -> bool:
+    if not 200 <= status < 300:
+        return False
+    if xmlrpc_method is not None:
+        return b"<fault>" not in data
+    return not json.loads(data).get("error", False)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -49,11 +76,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             content_type = response.getheader("Content-Type", "application/json")
         finally:
             connection.close()
-        if self.command == target_method and urlsplit(self.path).path == target_path:
+        if is_target(self.command, self.path, body):
             attempts.append(status)
             counts_file.write_text(json.dumps(attempts), encoding="utf-8")
-            succeeded = 200 <= status < 300 and not json.loads(data).get("error", False)
-            if succeeded and (self.command != "GET" or len(attempts) == 1):
+            replay_safe = self.command == "GET" or xmlrpc_class == "read"
+            if upstream_succeeded(status, data) and (not replay_safe or len(attempts) == 1):
                 status, data, content_type = (
                     429,
                     b"post-application rate limit",

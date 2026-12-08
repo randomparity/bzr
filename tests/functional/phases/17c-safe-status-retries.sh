@@ -18,10 +18,17 @@ _retry_status_case() (
     rmdir "$directory"
   }
   trap _retry_status_cleanup EXIT
-  local resource="/rest/bug/$BUG1"
-  [[ $verb != POST ]] || resource=/rest/bug
-  python3 "$SCRIPT_DIR/retry-status-proxy.py" "$BZ_URL" "$verb" "$resource" \
-    "$directory/port" "$directory/counts" >"$directory/log" 2>&1 &
+  local http_verb="$verb" resource="/rest/bug/$BUG1" xmlrpc=() api=rest
+  case $verb in
+  POST) resource=/rest/bug ;;
+  XMLRPC_GET) xmlrpc=(Bug.get read) ;;
+  XMLRPC_TAG) xmlrpc=(Bug.update_tags write) ;;
+  esac
+  if ((${#xmlrpc[@]})); then
+    http_verb=POST resource=/xmlrpc.cgi api=xmlrpc
+  fi
+  python3 "$SCRIPT_DIR/retry-status-proxy.py" "$BZ_URL" "$http_verb" "$resource" \
+    "$directory/port" "$directory/counts" ${xmlrpc[@]+"${xmlrpc[@]}"} >"$directory/log" 2>&1 &
   pid=$!
   for _attempt in {1..50}; do
     [[ ! -s "$directory/port" ]] || break
@@ -34,10 +41,11 @@ _retry_status_case() (
     return 1
   fi
   port=$(<"$directory/port")
-  marker="retry-status-$verb-$$-$RANDOM"
+  # Bugzilla stores personal tags lowercased; keep the marker comparable.
+  marker="retry-status-$(tr "[:upper:]" "[:lower:]" <<<"$verb")-$$-$RANDOM"
   export BZR_RETRY_STATUS_KEY="$API_KEY"
   local options=(--server-url "http://127.0.0.1:$port"
-    --server-email "$ADMIN_EMAIL" --api rest --retry 1)
+    --server-email "$ADMIN_EMAIL" --api "$api" --retry 1)
   case $verb in
   POST)
     run_bzr "${options[@]}" --server-api-key-env BZR_RETRY_STATUS_KEY bug create \
@@ -64,13 +72,27 @@ _retry_status_case() (
         'if length == 1 then [.[0].bugs[$id].comments[] | select(.text == $marker)] | length == 1
          else false end' || return 1
     ;;
-  GET)
+  GET | XMLRPC_GET)
     run_bzr "${options[@]}" bug view "$BUG1"
+    [[ $BZR_EXIT == 0 ]] || return 1
+    ;;
+  XMLRPC_TAG)
+    run_bzr "${options[@]}" --server-api-key-env BZR_RETRY_STATUS_KEY \
+      bug tag "$BUG1" --add "$marker"
+    [[ $BZR_EXIT == 5 ]] && jq -e -R -s '
+      split("\n") | map(fromjson? | .error? | select(.status == 429) |
+        select(.message | contains("post-application rate limit"))) | length == 1
+    ' "$BZR_STDERR" || return 1
+    run_bzr --api xmlrpc bug view "$BUG1" --fields tags
+    [[ $BZR_EXIT == 0 ]] &&
+      jq -e --arg tag "$marker" '.tags | index($tag) != null' "$BZR_STDOUT" >/dev/null ||
+      return 1
+    run_bzr --api xmlrpc bug tag "$BUG1" --remove "$marker"
     [[ $BZR_EXIT == 0 ]] || return 1
     ;;
   esac
   local expected=1
-  [[ $verb != GET ]] || expected=2
+  [[ $verb != GET && $verb != XMLRPC_GET ]] || expected=2
   jq -e -s --argjson expected "$expected" \
     'if length == 1 then .[0] | length == $expected and all(.[]; . >= 200 and . < 300)
      else false end' "$directory/counts"
@@ -84,4 +106,9 @@ if _retry_status_case PUT; then test_pass; else test_fail "PUT retry regression"
 
 test_begin "credentialless-get-recovers-after-429" "GET retries 429 without credentials"
 if _retry_status_case GET; then test_pass; else test_fail "GET retry regression"; fi
+test_begin "credentialless-xmlrpc-get-recovers-after-429" "XML-RPC Bug.get retries 429 without credentials"
+if _retry_status_case XMLRPC_GET; then test_pass; else test_fail "XML-RPC read retry regression"; fi
+
+test_begin "xmlrpc-tag-429-does-not-replay" "XML-RPC Bug.update_tags 429 applies the tag once"
+if _retry_status_case XMLRPC_TAG; then test_pass; else test_fail "XML-RPC write retry regression"; fi
 unset -f _retry_status_case
