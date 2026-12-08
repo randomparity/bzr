@@ -33,8 +33,9 @@ shell runs and nothing is expanded: `$VAR`, `%VAR%`, `~`, globs and `| ; & < >` 
   accepts an unterminated quote; rejecting it is a deliberate deviation.
 - An unset or non-Unicode `EDITOR` still selects `vi`. A spawn failure stays I/O exit 6 and an
   unsuccessful editor exit stays input exit 7. When the value starts with a bare program word
-  followed by whitespace, the spawn-failure message also names the program word and says to quote a program path that
-  contains spaces, so a formerly working unquoted spaced path fails with its remedy.
+  followed by whitespace, the spawn-failure message also names the program word and says to
+  quote a program path that contains spaces, so a formerly working unquoted spaced path fails
+  with its remedy.
 
 ## Consequences
 
