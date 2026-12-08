@@ -540,7 +540,11 @@ proptest::proptest! {
     #[test]
     fn redaction_matches_pre_change_implementation(
         fragments in proptest::collection::vec(redaction_fragment(), 0..40),
-        key in proptest::option::of(proptest::sample::select(vec!["secret-key", "secret-", "short"])),
+        // Keys overlapping a marker or the placeholder exercise the order of the
+        // marker passes against the bare-key pass.
+        key in proptest::option::of(proptest::sample::select(vec![
+            "secret-key", "secret-", "short", "REDACTED]", "Bugzilla_api_key=", "key=secret",
+        ])),
     ) {
         let _guard = active_api_key_test_guard(key);
         let text = fragments.concat();
