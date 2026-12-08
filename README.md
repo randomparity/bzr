@@ -281,6 +281,11 @@ To regenerate them from a source checkout:
 make man          # writes to man/man1/
 ```
 
+Regeneration removes only pages it recorded in `man/man1/.bzr-manpages-v1`.
+A `man/man1` written before that record existed is refused on the first run:
+move `man/` aside or pass a fresh `--out`. See
+[docs/dev/manpages.md](docs/dev/manpages.md#output-ownership).
+
 ### Shell completion
 
 `bzr completion <SHELL>` prints a completion script to stdout for `bash`,
