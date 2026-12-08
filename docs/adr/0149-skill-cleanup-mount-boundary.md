@@ -50,7 +50,9 @@ an existing directory and uninstall; a first install is unaffected. On Windows a
 containing any directory reparse point is refused. The private staging directory and lock
 directory are created by the installer and are not checked. A mount created between the
 recheck and the delete is not detected (one writer per destination, ADR 0118). On POSIX
-systems other than Linux, a mount that reports its parent's device ID is not detected.
+systems other than Linux, a mount that reports its parent's device ID is not detected. The
+standalone POSIX check needs a `stat` that accepts `-c %d` or `-f %d`; a host without one
+refuses replacement and uninstall of existing skills.
 
 ## Considered & rejected
 

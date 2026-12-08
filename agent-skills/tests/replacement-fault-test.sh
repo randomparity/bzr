@@ -107,7 +107,8 @@ run_fixture() (
       uninstall_target:uninstall:*/"$skill" | uninstall_aside:uninstall:*/.bzr-skill.rm.*)
       printf '%s/mounted\n' "$1"
       ;;
-    check_error:inspect:*)
+    check_error:inspect:* | discard_error:discard_aside:* | \
+      uninstall_error:uninstall:*/.bzr-skill.rm.*)
       echo 'injected mount check error' >&2
       return 1
       ;;
@@ -305,13 +306,19 @@ no_scratch
 assert_contains "failed mount check refuses replacement" "$out" "cannot inspect mounts below $target"
 assert_contains "failed mount check keeps its cause" "$out" "injected mount check error"
 
-exercise mount_discard existing
-assert_eq "retained backup is a successful install" 0 "$rc"
-assert_contains "retained backup warns" "$out" \
-  "install: warning: discard_aside: replacement committed; retained previous skill at '$scratch/aside'"
-assert_contains "retained backup names the boundary" "$out" "'$scratch/aside/mounted' is on another mount"
-assert_eq "retained backup keeps old copy" "old payload" "$(cat "$scratch/aside/SKILL.md")"
-assert_eq "retained backup commits new copy" "new payload" "$(cat "$target/SKILL.md")"
+for scenario in mount_discard discard_error; do
+  exercise "$scenario" existing
+  assert_eq "$scenario retained backup is a successful install" 0 "$rc"
+  assert_contains "$scenario retained backup warns" "$out" \
+    "install: warning: discard_aside: replacement committed; retained previous skill at '$scratch/aside'"
+  assert_eq "$scenario retained backup keeps old copy" "old payload" "$(cat "$scratch/aside/SKILL.md")"
+  assert_eq "$scenario retained backup commits new copy" "new payload" "$(cat "$target/SKILL.md")"
+  case $scenario in
+  mount_discard) reason="'$scratch/aside/mounted' is on another mount" ;;
+  *) reason="cannot inspect mounts below $scratch/aside" ;;
+  esac
+  assert_contains "$scenario retained backup names its reason" "$out" "$reason"
+done
 
 exercise uninstall_clean existing --uninstall
 assert_eq "mount-free uninstall exits 0" 0 "$rc"
@@ -336,7 +343,7 @@ assert_eq "occupied aside keeps its bytes" "retained bytes" "$(cat "$occupied/SK
 assert_no_path "occupied aside is not nested into" "$occupied/$skill"
 assert_contains "occupied aside is reported" "$out" "uninstall: ERROR moving $target: $occupied already exists"
 
-for scenario in uninstall_aside rm_failure; do
+for scenario in uninstall_aside uninstall_error rm_failure; do
   exercise "$scenario" existing --uninstall
   assert_eq "$scenario exits 1" 1 "$rc"
   assert_no_path "$scenario detached the target" "$target"
