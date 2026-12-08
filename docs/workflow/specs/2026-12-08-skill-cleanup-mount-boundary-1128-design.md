@@ -4,7 +4,7 @@ Decision record: [ADR 0149](../../adr/0149-skill-cleanup-mount-boundary.md).
 
 ## Problem
 
-Four callers recursively delete a detached skill directory: the replacement `discard_aside`
+Five call sites recursively delete a detached skill directory: the replacement `discard_aside`
 step of `agent-skills/install.sh`, `agent-skills/install.ps1` and `bzr skills install`
 (`src/skills/installer_transaction.rs`), and the `--uninstall`/`-Uninstall` paths of both
 standalone scripts. None checks for storage mounted below the directory, so a recursive delete
