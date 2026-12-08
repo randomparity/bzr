@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-# The sidecar copy lives outside its writable /work mount (lib.sh run_bzr_in_pybz).
+# The sidecar copy lives outside its writable /work mount (compare-lib.sh run_bzr_in_pybz).
 SIDECAR_DIRECTORY = "/tmp/bzr-compare"
 SIDECAR_BZR = f"{SIDECAR_DIRECTORY}/bzr"
 SIDECAR_PUBLISH = (
