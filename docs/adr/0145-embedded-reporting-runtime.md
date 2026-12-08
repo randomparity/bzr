@@ -2,6 +2,9 @@
 
 ## Status
 
+> **Partially superseded by [0154](0154-standalone-skill-inventory-from-payload.md)**
+> (2026-12-08): the standalone six-core-skill selection
+
 Accepted — runtime delivery and Python 3.9 input boundary adopted for implementation.
 
 ## Context

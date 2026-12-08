@@ -209,6 +209,20 @@ else
 fi
 unset _SKILLS_TEST_DIRS
 
+test_begin "skills-standalone-matches-binary" "standalone installer delivers the binary's skill inventory"
+_SA_ROOT="$FUNC_CONFIG_DIR/standalone-skills"
+mkdir "$_SA_ROOT"
+if BZR_SKILL_DEST_ROOT="$_SA_ROOT" sh "$REPO_ROOT/agent-skills/install.sh" --agent standard \
+  >/dev/null 2>&1 </dev/null &&
+  _SA_STANDALONE=$(ls "$_SA_ROOT/.agents/skills") &&
+  _SA_BINARY=$(ls "$SKILLS_PROJECT/.agents/skills") &&
+  [[ -n $_SA_BINARY && $_SA_STANDALONE == "$_SA_BINARY" ]]; then
+  test_pass
+else
+  test_fail "standalone skills [${_SA_STANDALONE:-}] differ from binary skills [${_SA_BINARY:-}]"
+fi
+unset _SA_ROOT _SA_STANDALONE _SA_BINARY
+
 test_begin "skills-install-idempotently-replaces-an-owned-skill" "skills install idempotently replaces an owned skill"
 printf '\nlocal stale marker\n' >>"$SKILLS_PROJECT/.agents/skills/bzr-reference/SKILL.md"
 run_bzr skills install --agent all --project "$SKILLS_PROJECT"
