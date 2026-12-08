@@ -159,6 +159,7 @@ check-shell: ## Lint shell scripts (shellcheck + shfmt, POSIX and bash)
 	bash tools/functional-fixture-temp-tests.sh
 	bash tools/functional-runtime-env-tests.sh
 	bash tools/functional-phase-tests.sh
+	bash tools/record-demo-tests.sh
 	@command -v shellcheck >/dev/null || { echo "ERROR: shellcheck is required for this guard"; echo "  Install: brew install shellcheck  |  apt-get install shellcheck"; exit 1; }
 	@command -v shfmt >/dev/null || { echo "ERROR: shfmt is required for this guard"; echo "  Install: brew install shfmt  |  https://github.com/mvdan/sh/releases"; exit 1; }
 	shellcheck -s sh install.sh tests/installer/smoke.sh
