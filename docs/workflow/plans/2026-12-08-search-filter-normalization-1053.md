@@ -235,7 +235,11 @@ if [[ -n "$BUG1" && -n "$BUG2" ]]; then
     for _MC_API in rest xmlrpc hybrid; do
         run_bzr --api "$_MC_API" bug list --id "$BUG1" --id "$BUG2" --status '!CLOSED' \
             --whiteboard wip --status-whiteboard-type substring --fields id
-        if ! { assert_success && assert_json "[.[].id] == [$BUG1]" true; }; then _MC_OK=0; fi
+        # Stop at the first failing mode: test_fail is not idempotent.
+        if ! { assert_success && assert_json "[.[].id] == [$BUG1]" true; }; then
+            _MC_OK=0
+            break
+        fi
     done
     if [[ $_MC_OK -eq 1 ]]; then test_pass; fi
     unset _MC_OK _MC_API

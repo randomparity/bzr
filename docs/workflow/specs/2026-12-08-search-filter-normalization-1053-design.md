@@ -54,9 +54,9 @@ then negated charts in `FIELD_MAPPINGS` order; term *i* is sent as `f{i}`/`o{i}`
 
 **Wire deltas** [criterion 4]:
 
-1. REST: the multiset of query pairs is unchanged for every input; the defaulted
-   `include_fields` pair moves from the tail to the option block (parameter position carries no
-   meaning to Bugzilla).
+1. REST: the multiset of query pairs is unchanged for every input; only parameter positions
+   within the query string change (`quicksearch`, `include_fields`, `exclude_fields` and the
+   defaulted `include_fields` move). Bugzilla does not read meaning from parameter position.
 2. XML-RPC: when one search has both an explicit match-type chart and a negated value on a field
    that precedes it in `FIELD_MAPPINGS`, chart indices are renumbered (e.g. `--status '!CLOSED'
    --whiteboard wip --status-whiteboard-type substring` was `f1=bug_status`, `f2=status_whiteboard`;
