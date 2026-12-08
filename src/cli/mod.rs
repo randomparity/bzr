@@ -301,12 +301,15 @@ pub struct Cli {
 
     /// Retry transient failures up to N times (default: 0, disabled).
     ///
-    /// Applies to cloneable requests in the REST retry loop, using exponential
-    /// backoff honoring `Retry-After`. HTTP 429/5xx responses and read timeouts
-    /// retry only safe reads (GET/HEAD), since a write may already be applied.
-    /// Connect failures may retry any HTTP method; a later redirect/auth hop does
-    /// not prove the original write was never received. Default 0; max 10.
-    /// The final response keeps its usual error type and details.
+    /// Applies to cloneable requests in the shared REST and XML-RPC retry loop,
+    /// using exponential backoff honoring `Retry-After`. HTTP 429/5xx responses
+    /// and read timeouts retry only safe reads, since a write may already be
+    /// applied: REST GET/HEAD and the XML-RPC read methods `Bug.get`,
+    /// `Bug.search`, `Bug.comments`, `Bug.attachments`, `Group.get`, and
+    /// `Bugzilla.extensions`. Connect failures may retry any request; a later
+    /// redirect/auth hop does not prove the original write was never received.
+    /// The strict `bug adjacency` XML-RPC lookup never retries. Default 0;
+    /// max 10. The final response keeps its usual error type and details.
     #[arg(long, value_name = "N", global = true, value_parser = clap::value_parser!(u32).range(0..=10))]
     pub retry: Option<u32>,
 
