@@ -11,9 +11,10 @@ staging, preflight and apply; `xtask/src/main.rs` keeps the CLI and calls
 Tech stack: Rust 1.89 (MSRV), clap 4.5/4.6, clap_mangen 0.3, sha2 0.10.9, tempfile 3.27.0,
 anyhow.
 
-Expected implementation size: 550–750 changed lines (M) — manifest.rs ~80, manifest_tests.rs
-~90, manpages.rs ~200, manpages_tests.rs ~300, main.rs ~10, Cargo.toml ~3, docs ~50. Tests
-dominate; the production change is ~290 lines.
+Expected implementation size: 900–1000 changed lines (M) — corrected after the build from the
+actual task diff, because the case-alias and unix test matrix was underestimated: manifest.rs
+~100, manifest_tests.rs ~100, manpages.rs ~270, manpages_tests.rs ~420, main.rs and
+main_tests.rs ~100, Cargo.toml ~2, docs ~60. Tests dominate; production is ~400 lines.
 
 ## Global Constraints
 
