@@ -1,12 +1,12 @@
 # Standalone installers install the payload's skill inventory (#1178) — implementation plan
 
-Goal: both standalone installers install, plan, list and uninstall the payload-derived skill
-inventory of ADR 0152, replacing the fixed six-name lists.
+Goal: both standalone installers install and plan the payload-derived inventory, and list and
+uninstall the discovered skills of each destination (ADR 0152), replacing the fixed six-name lists.
 
-Architecture: each script gains three small helpers — a name rule, a payload inventory that
-rejects malformed entries, and a destination discovery that reads strict sentinels. Install and
-dry-run iterate the payload inventory; list and uninstall iterate the union of local-payload and
-discovered names. Replacement, ownership, lock, staging and mount code stay untouched.
+Architecture: each script gains a name rule, a payload inventory that rejects malformed entries,
+and a per-destination discovery that applies the binary's sentinel reader. Install and dry-run
+iterate the payload inventory; list and uninstall iterate discovery. Replacement, lock, staging
+and mount code stay untouched.
 
 Tech stack: POSIX sh (shellcheck, `shfmt -i 2`), PowerShell 5.1 and 7, bash functional phase.
 
@@ -16,56 +16,60 @@ ADR: `docs/adr/0152-standalone-skill-inventory-from-payload.md`.
 This plan implements the recommended options P1-A, P2-A, P3-A. A different operator decision
 revises the affected task before the build.
 
-Expected implementation size: 230–330 changed lines (M) — ~45 install.sh, ~45 install.ps1,
-~140 test fixtures and assertions across two suites, ~30 compat/functional, ~25 docs.
+Expected implementation size: 300–420 changed lines (M) — ~60 install.sh, ~60 install.ps1,
+~180 fixtures and assertions in two suites, ~40 compat/native/functional, ~30 docs.
 
 ## Global Constraints
 
-- `install.sh` stays POSIX sh; new external commands are limited to `find`, `wc`, `awk`, `sort`,
-  already used by the script or its generated region. Names are never used as find/glob patterns.
+- `install.sh` stays POSIX sh; new external commands are limited to `find`, `awk`, `wc`, `sort`, `tail`, `od`.
+  Names are compared literally, never used as find or glob patterns.
 - `install.ps1` keeps `#Requires -Version 5`; no new modules.
 - Generated regions (`BEGIN/END GENERATED REPLACEMENT`) and `src/skills/*` stay byte-identical;
-  `python3 tools/generate-skill-replacement.py --check` must still pass.
-- Skill name rule: `^[a-z0-9]+(-[a-z0-9]+)*$`; sentinel cap 16384 bytes.
+  `python3 tools/generate-skill-replacement.py --check` passes.
+- Name rule `\A[a-z0-9]+(-[a-z0-9]+)*\z`; sentinel cap 16384 bytes; sentinel reader = spec P2-A.
 - Do not edit `docs/adr/README.md` (index row pending, orchestrator-owned) or
   `src/skills/embedded_tests.rs`.
-- Tests: `make skills-test < /dev/null` (~10 min, background) and
-  `make functional-test-all` (Docker; drop podman from PATH).
+- Gates: `make skills-test < /dev/null` (~10 min, background), `make functional-test-all`
+  (Docker; drop podman from PATH), and the `agent-skills.yml` Windows job green on the PR.
 
 ## File map
 
 | File | Change |
 |---|---|
-| `agent-skills/install.sh` | drop `SKILL_NAMES`; add `valid_skill_name`, `payload_skills`, `declares_skill`, `managed_names`; dry-run resolves the payload |
-| `agent-skills/install.ps1` | drop `$SkillNames`; add `Test-SkillName`, `Get-PayloadSkills`, `Test-DeclaresSkill`, `Get-ManagedNames` |
-| `agent-skills/tests/installer-test.sh` | variable-size fixtures; malformed/discovery/list/uninstall cases |
+| `agent-skills/install.sh` | drop `SKILL_NAMES`; add `valid_skill_name`, `payload_skills`, `sentinel_owns`, `discovered_skills`; dry-run resolves under the cleanup trap; list rows per spec |
+| `agent-skills/install.ps1` | drop `$SkillNames`; add `Test-SkillName`, `Get-PayloadSkills`, `Test-SentinelOwns`, `Get-DiscoveredSkills` |
+| `agent-skills/tests/installer-test.sh` | variable-size archive fixtures; copied-checkout malformed fixture; discovery cases; replace `list flags shadowed` |
 | `agent-skills/tests/installer-ps1-test.sh` | the same cases for PowerShell |
-| `agent-skills/tests/replacement-fault-test.sh` | it exports `SKILL_NAMES`; switch to a one-skill `SKILLS_SRC` |
-| `agent-skills/tests/installer-cli-compat-test.sh` | parser reads a `Skill \| Purpose` table; every installer matches it |
-| `agent-skills/README.md` | table loses `Standalone`; prose says standalone installs the payload's skills |
-| `tests/functional/phases/18c-skills-install.sh` | parity arm: `install.sh` vs `bzr skills install` |
-| `docs/adr/0145-embedded-reporting-runtime.md` | Status banner only: partially superseded by 0152 |
+| `agent-skills/tests/replacement-fault-test.sh` | stop exporting `SKILL_NAMES`; its one-skill `SKILLS_SRC` already defines the inventory |
+| `agent-skills/tests/native-replacement.ps1` | delete three dead `$SkillNames` assignments; add one PS-5.1 uninstall discovery check |
+| `agent-skills/tests/installer-cli-compat-test.sh` | parser reads a `Skill \| Purpose` table; every installer matches all rows |
+| `agent-skills/README.md` | table loses `Standalone`; prose (lines 14–15, 118, 79–80 mirror) says standalone installs the payload's skills |
+| `tests/functional/phases/18c-skills-install.sh` | test `skills-standalone-matches-binary` |
+| `docs/adr/0145-embedded-reporting-runtime.md` | Status banner only |
 
-## Task 1 — POSIX inventory
+## Task 1 — POSIX inventory, dry-run and discovery
 
-Verification:
-- Contract: fresh checkout install equals the valid payload set. Mode: focused-test.
-  `installer-test.sh` "checkout install matches payload directories"; red: 6 ≠ 12; green:
-  `sh agent-skills/tests/installer-test.sh`.
-- Contract: archive inventory per layout (5-skill historical, 7-skill current, both). Mode:
-  focused-test; red: historical 5-skill archive exits 1 today.
-- Contract: malformed payload refused before writes (stray file; dir with files but no
-  `SKILL.md`; link). Mode: focused-test; red: exit 0 today; green asserts exit 1 and an
-  unchanged destination listing.
-- Contract: list/uninstall discovery (other-ref owned skill found and removed; mismatched
-  sentinel, foreign folder, link untouched; BOM+CRLF sentinel discovered). Mode: focused-test;
-  red: other-ref skill not removed today.
-- Contract: dry-run names the resolved payload (pinned fixture archive). Mode: focused-test.
+Verification (all in `agent-skills/tests/installer-test.sh`; green: `sh agent-skills/tests/installer-test.sh`):
+- Fresh checkout install equals the payload directories. focused-test; red: 6 ≠ 12.
+- Archive inventory: 5-skill historical (red: exits 1 today), 7-skill current, both-layout precedence.
+- Pinned dry-run prints the archive's 7 names, writes nothing, leaves `TMPDIR` empty; red: prints 6.
+- Malformed copied checkout (copy `install.sh` into `<fx>/agent-skills/`, build
+  `<fx>/content/skills` with valid skills plus one of: stray `notes.txt`, link `bzr-link`,
+  `bzr-nomd/` holding only `README.md`, `bzr-case/skill.md`): each install and dry-run exits 1,
+  destination absent; a `.DS_Store` alone does not stop it. red: exit 0 today.
+- Discovery with `--agent all` from a raw run (`cd "$root/raw" && sh -s -- ... <"$INSTALL"`):
+  other-ref `bzr-zeta` with a valid sentinel (BOM+CRLF form in `.claude/skills`) is listed as
+  `not in this payload` and removed; payload-named `bzr-setup` whose sentinel says
+  `installed-skill: other`, `bzr-file-bug` whose sentinel lacks `source-commit`, a foreign
+  folder, a link, and a `.claude/skills/bzr-zeta` with an empty sentinel all survive.
+  red: `bzr-zeta` survives and the mismatched `bzr-setup` is removed today.
+- The `list flags shadowed` assertion is replaced by a `(no bzr-managed skills)` check on an empty
+  destination; other existing assertions unchanged.
 
 Steps:
-1. Write the fixtures: generalize `write_skills <root> <marker> <names...>`; add the cases above.
-   Run `sh agent-skills/tests/installer-test.sh`; expect the listed red failures.
-2. Implement in `install.sh`, replacing line 10 and the four `$SKILL_NAMES` loops:
+1. Add the fixtures and cases; generalize `write_skills <root> <marker> <names...>`. Run the suite;
+   expect the listed red results.
+2. In `install.sh` delete line 10 and add:
 
 ```sh
 valid_skill_name() {
@@ -74,81 +78,101 @@ valid_skill_name() {
   esac
 }
 
-# Set SKILLS to the payload's skills (ADR 0152); die on any other non-empty entry.
+# Set SKILLS to the payload's skills (ADR 0152); die on any entry that is not one.
 payload_skills() {
   SKILLS=""
-  for entry in "$SKILLS_SRC"/* "$SKILLS_SRC"/.[!.]* "$SKILLS_SRC"/..?*; do
+  for entry in "$SKILLS_SRC"/*; do
     [ -e "$entry" ] || [ -L "$entry" ] || continue
+    name=${entry##*/}
     if [ -d "$entry" ] && [ ! -L "$entry" ] && [ -z "$(find "$entry" -type f -print)" ]; then
       continue
     fi
-    if ! valid_skill_name "${entry##*/}" || [ -L "$entry" ] || [ ! -d "$entry" ] ||
-      [ -L "$entry/SKILL.md" ] || [ ! -f "$entry/SKILL.md" ]; then
-      die "payload entry is not a skill directory with SKILL.md: $entry"
+    entrypoint=""
+    if [ -d "$entry" ] && [ ! -L "$entry" ]; then
+      for file in "$entry"/*; do
+        if [ "${file##*/}" = SKILL.md ] && [ -f "$file" ] && [ ! -L "$file" ]; then entrypoint=1; fi
+      done
     fi
-    SKILLS="$SKILLS ${entry##*/}"
+    valid_skill_name "$name" && [ -n "$entrypoint" ] ||
+      die "payload entry is not a skill directory with SKILL.md: $entry"
+    SKILLS="$SKILLS $name"
   done
   [ -n "$SKILLS" ] || die "payload has no skills: $SKILLS_SRC"
 }
 
-declares_skill() {
+# Succeed when $1/$SENTINEL passes the binary's sentinel reader for skill $2
+# (installer.rs parse_sentinel); non-ASCII lines are rejected, which is stricter.
+sentinel_owns() {
   sentinel="$1/$SENTINEL"
   [ -f "$sentinel" ] && [ ! -L "$sentinel" ] || return 1
   size=$(wc -c <"$sentinel") && [ "$size" -le 16384 ] || return 1
-  SKILL="$2" awk 'NR == 1 { sub(/^\357\273\277/, "") }
+  case $(tail -c 1 "$sentinel" | od -An -tx1) in *0d*) return 1 ;; esac
+  SKILL="$2" LC_ALL=C awk '
+    NR == 1 { sub(/^\357\273\277/, "") }
     { sub(/\r$/, "") }
-    $0 == "managed-by: bzr-skill" { managed = 1 }
-    $0 == "installed-skill: " ENVIRON["SKILL"] { named = 1 }
-    END { exit !(managed && named) }' "$sentinel"
+    /\r/ || /[^ -~]/ || !/^[^:]+: ./ { bad = 1; next }
+    {
+      split_at = index($0, ": ")
+      key = substr($0, 1, split_at - 1)
+      if (key in seen) bad = 1
+      seen[key] = substr($0, split_at + 2)
+    }
+    END {
+      exit !(!bad && seen["managed-by"] == "bzr-skill" &&
+        seen["installed-skill"] == ENVIRON["SKILL"] &&
+        seen["source-version"] != "" && seen["source-commit"] != "")
+    }' "$sentinel"
 }
 
-# Set SKILLS to local-payload names plus names discovered in each destination, sorted, unique.
-managed_names() {
-  local_names=""
-  if [ -d "$SKILLS_SRC/bzr-reference" ]; then payload_skills; local_names=$SKILLS; fi
-  SKILLS=$(
-    for name in $local_names; do printf '%s\n' "$name"; done
-    for dest in "$@"; do
-      for entry in "$dest"/*; do
-        name=${entry##*/}
-        if valid_skill_name "$name" && [ -d "$entry" ] && [ ! -L "$entry" ] &&
-          declares_skill "$entry" "$name"; then printf '%s\n' "$name"; fi
-      done
-    done | LC_ALL=C sort -u
-  )
+# Print the skills discovered in destination $1, one per line, sorted.
+discovered_skills() {
+  for entry in "$1"/*; do
+    name=${entry##*/}
+    if valid_skill_name "$name" && [ -d "$entry" ] && [ ! -L "$entry" ] &&
+      sentinel_owns "$entry" "$name"; then printf '%s\n' "$name"; fi
+  done | LC_ALL=C sort
 }
 ```
 
-   Glob expansion is sorted in the C locale only when `LC_ALL=C`; set `LC_ALL=C` for the loop
-   or sort `SKILLS` afterwards. `do_install` calls `payload_skills` once after
-   `resolve_skills_src`; `main` calls `resolve_skills_src` for dry-run too (temp dir removed by
-   the existing `cleanup` trap). `do_list`/`do_uninstall` call `managed_names "$@"` and loop
-   over `$SKILLS`.
-3. Re-run the suite; expect all green. `shellcheck agent-skills/install.sh` and
-   `shfmt -i 2 -d agent-skills/install.sh` clean. Commit `fix(skills): install the payload's skill inventory from install.sh`.
+   The `tail | od` guard and the `/\r/` test reject a CR anywhere but before LF
+   (`normalize_sentinel_line`, `src/skills/installer.rs:505`); cover both with one fixture each.
+   In `main`, move `trap cleanup EXIT` / `trap 'exit 1' INT TERM` and `resolve_skills_src` out of
+   the `DRY_RUN` branch (keep `probe_bzr` inside it). `do_install` calls `payload_skills` before
+   the staging/lock loop and iterates `$SKILLS`. `do_uninstall` iterates
+   `discovered_skills "$dest"` per destination. `do_list` prints rows per spec P2-A, testing
+   `[ -d "$SKILLS_SRC/$name" ]` only to pick the stale text, and `(no bzr-managed skills)` when
+   discovery is empty.
+3. Re-run the suite (green); `shellcheck` and `shfmt -i 2 -d` on `install.sh` clean. Edit
+   `replacement-fault-test.sh` line 22 to stop exporting `SKILL_NAMES`; run it green.
 
-## Task 2 — PowerShell inventory
+## Task 2 — PowerShell inventory, dry-run and discovery
 
-Verification: the same five contracts as Task 1, in `installer-ps1-test.sh` (runs under `pwsh`);
-red/green as in Task 1; green: `sh agent-skills/tests/installer-ps1-test.sh`.
+Verification: the same contracts as Task 1 in `installer-ps1-test.sh` (archives as zips via
+`Compress-Archive`; the malformed and checkout cases use a copied-checkout fixture with
+`install.ps1` in `<fx>/agent-skills/`); green: `sh agent-skills/tests/installer-ps1-test.sh`.
+`native-replacement.ps1`: delete the `$SkillNames` lines (187, 282, 432) and, after its existing
+standalone install, assert `-Uninstall` removes the skill PowerShell wrote (red: none today,
+it is a new assertion over existing behavior; it bites if discovery rejects PS 5.1's BOM+CRLF).
 
 Steps:
-1. Add the cases (generalized `write_skills`, zip fixtures via `Compress-Archive`).
-2. Implement, replacing line 24 and the three `$SkillNames` loops:
+1. Add the cases; run; expect red as in Task 1.
+2. Replace line 24 and the three `$SkillNames` loops:
 
 ```powershell
-function Test-SkillName { param([string]$Name) $Name -cmatch '^[a-z0-9]+(-[a-z0-9]+)*$' }
+function Test-SkillName { param([string]$Name) $Name -cmatch '\A[a-z0-9]+(-[a-z0-9]+)*\z' }
 
 function Get-PayloadSkills {
     $invalid = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
     $names = [Collections.Generic.List[string]]::new()
     foreach ($entry in Get-ChildItem -LiteralPath $script:SkillsSrc -Force) {
+        if ($entry.Name.StartsWith('.')) { continue }
         $isDir = ($entry.Attributes -band $invalid) -eq [IO.FileAttributes]::Directory
-        if ($isDir -and -not (Get-ChildItem -LiteralPath $entry.FullName -Recurse -File -Force)) {
-            continue
+        if ($isDir -and -not (Get-ChildItem -LiteralPath $entry.FullName -Recurse -File -Force)) { continue }
+        $md = if ($isDir) {
+            Get-ChildItem -LiteralPath $entry.FullName -Force |
+                Where-Object { $_.Name -ceq 'SKILL.md' -and -not ($_.Attributes -band $invalid) }
         }
-        $md = Get-EntryAttributes (Join-Path $entry.FullName 'SKILL.md')
-        if (-not (Test-SkillName $entry.Name) -or -not $isDir -or $null -eq $md -or ($md -band $invalid)) {
+        if (-not (Test-SkillName $entry.Name) -or -not $md) {
             throw "payload entry is not a skill directory with SKILL.md: $($entry.FullName)"
         }
         $names.Add($entry.Name)
@@ -157,56 +181,69 @@ function Get-PayloadSkills {
     $sorted = $names.ToArray(); [Array]::Sort($sorted, [StringComparer]::Ordinal); $sorted
 }
 
-function Test-DeclaresSkill {
+function Test-SentinelOwns {
     param([string]$Folder, [string]$Skill)
     $path = Join-Path $Folder $Sentinel
     $attrs = Get-EntryAttributes $path
     $invalid = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
     if ($null -eq $attrs -or ($attrs -band $invalid)) { return $false }
-    if ((Get-Item -LiteralPath $path -Force).Length -gt 16384) { return $false }
-    $lines = [IO.File]::ReadAllText($path).TrimStart([char]0xFEFF) -split "`r?`n"
-    ($lines -ccontains 'managed-by: bzr-skill') -and ($lines -ccontains "installed-skill: $Skill")
+    $bytes = [IO.File]::ReadAllBytes($path)
+    if ($bytes.Length -gt 16384) { return $false }
+    $text = [Text.UTF8Encoding]::new($false, $true).GetString($bytes).TrimStart([char]0xFEFF)
+    $fields = @{}
+    $lines = $text -split "`n"
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        if ($i -eq $lines.Count - 1 -and $line -eq '') { break }
+        if ($line.EndsWith("`r")) {
+            if ($i -eq $lines.Count - 1) { return $false }
+            $line = $line.Substring(0, $line.Length - 1)
+        }
+        if ($line -notmatch '\A([^:]+): ([\x20-\x7e]+)\z' -or $fields.ContainsKey($Matches[1])) { return $false }
+        $fields[$Matches[1]] = $Matches[2]
+    }
+    $fields['managed-by'] -ceq 'bzr-skill' -and $fields['installed-skill'] -ceq $Skill -and
+        $fields['source-version'] -and $fields['source-commit']
 }
 
-function Get-ManagedNames {
-    param([string[]]$Dests)
-    $names = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
-    if ($script:SkillsSrc -and (Test-Path (Join-Path $script:SkillsSrc 'bzr-reference') -PathType Container)) {
-        Get-PayloadSkills | ForEach-Object { [void]$names.Add($_) }
+function Get-DiscoveredSkills {
+    param([string]$Dest)
+    if (-not (Test-Path -LiteralPath $Dest -PathType Container)) { return @() }
+    $names = foreach ($entry in Get-ChildItem -LiteralPath $Dest -Directory -Force) {
+        if ((Test-SkillName $entry.Name) -and -not (Test-IsSymlink $entry.FullName) -and
+            (Test-SentinelOwns $entry.FullName $entry.Name)) { $entry.Name }
     }
-    foreach ($dest in $Dests | Where-Object { Test-Path -LiteralPath $_ -PathType Container }) {
-        foreach ($entry in Get-ChildItem -LiteralPath $dest -Directory -Force) {
-            if ((Test-SkillName $entry.Name) -and -not (Test-IsSymlink $entry.FullName) -and
-                (Test-DeclaresSkill $entry.FullName $entry.Name)) { [void]$names.Add($entry.Name) }
-        }
-    }
-    @($names)
+    $sorted = [string[]]@($names); [Array]::Sort($sorted, [StringComparer]::Ordinal); $sorted
 }
 ```
 
-   `Invoke-Install` computes `$skills = Get-PayloadSkills` once (dry-run already follows
-   `Resolve-SkillsSrc`); `Invoke-Uninstall`/`Invoke-List` loop over `Get-ManagedNames $Dests`.
-   Confirm `Get-EntryAttributes` returns `$null` for an absent path before relying on it.
-3. Re-run; green. Commit `fix(skills): install the payload's skill inventory from install.ps1`.
+   Bind `$Matches` before testing `ContainsKey` (split the condition) and catch the strict
+   decoder's exception as `$false`. `Invoke-Install` calls `Get-PayloadSkills` once after
+   `Resolve-SkillsSrc` (dry-run already resolves); `Invoke-Uninstall`/`Invoke-List` loop over
+   `Get-DiscoveredSkills $dest` and print the spec P2-A rows.
+3. Run green. Then the compat change: `documented_inventory` requires header `Skill | Purpose`,
+   prints every row for every installer; update its fixtures so each rejection case still fails.
+   Edit README table and prose. `sh agent-skills/tests/installer-cli-compat-test.sh` with
+   `BZR_BIN=target/debug/bzr` green.
+4. Commit Tasks 1–2 together (`fix(skills): install the payload skill inventory standalone`) so
+   no commit leaves the compat test red.
 
-## Task 3 — Inventory parity and records
+## Task 3 — Functional parity and records
 
 Verification:
-- Contract: every entry point's fresh install equals the README table. Mode: focused-test;
-  `installer-cli-compat-test.sh` with the parser requiring `Skill | Purpose` and no installer
-  filter; red before Task 1/2 lands is the posix 6 ≠ 12 mismatch; parser fixtures updated so
-  each existing rejection case still bites.
-- Contract: standalone vs binary parity on the functional host. Mode: focused-test; new 18c
-  test `skills-standalone-matches-binary` installs `agent-skills/install.sh --agent standard`
-  into a `FUNC_CONFIG_DIR` root and compares its `ls` with `SKILLS_EXPECTED`; red on main.
-- Contract: README prose and ADR 0145 banner. Mode: task-test-not-applicable — prose with no
-  executable consumer other than the table covered above.
+- `skills-standalone-matches-binary` in `18c-skills-install.sh`: install with
+  `BZR_SKILL_DEST_ROOT=<root> bash "$REPO_ROOT/agent-skills/install.sh" --agent standard`, then
+  compare `ls "<root>/.agents/skills"` with `ls "$SKILLS_PROJECT/.agents/skills"` from the
+  phase's binary install. focused-test; red on main (6 vs 12); green:
+  `make functional-test-all`.
+- ADR 0145 banner: task-test-not-applicable — an append-only Status line with no reader.
 
-Steps: update parser and fixtures; edit README table/prose (lines 14–28, 118); add the 18c test;
-add `> **Partially superseded by [0152](0152-standalone-skill-inventory-from-payload.md)**
-(2026-12-08): standalone inventory clause` to ADR 0145 Status; run `make skills-test < /dev/null`
-and `make functional-test-all`; commit `test(skills): check standalone inventory parity`.
+Steps: add the test with a unique semantic ID (`make check-functional-test-ids`); add to ADR 0145
+Status `> **Partially superseded by [0152](0152-standalone-skill-inventory-from-payload.md)**
+(2026-12-08): the standalone six-core-skill selection`; run `make skills-test < /dev/null` and
+`make functional-test-all`; commit `test(skills): check standalone and binary inventory parity`.
 
 ## Rollback
 
-Each task is one commit; revert restores the fixed lists. No persisted state changes format.
+Revert the Task 3 commit, then the Tasks 1–2 commit. No persisted format changes; sentinels are
+read, never rewritten, by the new code.

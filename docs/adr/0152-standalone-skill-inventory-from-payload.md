@@ -23,18 +23,20 @@ keep both scripts runnable with no binary and no generator.
 - **Install** takes as its inventory the valid skills of the resolved payload: the
   local checkout, the pinned-ref archive or the custom archive. A valid skill is an
   immediate child directory (not a link), with a name matching
-  `^[a-z0-9]+(-[a-z0-9]+)*$`, that contains a regular `SKILL.md`. Any other entry in
-  the payload root stops the run with exit 1 before any destination write. This is
-  the same rule `build.rs` applies, so a standalone install and the binary built
-  from one payload agree.
+  `\A[a-z0-9]+(-[a-z0-9]+)*\z`, that holds an entry named exactly `SKILL.md`
+  that is a regular file. This is the top-level rule `build.rs` applies.
+  - Ignored: directories that contain no files, and top-level entries whose
+    names start with `.`.
+  - Any other entry stops the run with exit 1 before any destination write.
 - **Dry-run** resolves the payload as install does and prints that inventory,
   without writing to any destination.
-- **List and uninstall** never fetch. Each handles the names in the local payload,
-  if there is one, together with the names *discovered* in the destination.
-  Discovery keeps each valid-named, non-link directory whose sentinel is a regular
-  file of at most 16 KiB declaring `managed-by: bzr-skill` and `installed-skill:`
-  equal to the directory's name. Each candidate then passes the existing link,
-  ownership and mount checks before it is removed.
+- **List and uninstall** never fetch and never read the payload. In each
+  destination they act on the *discovered* skills: valid-named directories (not
+  links) whose `.bzr-skill-managed` file passes the binary's sentinel reader
+  (`parse_sentinel`: regular file of at most 16 KiB, unique `key: value` lines,
+  all four fields present, `managed-by: bzr-skill`, `installed-skill` equal to
+  the directory name). Uninstall removes each one through the existing mount
+  checks.
 - Install never removes a name that it does not install. A collision on one name
   keeps the existing per-skill refusal.
 
@@ -46,10 +48,15 @@ keep both scripts runnable with no binary and no generator.
 - Pinning v0.5.0 now succeeds with five skills; it used to exit 1. Pinning v0.8.2
   now installs eight skills; it used to install six.
 - Uninstall now removes owned skills installed by the binary or from another ref.
-  Before, they were left in place.
+  It no longer removes a folder whose sentinel only exists without passing the
+  reader. The scripts and the binary now share one ownership reading, and the
+  deletion boundary narrows.
+- List shows installed bzr skills only. The `absent` and `shadowed` rows are
+  gone, and so is uninstall's `skip` output for foreign folders.
 - A POSIX dry-run without a checkout now downloads, as PowerShell already does.
-- A payload with a stray file or a directory missing `SKILL.md` is refused as a
-  whole. No tagged release has such an entry.
+- A payload with a stray non-dot file, or a directory missing `SKILL.md`, is
+  refused as a whole. No tagged release has such an entry. A Finder `.DS_Store`
+  is ignored here, although `build.rs` rejects it.
 - The README inventory table loses its `Standalone` column.
 
 ## Considered & rejected
@@ -59,8 +66,14 @@ keep both scripts runnable with no binary and no generator.
   six- and twelve-name sets fail both pins.
 - **The script's own list intersected with the archive.** judgment: it never fails, but it
   drops every skill a newer ref adds, so `main` falls behind the binary again.
-- **A generated current-name list plus discovery.** judgment: a second generated region
-  and drift check, kept only so a run without a checkout can print absent rows.
+- **Local-payload names plus discovery for list and uninstall.** verified: under `curl | sh`,
+  `SCRIPT_DIR` resolves to `$PWD` (`agent-skills/install.sh:6`), so the payload consulted
+  depends on the caller's directory; payload names would also need the strict reader at removal.
+- **A generated or hand-kept current-name list.** judgment: a second inventory and drift check,
+  kept only so list can print `absent` rows.
+- **Keep today's existence-only ownership check.** verified: with it, a payload-named folder
+  whose sentinel says `installed-skill: something-else` is removed by `--uninstall` on the
+  current script (design review, origin/main 0daed8ee).
 - **Dry-run that never fetches.** judgment: a pinned dry-run could not name what it would
   install; PowerShell would also lose the resolution it performs today.
 - **Skip malformed entries and install the rest.** judgment: it accepts payloads that no
