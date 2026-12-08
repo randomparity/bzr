@@ -179,7 +179,7 @@ sentinel_owns() {
   sentinel="$1/$SENTINEL"
   [ -f "$sentinel" ] && [ ! -L "$sentinel" ] || return 1
   size=$(wc -c <"$sentinel") && [ "$size" -le 16384 ] || return 1
-  [ "$(tr -d '\000' <"$sentinel" | wc -c)" -eq "$size" ] || return 1
+  [ "$(LC_ALL=C tr -d '\000' <"$sentinel" | wc -c)" -eq "$size" ] || return 1
   case $(tail -c 1 "$sentinel" | od -An -tx1) in *0d*) return 1 ;; esac
   SKILL="$2" LC_ALL=C awk '
     NR == 1 { sub(/^\357\273\277/, "") }
