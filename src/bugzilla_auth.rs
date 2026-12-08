@@ -27,16 +27,28 @@ pub(crate) const TOKEN_QUERY_PARAM: &str = "Bugzilla_token";
 
 const MIN_BARE_KEY_LEN: usize = 8;
 
-/// Bytes past a preview cut needed to finish a query-param marker crossing it,
+/// Query parameters whose echoed values are credentials.
+const CREDENTIAL_QUERY_PARAMS: [&str; 2] = [AUTH_QUERY_PARAM, TOKEN_QUERY_PARAM];
+
+/// Spellings of `=` that join a credential parameter to its value in echoed text.
+const CREDENTIAL_MARKER_SUFFIXES: [&str; 3] = ["=", "%3D", "%3d"];
+
+/// Bytes past a preview cut needed to finish a credential marker crossing it,
 /// or to see whether a marker ending at the cut carries a value.
-const MARKER_PREVIEW_LOOKAHEAD: usize = {
-    let longest_name = if AUTH_QUERY_PARAM.len() > TOKEN_QUERY_PARAM.len() {
-        AUTH_QUERY_PARAM.len()
-    } else {
-        TOKEN_QUERY_PARAM.len()
-    };
-    longest_name + "%3D".len()
-};
+const MARKER_PREVIEW_LOOKAHEAD: usize =
+    longest_len(&CREDENTIAL_QUERY_PARAMS) + longest_len(&CREDENTIAL_MARKER_SUFFIXES);
+
+const fn longest_len(items: &[&str]) -> usize {
+    let mut longest = 0;
+    let mut index = 0;
+    while index < items.len() {
+        if items[index].len() > longest {
+            longest = items[index].len();
+        }
+        index += 1;
+    }
+    longest
+}
 
 thread_local! {
     static ACTIVE_API_KEY: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -167,8 +179,8 @@ fn redact_marked_api_key(msg: &str, marker: &str) -> String {
 
 pub(crate) fn redact_api_key(msg: &str) -> String {
     let mut redacted = msg.to_string();
-    for parameter in [AUTH_QUERY_PARAM, TOKEN_QUERY_PARAM] {
-        for suffix in ["=", "%3D", "%3d"] {
+    for parameter in CREDENTIAL_QUERY_PARAMS {
+        for suffix in CREDENTIAL_MARKER_SUFFIXES {
             let marker = format!("{parameter}{suffix}");
             redacted = redact_marked_api_key(&redacted, &marker);
         }
@@ -192,8 +204,8 @@ pub(crate) fn safe_api_key_preview_boundary(body: &str, boundary: usize) -> usiz
     let marked_body =
         crate::http::utf8_prefix(body, boundary.saturating_add(MARKER_PREVIEW_LOOKAHEAD));
     let mut boundary = boundary;
-    for parameter in [AUTH_QUERY_PARAM, TOKEN_QUERY_PARAM] {
-        for suffix in ["=", "%3D", "%3d"] {
+    for parameter in CREDENTIAL_QUERY_PARAMS {
+        for suffix in CREDENTIAL_MARKER_SUFFIXES {
             let marker = format!("{parameter}{suffix}");
             let mut offset = 0;
             while let Some(relative_start) = marked_body[offset..].find(&marker) {
