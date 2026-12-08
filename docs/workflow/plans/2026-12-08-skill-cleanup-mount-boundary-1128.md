@@ -18,6 +18,12 @@ Expected implementation size: 380–520 changed lines (M) — ~40 checker, ~30 g
 ~60 install.sh, ~70 install.ps1, ~90 Rust, ~200 tests across four suites, ~20 docs; the
 frozen M denominator was set before the test fixtures were counted.
 
+Measured after the build: 857 changed lines outside the design records (839 added, 18
+removed). Production is ~404, of which ~60 are the generated checker embeds duplicated
+into both scripts; tests are ~442, over twice the estimate, because criterion 5's fault
+injection is repeated for five call sites across three implementations (sh, PowerShell,
+Rust) plus the checker's own fixtures. No unrequested work was found to remove.
+
 ## Global Constraints
 
 - Rust 1.89.0 MSRV; clippy pedantic with `-D warnings`; tests in sibling `*_tests.rs` files.
