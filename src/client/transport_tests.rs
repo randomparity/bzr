@@ -5,7 +5,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
 use crate::client::test_helpers::{
-    test_client, test_client_query_param, test_client_with_rest_alternate,
+    test_client, test_client_anon, test_client_query_param, test_client_with_rest_alternate,
 };
 use crate::client::{BugzillaClientConfig, UserDetailLevel};
 use crate::types::transport::{ApiMode, AuthMethod};
@@ -1342,4 +1342,88 @@ async fn initial_or_alternate_interrupted_body_returns_the_initial_error() {
     );
     let err = auth_read_error(&[FixtureBody::LoginRequired, FixtureBody::Interrupted]).await;
     assert!(matches!(err, BzrError::Api { code: 410, message } if message == "first"));
+}
+
+fn auth_variant_clients(uri: &str) -> Vec<(&'static str, BugzillaClient)> {
+    let mut bearer = test_client(uri);
+    bearer.auth = Some(PreparedAuth::Bearer(HeaderValue::from_static(
+        "Bearer test-key",
+    )));
+    let token = BugzillaClient::new(BugzillaClientConfig {
+        base_url: uri,
+        credential: None,
+        token: Some("login-token"),
+        auth_method: None,
+        api_mode: ApiMode::Rest,
+        email_hint: None,
+        server_name: "test",
+        tls_config: &crate::tls::TlsConfig::default(),
+        request_timeout: crate::http::REQUEST_TIMEOUT,
+        retry_max: 0,
+    })
+    .unwrap();
+    vec![
+        ("anonymous", test_client_anon(uri)),
+        ("header", test_client(uri)),
+        ("query", test_client_query_param(uri)),
+        ("query with alternate", test_client_with_rest_alternate(uri)),
+        ("bearer", bearer),
+        ("token", token),
+    ]
+}
+
+#[tokio::test]
+async fn retry_and_method_rules_hold_for_every_auth_variant() {
+    let mock = MockServer::start().await;
+    for (verb, budget, sends, recovers) in [
+        (Method::GET, 0, 1, false),
+        (Method::GET, 1, 2, true),
+        (Method::POST, 0, 1, false),
+        (Method::POST, 1, 1, false),
+    ] {
+        for (name, mut client) in auth_variant_clients(&mock.uri()) {
+            mock.reset().await;
+            Mock::given(wiremock::matchers::any())
+                .respond_with(ResponseTemplate::new(503).insert_header("Retry-After", "0"))
+                .up_to_n_times(1)
+                .with_priority(1)
+                .mount(&mock)
+                .await;
+            Mock::given(wiremock::matchers::any())
+                .respond_with(ResponseTemplate::new(200).set_body_json(bug_ok_body()))
+                .with_priority(2)
+                .mount(&mock)
+                .await;
+            client.set_retry_max(budget);
+            let request = client.http.request(verb.clone(), client.url("bug/1"));
+            let result = client.send_read(client.apply_auth(request)).await;
+            let case = format!("{name} {verb} budget {budget}");
+            assert_eq!(result.is_ok(), recovers, "{case}");
+            assert_eq!(
+                mock.received_requests().await.unwrap().len(),
+                sends,
+                "{case}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn send_returns_a_builder_error_without_sending() {
+    let mock = MockServer::start().await;
+    let client = test_client(&mock.uri());
+    // A URL with no host fails to build, and reqwest attaches the URL to that error.
+    for label in [None, Some("fixture label")] {
+        let builder = client.http.get("unix:/private/bug/1");
+        let error = client
+            .send_with_diagnostic_label(builder, label)
+            .await
+            .unwrap_err();
+        let BzrError::Http(inner) = &error else {
+            panic!("expected a transport error, got {error:?}");
+        };
+        assert!(inner.is_builder(), "{error:?}");
+        assert_eq!(inner.url().is_some(), label.is_none(), "{error:?}");
+    }
+    assert!(mock.received_requests().await.unwrap().is_empty());
 }
