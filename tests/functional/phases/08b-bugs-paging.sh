@@ -106,7 +106,8 @@ run_bzr --api xmlrpc bug list --whiteboard "$_SOMARK" --sort short_desc --order 
 if assert_success && assert_json "$_SO_IDS" "$_SO_ASC"; then test_pass; fi
 
 test_begin "bug-list-xmlrpc-sort-orders-across-pages" "XML-RPC sorted --paginate keeps order across pages"
-run_bzr --api xmlrpc bug list --whiteboard "$_SOMARK" --sort short_desc --order desc --paginate --limit 2
+run_bzr --api xmlrpc bug list --whiteboard "$_SOMARK" --sort short_desc --order desc \
+    --paginate --limit 2
 if assert_success && assert_json "$_SO_IDS" "$_SO_DESC"; then test_pass; fi
 
 test_begin "bug-list-xmlrpc-sort-anonymous" "XML-RPC --sort without credentials"
@@ -178,6 +179,7 @@ run_bzr bug list --version "$_VVA"
 if assert_success && assert_json_exists ".[] | select(.id==$VBA)" &&
     assert_json "[.[] | select(.id==$VBB)] | length" "0"; then test_pass; fi
 
-unset _SOMARK S1 S2 S3 _SO_DESC _SO_ASC _SO_IDS _SO_RUNTIME _SO_CONTAINER _SO_REMOTE _SO_READY _SO_ARGS _so_actor
+unset _SOMARK S1 S2 S3 _SO_DESC _SO_ASC _SO_IDS _SO_RUNTIME _SO_CONTAINER _SO_REMOTE \
+    _SO_READY _SO_ARGS _so_actor
 unset _PGMARK _PGOTHER _PG_CREATE _PG_PAGE_COUNT P1 P3 PX _VPA _VPB _VVA _VVB VBA VBB
 echo ""
