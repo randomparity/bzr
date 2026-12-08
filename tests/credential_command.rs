@@ -727,3 +727,217 @@ async fn credential_command_success_releases_background_service() {
     );
     assert_ne!(before, after, "successful lookup killed its service");
 }
+
+/// A real pseudo-terminal session: this test drives the terminal, a re-executed copy acts
+/// as the job-control shell, and the `bzr` binary is the job whose helper prompts.
+#[cfg(unix)]
+mod job_control {
+    use super::{authenticated_server, Fixture};
+    use std::io::{Read, Write};
+    use std::os::fd::{AsFd, BorrowedFd, FromRawFd, OwnedFd};
+    use std::os::unix::process::CommandExt;
+    use std::process::{Child, Command};
+    use std::time::{Duration, Instant};
+
+    use rustix::process::{self, Pid, Signal};
+    use rustix::termios::{tcgetattr, tcgetpgrp, tcsetpgrp, SpecialCodeIndex};
+
+    const ROLE: &str = "BZR_TEST_JOB_CONTROL_ROLE";
+    const PROMPT: &str = "printf 'fixture ready\\n' >&2; IFS= read -r key; printf '%s\\n' \"$key\"";
+
+    #[tokio::test]
+    async fn credential_command_suspension_follows_the_invoking_job() {
+        if std::env::var_os(ROLE).is_some() {
+            return shell();
+        }
+        let name = std::thread::current().name().unwrap().to_owned();
+        let server = authenticated_server().await;
+        let fixture = Fixture::new();
+        let argv = serde_json::json!(["/bin/sh", "-c", PROMPT]);
+        let url = server.uri();
+        std::fs::write(
+            &fixture.standard,
+            format!("default_server = 'work'\n[servers.work]\nurl = '{url}'\napi_key_command = {argv}\n"),
+        )
+        .unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let directory = fixture.standard.parent().unwrap();
+            std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+            std::fs::set_permissions(&fixture.standard, std::fs::Permissions::from_mode(0o600))
+                .unwrap();
+        }
+        let mut shell = Command::new(std::env::current_exe().unwrap());
+        shell
+            .args(["--exact", &name])
+            .env(ROLE, "shell")
+            .env_remove("BZR_CONFIG")
+            .env("XDG_CONFIG_HOME", fixture.root.path());
+        let transcript = drive_terminal(shell).await;
+        assert!(transcript.contains("job control complete"), "{transcript}");
+    }
+
+    /// Kills the job's process group if the shell role fails before the job exits.
+    struct JobGroup(Pid);
+
+    impl Drop for JobGroup {
+        fn drop(&mut self) {
+            let _ = process::kill_process_group(self.0, Signal::KILL);
+        }
+    }
+
+    /// Acts as a job-control shell: Ctrl-Z, `bg`, then `fg` and a normal exit.
+    fn shell() {
+        let terminal = std::io::stdin();
+        block_sigttou();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_bzr"));
+        command.arg("whoami");
+        // SAFETY: setpgid and tcsetpgrp are async-signal-safe; SIGTTOU stays blocked from
+        // the parent's mask so the new group may take the terminal.
+        unsafe {
+            command.pre_exec(|| {
+                process::setpgid(None, None)?;
+                tcsetpgrp(BorrowedFd::borrow_raw(0), process::getpid())?;
+                Ok(())
+            });
+        }
+        let mut job = command.spawn().unwrap();
+        let group = Pid::from_child(&job);
+        let guard = JobGroup(group);
+        tcsetpgrp(terminal.as_fd(), group).unwrap();
+        assert_eq!(wait_stopped(group), libc::SIGTSTP);
+        assert_eq!(tcgetpgrp(terminal.as_fd()).unwrap(), group);
+        tcsetpgrp(terminal.as_fd(), process::getpgrp()).unwrap();
+        announce("shell owns the terminal");
+        process::kill_process_group(group, Signal::CONT).unwrap();
+        assert_eq!(wait_stopped(group), libc::SIGTTIN);
+        tcsetpgrp(terminal.as_fd(), group).unwrap();
+        process::kill_process_group(group, Signal::CONT).unwrap();
+        announce("job resumed");
+        assert!(job.wait().unwrap().success());
+        std::mem::forget(guard);
+        assert_eq!(tcgetpgrp(terminal.as_fd()).unwrap(), group);
+        tcsetpgrp(terminal.as_fd(), process::getpgrp()).unwrap();
+        announce("job control complete");
+    }
+
+    /// Writes straight to the terminal, bypassing the test harness's output capture.
+    fn announce(message: &str) {
+        let mut terminal = std::io::stdout();
+        writeln!(terminal, "{message}").unwrap();
+        terminal.flush().unwrap();
+    }
+
+    fn block_sigttou() {
+        // SAFETY: the set is initialized before use and only this thread's mask changes.
+        unsafe {
+            let mut set = std::mem::zeroed();
+            assert_eq!(libc::sigemptyset(&raw mut set), 0);
+            assert_eq!(libc::sigaddset(&raw mut set, libc::SIGTTOU), 0);
+            let blocked =
+                libc::pthread_sigmask(libc::SIG_BLOCK, &raw const set, std::ptr::null_mut());
+            assert_eq!(blocked, 0);
+        }
+    }
+
+    /// Returns the signal that stopped the job.
+    fn wait_stopped(group: Pid) -> libc::c_int {
+        let mut status = 0;
+        let pid = group.as_raw_nonzero().get();
+        // SAFETY: the job is this process's unreaped child and status is writable.
+        assert_eq!(
+            unsafe { libc::waitpid(pid, &raw mut status, libc::WUNTRACED) },
+            pid
+        );
+        assert!(libc::WIFSTOPPED(status), "job did not stop: {status:#x}");
+        libc::WSTOPSIG(status)
+    }
+
+    /// Kills the session leader, which hangs up the terminal for every remaining job.
+    struct Session(Child);
+
+    impl Drop for Session {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn open_terminal() -> (std::fs::File, OwnedFd) {
+        let (mut controller, mut device) = (0, 0);
+        // SAFETY: both outputs are writable; null name, attributes and size are permitted.
+        let opened = unsafe {
+            libc::openpty(
+                &raw mut controller,
+                &raw mut device,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(opened, 0, "openpty: {}", std::io::Error::last_os_error());
+        // SAFETY: openpty returned two new descriptors owned by nothing else.
+        unsafe {
+            (
+                std::fs::File::from_raw_fd(controller),
+                OwnedFd::from_raw_fd(device),
+            )
+        }
+    }
+
+    /// Runs `shell` as a session leader on a new terminal, types Ctrl-Z at the helper prompt
+    /// and the key after resumption, and returns the transcript once the shell succeeds.
+    async fn drive_terminal(mut shell: Command) -> String {
+        let (mut controller, device) = open_terminal();
+        let suspend = tcgetattr(&controller).unwrap().special_codes[SpecialCodeIndex::VSUSP];
+        shell
+            .stdin(device.try_clone().unwrap())
+            .stdout(device.try_clone().unwrap())
+            .stderr(device.try_clone().unwrap());
+        // SAFETY: setsid and TIOCSCTTY are async-signal-safe and touch only the child.
+        unsafe {
+            shell.pre_exec(|| {
+                process::setsid()?;
+                process::ioctl_tiocsctty(BorrowedFd::borrow_raw(0))?;
+                Ok(())
+            });
+        }
+        let mut session = Session(shell.spawn().unwrap());
+        drop(device);
+        rustix::fs::fcntl_setfl(&controller, rustix::fs::OFlags::NONBLOCK).unwrap();
+        let mut transcript = String::new();
+        let (mut suspended, mut answered) = (false, false);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let status = loop {
+            let mut buffer = [0; 1024];
+            match controller.read(&mut buffer) {
+                Ok(count) => transcript.push_str(&String::from_utf8_lossy(&buffer[..count])),
+                // Linux reports EIO once every device descriptor has closed.
+                Err(error) => assert!(
+                    error.kind() == std::io::ErrorKind::WouldBlock
+                        || error.raw_os_error() == Some(libc::EIO),
+                    "read terminal: {error}"
+                ),
+            }
+            if !suspended && transcript.contains("fixture ready") {
+                controller.write_all(&[suspend]).unwrap();
+                suspended = true;
+            }
+            if !answered && transcript.contains("job resumed") {
+                controller.write_all(b"synthetic-key-950\n").unwrap();
+                answered = true;
+            }
+            if let Some(status) = session.0.try_wait().unwrap() {
+                break status;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "session timed out:\n{transcript}"
+            );
+            // Yield so the mock server on this runtime can answer the job.
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        assert!(status.success(), "{transcript}");
+        transcript
+    }
+}
