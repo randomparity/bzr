@@ -40,6 +40,12 @@ REST method classification and alternate-auth.
    that cannot build returns its `reqwest::Error` as `BzrError::Http` immediately, with the
    same `without_url` redaction `send_once` applies under a diagnostic label. Today that error
    surfaces from the single send the loop makes for an uncloneable builder; nothing else runs.
+   Classification shifts for one case: an uncloneable body (no bzr call site sends one) used to
+   leave the method unknown, hence unsafe and alternate-ineligible; now its real method is read,
+   so an uncloneable GET counts as safe and eligible. Outcomes do not change, because the loop
+   and `send_raw` each still need a clone to replay and fall back to one send without it.
+   The replay comment's "undeterminable method" sentence becomes "a builder that cannot build
+   fails before the loop".
 2. **Final attempt moves** [criterion 2]. In `send_with_retry_budget`, once `retries` reaches
    `retry_max` the loop passes `builder` itself to `attempt` and returns its result. Earlier
    attempts clone as today; an uncloneable builder still gets exactly one attempt.
@@ -81,8 +87,11 @@ attempt for the 401 alternate (unchanged).
 - `focused-test`: uncloneable body sends once with budget 2 (`src/http_tests.rs`).
 - `focused-test`: auth-variant × budget × method request counts (`src/client/transport_tests.rs`);
   passes before and after (preservation).
-- `focused-test`: unbuildable builder returns `BzrError::Http` with no request sent
-  (`src/client/transport_tests.rs`; preservation).
+- `focused-test`: unbuildable builder (a host-less URL, whose reqwest error carries the URL)
+  returns `BzrError::Http` with no request sent, its URL kept without a label and dropped under
+  one (`src/client/transport_tests.rs`; preservation).
+- Existing `rest_alternate_eligibility_keeps_a_non_replayable_request_single_send` pins the
+  uncloneable REST GET with the alternate opt-in and budget 1 at one request.
 - `task-test-not-applicable`: removing the method-probe copy. The copy is dropped unsent, so
   no executable observation distinguishes its presence; the preserved behaviour is covered by
   the tests above and the existing alternate-eligibility tests.
