@@ -66,7 +66,8 @@ duplicate name, non-ASCII. Red: tests fail to compile before the module exists. 
 Interfaces: consumes Task 1. Provides
 
 ```rust
-pub struct Summary { pub written: usize, pub unchanged: usize, pub removed: usize }
+pub struct Summary { pub written: usize, pub unchanged: usize, pub removed: usize,
+                    pub kept: Vec<(String, &'static str)> } // stale name, reason
 pub fn generate(cmd: clap::Command, out: &Path) -> anyhow::Result<Summary>;
 ```
 
@@ -90,7 +91,8 @@ Steps, in `manpages.rs`, each helper under the function limits:
    authoritative; see docs/dev/manpages.md".
 
 `main.rs` `generate_man` calls `manpages::generate(Cli::command(), out)` and prints
-`wrote N, unchanged M, removed K manpages in DIR` to stderr.
+`wrote N, unchanged M, removed K manpages in DIR` to stderr, then one
+`kept stale <name>: <reason>; no longer tracked` line per `kept` entry.
 
 Verification — Mode: focused-test, `manpages_tests.rs`, synthetic trees A (`alpha`, `beta`)
 and B (`alpha` with changed `about`, `gamma`; `beta` removed), each case a fresh
@@ -99,7 +101,7 @@ and B (`alpha` with changed `about`, `gamma`; `beta` removed), each case a fresh
 | Case | Expectation |
 | --- | --- |
 | A then B | `bzr-beta.1` removed; alpha/gamma equal direct B render; manifest = B set; `notes.txt` and unrecorded `bzr-user.1` untouched |
-| edited stale | edited `bzr-beta.1` survives; B manifest has no beta |
+| edited stale | edited `bzr-beta.1` survives; B manifest has no beta; `kept` names it |
 | unrecorded identical active | fresh dir with A pages and no manifest → error names every page; all bytes unchanged |
 | edited recorded active | error; manifest and pages unchanged |
 | active / stale / manifest symlink (unix) | collision / stale kept (link intact) / error |
@@ -108,7 +110,7 @@ and B (`alpha` with changed `about`, `gamma`; `beta` removed), each case a fresh
 | partial: stale already removed | B succeeds |
 | partial: B alpha or B gamma pre-installed | collision; old manifest bytes and pages unchanged |
 | partial: manifest deleted after A | rerun A → collision |
-| case-only rename of stale, active, manifest | case-insensitive FS: stale kept, active/manifest alias error; case-sensitive: unrelated file ignored |
+| case-only rename of stale, active, manifest | probe: create `probe` in the tempdir, case-insensitive iff `symlink_metadata("PROBE")` succeeds; insensitive: stale kept, active/manifest alias error; sensitive: renamed file ignored, run succeeds; both branches assert, none skip |
 | staged name violates grammar | tree with subcommand `Bad_Name` → error, no mutation |
 
 Red: compile failure before `manpages.rs`. Green: `cargo test -p xtask` passes, and

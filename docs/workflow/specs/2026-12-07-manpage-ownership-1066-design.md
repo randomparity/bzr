@@ -35,8 +35,9 @@ Algorithm (`generate`):
    - active, absent → create; present but not literally indexed → alias collision; not a
      regular file, unrecorded, or hash ≠ record → collision; hash = desired → unchanged,
      else replace.
-   - stale, not literally indexed → keep (never opened); absent → retire; not a regular file
-     or hash ≠ record → keep; hash = record → remove.
+   - stale, absent (`NotFound`) → retire; present but not literally indexed → keep (never
+     opened); not a regular file or hash ≠ record → keep; hash = record → remove. Every kept
+     stale page is reported on stderr with its reason; its record is retired.
    - any metadata/read error other than `NotFound` fails the run. All collisions are reported
      together, then the run fails with no page or manifest mutation.
 5. Apply: `rename` staged pages for create/replace; `remove_file` proven stale pages; write
