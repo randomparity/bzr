@@ -49,7 +49,7 @@ pub(crate) struct NormalizedBugSearch<'a> {
     pub(crate) sharer_id: Option<u64>,
     /// Sent by REST only; quicksearch never goes through XML-RPC (#1105).
     pub(crate) quicksearch: Option<&'a str>,
-    /// Sent by REST only; XML-RPC forwarding is #1017's.
+    /// Comma-separated `Bug.search` sort terms; both transports send it.
     pub(crate) order: Option<&'a str>,
     /// URL-imported parameters; REST sends them verbatim.
     pub(crate) raw_params: &'a [(String, String)],

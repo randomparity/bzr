@@ -1035,6 +1035,62 @@ async fn search_bugs_sends_saved_search_and_sharer_id_xmlrpc() {
     );
 }
 
+/// The typed order (`--sort priority --order desc` resolves to this string)
+/// reaches XML-RPC `Bug.search` as one scalar, exactly as REST sends it.
+#[tokio::test]
+async fn search_bugs_xmlrpc_sends_order_scalar() {
+    let mock = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(xmlrpc_bug_response(7, "found")))
+        .expect(1)
+        .mount(&mock)
+        .await;
+
+    let client = XmlRpcClient::new(test_http_client(), &mock.uri(), Some("test-key"));
+    let params = SearchParams {
+        product: vec!["P".into()],
+        order: Some("priority DESC, bug_id".into()),
+        ..Default::default()
+    };
+    search(&client, &params).await.unwrap();
+
+    let requests = mock.received_requests().await.unwrap();
+    let body = String::from_utf8(requests[0].body.clone()).unwrap();
+    assert!(
+        body.contains("<methodName>Bug.search</methodName>"),
+        "{body}"
+    );
+    assert!(
+        body.contains(
+            "<member><name>order</name><value><string>priority DESC, bug_id</string></value></member>"
+        ),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn search_bugs_xmlrpc_omits_order_when_unset() {
+    let mock = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(xmlrpc_bug_response(7, "found")))
+        .expect(1)
+        .mount(&mock)
+        .await;
+
+    let client = XmlRpcClient::new(test_http_client(), &mock.uri(), Some("test-key"));
+    let params = SearchParams {
+        product: vec!["P".into()],
+        ..Default::default()
+    };
+    search(&client, &params).await.unwrap();
+
+    let requests = mock.received_requests().await.unwrap();
+    let body = String::from_utf8(requests[0].body.clone()).unwrap();
+    assert!(!body.contains("<name>order</name>"), "{body}");
+}
+
 #[test]
 fn alias_see_also_xmlrpc_round_trip() {
     for values in [vec![], vec!["second", "first"]] {
