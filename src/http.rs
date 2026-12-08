@@ -87,6 +87,65 @@ pub(crate) async fn read_body_within(
         .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
 }
 
+/// Whether a status is a refusal every caller classifies rather than parses:
+/// 4xx or 5xx. Strict callers additionally refuse any other non-2xx status.
+pub(crate) fn is_error_status(status: reqwest::StatusCode) -> bool {
+    status.is_client_error() || status.is_server_error()
+}
+
+/// Read a refused response's body under [`MAX_RESPONSE_BODY_BYTES`].
+///
+/// `operation` names the read in a `ResponseTooLarge` message, so each
+/// protocol keeps its own wording.
+pub(crate) async fn read_refused_body(
+    response: reqwest::Response,
+    operation: &str,
+) -> crate::error::Result<String> {
+    let status = response.status();
+    read_body_bounded(response, operation)
+        .await
+        .map_err(|error| refused_body_read_error(status, error))
+}
+
+/// Classify a failed body read on a response that already carried a refusal
+/// status.
+///
+/// A refusal outranks the status: an ordinary 4xx or 5xx is already reported
+/// by the normal path, and what the operator needs to know is that this one
+/// arrived with a body bzr would not buffer. The status rides along on the
+/// variant so nothing is lost. A transport failure keeps its existing shape —
+/// the status is still meaningful, and surfacing the read error as the body
+/// text beats swallowing it into an empty string.
+fn refused_body_read_error(
+    status: reqwest::StatusCode,
+    error: BodyReadError,
+) -> crate::error::BzrError {
+    match error {
+        BodyReadError::TooLarge {
+            operation,
+            limit_bytes,
+        } => crate::error::BzrError::ResponseTooLarge {
+            operation,
+            limit_bytes,
+            status: Some(status.as_u16()),
+        },
+        BodyReadError::Transport(e) => {
+            let body = format!("<failed to read response body: {e}>");
+            crate::error::BzrError::HttpStatus {
+                status: status.as_u16(),
+                body: diagnostic_body_preview(&body),
+            }
+        }
+    }
+}
+
+/// Origin and path only: never userinfo, the query (which may carry
+/// `Bugzilla_api_key`), or the fragment. The REST and XML-RPC send paths log
+/// URLs through this.
+pub(crate) fn safe_url(url: &reqwest::Url) -> String {
+    format!("{}{}", url.origin().ascii_serialization(), url.path())
+}
+
 /// Base unit for exponential backoff between transient retries.
 const RETRY_BACKOFF_BASE: Duration = Duration::from_millis(500);
 /// Upper bound on any single backoff sleep, including a server `Retry-After`.

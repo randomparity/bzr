@@ -278,7 +278,7 @@ pub async fn detect_server_settings_without_auth(
 pub(super) fn redacted_probe_error(error: &reqwest::Error) -> String {
     let rendered = format!("{error:#}");
     let without_url = match error.url() {
-        Some(url) => rendered.replace(url.as_str(), &super::BugzillaClient::safe_url(url)),
+        Some(url) => rendered.replace(url.as_str(), &crate::http::safe_url(url)),
         None => rendered,
     };
     crate::bugzilla_auth::redact_api_key(&without_url)

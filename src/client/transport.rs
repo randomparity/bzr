@@ -74,7 +74,7 @@ impl BugzillaClient {
     ) -> Result<reqwest::Response> {
         let response = self.apply_auth(builder).send().await?;
         tracing::debug!(
-            url = Self::safe_url(response.url()),
+            url = crate::http::safe_url(response.url()),
             status = %response.status(),
             "strict API response"
         );
@@ -214,9 +214,7 @@ impl BugzillaClient {
         let Some((key, clone)) = alternate else {
             return Ok(resp);
         };
-        let body = crate::http::read_body_bounded(resp, "error response")
-            .await
-            .map_err(|err| Self::error_from_body_read_failure(status, err))?;
+        let body = crate::http::read_refused_body(resp, "error response").await?;
         if Self::initial_bugzilla_error_code(&body)
             .is_some_and(|code| !code_proves_auth_failure(code))
         {
@@ -322,12 +320,8 @@ impl BugzillaClient {
     pub(super) fn diagnostic_url(response: &reqwest::Response) -> String {
         match response.extensions().get::<DiagnosticLabel>() {
             Some(label) => label.0.to_owned(),
-            None => Self::safe_url(response.url()),
+            None => crate::http::safe_url(response.url()),
         }
-    }
-
-    pub(super) fn safe_url(url: &reqwest::Url) -> String {
-        format!("{}{}", url.origin().ascii_serialization(), url.path())
     }
 }
 
