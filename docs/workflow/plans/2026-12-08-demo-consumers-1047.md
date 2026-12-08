@@ -31,7 +31,8 @@ the excess over the M denominator.
   `"${1:-}" == "dependency-analysis"`,
   `[.data[] | select(.whiteboard == $marker) | .id] | max // empty`, and
   `dependency_workdir=$(cd "$dependency_workdir" && pwd -P)`.
-- Lines at most 100 characters; no deletion of any demo script.
+- Lines at most 100 characters, except single JSON or report-template literals that
+  `shfmt` cannot wrap; no deletion of any demo script.
 
 ## File map
 
@@ -62,11 +63,9 @@ exports for `--drive-weekly-status`; the work directory holding `project/`).
 Verification:
 
 - Contract: a failed recording, failed render, or leaking cast keeps published files.
-  Mode: focused-test. Test: `tools/record-demo-tests.sh` loop over `''`, `--weekly-status`,
-  `dependency-analysis` with `FAKE_CHILD_EXIT=7`, `FAKE_AGG_FAIL=1`, and
-  `FAKE_CAST="leaked http://bugzilla.invalid"`. Red on main: `FAIL: mode 'default' ... recorder
-  failed on the success path` (seeding exits 2 on `--rep-platform`), and after fixing only that
-  flag, `recorder succeeded despite FAKE_CHILD_EXIT=7`. Green: `bash tools/record-demo-tests.sh`
+  Mode: focused-test. Test: `tools/record-demo-tests.sh` mode loop. Red on main: `FAIL: mode
+  'default': recorder failed on the success path` (stub rejects `--rep-platform`) and
+  `recorder succeeded despite FAKE_CHILD_EXIT=7`. Green: `bash tools/record-demo-tests.sh`
   prints `record-demo tests: ok`.
 - Contract: the weekly driver follows the installed recipe.
   Mode: focused-test. Test: the `drive_weekly` cases in the same file (helpers copied mode 0644;
@@ -79,433 +78,38 @@ Verification:
 
 Steps:
 
-1. Create `tools/record-demo-tests.sh` with exactly this content:
-
-```bash
-#!/usr/bin/env bash
-# Offline checks for tools/record-demo.sh publication and the weekly-status demo
-# driver. Recording, rendering, and Bugzilla are stubbed; the weekly driver runs the
-# repository's real bzr-weekly-status helpers, copied without execute bits.
-set -euo pipefail
-
-repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
-work=$(mktemp -d)
-work=$(cd "$work" && pwd -P)
-trap 'rm -r "$work"' EXIT
-failures=0
-
-fail() {
-  printf 'FAIL: %s\n' "$1" >&2
-  failures=$((failures + 1))
-}
-
-sandbox="$work/repo"
-assets="$sandbox/docs/assets"
-stub_bin="$work/bin"
-mkdir -p "$sandbox/tools" "$assets" "$stub_bin"
-cp "$repo_root/tools/record-demo.sh" "$repo_root/tools/run-weekly-status-demo.sh" \
-  "$sandbox/tools/"
-
-# Stub bzr: answers the recorder's seeding and dependency discovery, and the weekly
-# driver's query/update commands. Bug 1's status lives in $FAKE_STATE.
-cat >"$stub_bin/bzr" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-row() {
-  local status=CONFIRMED whiteboard=''
-  if [[ -f $FAKE_STATE ]]; then
-    status=IN_PROGRESS
-    whiteboard='blocked: parser owner needed'
-  fi
-  printf '{"id":1,"summary":"Crash","status":"%s","resolution":"","assigned_to":"a@b.example","priority":"High","severity":"major","target_milestone":"---","deadline":null,"last_change_time":"2026-08-20T00:00:00Z","whiteboard":"%s","blocks":[],"depends_on":[]}' \
-    "$status" "$whiteboard"
-}
-args=" $* "
-case $args in
-*' skills install '*)
-  project=${args##* --project }
-  project=${project%% *}
-  mkdir -p "$project/.agents/skills/bzr-dependency-analysis/scripts"
-  touch "$project/.agents/skills/bzr-dependency-analysis/scripts/"{collect,analyze,render}.py
-  ;;
-*' query show '*) printf '{"data":{"name":"core-weekly","product":["Nimbus"]}}\n' ;;
-*' query run '*) printf '{"data":[%s]}\n' "$(row)" ;;
-*' bug create '*) printf '{"data":{"id":1}}\n' ;;
-*' bug update '*) touch "$FAKE_STATE" ;;
-*' bug list '*) printf '{"data":[{"id":7,"whiteboard":"bzr-dependency-analysis-demo-v1"}]}\n' ;;
-*' bug view '*) printf '{"data":{"assigned_to":"owner@b.example"}}\n' ;;
-esac
-EOF
-
-# Stub asciinema: like the real recorder, it reports the child's failure only
-# when --return is given. It never runs the driver.
-cat >"$stub_bin/asciinema" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-output=${*: -1}
-printf '%s\n' "${FAKE_CAST:-recorded-cast}" >"$output"
-if [[ ${FAKE_CHILD_EXIT:-0} -ne 0 && " $* " == *' --return '* ]]; then
-  exit "$FAKE_CHILD_EXIT"
-fi
-EOF
-
-# Stub agg: writes a partial file before failing, as an interrupted render would.
-cat >"$stub_bin/agg" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-output=${*: -1}
-if [[ ${FAKE_AGG_FAIL:-0} -eq 1 ]]; then
-  printf 'partial' >"$output"
-  exit 1
-fi
-printf 'rendered-gif\n' >"$output"
-EOF
-printf '#!/bin/sh\nexit 0\n' >"$stub_bin/curl"
-chmod +x "$stub_bin/bzr" "$stub_bin/asciinema" "$stub_bin/agg" "$stub_bin/curl"
-
-published=(bzr-demo.gif bzr-weekly-status-demo.gif bzr-dependency-analysis-demo.gif
-  bzr-dependency-analysis-demo.cast)
-reset_assets() {
-  local name
-  find "$assets" -mindepth 1 -delete
-  for name in "${published[@]}"; do
-    printf 'published %s\n' "$name" >"$assets/$name"
-  done
-}
-
-record() {
-  env PATH="$stub_bin:$PATH" BZ_URL=http://bugzilla.invalid BZR_BIN="$stub_bin/bzr" \
-    FAKE_STATE="$work/state" "$@" bash "$sandbox/tools/record-demo.sh" ${mode:+"$mode"} \
-    >"$work/out.log" 2>&1
-}
-
-assert_published_unchanged() {
-  local name
-  for name in "${published[@]}"; do
-    grep -Fxq "published $name" "$assets/$name" || fail "$1: $name was replaced"
-  done
-  [[ -z $(find "$assets" -name '.bzr-*') ]] || fail "$1: temporary left in docs/assets"
-}
-
-assert_failure_keeps_assets() {
-  reset_assets
-  if record "$@"; then
-    fail "$label: recorder succeeded despite $*"
-  fi
-  assert_published_unchanged "$label with $*"
-}
-
-for mode in '' --weekly-status dependency-analysis; do
-  label="mode '${mode:-default}'"
-  assert_failure_keeps_assets FAKE_CHILD_EXIT=7
-  assert_failure_keeps_assets FAKE_AGG_FAIL=1
-  assert_failure_keeps_assets FAKE_CAST="leaked http://bugzilla.invalid"
-  reset_assets
-  record || fail "$label: recorder failed on the success path: $(cat "$work/out.log")"
-  [[ -z $(find "$assets" -name '.bzr-*') ]] || fail "$label: temporary left after success"
-done
-grep -Fxq 'rendered-gif' "$assets/bzr-dependency-analysis-demo.gif" ||
-  fail "dependency-analysis: GIF not published"
-grep -Fxq 'recorded-cast' "$assets/bzr-dependency-analysis-demo.cast" ||
-  fail "dependency-analysis: cast not published"
-reset_assets
-mode=--weekly-status record || fail "weekly: recorder failed on the success path"
-grep -Fxq 'rendered-gif' "$assets/bzr-weekly-status-demo.gif" || fail "weekly: GIF not published"
-grep -Fxq 'published bzr-demo.gif' "$assets/bzr-demo.gif" || fail "weekly: replaced the README GIF"
-
-# Weekly driver against the real helpers, extracted without execute bits.
-skill="$work/skill"
-mkdir -p "$skill"
-cp -R "$repo_root/content/skills/bzr-weekly-status/scripts" "$skill/scripts"
-chmod 0644 "$skill"/scripts/*
-drive_weekly() {
-  rm -f "$work/state"
-  env PATH="$stub_bin:$PATH" FAKE_STATE="$work/state" \
-    bash "$sandbox/tools/run-weekly-status-demo.sh" 1 "$1" "$skill" >"$work/driver.log" 2>&1
-}
-if drive_weekly "$work/demo"; then
-  jq -e '[.transitions[].field] == ["status", "whiteboard"]' \
-    "$work/demo/snapshots/latest/comparison.json" >/dev/null ||
-    fail "weekly driver: comparison does not show the seeded update"
-  [[ -f $work/demo/snapshots/runs/baseline/snapshot.json ]] ||
-    fail "weekly driver: baseline run not published"
-  grep -Fq 'establishes the baseline' "$work/demo/snapshots/runs/baseline/report.md" ||
-    fail "weekly driver: baseline report lacks the first-run statement"
-else
-  fail "weekly driver failed: $(cat "$work/driver.log")"
-fi
-printf '#!/bin/sh\nexit 3\n' >"$skill/scripts/select-baseline.sh"
-status=0
-drive_weekly "$work/demo-io" || status=$?
-[[ $status -eq 3 ]] || fail "weekly driver: selector status 3 became $status"
-[[ ! -e $work/demo-io/snapshots/runs ]] || fail "weekly driver: published after selector failure"
-
-if ((failures > 0)); then
-  printf 'record-demo tests: %d failure(s)\n' "$failures" >&2
-  exit 1
-fi
-printf 'record-demo tests: ok\n'
-```
-
-2. Run `bash tools/record-demo-tests.sh` on unmodified main scripts. Expected: exit 1 with the
-   red messages above.
-3. Apply this change to `tools/record-demo.sh` and `Makefile`:
-
-```diff
-diff --git a/Makefile b/Makefile
-index c638eb09..37e3ad1e 100644
---- a/Makefile
-+++ b/Makefile
-@@ -161,2 +161,3 @@ check-shell: ## Lint shell scripts (shellcheck + shfmt, POSIX and bash)
- 	bash tools/functional-phase-tests.sh
-+	bash tools/record-demo-tests.sh
- 	@command -v shellcheck >/dev/null || { echo "ERROR: shellcheck is required for this guard"; echo "  Install: brew install shellcheck  |  apt-get install shellcheck"; exit 1; }
-diff --git a/tools/record-demo.sh b/tools/record-demo.sh
-index 5aff8c95..86102ea2 100755
---- a/tools/record-demo.sh
-+++ b/tools/record-demo.sh
-@@ -19,2 +19,5 @@ set -euo pipefail
- #        tools/record-demo.sh project-manager-reporting
-+#
-+# Callers of each mode and the decision that keeps this script are listed in
-+# docs/dev/demo-recordings.md.
- 
-@@ -30,2 +33,19 @@ fi
- 
-+# render_gif_atomically CAST GIF — renders beside GIF and replaces it only after
-+# agg succeeds, so a failed render keeps the published GIF.
-+render_gif_atomically() {
-+  local cast=$1 gif=$2 pending
-+  pending=$(mktemp "$(dirname "$gif")/.bzr-demo-render.XXXXXX") || return 1
-+  if ! agg --theme dracula --font-size 16 --idle-time-limit 3 "$cast" "$pending"; then
-+    rm -f "$pending"
-+    echo "ERROR: could not render $(basename "$gif"); previous GIF retained" >&2
-+    return 1
-+  fi
-+  if ! chmod 0644 "$pending" || ! mv "$pending" "$gif"; then
-+    rm -f "$pending"
-+    echo "ERROR: could not publish $(basename "$gif"); previous GIF retained" >&2
-+    return 1
-+  fi
-+}
-+
- # ── Driver mode: runs inside the asciinema PTY ───────────────────────
-@@ -64,11 +84,14 @@ fi
- # ── Weekly-status driver mode: runs inside the asciinema PTY ────────
-+# Runs inside a throwaway project so skill installation never touches the checkout.
- if [[ "${1:-}" == "--drive-weekly-status" ]]; then
-   bug_id=$2
--  workdir=$3
-+  : "${WEEKLY_DEMO_WORKDIR:?}"
-+  cd "$WEEKLY_DEMO_WORKDIR/project"
-   prompt=$'\e[1;35m❯\e[0m '
-   type_run() {
--    local cmd=$1 pause=${2:-1.8} i
-+    local display=$1 pause=$2 i
-+    shift 2
-     printf '%b' "$prompt"
--    for ((i = 0; i < ${#cmd}; i++)); do
--      printf '%s' "${cmd:i:1}"
-+    for ((i = 0; i < ${#display}; i++)); do
-+      printf '%s' "${display:i:1}"
-       sleep 0.012
-@@ -77,9 +100,18 @@ if [[ "${1:-}" == "--drive-weekly-status" ]]; then
-     printf '\n'
--    eval "$cmd"
-+    "$@"
-     sleep "$pause"
-   }
-+  # The install table prints absolute paths, which must stay out of the recording.
-+  # shellcheck disable=SC2329 # invoked through type_run's argv
-+  install_skills() {
-+    bzr skills install --agent codex --project . >/dev/null
-+    printf 'Installed bzr skills into ./.agents/skills\n'
-+  }
-   fields='id,summary,status,resolution,assigned_to,priority,severity,target_milestone,deadline,last_change_time,whiteboard,blocks,depends_on'
--  type_run 'bzr skills install --agent codex --project .' 1.2
--  type_run "bzr query save core-weekly --product Nimbus --fields $fields" 1.2
--  type_run "tools/run-weekly-status-demo.sh '$bug_id' '$workdir' '.agents/skills/bzr-weekly-status'" 3.2
-+  type_run 'bzr skills install --agent codex --project .' 1.2 install_skills
-+  type_run "bzr query save core-weekly --product Nimbus --fields $fields" 1.2 \
-+    bzr query save core-weekly --product Nimbus --fields "$fields"
-+  type_run "run-weekly-status-demo.sh $bug_id . .agents/skills/bzr-weekly-status" 3.2 \
-+    bash "$REPO_ROOT/tools/run-weekly-status-demo.sh" "$bug_id" "$PWD" \
-+    "$PWD/.agents/skills/bzr-weekly-status"
-   printf '%b\n' "$prompt"
-@@ -543,2 +575,6 @@ if [[ "${1:-}" == "dependency-analysis" ]]; then
-   dependency_gif="$REPO_ROOT/docs/assets/bzr-dependency-analysis-demo.gif"
-+  dependency_stage=$(mktemp -d \
-+    "$REPO_ROOT/docs/assets/.bzr-dependency-analysis-publish.XXXXXX")
-+  trap 'rm -r "$dependency_workdir" "$dependency_stage"' EXIT
-+  dependency_pending_cast="$dependency_stage/new.cast"
-   echo "==> Recording dependency analysis (root bug $dependency_root)"
-@@ -547,3 +583,3 @@ if [[ "${1:-}" == "dependency-analysis" ]]; then
-     asciinema rec --headless --return --overwrite --window-size 100x32 \
--      -c "bash tools/record-demo.sh --drive-dependency-analysis" "$dependency_cast"
-+      -c "bash tools/record-demo.sh --drive-dependency-analysis" "$dependency_pending_cast"
-   )
-@@ -551,7 +587,7 @@ if [[ "${1:-}" == "dependency-analysis" ]]; then
-   echo "==> Inspecting cast for credentials and private host data"
--  if grep -Fq "$BZ_URL" "$dependency_cast" ||
--    grep -Fq "$dependency_workdir" "$dependency_cast" ||
--    grep -Fq "$REPO_ROOT" "$dependency_cast" ||
--    grep -Fq "$API_KEY" "$dependency_cast" ||
--    grep -Fq "BZR_API_KEY" "$dependency_cast"; then
-+  if grep -Fq "$BZ_URL" "$dependency_pending_cast" ||
-+    grep -Fq "$dependency_workdir" "$dependency_pending_cast" ||
-+    grep -Fq "$REPO_ROOT" "$dependency_pending_cast" ||
-+    grep -Fq "$API_KEY" "$dependency_pending_cast" ||
-+    grep -Fq "BZR_API_KEY" "$dependency_pending_cast"; then
-     echo "ERROR: dependency-analysis cast contains private recording data" >&2
-@@ -561,4 +597,4 @@ if [[ "${1:-}" == "dependency-analysis" ]]; then
-   echo "==> Rendering dependency-analysis GIF"
--  agg --theme dracula --font-size 16 --idle-time-limit 3 \
--    "$dependency_cast" "$dependency_gif"
-+  render_gif_atomically "$dependency_pending_cast" "$dependency_gif"
-+  mv "$dependency_pending_cast" "$dependency_cast"
-   ls -la "$dependency_cast" "$dependency_gif"
-@@ -584,3 +620,5 @@ curl -fsS "$BZ_URL/rest/version" >/dev/null || {
- workdir=$(mktemp -d)
-+workdir=$(cd "$workdir" && pwd -P)
- trap 'rm -r "$workdir"' EXIT
-+mkdir "$workdir/project"
- export BZR_CONFIG="$workdir/config.toml"
-@@ -614,15 +652,15 @@ b1=$(mkbug --component sync-engine --summary "Crash on startup when config file
-   --description "A zero-byte config.toml makes the client panic before defaults are applied." \
--  --severity critical --priority Highest --op-sys Linux --rep-platform PC)
-+  --severity critical --priority Highest --op-sys Linux --platform PC)
- b2=$(mkbug --component sync-engine --summary "Memory leak in background sync worker" \
-   --description "RSS grows ~40 MB/hour while idle with a watched folder of 10k files." \
--  --severity major --priority High --op-sys "Mac OS" --rep-platform PC)
-+  --severity major --priority High --op-sys "Mac OS" --platform PC)
- mkbug --component sync-engine --summary "Sync stalls on files larger than 2 GB" \
-   --description "Chunked upload never resumes after the first 2 GB part." \
--  --severity normal --priority High --op-sys Linux --rep-platform PC >/dev/null
-+  --severity normal --priority High --op-sys Linux --platform PC >/dev/null
- b4=$(mkbug --component ui --summary "Dark mode toggle resets after restart" \
-   --description "Theme preference is not persisted across sessions." \
--  --severity minor --priority Low --op-sys Windows --rep-platform PC)
-+  --severity minor --priority Low --op-sys Windows --platform PC)
- mkbug --component ui --summary "Conflict dialog shows timestamps in UTC" \
-   --description "Timestamps should use the local timezone." \
--  --severity normal --priority Normal --op-sys "Mac OS" --rep-platform PC >/dev/null
-+  --severity normal --priority Normal --op-sys "Mac OS" --platform PC >/dev/null
- bzr --output json bug update "$b2" --status IN_PROGRESS \
-@@ -632,12 +670,23 @@ bzr --output json bug update "$b4" --status RESOLVED --resolution FIXED >/dev/nu
- echo "==> Recording session (targets bug $b1)"
--driver=(--drive "$b1")
-+driver="--drive $b1"
- if [[ "${1:-}" == "--weekly-status" ]]; then
--  driver=(--drive-weekly-status "$b1" "$workdir")
-+  driver="--drive-weekly-status $b1"
-+  export WEEKLY_DEMO_WORKDIR="$workdir"
-+fi
-+# Paths travel through the environment so the cast header names no private path.
-+(
-+  cd "$REPO_ROOT"
-+  asciinema rec --headless --return --window-size 100x30 \
-+    -c "bash tools/record-demo.sh $driver" "$workdir/demo.cast"
-+)
-+
-+echo "==> Inspecting cast for credentials and private host data"
-+if grep -Fq "$BZ_URL" "$workdir/demo.cast" || grep -Fq "$workdir" "$workdir/demo.cast" ||
-+  grep -Fq "$REPO_ROOT" "$workdir/demo.cast" || grep -Fq "$API_KEY" "$workdir/demo.cast"; then
-+  echo "ERROR: demo cast contains private recording data; previous GIF retained" >&2
-+  exit 1
- fi
--asciinema rec --headless --window-size 100x30 \
--  -c "bash ${BASH_SOURCE[0]} ${driver[*]}" "$workdir/demo.cast"
- 
- echo "==> Rendering GIF"
--agg --theme dracula --font-size 16 --idle-time-limit 3 \
--  "$workdir/demo.cast" "$OUT_GIF"
-+render_gif_atomically "$workdir/demo.cast" "$OUT_GIF"
- ls -la "$OUT_GIF"
-```
-
-4. Replace `tools/run-weekly-status-demo.sh` with:
-
-```bash
-#!/usr/bin/env bash
-# Two-run weekly-status demonstration driven by tools/record-demo.sh --weekly-status.
-# Follows the installed bzr-weekly-status helper contract (ADR 0145); callers and the
-# decision that keeps this script are listed in docs/dev/demo-recordings.md.
-# Usage: run-weekly-status-demo.sh BUG_ID DEMO_ROOT SKILL_ROOT
-set -euo pipefail
-
-bug_id=$1
-demo_root=$2
-skill_root=$3
-scripts="$skill_root/scripts"
-validator="$scripts/validate-json.sh"
-fields='["id","summary","status","resolution","assigned_to","priority","severity","target_milestone","deadline","last_change_time","whiteboard","blocks","depends_on"]'
-required_fields='["id","status","whiteboard"]'
-rules='{"terminal_statuses":["RESOLVED","CLOSED"],"stale_after_days":10}'
-snapshot_root="$demo_root/snapshots"
-mkdir -p "$snapshot_root/.staging"
-
-# fingerprint_definition QUERY_JSON DEFINITION — prints the scope fingerprint of the
-# saved query's extracted definition, refusing a retained paging offset.
-fingerprint_definition() {
-  sh "$validator" "$1" || return $?
-  jq -se 'if length == 1 and (.[0] | type == "object") and
-      (.[0].data | type == "object") then .[0].data
-    else error("query show must contain exactly one definition object") end |
-    if any(.raw_params[]?; .[0] == "offset" and (.[1] | test("^0+$") | not))
-    then error("saved query retains a paging offset") else . end' \
-    -- "$1" >"$2" || return $?
-  sh "$scripts/scope-fingerprint.sh" <"$2" || return $?
-}
-
-# publish_weekly_run RUN_ID CREATED_AT — one complete collect/build/compare/publish run.
-publish_weekly_run() {
-  local run_id=$1 created_at=$2 stage fingerprint selected status=0
-  local -a previous
-  bzr query show core-weekly --json >"$demo_root/query.json" || return $?
-  fingerprint=$(fingerprint_definition "$demo_root/query.json" "$demo_root/definition.json") ||
-    return $?
-  bzr query run core-weekly --fields "$(jq -r 'join(",")' <<<"$fields")" --exclude-fields "" \
-    --limit 100 --paginate --json >"$demo_root/bugs.json" || return $?
-  sh "$validator" "$demo_root/bugs.json" || return $?
-  stage="$snapshot_root/.staging/$run_id"
-  mkdir -m 700 "$stage" || return $?
-  jq -e --arg created_at "$created_at" --arg server demo --arg scope_label core-weekly \
-    --arg scope_fingerprint "$fingerprint" --argjson fields "$fields" --argjson rules "$rules" \
-    -f "$scripts/build-snapshot.jq" -- "$demo_root/bugs.json" >"$stage/snapshot.json" ||
-    return $?
-  [[ -s "$stage/snapshot.json" ]] || {
-    echo "ERROR: snapshot builder produced no snapshot" >&2
-    return 2
-  }
-  sh "$validator" "$stage/snapshot.json" || return $?
-  selected=$(sh "$scripts/select-baseline.sh" "$stage/snapshot.json" "$snapshot_root/runs" \
-    "$required_fields") || status=$?
-  case $status in
-  0) previous=(--slurpfile previous "$selected") ;;
-  1) previous=(--argjson previous null) ;;
-  *) return "$status" ;;
-  esac
-  jq -ne "${previous[@]}" --slurpfile current "$stage/snapshot.json" \
-    --argjson required_fields "$required_fields" \
-    -f "$scripts/compare-snapshots.jq" >"$stage/comparison.json" || return $?
-  if ((status == 1)); then
-    printf '# Core Platform weekly status\n\nNo compatible prior snapshot exists; this report establishes the baseline.\n' \
-      >"$stage/report.md" || return $?
-  else
-    jq -r '"# Core Platform weekly status\n\n## Facts\n\n- Status transitions: \(.transitions | length)\n- Newly resolved: \(.newly_resolved | length)\n\n## Interpretation\n\n- Review changed blockers with the project owner.\n"' \
-      "$stage/comparison.json" >"$stage/report.md" || return $?
-  fi
-  sh "$scripts/publish-run.sh" "$snapshot_root" "$run_id" "$stage" >/dev/null || return $?
-}
-
-publish_weekly_run baseline 2026-08-21T12:00:00Z
-printf '%s\n' 'Baseline published.'
-bzr bug update "$bug_id" --status IN_PROGRESS --whiteboard 'blocked: parser owner needed' >/dev/null
-publish_weekly_run comparison 2026-08-28T12:00:00Z
-jq '{newly_resolved, transitions, stale_crossed, attention_unchanged}' \
-  "$snapshot_root/latest/comparison.json"
-```
-
+1. Create `tools/record-demo-tests.sh`. It copies `record-demo.sh` and
+   `run-weekly-status-demo.sh` into a sandbox, puts stub `bzr` (seeding, dependency discovery,
+   `query show`/`query run` with bug 1's state in `$FAKE_STATE`, `bug update` touching it,
+   `--rep-platform` exiting 2), `asciinema` (writes `$FAKE_CAST`; exits `$FAKE_CHILD_EXIT` only
+   with `--return`), `agg` (writes a partial file and exits 1 under `FAKE_AGG_FAIL=1`), and
+   `curl` on `PATH`, and runs: for each of `''`, `--weekly-status`, `dependency-analysis`, four
+   failure cases (child exit 7, agg failure, cast containing `http://bugzilla.invalid`, cast
+   containing `BZR_API_KEY`) asserting nonzero exit, the four published files unchanged, and no
+   `.bzr-*` temporary, then a success asserting that only the mode's own files changed. It then
+   copies `content/skills/bzr-weekly-status/scripts` with mode 0644 and runs the driver twice:
+   once expecting `runs/baseline` with the first-run sentence and a comparison whose transition
+   fields are `status`, `whiteboard`; once with `select-baseline.sh` replaced by `exit 3`,
+   expecting exit 3 and no `runs/`. It prints `record-demo tests: ok` or the failure count.
+2. Run it on main's scripts. Expected: exit 1; first messages
+   `FAIL: mode 'default': recorder failed on the success path` and
+   `weekly driver failed: ... scope-fingerprint.sh: Permission denied`.
+3. In `tools/record-demo.sh`: replace `--rep-platform PC` with `--platform PC`; add
+   `render_gif_atomically` after the `OUT_GIF` selection (mktemp beside the GIF, `agg` into it,
+   `chmod 0644`, `mv`; remove it and return 1 on any failure); in `--drive-weekly-status`, read
+   `WEEKLY_DEMO_WORKDIR`, `cd` to its `project/`, run each displayed command from an argv, and
+   replace the install table with one summary line; in the dependency arm, record into
+   `mktemp -d docs/assets/.bzr-dependency-analysis-publish.XXXXXX`, scan the staged cast, render
+   with `render_gif_atomically`, then `mv` the cast; in the orchestrator, keep the `mktemp` and
+   `pwd -P` spellings of the work directory, create `project/`, export `WEEKLY_DEMO_WORKDIR` for
+   the weekly mode, run `asciinema rec --return` from `REPO_ROOT` with
+   `bash tools/record-demo.sh --drive[-weekly-status] <bug>`, scan the cast for `BZ_URL`, both
+   work-directory spellings, `REPO_ROOT`, `API_KEY`, and `BZR_API_KEY`, then render through
+   `render_gif_atomically`. In `Makefile` `check-shell`, add `bash tools/record-demo-tests.sh`
+   after `bash tools/functional-phase-tests.sh`.
+4. Rewrite `tools/run-weekly-status-demo.sh` around `fingerprint_definition QUERY_JSON
+   DEFINITION` and `publish_weekly_run RUN_ID CREATED_AT`, following the installed SKILL.md
+   steps 2, 3 and 5 with every helper run through `sh` and every failure returned explicitly.
 5. Run `bash tools/record-demo-tests.sh`. Expected: `record-demo tests: ok`.
 6. Break each guarded behavior once, run the test, and restore: drop `--return` from the
    default arm; render to `"$gif"` instead of `"$pending"`; record the dependency cast onto
@@ -565,7 +169,8 @@ Verification:
 
 Steps:
 
-1. With podman removed from `PATH` (Docker only): `cargo build --release`, then
+1. With a working container runtime (`container_runtime` prefers podman; on a host whose
+   podman CLI is broken, remove it from `PATH`): `cargo build --release`, then
    `make functional-stop && make functional-start`.
 2. Run `bash "$PWD/tools/record-demo.sh"`. Expected: exit 0 and the privacy-scan line; then
    `git restore docs/assets/bzr-demo.gif` (not re-committed).
