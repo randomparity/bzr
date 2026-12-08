@@ -736,8 +736,8 @@ impl CreateFailure {
     }
 
     /// A sub-step failure: the bug (`bug_id`) was filed but `step`
-    /// (`"comment"`/`"attachment"`) failed; `file` names the attachment when
-    /// applicable.
+    /// (`"comment"`/`"attachment"`/`"comment_tags"`) failed; `file` names the
+    /// attachment when applicable.
     pub fn sub_step(
         index: usize,
         bug_id: u64,

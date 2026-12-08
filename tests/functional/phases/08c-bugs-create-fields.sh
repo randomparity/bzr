@@ -215,6 +215,34 @@ printf '%s' '{"product":"FuncTestProd","component":"Backend","summary":"no desc 
 run_bzr bug create --from-json "$_FJ/comment-tag-no-desc.json"
 if assert_exit_code 7 && assert_stderr_contains "--comment-tag"; then test_pass; fi
 
+# #1222: a failed initial-comment tag after a successful create is reported in
+# the batch result as step `comment_tags`, and the published
+# batch-create-result schema admits that step while still closing the enum.
+test_begin "bug-create-from-json-array-comment-tags-failure-matches-schema" "bug create --from-json array comment_tags failure matches published schema"
+# Bugzilla caps a comment tag at 24 characters, so the server rejects this
+# 30-character tag only after the bug itself has been filed.
+printf '[{"product":"FuncTestProd","component":"Backend","summary":"fj tag failure","op_sys":"Linux","platform":"PC","description":"d","comment_tags":["%s"]}]' \
+    "tagtoolongtagtoolongtagtoolong" >"$_FJ/comment-tag-fail.json"
+run_bzr bug create --from-json "$_FJ/comment-tag-fail.json"
+if assert_exit_code 11 && assert_json '.created | length' "1" &&
+    assert_json '.failed | length' "1" &&
+    assert_json '.failed[0].step' "comment_tags" &&
+    assert_json '.failed[0].bug_id == .created[0]' "true"; then
+    cp "$BZR_STDOUT" "$_FJ/comment-tag-fail-result.json"
+    run_bzr_raw schema batch-create-result
+    if assert_success; then
+        if jq -e --slurpfile result "$_FJ/comment-tag-fail-result.json" '
+            .properties.failed.items.properties.step.enum as $steps
+            | all($result[0].failed[]; .step as $step | $steps | index($step) != null)
+                and ($steps | index("bogus_step")) == null
+        ' "$BZR_STDOUT" >/dev/null; then
+            test_pass
+        else
+            test_fail "published batch-create-result step enum does not admit the live comment_tags failure"
+        fi
+    fi
+fi
+
 test_begin "bug-update-clears-existing-flag" "bug update clears an existing flag with the X status"
 run_bzr bug update "$FID" --flag 'bzr-bug-reviewX'
 if assert_success; then
