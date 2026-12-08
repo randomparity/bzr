@@ -18,9 +18,10 @@ Applies on Unix when bzr's process group owned the terminal foreground at helper
   helper stopped with that signal, otherwise SIGTSTP. The shell reports a stopped job.
 - **Resume.** When bzr continues and its group owns the foreground, it gives the foreground
   to the helper group, then sends the helper group SIGCONT. Continued without the foreground
-  (`bg`), it only sends SIGCONT; a helper group leader that reads the terminal then stops with
-  SIGTTIN and the job stops again with SIGTTIN. A prompt read by a helper's descendant keeps
-  waiting in the background until the deadline (failure model 3).
+  (`bg`), it only sends SIGCONT. A terminal read by any process in the helper group sends that
+  group SIGTTIN, so the group leader stops and the job stops again with SIGTTIN. Only when the
+  leader ignores, blocks or catches SIGTTIN does a descendant's prompt keep waiting in the
+  background until the deadline (failure model 3).
 - **Deadline.** Only the interval bzr spends stopped by its own Suspend signal is excluded from
   the 30-second deadline; any other stop of bzr's job counts.
 - **Failure.** An error while coordinating terminates the helper group (as the timeout path
