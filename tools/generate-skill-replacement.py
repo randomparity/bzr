@@ -42,6 +42,12 @@ def macos_preflight() -> str:
     )
 
 
+def mount_boundary() -> str:
+    return (
+        (ROOT / "src/skills/mount_boundary.sh").read_text(encoding="utf-8").rstrip("\n")
+    )
+
+
 def render_shell() -> str:
     lines = ["replacement_next() {", '  case "$1:$2" in']
     for state, outcome, dest in edges():
@@ -55,6 +61,8 @@ def render_shell() -> str:
             macos_preflight(),
             "MACOS_STAGING_ACL",
             "}",
+            "",
+            mount_boundary(),
         ]
     )
     return "\n".join(lines) + "\n"
@@ -75,6 +83,12 @@ def render_powershell() -> str:
             "function Get-MacStagingAclProgram {",
             "    @'",
             macos_preflight(),
+            "'@",
+            "}",
+            "",
+            "function Get-MountBoundaryProgram {",
+            "    @'",
+            mount_boundary(),
             "'@",
             "}",
         ]
