@@ -430,6 +430,11 @@ fn api_key_preview_lookahead_ignores_keys_below_the_bare_minimum() {
 #[test]
 fn redact_api_key_allocates_only_its_result_on_clean_text() {
     let clean = "HTTP 500: internal server error while processing the request";
+    // Warm the thread-locals first: on targets whose std keeps TLS destructors in a
+    // Rust `Vec`, first-touch registration would otherwise be counted here.
+    let _ = redact_api_key(clean);
+    let (_, empty) = crate::test_alloc::allocations_during(|| redact_api_key(""));
+    assert_eq!(empty, 0, "empty text");
     let (_, without_key) = crate::test_alloc::allocations_during(|| redact_api_key(clean));
     assert_eq!(without_key, 1, "clean text without an active key");
     let _guard = active_api_key_test_guard(Some("configured-secret"));
@@ -470,6 +475,8 @@ fn redact_credentials_borrows_text_without_credentials() {
     ));
 }
 
+/// `redact_api_key` as of 9def9fce, the oracle for the #1034 allocation refactor.
+/// A deliberate change to redaction semantics updates or retires this copy with it.
 fn pre_change_redact_api_key(msg: &str) -> String {
     fn marked(msg: &str, marker: &str) -> String {
         let mut out = String::with_capacity(msg.len());

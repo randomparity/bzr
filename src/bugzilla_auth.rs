@@ -165,10 +165,9 @@ fn ends_api_key_value(c: char) -> bool {
 /// error bodies (`BzrError::HttpStatus`), and an error page from a proxy or
 /// `CGI::Carp` typically echoes the request URI more than once.
 fn redact_marked_api_key(msg: &str, marker: &str) -> Option<String> {
-    let first = msg.find(marker)?;
+    let mut next = Some(msg.find(marker)?);
     let mut out = String::with_capacity(msg.len());
     let mut rest = msg;
-    let mut next = Some(first);
     while let Some(idx) = next {
         out.push_str(&rest[..idx + marker.len()]);
         out.push_str("[REDACTED]");
@@ -203,7 +202,8 @@ fn redact_credentials(msg: &str) -> Cow<'_, str> {
 /// Values after each marker in [`CREDENTIAL_MARKERS`] become `[REDACTED]`, as does
 /// every occurrence of the active bare key of at least `MIN_BARE_KEY_LEN` bytes.
 /// A string with neither is returned byte-for-byte unchanged at the cost of the
-/// returned `String` alone, and re-running the function over its own output is a no-op.
+/// returned `String` alone. Re-running the marker redaction over its own output
+/// is a no-op.
 pub(crate) fn redact_api_key(msg: &str) -> String {
     redact_credentials(msg).into_owned()
 }
