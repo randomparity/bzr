@@ -9,6 +9,12 @@ Use this read-only workflow when the user asks for dependency structure, blocker
 parallel groups, or stale dependency evidence. It collects one bounded snapshot, analyzes only that
 snapshot, and renders safe local text artifacts. It does not change Bugzilla.
 
+Use Python 3.9 or newer; these programs use only its standard library. The scripts ship with
+the skill through `bzr skills install` and need no separate download or Python package install.
+Set `SKILL_ROOT` below to this installed skill's absolute directory, independent of the report
+project's working directory. Collection needs `bzr` and Bugzilla access; analysis and rendering
+of existing evidence can run offline.
+
 ## Resolve the policy before retrieval
 
 Ask for the server and scope, direction (`depends_on`, `blocks`, or `both`), resolved statuses,
