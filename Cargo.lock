@@ -2791,6 +2791,8 @@ dependencies = [
  "bzr",
  "clap",
  "clap_mangen",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]
