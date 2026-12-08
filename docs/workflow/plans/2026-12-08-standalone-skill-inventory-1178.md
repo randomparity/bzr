@@ -1,7 +1,7 @@
 # Standalone installers install the payload's skill inventory (#1178) — implementation plan
 
 Goal: both standalone installers install and plan the payload-derived inventory, and list and
-uninstall the discovered skills of each destination (ADR 0152), replacing the fixed six-name lists.
+uninstall the discovered skills of each destination (ADR 0154), replacing the fixed six-name lists.
 
 Architecture: each script gains a name rule, a payload inventory that rejects malformed entries,
 and a per-destination discovery that applies the binary's sentinel reader. Install and dry-run
@@ -11,7 +11,7 @@ and mount code stay untouched.
 Tech stack: POSIX sh (shellcheck, `shfmt -i 2`), PowerShell 5.1 and 7, bash functional phase.
 
 Spec: `docs/workflow/specs/2026-12-08-standalone-skill-inventory-1178-design.md`.
-ADR: `docs/adr/0152-standalone-skill-inventory-from-payload.md`.
+ADR: `docs/adr/0154-standalone-skill-inventory-from-payload.md`.
 
 This plan implements the recommended options P1-A, P2-A, P3-A. A different operator decision
 revises the affected task before the build.
@@ -78,7 +78,7 @@ valid_skill_name() {
   esac
 }
 
-# Set SKILLS to the payload's skills (ADR 0152); die on any entry that is not one.
+# Set SKILLS to the payload's skills (ADR 0154); die on any entry that is not one.
 payload_skills() {
   SKILLS=""
   for entry in "$SKILLS_SRC"/*; do
@@ -239,7 +239,7 @@ Verification:
 - ADR 0145 banner: task-test-not-applicable — an append-only Status line with no reader.
 
 Steps: add the test with a unique semantic ID (`make check-functional-test-ids`); add to ADR 0145
-Status `> **Partially superseded by [0152](0152-standalone-skill-inventory-from-payload.md)**
+Status `> **Partially superseded by [0154](0154-standalone-skill-inventory-from-payload.md)**
 (2026-12-08): the standalone six-core-skill selection`; run `make skills-test < /dev/null` and
 `make functional-test-all`; commit `test(skills): check standalone and binary inventory parity`.
 
