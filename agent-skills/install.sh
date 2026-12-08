@@ -15,6 +15,7 @@ TMP_FETCH_DIR=""
 AGENTS_LOCK_HELD=0
 CLAUDE_LOCK_HELD=0
 SOURCE_COMMIT_OVERRIDE=""
+MOUNT_TABLE=/proc/self/mountinfo
 
 AGENT=""
 DRY_RUN=0
@@ -296,6 +297,22 @@ inspect_candidate() {
     ;;
   *) replacement_error "REFUSE $1: target is a $kind" ;;
   esac
+  if [ "$state:$kind:$outcome" = inspect:directory:ok ] && ! mount_free "$1"; then
+    outcome=failed
+    replacement_error "REFUSE $1: cannot establish mount-free ownership: $reason"
+  fi
+}
+
+# Return 0 when nothing below $1 belongs to another mount; otherwise set reason (ADR 0149).
+mount_free() {
+  if ! boundary=$(mount_boundary "$1" "$MOUNT_TABLE"); then
+    reason="cannot inspect mounts below $1"
+    return 1
+  fi
+  [ -z "$boundary" ] && return 0
+  reason="'${boundary%%
+*}' is on another mount"
+  return 1
 }
 
 # mv treats an existing directory as a parent. Check the exact name immediately
@@ -364,6 +381,16 @@ remove_entry() {
   fi
 }
 
+# The replacement already committed, so a retained backup is reported, never deleted.
+discard_detached() {
+  if mount_free "$aside"; then
+    remove_entry "$aside"
+  else
+    outcome=failed
+    replacement_error "replacement committed; retained previous skill at '$aside': $reason; unmount or move it, then remove the directory"
+  fi
+}
+
 replacement_operation() {
   case "$state" in
   inspect) inspect_candidate "$target" ;;
@@ -373,7 +400,7 @@ replacement_operation() {
   restore) move_entry "$aside" "$target" ;;
   clean_stage) remove_entry "$stage" ;;
   inherit_new | inherit_old) outcome=ok ;;
-  discard_aside) remove_entry "$aside" ;;
+  discard_aside) discard_detached ;;
   *)
     outcome=unknown
     replacement_error "unrecognized replacement operation"
@@ -671,12 +698,24 @@ uninstall_skill() {
     printf 'uninstall: skip %s: foreign folder (no sentinel)\n' "$target"
     return 0
   fi
+  if ! mount_free "$target"; then
+    printf 'uninstall: REFUSE %s: cannot establish mount-free ownership: %s\n' "$target" "$reason" >&2
+    return 1
+  fi
   aside="$dest/.bzr-skill.rm.$skill.$$"
   mv "$target" "$aside" || {
     printf 'uninstall: ERROR moving %s\n' "$target" >&2
     return 1
   }
-  rm -rf "$aside"
+  if ! mount_free "$aside"; then
+    printf 'uninstall: ERROR retained %s: %s; unmount or move it, then remove the directory\n' \
+      "$aside" "$reason" >&2
+    return 1
+  fi
+  if ! rm -rf "$aside"; then
+    printf 'uninstall: ERROR retained %s: removal failed; remove the directory\n' "$aside" >&2
+    return 1
+  fi
   printf 'uninstall: removed %s\n' "$target"
 }
 
