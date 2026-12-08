@@ -132,20 +132,29 @@ if assert_success && assert_json '.action' "dry-run"; then test_pass; fi
 # The preview is offline: an unreachable inline URL and no credential must still succeed.
 # JSON is checked on the projected `.data` (18a owns the envelope version); NDJSON must be
 # exactly one bare record holding the same object.
+_preview_equals() {
+    local expected=$1 actual
+    actual=$(jq -cS . "$BZR_STDOUT" 2>/dev/null)
+    if [[ "$actual" != "$expected" ]]; then
+        test_fail "preview = '$actual', expected '$expected'"
+        return 1
+    fi
+}
+
 _external_bug_preview_matches() {
-    local verb=$1
-    local -x EXPECTED_PREVIEW=$2
+    local verb=$1 expected
+    expected=$(jq -cS . <<<"$2")
     shift 2
     run_bzr --server-url http://127.0.0.1:1 --dry-run bug external-bug "$verb" "$@"
     assert_success || return 1
     assert_raw_json 'keys | join(",")' "data,schema_version" || return 1
-    assert_json '. == ($ENV.EXPECTED_PREVIEW | fromjson)' true || return 1
+    _preview_equals "$expected" || return 1
     run_bzr_raw --server-url http://127.0.0.1:1 --output ndjson --dry-run \
         bug external-bug "$verb" "$@"
     assert_success || return 1
     assert_ndjson_line_count 1 || return 1
     assert_raw_json 'has("schema_version")' false || return 1
-    assert_json '. == ($ENV.EXPECTED_PREVIEW | fromjson)' true
+    _preview_equals "$expected"
 }
 
 test_begin "dry-run-external-bug-offline" "preview external bug verbs without credentials"
