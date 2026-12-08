@@ -88,6 +88,7 @@ jobs:
           for version in bz50 bz52 bz53; do
             BZR_BZ_VERSION="$version" bash -c '
               source tests/functional/lib.sh
+              source tests/functional/compare-lib.sh
               if runtime=$(container_runtime); then
                 pybz_sidecar_stop "$runtime" || true
               fi

@@ -135,7 +135,7 @@ impl BugzillaClient {
         }
         let response = crate::http::send_with_retry_budget(
             builder,
-            method.as_ref(),
+            method.as_ref().is_some_and(Method::is_safe),
             self.retry_max,
             async |request| self.send_raw(request, label, &mut alternate_key).await,
         )

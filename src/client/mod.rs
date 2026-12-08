@@ -247,7 +247,8 @@ impl BugzillaClient {
                  overriding configured header auth for XML-RPC calls"
             );
         }
-        let xmlrpc = XmlRpcClient::new(http.clone(), base_url, credential);
+        let mut xmlrpc = XmlRpcClient::new(http.clone(), base_url, credential);
+        xmlrpc.set_retry_max(retry_max);
         let strict_xmlrpc = Box::new(XmlRpcClient::new(strict_http.clone(), base_url, credential));
 
         tracing::debug!(base_url, ?auth_method, %api_mode, "created Bugzilla client");
@@ -329,6 +330,7 @@ impl BugzillaClient {
     #[cfg(test)]
     pub(crate) fn set_retry_max(&mut self, n: u32) {
         self.retry_max = n;
+        self.xmlrpc.set_retry_max(n);
     }
 
     pub(super) fn url(&self, path: &str) -> String {

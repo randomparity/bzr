@@ -242,22 +242,22 @@ pub(crate) fn backoff_delay(attempt: u32, retry_after: Option<Duration>) -> Dura
 /// Run `attempt` under the transient-retry policy and return the last
 /// response without checking its status.
 ///
-/// A response is retried for 429/5xx only when `method` is safe: neither status
-/// proves a write was not applied, and bzr's PUT `Bug.update` is not
-/// effect-idempotent (#1016). A transport error is retried per
-/// [`should_retry_transport`]. An unknown method is unsafe. A builder whose
+/// A response is retried for 429/5xx only when the caller says replay is
+/// `safe`: neither status proves a write was not applied, and bzr's PUT
+/// `Bug.update` is not effect-idempotent (#1016). REST derives `safe` from the
+/// HTTP method, XML-RPC from its method name (ADR 0153). A transport error is
+/// retried per [`should_retry_transport`]. A builder whose
 /// body cannot be cloned gets one attempt. `retry_max` counts retries, so `0`
 /// means exactly one attempt.
 pub(crate) async fn send_with_retry_budget<F>(
     builder: reqwest::RequestBuilder,
-    method: Option<&reqwest::Method>,
+    safe: bool,
     retry_max: u32,
     mut attempt: F,
 ) -> crate::error::Result<reqwest::Response>
 where
     F: AsyncFnMut(reqwest::RequestBuilder) -> crate::error::Result<reqwest::Response>,
 {
-    let safe = method.is_some_and(reqwest::Method::is_safe);
     let mut retries: u32 = 0;
     loop {
         let Some(this) = builder.try_clone() else {

@@ -11,16 +11,13 @@ _DA_SKILL_ROOT_CANONICAL=$(cd "$_DA_SKILL_ROOT" && pwd -P)
 _DA_COLLECT="$_DA_SKILL_ROOT/scripts/collect.py"
 _DA_ANALYZE="$_DA_SKILL_ROOT/scripts/analyze.py"
 _DA_RENDER="$_DA_SKILL_ROOT/scripts/render.py"
-_DA_CYCLE="$_DA_SKILL_ROOT/tests/fixtures/cycle.collection.json"
+_DA_CYCLE="$_DA_SKILL_ROOT/reference/cycle.collection.json"
 _DA_PRESENTATION_TEMPLATE="$_DA_SKILL_ROOT/reference/presentation-report.md"
-_DA_PRESENTATION_ANALYSIS="$_DA_SKILL_ROOT/tests/fixtures/presentation.analysis.json"
-_DA_PRESENTATION_HTML="$_DA_SKILL_ROOT/tests/fixtures/presentation.expected.html"
-_DA_PRESENTATION_TEST="$_DA_SKILL_ROOT/tests/test_presentation.py"
+_DA_PRESENTATION_TEST="$REPO_ROOT/content/skills/bzr-dependency-analysis/tests/test_presentation.py"
 _DA_PM_SAFETY="$SKILLS_PROJECT/.agents/skills/bzr-project-manager-reporting/reference/artifact-safety.md"
 _DA_PATHS_OK=1
 for _DA_PATH in "$_DA_COLLECT" "$_DA_ANALYZE" "$_DA_RENDER" "$_DA_CYCLE" \
-  "$_DA_PRESENTATION_TEMPLATE" "$_DA_PRESENTATION_ANALYSIS" \
-  "$_DA_PRESENTATION_HTML" "$_DA_PRESENTATION_TEST"; do
+  "$_DA_PRESENTATION_TEMPLATE"; do
   _DA_PATH_CANONICAL=$(cd "$(dirname "$_DA_PATH")" && pwd -P)/$(basename "$_DA_PATH")
   case "$_DA_PATH_CANONICAL" in
   "$_DA_SKILL_ROOT_CANONICAL"/*) ;;
@@ -61,9 +58,8 @@ fi
 
 test_begin "installed-presentation-contract-preserves-safe-partial-evidence" "installed presentation contract preserves safe partial evidence"
 if [[ $_DA_PATHS_OK -eq 1 ]] && [[ -f $_DA_PRESENTATION_TEMPLATE ]] &&
-  [[ -f $_DA_PRESENTATION_ANALYSIS ]] && [[ -f $_DA_PRESENTATION_HTML ]] &&
-  [[ -f $_DA_PRESENTATION_TEST ]] && [[ -f $_DA_PM_SAFETY ]] &&
-  python3 "$_DA_PRESENTATION_TEST"; then
+  [[ -f $_DA_PM_SAFETY ]] &&
+  BZR_DEPENDENCY_TEST_RENDERER="$_DA_RENDER" python3 "$_DA_PRESENTATION_TEST"; then
   test_pass
 else
   test_fail "installed presentation contract or safe partial fixture is unavailable"
@@ -870,7 +866,7 @@ unset _DA_INACCESSIBLE_OK _DA_INACCESSIBLE_POLICY _DA_LEFT _DA_MARKER
 unset _DA_MISSING _DA_MISSING_ALIAS _DA_MISSING_ANALYSIS _DA_MISSING_COLLECTION _DA_MISSING_OK
 unset _DA_MISSING_POLICY _DA_PATH _DA_PATH_CANONICAL _DA_PATHS_OK _DA_PIPELINE_OK
 unset _DA_POLICY _DA_PUBLIC_DEFAULT_ASSIGNEE _DA_RENDER _DA_REPORT
-unset _DA_POLICY_SECRET
+unset _DA_POLICY_SECRET _DA_PRESENTATION_TEMPLATE _DA_PRESENTATION_TEST
 unset _DA_PRODUCTION_POLICY _DA_PRODUCTION_POLICY_COLLECTION
 unset _DA_PRODUCTION_POLICY_FAILURE _DA_PRODUCTION_POLICY_FAILURE_ERROR
 unset _DA_PRODUCTION_POLICY_FAILURE_EXIT _DA_PRODUCTION_POLICY_OK

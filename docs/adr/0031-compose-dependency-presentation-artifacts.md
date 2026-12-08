@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Accepted. The installed-payload requirement for the presentation fixture pair and structural
+test is superseded by [ADR 0151](0151-checkout-only-skill-test-assets.md) (2026-12-08).
 
 ## Context
 

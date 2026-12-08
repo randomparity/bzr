@@ -224,7 +224,7 @@ the fixture-only cycle proof instead of attempting to create a live cycle:
 
 ```sh
 python3 "$SKILL_ROOT/scripts/analyze.py" \
-  --input "$SKILL_ROOT/tests/fixtures/cycle.collection.json" \
+  --input "$SKILL_ROOT/reference/cycle.collection.json" \
   --allow-partial \
   --output "$ANALYSIS"
 ```

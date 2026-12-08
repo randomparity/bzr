@@ -36,50 +36,17 @@ SKILLS_EXPECTED=(
 
 DEPENDENCY_ANALYSIS_PAYLOAD=(
   SKILL.md
+  reference/cycle.collection.json
   reference/presentation-report.md
   scripts/analyze.py
   scripts/collect.py
   scripts/render.py
-  tests/fixtures/alias-collapse.expected.json
-  tests/fixtures/alias-collapse.policy.json
-  tests/fixtures/branch.analysis.json
-  tests/fixtures/branch.collection.json
-  tests/fixtures/cross-server.analysis.json
-  tests/fixtures/cross-server.collection.json
-  tests/fixtures/cycle.analysis.json
-  tests/fixtures/cycle.collection.json
-  tests/fixtures/diamond.analysis.json
-  tests/fixtures/diamond.collection.json
-  tests/fixtures/empty-partial.analysis.json
-  tests/fixtures/empty-partial.collection.json
-  tests/fixtures/hostile.analysis.json
-  tests/fixtures/hostile.expected.md
-  tests/fixtures/hostile.expected.mmd
-  tests/fixtures/inaccessible.analysis.json
-  tests/fixtures/inaccessible.collection.json
-  tests/fixtures/missing.analysis.json
-  tests/fixtures/missing.collection.json
-  tests/fixtures/presentation.analysis.json
-  tests/fixtures/presentation.expected.html
-  tests/fixtures/recording_runner.py
-  tests/fixtures/resolved.analysis.json
-  tests/fixtures/resolved.collection.json
-  tests/fixtures/stale.analysis.json
-  tests/fixtures/stale.collection.json
-  tests/skill-contract.sh
-  tests/test_analyze.py
-  tests/test_collect.py
-  tests/test_presentation.py
-  tests/test_render.py
 )
 
 RELEASE_READINESS_PAYLOAD=(
   SKILL.md
   reference/eval-cases.md
   reference/report-template.md
-  tests/fixtures/release-bugs.json
-  tests/fixtures/release-report.expected.md
-  tests/run.sh
 )
 
 PROJECT_MANAGER_REPORTING_PAYLOAD=(
@@ -88,7 +55,6 @@ PROJECT_MANAGER_REPORTING_PAYLOAD=(
   assets/demo-report.md
   reference/artifact-safety.md
   reference/report-template.md
-  tests/run.sh
 )
 
 test_begin "skills-install-populates-both-project-layouts" "skills install populates both project layouts"
@@ -233,6 +199,15 @@ if [[ $_PM_INSTALLED_OK -eq 1 ]]; then
 else
   test_fail "installed project-manager reporting payload did not match the embedded contract"
 fi
+
+test_begin "skills-install-excludes-repository-test-directories" "skills install excludes repository test directories"
+if _SKILLS_TEST_DIRS=$(find "$SKILLS_PROJECT/.agents/skills" "$SKILLS_PROJECT/.claude/skills" \
+  -mindepth 2 -maxdepth 2 -type d -name tests -print) && [[ -z $_SKILLS_TEST_DIRS ]]; then
+  test_pass
+else
+  test_fail "unexpected repository test directories: $_SKILLS_TEST_DIRS"
+fi
+unset _SKILLS_TEST_DIRS
 
 test_begin "skills-install-idempotently-replaces-an-owned-skill" "skills install idempotently replaces an owned skill"
 printf '\nlocal stale marker\n' >>"$SKILLS_PROJECT/.agents/skills/bzr-reference/SKILL.md"
@@ -416,8 +391,9 @@ else
 fi
 
 test_begin "installed-cycle-fixture-analyzes-and-renders-deterministically" "installed cycle fixture analyzes and renders deterministically"
-_DA_CYCLE_COLLECTION="$_DA_INSTALLED_ROOT/tests/fixtures/cycle.collection.json"
-_DA_CYCLE_EXPECTED="$_DA_INSTALLED_ROOT/tests/fixtures/cycle.analysis.json"
+_DA_TEST_FIXTURES="$REPO_ROOT/content/skills/bzr-dependency-analysis/tests/fixtures"
+_DA_CYCLE_COLLECTION="$_DA_INSTALLED_ROOT/reference/cycle.collection.json"
+_DA_CYCLE_EXPECTED="$_DA_TEST_FIXTURES/cycle.analysis.json"
 _DA_CYCLE_ANALYSIS="$FUNC_CONFIG_DIR/dependency-cycle.analysis.json"
 _DA_CYCLE_REPORT="$FUNC_CONFIG_DIR/dependency-cycle.md"
 _DA_CYCLE_DIAGRAM="$FUNC_CONFIG_DIR/dependency-cycle.mmd"
@@ -440,9 +416,9 @@ else
 fi
 
 test_begin "installed-collector-replay-feeds-installed-analyzer-and-renderers" "installed collector replay feeds installed analyzer and renderers"
-_DA_REPLAY_POLICY="$_DA_INSTALLED_ROOT/tests/fixtures/alias-collapse.policy.json"
-_DA_REPLAY_EXPECTED="$_DA_INSTALLED_ROOT/tests/fixtures/alias-collapse.expected.json"
-_DA_REPLAY_RUNNER="$_DA_INSTALLED_ROOT/tests/fixtures/recording_runner.py"
+_DA_REPLAY_POLICY="$_DA_TEST_FIXTURES/alias-collapse.policy.json"
+_DA_REPLAY_EXPECTED="$_DA_TEST_FIXTURES/alias-collapse.expected.json"
+_DA_REPLAY_RUNNER="$_DA_TEST_FIXTURES/recording_runner.py"
 _DA_REPLAY_SCENARIO="$FUNC_CONFIG_DIR/dependency-replay.scenario.json"
 _DA_REPLAY_LOG="$FUNC_CONFIG_DIR/dependency-replay.commands.ndjson"
 _DA_REPLAY_COLLECTION="$FUNC_CONFIG_DIR/dependency-replay.collection.json"
@@ -482,7 +458,6 @@ jq -n '{
   }]
 }' >"$_DA_REPLAY_SCENARIO"
 _DA_REPLAY_OK=1
-chmod u+x "$_DA_REPLAY_RUNNER" || _DA_REPLAY_OK=0
 BZR_DEPENDENCY_RUNNER_SCENARIO="$_DA_REPLAY_SCENARIO" \
   BZR_DEPENDENCY_RUNNER_LOG="$_DA_REPLAY_LOG" \
   python3 "$_DA_INSTALLED_ROOT/scripts/collect.py" \
@@ -527,7 +502,7 @@ unset _DA_CYCLE_DIAGRAM _DA_CYCLE_EXPECTED _DA_CYCLE_REPORT _DA_INSTALLED_EXPECT
 unset _DA_INSTALLED_OK _DA_INSTALLED_PATHS _DA_INSTALLED_ROOT _DA_LAYOUT _DA_LAYOUT_ROOT
 unset _DA_REPLAY_ANALYSIS _DA_REPLAY_COLLECTION _DA_REPLAY_DIAGRAM
 unset _DA_REPLAY_EXPECTED _DA_REPLAY_LOG _DA_REPLAY_OK _DA_REPLAY_POLICY
-unset _DA_REPLAY_REPORT _DA_REPLAY_RUNNER _DA_REPLAY_SCENARIO
+unset _DA_REPLAY_REPORT _DA_REPLAY_RUNNER _DA_REPLAY_SCENARIO _DA_TEST_FIXTURES
 unset RELEASE_READINESS_PAYLOAD _RR_INSTALLED_EXPECTED _RR_INSTALLED_OK
 unset _RR_INSTALLED_PATHS _RR_LAYOUT _RR_LAYOUT_ROOT
 

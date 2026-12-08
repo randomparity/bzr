@@ -1,10 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::error::{BzrError, Result};
-use crate::types::bug::{
-    partition_filters, Bug, ExternalBugMutation, SearchParams, BUG_SEARCH_DEFAULT_FIELDS,
-    FIELD_MAPPINGS,
-};
+use crate::types::bug::{Bug, ExternalBugMutation, NormalizedBugSearch};
 use crate::xmlrpc::protocol::Value;
 use crate::xmlrpc::protocol::XmlRpcClient;
 use crate::xmlrpc::resources::mappers::{
@@ -98,52 +95,54 @@ impl XmlRpcClient {
         Ok(())
     }
 
-    pub async fn search_bugs(&self, params: &SearchParams) -> Result<Vec<Bug>> {
-        if params.has_quicksearch() {
+    pub async fn search_bugs(&self, search: &NormalizedBugSearch<'_>) -> Result<Vec<Bug>> {
+        if search.has_quicksearch() {
             return Err(BzrError::input(
                 "quicksearch requires REST API; use --api rest".into(),
             ));
         }
-        validate_role_negations(params)?;
         let mut rpc_params = BTreeMap::new();
-
-        // Multi-value Vec fields: positive values sent as XML-RPC arrays,
-        // negated values sent as fN/oN/vN boolean chart params.
-        add_vec_filters(&mut rpc_params, params);
-
-        // Single-value Option fields
-        let option_fields: &[(&str, &Option<String>)] = &[
-            ("cc", &params.cc),
-            ("alias", &params.alias),
-            ("summary", &params.summary),
-            ("savedsearch", &params.saved_search),
-            ("creation_time", &params.creation_time),
-            ("last_change_time", &params.last_change_time),
-        ];
-        for &(key, value) in option_fields {
-            if let Some(ref v) = *value {
-                rpc_params.insert(key.into(), Value::from(v.as_str()));
-            }
+        for filter in &search.positive {
+            let values = filter
+                .values
+                .iter()
+                .map(|value| Value::from(*value))
+                .collect();
+            rpc_params.insert(filter.key.into(), Value::Array(values));
         }
-
-        if !params.id.is_empty() {
-            let ids: Vec<Value> = params
-                .id
+        for (term, n) in search.charts.iter().zip(1u32..) {
+            rpc_params.insert(format!("f{n}"), Value::from(term.field));
+            rpc_params.insert(format!("o{n}"), Value::from(term.operator));
+            rpc_params.insert(format!("v{n}"), Value::from(term.value));
+        }
+        for &(key, value) in &search.scalar_filters {
+            rpc_params.insert(key.into(), Value::from(value));
+        }
+        if let Some(order) = search.order {
+            rpc_params.insert("order".into(), Value::from(order));
+        }
+        if !search.ids.is_empty() {
+            let ids: Vec<Value> = search
+                .ids
                 .iter()
                 .map(|id| xmlrpc_id(*id, "bug ID"))
                 .collect::<Result<_>>()?;
             rpc_params.insert("ids".into(), Value::Array(ids));
         }
-        if let Some(limit) = params.limit {
+        if let Some(limit) = search.limit {
             rpc_params.insert("limit".into(), Value::Int(i64::from(limit)));
         }
-        if let Some(offset) = params.offset {
+        if let Some(offset) = search.offset {
             rpc_params.insert("offset".into(), Value::Int(i64::from(offset)));
         }
-        if let Some(sharer_id) = params.sharer_id {
+        if let Some(sharer_id) = search.sharer_id {
             rpc_params.insert("sharer_id".into(), xmlrpc_id(sharer_id, "sharer ID")?);
         }
-        add_field_lists(&mut rpc_params, params);
+        add_field_lists(
+            &mut rpc_params,
+            Some(&search.include_fields),
+            search.exclude_fields.as_deref(),
+        );
 
         let result = self.call("Bug.search", rpc_params).await?;
         extract_bugs(&result)
@@ -165,9 +164,7 @@ impl XmlRpcClient {
         } else {
             rpc_params.insert("ids".into(), Value::Array(vec![Value::from(id)]));
         }
-        if include_fields.is_some() || exclude_fields.is_some() {
-            add_field_lists_for_get(&mut rpc_params, include_fields, exclude_fields);
-        }
+        add_field_lists(&mut rpc_params, include_fields, exclude_fields);
 
         let result = self.call("Bug.get", rpc_params).await?;
         let mut bugs = extract_bugs(&result)?;
@@ -181,88 +178,25 @@ impl XmlRpcClient {
     }
 }
 
-fn add_field_lists_for_get(
+/// Insert `include_fields`/`exclude_fields` as XML-RPC arrays; Bugzilla's
+/// XML-RPC API requires arrays where REST accepts comma-separated strings.
+fn add_field_lists(
     rpc_params: &mut BTreeMap<String, Value>,
     include_fields: Option<&str>,
     exclude_fields: Option<&str>,
 ) {
-    if let Some(include_fields) = include_fields {
-        let fields = include_fields
-            .split(',')
-            .map(|field| Value::from(field.trim()))
-            .collect();
-        rpc_params.insert("include_fields".into(), Value::Array(fields));
-    }
-    if let Some(exclude_fields) = exclude_fields {
-        let fields = exclude_fields
-            .split(',')
-            .map(|field| Value::from(field.trim()))
-            .collect();
-        rpc_params.insert("exclude_fields".into(), Value::Array(fields));
-    }
-}
-
-fn validate_role_negations(params: &SearchParams) -> Result<()> {
-    if let Some((flag, value)) = params.invalid_explicit_match_type() {
-        return Err(BzrError::input(format!(
-            "{flag} cannot be combined with negated value '{value}'; select a negating match type instead"
-        )));
-    }
-    let Some((flag, value)) = params.invalid_role_negation() else {
-        return Ok(());
-    };
-    Err(BzrError::input(format!(
-        "{flag} negation '{value}' must contain a role substring after '!'"
-    )))
-}
-
-fn add_vec_filters(rpc_params: &mut BTreeMap<String, Value>, params: &SearchParams) {
-    let mut chart_idx = 1u32;
-    for mapping in FIELD_MAPPINGS {
-        let (positive, negated) = partition_filters(params.get_field(mapping.field));
-        if let Some(match_type) = params.match_type_for(mapping.field) {
-            for value in params.get_field(mapping.field) {
-                rpc_params.insert(format!("f{chart_idx}"), Value::from(mapping.internal_name));
-                rpc_params.insert(format!("o{chart_idx}"), Value::from(match_type.as_str()));
-                rpc_params.insert(format!("v{chart_idx}"), Value::from(value.as_str()));
-                chart_idx += 1;
-            }
-            continue;
+    let lists = [
+        ("include_fields", include_fields),
+        ("exclude_fields", exclude_fields),
+    ];
+    for (key, list) in lists {
+        if let Some(list) = list {
+            let fields = list
+                .split(',')
+                .map(|field| Value::from(field.trim()))
+                .collect();
+            rpc_params.insert(key.into(), Value::Array(fields));
         }
-        if !positive.is_empty() {
-            let arr: Vec<Value> = positive.iter().map(|v| Value::from(*v)).collect();
-            rpc_params.insert(mapping.struct_field.into(), Value::Array(arr));
-        }
-        for v in negated {
-            rpc_params.insert(format!("f{chart_idx}"), Value::from(mapping.internal_name));
-            rpc_params.insert(
-                format!("o{chart_idx}"),
-                Value::from(mapping.negation_operator.as_str()),
-            );
-            rpc_params.insert(format!("v{chart_idx}"), Value::from(v));
-            chart_idx += 1;
-        }
-    }
-}
-
-fn add_field_lists(rpc_params: &mut BTreeMap<String, Value>, params: &SearchParams) {
-    // Bugzilla XML-RPC requires field lists as arrays; the REST API accepts CSV strings.
-    let include_fields = params
-        .include_fields
-        .as_deref()
-        .unwrap_or(BUG_SEARCH_DEFAULT_FIELDS);
-    let include_fields = include_fields
-        .split(',')
-        .map(|field| Value::from(field.trim()))
-        .collect();
-    rpc_params.insert("include_fields".into(), Value::Array(include_fields));
-
-    if let Some(exclude_fields) = params.exclude_fields.as_deref() {
-        let exclude_fields = exclude_fields
-            .split(',')
-            .map(|field| Value::from(field.trim()))
-            .collect();
-        rpc_params.insert("exclude_fields".into(), Value::Array(exclude_fields));
     }
 }
 

@@ -51,7 +51,7 @@ For installation and quick start, see [README.md](../README.md).
 | `--quiet` | Suppress command stdout, editor stdout and tracing logs. Errors still use stderr. |
 | `--api <MODE>` | Override preferred API transport: `rest`, `xmlrpc`, or `hybrid`. Some operations use transport-specific exceptions when one Bugzilla API cannot provide equivalent behavior. Auto-detected from server version if not set. |
 | `--timeout <SECS>` | Per-request timeout in seconds (default 30). Takes precedence over `BZR_TIMEOUT`. The 10s connect timeout is unaffected. |
-| `--retry <N>` | For cloneable requests in the REST retry loop, retry transient failures up to N times with exponential backoff honoring `Retry-After`. HTTP 429/5xx responses and read timeouts are retried only for safe reads (GET/HEAD): a write may already have been applied. Connect failures may retry any HTTP method; a later redirect/auth hop failure does not prove the original write was never received. Default 0 (disabled); max 10. The final response keeps its usual error type and details. |
+| `--retry <N>` | For cloneable requests in the shared REST and XML-RPC retry loop, retry transient failures up to N times with exponential backoff honoring `Retry-After`. HTTP 429/5xx responses and read timeouts are retried only for safe reads — REST GET/HEAD and the XML-RPC read methods `Bug.get`, `Bug.search`, `Bug.comments`, `Bug.attachments`, `Group.get`, and `Bugzilla.extensions` — because a write may already have been applied. Connect failures may retry any request; a later redirect/auth hop failure does not prove the original write was never received. Default 0 (disabled); max 10. The final response keeps its usual error type and details. |
 | `--progress <FORMAT>` | Emit structured progress events on stderr for long operations. `ndjson` streams newline-delimited JSON (`page`/`batch`/`done`, and `error` on failure) during `bug list`/`search --paginate`, `query run --paginate`, and `bug create`/`update --from-json` array form. stdout is unaffected; absent the flag stderr stays silent (or `-v` logs). Only `ndjson` is supported. Intended for non-verbose runs, since `-v` log lines interleave on the same stream. |
 | `--dry-run` | Preview a supported mutation without writing. Resolves and validates the request without calling the write API. JSON output includes `"action":"dry-run"` and command-specific preview details. Exits 0 on a valid request. See `bzr --help` for the complete list of supported commands, including the `bug external-bug` subcommands. On any other command it exits 7. `bug clone` still reads the source bug to build the preview. |
 | `-y, --yes` | Skip the confirmation prompt for a large batch mutation. A `bug update`/`resolve`/`close`/`reopen` or `attachment upload` targeting more than 10 bugs prompts for confirmation at an interactive terminal; `--yes` bypasses it. Non-interactive runs (piped stdin, agents) never prompt, so this is only needed in an interactive session. |
@@ -59,9 +59,16 @@ For installation and quick start, see [README.md](../README.md).
 | `-h, --help` | Print help |
 | `-V, --version` | Print version |
 
-`--retry` controls the shared REST transient-retry loop. XML-RPC calls bypass
-that loop, and resource-level Hybrid fallbacks are independent of the retry
-budget. Hybrid `user create` selects XML-RPC before dispatch when a separate
+`--retry` controls the shared transient-retry loop for REST and XML-RPC calls
+in every API mode, including XML-RPC-only operations such as `bug tag` under
+`--api rest`. Every XML-RPC call is an HTTP POST, so replay safety follows the
+XML-RPC method name: the read methods listed above retry like REST GET, every
+other XML-RPC method retries only connect failures, and the strict lookups
+behind `bug adjacency` never retry. Resource-level Hybrid
+fallbacks are decided independently of the retry budget, and a Hybrid read that
+falls back spends a budget on each protocol. The Hybrid structured-search
+fallback to XML-RPC stays inside its 8-second cap: retries that outrun it end
+with the cap's warning and the empty REST result. Hybrid `user create` selects XML-RPC before dispatch when a separate
 login is supplied through `--login` or the JSON `login` field in `--from-json`;
 otherwise it uses REST and returns that helper’s result unchanged.
 A REST creation error, including plaintext HTTP 429, does not trigger XML-RPC
@@ -80,6 +87,7 @@ Agent note: at an interactive TTY, `bzr` defaults to table output. For agent wor
 | `NO_COLOR` | Disables stdout color when present at any value (`colored` crate behavior), unless `CLICOLOR_FORCE=1` is also set, which outranks it. Suppresses stderr tracing color only when non-empty, so `NO_COLOR=` leaves it on, per the no-color.org convention `tracing-subscriber` follows. |
 | `CLICOLOR` | Set to `0` to disable stdout color (standard convention respected by the `colored` crate). Does not affect the stderr diagnostic stream. |
 | `CLICOLOR_FORCE` | Set to `1` to force stdout color, outranking both `CLICOLOR=0` and `NO_COLOR`. It has no effect once stdout is redirected, because bzr disables color for a non-TTY stdout first, and it does not affect the stderr diagnostic stream. |
+| `EDITOR` | Editor for `comment add` and `bug create` at a terminal; `vi` when unset. bzr splits the value into a program and arguments itself, without a shell and without expanding `$VAR`, `%VAR%`, `~` or globs. On Unix it uses POSIX quoting (`'...'`, `"..."`, backslash); on Windows it uses the C runtime rules (`"..."`, backslashes before a quote). Quote a program path that contains spaces: `'/opt/My Editor/edit' --wait` on Unix, `"C:\Program Files\Ed\ed.exe" -n` on Windows; an unquoted spaced path runs only its first word, so it usually fails to launch (exit 6) with a quoting hint, or runs a different program if that first word names one. On Windows a bare program name is looked up only as `<name>.exe`, so name `.cmd`/`.bat` editors with their extension (`code.cmd --wait`). The draft path is appended as the last argument. An unterminated quote, a trailing unescaped backslash (Unix), or an empty program exits 7. |
 | `RUST_LOG` | Override log verbosity (e.g. `bzr=debug`). |
 
 ## Exit Codes
@@ -940,7 +948,7 @@ Highest priority first:
 1. `--description "text"` — literal value.
 2. `--description-file PATH` — UTF-8 file contents.
 3. Piped stdin — when stdin is not a TTY (e.g. `echo body | bzr bug create ...`).
-4. `$EDITOR` — when stdin is a TTY and no explicit source is supplied. The buffer is pre-filled with `--summary` (if given) and any saved-template `description` body, followed by a `git commit -v`-style sentinel divider with informational field reminders.
+4. `$EDITOR` — when stdin is a TTY and no explicit source is supplied. The buffer is pre-filled with `--summary` (if given) and any saved-template `description` body, followed by a `git commit -v`-style sentinel divider with informational field reminders. `$EDITOR` may carry arguments; quote a program path that contains spaces (see `EDITOR` under [Environment Variables](#environment-variables)).
 
 A value of `-` for `--description` or `--description-file` reads the description from stdin (e.g. `... --description -`).
 
@@ -988,7 +996,7 @@ mutually exclusive with `--from-json`.
 | 2 | Conflicting flags (e.g. `--description` and `--description-file` both set, or a compound flag with `--from-json`) |
 | 4 | Bugzilla API error (e.g. server requires `--op-sys` and it wasn't provided) |
 | 6 | Unreadable `--with-attachment` / JSON `attachments[].file` |
-| 7 | Input validation: missing `--summary` outside the editor flow; missing or unreadable `--description-file`; empty stdin without an explicit description; empty editor buffer; `$EDITOR` exited non-zero; empty `--with-comment` body; more `--attachment-description` than `--with-attachment`; `--comment-tag` without a description; malformed `--from-json` (bad JSON, unknown key, wrong shape, or missing required field) |
+| 7 | Input validation: missing `--summary` outside the editor flow; missing or unreadable `--description-file`; empty stdin without an explicit description; empty editor buffer; `$EDITOR` malformed or exited non-zero; empty `--with-comment` body; more `--attachment-description` than `--with-attachment`; `--comment-tag` without a description; malformed `--from-json` (bad JSON, unknown key, wrong shape, or missing required field) |
 | 9 | Authentication failure |
 | 11 | Partial failure: one or more elements of a `--from-json` array failed to create, **or** a compound sub-step (comment/attachment/comment_tags) failed after the bug was created |
 
@@ -1374,7 +1382,7 @@ single `No comments.` line in table mode, and empty stdout under
 
 ### `bzr comment add`
 
-Add a comment to a bug. The body is resolved in this order: `--body <TEXT>`, `--body-file <PATH>`, piped stdin, then `$EDITOR` (falls back to `vi`) at a TTY. A value of `-` for `--body` or `--body-file` reads from stdin. `--body` and `--body-file` are mutually exclusive (clap rejects with exit code 2). Add `--private` to mark the comment as visible only to users with elevated permissions on the server.
+Add a comment to a bug. The body is resolved in this order: `--body <TEXT>`, `--body-file <PATH>`, piped stdin, then `$EDITOR` (falls back to `vi`) at a TTY. `$EDITOR` may carry arguments; quote a program path that contains spaces (see `EDITOR` under [Environment Variables](#environment-variables)). A value of `-` for `--body` or `--body-file` reads from stdin. `--body` and `--body-file` are mutually exclusive (clap rejects with exit code 2). Add `--private` to mark the comment as visible only to users with elevated permissions on the server.
 
 ```bash
 bzr comment add 12345 --body "Confirmed on Fedora 42"

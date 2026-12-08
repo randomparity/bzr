@@ -1,6 +1,5 @@
 CARGO ?= cargo
 RUST_MIN_VERSION := 1.89.0
-BZR_COMPARE_BIN ?= $(CURDIR)/target/release/bzr
 
 .PHONY: setup check-rust ensure-components ensure-coverage-prereqs ensure-checksum-prereq ensure-mutants-prereq install-hooks \
         check-commit build release test test-verbose test-fast test-one coverage fmt clippy lint check-build-script check-test-layout check-functional-test-ids \
@@ -78,7 +77,14 @@ build: ## Build in debug mode
 	$(CARGO) build
 
 release: ## Build in release mode
+ifeq ($(origin native_reference_arg),override)
+	@$(CARGO) clean --release --locked -p bzr $(native_reference_arg) && \
+	  $(CARGO) build --release --locked --bin bzr --message-format=json-render-diagnostics \
+	  $(native_reference_arg) > "$$BZR_NATIVE_REPORT/pending" && \
+	  mv "$$BZR_NATIVE_REPORT/pending" "$$BZR_NATIVE_REPORT/success"
+else
 	$(CARGO) build --release
+endif
 
 # Agent ergonomics: `make test` runs quiet by default so agent loops keep
 # their context small; VERBOSE=1 (or `make test-verbose`) restores the full
@@ -163,14 +169,14 @@ check-shell: ## Lint shell scripts (shellcheck + shfmt, POSIX and bash)
 	@command -v shellcheck >/dev/null || { echo "ERROR: shellcheck is required for this guard"; echo "  Install: brew install shellcheck  |  apt-get install shellcheck"; exit 1; }
 	@command -v shfmt >/dev/null || { echo "ERROR: shfmt is required for this guard"; echo "  Install: brew install shfmt  |  https://github.com/mvdan/sh/releases"; exit 1; }
 	shellcheck -s sh install.sh tests/installer/smoke.sh
-	shellcheck -s bash tools/*.sh tests/functional/compare-sha256.sh tests/functional/test-ids.sh
+	shellcheck -s bash tools/*.sh tests/functional/compare-sha256.sh tests/functional/compare-executable.sh tests/functional/test-ids.sh
 	# container-env.sh must stay in the shellcheck list below: lib.sh and
 	# setup-bugzilla.sh `source` it, and shellcheck only follows that
 	# (SC1091, info-only) when the sourced file is a listed input.
 	# record-demo.sh's sources are silenced by their own disable=SC1091
 	# directives, so listing container-env.sh never changes its result.
-	shellcheck -s bash tests/functional/test-ids.sh tests/functional/lib.sh tests/functional/run-tests.sh tests/functional/run-compare.sh tests/functional/run-rhbz-compare.sh tests/functional/compare-sha256.sh tests/functional/run-compare-all.sh tests/functional/run-all-versions.sh tests/functional/setup-bugzilla.sh tests/functional/container-env.sh tests/functional/keyring-test.sh tests/functional/phases/*.sh tests/functional/compare/*.sh tests/functional/compare/rhbz/*.sh tests/functional/pybz/*.sh tests/functional/versions/*/entrypoint.sh
-	bash -n tools/record-demo.sh tests/functional/lib.sh tests/functional/run-tests.sh tests/functional/run-compare.sh tests/functional/run-rhbz-compare.sh tests/functional/compare-sha256.sh tests/functional/run-compare-all.sh tests/functional/run-all-versions.sh tests/functional/setup-bugzilla.sh tests/functional/container-env.sh tests/functional/keyring-test.sh tests/functional/phases/*.sh tests/functional/compare/*.sh tests/functional/compare/rhbz/*.sh tests/functional/pybz/*.sh tests/functional/versions/*/entrypoint.sh
+	shellcheck -s bash tests/functional/test-ids.sh tests/functional/lib.sh tests/functional/compare-lib.sh tests/functional/run-tests.sh tests/functional/run-compare.sh tests/functional/run-rhbz-compare.sh tests/functional/compare-sha256.sh tests/functional/run-compare-all.sh tests/functional/run-all-versions.sh tests/functional/setup-bugzilla.sh tests/functional/container-env.sh tests/functional/keyring-test.sh tests/functional/phases/*.sh tests/functional/compare/*.sh tests/functional/compare/rhbz/*.sh tests/functional/pybz/*.sh tests/functional/versions/*/entrypoint.sh
+	bash -n tools/record-demo.sh tests/functional/lib.sh tests/functional/compare-lib.sh tests/functional/run-tests.sh tests/functional/run-compare.sh tests/functional/run-rhbz-compare.sh tests/functional/compare-sha256.sh tests/functional/run-compare-all.sh tests/functional/run-all-versions.sh tests/functional/setup-bugzilla.sh tests/functional/container-env.sh tests/functional/keyring-test.sh tests/functional/phases/*.sh tests/functional/compare/*.sh tests/functional/compare/rhbz/*.sh tests/functional/pybz/*.sh tests/functional/versions/*/entrypoint.sh
 	shfmt -d -ln posix -i 2 install.sh tests/installer/smoke.sh
 	bash -n tests/functional/test-ids.sh
 	shfmt -d -ln bash -i 2 tools/*.sh tests/functional/test-ids.sh
@@ -228,9 +234,46 @@ functional-test: functional-start ## Run functional tests against real Bugzilla
 # running -- which, since ADR 0067, happens only when that run set BZR_FUNC_KEEP
 # or the container was started by hand. The precise coupling is uncharacterised
 # (see ADR 0058); `reset` removes the variable for the price of a rebuild.
-functional-compare: release ## Compare bzr and python-bugzilla (recreates the container)
+ifneq (,$(filter functional-compare functional-compare-all,$(MAKECMDGOALS)))
+# Keep raw values for a later Make running the release goal. Expanding CARGO here
+# would resolve automatic variables in the comparison target instead.
+ifeq ($(origin CARGO):$(flavor CARGO),command line:recursive)
+# GNU Make 4.4 also exports to shell functions, including the name lookup below.
+# The empty append keeps ordinary exports in release and other requested goals.
+unexport CARGO
+$(sort release $(filter-out functional-compare functional-compare-all, \
+  $(MAKECMDGOALS))): export CARGO +=
+endif
+override native_controls := MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKEFILES MAKELEVEL \
+                            MAKE_RESTARTS MAKEFILE_LIST MAKECMDGOALS
+# Only ordinary names can be used to construct Make directives. Values remain
+# opaque until the release goal expands them.
+override native_names := $(shell printf '%s\n' '$(subst ','"'"',$(.VARIABLES))' | \
+  LC_ALL=C tr ' ' '\n' | LC_ALL=C grep -E '^[A-Za-z_][A-Za-z0-9_.-]*$$')
+override native_inputs := $(filter-out $(native_controls) BZR_NATIVE_%,$(native_names))
+override native_cli := $(strip $(foreach n,$(native_inputs), \
+  $(if $(filter command,$(origin $(n))),$(n))))
+override BZR_NATIVE_RECURSIVE := $(strip $(foreach n,$(native_cli), \
+  $(if $(filter recursive,$(flavor $(n))),$(n))))
+override BZR_NATIVE_SIMPLE := $(filter-out $(BZR_NATIVE_RECURSIVE),$(native_cli))
+override BZR_NATIVE_ENV := $(strip $(foreach n,$(native_inputs), \
+  $(if $(and $(filter environment,$(origin $(n))),$(findstring $$,$(value $(n)))),$(n))))
+export BZR_NATIVE_RECURSIVE BZR_NATIVE_SIMPLE BZR_NATIVE_ENV
+define native_snapshot
+override BZR_NATIVE_SLOT_$(1) := $$(value $(1))
+export BZR_NATIVE_SLOT_$(1)
+endef
+$(foreach n,$(native_cli) $(BZR_NATIVE_ENV),$(eval $(call native_snapshot,$(n))))
+endif
+# An environment pathname is literal, as for a direct runner invocation.
+ifneq (,$(filter environment%,$(origin BZR_COMPARE_BIN)))
+override BZR_COMPARE_BIN := $(value BZR_COMPARE_BIN)
+endif
+functional-compare functional-compare-all: export BZR_COMPARE_BIN := $(BZR_COMPARE_BIN)
+functional-compare: $(if $(BZR_COMPARE_BIN),,release) ## Compare bzr and python-bugzilla (recreates the container)
+	bash tests/functional/compare-executable.sh
 	tests/functional/setup-bugzilla.sh reset
-	BZR_COMPARE_BIN="$(BZR_COMPARE_BIN)" tests/functional/run-compare.sh
+	tests/functional/run-compare.sh
 
 functional-stop: ## Stop and remove the Bugzilla container
 	tests/functional/setup-bugzilla.sh stop
@@ -254,9 +297,10 @@ functional-test-bz53: ## Run functional tests against Bugzilla 5.3 (master)
 functional-test-all: ## Run functional tests against all Bugzilla versions
 	tests/functional/run-all-versions.sh
 
-functional-compare-all: release ## Compare bzr and python-bugzilla on all versions
+functional-compare-all: $(if $(BZR_COMPARE_BIN),,release) ## Compare bzr and python-bugzilla on all versions
 	bash tests/functional/pybz/container-tests.sh
-	BZR_COMPARE_BIN="$(BZR_COMPARE_BIN)" tests/functional/run-compare-all.sh
+	python3 tests/functional/pybz/test_comparison_artifacts.py
+	tests/functional/run-compare-all.sh
 
 functional-compare-rhbz: release ## Run the isolated RHBZ core comparison
 	@status=0; \
