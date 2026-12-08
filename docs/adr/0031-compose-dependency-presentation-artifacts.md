@@ -4,6 +4,9 @@
 
 Accepted
 
+> **Installed-payload requirement for the presentation fixture pair and test superseded by
+> [0151](0151-checkout-only-skill-test-assets.md)** (2026-12-08)
+
 ## Context
 
 The dependency-analysis skill produces deterministic Markdown and Mermaid source. Issue #612 asks

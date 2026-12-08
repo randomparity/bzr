@@ -2,12 +2,16 @@
 
 ## Problem
 
-The native installer writes every file embedded by `build.rs`. Its recursive payload contains 36
-tracked files in top-level `tests/` directories across four skills. One of those files,
+The native installer writes every file embedded by `build.rs`. At main c2e96fcf its recursive
+payload contains 36 tracked files in top-level `tests/` directories across four skills. One of them,
 `cycle.collection.json`, is a runtime example. The dependency-analysis instructions use it to
 show a cycle offline because Bugzilla rejects circular dependency mutations.
 
 ## Design
+
+[ADR 0151](../../adr/0151-checkout-only-skill-test-assets.md) records the boundary and supersedes
+ADR 0031's requirement to ship the presentation fixture pair and its structural test in the
+installed payload.
 
 Use the existing `reference/` directory for the cycle sample and preserve its bytes. Update the
 installed instruction and its exact-command contract. The analyzer's test cases read the same
@@ -21,19 +25,28 @@ suite with bytecode caching disabled so it does not write test artifacts beside 
 
 In functional tests, use the installed runtime programs and sample with repository-owned test
 oracles and the executable recording runner in the checkout. The presentation contract keeps
-validating the test page and
-its snapshot in the checkout, and invokes the renderer from the fresh install.
+validating the test page and its snapshot in the checkout, checks that the installed template and
+sibling safety reference exist, and invokes the renderer from the fresh install. The installed
+runtime test no longer moves installed `tests/` directories aside, because none are installed;
+its embedded-manifest counterpart asserts their absence.
+
+Installed-payload delta: the 35 files remaining under the four skills' `tests/` directories leave
+the native payload. `reference/cycle.collection.json` is added with the old fixture's bytes. The
+only installed instruction change is the cycle command's `--input` path in the dependency-analysis
+`SKILL.md`. The release-readiness eval reference names its test suite as repository-only.
 
 The standalone shell and PowerShell entry points copy six named skills, none with a current test
 subtree. This was verified against the checkout, a current-source tarball and ZIP, and the
 published v0.11.0 tarball and ZIP. Their supported ref selection and six-skill inventory stay with
 their existing owners. The weekly reporting runtime changes in #1045 do not supply an input this
-change needs. Its parked fixture checks use the original repository test paths.
+change needs. Its fixture checks use the original repository test paths.
 
 ## Alternatives
 
+- Ship ADR 0031's presentation pair and test under installed `reference/` and `scripts/`. The
+  operator chose checkout-only; no installed instruction uses them.
 - Move the four entire test suites outside the skill roots. This would make source layout the
-  package rule, but would retarget existing tests and break #1045's parked check that copies a
+  package rule, but would retarget existing tests and break #1045's check that copies a
   weekly skill tree and executes its repository fixture script from that copy. The four moves
   would serve a standalone packaging problem that the exercised six-skill inventory does not have.
 - Filter each installer independently. The standalone producers currently copy a disjoint skill
@@ -47,7 +60,8 @@ change needs. Its parked fixture checks use the original repository test paths.
 - The native manifest and both fresh native project layouts contain the relocated, usable
   example and no files from any top-level repository test directory.
 - Installed analyzer and renderer reproduce the existing cycle analysis and rendered evidence
-  using the installed sample. Functional replay and presentation still use installed programs.
+  using the installed sample. Functional replay and presentation still use installed programs,
+  and the presentation phase still proves the installed template and safety reference.
 - The repository tests and fixtures remain runnable. The actual Cargo source archive builds
   into a binary with the same installed dependency-analysis payload as the checkout build.
 
@@ -64,6 +78,7 @@ change needs. Its parked fixture checks use the original repository test paths.
   into fresh project layouts, and repository CI running its skill and functional checks.
 - Invariants and assets at stake — the installed instructions retain their usable sample, test
   paths stay out of the native manifest, and fixture-based regression coverage remains intact.
-- Accepted failure classes — an older release remains tied to its earlier payload and instructions.
+- Accepted failure classes — an older release remains tied to its earlier payload and
+  instructions.
 - Covered elsewhere — executable ownership (#1045), standalone bootstrap/ref selection (#1044),
   documented inventory (#1080), and cleanup mount boundaries (#1128).
