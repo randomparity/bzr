@@ -30,7 +30,7 @@ keep both scripts runnable with no binary and no generator.
   - Any other entry stops the run with exit 1 before any destination write.
 - **Dry-run** resolves the payload as install does and prints that inventory,
   without writing to any destination.
-- **List and uninstall** never fetch and never read the payload. In each
+- **List and uninstall** never fetch, and the payload never adds names. In each
   destination they act on the *discovered* skills: valid-named directories (not
   links) whose `.bzr-skill-managed` file passes the binary's sentinel reader
   (`parse_sentinel`: regular file of at most 16 KiB, unique `key: value` lines,
@@ -48,9 +48,10 @@ keep both scripts runnable with no binary and no generator.
 - Pinning v0.5.0 now succeeds with five skills; it used to exit 1. Pinning v0.8.2
   now installs eight skills; it used to install six.
 - Uninstall now removes owned skills installed by the binary or from another ref.
-  It no longer removes a folder whose sentinel only exists without passing the
-  reader. The scripts and the binary now share one ownership reading, and the
-  deletion boundary narrows.
+  It no longer removes a folder whose sentinel exists but fails the reader.
+  The ownership test narrows. The set of removable names grows from six fixed
+  names to every discovered skill. Install's replacement keeps its
+  existence-only check (#1044).
 - List shows installed bzr skills only. The `absent` and `shadowed` rows are
   gone, and so is uninstall's `skip` output for foreign folders.
 - A POSIX dry-run without a checkout now downloads, as PowerShell already does.
