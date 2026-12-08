@@ -5,12 +5,26 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import comparison_artifacts as artifacts
+
+FAKE_RUNTIME = r"""#!/bin/sh
+printf '%s\n' "$*" >> "$LOG"
+case "$*" in
+  "exec -i side sh -c "*) cat > "$CAPTURE/published" ;;
+  "exec -i side python - probe") cat > "$CAPTURE/probe.py"; printf '["version", "v"]' ;;
+  "image inspect --format {{.Id}} {{.Os}}/{{.Architecture}} tag")
+    [ -f "$CAPTURE/image" ] || exit 1
+    cat "$CAPTURE/image" ;;
+  "pull --platform linux/arm64 tag") printf 'sha256:pulled linux/arm64\n' > "$CAPTURE/image" ;;
+  *) exit 9 ;;
+esac
+"""
 
 
 class SourceStateTests(unittest.TestCase):
@@ -83,7 +97,7 @@ class CargoArtifactTests(unittest.TestCase):
             (scripts / name).write_text(
                 "#!/usr/bin/env python3\nimport os\nfrom pathlib import Path\n"
                 "from comparison_artifacts import native_release\n"
-                'native_release(Path.cwd(), os.environ["TEST_TARGET"])\n'
+                'native_release(Path.cwd(), os.environ["TEST_TARGET"], Path.cwd())\n'
             )
             (scripts / name).chmod(0o700)
         self.target = self.root / "target $PATH 'quoted'"
@@ -127,6 +141,50 @@ class CargoArtifactTests(unittest.TestCase):
             NATIVE_GOAL="two words for $@",
         )
 
+    def native_tail(self):
+        manifest = str(self.root.resolve() / "Cargo.toml")
+        return ["--target-dir", str(self.target), "--manifest-path", manifest]
+
+    def test_native_build_cleans_then_builds_snapshot_manifest(self):
+        snapshot = self.root / "snapshot $x"
+        log = self.root / "cargo-env.jsonl"
+        env = dict(self.env, CARGO=self.recipe)
+        with patch.dict(os.environ, env, clear=True):
+            artifacts.native_release(self.root, self.target, snapshot)
+        calls = [json.loads(line)[2] for line in log.read_text().splitlines()]
+        tail = [
+            "--target-dir",
+            str(self.target),
+            "--manifest-path",
+            str(snapshot / "Cargo.toml"),
+        ]
+        self.assertEqual(
+            calls[0][1:7], ["clean", "--release", "--locked", "-p", "bzr", *tail[:1]]
+        )
+        self.assertEqual(calls[0][-4:], tail)
+        self.assertEqual(calls[1][1], "build")
+        self.assertEqual(calls[1][-4:], tail)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue((self.root / "observed.json").is_file())
+
+    def test_environment_pathname_with_dollar_is_literal(self):
+        selected = self.root / "bzr $x$(NATIVE_GOAL)"
+        selected.write_text("#!/bin/sh\n")
+        selected.chmod(0o700)
+        record = self.root / "selected-path"
+        for name in ("run-compare.sh", "run-compare-all.sh"):
+            (self.root / "tests/functional" / name).write_text(
+                '#!/bin/sh\nprintf %s "$BZR_COMPARE_BIN" > selected-path\n'
+            )
+        env = dict(self.env, CARGO=self.recipe, BZR_COMPARE_BIN=str(selected))
+        for goal in ("functional-compare", "functional-compare-all"):
+            record.unlink(missing_ok=True)
+            subprocess.run(
+                ["make", goal], cwd=self.root, env=env, check=True, capture_output=True
+            )
+            self.assertEqual(record.read_text(), str(selected))
+            self.assertFalse((self.root / "observed.json").exists())
+
     def test_release_context_and_literal_paths_on_both_make_entries(self):
         config = [
             f"CARGO={self.recipe} '$(LITERAL)'",
@@ -150,7 +208,7 @@ class CargoArtifactTests(unittest.TestCase):
             self.assertEqual(search_path, "/prefix:" + self.env["PATH"])
             self.assertEqual(args[:3], ["one argument", "literal $PATH", "build"])
             if goal != "release":
-                self.assertEqual(args[-2:], ["--target-dir", str(self.target)])
+                self.assertEqual(args[-4:], self.native_tail())
 
     def test_release_only_command_line_cargo_is_lazy_on_both_comparison_entries(self):
         cargo = f"CARGO=$(if $(filter release,$@),{self.recipe},$(error unexpected CARGO in $@))"
@@ -165,7 +223,7 @@ class CargoArtifactTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             setting, _, args = json.loads((self.root / "observed.json").read_text())
             self.assertEqual(setting, "two words for release")
-            self.assertEqual(args[-2:], ["--target-dir", str(self.target)])
+            self.assertEqual(args[-4:], self.native_tail())
 
     def test_combined_goals_keep_the_ordinary_release_and_build_environment(self):
         cargo = f"CARGO=$(if $(filter functional-compare%,$@),$(error early CARGO),{self.recipe})"
@@ -190,16 +248,16 @@ class CargoArtifactTests(unittest.TestCase):
 
         ordinary = run("release", "build")
         combined = run("functional-compare", "release", "build")
-        self.assertEqual(combined[1:], ordinary)
+        self.assertEqual(combined[2:], ordinary)
         reverse = run("build", "release", "functional-compare")
-        self.assertEqual(reverse[:-1], list(reversed(ordinary)))
+        self.assertEqual(reverse[:-2], list(reversed(ordinary)))
 
         default = self.root / "target/release/bzr"
         default.parent.mkdir(parents=True)
         default.touch(mode=0o700)
         implicit = run("functional-compare", "release", "build", explicit=False)
         self.assertEqual([implicit[0], implicit[-1]], ordinary)
-        self.assertEqual(len(implicit), 3)
+        self.assertEqual(len(implicit), 4)
 
     def test_outer_make_preserves_environment_cargo_for_release(self):
         env = dict(self.env, CARGO=self.recipe)
@@ -212,28 +270,29 @@ class CargoArtifactTests(unittest.TestCase):
         )
         setting, _, args = json.loads((self.root / "observed.json").read_text())
         self.assertEqual(setting, "two words for release")
-        self.assertEqual(args[-2:], ["--target-dir", str(self.target)])
+        self.assertEqual(args[-4:], self.native_tail())
 
     def test_zero_make_status_without_new_cargo_report_is_rejected(self):
         env = dict(self.env, CARGO=self.recipe)
         with patch.dict(os.environ, env, clear=True):
-            artifacts.native_release(self.root, self.target)
+            artifacts.native_release(self.root, self.target, self.root)
             fake_make = self.root / "make"
             fake_make.write_text("#!/bin/sh\nexit 0\n")
             fake_make.chmod(0o700)
             os.environ["PATH"] = str(self.root) + os.pathsep + env["PATH"]
             with self.assertRaisesRegex(ValueError, "no successful Cargo report"):
-                artifacts.native_release(self.root, self.target)
+                artifacts.native_release(self.root, self.target, self.root)
 
     def test_standalone_debug_output_and_failed_cargo(self):
         env = dict(self.env, CARGO=self.recipe, MAKEFLAGS="--debug -i")
         with patch.dict(os.environ, env, clear=True):
             self.assertEqual(
-                artifacts.native_release(self.root, self.target), self.binary.resolve()
+                artifacts.native_release(self.root, self.target, self.root),
+                self.binary.resolve(),
             )
             os.environ["TEST_CARGO_EXIT"] = "42"
             with self.assertRaises((ValueError, subprocess.CalledProcessError)):
-                artifacts.native_release(self.root, self.target)
+                artifacts.native_release(self.root, self.target, self.root)
 
     def test_rejects_missing_and_escaping_reference(self):
         outside = self.root / "different"
@@ -246,7 +305,241 @@ class CargoArtifactTests(unittest.TestCase):
                 patch.dict(os.environ, env, clear=True),
                 self.assertRaises((ValueError, OSError)),
             ):
-                artifacts.native_release(self.root, self.target)
+                artifacts.native_release(self.root, self.target, self.root)
+
+
+class FakeRuntimeCase(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.runtime = self.root / "runtime"
+        self.runtime.write_text(FAKE_RUNTIME)
+        self.runtime.chmod(0o700)
+        self.log = self.root / "log"
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.stack.enter_context(
+            patch.dict(os.environ, LOG=str(self.log), CAPTURE=str(self.root))
+        )
+
+    def calls(self):
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+
+class StagingTests(FakeRuntimeCase):
+    def test_stage_must_be_private(self):
+        stage = self.root / "stage"
+        stage.mkdir(mode=0o700)
+        stage.chmod(0o755)
+        linked = self.root / "linked"
+        linked.symlink_to(self.root)
+        for candidate in (stage, linked):
+            with self.assertRaisesRegex(ValueError, "mode 0700"):
+                artifacts.prepare(str(self.runtime), "side", candidate, self.runtime)
+        self.assertEqual(self.calls(), [])
+
+    def test_existing_staged_link_is_not_followed(self):
+        stage = self.root / "stage"
+        stage.mkdir(mode=0o700)
+        outside = self.root / "outside"
+        outside.write_text("keep")
+        (stage / "selected-bzr").symlink_to(outside)
+        with self.assertRaises(FileExistsError):
+            artifacts.prepare(str(self.runtime), "side", stage, self.runtime)
+        self.assertEqual(outside.read_text(), "keep")
+        self.assertEqual(self.calls(), [])
+
+    def test_sidecar_receives_bytes_not_paths(self):
+        exchange = self.root / "exchange"
+        exchange.mkdir()
+        binary = self.root / "host bzr"
+        binary.write_bytes(b"executable bytes")
+        result = artifacts.sidecar_probe(str(self.runtime), "side", binary)
+        self.assertEqual(result, ["version", "v"])
+        self.assertEqual((self.root / "published").read_bytes(), b"executable bytes")
+        self.assertEqual(
+            (self.root / "probe.py").read_bytes(), Path(artifacts.__file__).read_bytes()
+        )
+        self.assertEqual(list(exchange.iterdir()), [])
+        self.assertFalse(any(str(self.root) in call for call in self.calls()))
+        self.assertIn(artifacts.SIDECAR_BZR, self.calls()[0])
+
+
+class BuilderTests(FakeRuntimeCase):
+    def command(self, image_id):
+        return artifacts.builder_command(
+            "docker",
+            Path("/checkout"),
+            Path("/stage/source"),
+            "linux/arm64",
+            image_id,
+            "1.89.0",
+            "f" * 40,
+        )
+
+    def test_cache_names_follow_image_id(self):
+        first, second = self.command("sha256:one"), self.command("sha256:two")
+        volumes = [
+            {
+                v
+                for i, v in enumerate(c)
+                if c[i - 1] == "--volume"
+                and v.endswith(
+                    ("-target:/target", "-registry:/usr/local/cargo/registry")
+                )
+            }
+            for c in (first, second)
+        ]
+        self.assertEqual(len(volumes[0]), 2)
+        self.assertFalse(volumes[0] & volumes[1])
+
+    def test_builder_mounts_only_snapshot(self):
+        command = self.command("sha256:one")
+        binds = [
+            v
+            for i, v in enumerate(command)
+            if command[i - 1] == "--volume" and v.startswith("/")
+        ]
+        self.assertEqual(binds, ["/stage/source:/src:ro,Z"])
+        self.assertEqual(command[command.index("--platform") + 1], "linux/arm64")
+        self.assertIn("sha256:one", command)
+        self.assertFalse(any("/checkout" in part for part in command))
+
+    def test_missing_or_other_platform_image_is_pulled(self):
+        image = self.root / "image"
+        self.assertEqual(
+            artifacts.builder_image(str(self.runtime), "tag", "linux/arm64"),
+            "sha256:pulled",
+        )
+        self.assertEqual(sum(c.startswith("pull") for c in self.calls()), 1)
+        image.write_text("sha256:other linux/amd64\n")
+        artifacts.builder_image(str(self.runtime), "tag", "linux/arm64")
+        self.assertEqual(sum(c.startswith("pull") for c in self.calls()), 2)
+        image.write_text("sha256:index linux/arm64\n")
+        self.assertEqual(
+            artifacts.builder_image(str(self.runtime), "tag", "linux/arm64"),
+            "sha256:index",
+        )
+        self.assertEqual(sum(c.startswith("pull") for c in self.calls()), 2)
+
+
+def git_checkout(root):
+    subprocess.run(["git", "init", "-q", root], check=True)
+    for name, data in {
+        "src/a.rs": "one",
+        ".cargo/mutants.toml": "tracked",
+        "README.md": "unrelated",
+        "rust-toolchain.toml": 'channel = "1.89.0"',
+    }.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(data)
+    subprocess.run(["git", "-C", root, "add", "."], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            root,
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "x",
+        ],
+        check=True,
+    )
+    return artifacts.output("git", "rev-parse", "HEAD", cwd=root)
+
+
+class SnapshotTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name) / "checkout"
+        self.root.mkdir()
+        self.revision = git_checkout(self.root)
+        self.snapshot = Path(directory.name) / "snapshot"
+        self.snapshot.mkdir(mode=0o700)
+
+    def test_allowlist(self):
+        (self.root / ".gitignore").write_text("gen.rs\n")
+        (self.root / "src/gen.rs").write_text("ignored input")
+        (self.root / "src/new.rs").write_text("untracked input")
+        (self.root / ".cargo/config.toml").write_text("local secret")
+        (self.root / "secret.txt").write_text("local secret")
+        artifacts.capture(self.root, self.revision, self.snapshot)
+        copied = sorted(
+            str(p.relative_to(self.snapshot))
+            for p in self.snapshot.rglob("*")
+            if p.is_file() and ".git" not in p.parts
+        )
+        self.assertEqual(
+            copied,
+            [
+                ".cargo/mutants.toml",
+                "rust-toolchain.toml",
+                "src/a.rs",
+                "src/gen.rs",
+                "src/new.rs",
+            ],
+        )
+
+    def test_synthetic_head(self):
+        artifacts.capture(self.root, self.revision, self.snapshot)
+        git = self.snapshot / ".git"
+        self.assertEqual(
+            sorted(p.name for p in git.iterdir()), ["HEAD", "objects", "refs"]
+        )
+        self.assertEqual(list((git / "objects").iterdir()), [])
+        self.assertEqual(
+            artifacts.output(
+                "git", "rev-parse", "--short=8", "HEAD", cwd=self.snapshot
+            ),
+            self.revision[:8],
+        )
+
+    def test_escaping_link_and_special_file_refused(self):
+        (self.root / "src/inside").symlink_to("a.rs")
+        artifacts.capture(self.root, self.revision, self.snapshot)
+        self.assertEqual(os.readlink(self.snapshot / "src/inside"), "a.rs")
+        for name, make in (
+            ("escape", lambda p: p.symlink_to("../../secret")),
+            ("nested", lambda p: subprocess.run(["git", "init", "-q", p], check=True)),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as fresh:
+                path = self.root / "src" / name
+                make(path)
+                with self.assertRaisesRegex(ValueError, "build input"):
+                    artifacts.capture(self.root, self.revision, Path(fresh))
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
+
+    def test_edit_during_capture_fails(self):
+        live = self.root / "src/a.rs"
+        original = artifacts.copy_entry
+
+        def save_and_revert(source, destination, name):
+            live.write_text("edited")
+            original(source, destination, name)
+            live.write_text("one")
+
+        with patch.object(artifacts, "copy_entry", side_effect=save_and_revert):
+            with self.assertRaisesRegex(ValueError, "checkout changed"):
+                artifacts.capture(self.root, self.revision, self.snapshot)
+
+    def test_edit_after_copy_during_capture_fails(self):
+        live = self.root / "src/a.rs"
+        original = artifacts.copy_entry
+
+        def save_after_copy(source, destination, name):
+            original(source, destination, name)
+            if name == "src/a.rs":
+                live.write_text("saved after its copy")
+
+        with patch.object(artifacts, "copy_entry", side_effect=save_after_copy):
+            with self.assertRaisesRegex(ValueError, "checkout changed"):
+                artifacts.capture(self.root, self.revision, self.snapshot)
 
 
 class MatrixEntryTests(unittest.TestCase):
@@ -318,9 +611,10 @@ class SelectionTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.stage = Path(directory.name)
-        self.selected = self.stage / "selected"
-        self.reference = self.stage / "reference"
+        self.stage = Path(directory.name) / "stage"
+        self.stage.mkdir(mode=0o700)
+        self.selected = Path(directory.name) / "selected"
+        self.reference = Path(directory.name) / "reference"
         short = (
             subprocess.check_output(
                 ["git", "rev-parse", "--short=8", "HEAD"], cwd=Path(__file__).parent
@@ -336,15 +630,60 @@ class SelectionTests(unittest.TestCase):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.dict(os.environ, BZR_COMPARE_BIN=""))
+        self.capture = self.stack.enter_context(patch.object(artifacts, "capture"))
         self.probe = self.stack.enter_context(patch.object(artifacts, "sidecar_probe"))
         self.native = self.stack.enter_context(
             patch.object(artifacts, "native_release")
         )
         self.linux = self.stack.enter_context(patch.object(artifacts, "linux_release"))
+        self.linux.side_effect = lambda *args: shutil.copyfile(self.reference, args[-1])
         self.native.return_value = self.reference
 
     def prepare(self):
-        artifacts.prepare("docker", "sidecar", self.stage, self.stage, self.selected)
+        artifacts.prepare("docker", "sidecar", self.stage, self.selected)
+
+    def test_builds_share_one_snapshot(self):
+        self.probe.side_effect = [["incompatible", ""], ["version", self.version]]
+        self.prepare()
+        snapshot = self.capture.call_args[0][2]
+        self.assertEqual(self.native.call_args[0][2], snapshot)
+        self.assertEqual(self.linux.call_args[0][3], snapshot)
+        self.assertEqual(self.native.call_args[0][0], artifacts.checkout_root())
+        self.assertNotEqual(snapshot, artifacts.checkout_root())
+        self.assertFalse(snapshot.exists())
+        self.assertEqual(stat.S_IMODE((self.stage / "host-bzr").stat().st_mode), 0o700)
+
+    def test_edit_after_capture_reaches_neither_build(self):
+        self.stack.close()
+        root = self.stage / "checkout"
+        root.mkdir()
+        revision = git_checkout(root)
+        seen = []
+
+        def native(_root, _target, source):
+            (root / "src/a.rs").write_text("edited after capture")
+            seen.append((source / "src/a.rs").read_text())
+            return self.reference
+
+        def linux(*args):
+            seen.append((args[3] / "src/a.rs").read_text())
+            shutil.copyfile(self.reference, args[-1])
+
+        version = f"bzr 1.0 ({revision[:8]})"
+        self.reference.write_text(f"#!/bin/sh\necho '{version}'\n")
+        with (
+            patch.dict(os.environ, BZR_COMPARE_BIN=""),
+            patch.object(artifacts, "checkout_root", return_value=root),
+            patch.object(artifacts, "native_release", side_effect=native),
+            patch.object(artifacts, "linux_release", side_effect=linux),
+            patch.object(
+                artifacts,
+                "sidecar_probe",
+                side_effect=[["incompatible", ""], ["version", version]],
+            ),
+        ):
+            self.prepare()
+        self.assertEqual(seen, ["one", "one"])
 
     def test_compatible_override_is_pinned_across_matrix_without_build(self):
         os.environ["BZR_COMPARE_BIN"] = str(self.selected)
@@ -378,11 +717,17 @@ class SelectionTests(unittest.TestCase):
         self.native.assert_called_once()
         self.linux.assert_called_once()
         self.assertEqual(artifacts.version_of(self.stage / "host-bzr"), self.version)
+        target = self.native.call_args[0][1]
+        self.assertEqual(
+            target, artifacts.checkout_root() / "target/bzr-compare-native"
+        )
 
     def test_failed_smoke_never_rebuilds_or_publishes(self):
         error = subprocess.CalledProcessError(125, "docker exec")
         for outcome in (error, ["version", "bzr 9 (other)"]):
             with self.subTest(outcome=outcome):
+                shutil.rmtree(self.stage)
+                self.stage.mkdir(mode=0o700)
                 self.probe.side_effect = [outcome]
                 with self.assertRaises((ValueError, subprocess.CalledProcessError)):
                     self.prepare()
@@ -397,13 +742,13 @@ class SelectionTests(unittest.TestCase):
         self.linux.assert_not_called()
         self.assertFalse((self.stage / "ready").exists())
 
-    def test_dirty_input_change_blocks_publication(self):
+    def test_failed_capture_blocks_both_builds(self):
         self.probe.return_value = ["incompatible", ""]
-        with patch.object(
-            artifacts, "input_digest", side_effect=[b"initial", b"changed"]
-        ):
-            with self.assertRaisesRegex(ValueError, "checkout changed"):
-                self.prepare()
+        self.capture.side_effect = ValueError("checkout changed")
+        with self.assertRaisesRegex(ValueError, "checkout changed"):
+            self.prepare()
+        self.native.assert_not_called()
+        self.linux.assert_not_called()
         self.assertFalse((self.stage / "ready").exists())
 
 

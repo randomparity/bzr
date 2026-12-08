@@ -166,30 +166,45 @@ Tests set `XDG_CONFIG_HOME` to a temp directory, so they never touch `~/.config/
 ## Stock comparison executables
 
 Run `make functional-compare` for one server or `make functional-compare-all` for
-5.0, 5.2 and 5.3. The runner snapshots the native release for host commands and tries
-the same executable in the actual Linux python-bugzilla sidecar. Compatible Linux
-hosts use their selected executable throughout, including the authentication controls.
+5.0, 5.2 and 5.3. The runner copies the selected executable into a private staging
+directory under `/tmp` (mode 0700, outside the sidecar's writable `/work` mount) and
+runs host commands only from there. It streams the same bytes into a sidecar-private
+path and tries them in the actual Linux python-bugzilla sidecar. Compatible Linux hosts
+use their selected executable throughout, including the authentication controls. The
+host bzr configuration directory is still shared with the sidecar, as before.
 
-On macOS, keep Docker Desktop or the Podman machine running and share the checkout
-with it. For a linked worktree, share the primary repository's Git directory too.
-The first incompatible executable triggers a Linux build from the current working
-sources with the project's pinned Rust toolchain, lockfile and default features plus
-`vendored-keyring`. Allow registry access and space for the Rust Bookworm image,
-Cargo dependencies and release output. Leave the sources stable during preparation.
-The three versions share a single pair and each sidecar checks its staged executable.
+On macOS, keep Docker Desktop or the Podman machine running with `/tmp` shared. The
+first incompatible executable triggers a rebuild from a snapshot of the working
+sources: tracked and untracked files under `Makefile`,
+`tests/functional/pybz/native-release.mk`, `Cargo.toml`, `Cargo.lock`,
+`rust-toolchain.toml`, `build.rs`, `src`, `content`, `schemas` and `xtask`, tracked
+files under `.cargo`, and the current commit ID. Other checkout files, untracked
+`.cargo` files and the Git directory are not copied. The snapshot is checked against the
+checkout after copying, so edit sources only before or after the preparation step. Both
+the native and the Linux executable are compiled from the snapshot. The Linux build uses
+the project's pinned Rust toolchain, lockfile and default features plus
+`vendored-keyring`. Allow registry access and space for the Rust Bookworm image, Cargo
+dependencies and release output. Each preparation recompiles the bzr package on both
+sides; dependencies are reused. The three versions share a single pair and each sidecar
+checks its staged executable.
 
-`BZR_COMPARE_BIN` explicitly selects a file or a command on PATH. When the selected
-binary cannot execute in the sidecar, the runner must match its bytes to an independent
-standard native build of this checkout. Native builds use the same trusted Make
-`CARGO` recipe as `make release`, including shell assignments and quoted arguments.
-Separate native builds can differ in byte content
-even when they report the same revision and use the same flags.
-Unset the override to use the checkout build, or use the selected release on a compatible
-Linux host. Compilation and provenance errors stop the run before any comparison phase.
+`BZR_COMPARE_BIN` explicitly selects a file or a command on PATH; an environment value
+is used literally, including through Make. When the selected binary cannot execute in
+the sidecar, the runner must match its bytes to an independent standard native build of
+the snapshot. Native builds use the same trusted Make `CARGO` recipe and Cargo
+configuration as `make release`, including shell assignments and quoted arguments.
+Separate native builds can differ in byte content even when they report the same
+revision and use the same flags. Unset the override to use the checkout build, or use
+the selected release on a compatible Linux host. Compilation and provenance errors stop
+the run before any comparison phase.
 
-The builder prints the checkout- and platform-specific Cargo cache name. After the
-run, reclaim its two named volumes with `docker volume rm NAME-target NAME-registry`
-(or `podman volume rm`); replace NAME with the printed cache name. The runner removes the temporary native reference build for explicit selections.
+The default native rebuild keeps its Cargo target in `target/bzr-compare-native`; remove
+that directory to reclaim it. The builder prints its cache name, which follows the
+checkout, builder image ID, toolchain and platform, so a refreshed Rust image starts
+new volumes. Reclaim them with `docker volume rm NAME-target NAME-registry` (or
+`podman volume rm`), replacing NAME with the printed cache name; list older ones with
+`docker volume ls --filter name=bzr-compare-`. The runner removes its staging
+directory, snapshot and the temporary native reference build for explicit selections.
 
 ## RHBZ Core Comparison
 

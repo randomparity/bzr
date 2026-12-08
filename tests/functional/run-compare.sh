@@ -89,6 +89,7 @@ cleanup() {
         fi
     fi
     rm -rf "$FUNC_CONFIG_DIR" || true
+    [[ -z ${_compare_private_stage:-} ]] || rm -rf "$_compare_private_stage" || true
     _cleanup_tmpfiles || true
     trap - EXIT
     exit "$status"
@@ -134,13 +135,16 @@ _compare_container=$(bugzilla_container_name) || {
     exit 1
 }
 pybz_sidecar_start "$_compare_runtime" "$_compare_container"
-_pair_stage="$FUNC_CONFIG_DIR"
+# Host executables stay outside the sidecar's writable /work mount.
 if [[ ${BASH_SOURCE[0]} != "$0" && -n ${_matrix_pair_dir:-} ]]; then
     _pair_stage=$_matrix_pair_dir
+else
+    _compare_private_stage=$(mktemp -d /tmp/bzr-compare-pair.XXXXXX)
+    _pair_stage=$_compare_private_stage
 fi
 _compare_sidecar=$(pybz_sidecar_name)
 if ! python3 "$SCRIPT_DIR/pybz/comparison_artifacts.py" "$_compare_runtime" "$_compare_sidecar" \
-    "$_pair_stage" "$COMPARE_EXCHANGE_DIR" "$BZR_BIN"; then
+    "$_pair_stage" "$BZR_BIN"; then
     touch "$_pair_stage/preflight-failed"
     exit 1
 fi

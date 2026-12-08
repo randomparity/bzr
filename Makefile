@@ -78,7 +78,8 @@ build: ## Build in debug mode
 
 release: ## Build in release mode
 ifeq ($(origin native_reference_arg),override)
-	@$(CARGO) build --release --locked --bin bzr --message-format=json-render-diagnostics \
+	@$(CARGO) clean --release --locked -p bzr $(native_reference_arg) && \
+	  $(CARGO) build --release --locked --bin bzr --message-format=json-render-diagnostics \
 	  $(native_reference_arg) > "$$BZR_NATIVE_REPORT/pending" && \
 	  mv "$$BZR_NATIVE_REPORT/pending" "$$BZR_NATIVE_REPORT/success"
 else
@@ -262,6 +263,10 @@ override BZR_NATIVE_SLOT_$(1) := $$(value $(1))
 export BZR_NATIVE_SLOT_$(1)
 endef
 $(foreach n,$(native_cli) $(BZR_NATIVE_ENV),$(eval $(call native_snapshot,$(n))))
+endif
+# An environment pathname is literal, as for a direct runner invocation.
+ifneq (,$(filter environment%,$(origin BZR_COMPARE_BIN)))
+override BZR_COMPARE_BIN := $(value BZR_COMPARE_BIN)
 endif
 functional-compare functional-compare-all: export BZR_COMPARE_BIN := $(BZR_COMPARE_BIN)
 functional-compare: $(if $(BZR_COMPARE_BIN),,release) ## Compare bzr and python-bugzilla (recreates the container)

@@ -360,7 +360,7 @@ run_bzr_in_pybz() {
     sidecar=$(pybz_sidecar_name) || return 1
     set +e
     "$PYBZ_RUNTIME" exec --env XDG_CONFIG_HOME=/work/compare/bzr-config \
-        --env BZR_COMPARE_API_KEY "$sidecar" /work/compare/bzr --json "$@" \
+        --env BZR_COMPARE_API_KEY "$sidecar" /tmp/bzr-compare/bzr --json "$@" \
         >"$BZR_STDOUT_RAW" 2>"$BZR_STDERR"
     BZR_EXIT=$?
     set -e

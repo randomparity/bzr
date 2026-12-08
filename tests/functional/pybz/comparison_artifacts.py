@@ -8,9 +8,33 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+
+# The sidecar copy lives outside its writable /work mount (lib.sh run_bzr_in_pybz).
+SIDECAR_DIRECTORY = "/tmp/bzr-compare"
+SIDECAR_BZR = f"{SIDECAR_DIRECTORY}/bzr"
+SIDECAR_PUBLISH = (
+    f"umask 077 && mkdir -p {SIDECAR_DIRECTORY} && cat > {SIDECAR_BZR}.new"
+    f" && chmod 700 {SIDECAR_BZR}.new && mv -f {SIDECAR_BZR}.new {SIDECAR_BZR}"
+)
+BUILD_INPUTS = (
+    "Makefile",
+    "tests/functional/pybz/native-release.mk",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "build.rs",
+    "src",
+    "content",
+    "schemas",
+    "xtask",
+)
+# Project Cargo configuration counts only when the repository tracks it.
+TRACKED_BUILD_INPUTS = (".cargo",)
+SNAPSHOT_MOUNT = "/src"
 
 
 def output(*args, cwd=None):
@@ -18,39 +42,98 @@ def output(*args, cwd=None):
     return value[:-1] if value.endswith("\n") else value
 
 
-def input_digest(root):
-    paths = subprocess.check_output(
-        [
-            "git",
-            "ls-files",
-            "-cz",
-            "--others",
-            "--",
-            ".cargo",
-            "Makefile",
-            "tests/functional/pybz/native-release.mk",
-            "Cargo.toml",
-            "Cargo.lock",
-            "rust-toolchain.toml",
-            "build.rs",
-            "src",
-            "content",
-            "schemas",
-            "xtask/Cargo.toml",
-        ],
-        cwd=root,
+def checkout_root():
+    return Path(__file__).resolve().parents[3]
+
+
+def input_names(root):
+    listed = subprocess.check_output(
+        ["git", "ls-files", "-cz", "--others", "--", *BUILD_INPUTS], cwd=root
+    ) + subprocess.check_output(
+        ["git", "ls-files", "-cz", "--", *TRACKED_BUILD_INPUTS], cwd=root
     )
+    return sorted(set(listed.split(b"\0")) - {b""})
+
+
+def input_digest(root, names=None):
     digest = hashlib.sha256()
-    for name in sorted(set(paths.split(b"\0")) - {b""}):
+    for name in input_names(root) if names is None else names:
         path = root / os.fsdecode(name)
         digest.update(name + b"\0")
         if path.is_symlink():
             digest.update(b"link\0" + os.fsencode(os.readlink(path)) + b"\0")
-        if path.exists():
+        if path.is_file():
             digest.update(b"file\0" + hashlib.sha256(path.read_bytes()).digest())
+        elif path.exists():
+            digest.update(b"special\0")
         else:
             digest.update(b"missing\0")
     return digest.digest()
+
+
+def require_private_directory(path):
+    info = os.lstat(path)
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.getuid()
+        or stat.S_IMODE(info.st_mode) & 0o077
+    ):
+        raise ValueError(
+            f"{path} must be a directory owned by this user with mode 0700; "
+            "rerun the comparison so it creates fresh private staging"
+        )
+
+
+def write_new(destination, stream, mode):
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    with os.fdopen(os.open(destination, flags, mode), "wb") as target:
+        shutil.copyfileobj(stream, target)
+
+
+def copy_executable(source, destination):
+    with open(source, "rb") as stream:
+        write_new(destination, stream, 0o700)
+
+
+def copy_entry(source, destination, name):
+    info = os.lstat(source)
+    if stat.S_ISLNK(info.st_mode):
+        link = os.readlink(source)
+        resolved = os.path.normpath(os.path.join(os.path.dirname(name), link))
+        if os.path.isabs(link) or resolved == ".." or resolved.startswith("../"):
+            raise ValueError(f"build input link leaves the snapshot: {name} -> {link}")
+        os.symlink(link, destination)
+    elif stat.S_ISREG(info.st_mode):
+        with open(source, "rb") as stream:
+            write_new(destination, stream, 0o700 if info.st_mode & 0o111 else 0o600)
+    else:
+        raise ValueError(f"build input is not a regular file or link: {name}")
+
+
+def capture(root, revision, snapshot):
+    """Copy the build inputs once; both builds compile only this copy."""
+    names = input_names(root)
+    before = input_digest(root, names)
+    for name in names:
+        source = root / os.fsdecode(name)
+        if not os.path.lexists(source):
+            continue
+        destination = snapshot / os.fsdecode(name)
+        destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        copy_entry(source, destination, os.fsdecode(name))
+    git = snapshot / ".git"
+    for directory in (git, git / "objects", git / "refs"):
+        directory.mkdir(mode=0o700)
+    (git / "HEAD").write_text(revision + "\n")
+    if not (
+        before == input_digest(snapshot, names)
+        and names == input_names(root)
+        and before == input_digest(root)
+        and revision == output("git", "rev-parse", "--verify", "HEAD", cwd=root)
+    ):
+        raise ValueError(
+            "checkout changed while its build inputs were copied; retry with stable sources"
+        )
 
 
 def local_probe(binary):
@@ -64,17 +147,22 @@ def local_probe(binary):
         return ["incompatible", str(error)]
 
 
-def copy_executable(source, destination):
-    shutil.copyfile(source, destination)
-    destination.chmod(0o700)
-
-
-def sidecar_probe(runtime, sidecar, binary, exchange):
-    copy_executable(binary, exchange / "bzr")
-    shutil.copyfile(__file__, exchange / "probe.py")
-    return json.loads(
-        output(runtime, "exec", sidecar, "python", "/work/compare/probe.py", "probe")
-    )
+def sidecar_probe(runtime, sidecar, binary):
+    """Send bytes, not host paths: the sidecar's /work mount is writable."""
+    with open(binary, "rb") as stream:
+        subprocess.run(
+            [runtime, "exec", "-i", sidecar, "sh", "-c", SIDECAR_PUBLISH],
+            stdin=stream,
+            check=True,
+        )
+    with open(__file__, "rb") as script:
+        probe = subprocess.run(
+            [runtime, "exec", "-i", sidecar, "python", "-", "probe"],
+            stdin=script,
+            stdout=subprocess.PIPE,
+            check=True,
+        )
+    return json.loads(probe.stdout)
 
 
 def cargo_artifact(messages):
@@ -127,7 +215,8 @@ def native_make_settings():
     return env, assignments
 
 
-def native_release(root, target=None):
+def native_release(root, target, source):
+    """Build the snapshot's bzr with the checkout's own Make and Cargo settings."""
     env, assignments = native_make_settings()
     with tempfile.TemporaryDirectory(prefix="bzr-native-report-") as report:
         command = [
@@ -137,7 +226,8 @@ def native_release(root, target=None):
             "tests/functional/pybz/native-release.mk",
             "release",
             *assignments,
-            f"BZR_NATIVE_TARGET={target or ''}",
+            f"BZR_NATIVE_TARGET={target}",
+            f"BZR_NATIVE_MANIFEST={Path(source) / 'Cargo.toml'}",
             f"BZR_NATIVE_REPORT={report}",
         ]
         if subprocess.run(command, cwd=root, env=env).returncode:
@@ -150,10 +240,8 @@ def native_release(root, target=None):
                 "native build produced no successful Cargo report; check the release recipe"
             )
         artifact = cargo_artifact(result.read_text()).resolve(strict=True)
-    if target is not None and not artifact.is_relative_to(Path(target).resolve()):
-        raise ValueError(
-            "native Cargo artifact is outside the independent reference target"
-        )
+    if not artifact.is_relative_to(Path(target).resolve()):
+        raise ValueError("native Cargo artifact is outside the requested target")
     if not artifact.is_file():
         raise ValueError("native Cargo artifact is not a regular file")
     return artifact
@@ -165,20 +253,25 @@ def emit_linux_release(revision):
         ["git", "config", "--global", "--add", "safe.directory", root], check=True
     )
     if revision != output("git", "rev-parse", "HEAD", cwd=root):
-        raise ValueError("builder checkout revision differs; verify worktree mounts")
+        raise ValueError("builder snapshot revision differs; rerun the comparison")
+    target = ["--release", "--locked", "--target-dir", "/target"]
+    # Recompile bzr from this snapshot whatever the cache's timestamps say.
+    subprocess.run(
+        ["cargo", "clean", *target, "-p", "bzr"],
+        cwd=root,
+        stdout=sys.stderr,
+        check=True,
+    )
     built = cargo_artifact(
         output(
             "cargo",
             "build",
-            "--locked",
-            "--release",
+            *target,
             "--bin",
             "bzr",
             "--message-format=json-render-diagnostics",
             "--features",
             "vendored-keyring",
-            "--target-dir",
-            "/target",
             cwd=root,
         )
     )
@@ -186,7 +279,76 @@ def emit_linux_release(revision):
         shutil.copyfileobj(stream, sys.stdout.buffer)
 
 
-def linux_release(runtime, sidecar, root, revision, destination):
+def builder_image(runtime, image, platform):
+    """Resolve the builder tag to the immutable image ID that names its caches."""
+
+    def inspect():
+        result = subprocess.run(
+            [
+                runtime,
+                "image",
+                "inspect",
+                "--format",
+                "{{.Id}} {{.Os}}/{{.Architecture}}",
+                image,
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        return result.stdout.split() if result.returncode == 0 else None
+
+    found = inspect()
+    if found is None or found[1:] != [platform]:
+        subprocess.run(
+            [runtime, "pull", "--platform", platform, image],
+            stdout=sys.stderr,
+            check=True,
+        )
+        found = inspect()
+    if found is None:
+        raise ValueError(f"builder image {image} is unavailable for {platform}")
+    return found[0]
+
+
+def builder_command(runtime, root, source, platform, image_id, version, revision):
+    if ":" in str(source):
+        raise ValueError(f"snapshot path {source} cannot be mounted; set TMPDIR")
+    cache = (
+        "bzr-compare-"
+        + hashlib.sha256(
+            os.fsencode(root) + b"\0" + f"{image_id}/{version}/{platform}".encode()
+        ).hexdigest()[:24]
+    )
+    print(
+        f"Building bzr for {platform} with {image_id} (cache {cache})", file=sys.stderr
+    )
+    return [
+        runtime,
+        "run",
+        "--rm",
+        "-i",
+        "--platform",
+        platform,
+        "--workdir",
+        SNAPSHOT_MOUNT,
+        "--volume",
+        f"{source}:{SNAPSHOT_MOUNT}:ro,Z",
+        "--volume",
+        f"{cache}-target:/target",
+        "--volume",
+        f"{cache}-registry:/usr/local/cargo/registry",
+        "--env",
+        f"RUSTUP_TOOLCHAIN={version}",
+        image_id,
+        "python3",
+        "-",
+        "linux-build",
+        revision,
+    ]
+
+
+def linux_release(runtime, sidecar, root, source, revision, destination):
     image_id = output(
         runtime, "container", "inspect", "--format", "{{.Image}}", sidecar
     )
@@ -195,7 +357,7 @@ def linux_release(runtime, sidecar, root, revision, destination):
     )
     channel = re.search(
         r'^channel = "([0-9]+\.[0-9]+\.[0-9]+)"$',
-        (root / "rust-toolchain.toml").read_text(),
+        (source / "rust-toolchain.toml").read_text(),
         re.MULTILINE,
     )
     if not channel or not platform.startswith("linux/"):
@@ -203,41 +365,22 @@ def linux_release(runtime, sidecar, root, revision, destination):
             f"expected pinned Rust toolchain and Linux sidecar, got {platform}"
         )
     version = channel[1]
-    image = f"docker.io/library/rust:{version.rsplit('.', 1)[0]}-bookworm"
-    cache = (
-        "bzr-compare-"
-        + hashlib.sha256(
-            os.fsencode(root) + b"\0" + f"{image}/{version}/{platform}".encode()
-        ).hexdigest()[:24]
+    builder = builder_image(
+        runtime,
+        f"docker.io/library/rust:{version.rsplit('.', 1)[0]}-bookworm",
+        platform,
     )
-    mount_paths = {root}
-    for directory in ("--git-dir", "--git-common-dir"):
-        path = Path(
-            output("git", "rev-parse", "--path-format=absolute", directory, cwd=root)
-        )
-        if path != root and root not in path.parents:
-            mount_paths.add(path)
-    args = [runtime, "run", "--rm", "--platform", platform, "--workdir", str(root)]
-    for path in sorted(mount_paths):
-        args.extend(["--volume", f"{path}:{path}:ro"])
-    args.extend(
-        [
-            "--volume",
-            f"{cache}-target:/target",
-            "--volume",
-            f"{cache}-registry:/usr/local/cargo/registry",
-            "--env",
-            f"RUSTUP_TOOLCHAIN={version}",
-            image,
-            "python3",
-            "tests/functional/pybz/comparison_artifacts.py",
-            "linux-build",
-            revision,
-        ]
+    command = builder_command(
+        runtime, root, source, platform, builder, version, revision
     )
-    print(f"Building bzr for {platform} with {image} (cache {cache})", file=sys.stderr)
-    with destination.open("wb") as stream:
-        subprocess.run(args, stdout=stream, check=True)
+    with open(__file__, "rb") as script:
+        built = subprocess.run(
+            command, stdin=script, stdout=subprocess.PIPE, check=True
+        ).stdout
+    with tempfile.TemporaryFile() as stream:
+        stream.write(built)
+        stream.seek(0)
+        write_new(destination, stream, 0o700)
 
 
 def version_of(binary):
@@ -247,27 +390,17 @@ def version_of(binary):
     return version
 
 
-def prepare(runtime, sidecar, stage, exchange, selected):
-    root = Path(__file__).resolve().parents[3]
+def rebuild(runtime, sidecar, stage, selected, candidate):
+    """Build both executables from one snapshot and stage them privately."""
+    root = checkout_root()
     host = stage / "host-bzr"
-    linux = stage / "sidecar-bzr"
-    ready = stage / "ready"
-    if ready.exists():
-        expected = version_of(host)
-        if sidecar_probe(runtime, sidecar, linux, exchange) != ["version", expected]:
-            raise ValueError(f"staged bzr failed the version check inside {sidecar}")
-        return
-    candidate = stage / "selected-bzr"
-    copy_executable(selected, candidate)
-    expected = version_of(candidate)
-    kind, result = sidecar_probe(runtime, sidecar, candidate, exchange)
-    if kind == "incompatible":
-        revision = output("git", "rev-parse", "--verify", "HEAD", cwd=root)
-        before = input_digest(root)
-        explicit = bool(os.environ.get("BZR_COMPARE_BIN"))
-        if explicit:
+    revision = output("git", "rev-parse", "--verify", "HEAD", cwd=root)
+    with tempfile.TemporaryDirectory(prefix="source-", dir=stage) as snapshot:
+        source = Path(snapshot)
+        capture(root, revision, source)
+        if os.environ.get("BZR_COMPARE_BIN"):
             with tempfile.TemporaryDirectory(prefix="native-", dir=stage) as target:
-                reference = native_release(root, target)
+                reference = native_release(root, target, source)
                 if not filecmp.cmp(reference, candidate, shallow=False):
                     raise ValueError(
                         f"{selected} cannot run in {sidecar} and cannot be verified as this "
@@ -275,40 +408,55 @@ def prepare(runtime, sidecar, stage, exchange, selected):
                     )
             candidate.rename(host)
         else:
+            native = native_release(
+                root, root / "target" / "bzr-compare-native", source
+            )
             # A fresh inode preserves macOS executable-signature validity.
-            copy_executable(native_release(root), host)
+            copy_executable(native, host)
         expected = version_of(host)
-        short = output("git", "rev-parse", "--short=8", "HEAD", cwd=root)
-        if not expected.endswith(f" ({short})"):
+        if not expected.endswith(f" ({revision[:8]})"):
             raise ValueError(
-                f"{host} does not identify checkout {short}; rebuild the native release"
+                f"{host} does not identify checkout {revision[:8]}; rebuild the native release"
             )
-        linux_release(runtime, sidecar, root, revision, linux)
-        if before != input_digest(root) or revision != output(
-            "git", "rev-parse", "HEAD", cwd=root
-        ):
-            raise ValueError(
-                "checkout changed during comparison build; retry with stable sources"
-            )
-        kind, result = sidecar_probe(runtime, sidecar, linux, exchange)
+        linux_release(runtime, sidecar, root, source, revision, stage / "sidecar-bzr")
+    return expected
+
+
+def prepare(runtime, sidecar, stage, selected):
+    require_private_directory(stage)
+    host = stage / "host-bzr"
+    linux = stage / "sidecar-bzr"
+    ready = stage / "ready"
+    if ready.exists():
+        expected = version_of(host)
+        if sidecar_probe(runtime, sidecar, linux) != ["version", expected]:
+            raise ValueError(f"staged bzr failed the version check inside {sidecar}")
+        return
+    candidate = stage / "selected-bzr"
+    copy_executable(selected, candidate)
+    expected = version_of(candidate)
+    kind, result = sidecar_probe(runtime, sidecar, candidate)
+    if kind == "incompatible":
+        expected = rebuild(runtime, sidecar, stage, selected, candidate)
+        kind, result = sidecar_probe(runtime, sidecar, linux)
     else:
         candidate.rename(host)
-        shutil.copyfile(host, linux)
+        copy_executable(host, linux)
     if (kind, result) != ("version", expected):
         raise ValueError(
             f"{sidecar} executable reported {result!r}; expected {expected!r}"
         )
-    ready.touch()
+    ready.touch(mode=0o600, exist_ok=False)
 
 
 if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["probe"]:
-            print(json.dumps(local_probe(Path("/work/compare/bzr"))))
+            print(json.dumps(local_probe(Path(SIDECAR_BZR))))
         elif len(sys.argv) == 3 and sys.argv[1] == "linux-build":
             emit_linux_release(sys.argv[2])
         else:
-            runtime, sidecar, stage, exchange, selected = sys.argv[1:]
-            prepare(runtime, sidecar, Path(stage), Path(exchange), Path(selected))
+            runtime, sidecar, stage, selected = sys.argv[1:]
+            prepare(runtime, sidecar, Path(stage), Path(selected))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(f"Comparison executable preflight failed: {error}")

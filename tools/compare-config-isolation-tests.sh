@@ -91,8 +91,15 @@ ln -s "$(python3 -c 'import sys; print(sys.executable)')" "$FIXTURES/bin/python3
 cat >"$FIXTURES/bin/unused-container-runtime" <<'RUNTIME'
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ ${1:-} == exec && ${4:-} == /work/compare/probe.py ]]; then
-  version=$("$XDG_CONFIG_HOME/compare/bzr" --version)
+# The sidecar receives executable bytes and the probe on stdin, never a host path.
+if [[ ${1:-} == exec && ${2:-} == -i && ${4:-} == sh ]]; then
+  cat >"$FIXTURE_CAPTURE_DIR/sidecar-bzr"
+  chmod 700 "$FIXTURE_CAPTURE_DIR/sidecar-bzr"
+  exit 0
+fi
+if [[ ${1:-} == exec && ${2:-} == -i && ${4:-} == python ]]; then
+  cat >/dev/null
+  version=$("$FIXTURE_CAPTURE_DIR/sidecar-bzr" --version)
   jq -nc --arg version "$version" '["version", $version]'
   exit 0
 fi
@@ -129,6 +136,12 @@ test_begin "config-isolation" "isolates configuration"
 : >"$FIXTURE_CAPTURE_DIR/phase-ran"
 printf '%s\n' "$BZR_BIN" >"$FIXTURE_CAPTURE_DIR/bound-binary"
 cp "$BZR_BIN" "$FIXTURE_CAPTURE_DIR/phase-bytes"
+case "$BZR_BIN" in
+"$FUNC_CONFIG_DIR"/*)
+    echo 'host executable is staged inside the sidecar-writable configuration mount' >&2
+    exit 1
+    ;;
+esac
 cmp "$CALLER_CONFIG" "$CALLER_EXPECTED" || {
     echo 'inherited BZR_CONFIG caller sentinel was changed by resource_init' >&2
     exit 1
