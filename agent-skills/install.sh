@@ -417,6 +417,9 @@ prepare_stage() {
     replacement_error "expected a readable source directory at $src"
   elif ! cp -R "$src" "$stage"; then
     replacement_error "cannot copy $src to $stage"
+  elif [ -d "$stage/tests" ] && [ ! -L "$stage/tests" ] && ! rm -R "$stage/tests"; then
+    # A skill's direct tests/ directory is checkout-only, as in build.rs (ADR 0151).
+    replacement_error "cannot drop checkout-only $stage/tests"
   else
     kind=$(entry_kind "$stage/SKILL.md")
     if [ "$kind" != file ]; then
@@ -808,6 +811,8 @@ do_list() {
       iv=$(sentinel_version "$dest/$s")
       if [ "$iv" = "$cur" ]; then
         printf '  %-18s present (%s)\n' "$s" "$iv"
+      elif [ ! -d "$SKILLS_SRC" ]; then
+        printf '  %-18s present (installed %s)\n' "$s" "$iv"
       elif [ -d "$SKILLS_SRC/$s" ]; then
         printf '  %-18s present, stale (installed %s, source %s) -- re-run install.sh\n' \
           "$s" "$iv" "$cur"

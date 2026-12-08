@@ -91,7 +91,8 @@ change does not edit `src/skills/embedded_tests.rs`.
     destination it prints
     one row per discovered skill, sorted: `present (V)` when V equals the local
     `VERSION`, `present, stale (installed V, source S) -- re-run install.sh`
-    when it differs and the local payload directory has that name, and
+    when it differs and the local payload directory has that name,
+    `present (installed V)` when there is no local payload directory, and
     `present (installed V, not in this payload)` otherwise. The local `VERSION`
     and payload directory only choose that wording. Under `curl | sh` they are
     relative to the current directory, as today. A destination with

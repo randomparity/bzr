@@ -214,14 +214,17 @@ _SA_ROOT="$FUNC_CONFIG_DIR/standalone-skills"
 mkdir "$_SA_ROOT"
 if BZR_SKILL_DEST_ROOT="$_SA_ROOT" sh "$REPO_ROOT/agent-skills/install.sh" --agent standard \
   >/dev/null 2>&1 </dev/null &&
-  _SA_STANDALONE=$(ls "$_SA_ROOT/.agents/skills") &&
-  _SA_BINARY=$(ls "$SKILLS_PROJECT/.agents/skills") &&
+  _SA_STANDALONE=$(cd "$_SA_ROOT/.agents/skills" && find . -type f ! -name .bzr-skill-managed |
+    LC_ALL=C sort) &&
+  _SA_BINARY=$(cd "$SKILLS_PROJECT/.agents/skills" && find . -type f ! -name .bzr-skill-managed |
+    LC_ALL=C sort) &&
   [[ -n $_SA_BINARY && $_SA_STANDALONE == "$_SA_BINARY" ]]; then
   test_pass
 else
-  test_fail "standalone skills [${_SA_STANDALONE:-}] differ from binary skills [${_SA_BINARY:-}]"
+  _SA_DIFF=$(diff <(printf '%s\n' "${_SA_STANDALONE:-}") <(printf '%s\n' "${_SA_BINARY:-}"))
+  test_fail "standalone skill files differ from binary skill files: ${_SA_DIFF:0:400}"
 fi
-unset _SA_ROOT _SA_STANDALONE _SA_BINARY
+unset _SA_ROOT _SA_STANDALONE _SA_BINARY _SA_DIFF
 
 test_begin "skills-install-idempotently-replaces-an-owned-skill" "skills install idempotently replaces an owned skill"
 printf '\nlocal stale marker\n' >>"$SKILLS_PROJECT/.agents/skills/bzr-reference/SKILL.md"

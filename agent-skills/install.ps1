@@ -155,22 +155,22 @@ function Get-PayloadSkills {
 }
 
 # True when the folder's sentinel passes the binary's sentinel reader for $Skill
-# (src/skills/installer.rs parse_sentinel). Lines outside printable ASCII are also
-# rejected, which only narrows what uninstall may remove.
+# (src/skills/installer.rs parse_sentinel): at most one BOM, CR only before LF. Lines
+# outside printable ASCII are also rejected, which only narrows what uninstall may remove.
 function Test-SentinelOwns {
     param([string]$Folder, [string]$Skill)
     $path = Join-Path $Folder $Sentinel
     $invalid = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
     $attributes = Get-EntryAttributes $path
     if ($null -eq $attributes -or ($attributes -band $invalid)) { return $false }
-    $bytes = [IO.File]::ReadAllBytes($path)
-    if ($bytes.Length -gt 16384) { return $false }
+    if ([IO.FileInfo]::new($path).Length -gt 16384) { return $false }
     try {
-        $text = [Text.UTF8Encoding]::new($false, $true).GetString($bytes)
+        $text = [Text.UTF8Encoding]::new($false, $true).GetString([IO.File]::ReadAllBytes($path))
     } catch {
         return $false
     }
-    $lines = $text.TrimStart([char]0xFEFF) -split "`n"
+    if ($text.StartsWith([char]0xFEFF)) { $text = $text.Substring(1) }
+    $lines = $text -split "`n"
     $fields = @{}
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $line = $lines[$i]
@@ -180,7 +180,7 @@ function Test-SentinelOwns {
             if ($last) { return $false }
             $line = $line.Substring(0, $line.Length - 1)
         }
-        if ($line -cnotmatch '\A([^:]+): ([\x20-\x7e]+)\z') { return $false }
+        if ($line -cnotmatch '\A([\x20-\x39\x3b-\x7e]+): ([\x20-\x7e]+)\z') { return $false }
         $key = $Matches[1]
         if ($fields.ContainsKey($key)) { return $false }
         $fields[$key] = $Matches[2]
@@ -728,6 +728,12 @@ function Install-Skill {
     try {
         Copy-Item -LiteralPath $src -Destination $context.Stage -Recurse -Force -ErrorAction Stop
         $invalid = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
+        # A skill's direct tests/ directory is checkout-only, as in build.rs (ADR 0151).
+        $tests = Join-Path $context.Stage 'tests'
+        $testsKind = Get-EntryAttributes $tests
+        if ($null -ne $testsKind -and ($testsKind -band $invalid) -eq [IO.FileAttributes]::Directory) {
+            Remove-Item -LiteralPath $tests -Recurse -Force -ErrorAction Stop
+        }
         $staged = Get-EntryAttributes $context.Stage
         if ($null -eq $staged -or -not ($staged -band [IO.FileAttributes]::Directory) -or
             ($staged -band [IO.FileAttributes]::ReparsePoint)) {
@@ -887,6 +893,8 @@ function Invoke-List {
             $iv = Get-SentinelVersion (Join-Path $dest $s)
             if ($iv -eq $cur) {
                 Write-Output ("  {0,-18} present ({1})" -f $s, $iv)
+            } elseif (-not $SkillsSrc -or -not (Test-Path -LiteralPath $SkillsSrc -PathType Container)) {
+                Write-Output ("  {0,-18} present (installed {1})" -f $s, $iv)
             } elseif ($SkillsSrc -and (Test-Path -LiteralPath (Join-Path $SkillsSrc $s) -PathType Container)) {
                 Write-Output ("  {0,-18} present, stale (installed {1}, source {2}) -- re-run install.ps1" -f $s, $iv, $cur)
             } else {

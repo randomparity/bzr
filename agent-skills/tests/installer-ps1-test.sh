@@ -40,6 +40,8 @@ installed=$(for skill in "$root"/.agents/skills/*; do
   printf '%s\n' "${skill##*/}"
 done | LC_ALL=C sort)
 assert_eq "ps1 checkout install matches payload directories" "$expected" "$installed"
+assert_eq "ps1 checkout install omits each skill's tests directory" "" \
+  "$(find "$root/.agents/skills" -mindepth 2 -maxdepth 2 -name tests -print)"
 
 root="$fx/foreign"
 mkdir -p "$root/.agents/skills/bzr-reference"
@@ -227,6 +229,8 @@ plant "$agents/bzr-file-bug" \
 plant "$agents/bzr-dup" 'managed-by: bzr-skill\ninstalled-skill: bzr-dup\ninstalled-skill: bzr-dup\nsource-version: 1\nsource-commit: x\n'
 plant "$agents/bzr-cr" \
   'managed-by: bzr-skill\ninstalled-skill: bzr-cr\nsource-version: 1\nsource-commit: x\r'
+plant "$agents/bzr-bom2" '\357\273\277\357\273\277managed-by: bzr-skill\ninstalled-skill: bzr-bom2\nsource-version: 1\nsource-commit: x\n'
+plant "$agents/bzr-midcr" 'managed-by: bzr-skill\ninstalled-skill: bzr-midcr\nsource-version: 1\nsource-commit: x\nke\ry: v\n'
 mkdir -p "$agents/bzr-foreign"
 printf 'mine\n' >"$agents/bzr-foreign/keep.txt"
 plant "$root/elsewhere/bzr-link" \
@@ -242,10 +246,10 @@ run_pathless -List
 listing=$(cat "$fx/output")
 assert_eq "ps1 pathless list exits 0" "0" "$PS_RC"
 assert_contains "ps1 list shows an other-ref skill" "$listing" \
-  "$(printf '%-18s present (installed 0.0.9, not in this payload)' bzr-zeta)"
+  "$(printf '%-18s present (installed 0.0.9)' bzr-zeta)"
 assert_contains "ps1 list reads a BOM+CRLF sentinel" "$listing" \
-  "$(printf '%-18s present (installed 0.0.9, not in this payload)' bzr-eta)"
-for name in bzr-setup bzr-file-bug bzr-dup bzr-cr bzr-foreign bzr-link; do
+  "$(printf '%-18s present (installed 0.0.9)' bzr-eta)"
+for name in bzr-setup bzr-file-bug bzr-dup bzr-cr bzr-bom2 bzr-midcr bzr-foreign bzr-link; do
   assert_not_contains "ps1 list omits $name" "$listing" "$name"
 done
 run_pathless -Agent all -Uninstall
@@ -254,7 +258,7 @@ assert_no_path "ps1 uninstall removes an other-ref skill" "$agents/bzr-zeta"
 assert_no_path "ps1 uninstall removes a BOM+CRLF skill" "$claude/bzr-eta"
 assert_file "ps1 uninstall keeps a name owned only in the other destination" \
   "$claude/bzr-zeta/SKILL.md"
-for name in bzr-setup bzr-file-bug bzr-dup bzr-cr; do
+for name in bzr-setup bzr-file-bug bzr-dup bzr-cr bzr-bom2 bzr-midcr; do
   assert_file "ps1 uninstall keeps $name with a rejected sentinel" "$agents/$name/SKILL.md"
 done
 assert_file "ps1 uninstall keeps a foreign folder" "$agents/bzr-foreign/keep.txt"
@@ -264,4 +268,17 @@ if [ -L "$agents/bzr-link" ]; then
 else
   _fail "ps1 uninstall leaves a link" "the link at $agents/bzr-link is gone"
 fi
+
+# With a local payload, list names a discovered skill the payload lacks.
+co="$fx/checkout-list"
+make_checkout "$co"
+root="$fx/checkout-list-dest"
+plant "$root/.agents/skills/bzr-zeta" \
+  'managed-by: bzr-skill\ninstalled-skill: bzr-zeta\nsource-version: 0.0.9\nsource-commit: ref\n'
+PS_RC=0
+BZR_SKILL_DEST_ROOT="$root" pwsh -NoProfile -File "$co/agent-skills/install.ps1" -Agent standard \
+  -List >"$fx/output" 2>"$fx/error" || PS_RC=$?
+assert_eq "ps1 checkout list exits 0" "0" "$PS_RC"
+assert_contains "ps1 checkout list names a skill outside its payload" "$(cat "$fx/output")" \
+  "$(printf '%-18s present (installed 0.0.9, not in this payload)' bzr-zeta)"
 report "installer-ps1-test"
