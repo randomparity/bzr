@@ -198,7 +198,10 @@ $faultStubs = {
             ($fault -eq 'mount-discard' -and $State -eq 'discard_aside')) {
             return (Join-Path $Path 'mounted')
         }
-        if ($fault -eq 'mount-error' -and $State -eq 'inspect') { throw 'injected mount check error' }
+        if (($fault -eq 'mount-error' -and $State -eq 'inspect') -or
+            ($fault -eq 'mount-discard-error' -and $State -eq 'discard_aside')) {
+            throw 'injected mount check error'
+        }
         & $realBoundary $Path
     }
 
@@ -363,7 +366,7 @@ function Test-Fault {
     $body = "`$fault = '$FaultName'`n" + $faultStubs.ToString() + "`n# Entry point"
     [IO.File]::WriteAllText($fixture, $source.Replace('# Entry point', $body))
     $warning = $FaultName -like 'inherit_*' -or
-        $FaultName -in 'discard', 'discard_aside-unknown', 'mount-discard'
+        $FaultName -in 'discard', 'discard_aside-unknown', 'mount-discard', 'mount-discard-error'
     $exitCode = if ($warning) { 0 } else { 1 }
     Invoke-Standalone $fixture $exitCode -Force:($FaultName -in 'recheck-file', 'recheck-link')
     Assert-Contains $diagnostic $Message
@@ -435,6 +438,9 @@ function Test-UninstallMount {
             if (($fault -eq 'uninstall-target' -and -not $detached) -or
                 ($fault -eq 'uninstall-aside' -and $detached)) {
                 return (Join-Path $Path 'mounted')
+            }
+            if ($fault -eq 'uninstall-aside-error' -and $detached) {
+                throw 'injected mount check error'
             }
             & $realBoundary $Path
         }
@@ -515,9 +521,11 @@ try {
     Test-Fault mount-inspect clean_stage old absent absent "mounted' is on another mount"
     Test-Fault mount-error clean_stage old absent absent 'injected mount check error'
     Test-Fault mount-discard discard_aside new absent old 'replacement committed; retained previous skill'
+    Test-Fault mount-discard-error discard_aside new absent old 'injected mount check error'
     Test-UninstallMount uninstall-clean 'uninstall: removed'
     Test-UninstallMount uninstall-target 'uninstall: REFUSE'
     Test-UninstallMount uninstall-aside "mounted' is on another mount"
+    Test-UninstallMount uninstall-aside-error 'injected mount check error'
     Test-UninstallMount uninstall-remove 'injected removal failure'
 } finally {
     $env:BZR_SKILL_DEST_ROOT = $savedDest

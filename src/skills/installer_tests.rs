@@ -52,6 +52,7 @@ enum Failure {
     MountAtTarget,
     MountAtAside,
     MountCheckError,
+    MountCheckErrorAtAside,
 }
 
 struct TestOps {
@@ -246,7 +247,9 @@ impl FileOperations for TestOps {
         {
             return Ok(Some(root.join("mounted")));
         }
-        if self.failures.contains(&Failure::MountCheckError) && !detached {
+        if self.failures.contains(&Failure::MountCheckError) && !detached
+            || self.failures.contains(&Failure::MountCheckErrorAtAside) && detached
+        {
             return Err(std::io::Error::other("injected mount check error"));
         }
         super::mount_boundary::find(root)
@@ -1207,16 +1210,15 @@ fn failed_restore_retains_authoritative_aside_and_stage_recovery_paths() {
 
 #[test]
 fn mount_below_target_refuses_replacement_before_detach() {
-    for (failure, reason) in [
-        (Failure::MountAtTarget, "/mounted' is on another mount"),
-        (
-            Failure::MountCheckError,
-            "cannot inspect mounts: injected mount check error",
-        ),
-    ] {
+    for failure in [Failure::MountAtTarget, Failure::MountCheckError] {
         let temp = tempfile::TempDir::new().unwrap();
         let target = create_owned(temp.path(), SKILL);
         let error = run(temp.path(), failure).unwrap_err();
+        let reason = if failure == Failure::MountAtTarget {
+            format!("'{}' is on another mount", target.join("mounted").display())
+        } else {
+            "cannot inspect mounts: injected mount check error".to_owned()
+        };
 
         assert!(matches!(error, BzrError::DataIntegrity(_)), "{error}");
         let message = error.to_string();
@@ -1227,7 +1229,7 @@ fn mount_below_target_refuses_replacement_before_detach() {
             )),
             "{message}"
         );
-        assert!(message.contains(reason), "{message}");
+        assert!(message.contains(&reason), "{message}");
         assert_eq!(fs::read(target.join("old.txt")).unwrap(), b"old bytes");
         assert!(residual_paths(&destination(temp.path()), ".bzr-skill.work.").is_empty());
     }
@@ -1235,10 +1237,21 @@ fn mount_below_target_refuses_replacement_before_detach() {
 
 #[test]
 fn mount_below_detached_backup_retains_it_after_commit() {
+    for failure in [Failure::MountAtAside, Failure::MountCheckErrorAtAside] {
+        assert_backup_retained_after_commit(failure);
+    }
+}
+
+fn assert_backup_retained_after_commit(failure: Failure) {
     let temp = tempfile::TempDir::new().unwrap();
     create_owned(temp.path(), SKILL);
-    let outcome = run(temp.path(), Failure::MountAtAside).unwrap();
+    let outcome = run(temp.path(), failure).unwrap();
     let aside = residual_workspace(&destination(temp.path())).join("aside");
+    let reason = if failure == Failure::MountAtAside {
+        format!("'{}' is on another mount", aside.join("mounted").display())
+    } else {
+        "cannot inspect mounts: injected mount check error".to_owned()
+    };
 
     assert_eq!(outcome.destinations[0].installed, embedded::skill_names());
     assert_eq!(outcome.warnings.len(), 1);
@@ -1250,10 +1263,7 @@ fn mount_below_detached_backup_retains_it_after_commit() {
         )),
         "{warning}"
     );
-    assert!(
-        warning.contains("/mounted' is on another mount"),
-        "{warning}"
-    );
+    assert!(warning.contains(&reason), "{warning}");
     assert_installed_skill_bytes(temp.path(), SKILL);
     assert_eq!(fs::read(aside.join("old.txt")).unwrap(), b"old bytes");
 }
