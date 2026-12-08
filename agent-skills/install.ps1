@@ -322,6 +322,13 @@ function Test-ReplacementCandidate {
         $Context.Diagnostics.Add("refusing foreign folder '$Path' (no sentinel); use -Force")
         return 'failed'
     }
+    if (-not $Detached) {
+        $reason = Get-MountBoundaryReason $Path
+        if ($reason) {
+            $Context.Diagnostics.Add("refusing '$Path': cannot establish mount-free ownership: $reason")
+            return 'failed'
+        }
+    }
     return 'ok'
 }
 
@@ -365,6 +372,43 @@ function Remove-ReplacementTree {
     [IO.Directory]::Delete($Path, $true)
 }
 
+# Return the first entry below $Path that another mount owns, or $null (ADR 0149).
+# Throws when the check cannot complete.
+function Find-MountBoundary {
+    param([string]$Path)
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+        # The program travels on stdin: pwsh 7.0-7.2 mangles quotes in native arguments.
+        $program = (Get-MountBoundaryProgram) + "`n" + 'mount_boundary "$1" /proc/self/mountinfo'
+        $found = @($program | & /bin/sh -s -- $Path)
+        if ($LASTEXITCODE -ne 0) { throw "mount check for '$Path' exited $LASTEXITCODE" }
+        if ($found.Count) { return $found[0] }
+        return $null
+    }
+    # A volume mounted in a folder is a directory reparse point; so are junctions and
+    # directory links, which the walk cannot tell apart without the reparse tag.
+    $pending = [Collections.Generic.Queue[IO.DirectoryInfo]]::new()
+    $pending.Enqueue([IO.DirectoryInfo]::new($Path))
+    while ($pending.Count) {
+        foreach ($entry in $pending.Dequeue().GetDirectories()) {
+            if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $entry.FullName }
+            $pending.Enqueue($entry)
+        }
+    }
+    return $null
+}
+
+# Explain why $Path cannot be removed as one mount, or return $null when it can.
+function Get-MountBoundaryReason {
+    param([string]$Path)
+    try {
+        $boundary = Find-MountBoundary $Path
+    } catch {
+        return "cannot inspect mounts: $_"
+    }
+    if ($null -ne $boundary) { return "'$boundary' is on another mount" }
+    return $null
+}
+
 function Invoke-ReplacementOperation {
     param($Context, [string]$State)
     try {
@@ -387,6 +431,14 @@ function Invoke-ReplacementOperation {
             'restore' { return Invoke-ReplacementMove $Context $Context.Aside $Context.Target }
             { $_ -in 'clean_stage', 'discard_aside' } {
                 $path = if ($State -eq 'clean_stage') { $Context.Stage } else { $Context.Aside }
+                if ($State -eq 'discard_aside') {
+                    # The replacement committed; a backup holding another mount is kept.
+                    $reason = Get-MountBoundaryReason $path
+                    if ($reason) {
+                        $Context.Diagnostics.Add("replacement committed; retained previous skill at '$path': $reason; unmount or move it, then remove the directory")
+                        return 'failed'
+                    }
+                }
                 try {
                     Remove-ReplacementTree $path
                     return 'ok'
@@ -678,6 +730,41 @@ function Invoke-Install {
     }
 }
 
+# Detach and remove one owned skill directory; record a failure when anything is retained.
+function Remove-OwnedSkill {
+    param([string]$Dest, [string]$Skill)
+    $destPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Dest)
+    $target = Join-Path $destPath $Skill
+    $reason = Get-MountBoundaryReason $target
+    if ($reason) {
+        [Console]::Error.WriteLine("uninstall: REFUSE ${target}: cannot establish mount-free ownership: $reason")
+        $script:Failed = $true
+        return
+    }
+    $aside = Join-Path $destPath ".bzr-skill.rm.$Skill.$PID"
+    try {
+        [IO.Directory]::Move($target, $aside)
+    } catch {
+        [Console]::Error.WriteLine("uninstall: ERROR moving ${target}: $_")
+        $script:Failed = $true
+        return
+    }
+    $reason = Get-MountBoundaryReason $aside
+    if ($reason) {
+        [Console]::Error.WriteLine("uninstall: ERROR retained ${aside}: $reason; unmount or move it, then remove the directory")
+        $script:Failed = $true
+        return
+    }
+    try {
+        Remove-ReplacementTree $aside
+    } catch {
+        [Console]::Error.WriteLine("uninstall: ERROR retained ${aside}: $_; remove the directory")
+        $script:Failed = $true
+        return
+    }
+    Write-Output "uninstall: removed $target"
+}
+
 function Invoke-Uninstall {
     param([string[]]$Dests)
 
@@ -697,15 +784,7 @@ function Invoke-Uninstall {
             if (-not (Test-Path $target)) { continue }
 
             if (Test-Owned $target) {
-                $aside = Join-Path $dest (".bzr-skill.rm.$s.$PID")
-                try {
-                    Move-Item $target $aside
-                    Remove-Item $aside -Recurse -Force
-                    Write-Output "uninstall: removed $target"
-                } catch {
-                    [Console]::Error.WriteLine("uninstall: ERROR removing ${target}: $_")
-                    $script:Failed = $true
-                }
+                Remove-OwnedSkill $dest $s
             } else {
                 Write-Output "uninstall: skip $target (foreign folder)"
             }
