@@ -102,6 +102,8 @@ shared by both scripts (criteria 2–3). No compatibility path is retained.
   mountinfo parsing and decoding, walk predicate, injected inspect and discard outcomes.
   Windows CI filters to `skills::installer::tests` and macOS CI runs no lib tests, so there
   `mount_boundary` is exercised through `installer_tests` and the native scripts only.
+  CI feeds no real other-device entry to the device walk, and its `stat -f` arm runs only
+  on macOS hosts, so both are verified by local macOS runs.
 - Functional: `18c-skills-install.sh` reinstall over a nested managed tree (mount-free path).
   A real mount needs privileges the harness does not have (task-test-not-applicable for the
   boundary arm; covered by the fault tests above).

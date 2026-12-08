@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 pub(super) fn find(root: &Path) -> io::Result<Option<PathBuf>> {
     #[cfg(target_os = "linux")]
     {
-        let table = fs::read_to_string("/proc/self/mountinfo")?;
+        // The kernel escapes only four bytes, so a mount point anywhere may be non-UTF-8.
+        let table = fs::read("/proc/self/mountinfo")?;
         if let Some(point) = mount_point_under(&table, &fs::canonicalize(root)?) {
             return Ok(Some(point));
         }
@@ -68,19 +69,18 @@ fn crosses(_root: &fs::Metadata, _entry: &fs::Metadata) -> bool {
 
 /// The first mount point in a `mountinfo` table at or below `root`.
 #[cfg(all(unix, any(target_os = "linux", test)))]
-fn mount_point_under(table: &str, root: &Path) -> Option<PathBuf> {
+fn mount_point_under(table: &[u8], root: &Path) -> Option<PathBuf> {
     table
-        .lines()
-        .filter_map(|line| line.split(' ').nth(4))
+        .split(|byte| *byte == b'\n')
+        .filter_map(|line| line.split(|byte| *byte == b' ').nth(4))
         .map(decode_mount_path)
         .find(|point| point.starts_with(root))
 }
 
 /// Undo `mountinfo`'s three-digit octal escapes for space, tab, newline and backslash.
 #[cfg(all(unix, any(target_os = "linux", test)))]
-fn decode_mount_path(field: &str) -> PathBuf {
+fn decode_mount_path(bytes: &[u8]) -> PathBuf {
     use std::os::unix::ffi::OsStringExt as _;
-    let bytes = field.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
