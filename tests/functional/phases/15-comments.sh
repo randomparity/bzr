@@ -25,6 +25,25 @@ if [[ -n "$BUG1" ]]; then
     if assert_success; then test_pass; fi
 else test_skip "no BUG1"; fi
 
+# Run `comment add "$BUG1"` with a PTY on stdin; "$@" are env assignments.
+_comment_add_at_tty() {
+    env "$@" python3 - "$BZR_BIN" "$BUG1" <<'PYTHON'
+import os
+import subprocess
+import sys
+
+master, slave = os.openpty()
+try:
+    os.umask(0o022)
+    command = [sys.argv[1], "--json", "comment", "add", sys.argv[2]]
+    code = subprocess.run(command, stdin=slave, timeout=90).returncode
+finally:
+    os.close(slave)
+    os.close(master)
+sys.exit(code)
+PYTHON
+}
+
 test_begin "comment-add-private-editor-draft" "comment add opens a private editor draft"
 if [[ -n "$BUG1" ]]; then
     _DRAFT_EDITOR="$FUNC_CONFIG_DIR/check-editor"
@@ -36,22 +55,8 @@ printf '%s\n' "$1" > "$DRAFT_PATH_RECORD"
 printf '%s\n' "Private editor fixture" > "$1"
 SH
     chmod 700 "$_DRAFT_EDITOR"
-    if DRAFT_PATH_RECORD="$FUNC_CONFIG_DIR/draft-path" EDITOR="$_DRAFT_EDITOR" \
-        python3 - "$BZR_BIN" "$BUG1" <<'PYTHON'
-import os
-import subprocess
-import sys
-
-master, slave = os.openpty()
-try:
-    os.umask(0o022)
-    command = [sys.argv[1], "--json", "comment", "add", sys.argv[2]]
-    subprocess.run(command, stdin=slave, check=True, timeout=90)
-finally:
-    os.close(slave)
-    os.close(master)
-PYTHON
-    then
+    if _comment_add_at_tty DRAFT_PATH_RECORD="$FUNC_CONFIG_DIR/draft-path" \
+        EDITOR="$_DRAFT_EDITOR"; then
         if [[ -s "$FUNC_CONFIG_DIR/draft-path" && ! -e "$(cat "$FUNC_CONFIG_DIR/draft-path")" ]]; then
             run_bzr comment list "$BUG1"
             if assert_success && assert_stdout_contains "Private editor fixture"; then test_pass; fi
@@ -60,6 +65,74 @@ PYTHON
         fi
     else
         test_fail "interactive comment add failed its editor permission check or submission"
+    fi
+else test_skip "no BUG1"; fi
+
+# A quoted program path with a space plus a quoted argument (ADR 0150).
+_ARGV_EDITOR="$FUNC_CONFIG_DIR/argv dir/argv editor"
+_ARGV_RECORD="$FUNC_CONFIG_DIR/argv-record"
+mkdir -p "$FUNC_CONFIG_DIR/argv dir"
+cat >"$_ARGV_EDITOR" <<'SH'
+#!/bin/sh
+set -eu
+printf '%s\n' "$#" "$1" "$2" > "$ARGV_RECORD"
+printf '%s\n' "Editor argv fixture" > "$3"
+SH
+chmod 700 "$_ARGV_EDITOR"
+
+test_begin "comment-add-editor-arguments" "comment add passes quoted EDITOR words, then the draft"
+if [[ -n "$BUG1" ]]; then
+    rm -f "$_ARGV_RECORD"
+    if _comment_add_at_tty ARGV_RECORD="$_ARGV_RECORD" \
+        EDITOR="'$_ARGV_EDITOR' --flag 'two words'"; then
+        if [[ "$(cat "$_ARGV_RECORD" 2>/dev/null)" == $'3\n--flag\ntwo words' ]]; then
+            run_bzr comment list "$BUG1"
+            if assert_success && assert_stdout_contains "Editor argv fixture"; then test_pass; fi
+        else
+            test_fail "editor argv was not [--flag, two words, draft]"
+        fi
+    else
+        test_fail "interactive comment add with a quoted EDITOR failed"
+    fi
+else test_skip "no BUG1"; fi
+
+test_begin "comment-add-editor-malformed" "comment add rejects an unterminated EDITOR quote with exit 7"
+if [[ -n "$BUG1" ]]; then
+    rm -f "$_ARGV_RECORD"
+    if _comment_add_at_tty ARGV_RECORD="$_ARGV_RECORD" \
+        EDITOR="'$_ARGV_EDITOR --flag" 2>/dev/null; then
+        _rc=0
+    else
+        _rc=$?
+    fi
+    if [[ "$_rc" -ne 7 ]]; then
+        test_fail "expected exit 7 for an unterminated EDITOR quote, got $_rc"
+    elif [[ -e "$_ARGV_RECORD" ]]; then
+        test_fail "the editor ran despite a malformed EDITOR value"
+    else
+        test_pass
+    fi
+else test_skip "no BUG1"; fi
+
+test_begin "comment-add-editor-unquoted-spaced-path" "comment add fails an unquoted spaced EDITOR path with a quoting hint (exit 6)"
+if [[ -n "$BUG1" ]]; then
+    rm -f "$_ARGV_RECORD"
+    _ARGV_STDERR="$FUNC_CONFIG_DIR/argv-stderr"
+    if _comment_add_at_tty ARGV_RECORD="$_ARGV_RECORD" \
+        EDITOR="$_ARGV_EDITOR" 2>"$_ARGV_STDERR"; then
+        _rc=0
+    else
+        _rc=$?
+    fi
+    if [[ "$_rc" -ne 6 ]]; then
+        test_fail "expected exit 6 for an unquoted spaced EDITOR path, got $_rc"
+    elif [[ -e "$_ARGV_RECORD" ]]; then
+        test_fail "the editor ran despite an unquoted spaced EDITOR path"
+    elif ! grep -qF "quote a program path that contains spaces" "$_ARGV_STDERR" ||
+        ! grep -qF "$_ARGV_EDITOR" "$_ARGV_STDERR"; then
+        test_fail "exit-6 error did not name the EDITOR value and the quoting remedy"
+    else
+        test_pass
     fi
 else test_skip "no BUG1"; fi
 
