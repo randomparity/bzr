@@ -91,6 +91,8 @@ another mount, or when they cannot check: a Linux mount point (bind mounts inclu
 directory on another device, or a Windows directory junction, mount point or link. If such
 a mount appears after the old folder is detached, the installer keeps the detached copy and
 reports its path. A replacement still succeeds with a warning; an uninstall exits non-zero.
+On Windows any directory reparse point counts, including cloud-sync placeholders such as
+OneDrive folders, so keep managed skills outside cloud-synced folders.
 On Linux, the installer verifies that its empty reservation is a directory owned by the
 effective user, with no group or other access, before writing payloads. If that check
 fails, it attempts to remove the empty reservation and reports any cleanup error.
