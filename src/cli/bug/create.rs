@@ -16,7 +16,9 @@ Description sources, highest priority first:
   1. `--description "text"` (literal)
   2. `--description-file PATH` (UTF-8 file contents)
   3. piped stdin (when stdin is not a TTY)
-  4. `$EDITOR` (when stdin is a TTY and none of the above)
+  4. `$EDITOR` (when stdin is a TTY and none of the above);
+     `$EDITOR` may carry arguments, so quote a program path
+     that contains spaces
 
 A value of `-` for `--description` or `--description-file`
 reads the description from stdin. `--description` and
@@ -63,7 +65,8 @@ takes a `YYYY-MM-DD` date.
 Exit codes: 0 on success, 4 on Bugzilla API error, 7 on
 input validation (missing --summary outside the editor flow,
 empty editor buffer, missing or non-UTF-8 --description-file,
-malformed --deadline, $EDITOR exited non-zero), 9 on auth failure.
+malformed --deadline, $EDITOR malformed or exited non-zero), 9
+on auth failure.
 
 See bzr-bug-clone(1) for cloning an existing bug,
 bzr-template(1) for managing templates, and bzr-field(1) for
