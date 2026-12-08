@@ -71,6 +71,17 @@ struct EditorCommand {
     args: Vec<String>,
 }
 
+impl EditorCommand {
+    /// Whether the value starts with the program word written bare and then
+    /// whitespace, as an unquoted path containing spaces does.
+    fn program_ended_at_unquoted_whitespace(&self) -> bool {
+        self.configured
+            .trim_start_matches([' ', '\t', '\n'])
+            .strip_prefix(self.program.as_str())
+            .is_some_and(|rest| rest.starts_with([' ', '\t', '\n']))
+    }
+}
+
 /// Words split from a value, or the reason the value is malformed.
 type Words = std::result::Result<Vec<String>, &'static str>;
 
@@ -273,13 +284,13 @@ fn edit_file(editor: &EditorCommand, path: &Path, quiet: bool) -> Result<String>
         command.stdout(std::process::Stdio::null());
     }
     let status = command.arg(path).status().map_err(|e| {
-        let hint = if editor.args.is_empty() {
-            String::new()
-        } else {
+        let hint = if editor.program_ended_at_unquoted_whitespace() {
             format!(
                 " as program '{}'; quote a program path that contains spaces",
                 editor.program
             )
+        } else {
+            String::new()
         };
         io_with_context(
             format!(
