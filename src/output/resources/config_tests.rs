@@ -66,12 +66,13 @@ fn config_show_json_carries_auth_method_source() {
         (Some(AUTH_METHOD_SOURCE_DETECTED.to_owned()), "detected"),
         (None, "unstamped"),
     ] {
-        let srv = ServerConfig {
-            url: "https://bugzilla.example".into(),
-            auth_method: Some(AuthMethod::Header),
-            auth_method_source: source,
-            ..Default::default()
-        };
+        let marker = source.map_or_else(String::new, |value| {
+            format!("auth_method_source = '{value}'")
+        });
+        let srv = toml::from_str(&format!(
+            "url = 'https://bugzilla.example'\nauth_method = 'header'\n{marker}"
+        ))
+        .unwrap();
         servers.clear();
         servers.insert("prod".into(), srv);
         let config = Config {
@@ -113,7 +114,7 @@ fn config_show_json_carries_auth_method_source() {
 fn write_config_renders_auth_source() {
     let mut info = make_display_info(
         "https://bugzilla.example",
-        "12345678...",
+        "***",
         DisplayCredentialSource::Inline,
         false,
     );
@@ -167,14 +168,9 @@ fn config_view_from_config_masks_key_and_includes_flags() {
             api_key_keyring: None,
             token: None,
             auth_method: Some(AuthMethod::Header),
-            auth_method_source: None,
+            auth_method_source: Some(AUTH_METHOD_SOURCE_PINNED.into()),
             api_mode: None,
-            server_version: None,
-            server_extensions: None,
-            server_extensions_url: None,
-            server_extensions_known: None,
-            bug_field_names: None,
-            bug_field_names_url: None,
+            discovery: None,
             tls_insecure: true,
             tls_insecure_acknowledged: false,
             tls_ca_cert: None,
@@ -196,7 +192,7 @@ fn config_view_from_config_masks_key_and_includes_flags() {
 
     assert_eq!(json["url"], "https://bugzilla.example");
     assert_eq!(json["email"], "admin@example.com");
-    assert_eq!(json["api_key"], "12345678...");
+    assert_eq!(json["api_key"], "***");
     assert_eq!(json["api_key_source"], "inline");
     assert_eq!(json["auth_method"], "header");
     assert_eq!(json["tls_insecure"], true);
@@ -218,12 +214,7 @@ fn config_view_from_config_shows_env_backed_keys_without_resolving() {
             auth_method: None,
             auth_method_source: None,
             api_mode: None,
-            server_version: None,
-            server_extensions: None,
-            server_extensions_url: None,
-            server_extensions_known: None,
-            bug_field_names: None,
-            bug_field_names_url: None,
+            discovery: None,
             tls_insecure: false,
             tls_insecure_acknowledged: false,
             tls_ca_cert: None,
@@ -263,12 +254,7 @@ fn config_view_displays_missing_api_key_source_as_none() {
             auth_method: None,
             auth_method_source: None,
             api_mode: None,
-            server_version: None,
-            server_extensions: None,
-            server_extensions_url: None,
-            server_extensions_known: None,
-            bug_field_names: None,
-            bug_field_names_url: None,
+            discovery: None,
             tls_insecure: false,
             tls_insecure_acknowledged: false,
             tls_ca_cert: None,
@@ -308,12 +294,7 @@ fn server_display_info_keyring_source() {
         auth_method: None,
         auth_method_source: None,
         api_mode: None,
-        server_version: None,
-        server_extensions: None,
-        server_extensions_url: None,
-        server_extensions_known: None,
-        bug_field_names: None,
-        bug_field_names_url: None,
+        discovery: None,
         tls_insecure: false,
         tls_insecure_acknowledged: false,
         tls_ca_cert: None,
@@ -343,13 +324,11 @@ fn server_display_info_masks_and_labels_token_source() {
     let view = ConfigView::from_config(&config, Path::new("/tmp/bzr/config.toml"));
     let json = serde_json::to_value(&view.servers["prod"]).unwrap();
     assert_eq!(json["api_key_source"], "token");
-    assert!(!json["api_key"]
-        .as_str()
-        .unwrap()
-        .contains("token-secret-1234"));
+    assert_eq!(json["api_key"], "***");
     let output = capture_write_config(&view);
-    assert!(output.contains("Token"));
-    assert!(!output.contains("token-secret-1234"));
+    assert!(output
+        .lines()
+        .any(|line| line.split_whitespace().eq(["Token", "***"])));
 }
 
 #[test]
@@ -366,14 +345,9 @@ fn display_server_with_tls_pin() {
             api_key_keyring: None,
             token: None,
             auth_method: Some(AuthMethod::Header),
-            auth_method_source: None,
+            auth_method_source: Some(AUTH_METHOD_SOURCE_PINNED.into()),
             api_mode: None,
-            server_version: None,
-            server_extensions: None,
-            server_extensions_url: None,
-            server_extensions_known: None,
-            bug_field_names: None,
-            bug_field_names_url: None,
+            discovery: None,
             tls_insecure: false,
             tls_insecure_acknowledged: false,
             tls_ca_cert: None,
@@ -455,7 +429,7 @@ fn write_config_renders_table_for_inline_server() {
     // inline credential branch.
     let mut info = make_display_info(
         "https://bugzilla.example",
-        "12345678...",
+        "***",
         DisplayCredentialSource::Inline,
         true,
     );
@@ -476,7 +450,7 @@ fn write_config_renders_table_for_inline_server() {
         "https://bugzilla.example",
         "admin@example.com",
         "API Key",
-        "12345678...",
+        "***",
         "insecure",
     ] {
         assert!(output.contains(needle), "missing {needle:?} in output");
@@ -545,12 +519,7 @@ fn server_display_info_keyring_source_default_account() {
         auth_method: None,
         auth_method_source: None,
         api_mode: None,
-        server_version: None,
-        server_extensions: None,
-        server_extensions_url: None,
-        server_extensions_known: None,
-        bug_field_names: None,
-        bug_field_names_url: None,
+        discovery: None,
         tls_insecure: false,
         tls_insecure_acknowledged: false,
         tls_ca_cert: None,

@@ -1,10 +1,11 @@
 # 18d-dependency-analysis
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
-# orchestrator preamble plus SKILLS_PROJECT from phase 18c.
+# orchestrator preamble and the skill tree installed by phase 18c.
 # shellcheck shell=bash
 
 echo "── Phase 18d: Installed dependency analysis ──────────────"
 
+SKILLS_PROJECT="$FUNC_CONFIG_DIR/skills-project"
 _DA_SKILL_ROOT="$SKILLS_PROJECT/.agents/skills/bzr-dependency-analysis"
 _DA_SKILL_ROOT_CANONICAL=$(cd "$_DA_SKILL_ROOT" && pwd -P)
 _DA_COLLECT="$_DA_SKILL_ROOT/scripts/collect.py"
@@ -35,19 +36,16 @@ esac
 _DA_BZR_CANONICAL=$(cd "$(dirname "$BZR_BIN")" && pwd -P)/$(basename "$BZR_BIN")
 _DA_CONFIG="$XDG_CONFIG_HOME/bzr/config.toml"
 _DA_REJECTED_KEY="FuncTestRejected0123456789abcdef01234567"
-# These entries stand in for servers that are already fully configured, so the
-# cached `auth_method` carries a provenance stamp (ADR-0066). Without one the
-# value reads as written before the differential probe and the connect
-# re-detects, which for the rejected-credential servers moves the failure from
-# the resource read to auth detection.
+# Explicit auth and transport choices let these fixtures reach the resource
+# read with the intended test identity, including when that identity is rejected.
 {
   printf '\n[servers.dependency-rest-public]\nurl = "%s"\napi_mode = "rest"\n' \
     "$BZ_URL"
   printf '\n[servers.dependency-xmlrpc-public]\nurl = "%s"\napi_mode = "xmlrpc"\n' \
     "$BZ_URL"
-  printf '\n[servers.dependency-rest-rejected]\nurl = "%s"\napi_key = "%s"\nauth_method = "query_param"\nauth_method_source = "differential-probe"\napi_mode = "rest"\n' \
+  printf '\n[servers.dependency-rest-rejected]\nurl = "%s"\napi_key = "%s"\nauth_method = "query_param"\nauth_method_source = "pinned"\napi_mode = "rest"\n' \
     "$BZ_URL" "$_DA_REJECTED_KEY"
-  printf '\n[servers.dependency-xmlrpc-rejected]\nurl = "%s"\napi_key = "%s"\nauth_method = "query_param"\nauth_method_source = "differential-probe"\napi_mode = "xmlrpc"\n' \
+  printf '\n[servers.dependency-xmlrpc-rejected]\nurl = "%s"\napi_key = "%s"\nauth_method = "query_param"\nauth_method_source = "pinned"\napi_mode = "xmlrpc"\n' \
     "$BZ_URL" "$_DA_REJECTED_KEY"
 } >>"$_DA_CONFIG"
 
@@ -591,11 +589,15 @@ for _DA_ADJ_MODE in rest xmlrpc; do
   run_bzr_raw --json --server "$_DA_ADJ_SERVER" \
     bug adjacency "$_DA_ROOT" "$_DA_ALIAS"
   if assert_exit_code 0 &&
-    assert_raw_json '.schema_version' '3.0.10' &&
+    assert_raw_json '.schema_version' '4.0.0' &&
     assert_json '.requests == [
       {requested: "'"$_DA_ROOT"'", bug_id: '"$_DA_ROOT"'},
       {requested: "'"$_DA_ALIAS"'", bug_id: '"$_DA_LEFT"'}
     ]' 'true' &&
+    assert_json 'all(.bugs[]; keys == [
+      "assigned_to", "blocks", "depends_on", "id", "last_change_time", "product",
+      "resolution", "status", "summary", "target_milestone", "version"
+    ])' 'true' &&
     assert_json '[.bugs[].id] == (['"$_DA_ROOT"', '"$_DA_LEFT"'] | sort)' 'true'; then
     test_pass
   fi
@@ -760,7 +762,6 @@ _DA_PRODUCTION_POLICY_FAILURE_ERROR="$FUNC_CONFIG_DIR/dependency-production-poli
 _DA_PRODUCTION_POLICY="$FUNC_CONFIG_DIR/dependency-production-policy.json"
 _DA_PRODUCTION_POLICY_REJECT="$FUNC_CONFIG_DIR/dependency-production-policy-reject.json"
 if redhat_shape_start "$BZ_PORT"; then
-  trap 'cleanup; redhat_shape_stop' EXIT
   _DA_PRODUCTION_POLICY_URL="http://127.0.0.1:${REDHAT_SHAPE_PORT}"
   printf '\n[servers.dependency-production-policy]\nurl = "%s"\napi_mode = "rest"\n' \
     "$_DA_PRODUCTION_POLICY_URL" >>"$_DA_CONFIG"
@@ -845,7 +846,6 @@ if redhat_shape_start "$BZ_PORT"; then
   fi
 
   redhat_shape_stop || _DA_PRODUCTION_POLICY_OK=0
-  trap cleanup EXIT
 else
   test_begin "production-policy-proxy-start-failed" "production-policy proxy rejects the legacy termless preflight"
   test_fail "production-policy proxy did not become ready: $REDHAT_SHAPE_LOG"

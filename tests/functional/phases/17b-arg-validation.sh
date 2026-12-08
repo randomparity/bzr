@@ -1,8 +1,8 @@
 # 17b-arg-validation
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
 # orchestrator preamble (constants, shared globals, cleanup trap).
-# Reads: none (needs only the configured default server for the dispatch-level
-# checks). Creates: none. CLI-parse invariants — these fail before any network,
+# Reads: BUG1, BUG3 (flag-requestee checks, which still reject before any
+# request); otherwise only the configured default server. Creates: none. CLI-parse invariants — these fail before any network,
 # so they are grouped here rather than scattered across server-dependent phases.
 # shellcheck shell=bash
 
@@ -10,6 +10,23 @@
 # Phase 17b: Argument validation (parse-level, no network)
 # ══════════════════════════════════════════════════════════════════════
 echo "── Phase 17b: Argument validation ──────────────────────────"
+
+_assert_flag_clear_help() {
+    run_bzr_raw "$1" "$2" --help
+    if assert_success && assert_stdout_not_contains 'name?,!'; then
+        if [[ $(grep -Fc 'nameX' "$BZR_STDOUT") == "$3" ]]; then
+            return 0
+        fi
+        test_fail "expected $3 nameX examples in $1 $2 help"
+    fi
+    return 1
+}
+
+test_begin "flag-help-describes-clear-syntax" "flag help documents the X status for clearing"
+if _assert_flag_clear_help attachment upload 1 &&
+    _assert_flag_clear_help attachment update 2 &&
+    _assert_flag_clear_help bug update 2; then test_pass; fi
+unset -f _assert_flag_clear_help
 
 # clap mutual-exclusion conflicts → exit 2, message on stderr.
 test_begin "bug-create-description-description-file-conflict" "bug create --description + --description-file conflict"
@@ -97,7 +114,130 @@ if assert_exit_code 2 && assert_stderr_contains "unexpected argument"; then test
 # --dry-run rejected on a non-mutation command (input error, exit 7).
 test_begin "dry-run-on-non-mutation-exit-7" "--dry-run on non-mutation (exit 7)"
 run_bzr --dry-run server info
-if assert_exit_code 7 && assert_stderr_contains "only supported for bug create"; then test_pass; fi
+if assert_exit_code 7 &&
+    assert_stderr_contains "bug external-bug" &&
+    assert_stderr_contains "component update"; then test_pass; fi
+
+test_begin "dry-run-help-lists-support" "dry-run help lists supported commands"
+run_bzr_raw --help
+if assert_success &&
+    assert_stdout_contains "bug external-bug" &&
+    assert_stdout_contains "component update"; then test_pass; fi
+
+test_begin "dry-run-component-update-offline" "preview component update without credentials"
+run_bzr --server-url http://127.0.0.1:1 --dry-run component update \
+    --product P --component C --description preview
+if assert_success && assert_json '.action' "dry-run"; then test_pass; fi
+
+# The preview is offline: an unreachable inline URL and no credential must still succeed.
+# JSON is checked on the projected `.data` (18a owns the envelope version); NDJSON must be
+# exactly one bare record holding the same object.
+_preview_equals() {
+    local expected=$1 actual
+    actual=$(jq -cS . "$BZR_STDOUT" 2>/dev/null)
+    if [[ "$actual" != "$expected" ]]; then
+        test_fail "preview = '$actual', expected '$expected'"
+        return 1
+    fi
+}
+
+_external_bug_preview_matches() {
+    local verb=$1 expected
+    expected=$(jq -cS . <<<"$2")
+    shift 2
+    run_bzr --server-url http://127.0.0.1:1 --dry-run bug external-bug "$verb" "$@"
+    assert_success || return 1
+    assert_raw_json 'keys | join(",")' "data,schema_version" || return 1
+    _preview_equals "$expected" || return 1
+    run_bzr_raw --server-url http://127.0.0.1:1 --output ndjson --dry-run \
+        bug external-bug "$verb" "$@"
+    assert_success || return 1
+    assert_ndjson_line_count 1 || return 1
+    assert_raw_json 'has("schema_version")' false || return 1
+    _preview_equals "$expected"
+}
+
+test_begin "dry-run-external-bug-offline" "preview external bug verbs without credentials"
+_text='  café "ready"  '
+_head='{"resource":"external_bug","action":"dry-run","ids":[1],"changes":{"operation":'
+_target='"tracker_id":7,"external_id":"EXT-1"'
+_write="${_target},\"status\":\"NEW\",\"description\":\"  café \\\"ready\\\"  \"}}"
+_link=(1 --tracker 7 --external-id EXT-1)
+if _external_bug_preview_matches add "${_head}\"add\",${_write}" \
+    "${_link[@]}" --status NEW --description "$_text" &&
+    _external_bug_preview_matches update "${_head}\"update\",${_write}" \
+        "${_link[@]}" --status NEW --description "$_text" &&
+    _external_bug_preview_matches remove "${_head}\"remove\",${_target}}}" "${_link[@]}"; then
+    test_pass
+fi
+unset _text _head _target _write _link
+
+_FLAG_REQUESTEE_STATUS="requestee requires status '?'"
+
+test_begin "bug-create-rejects-grant-requestee" "bug create rejects grant with requestee"
+run_bzr --dry-run bug create --product FuncTestProd --component Backend --summary "invalid flag" \
+    --description d --op-sys Linux --platform PC --flag "bzr-bug-review+($ADMIN_EMAIL)"
+if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then test_pass; fi
+
+test_begin "bug-update-rejects-clear-requestee" "bug update rejects clear with requestee"
+run_bzr --dry-run bug update "$BUG1" --flag "bzr-bug-reviewX($ADMIN_EMAIL)"
+if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then test_pass; fi
+
+test_begin "bug-clone-rejects-denial-requestee" "bug clone rejects denial with requestee"
+run_bzr --dry-run bug clone "$BUG3" --flag "bzr-bug-review-($ADMIN_EMAIL)"
+if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then test_pass; fi
+
+test_begin "attachment-upload-rejects-requestee" "attachment upload rejects grant with requestee"
+run_bzr attachment upload "$BUG1" "$FUNC_ATTACH_FILE" --summary "invalid flag" \
+    --flag "bzr-attachment-review+($ADMIN_EMAIL)"
+if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then test_pass; fi
+
+test_begin "attachment-update-rejects-requestee" "attachment update rejects clear with requestee"
+# Phases run isolated, so no attachment ID is shared here. The flag check
+# precedes any request (attachment update has no --dry-run), so a bypass
+# would not exit 7 with the requestee message.
+run_bzr attachment update 1 --flag "bzr-attachment-reviewX($ADMIN_EMAIL)"
+if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then test_pass; fi
+
+test_begin "flag-requestee-error-redacts-json" "requestee rejection redacts value in JSON error"
+run_bzr --dry-run bug update "$BUG1" --flag $'bzr-bug-review+(secret-requestee\nerror: forged)'
+if assert_exit_code 7 && assert_stderr_json '.error.field' 'flags' &&
+    assert_stderr_json '.error.value' 'bzr-bug-review+([REDACTED])' &&
+    assert_stderr_not_contains 'secret-requestee' && assert_stderr_not_contains 'forged'; then
+    test_pass
+fi
+
+test_begin "flag-requestee-error-escapes-table" "requestee rejection is one escaped table line"
+run_bzr_raw --output table --dry-run bug update "$BUG1" \
+    --flag $'bzr-bug\nerror: forged\e[31m-(secret-requestee)'
+if assert_exit_code 7 && assert_stderr_not_contains 'secret-requestee'; then
+    if [[ $(grep -c '^error: ' "$BZR_STDERR") -eq 1 ]] && ! grep -q $'\e' "$BZR_STDERR" &&
+        grep -qF "'bzr-bug\\nerror: forged\\u{1b}[31m-([REDACTED])'" "$BZR_STDERR"; then
+        test_pass
+    else
+        test_fail "expected one escaped, redacted stderr line"
+    fi
+fi
+
+test_begin "flag-requestee-error-redacts-ndjson" "blank requestee rejection redacts ndjson error"
+run_bzr_raw --output ndjson --dry-run bug update "$BUG1" --flag $'bzr-bug-review?(\t)'
+if assert_exit_code 7 && assert_stderr_json '.error.field' 'flags' &&
+    assert_stderr_json '.error.value' 'bzr-bug-review?([REDACTED])' &&
+    assert_stderr_json '.error.message | contains("cannot be blank")' 'true'; then
+    test_pass
+fi
+
+test_begin "flag-requestee-error-redacts-from-json" "JSON input requestee rejection is redacted"
+run_bzr bug update --from-json - <<JSON
+{"id":$BUG1,"flags":["bzr-bug-reviewX(secret-requestee\u001b[31m\nerror: forged)"]}
+JSON
+if assert_exit_code 7 && assert_stderr_json '.error.field' 'flags' &&
+    assert_stderr_json '.error.value' 'bzr-bug-reviewX([REDACTED])' &&
+    assert_stderr_not_contains 'secret-requestee' && assert_stderr_not_contains 'forged'; then
+    test_pass
+fi
+
+unset _FLAG_REQUESTEE_STATUS
 
 test_begin "attachment-update-no-fields-rejected" "attachment update no fields rejected"
 run_bzr attachment update 1

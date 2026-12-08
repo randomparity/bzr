@@ -32,12 +32,12 @@
           "bug_id": {
             "type": "integer",
             "minimum": 0,
-            "description": "Present only for a sub-step failure: the bug was filed (also listed in `created`) but its comment/attachment POST failed."
+            "description": "Present only for a sub-step failure: the bug was filed (also listed in `created`) but its comment/attachment POST or its initial-comment tagging failed."
           },
           "step": {
             "type": "string",
-            "enum": ["comment", "attachment"],
-            "description": "Present only for a sub-step failure."
+            "enum": ["comment", "attachment", "comment_tags"],
+            "description": "Present only for a sub-step failure. `comment_tags` means tagging the bug's initial comment failed after the bug was created."
           },
           "file": {
             "type": "string",

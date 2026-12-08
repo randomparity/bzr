@@ -25,14 +25,14 @@ fn cli_with_config(config_path: &std::path::Path, args: &[&str]) -> cli::Cli {
 #[tokio::test]
 async fn dispatch_clears_stale_redaction_key_at_entry() {
     let _guard = crate::bugzilla_auth::active_api_key_test_guard(Some("STALEKEY"));
-    let (_mock, _tmp, config_path) = setup_isolated_env().await;
-    let cli = cli_with_config(&config_path, &["--json", "config", "show"]);
+    let cli = cli::Cli::try_parse_from(["bzr", "--dry-run", "whoami"]).unwrap();
     let mut io = crate::test_helpers::CapturedIo::new();
 
-    dispatch(&cli, OutputFormat::Json, &mut io.writers())
+    let err = dispatch(&cli, OutputFormat::Json, &mut io.writers())
         .await
-        .unwrap();
+        .unwrap_err();
 
+    assert!(err.to_string().contains("--dry-run is only supported"));
     assert_eq!(crate::bugzilla_auth::redact_api_key("STALEKEY"), "STALEKEY");
 }
 
@@ -353,7 +353,7 @@ async fn dispatch_rejects_dry_run_on_group_membership_mutation() {
     assert!(matches!(
         result,
         Err(error::BzrError::InputValidation { message: ref msg, .. }) if msg.contains("product create")
-            && msg.contains("group create/update")
+            && msg.contains("group create") && msg.contains("group update")
     ));
 }
 
@@ -437,6 +437,69 @@ fn command_capabilities_cover_each_explicit_anonymous_top_level_arm() {
         assert!(
             !capabilities.supports_dry_run(),
             "{argv:?} should not accept global --dry-run"
+        );
+    }
+}
+
+#[test]
+fn dry_run_inventory_matches_dispatch_help_and_refusal() {
+    use clap::CommandFactory as _;
+    use std::collections::BTreeSet;
+
+    let fixtures = [
+        "bug create",
+        "bug update 1",
+        "bug clone 1",
+        "bug resolve 1",
+        "bug close 1",
+        "bug reopen 1",
+        "bug dup 1 2",
+        "bug external-bug add 1 --tracker 7 --external-id e --status NEW --description test",
+        "bug external-bug update 1 --tracker 7 --external-id e --status NEW --description test",
+        "bug external-bug remove 1 --tracker 7 --external-id e",
+        "product create --name P --description d",
+        "product update P",
+        "component create --product P --name C --description d --default-assignee a@b.c",
+        "component update --product P --component C",
+        "user create --email a@b.c --full-name A",
+        "user update a@b.c",
+        "group create --name G --description d",
+        "group update G",
+    ];
+    let mut supported = BTreeSet::new();
+    for fixture in fixtures {
+        let args = fixture.split_ascii_whitespace();
+        let name = args.clone().take(2).collect::<Vec<_>>().join(" ");
+        let cli = cli::Cli::try_parse_from(["bzr", "--dry-run"].into_iter().chain(args)).unwrap();
+        let capabilities = command_capabilities(&cli.command);
+        assert!(
+            ensure_dry_run_supported(&cli, capabilities).is_ok(),
+            "{fixture}"
+        );
+        assert_eq!(capabilities.credential_requirement(), Some(name.as_str()));
+        supported.insert(name);
+    }
+
+    let command = cli::Cli::command();
+    let help = command
+        .get_arguments()
+        .find(|arg| arg.get_id() == "dry_run")
+        .unwrap()
+        .get_long_help()
+        .unwrap()
+        .to_string();
+    let cli = cli::Cli::try_parse_from(["bzr", "--dry-run", "server", "info"]).unwrap();
+    let refusal = ensure_dry_run_supported(&cli, command_capabilities(&cli.command))
+        .unwrap_err()
+        .to_string();
+    for (text, prefix) in [
+        (&help, "Supported commands: "),
+        (&refusal, "only supported for "),
+    ] {
+        let (_, list) = text.split_once(prefix).unwrap();
+        assert_eq!(
+            list.split(", ").map(str::to_owned).collect::<BTreeSet<_>>(),
+            supported
         );
     }
 }

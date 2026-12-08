@@ -334,6 +334,36 @@ fn preview_boundary_moves_before_intersected_marked_values() {
 }
 
 #[test]
+fn preview_boundary_distinguishes_a_value_from_a_delimiter_at_the_cut() {
+    let marker = "visible Bugzilla_token%3d";
+    let cut = marker.len();
+    let after = " ordinary text";
+
+    let with_value = format!("{marker}🟢{after}");
+    assert_eq!(
+        safe_api_key_preview_boundary(&with_value, cut),
+        "visible ".len()
+    );
+
+    let empty_value = format!("{marker}&{after}");
+    assert_eq!(safe_api_key_preview_boundary(&empty_value, cut), cut);
+}
+
+#[test]
+fn preview_boundary_keeps_utf8_lookahead_for_full_bare_matches() {
+    let placeholder = "🟢sample-value";
+    let _guard = active_api_key_test_guard(Some(placeholder));
+    let leading = "visible ";
+    let body = format!("{leading}{placeholder}🟢 ordinary text");
+
+    let cut = leading.len() + '🟢'.len_utf8();
+    assert_eq!(safe_api_key_preview_boundary(&body, cut), leading.len());
+
+    let cut = leading.len() + placeholder.len();
+    assert_eq!(safe_api_key_preview_boundary(&body, cut), cut);
+}
+
+#[test]
 fn redact_api_key_applies_the_eight_byte_bare_key_floor() {
     {
         let _guard = active_api_key_test_guard(Some("seven77"));
@@ -368,4 +398,32 @@ fn active_api_key_test_guard_restores_prior_thread_state() {
     }
     let _guard = active_api_key_test_guard(None);
     assert_eq!(redact_api_key("former-secret"), "former-secret");
+}
+
+#[test]
+fn api_key_preview_lookahead_covers_markers_without_an_active_key() {
+    let _guard = active_api_key_test_guard(None);
+    assert_eq!(api_key_preview_lookahead(), "Bugzilla_api_key%3D".len());
+}
+
+#[test]
+fn marker_preview_lookahead_covers_every_credential_marker() {
+    for parameter in CREDENTIAL_QUERY_PARAMS {
+        for suffix in CREDENTIAL_MARKER_SUFFIXES {
+            assert!(parameter.len() + suffix.len() <= MARKER_PREVIEW_LOOKAHEAD);
+        }
+    }
+}
+
+#[test]
+fn api_key_preview_lookahead_grows_to_a_long_active_key() {
+    let key = "k".repeat(4096);
+    let _guard = active_api_key_test_guard(Some(&key));
+    assert_eq!(api_key_preview_lookahead(), key.len());
+}
+
+#[test]
+fn api_key_preview_lookahead_ignores_keys_below_the_bare_minimum() {
+    let _guard = active_api_key_test_guard(Some("short"));
+    assert_eq!(api_key_preview_lookahead(), "Bugzilla_api_key%3D".len());
 }

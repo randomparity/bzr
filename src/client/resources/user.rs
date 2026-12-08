@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::client::encode_path;
-use crate::client::{BugzillaClient, UserDetailLevel, UserSearchResponse};
+use crate::client::{encode_rest_identifier, BugzillaClient, UserDetailLevel, UserSearchResponse};
 use crate::error::{BzrError, Result};
 use crate::types::transport::ApiMode;
 use crate::types::user::{BugzillaUser, CreateUserParams, UpdateUserParams, WhoamiResponse};
@@ -78,29 +77,28 @@ impl BugzillaClient {
         restrict_login: bool,
     ) -> Result<String> {
         let restrict_login = if restrict_login { "1" } else { "0" };
-        let response: LoginResponse = self
-            .get_json_query(
-                "login",
-                &[
-                    ("login", email),
-                    ("password", password),
-                    ("restrict_login", restrict_login),
-                ],
-            )
-            .await?;
+        let request = self.apply_auth(self.http.get(self.url("login")).query(&[
+            ("login", email),
+            ("password", password),
+            ("restrict_login", restrict_login),
+        ]));
+        let response: LoginResponse = self.parse_json(self.send(request).await?).await?;
         Ok(response.token)
     }
 
     async fn rest_logout(&self, token: &str) -> Result<()> {
-        let _: serde_json::Value = self
-            .get_json_query("logout", &[("Bugzilla_token", token)])
-            .await?;
+        let request = self.apply_auth(
+            self.http
+                .get(self.url("logout"))
+                .query(&[("Bugzilla_token", token)]),
+        );
+        let _: serde_json::Value = self.parse_json(self.send(request).await?).await?;
         Ok(())
     }
 
     pub async fn whoami(&self) -> Result<WhoamiResponse> {
         let req = self.apply_auth(self.http.get(self.url("whoami")));
-        let resp = self.send(req).await;
+        let resp = self.send_read(req).await;
         match resp {
             Ok(r) => self.parse_json(r).await,
             Err(BzrError::Api { code: 32614, .. } | BzrError::HttpStatus { status: 404, .. }) => {
@@ -148,27 +146,20 @@ impl BugzillaClient {
 
     pub async fn create_user(&self, params: &CreateUserParams) -> Result<u64> {
         match self.api_mode {
-            ApiMode::Rest => self.post_json_id("user", params).await,
             ApiMode::XmlRpc => self.xmlrpc_client().create_user(params).await,
             ApiMode::Hybrid if params.login.is_some() => {
                 self.xmlrpc_client().create_user(params).await
             }
-            ApiMode::Hybrid => match self.post_json_id("user", params).await {
-                Ok(id) => Ok(id),
-                Err(e) if e.is_transport_failure() => {
-                    tracing::info!("REST user creation failed ({e}), retrying via XML-RPC");
-                    self.xmlrpc_client().create_user(params).await
-                }
-                Err(e) => Err(e),
-            },
+            // A failed response cannot prove that user creation was not applied.
+            ApiMode::Rest | ApiMode::Hybrid => self.post_json_id("user", params).await,
         }
     }
 
     /// Update a user's profile fields.
     pub async fn update_user(&self, user: &str, updates: &UpdateUserParams) -> Result<()> {
+        let identifier = encode_rest_identifier(user, "user")?;
         let request = UpdateUserRequest::from(updates);
-        self.put_json(&format!("user/{}", encode_path(user)), &request)
-            .await
+        self.put_json(&format!("user/{identifier}"), &request).await
     }
 }
 

@@ -11,16 +11,23 @@ and bumping the version are one change, not two.
 
 ## Skills
 
-| Skill | Purpose |
-|-------|---------|
-| `bzr-reference` | Foundational reference: command surface, `--json`, auth, rules |
-| `bzr-setup` | Configure a Bugzilla server and credentials |
-| `bzr-file-bug` | File a well-formed bug |
-| `bzr-triage-bug` | Read-before-write triage of an existing bug |
-| `bzr-search-report` | Search and build a digest with `--json` + `jq` |
-| `bzr-dry-run-confirm` | Preview-then-write round-trip: `--dry-run`, verify, commit |
-| `bzr-bulk-triage` | Stream a query and mutate many bugs safely (preview before write) |
-| `bzr-release-tracking` | Track a release milestone: enumerate, drift-check, rebalance, digest, close out |
+The table lists the full `bzr skills install` bundle. The POSIX and PowerShell
+standalone installers install the six marked skills.
+
+| Skill | Standalone | Purpose |
+|-------|------------|---------|
+| `bzr-reference` | Yes | Command surface, `--json`, auth, and safe command use |
+| `bzr-setup` | Yes | Configure a Bugzilla server and credentials |
+| `bzr-file-bug` | Yes | File a well-formed bug |
+| `bzr-triage-bug` | Yes | Read before updating an existing bug |
+| `bzr-search-report` | Yes | Search and build a digest with `--json` and `jq` |
+| `bzr-bulk-triage` | Yes | Preview and update batches of bugs |
+| `bzr-dry-run-confirm` | — | Preview, verify, and apply a mutation |
+| `bzr-dependency-analysis` | — | Collect and visualize Bugzilla dependency graphs |
+| `bzr-project-manager-reporting` | — | Turn Bugzilla search results into a project report |
+| `bzr-release-readiness` | — | Report release progress, blockers, and missing evidence |
+| `bzr-release-tracking` | — | Track and reconcile bugs on a release milestone |
+| `bzr-weekly-status` | — | Compare weekly snapshots and summarize changes |
 
 ## Install
 
@@ -118,10 +125,9 @@ make skills-test    # from the repo root: builds bzr, runs the full suite
 ```
 
 `make skills-test` validates skill frontmatter, runs the command-surface drift
-check against the freshly built `bzr` (it fails closed — a set-but-missing
-`BZR_BIN` errors rather than silently skipping), enforces the version contract
-above, exercises the installer's guards hermetically, and lints all shell
-sources. The command surface is authored
+check in both directions against the freshly built `bzr`, verifies each
+installer inventory against the table, exercises installer guards, enforces
+the version contract above, and lints the shell sources. The command surface is authored
 against `bzr` 0.11.1-dev. The installer copies whole skill folders, marks each
 with a `.bzr-skill-managed` sentinel so it only ever touches its own folders, and
 refuses to write through a symlinked destination or overwrite an unmarked

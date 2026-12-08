@@ -36,10 +36,18 @@ pub(super) async fn detect_version_and_mode_without_auth_checked(
     http: &reqwest::Client,
     base_url: &str,
 ) -> Result<(Option<String>, ApiMode)> {
+    detect_version_and_mode_checked(http, base_url, None).await
+}
+
+pub(super) async fn detect_version_and_mode_checked(
+    http: &reqwest::Client,
+    base_url: &str,
+    auth: Option<(&str, AuthMethod)>,
+) -> Result<(Option<String>, ApiMode)> {
     detect_version_and_mode_inner(
         http,
         base_url,
-        None,
+        auth,
         SendErrorHandling::PropagateTlsCertificate,
         crate::http::MAX_RESPONSE_BODY_BYTES,
     )

@@ -1,5 +1,6 @@
 use serde::Deserialize;
 
+use crate::commands::runtime::input::from_json;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::mutation::{self, Committed, DryRunPreview};
 use crate::error::Result;
@@ -55,26 +56,16 @@ pub(super) async fn handle(
 }
 
 fn build_params(args: &CreateArgs<'_>) -> Result<CreateProductParams> {
-    let mut input = if let Some(arg) = args.from_json {
-        crate::commands::runtime::input::from_json::read_object::<JsonCreateProduct>(arg)?
-    } else {
-        JsonCreateProduct::default()
-    };
-    crate::commands::runtime::input::from_json::merge_string(&mut input.name, args.name);
-    crate::commands::runtime::input::from_json::merge_string(
-        &mut input.description,
-        args.description,
-    );
-    crate::commands::runtime::input::from_json::merge_string(&mut input.version, args.version);
-    crate::commands::runtime::input::from_json::merge_copy(&mut input.is_open, args.is_open);
+    let input: JsonCreateProduct = from_json::read_object_or_default(args.from_json)?;
     Ok(CreateProductParams {
-        name: crate::commands::runtime::input::from_json::required_string(input.name, "name")?,
-        description: crate::commands::runtime::input::from_json::required_string(
-            input.description,
+        name: from_json::required_string(from_json::overlay(args.name, input.name), "name")?,
+        description: from_json::required_string(
+            from_json::overlay(args.description, input.description),
             "description",
         )?,
-        version: input.version.unwrap_or_else(|| "unspecified".to_string()),
-        is_open: input.is_open.unwrap_or(true),
+        version: from_json::overlay(args.version, input.version)
+            .unwrap_or_else(|| "unspecified".to_string()),
+        is_open: from_json::overlay(args.is_open, input.is_open).unwrap_or(true),
     })
 }
 

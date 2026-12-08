@@ -2,6 +2,8 @@
 
 use std::io::Read;
 
+use bytes::Bytes;
+
 use super::{extract_source, Protocol, Source};
 
 async fn read(
@@ -10,7 +12,7 @@ async fn read(
     chunk: usize,
     limit: u64,
 ) -> super::Result<super::Extracted> {
-    let chunks = input.chunks(chunk).map(<[u8]>::to_vec).collect();
+    let chunks = input.chunks(chunk).map(Bytes::copy_from_slice).collect();
     extract_source(Source::Chunks(chunks), protocol, limit).await
 }
 
@@ -70,6 +72,36 @@ async fn attachment_stream_xml_chunk_boundaries_entities_cdata_and_strings() {
             stream.read_to_end(&mut bytes).unwrap();
             assert_eq!(bytes, b"A", "chunk {chunk}, payload {payload}");
         }
+    }
+}
+
+#[tokio::test]
+async fn attachment_stream_skips_empty_chunks_at_every_boundary() {
+    let json = br#"{"data":"QUJD"}"#.to_vec();
+    let xml = xml("<base64>QUJD</base64>").into_bytes();
+    for (input, protocol) in [(json, Protocol::Json), (xml, Protocol::Xml)] {
+        let is_json = matches!(protocol, Protocol::Json);
+        let mut chunks = std::collections::VecDeque::from([Bytes::new(), Bytes::new()]);
+        for piece in input.chunks(3) {
+            chunks.extend([Bytes::copy_from_slice(piece), Bytes::new()]);
+        }
+        chunks.push_back(Bytes::new());
+        let extracted = extract_source(Source::Chunks(chunks), protocol, 1024)
+            .await
+            .unwrap();
+        let marker = if is_json {
+            let body: serde_json::Value = serde_json::from_str(&extracted.body).unwrap();
+            body["data"].as_str().unwrap().to_owned()
+        } else {
+            xml_marker(&extracted.body)
+        };
+        let mut bytes = Vec::new();
+        extracted
+            .select(Some(&marker), 1)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        assert_eq!(bytes, b"ABC");
     }
 }
 

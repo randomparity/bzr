@@ -110,6 +110,14 @@ test_begin "classification-view-unclassified" "classification view Unclassified"
 run_bzr classification view Unclassified
 if assert_success && assert_json '.name' "Unclassified"; then test_pass; fi
 
+test_begin "classification-view-numeric-identifier" "classification view accepts a numeric identifier"
+run_bzr classification view 1
+if assert_success && assert_json '.name' "Unclassified"; then test_pass; fi
+
+test_begin "credentialless-classification-view-empty-identifier" "credentialless classification view rejects an empty identifier"
+run_bzr --server public classification view ""
+if assert_exit_code 7 && assert_stderr_contains "cannot be used in a REST path"; then test_pass; fi
+
 test_begin "classification-list" "classification list"
 run_bzr classification list
 if assert_success && assert_json_array_length '.' 1 && assert_json '.[0].name' "Unclassified" &&

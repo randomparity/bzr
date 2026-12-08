@@ -248,7 +248,7 @@ impl BugzillaClient {
             self.http
                 .get(self.url(&format!("bug/attachment/{attachment_id}"))),
         );
-        let response = self.send(request).await?;
+        let response = self.send_read(request).await?;
         let safe_url = Self::safe_url(response.url());
         let extracted = extract(response, Protocol::Json).await?;
         let value = Self::parse_body_to_value(&extracted.body, &safe_url)?;

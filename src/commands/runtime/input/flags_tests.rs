@@ -1,14 +1,68 @@
-#![expect(clippy::unwrap_used)]
+#![expect(clippy::unwrap_used, clippy::panic)]
 
 use super::*;
 
 #[test]
 fn parse_flag_with_request() {
-    let flags = parse_flags(&["review?(alice@example.com)".into()]).unwrap();
+    let requestee = " alice+tag@example-domain.com ";
+    let flags = parse_flags(&[format!("review?({requestee})")]).unwrap();
     assert_eq!(flags.len(), 1);
     assert_eq!(flags[0].name, "review");
     assert_eq!(flags[0].status, FlagStatus::Request);
-    assert_eq!(flags[0].requestee.as_deref(), Some("alice@example.com"));
+    assert_eq!(flags[0].requestee.as_deref(), Some(requestee));
+}
+
+/// Unpack a requestee rejection, asserting the exit code, structured field,
+/// and that the message is one physical line naming the redacted value.
+fn requestee_rejection(flag: &str) -> (String, String) {
+    let err = parse_flags(&[flag.to_string()]).unwrap_err();
+    assert_eq!(err.exit_code(), 7);
+    let BzrError::InputValidation {
+        message,
+        field,
+        value,
+    } = err
+    else {
+        panic!("expected input validation error for {flag:?}, got {err:?}");
+    };
+    let value = value.unwrap();
+    assert_eq!(field.as_deref(), Some("flags"));
+    assert!(!message.contains('\n'), "{message:?}");
+    assert!(
+        message.contains(&format!("invalid flag '{value}'")),
+        "{message:?}"
+    );
+    (message, value)
+}
+
+#[test]
+fn parse_flag_rejects_requestees_on_grant_deny_and_clear() {
+    for status in ['+', '-', 'X'] {
+        let (message, value) =
+            requestee_rejection(&format!("needs-info{status}(alice+tag@example.com)"));
+        assert_eq!(value, format!("needs-info{status}([REDACTED])"));
+        assert!(message.contains("requestee requires status '?'"));
+        assert!(!message.contains("alice"), "{message:?}");
+    }
+}
+
+#[test]
+fn parse_flag_rejects_blank_requestees() {
+    for requestee in ["", " \t", "\u{2003}", "\n"] {
+        let (message, value) = requestee_rejection(&format!("review?({requestee})"));
+        assert_eq!(value, "review?([REDACTED])");
+        assert!(message.contains("requestee cannot be blank"));
+    }
+}
+
+#[test]
+fn requestee_rejection_escapes_controls_in_name_and_omits_requestee() {
+    let (message, value) =
+        requestee_rejection("rev\niew\u{1b}[31m\u{202e}+(mallory\nerror: forged\u{202e})");
+    assert_eq!(value, "rev\\niew\\u{1b}[31m\\u{202e}+([REDACTED])");
+    assert!(!message.chars().any(char::is_control), "{message:?}");
+    assert!(!message.contains("mallory"), "{message:?}");
+    assert!(!message.contains("forged"), "{message:?}");
 }
 
 #[test]
@@ -100,10 +154,27 @@ fn parse_multiple_flags() {
     assert_eq!(flags[0].status, FlagStatus::Grant);
     assert_eq!(flags[1].name, "approval");
     assert_eq!(flags[1].status, FlagStatus::Request);
+    assert_eq!(flags[1].requestee, None);
 }
 
 #[test]
 fn parse_empty_flags() {
     let flags = parse_flags(&[]).unwrap();
     assert!(flags.is_empty());
+}
+
+#[test]
+fn requestee_rejection_redacts_earlier_parenthesized_groups() {
+    for (flag, expected) in [
+        ("review?(alice)X(bob)", "review?([REDACTED])X([REDACTED])"),
+        (
+            "needs-info+(alice-(bob))",
+            "needs-info+([REDACTED])-([REDACTED])",
+        ),
+    ] {
+        let (message, value) = requestee_rejection(flag);
+        assert_eq!(value, expected);
+        assert!(!message.contains("alice"), "{message:?}");
+        assert!(!message.contains("bob"), "{message:?}");
+    }
 }

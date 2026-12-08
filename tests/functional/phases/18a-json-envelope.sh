@@ -12,7 +12,7 @@
 echo "── Phase 18a: JSON schema_version envelope ─────────────────"
 
 # Keep in lockstep with output::SCHEMA_VERSION.
-SCHEMA_VERSION="3.0.10"
+SCHEMA_VERSION="4.0.0"
 
 # bzr schema --json reports the contract version and wraps the names in `data`.
 test_begin "schema-json-reports-schema-version" "schema --json reports schema_version"
@@ -34,7 +34,8 @@ test_begin "credentialless-read-is-enveloped" "credentialless read is enveloped"
 run_bzr_raw --json --server-url "$BZ_URL" server info
 if assert_success &&
     assert_raw_json '.schema_version' "$SCHEMA_VERSION" &&
-    assert_raw_json '.data.version != null' "true"; then test_pass; fi
+    assert_raw_json '.data.version != null' "true" &&
+    assert_json_exists '.version'; then test_pass; fi
 
 # --output ndjson stays bare: no top-level schema_version envelope.
 test_begin "ndjson-output-is-not-enveloped" "ndjson output is not enveloped"
@@ -48,6 +49,7 @@ if assert_success &&
 test_begin "json-error-body-is-structured-on-stderr" "--json error body is structured on stderr (#482)"
 run_bzr bug list --created-since notadate
 if assert_exit_code 7 &&
+    assert_stdout_empty &&
     assert_stderr_json '.schema_version' "$SCHEMA_VERSION" &&
     assert_stderr_json '.error.type' "input" &&
     assert_stderr_json '.error.exit_code' "7"; then test_pass; fi
@@ -67,10 +69,16 @@ if assert_exit_code 7 &&
 
 # Server-side API faults carry api_code (credentialless not-found read path).
 test_begin "server-api-error-carries-api-code" "server API error carries api_code"
-run_bzr_raw --json --server-url "$BZ_URL" bug view 999999999
+run_bzr_raw --json --server-url "$BZ_URL" --api rest bug view 999999999
 if assert_exit_code 4 &&
     assert_stderr_json '.error.type' "api" &&
-    assert_stderr_json '.error.api_code' "101"; then test_pass; fi
+    assert_stderr_json '.error.api_code == 101' "true"; then test_pass; fi
+
+test_begin "xmlrpc-fault-carries-api-code" "XML-RPC fault carries api_code"
+run_bzr_raw --json --server-url "$BZ_URL" --api xmlrpc bug view 999999999
+if assert_exit_code 4 &&
+    assert_stderr_json '.error.type' "api" &&
+    assert_stderr_json '.error.api_code == 101' "true"; then test_pass; fi
 
 # --output ndjson failure: error stays a bare structured object (no envelope).
 test_begin "ndjson-error-is-bare-structured-object-on-stderr" "ndjson error is bare structured object on stderr"

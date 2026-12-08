@@ -1,48 +1,48 @@
-#![expect(clippy::panic, clippy::unwrap_used)]
+#![expect(clippy::unwrap_used)]
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::Path;
 
-struct TempOutputDir {
-    path: PathBuf,
-}
+use clap::CommandFactory;
 
-impl TempOutputDir {
-    fn new() -> Self {
-        for attempt in 0..100 {
-            let stamp = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let path = std::env::temp_dir().join(format!(
-                "bzr-xtask-man-test-{}-{stamp}-{attempt}",
-                std::process::id()
-            ));
-            match fs::create_dir(&path) {
-                Ok(()) => return Self { path },
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(e) => panic!("failed to create {}: {e}", path.display()),
-            }
-        }
-        panic!("failed to create a unique xtask manpage test directory");
-    }
-}
-
-impl Drop for TempOutputDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
-    }
-}
+use crate::manifest::MANIFEST_NAME;
 
 #[test]
 fn generate_man_writes_root_and_subcommand_pages() {
-    let out = TempOutputDir::new();
+    let out = tempfile::tempdir().unwrap();
 
-    super::generate_man(&out.path).unwrap();
+    super::generate_man(out.path()).unwrap();
 
-    assert_non_empty_manpage(&out.path.join("bzr.1"));
-    assert_non_empty_manpage(&out.path.join("bzr-bug.1"));
+    assert_non_empty_manpage(&out.path().join("bzr.1"));
+    assert_non_empty_manpage(&out.path().join("bzr-bug.1"));
+}
+
+#[test]
+fn generate_man_twice_installs_direct_clap_mangen_bytes() {
+    let out = tempfile::tempdir().unwrap();
+    let direct = tempfile::tempdir().unwrap();
+    clap_mangen::generate_to(<bzr::cli::Cli as CommandFactory>::command(), direct.path()).unwrap();
+
+    super::generate_man(out.path()).unwrap();
+    super::generate_man(out.path()).unwrap();
+
+    let mut installed = names(out.path());
+    assert!(installed.remove(MANIFEST_NAME));
+    assert_eq!(installed, names(direct.path()));
+    for name in installed {
+        assert_eq!(
+            fs::read(out.path().join(&name)).unwrap(),
+            fs::read(direct.path().join(&name)).unwrap(),
+            "{name} differs from direct clap_mangen output"
+        );
+    }
+}
+
+fn names(dir: &Path) -> std::collections::BTreeSet<String> {
+    fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect()
 }
 
 fn assert_non_empty_manpage(path: &Path) {

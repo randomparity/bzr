@@ -1,8 +1,7 @@
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 
-use crate::client::encode_path;
-use crate::client::BugzillaClient;
+use crate::client::{encode_rest_identifier, BugzillaClient};
 use crate::error::{BzrError, Result};
 use crate::types::deserialization::u64_from_number_or_string;
 use crate::types::product::{CreateProductParams, Product, ProductListType, UpdateProductParams};
@@ -59,7 +58,7 @@ impl BugzillaClient {
             let id_params: Vec<(&str, String)> =
                 chunk.iter().map(|id| ("ids", id.to_string())).collect();
             let req = self.apply_auth(self.http.get(self.url("product")).query(&id_params));
-            let resp = self.send(req).await?;
+            let resp = self.send_read(req).await?;
             let data: ProductResponse = self.parse_json(resp).await?;
             all_products.extend(data.products);
         }
@@ -71,7 +70,8 @@ impl BugzillaClient {
     }
 
     pub async fn update_product(&self, name: &str, updates: &UpdateProductParams) -> Result<()> {
-        self.put_json(&format!("product/{}", encode_path(name)), updates)
+        let identifier = encode_rest_identifier(name, "product")?;
+        self.put_json(&format!("product/{identifier}"), updates)
             .await
     }
 

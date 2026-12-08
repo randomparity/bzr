@@ -65,8 +65,8 @@ pub(crate) fn capabilities(action: &ComponentAction) -> CommandCapabilities {
         ComponentAction::List { .. } | ComponentAction::View { .. } => {
             CommandCapabilities::anonymous()
         }
-        ComponentAction::Create { .. } => CommandCapabilities::dry_run_mutation("component create"),
-        ComponentAction::Update { .. } => CommandCapabilities::dry_run_mutation("component update"),
+        ComponentAction::Create { .. } => CommandCapabilities::COMPONENT_CREATE,
+        ComponentAction::Update { .. } => CommandCapabilities::COMPONENT_UPDATE,
     }
 }
 

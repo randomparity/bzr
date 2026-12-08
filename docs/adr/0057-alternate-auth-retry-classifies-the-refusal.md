@@ -1,6 +1,6 @@
 # 0057 — The alternate-auth retry classifies the refusal, not the status
 
-- Status: Accepted
+- Status: Accepted. Decision 5 superseded by [ADR 0123](0123-initial-rest-refusal.md).
 - Date: 2026-09-05
 - Issue: #715
 - Related: [0015](0015-server-errors-are-never-masked.md)

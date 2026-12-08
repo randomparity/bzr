@@ -53,7 +53,7 @@ cp "$CALLER_CONFIG" "$CALLER_EXPECTED"
 
 RUNNER="$FIXTURES/checkout/tests/functional"
 mkdir -p "$RUNNER/compare/rhbz"
-for file in run-compare.sh run-rhbz-compare.sh compare-sha256.sh lib.sh container-env.sh; do
+for file in run-compare.sh run-rhbz-compare.sh compare-sha256.sh lib.sh container-env.sh test-ids.sh; do
   cp "$ROOT/tests/functional/$file" "$RUNNER/"
 done
 cp "$ROOT/tests/functional/compare/python-bugzilla-adapter.py" "$RUNNER/compare/"
@@ -118,6 +118,7 @@ CHECKSUM
 chmod +x "$FIXTURES/bin/"{unused-container-runtime,git,shasum}
 cat >"$RUNNER/compare/00-products.sh" <<'PHASE'
 # shellcheck shell=bash
+test_begin "config-isolation" "isolates configuration"
 : >"$FIXTURE_CAPTURE_DIR/phase-ran"
 printf '%s\n' "$BZR_BIN" >"$FIXTURE_CAPTURE_DIR/bound-binary"
 cmp "$CALLER_CONFIG" "$CALLER_EXPECTED" || {
@@ -157,9 +158,12 @@ for entry in run-compare.sh run-rhbz-compare.sh; do
     exit 1
   fi
   cmp "$CALLER_CONFIG" "$CALLER_EXPECTED"
+  phase=00-products
   if [[ $version == rhbz ]]; then
+    phase=07-rhbz-smoke
     grep -Fq "RHBZ binary SHA-256: $EXPECTED_CHECKSUM" "$FIXTURES/out"
   fi
+  grep -Fq "[compare/$phase/config-isolation] isolates configuration" "$FIXTURES/out"
   printf '%s config isolation passed (real resource_init and explicit --config).\n' "$entry"
 done
 

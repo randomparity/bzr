@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::client::encode_path;
-use crate::client::{BugzillaClient, UserDetailLevel, UserSearchResponse};
+use crate::client::{encode_rest_identifier, BugzillaClient, UserDetailLevel, UserSearchResponse};
 use crate::error::{BzrError, Result};
 use crate::types::group::{CreateGroupParams, GroupInfo, UpdateGroupParams};
 use crate::types::transport::ApiMode;
@@ -47,25 +46,25 @@ impl BugzillaClient {
     }
 
     pub async fn add_user_to_group(&self, user: &str, group: &str) -> Result<()> {
+        let identifier = encode_rest_identifier(user, "user")?;
         let body = GroupMembershipBody {
             groups: GroupMembershipAction {
                 add: vec![group.to_string()],
                 remove: Vec::new(),
             },
         };
-        self.put_json(&format!("user/{}", encode_path(user)), &body)
-            .await
+        self.put_json(&format!("user/{identifier}"), &body).await
     }
 
     pub async fn remove_user_from_group(&self, user: &str, group: &str) -> Result<()> {
+        let identifier = encode_rest_identifier(user, "user")?;
         let body = GroupMembershipBody {
             groups: GroupMembershipAction {
                 add: Vec::new(),
                 remove: vec![group.to_string()],
             },
         };
-        self.put_json(&format!("user/{}", encode_path(user)), &body)
-            .await
+        self.put_json(&format!("user/{identifier}"), &body).await
     }
 
     pub async fn get_group(&self, group: &str) -> Result<GroupInfo> {
@@ -108,7 +107,7 @@ impl BugzillaClient {
                 .get(self.url("group"))
                 .query(&[("names", group), ("membership", "1")]),
         );
-        let resp = self.send(req).await?;
+        let resp = self.send_read(req).await?;
         let data: GroupResponse = self.parse_json(resp).await?;
         data.groups
             .into_iter()
@@ -124,8 +123,8 @@ impl BugzillaClient {
     }
 
     pub async fn update_group(&self, group: &str, updates: &UpdateGroupParams) -> Result<()> {
-        self.put_json(&format!("group/{}", encode_path(group)), updates)
-            .await
+        let identifier = encode_rest_identifier(group, "group")?;
+        self.put_json(&format!("group/{identifier}"), updates).await
     }
 }
 
