@@ -1,5 +1,7 @@
 //! Safe installation of the skill payload embedded in the running binary.
 
+#[path = "mount_boundary.rs"]
+mod mount_boundary;
 #[path = "replacement.rs"]
 mod replacement;
 #[path = "installer_transaction.rs"]
@@ -90,6 +92,12 @@ trait FileOperations {
     fn write_new(&mut self, path: &Path, bytes: &[u8]) -> std::io::Result<()>;
     fn rename(&mut self, from: &Path, to: &Path) -> std::io::Result<()>;
     fn remove_dir_all(&mut self, path: &Path) -> std::io::Result<()>;
+
+    /// The first entry at or below `root` that another mount owns (ADR 0149).
+    fn mount_boundary(&mut self, root: &Path) -> std::io::Result<Option<PathBuf>> {
+        mount_boundary::find(root)
+    }
+
     fn before_final_target_check(&mut self, _target: &Path) -> std::io::Result<()> {
         Ok(())
     }
@@ -222,9 +230,32 @@ fn destinations_for(
 fn preflight_destination(root: &Path, destination: &Path, skills: &[&str]) -> Result<()> {
     validate_components(root, destination)?;
     for skill in skills {
-        inspect_target(&destination.join(skill), skill, &mut StdFileOperations)?;
+        let target = destination.join(skill);
+        if inspect_target(&target, skill, &mut StdFileOperations)? {
+            require_mount_free(&target, &mut StdFileOperations)?;
+        }
     }
     Ok(())
+}
+
+/// Why `path` cannot be removed as one mount, or `None` when it can (ADR 0149).
+fn mount_boundary_reason(path: &Path, ops: &mut impl FileOperations) -> Option<String> {
+    match ops.mount_boundary(path) {
+        Ok(None) => None,
+        Ok(Some(boundary)) => Some(format!("'{}' is on another mount", boundary.display())),
+        Err(error) => Some(format!("cannot inspect mounts: {error}")),
+    }
+}
+
+/// Refuse to detach a managed target whose tree reaches another mount.
+fn require_mount_free(target: &Path, ops: &mut impl FileOperations) -> Result<()> {
+    match mount_boundary_reason(target, ops) {
+        None => Ok(()),
+        Some(reason) => Err(BzrError::DataIntegrity(format!(
+            "refusing skill target '{}': cannot establish mount-free ownership: {reason}",
+            target.display()
+        ))),
+    }
 }
 
 fn authoritative_preflight(
