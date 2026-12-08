@@ -17,6 +17,9 @@ set -euo pipefail
 #        tools/record-demo.sh dependency-analysis
 #        tools/record-demo.sh release-readiness
 #        tools/record-demo.sh project-manager-reporting
+#
+# Callers of each mode and the decision that keeps this script are listed in
+# docs/dev/demo-recordings.md.
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # Fixed key baked into the test container image (tests/functional/versions/*).
@@ -27,6 +30,23 @@ OUT_GIF="$REPO_ROOT/docs/assets/bzr-demo.gif"
 if [[ "${1:-}" == "--weekly-status" ]]; then
   OUT_GIF="$REPO_ROOT/docs/assets/bzr-weekly-status-demo.gif"
 fi
+
+# render_gif_atomically CAST GIF — renders beside GIF and replaces it only after
+# agg succeeds, so a failed render keeps the published GIF.
+render_gif_atomically() {
+  local cast=$1 gif=$2 pending
+  pending=$(mktemp "$(dirname "$gif")/.bzr-demo-render.XXXXXX") || return 1
+  if ! agg --theme dracula --font-size 16 --idle-time-limit 3 "$cast" "$pending"; then
+    rm -f "$pending"
+    echo "ERROR: could not render $(basename "$gif"); previous GIF retained" >&2
+    return 1
+  fi
+  if ! chmod 0644 "$pending" || ! mv "$pending" "$gif"; then
+    rm -f "$pending"
+    echo "ERROR: could not publish $(basename "$gif"); previous GIF retained" >&2
+    return 1
+  fi
+}
 
 # ── Driver mode: runs inside the asciinema PTY ───────────────────────
 # Types each command with a human-ish cadence, then runs it for real.
@@ -62,26 +82,38 @@ if [[ "${1:-}" == "--drive" ]]; then
 fi
 
 # ── Weekly-status driver mode: runs inside the asciinema PTY ────────
+# Runs inside a throwaway project so skill installation never touches the checkout.
 if [[ "${1:-}" == "--drive-weekly-status" ]]; then
   bug_id=$2
-  workdir=$3
+  : "${WEEKLY_DEMO_WORKDIR:?}"
+  cd "$WEEKLY_DEMO_WORKDIR/project"
   prompt=$'\e[1;35m❯\e[0m '
   type_run() {
-    local cmd=$1 pause=${2:-1.8} i
+    local display=$1 pause=$2 i
+    shift 2
     printf '%b' "$prompt"
-    for ((i = 0; i < ${#cmd}; i++)); do
-      printf '%s' "${cmd:i:1}"
+    for ((i = 0; i < ${#display}; i++)); do
+      printf '%s' "${display:i:1}"
       sleep 0.012
     done
     sleep 0.3
     printf '\n'
-    eval "$cmd"
+    "$@"
     sleep "$pause"
   }
+  # The install table prints absolute paths, which must stay out of the recording.
+  # shellcheck disable=SC2329 # invoked through type_run's argv
+  install_skills() {
+    bzr skills install --agent codex --project . >/dev/null
+    printf 'Installed bzr skills into ./.agents/skills\n'
+  }
   fields='id,summary,status,resolution,assigned_to,priority,severity,target_milestone,deadline,last_change_time,whiteboard,blocks,depends_on'
-  type_run 'bzr skills install --agent codex --project .' 1.2
-  type_run "bzr query save core-weekly --product Nimbus --fields $fields" 1.2
-  type_run "tools/run-weekly-status-demo.sh '$bug_id' '$workdir' '.agents/skills/bzr-weekly-status'" 3.2
+  type_run 'bzr skills install --agent codex --project .' 1.2 install_skills
+  type_run "bzr query save core-weekly --product Nimbus --fields $fields" 1.2 \
+    bzr query save core-weekly --product Nimbus --fields "$fields"
+  type_run "run-weekly-status-demo.sh $bug_id . .agents/skills/bzr-weekly-status" 3.2 \
+    bash "$REPO_ROOT/tools/run-weekly-status-demo.sh" "$bug_id" "$PWD" \
+    "$PWD/.agents/skills/bzr-weekly-status"
   printf '%b\n' "$prompt"
   exit 0
 fi
@@ -541,26 +573,30 @@ if [[ "${1:-}" == "dependency-analysis" ]]; then
 
   dependency_cast="$REPO_ROOT/docs/assets/bzr-dependency-analysis-demo.cast"
   dependency_gif="$REPO_ROOT/docs/assets/bzr-dependency-analysis-demo.gif"
+  dependency_stage=$(mktemp -d \
+    "$REPO_ROOT/docs/assets/.bzr-dependency-analysis-publish.XXXXXX")
+  trap 'rm -r "$dependency_workdir" "$dependency_stage"' EXIT
+  dependency_pending_cast="$dependency_stage/new.cast"
   echo "==> Recording dependency analysis (root bug $dependency_root)"
   (
     cd "$REPO_ROOT"
     asciinema rec --headless --return --overwrite --window-size 100x32 \
-      -c "bash tools/record-demo.sh --drive-dependency-analysis" "$dependency_cast"
+      -c "bash tools/record-demo.sh --drive-dependency-analysis" "$dependency_pending_cast"
   )
 
   echo "==> Inspecting cast for credentials and private host data"
-  if grep -Fq "$BZ_URL" "$dependency_cast" ||
-    grep -Fq "$dependency_workdir" "$dependency_cast" ||
-    grep -Fq "$REPO_ROOT" "$dependency_cast" ||
-    grep -Fq "$API_KEY" "$dependency_cast" ||
-    grep -Fq "BZR_API_KEY" "$dependency_cast"; then
+  if grep -Fq "$BZ_URL" "$dependency_pending_cast" ||
+    grep -Fq "$dependency_workdir" "$dependency_pending_cast" ||
+    grep -Fq "$REPO_ROOT" "$dependency_pending_cast" ||
+    grep -Fq "$API_KEY" "$dependency_pending_cast" ||
+    grep -Fq "BZR_API_KEY" "$dependency_pending_cast"; then
     echo "ERROR: dependency-analysis cast contains private recording data" >&2
     exit 1
   fi
 
   echo "==> Rendering dependency-analysis GIF"
-  agg --theme dracula --font-size 16 --idle-time-limit 3 \
-    "$dependency_cast" "$dependency_gif"
+  render_gif_atomically "$dependency_pending_cast" "$dependency_gif"
+  mv "$dependency_pending_cast" "$dependency_cast"
   ls -la "$dependency_cast" "$dependency_gif"
   exit 0
 fi
@@ -581,8 +617,12 @@ curl -fsS "$BZ_URL/rest/version" >/dev/null || {
   exit 1
 }
 
-workdir=$(mktemp -d)
+# Keep both spellings of the work directory (macOS reports /var and /private/var)
+# so the privacy scan below rejects either.
+workdir_alias=$(mktemp -d)
+workdir=$(cd "$workdir_alias" && pwd -P)
 trap 'rm -r "$workdir"' EXIT
+mkdir "$workdir/project"
 export BZR_CONFIG="$workdir/config.toml"
 export BZR_API_KEY="$API_KEY"
 export RUST_LOG=error
@@ -612,32 +652,45 @@ mkbug() {
 }
 b1=$(mkbug --component sync-engine --summary "Crash on startup when config file is empty" \
   --description "A zero-byte config.toml makes the client panic before defaults are applied." \
-  --severity critical --priority Highest --op-sys Linux --rep-platform PC)
+  --severity critical --priority Highest --op-sys Linux --platform PC)
 b2=$(mkbug --component sync-engine --summary "Memory leak in background sync worker" \
   --description "RSS grows ~40 MB/hour while idle with a watched folder of 10k files." \
-  --severity major --priority High --op-sys "Mac OS" --rep-platform PC)
+  --severity major --priority High --op-sys "Mac OS" --platform PC)
 mkbug --component sync-engine --summary "Sync stalls on files larger than 2 GB" \
   --description "Chunked upload never resumes after the first 2 GB part." \
-  --severity normal --priority High --op-sys Linux --rep-platform PC >/dev/null
+  --severity normal --priority High --op-sys Linux --platform PC >/dev/null
 b4=$(mkbug --component ui --summary "Dark mode toggle resets after restart" \
   --description "Theme preference is not persisted across sessions." \
-  --severity minor --priority Low --op-sys Windows --rep-platform PC)
+  --severity minor --priority Low --op-sys Windows --platform PC)
 mkbug --component ui --summary "Conflict dialog shows timestamps in UTC" \
   --description "Timestamps should use the local timezone." \
-  --severity normal --priority Normal --op-sys "Mac OS" --rep-platform PC >/dev/null
+  --severity normal --priority Normal --op-sys "Mac OS" --platform PC >/dev/null
 bzr --output json bug update "$b2" --status IN_PROGRESS \
   --assignee alice@nimbus.example >/dev/null
 bzr --output json bug update "$b4" --status RESOLVED --resolution FIXED >/dev/null
 
 echo "==> Recording session (targets bug $b1)"
-driver=(--drive "$b1")
+driver="--drive $b1"
 if [[ "${1:-}" == "--weekly-status" ]]; then
-  driver=(--drive-weekly-status "$b1" "$workdir")
+  driver="--drive-weekly-status $b1"
+  export WEEKLY_DEMO_WORKDIR="$workdir"
 fi
-asciinema rec --headless --window-size 100x30 \
-  -c "bash ${BASH_SOURCE[0]} ${driver[*]}" "$workdir/demo.cast"
+# Paths travel through the environment so the cast header names no private path.
+(
+  cd "$REPO_ROOT"
+  asciinema rec --headless --return --window-size 100x30 \
+    -c "bash tools/record-demo.sh $driver" "$workdir/demo.cast"
+)
+
+echo "==> Inspecting cast for credentials and private host data"
+if grep -Fq "$BZ_URL" "$workdir/demo.cast" || grep -Fq "$workdir" "$workdir/demo.cast" ||
+  grep -Fq "$workdir_alias" "$workdir/demo.cast" ||
+  grep -Fq "$REPO_ROOT" "$workdir/demo.cast" || grep -Fq "$API_KEY" "$workdir/demo.cast" ||
+  grep -Fq "BZR_API_KEY" "$workdir/demo.cast"; then
+  echo "ERROR: demo cast contains private recording data; previous GIF retained" >&2
+  exit 1
+fi
 
 echo "==> Rendering GIF"
-agg --theme dracula --font-size 16 --idle-time-limit 3 \
-  "$workdir/demo.cast" "$OUT_GIF"
+render_gif_atomically "$workdir/demo.cast" "$OUT_GIF"
 ls -la "$OUT_GIF"
