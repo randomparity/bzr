@@ -13,16 +13,13 @@ source "$SCRIPT_DIR/compare-sha256.sh"
 comparison_sha256_tool >/dev/null
 
 TEST_ID_PREFIX=compare
-BZR_BIN="${BZR_COMPARE_BIN:-$REPO_ROOT/target/release/bzr}"
-if [[ $BZR_BIN != */* ]]; then
-    if ! _compare_binary_path=$(type -P -- "$BZR_BIN" && printf .); then
-        printf 'ERROR: bzr comparison executable not found on PATH: %s\n' "$BZR_BIN" >&2
-        printf 'Use an executable pathname or put it on PATH.\n' >&2
-        exit 1
-    fi
-    BZR_BIN=${_compare_binary_path%$'\n.'}
+if [[ ${BASH_SOURCE[0]} != "$0" && -n ${_matrix_pair_dir:-} ]]; then
+    BZR_BIN=${_matrix_selected:?matrix executable selection missing}
+    [[ ! -f $_matrix_pair_dir/ready ]] || BZR_BIN="$_matrix_pair_dir/host-bzr"
+else
+    source "$SCRIPT_DIR/compare-executable.sh"
+    comparison_select_executable "$REPO_ROOT"
 fi
-[[ $BZR_BIN == /* ]] || BZR_BIN="$PWD/$BZR_BIN"
 BZ_PORT="${BZR_FUNC_PORT:-}"
 if [[ -z "$BZ_PORT" ]]; then
     _compare_runtime=$(container_runtime) || {
@@ -67,11 +64,6 @@ seed_server_saved_search() {
         "$login" "$name" "$query" <"$helper"
 }
 
-if [[ ! -f "$BZR_BIN" || ! -x "$BZR_BIN" ]]; then
-    echo "ERROR: bzr comparison binary is not executable: $BZR_BIN" >&2
-    exit 1
-fi
-
 cleanup() {
     local status=$?
 
@@ -97,6 +89,7 @@ cleanup() {
         fi
     fi
     rm -rf "$FUNC_CONFIG_DIR" || true
+    [[ -z ${_compare_private_stage:-} ]] || rm -rf "$_compare_private_stage" || true
     _cleanup_tmpfiles || true
     trap - EXIT
     exit "$status"
@@ -142,6 +135,20 @@ _compare_container=$(bugzilla_container_name) || {
     exit 1
 }
 pybz_sidecar_start "$_compare_runtime" "$_compare_container"
+# Host executables stay outside the sidecar's writable /work mount.
+if [[ ${BASH_SOURCE[0]} != "$0" && -n ${_matrix_pair_dir:-} ]]; then
+    _pair_stage=$_matrix_pair_dir
+else
+    _compare_private_stage=$(mktemp -d /tmp/bzr-compare-pair.XXXXXX)
+    _pair_stage=$_compare_private_stage
+fi
+_compare_sidecar=$(pybz_sidecar_name)
+if ! python3 "$SCRIPT_DIR/pybz/comparison_artifacts.py" "$_compare_runtime" "$_compare_sidecar" \
+    "$_pair_stage" "$BZR_BIN"; then
+    touch "$_pair_stage/preflight-failed"
+    exit 1
+fi
+BZR_BIN="$_pair_stage/host-bzr"
 resource_init
 
 for _phase in \

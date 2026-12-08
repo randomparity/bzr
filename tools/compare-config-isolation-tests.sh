@@ -52,8 +52,9 @@ printf '# Caller sentinel: preserve exact bytes.\n[servers.caller]\nurl = "http:
 cp "$CALLER_CONFIG" "$CALLER_EXPECTED"
 
 RUNNER="$FIXTURES/checkout/tests/functional"
-mkdir -p "$RUNNER/compare/rhbz"
-for file in run-compare.sh run-rhbz-compare.sh compare-sha256.sh lib.sh container-env.sh test-ids.sh; do
+mkdir -p "$RUNNER/compare/rhbz" "$RUNNER/pybz"
+cp "$ROOT/tests/functional/pybz/comparison_artifacts.py" "$RUNNER/pybz/"
+for file in run-compare.sh run-rhbz-compare.sh compare-sha256.sh compare-executable.sh lib.sh container-env.sh test-ids.sh; do
   cp "$ROOT/tests/functional/$file" "$RUNNER/"
 done
 cp "$ROOT/tests/functional/compare/python-bugzilla-adapter.py" "$RUNNER/compare/"
@@ -86,9 +87,22 @@ LIB
 # Stop after resource_init, before any comparison operation reaches a server.
 # RHBZ provenance reads container and source-control metadata before the first phase.
 mkdir -p "$FIXTURES/bin"
+ln -s "$(python3 -c 'import sys; print(sys.executable)')" "$FIXTURES/bin/python3"
 cat >"$FIXTURES/bin/unused-container-runtime" <<'RUNTIME'
 #!/usr/bin/env bash
 set -euo pipefail
+# The sidecar receives executable bytes and the probe on stdin, never a host path.
+if [[ ${1:-} == exec && ${2:-} == -i && ${4:-} == sh ]]; then
+  cat >"$FIXTURE_CAPTURE_DIR/sidecar-bzr"
+  chmod 700 "$FIXTURE_CAPTURE_DIR/sidecar-bzr"
+  exit 0
+fi
+if [[ ${1:-} == exec && ${2:-} == -i && ${4:-} == python ]]; then
+  cat >/dev/null
+  version=$("$FIXTURE_CAPTURE_DIR/sidecar-bzr" --version)
+  jq -nc --arg version "$version" '["version", $version]'
+  exit 0
+fi
 printf '0000000000000000000000000000000000000000\n'
 RUNTIME
 cp "$FIXTURES/bin/unused-container-runtime" "$FIXTURES/bin/git"
@@ -121,6 +135,13 @@ cat >"$RUNNER/compare/00-products.sh" <<'PHASE'
 test_begin "config-isolation" "isolates configuration"
 : >"$FIXTURE_CAPTURE_DIR/phase-ran"
 printf '%s\n' "$BZR_BIN" >"$FIXTURE_CAPTURE_DIR/bound-binary"
+cp "$BZR_BIN" "$FIXTURE_CAPTURE_DIR/phase-bytes"
+case "$BZR_BIN" in
+"$FUNC_CONFIG_DIR"/*)
+    echo 'host executable is staged inside the sidecar-writable configuration mount' >&2
+    exit 1
+    ;;
+esac
 cmp "$CALLER_CONFIG" "$CALLER_EXPECTED" || {
     echo 'inherited BZR_CONFIG caller sentinel was changed by resource_init' >&2
     exit 1
@@ -193,12 +214,10 @@ for entry in run-compare.sh run-rhbz-compare.sh; do
       BZR_COMPARE_BIN=bzr BZR_FUNC_PORT=1234 BZR_BZ_VERSION="$version" \
       bash "$RUNNER/$entry"
   ) >"$FIXTURES/out" 2>"$FIXTURES/err"
-  [[ $(<"$FIXTURE_CAPTURE_DIR/executed-binary") == "$FIXTURES/identity-path/bzr" ]]
-  [[ $(<"$FIXTURE_CAPTURE_DIR/bound-binary") == "$FIXTURES/identity-path/bzr" ]] || {
-    printf '%s retained an ambiguous executable name\n' "$entry" >&2
-    exit 1
-  }
+  cmp "$FIXTURE_CAPTURE_DIR/executed-binary" "$FIXTURE_CAPTURE_DIR/bound-binary"
+  cmp "$FIXTURES/identity-path/bzr" "$FIXTURE_CAPTURE_DIR/phase-bytes"
   if [[ $version == rhbz ]]; then
+    [[ $(<"$FIXTURE_CAPTURE_DIR/bound-binary") == "$FIXTURES/identity-path/bzr" ]]
     grep -Fq "RHBZ binary SHA-256: $identity_checksum" "$FIXTURES/out"
   fi
 done
@@ -223,9 +242,10 @@ for entry in run-compare.sh run-rhbz-compare.sh; do
       BZR_COMPARE_BIN="$newline_name" BZR_FUNC_PORT=1234 BZR_BZ_VERSION="$version" \
       bash "$RUNNER/$entry"
   ) >"$FIXTURES/out" 2>"$FIXTURES/err"
-  cmp "$FIXTURES/expected-newline-binary" "$FIXTURE_CAPTURE_DIR/executed-binary"
-  cmp "$FIXTURES/expected-newline-binary" "$FIXTURE_CAPTURE_DIR/bound-binary"
+  cmp "$FIXTURE_CAPTURE_DIR/executed-binary" "$FIXTURE_CAPTURE_DIR/bound-binary"
+  cmp "$newline_binary" "$FIXTURE_CAPTURE_DIR/phase-bytes"
   if [[ $version == rhbz ]]; then
+    cmp "$FIXTURES/expected-newline-binary" "$FIXTURE_CAPTURE_DIR/bound-binary"
     grep -Fq "RHBZ binary SHA-256: $newline_checksum" "$FIXTURES/out"
   fi
 done

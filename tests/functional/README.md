@@ -163,6 +163,47 @@ Clap-level mutual-exclusion and require-`--server-url` validation lives in
 
 Tests set `XDG_CONFIG_HOME` to a temp directory, so they never touch `~/.config/bzr/config.toml`.
 
+## Stock comparison executables
+
+Run `make functional-compare` for one server or `make functional-compare-all` for
+5.0, 5.2 and 5.3. The runner copies the selected executable into a private staging
+directory under `/tmp` (mode 0700, outside the sidecar's writable `/work` mount) and
+runs host commands only from there. It streams the same bytes into a sidecar-private
+path and tries them in the actual Linux python-bugzilla sidecar. Compatible Linux hosts
+use their selected executable throughout, including the authentication controls. The
+host bzr configuration directory is still shared with the sidecar, as before.
+
+On macOS, keep Docker Desktop or the Podman machine running with `/tmp` shared. The
+first incompatible executable triggers a rebuild from a snapshot of the working
+sources: tracked and untracked, non-ignored files under `Makefile`,
+`tests/functional/pybz/native-release.mk`, `Cargo.toml`, `Cargo.lock`,
+`rust-toolchain.toml`, `build.rs`, `src`, `content`, `schemas` and `xtask`, tracked
+files under `.cargo`, and the current commit ID. Other checkout files, untracked
+`.cargo` files and the Git directory are not copied. The snapshot is checked against the
+checkout after copying, so edit sources only before or after the preparation step. Both
+the native and the Linux executable are compiled from the snapshot. The Linux build uses
+the project's pinned Rust toolchain, lockfile and default features plus
+`vendored-keyring`. Allow registry access and space for the Rust Bookworm image, Cargo
+dependencies and release output. Each preparation recompiles the bzr package on both
+sides; dependencies are reused. The three versions share a single pair and each sidecar
+checks its staged executable.
+
+`BZR_COMPARE_BIN` explicitly selects a file or a command on PATH; an environment value
+is used literally, including through Make. When the selected binary cannot execute in
+the sidecar, the run stops before any build: unset the override to build this checkout for
+both locations, or use the selected release on a compatible Linux host. The default native
+rebuild uses the same trusted Make `CARGO` recipe and Cargo configuration as
+`make release`, including shell assignments and quoted arguments. Compilation and
+provenance errors stop the run before any comparison phase.
+
+The default native rebuild keeps its Cargo target in `target/bzr-compare-native`; remove
+that directory to reclaim it. The builder prints its cache name, which follows the
+checkout, builder image ID, toolchain and platform, so a refreshed Rust image starts
+new volumes. Reclaim them with `docker volume rm NAME-target NAME-registry` (or
+`podman volume rm`), replacing NAME with the printed cache name; list older ones with
+`docker volume ls --filter name=bzr-compare-`. The runner removes its staging
+directory and snapshot.
+
 ## RHBZ Core Comparison
 
 `make functional-compare-rhbz` builds the pinned RHBZ image, runs the isolated
