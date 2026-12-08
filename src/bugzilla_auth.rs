@@ -27,6 +27,29 @@ pub(crate) const TOKEN_QUERY_PARAM: &str = "Bugzilla_token";
 
 const MIN_BARE_KEY_LEN: usize = 8;
 
+/// Query parameters whose echoed values are credentials.
+const CREDENTIAL_QUERY_PARAMS: [&str; 2] = [AUTH_QUERY_PARAM, TOKEN_QUERY_PARAM];
+
+/// Spellings of `=` that join a credential parameter to its value in echoed text.
+const CREDENTIAL_MARKER_SUFFIXES: [&str; 3] = ["=", "%3D", "%3d"];
+
+/// Bytes past a preview cut needed to finish a credential marker crossing it,
+/// or to see whether a marker ending at the cut carries a value.
+const MARKER_PREVIEW_LOOKAHEAD: usize =
+    longest_len(&CREDENTIAL_QUERY_PARAMS) + longest_len(&CREDENTIAL_MARKER_SUFFIXES);
+
+const fn longest_len(items: &[&str]) -> usize {
+    let mut longest = 0;
+    let mut index = 0;
+    while index < items.len() {
+        if items[index].len() > longest {
+            longest = items[index].len();
+        }
+        index += 1;
+    }
+    longest
+}
+
 thread_local! {
     static ACTIVE_API_KEY: RefCell<Option<String>> = const { RefCell::new(None) };
 }
@@ -156,8 +179,8 @@ fn redact_marked_api_key(msg: &str, marker: &str) -> String {
 
 pub(crate) fn redact_api_key(msg: &str) -> String {
     let mut redacted = msg.to_string();
-    for parameter in [AUTH_QUERY_PARAM, TOKEN_QUERY_PARAM] {
-        for suffix in ["=", "%3D", "%3d"] {
+    for parameter in CREDENTIAL_QUERY_PARAMS {
+        for suffix in CREDENTIAL_MARKER_SUFFIXES {
             let marker = format!("{parameter}{suffix}");
             redacted = redact_marked_api_key(&redacted, &marker);
         }
@@ -177,13 +200,12 @@ pub(crate) fn redact_api_key(msg: &str) -> String {
 /// redaction seam. Only an active bare key or marked value intersected by the
 /// cut moves the boundary, preventing a credential prefix from being retained.
 pub(crate) fn safe_api_key_preview_boundary(body: &str, boundary: usize) -> usize {
-    // Keep enough text to finish a marker crossing the cut or to see whether
-    // a marker ending at the cut has a value. Later bytes cannot move the cut.
-    let longest_marker = AUTH_QUERY_PARAM.len().max(TOKEN_QUERY_PARAM.len()) + "%3D".len();
-    let marked_body = crate::http::utf8_prefix(body, boundary.saturating_add(longest_marker));
+    // Later bytes than the marker lookahead cannot move the cut.
+    let marked_body =
+        crate::http::utf8_prefix(body, boundary.saturating_add(MARKER_PREVIEW_LOOKAHEAD));
     let mut boundary = boundary;
-    for parameter in [AUTH_QUERY_PARAM, TOKEN_QUERY_PARAM] {
-        for suffix in ["=", "%3D", "%3d"] {
+    for parameter in CREDENTIAL_QUERY_PARAMS {
+        for suffix in CREDENTIAL_MARKER_SUFFIXES {
             let marker = format!("{parameter}{suffix}");
             let mut offset = 0;
             while let Some(relative_start) = marked_body[offset..].find(&marker) {
@@ -214,6 +236,21 @@ pub(crate) fn safe_api_key_preview_boundary(body: &str, boundary: usize) -> usiz
         }
         boundary
     })
+}
+
+/// Bytes past a preview cut that [`safe_api_key_preview_boundary`] may read.
+///
+/// A caller that materializes only a prefix of a larger body must keep at
+/// least this many bytes beyond its cut for the safe boundary to equal the one
+/// computed on the whole body.
+pub(crate) fn api_key_preview_lookahead() -> usize {
+    let active_key_len = ACTIVE_API_KEY.with(|slot| {
+        slot.borrow()
+            .as_deref()
+            .filter(|key| key.len() >= MIN_BARE_KEY_LEN)
+            .map_or(0, str::len)
+    });
+    MARKER_PREVIEW_LOOKAHEAD.max(active_key_len)
 }
 
 #[cfg(test)]
