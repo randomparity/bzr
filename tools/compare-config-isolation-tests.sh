@@ -54,7 +54,8 @@ cp "$CALLER_CONFIG" "$CALLER_EXPECTED"
 RUNNER="$FIXTURES/checkout/tests/functional"
 mkdir -p "$RUNNER/compare/rhbz" "$RUNNER/pybz"
 cp "$ROOT/tests/functional/pybz/comparison_artifacts.py" "$RUNNER/pybz/"
-for file in run-compare.sh run-rhbz-compare.sh compare-sha256.sh compare-executable.sh lib.sh container-env.sh test-ids.sh; do
+for file in run-compare.sh run-rhbz-compare.sh compare-sha256.sh compare-executable.sh \
+  lib.sh compare-lib.sh container-env.sh test-ids.sh; do
   cp "$ROOT/tests/functional/$file" "$RUNNER/"
 done
 cp "$ROOT/tests/functional/compare/python-bugzilla-adapter.py" "$RUNNER/compare/"
@@ -68,10 +69,6 @@ BZR_STDERR="$FIXTURE_CAPTURE_DIR/stderr"
 container_runtime() { printf 'unused-container-runtime\n'; }
 bugzilla_container_name() { printf 'unused-container\n'; }
 bugzilla_container_port() { printf '1234\n'; }
-pybz_sidecar_start() {
-    [[ $BZ_VERSION != rhbz ]] || PYBZ_RUNTIME=unused-container-runtime
-}
-pybz_sidecar_stop() { return "${FIXTURE_CLEANUP_FAILURE:-0}"; }
 rm() {
     if [[ ${FIXTURE_REMOVE_FAILURE:-0} -eq 1 && $* == "-rf $FUNC_CONFIG_DIR" ]]; then
         command rm "$@"
@@ -79,11 +76,18 @@ rm() {
     fi
     command rm "$@"
 }
-pybz_stage_proxy() { :; }
 redhat_shape_stop() { :; }
 _tls_cleanup() { :; }
-resource_membership_cleanup() { :; }
 LIB
+# compare-lib.sh is sourced after lib.sh, so its stubs must follow its definitions.
+cat >>"$RUNNER/compare-lib.sh" <<'COMPARE_LIB'
+pybz_sidecar_start() {
+    [[ $BZ_VERSION != rhbz ]] || PYBZ_RUNTIME=unused-container-runtime
+}
+pybz_sidecar_stop() { return "${FIXTURE_CLEANUP_FAILURE:-0}"; }
+pybz_stage_proxy() { :; }
+resource_membership_cleanup() { :; }
+COMPARE_LIB
 # Stop after resource_init, before any comparison operation reaches a server.
 # RHBZ provenance reads container and source-control metadata before the first phase.
 mkdir -p "$FIXTURES/bin"
