@@ -87,11 +87,14 @@ change does not edit `src/skills/embedded_tests.rs`.
     pinned or raw run downloads into a temporary directory and removes it,
     also when the payload is refused. PowerShell already resolves before a
     dry-run; POSIX gains this.
-  - List never fetches and never reads the payload. Per destination it prints
+  - List never fetches, and the payload does not decide which rows appear. Per
+    destination it prints
     one row per discovered skill, sorted: `present (V)` when V equals the local
     `VERSION`, `present, stale (installed V, source S) -- re-run install.sh`
     when it differs and the local payload directory has that name, and
-    `present (installed V, not in this payload)` otherwise. A destination with
+    `present (installed V, not in this payload)` otherwise. The local `VERSION`
+    and payload directory only choose that wording. Under `curl | sh` they are
+    relative to the current directory, as today. A destination with
     none prints `(no bzr-managed skills)`. The `absent`, `symlink (shadowed)`
     and `shadowed (foreign folder)` rows go away.
   - Uninstall never fetches and never reads the payload. Per destination it
@@ -99,8 +102,11 @@ change does not edit `src/skills/embedded_tests.rs`.
     `Remove-OwnedSkill` path, with its mount checks. A folder that discovery
     rejects is not a candidate, so it is left alone without a message. Today a
     folder among the six names whose sentinel merely exists is removed. Under
-    this option it is kept unless its sentinel passes the reader. That narrows
-    the deletion boundary.
+    this option it is kept unless its sentinel passes the reader. The ownership
+    test narrows, but the set of names grows: from six fixed names to every
+    discovered skill. Install's replacement keeps its existing check that the
+    sentinel exists (#1044), so install and uninstall judge ownership
+    differently. Both script suites share one set of sentinel fixtures.
 - P2-A′ (dry-run variant): dry-run never fetches. Without a local payload it
   prints `skills: the valid skills of the selected archive, resolved at install
   time` and no names. This keeps POSIX dry-run offline but gives no names for
