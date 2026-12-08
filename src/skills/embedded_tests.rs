@@ -59,6 +59,18 @@ fn omits_repository_test_directories_from_the_embedded_payload() {
 }
 
 #[test]
+fn embedded_files_never_reference_the_excluded_skill_test_directory() {
+    for file in embedded::files() {
+        let text = String::from_utf8_lossy(file.bytes);
+        assert!(
+            !text.contains("SKILL_ROOT/tests/") && !text.contains("SKILL_ROOT}/tests/"),
+            "{} references a skill tests/ path that is not installed",
+            file.relative_path
+        );
+    }
+}
+
+#[test]
 fn embeds_complete_dependency_analysis_payload() {
     let paths: Vec<_> = embedded::files()
         .iter()
