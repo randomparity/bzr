@@ -778,11 +778,13 @@ mod job_control {
     }
 
     /// Kills the job's process group if the shell role fails before the job exits.
-    struct JobGroup(Pid);
+    struct JobGroup(Option<Pid>);
 
     impl Drop for JobGroup {
         fn drop(&mut self) {
-            let _ = process::kill_process_group(self.0, Signal::KILL);
+            if let Some(group) = self.0 {
+                let _ = process::kill_process_group(group, Signal::KILL);
+            }
         }
     }
 
@@ -810,7 +812,7 @@ mod job_control {
         }
         let mut job = command.spawn().unwrap();
         let group = Pid::from_child(&job);
-        let guard = JobGroup(group);
+        let mut guard = JobGroup(Some(group));
         tcsetpgrp(terminal.as_fd(), group).unwrap();
         assert_eq!(wait_stopped(group), libc::SIGTSTP);
         assert_eq!(tcgetpgrp(terminal.as_fd()).unwrap(), group);
@@ -822,7 +824,8 @@ mod job_control {
         process::kill_process_group(group, Signal::CONT).unwrap();
         announce("job resumed");
         assert!(job.wait().unwrap().success());
-        std::mem::forget(guard);
+        // The reaped job's group id may be reused, so stop guarding it.
+        guard.0 = None;
         assert_eq!(tcgetpgrp(terminal.as_fd()).unwrap(), group);
         tcsetpgrp(terminal.as_fd(), process::getpgrp()).unwrap();
         announce("job control complete");
