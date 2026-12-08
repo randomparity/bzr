@@ -15,6 +15,7 @@ TMP_FETCH_DIR=""
 AGENTS_LOCK_HELD=0
 CLAUDE_LOCK_HELD=0
 SOURCE_COMMIT_OVERRIDE=""
+MOUNT_TABLE=/proc/self/mountinfo
 
 AGENT=""
 DRY_RUN=0
@@ -296,6 +297,22 @@ inspect_candidate() {
     ;;
   *) replacement_error "REFUSE $1: target is a $kind" ;;
   esac
+  if [ "$state:$kind:$outcome" = inspect:directory:ok ] && ! mount_free "$1"; then
+    outcome=failed
+    replacement_error "REFUSE $1: cannot establish mount-free ownership: $reason"
+  fi
+}
+
+# Return 0 when nothing below $1 belongs to another mount; otherwise set reason (ADR 0149).
+mount_free() {
+  if ! boundary=$(mount_boundary "$1" "$MOUNT_TABLE"); then
+    reason="cannot inspect mounts below $1"
+    return 1
+  fi
+  [ -z "$boundary" ] && return 0
+  reason="'${boundary%%
+*}' is on another mount"
+  return 1
 }
 
 # mv treats an existing directory as a parent. Check the exact name immediately
@@ -364,6 +381,16 @@ remove_entry() {
   fi
 }
 
+# The replacement already committed, so a retained backup is reported, never deleted.
+discard_detached() {
+  if mount_free "$aside"; then
+    remove_entry "$aside"
+  else
+    outcome=failed
+    replacement_error "replacement committed; retained previous skill at '$aside': $reason; unmount or move it, then remove the directory"
+  fi
+}
+
 replacement_operation() {
   case "$state" in
   inspect) inspect_candidate "$target" ;;
@@ -373,7 +400,7 @@ replacement_operation() {
   restore) move_entry "$aside" "$target" ;;
   clean_stage) remove_entry "$stage" ;;
   inherit_new | inherit_old) outcome=ok ;;
-  discard_aside) remove_entry "$aside" ;;
+  discard_aside) discard_detached ;;
   *)
     outcome=unknown
     replacement_error "unrecognized replacement operation"
@@ -494,6 +521,36 @@ function checkEntries(entries, owner) {
     }
 }
 MACOS_STAGING_ACL
+}
+
+# Print entries at or below $1 that another mount owns (ADR 0149). $2 is the Linux mount table.
+# Exit 0 without output when the tree is mount-free; nonzero when the check cannot complete.
+# The standalone installers embed this same function so a raw download can run it.
+mount_boundary() {
+  case $1 in -*) set -- "./$1" "$2" ;; esac
+  mount_boundary_system=$(uname -s) || return 1
+  if [ "$mount_boundary_system" = Linux ]; then
+    mount_boundary_root=$(cd -P -- "$1" && pwd -P) || return 1
+    case $mount_boundary_root in *'
+'*)
+      echo "mount_boundary: cannot match a path containing a newline: $1" >&2
+      return 1
+      ;;
+    esac
+    # mountinfo escapes space, tab, newline and backslash as octal; compare in that form.
+    MOUNT_BOUNDARY_ROOT=$(printf '%s\n' "$mount_boundary_root" |
+      sed 's/\\/\\134/g; s/ /\\040/g; s/	/\\011/g') awk '
+      $5 == ENVIRON["MOUNT_BOUNDARY_ROOT"] ||
+        index($5, ENVIRON["MOUNT_BOUNDARY_ROOT"] "/") == 1 { print $5 }' "$2" || return 1
+  fi
+  if stat -c %d / >/dev/null 2>&1; then
+    mount_boundary_format=-c
+  else
+    mount_boundary_format=-f
+  fi
+  mount_boundary_device=$(stat "$mount_boundary_format" %d "$1") || return 1
+  find "$1" -type d ! -exec sh -c 'test "$(stat "$1" %d "$2")" = "$0"' \
+    "$mount_boundary_device" "$mount_boundary_format" {} \; -print -prune
 }
 # END GENERATED REPLACEMENT
 
@@ -641,12 +698,29 @@ uninstall_skill() {
     printf 'uninstall: skip %s: foreign folder (no sentinel)\n' "$target"
     return 0
   fi
+  if ! mount_free "$target"; then
+    printf 'uninstall: REFUSE %s: cannot establish mount-free ownership: %s\n' "$target" "$reason" >&2
+    return 1
+  fi
   aside="$dest/.bzr-skill.rm.$skill.$$"
+  # mv nests the target inside an existing directory, such as an earlier retained aside.
+  if [ -e "$aside" ] || [ -L "$aside" ]; then
+    printf 'uninstall: ERROR moving %s: %s already exists\n' "$target" "$aside" >&2
+    return 1
+  fi
   mv "$target" "$aside" || {
     printf 'uninstall: ERROR moving %s\n' "$target" >&2
     return 1
   }
-  rm -rf "$aside"
+  if ! mount_free "$aside"; then
+    printf 'uninstall: ERROR retained %s: %s; unmount or move it, then remove the directory\n' \
+      "$aside" "$reason" >&2
+    return 1
+  fi
+  if ! rm -rf "$aside"; then
+    printf 'uninstall: ERROR retained %s: removal failed; remove the directory\n' "$aside" >&2
+    return 1
+  fi
   printf 'uninstall: removed %s\n' "$target"
 }
 

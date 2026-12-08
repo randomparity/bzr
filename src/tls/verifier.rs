@@ -134,9 +134,11 @@ impl ServerCertVerifier for PinnedCertVerifier {
     }
 }
 
-/// Build a `rustls::ClientConfig` that trusts system roots plus any
-/// additional CA certificates from a PEM file on disk.
-pub(crate) fn build_ca_cert_config(ca_pem_path: &Path) -> Result<rustls::ClientConfig> {
+pub(super) type PreparedVerifier =
+    rustls::ConfigBuilder<rustls::ClientConfig, rustls::client::WantsClientCert>;
+
+/// Prepare verification using system roots and the CA certificates in a PEM file.
+pub(super) fn prepare_ca_cert_verifier(ca_pem_path: &Path) -> Result<PreparedVerifier> {
     let pem_data = std::fs::read(ca_pem_path).map_err(|e| {
         BzrError::config(format!(
             "failed to read CA certificate file {}: {e}",
@@ -184,11 +186,7 @@ pub(crate) fn build_ca_cert_config(ca_pem_path: &Path) -> Result<rustls::ClientC
         })?;
     }
 
-    let config = super::base_tls_builder("protocol versions")?
-        .with_root_certificates(root_store)
-        .with_no_client_auth();
-
-    Ok(config)
+    Ok(super::base_tls_builder("protocol versions")?.with_root_certificates(root_store))
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -225,21 +223,17 @@ fn add_native_roots(
     summary
 }
 
-/// Build a `rustls::ClientConfig` that uses a `PinnedCertVerifier`
-/// for certificate pinning instead of CA chain validation.
-pub(crate) fn build_pinned_config(
+/// Prepare verification against the configured leaf certificate pin.
+pub(super) fn prepare_pin_verifier(
     pin_sha256: &str,
     pin_issuer_der: Option<&str>,
     server_name: &str,
-) -> Result<rustls::ClientConfig> {
+) -> Result<PreparedVerifier> {
     let verifier = PinnedCertVerifier::new(pin_sha256, pin_issuer_der, server_name)?;
 
-    let config = super::base_tls_builder("protocol versions")?
+    Ok(super::base_tls_builder("protocol versions")?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(verifier))
-        .with_no_client_auth();
-
-    Ok(config)
+        .with_custom_certificate_verifier(Arc::new(verifier)))
 }
 
 /// Navigate to the start of the issuer field within a DER-encoded

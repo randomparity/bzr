@@ -218,6 +218,21 @@ async fn short_http_error_keeps_raw_body_until_display() {
 }
 
 #[test]
+fn diagnostic_redaction_caps_the_xmlrpc_status_preview() {
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::DEBUG);
+    let placeholder = "sample-value";
+    let _context = crate::bugzilla_auth::active_api_key_test_guard(Some(placeholder));
+    let prefix = "x".repeat(crate::http::DIAGNOSTIC_BODY_PREVIEW_MAX_BYTES - 2);
+    let body = format!("{prefix}{placeholder}");
+
+    super::trace_http_error(reqwest::StatusCode::BAD_GATEWAY, &body);
+
+    let log = capture.output();
+    assert!(log.contains("XML-RPC HTTP error"));
+    assert!(log.contains(&format!("body={prefix:?}")));
+}
+
+#[test]
 fn http_error_debug_body_redacts_api_key() {
     let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::DEBUG);
     let secret = "XmlRpcSecret123";
@@ -326,4 +341,65 @@ async fn an_over_limit_error_body_is_refused_not_reclassified() {
         "a refusal must not be answered by a second fetch",
     );
     assert_eq!(error.exit_code(), 16);
+}
+
+// ── Single attempt (#1052, #1027) ───────────────────────────────────
+
+/// A connect error is the one failure the shared retry policy retries for a
+/// POST, so it is where a budget leaking into XML-RPC would show.
+#[tokio::test]
+async fn xmlrpc_connect_failure_is_single_attempt() {
+    // Reserve a local port without listening so every connect is refused.
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let base = format!("http://{}", socket.local_addr().unwrap());
+    let http = reqwest::Client::builder()
+        .no_proxy()
+        .connect_timeout(std::time::Duration::from_secs(1))
+        .build()
+        .unwrap();
+    let client = XmlRpcClient::new(http, &base, Some("test-key"));
+
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+    for strict in [false, true] {
+        let result = if strict {
+            client.call_strict("Bug.get", BTreeMap::new()).await
+        } else {
+            client.call("Bug.get", BTreeMap::new()).await
+        };
+        assert!(
+            matches!(result, Err(BzrError::Http(ref e)) if e.is_connect()),
+            "strict={strict}: expected a connect error, got {result:?}"
+        );
+    }
+    let log = capture.output();
+    assert!(
+        !log.contains("retrying after backoff"),
+        "XML-RPC retried: {log}"
+    );
+}
+
+#[tokio::test]
+async fn xmlrpc_debug_log_omits_base_url_userinfo() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    let base = server.uri().replacen("http://", "http://user:secret@", 1);
+    let client = XmlRpcClient::new(test_http_client(), &base, None);
+
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::DEBUG);
+    let _ = client.call("Bug.get", BTreeMap::new()).await;
+
+    let log = capture.output();
+    assert!(
+        log.contains("/xmlrpc.cgi"),
+        "response URL must be logged: {log}"
+    );
+    assert!(
+        !log.contains("secret"),
+        "userinfo leaked into the log: {log}"
+    );
 }

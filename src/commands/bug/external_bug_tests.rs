@@ -72,26 +72,126 @@ async fn external_bug_rejects_login_tokens_before_xmlrpc_dispatch() {
     assert!(error.to_string().contains("requires an API key"));
 }
 
-#[tokio::test]
-async fn external_bug_dry_run_does_not_connect() {
-    let action = crate::cli::BugAction::ExternalBug(ExternalBugArgs {
-        action: ExternalBugAction::Remove(RemoveExternalBugArgs {
-            id: 42,
-            tracker: 7,
-            external_id: "EXT-1".into(),
-        }),
-    });
+async fn dry_run_output(
+    action: ExternalBugAction,
+    format: OutputFormat,
+    config_path: Option<std::path::PathBuf>,
+) -> String {
     let mut io = crate::test_helpers::CapturedIo::new();
     crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
+        &crate::cli::BugAction::ExternalBug(ExternalBugArgs { action }),
+        &crate::commands::runtime::invocation::CommandContext::new(None, format, None)
+            .with_config_path_override(config_path)
             .with_dry_run(true),
         &mut io.writers(),
     )
     .await
     .unwrap();
-    let output: serde_json::Value = crate::test_helpers::json_envelope_data(io.out_str());
-    assert_eq!(output["action"], "dry-run");
+    io.out_str().to_owned()
+}
+
+fn add_action(id: u64, tracker: u64, external_id: &str, text: &str) -> ExternalBugAction {
+    ExternalBugAction::Add(AddExternalBugArgs {
+        id,
+        tracker,
+        external_id: external_id.into(),
+        status: "NEW".into(),
+        description: text.into(),
+    })
+}
+
+fn remove_action() -> ExternalBugAction {
+    ExternalBugAction::Remove(RemoveExternalBugArgs {
+        id: 42,
+        tracker: 7,
+        external_id: "EXT-1".into(),
+    })
+}
+
+#[tokio::test]
+async fn external_bug_dry_run_emits_typed_preview_for_each_verb() {
+    let cases = [
+        (
+            add_action(42, 7, "EXT-1", "created"),
+            serde_json::json!({"operation": "add", "tracker_id": 7, "external_id": "EXT-1",
+                "status": "NEW", "description": "created"}),
+        ),
+        (
+            ExternalBugAction::Update(UpdateExternalBugArgs {
+                id: 42,
+                tracker: 7,
+                external_id: "EXT-1".into(),
+                status: "ASSIGNED".into(),
+                description: "updated".into(),
+            }),
+            serde_json::json!({"operation": "update", "tracker_id": 7, "external_id": "EXT-1",
+                "status": "ASSIGNED", "description": "updated"}),
+        ),
+        (
+            remove_action(),
+            serde_json::json!({"operation": "remove", "tracker_id": 7, "external_id": "EXT-1"}),
+        ),
+    ];
+    for (action, changes) in cases {
+        let raw = dry_run_output(action, OutputFormat::Json, None).await;
+        assert_eq!(
+            crate::test_helpers::json_envelope_data(&raw),
+            serde_json::json!({"resource": "external_bug", "action": "dry-run", "ids": [42],
+                "changes": changes})
+        );
+    }
+}
+
+#[tokio::test]
+async fn external_bug_dry_run_ndjson_is_one_bare_record() {
+    let raw = dry_run_output(remove_action(), OutputFormat::Ndjson, None).await;
+    let lines: Vec<&str> = raw.lines().collect();
+    assert_eq!(lines.len(), 1, "expected one NDJSON record, got {raw:?}");
+    let record: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+    assert_eq!(
+        record,
+        serde_json::json!({"resource": "external_bug", "action": "dry-run", "ids": [42],
+            "changes": {"operation": "remove", "tracker_id": 7, "external_id": "EXT-1"}})
+    );
+}
+
+#[tokio::test]
+async fn external_bug_dry_run_table_message_is_unchanged() {
+    let raw = dry_run_output(remove_action(), OutputFormat::Table, None).await;
+    assert_eq!(raw, "Would mutate an external bug link\n");
+}
+
+#[tokio::test]
+async fn external_bug_dry_run_preserves_text_and_id_bounds() {
+    let text = "  caf\u{e9} \"ready\"  ";
+    for (id, tracker) in [(0, 1), (u64::MAX, u64::MAX)] {
+        let raw = dry_run_output(
+            add_action(id, tracker, " 00042 ", text),
+            OutputFormat::Json,
+            None,
+        )
+        .await;
+        let data = crate::test_helpers::json_envelope_data(&raw);
+        assert_eq!(data["ids"][0].as_u64(), Some(id));
+        assert_eq!(data["changes"]["tracker_id"].as_u64(), Some(tracker));
+        assert_eq!(data["changes"]["external_id"], " 00042 ");
+        assert_eq!(data["changes"]["description"], text);
+    }
+}
+
+#[tokio::test]
+async fn external_bug_dry_run_does_not_resolve_credentials() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config_path = crate::test_helpers::write_config_to(
+        &tmp,
+        "default_server = \"rhbz\"\n\n[servers.rhbz]\nurl = \"http://127.0.0.1:1\"\n\
+         api_key_env = \"BZR_TEST_1083_UNSET_KEY\"\n",
+    );
+    let raw = dry_run_output(remove_action(), OutputFormat::Json, Some(config_path)).await;
+    assert_eq!(
+        crate::test_helpers::json_envelope_data(&raw)["action"],
+        "dry-run"
+    );
 }
 
 #[tokio::test]

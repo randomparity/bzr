@@ -333,9 +333,9 @@ fn write_batch_create(result: &BatchCreateResult, format: OutputFormat, w: &mut 
 /// Create a batch of bugs (top-level JSON array). The array shape always yields
 /// the partial-failure result — even for a single element — so an agent's
 /// output handling does not depend on the element count. Each element's compound
-/// sub-steps (comment/attachments) run after its bug is created; a created bug
-/// whose sub-step fails appears in both `created` and `failed`. Exits 11 if any
-/// element had any failure (create or sub-step).
+/// sub-steps (comment/attachments/comment tags) run after its bug is created; a
+/// created bug whose sub-step fails appears in both `created` and `failed`.
+/// Exits 11 if any element had any failure (create or sub-step).
 async fn create_batch_from_json(
     prepared: Vec<(CreateBugParams, CompoundPlan)>,
     ctx: &CommandContext,

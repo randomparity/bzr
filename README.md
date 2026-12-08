@@ -281,6 +281,11 @@ To regenerate them from a source checkout:
 make man          # writes to man/man1/
 ```
 
+Regeneration removes only pages it recorded in `man/man1/.bzr-manpages-v1`.
+A `man/man1` written before that record existed is refused on the first run:
+move `man/` aside or pass a fresh `--out`. See
+[docs/dev/manpages.md](docs/dev/manpages.md#output-ownership).
+
 ### Shell completion
 
 `bzr completion <SHELL>` prints a completion script to stdout for `bash`,
@@ -382,7 +387,7 @@ bzr query run my-open-bugs
 
 ```bash
 bzr bug history 12345 --since 2025-01-01
-bzr bug update 12345 --status RESOLVED --resolution FIXED --flag "review+(alice@example.com)"
+bzr bug update 12345 --status RESOLVED --resolution FIXED --flag "review+"
 bzr comment add 12345 --body "I can reproduce this on Fedora 42"
 bzr comment tag 98765 --add needs-info
 bzr attachment upload 12345 patch.diff --flag "review?(alice@example.com)"
@@ -396,7 +401,7 @@ bzr group add-user --group testers --user alice@example.com
 
 All list and view commands support `--output json` for scripting and piping to
 tools like `jq`. Output is wrapped in a versioned envelope —
-`{"schema_version": "3.0.8", "data": <payload>}` — so read fields under `.data`
+`{"schema_version": "4.0.0", "data": <payload>}` — so read fields under `.data`
 (`--output ndjson` records stay bare). See
 [docs/bzr-cli.md](https://github.com/randomparity/bzr/blob/main/docs/bzr-cli.md#json-output)
 for the stability policy.

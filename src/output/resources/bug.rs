@@ -509,19 +509,12 @@ pub fn write_bug_adjacency<W: Write + ?Sized>(
     out: &mut W,
 ) {
     disable_color_for_tests();
-    normalize_bug_adjacency(result);
+    for bug in &mut result.bugs {
+        bug.canonicalize_relations();
+    }
     match format {
         OutputFormat::Json | OutputFormat::Ndjson => write_json_family(result, format, out),
         OutputFormat::Table => write_bug_adjacency_table(result, width, out),
-    }
-}
-
-fn normalize_bug_adjacency(result: &mut BugAdjacencyResult) {
-    for bug in &mut result.bugs {
-        bug.blocks.sort_unstable();
-        bug.blocks.dedup();
-        bug.depends_on.sort_unstable();
-        bug.depends_on.dedup();
     }
 }
 
@@ -712,9 +705,10 @@ pub(crate) struct BatchCreateResult {
 ///
 /// A plain **create** failure (the bug was never filed) serializes as just
 /// `{index, error}` — byte-for-byte the original shape. A **sub-step** failure
-/// (the bug was filed but its comment or an attachment POST failed) additionally
-/// carries `bug_id` (the filed bug, which also appears in
-/// [`BatchCreateResult::created`]), `step` (`"comment"`/`"attachment"`), and
+/// (the bug was filed but its comment POST, an attachment POST, or tagging its
+/// initial comment failed) additionally carries `bug_id` (the filed bug, which
+/// also appears in [`BatchCreateResult::created`]), `step`
+/// (`"comment"`/`"attachment"`/`"comment_tags"`), and
 /// `file` (the attachment filename, when applicable). The optional fields use
 /// `skip_serializing_if` so existing create-failure consumers are unaffected.
 #[derive(Debug, Serialize)]
@@ -743,8 +737,8 @@ impl CreateFailure {
     }
 
     /// A sub-step failure: the bug (`bug_id`) was filed but `step`
-    /// (`"comment"`/`"attachment"`) failed; `file` names the attachment when
-    /// applicable.
+    /// (`"comment"`/`"attachment"`/`"comment_tags"`) failed; `file` names the
+    /// attachment when applicable.
     pub fn sub_step(
         index: usize,
         bug_id: u64,

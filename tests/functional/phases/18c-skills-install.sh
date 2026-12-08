@@ -74,6 +74,68 @@ else
   [[ $FAIL_COUNT -gt 0 ]] || test_fail "nested bundled files were not installed"
 fi
 
+test_begin "reporting-runtimes-outside-checkout" "installed Python validation and reporting workflows work offline"
+if BZR_BIN="$BZR_BIN" bash "$REPO_ROOT/agent-skills/tests/installed-runtime-test.sh"; then
+  test_pass
+else
+  test_fail "installed reporting runtime workflow failed"
+fi
+
+test_begin "weekly-installed-strict-live-capture" "installed weekly validation consumes credentialless live captures"
+_WR_DRIVER="$FUNC_CONFIG_DIR/weekly-live.sh"
+cat >"$_WR_DRIVER" <<'WEEKLY'
+#!/usr/bin/env bash
+set -euo pipefail
+binary=$1
+scripts=$2
+work=$3
+url=$4
+mkdir "$work"
+config="$work/config.toml"
+"$binary" --config "$config" config set-server weekly --url "$url" >"$work/setup"
+"$binary" --config "$config" query save weekly --product FuncTestProd \
+  --exclude-fields status >"$work/saved"
+"$binary" --config "$config" --json query show weekly >"$work/query"
+sh "$scripts/validate-json.sh" "$work/query"
+jq -se '.[0].data' -- "$work/query" >"$work/definition"
+fingerprint=$(sh "$scripts/scope-fingerprint.sh" <"$work/definition")
+"$binary" --config "$config" --json query run weekly --fields id,summary,status,resolution \
+  --exclude-fields "" --limit 100 --paginate >"$work/bugs"
+sh "$scripts/validate-json.sh" "$work/bugs"
+jq -e '.data | length > 0' "$work/bugs" >/dev/null
+"$binary" --config "$config" --json query show weekly >"$work/query-after"
+cmp "$work/query" "$work/query-after"
+mkdir -p "$work/report/.staging/valid" "$work/report/.staging/invalid"
+current="$work/report/.staging/valid/snapshot.json"
+jq -e --arg created_at 2026-08-28T12:00:00Z --arg server weekly --arg scope_label weekly \
+  --arg scope_fingerprint "$fingerprint" --argjson fields '["id","summary","status","resolution"]' \
+  --argjson rules '{}' -f "$scripts/build-snapshot.jq" -- "$work/bugs" >"$current"
+[[ -s "$current" ]]
+selection=0
+sh "$scripts/select-baseline.sh" "$current" "$work/report/runs" '["id"]' \
+  >"$work/selected" || selection=$?
+[[ "$selection" -eq 1 && ! -s "$work/selected" ]]
+sh "$scripts/validate-json.sh" "$current"
+jq -ne --argjson previous null --slurpfile current "$current" --argjson required_fields '["id"]' \
+  -f "$scripts/compare-snapshots.jq" >"$work/comparison"
+jq -e '.baseline == true' "$work/comparison" >/dev/null
+cp "$current" "$work/report/.staging/invalid/snapshot.json"
+printf '\0' >>"$work/report/.staging/invalid/snapshot.json"
+sh "$scripts/publish-run.sh" "$work/report" valid "$work/report/.staging/valid"
+rejected=0
+sh "$scripts/publish-run.sh" "$work/report" invalid "$work/report/.staging/invalid" \
+  >"$work/rejected.out" 2>"$work/rejected.err" || rejected=$?
+[[ "$rejected" -eq 2 && ! -e "$work/report/runs/invalid" ]]
+[[ $(readlink "$work/report/latest") == runs/valid ]]
+WEEKLY
+if bash "$_WR_DRIVER" "$BZR_BIN" "$SKILLS_PROJECT/.agents/skills/bzr-weekly-status/scripts" \
+  "$FUNC_CONFIG_DIR/weekly-live" "$BZ_URL"; then
+  test_pass
+else
+  test_fail "credentialless live data failed installed validation/publication proof"
+fi
+unset _WR_DRIVER
+
 test_begin "dependency-analysis-installation-contains-the-complete-payload" "dependency-analysis installation contains the complete payload"
 _DA_INSTALLED_ROOT="$SKILLS_PROJECT/.agents/skills/bzr-dependency-analysis"
 _DA_INSTALLED_EXPECTED="$FUNC_CONFIG_DIR/dependency-analysis-installed-expected.txt"
@@ -159,6 +221,26 @@ if assert_success &&
 else
   [[ $FAIL_COUNT -gt 0 ]] || test_fail "owned skill was not replaced from embedded payload"
 fi
+
+# A mount-free nested tree is replaced and its backup removed without a warning;
+# mounted storage needs privileges the harness lacks, so the boundary arms are
+# covered by fault injection in agent-skills/tests and src/skills tests (ADR 0149).
+test_begin "skills-install-removes-a-mount-free-nested-backup" "skills install removes a mount-free nested backup"
+_SK_TARGET="$SKILLS_PROJECT/.agents/skills/bzr-reference"
+mkdir -p "$_SK_TARGET/local/deeper"
+printf 'local bytes\n' >"$_SK_TARGET/local/deeper/file"
+run_bzr skills install --agent standard --project "$SKILLS_PROJECT"
+_SK_RESIDUE=$(find "$SKILLS_PROJECT/.agents/skills" -maxdepth 1 -name '.bzr-skill.*' | wc -l)
+if assert_success &&
+  [[ -f "$_SK_TARGET/SKILL.md" ]] &&
+  [[ ! -e "$_SK_TARGET/local" ]] &&
+  [[ ! -s "$BZR_STDERR" ]] &&
+  [[ $((_SK_RESIDUE)) -eq 0 ]]; then
+  test_pass
+else
+  [[ $FAIL_COUNT -gt 0 ]] || test_fail "nested managed tree left a backup or warning"
+fi
+unset _SK_RESIDUE _SK_TARGET
 
 SKILLS_HOME="$FUNC_CONFIG_DIR/skills-home"
 mkdir "$SKILLS_HOME"
@@ -352,7 +434,7 @@ jq -n '{
       "--sort", "bug_id", "--order", "asc"
     ],
     exit_code: 0,
-    stdout: {schema_version: "3.0.8", data: []}
+    stdout: {schema_version: "4.0.0", data: []}
   }, {
     argv: [
       "--server", "primary", "--json", "bug", "view", "delivery",
@@ -361,7 +443,7 @@ jq -n '{
     ],
     exit_code: 0,
     stdout: {
-      schema_version: "3.0.8",
+      schema_version: "4.0.0",
       data: {
         assigned_to: null,
         blocks: [],

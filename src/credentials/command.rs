@@ -1,11 +1,13 @@
 //! A bounded, invocation-local credential command.
+mod lifecycle;
 mod pipe;
+use lifecycle::RunningChild;
 
 use std::fmt;
 use std::io;
 #[cfg(windows)]
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{ChildStdout, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use tokio::sync::Mutex;
@@ -102,25 +104,6 @@ fn executable(program: &str) -> io::Result<PathBuf> {
         })
 }
 
-struct RunningChild(Child);
-
-impl RunningChild {
-    fn terminate(&mut self) -> io::Result<()> {
-        if self.0.try_wait()?.is_none() {
-            self.0.kill()?;
-            self.0.wait()?;
-        }
-        Ok(())
-    }
-}
-
-impl Drop for RunningChild {
-    fn drop(&mut self) {
-        // Cancellation has no result channel. Normal error exits report cleanup failures.
-        let _ = self.terminate();
-    }
-}
-
 async fn run(argv: &[String], timeout: Duration) -> std::result::Result<String, String> {
     let (program, args) = argv
         .split_first()
@@ -130,21 +113,21 @@ async fn run(argv: &[String], timeout: Duration) -> std::result::Result<String, 
     let path = program;
     #[cfg(windows)]
     let path = executable(program).map_err(|error| format!("locate program: {error}"))?;
-    let child = Command::new(path)
+    let mut command = Command::new(path);
+    command
         .args(args)
         .stdin(Stdio::inherit())
         .stderr(Stdio::inherit())
-        .stdout(Stdio::piped())
-        .spawn()
+        .stdout(Stdio::piped());
+    let mut child = RunningChild::spawn(&mut command)
         .map_err(|error| format!("start program: {error}; verify its installation"))?;
-    let mut child = RunningChild(child);
     let stdout = child
-        .0
+        .child
         .stdout
         .take()
         .ok_or("capture helper stdout: missing pipe")?;
-    let collected = collect(&mut child.0, stdout, start, timeout).await;
-    if let Err(error) = child.terminate() {
+    let collected = collect(&mut child, stdout, start, timeout).await;
+    if let Err(error) = child.finish(false) {
         return Err(format!("terminate or reap helper: {error}"));
     }
     decode(&collected?).map_err(|reason| format!("helper exited successfully (status 0): {reason}"))
@@ -167,7 +150,7 @@ fn observed_status(status: Option<ExitStatus>) -> String {
 }
 
 async fn collect(
-    child: &mut Child,
+    child: &mut RunningChild,
     mut stdout: ChildStdout,
     start: Instant,
     timeout: Duration,
@@ -176,12 +159,25 @@ async fn collect(
     let mut bytes = Vec::new();
     let mut buffer = [0; 1024];
     let mut eof = false;
+    let mut suspended = Duration::ZERO;
     loop {
+        match child.follow_stop() {
+            Ok(elapsed) => suspended += elapsed,
+            Err(error) => {
+                child
+                    .finish(true)
+                    .map_err(|error| format!("terminate or reap helper: {error}"))?;
+                return Err(format!("follow helper suspension: {error}"));
+            }
+        }
         let status = child
-            .try_wait()
+            .status()
             .map_err(|error| format!("wait for helper: {error}"))?;
-        if start.elapsed() >= timeout {
+        if start.elapsed().saturating_sub(suspended) >= timeout {
             let observed = observed_status(status);
+            child
+                .finish(true)
+                .map_err(|error| format!("terminate or reap helper: {error}"))?;
             return Err(format!(
                 "timed out after {timeout:?}{observed}; unlock or check the helper"
             ));

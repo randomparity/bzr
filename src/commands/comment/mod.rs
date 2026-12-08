@@ -67,13 +67,17 @@ pub(crate) async fn execute(
 }
 
 /// Read comment body from stdin (pipe) or $EDITOR (TTY).
-fn read_comment_body() -> Result<String> {
+fn read_comment_body(quiet: bool) -> Result<String> {
     if !std::io::stdin().is_terminal() {
         return crate::commands::runtime::shared::read_stdin_to_string(
             "read comment body from stdin",
         );
     }
-    let raw = editor::launch("<!-- Enter your comment above this line -->\n", "comment")?;
+    let raw = editor::launch(
+        "<!-- Enter your comment above this line -->\n",
+        "comment",
+        quiet,
+    )?;
     Ok(filter_comment_body(&raw))
 }
 

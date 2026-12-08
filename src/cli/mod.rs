@@ -262,11 +262,9 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub no_color: bool,
 
-    /// Suppress all stdout output.
+    /// Suppress command and editor stdout.
     ///
-    /// Redirects stdout to /dev/null; tracing logs are also suppressed.
-    /// Stderr is still used for errors and warnings. Useful for scripts
-    /// that only care about exit codes.
+    /// Errors and warnings still use stderr. Tracing logs are also suppressed.
     #[arg(long, global = true)]
     pub quiet: bool,
 

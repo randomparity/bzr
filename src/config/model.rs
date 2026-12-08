@@ -8,6 +8,8 @@ use crate::types::query::SavedQuery;
 use crate::types::template::BugTemplate;
 use crate::types::transport::{ApiMode, AuthMethod};
 
+use super::discovery::Discovery;
+
 #[derive(Debug, Serialize, Deserialize, Default)]
 #[non_exhaustive]
 pub struct Config {
@@ -20,104 +22,42 @@ pub struct Config {
     pub queries: HashMap<String, SavedQuery>,
 }
 
-/// [`ServerConfig::auth_method_source`] marker for a value written by the
-/// differential auth probe (ADR-0056). A future detection change earns a new
-/// marker; the old one stops matching and that population re-detects once.
+/// Discovery provenance for a method confirmed by the differential probe (ADR 0056).
 pub const AUTH_METHOD_SOURCE_DETECTED: &str = "differential-probe";
 
 /// [`ServerConfig::auth_method_source`] marker for a value a user pinned with
 /// `bzr config set-server --auth-method`. Never re-detected.
 pub const AUTH_METHOD_SOURCE_PINNED: &str = "pinned";
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct ServerConfig {
     pub url: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key_env: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key_command: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key_keyring: Option<KeyringRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Explicit method from `config set-server --auth-method`.
     pub auth_method: Option<AuthMethod>,
-    /// Where the persisted `auth_method` came from, as a generation marker.
-    ///
-    /// `auth_method` is overloaded: detection writes it and `config set-server
-    /// --auth-method` writes it, so no rule keyed on the *value* can invalidate
-    /// a stale detected value without also destroying a deliberate pin. This
-    /// names the producer instead — [`AUTH_METHOD_SOURCE_DETECTED`] or
-    /// [`AUTH_METHOD_SOURCE_PINNED`]. `None` means the value predates the stamp
-    /// (so it may predate the differential probe of ADR-0056), and an
-    /// unrecognised string means a newer bzr wrote it; both are cache misses
-    /// that cost one re-detection. Deliberately `Option<String>` and not an
-    /// enum: an unknown value must still deserialize, since a `ServerConfig`
-    /// deserialize failure makes the whole config file unreadable to every
-    /// command. See ADR-0066.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Provenance marker for the explicit auth choice.
     pub auth_method_source: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Explicit transport override for this profile.
     pub api_mode: Option<ApiMode>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub server_version: Option<String>,
-    /// Bugzilla extension names the server advertises, sorted.
-    ///
-    /// Detection state like `auth_method`/`api_mode`/`server_version`: cached
-    /// so a vendor-extension capability check (ADR-0052) costs one probe per
-    /// server rather than one per invocation. `None` means not yet probed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub server_extensions: Option<Vec<String>>,
-    /// The `url` that `server_extensions` was probed from. A cached capability
-    /// answer is only trusted while this still matches `url`: re-pointing a
-    /// server name at a different host must not inherit the old host's
-    /// capabilities, or the pre-dispatch gate fails open.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub server_extensions_url: Option<String>,
-    /// The capability allowlist `server_extensions` was filtered against.
-    /// Only capabilities bzr knows about are stored, so a cache written by an
-    /// older bzr cannot answer for a capability added later — it would report
-    /// a false "not advertised". A mismatch here is treated as a cache miss.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub server_extensions_known: Option<Vec<String>>,
-    /// Bug field names this server declared on the last successful
-    /// `field/bug` probe, sorted. Consulted by `bug create`/`bug update`
-    /// `--field` validation as a fast path; a key absent from this list
-    /// always forces a fresh probe, so a stale list cannot reject a field
-    /// the server has since declared.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bug_field_names: Option<Vec<String>>,
-    /// The `url` that `bug_field_names` was probed from, following
-    /// `server_extensions_url`. Re-pointing a server name at a different host
-    /// must not let the old host's catalogue accept a key the new one does not
-    /// declare -- that would put the key on the wire for Bugzilla to ignore
-    /// silently, which is the failure `--field` validation exists to prevent.
-    /// A mismatch is treated as a cache miss.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bug_field_names_url: Option<String>,
+    pub(crate) discovery: Option<Discovery>,
     /// Accept invalid TLS certificates (self-signed, expired, etc.).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tls_insecure: bool,
     /// Explicitly acknowledge the disabled TLS verification warning.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tls_insecure_acknowledged: bool,
     /// Path to a PEM-encoded CA certificate for this server.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_cert: Option<PathBuf>,
     /// SHA-256 fingerprint of the pinned server certificate.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_pin_sha256: Option<String>,
     /// Issuer DN stored alongside the pin for rotation detection.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_pin_issuer: Option<String>,
     /// Base64-encoded raw DER bytes of the issuer SEQUENCE for
     /// tamper-proof issuer comparison.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_pin_issuer_der: Option<String>,
 }
 
@@ -219,17 +159,10 @@ impl ServerConfig {
         }
     }
 
-    /// Whether the persisted `auth_method` may be used without re-detecting.
-    ///
-    /// True only while `auth_method_source` names a marker this build knows.
-    /// An absent stamp or one written by a newer bzr is a cache miss, not an
-    /// error — the value is re-detected once and re-stamped.
+    /// Whether a pin or confirmed observation is available for this endpoint.
     #[must_use]
     pub fn auth_method_is_trusted(&self) -> bool {
-        matches!(
-            self.auth_method_source.as_deref(),
-            Some(AUTH_METHOD_SOURCE_DETECTED | AUTH_METHOD_SOURCE_PINNED)
-        )
+        self.reusable_auth_method().is_some()
     }
 
     pub fn validate(&self, server_name: &str) -> Result<()> {

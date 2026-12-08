@@ -16,16 +16,22 @@ cleanup() { rm -rf "$WORKDIR"; }
 trap cleanup EXIT
 
 mkfixtures() {
-  # $1 = fixtures dir, $2 = tag, $3 = target
+  # $1 = fixtures dir, $2 = tag, $3 = target, $4 = smoke exit status (optional)
+  # $5 = interpreter (optional, omit to exercise the shell's executable-text fallback)
   fix="$1"
   tag="$2"
   target="$3"
   staging="bzr-$tag-$target"
   mkdir -p "$fix/$staging"
-  cat >"$fix/$staging/bzr" <<'STUB'
-#!/bin/sh
-echo "bzr v0.0.0-test"
+  {
+    if [ -n "${5:-}" ]; then
+      printf '#!%s\n' "$5"
+    fi
+    cat <<'STUB'
+[ "$#" -eq 1 ] && [ "$1" = "--version" ] || exit 82
 STUB
+    printf 'exit %s\n' "${4:-0}"
+  } >"$fix/$staging/bzr"
   chmod 0755 "$fix/$staging/bzr"
   echo "fake LICENSE" >"$fix/$staging/LICENSE"
   echo "fake README" >"$fix/$staging/README.md"
@@ -44,35 +50,68 @@ detect_native_target() {
   case "$os/$arch" in
   Linux/x86_64) echo x86_64-unknown-linux-gnu ;;
   Linux/aarch64 | Linux/arm64) echo aarch64-unknown-linux-gnu ;;
+  Linux/ppc64le) echo powerpc64le-unknown-linux-gnu ;;
+  Linux/s390x) echo s390x-unknown-linux-gnu ;;
   Darwin/arm64) echo aarch64-apple-darwin ;;
   *) echo "" ;;
   esac
 }
 
 test_success_path() {
-  td="$WORKDIR/success"
-  mkdir -p "$td"
+  case_name="$1"
+  skip_smoke="$2"
+  fixture_status="$3"
+  td="$WORKDIR/$case_name"
   fixtures="$td/releases/v0.0.0-test"
-  install_dir="$td/bin"
-  mkdir -p "$fixtures"
+  install_dir="$td/test bin"
   target="$(detect_native_target)"
   if [ -z "$target" ]; then
-    echo "smoke: skipping success_path on unsupported host" >&2
+    echo "smoke: skipping $case_name on unsupported host" >&2
     return 0
   fi
-  mkfixtures "$fixtures" "v0.0.0-test" "$target"
+  mkfixtures "$fixtures" "v0.0.0-test" "$target" "$fixture_status"
 
+  if ! BZR_BASE_URL="file://$td/releases" \
+    BZR_VERSION="v0.0.0-test" \
+    BZR_INSTALL_DIR="$install_dir" \
+    BZR_SKIP_SMOKE="$skip_smoke" \
+    sh "$INSTALL_SH" >"$td/output" 2>&1 ||
+    [ ! -x "$install_dir/bzr" ] ||
+    ! grep -Fq "installed bzr to $install_dir/bzr" "$td/output"; then
+    echo "smoke: $case_name failed to install $install_dir/bzr" >&2
+    cat "$td/output" >&2
+    return 1
+  fi
+  echo "smoke: $case_name OK"
+}
+
+test_smoke_failure() {
+  case_name="$1"
+  td="$WORKDIR/$case_name"
+  fixtures="$td/releases/v0.0.0-test"
+  install_dir="$td/test bin"
+  target="$(detect_native_target)"
+  if [ -z "$target" ]; then
+    echo "smoke: skipping $case_name on unsupported host" >&2
+    return 0
+  fi
+  mkfixtures "$fixtures" "v0.0.0-test" "$target" "$2" "$3"
+
+  rc=0
   BZR_BASE_URL="file://$td/releases" \
     BZR_VERSION="v0.0.0-test" \
     BZR_INSTALL_DIR="$install_dir" \
-    BZR_SKIP_SMOKE=1 \
-    sh "$INSTALL_SH"
+    BZR_SKIP_SMOKE='' \
+    sh "$INSTALL_SH" >"$td/output" 2>&1 || rc=$?
 
-  [ -x "$install_dir/bzr" ] || {
-    echo "smoke: bzr not installed at $install_dir/bzr" >&2
+  if [ "$rc" != "7" ] || [ ! -x "$install_dir/bzr" ] ||
+    ! grep -Fq "bzr installed at $install_dir/bzr but failed to run." "$td/output" ||
+    grep -Fq -e "installed bzr to" -e "is not on your PATH" "$td/output"; then
+    echo "smoke: expected exit 7 and a failure for $install_dir/bzr, got exit $rc" >&2
+    cat "$td/output" >&2
     return 1
-  }
-  echo "smoke: success_path OK"
+  fi
+  echo "smoke: $case_name OK"
 }
 
 test_checksum_mismatch() {
@@ -172,7 +211,11 @@ test_missing_dep() {
   echo "smoke: missing_dep OK"
 }
 
-test_success_path
+test_success_path success_path '' 0
+test_success_path skip_smoke 1 81
+test_smoke_failure smoke_failure 81 /bin/sh
+test_smoke_failure text_fallback_failure 81 ''
+test_smoke_failure launch_failure 0 "$WORKDIR/missing-interpreter"
 test_checksum_mismatch
 test_unsupported_target
 test_missing_dep

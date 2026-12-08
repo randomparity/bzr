@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::os::unix::fs::OpenOptionsExt as _;
 
 use crate::error::{io_with_context, BzrError, Result};
+#[cfg(unix)]
+use crate::output::escape_terminal_controls;
 
 use super::Config;
 
@@ -208,7 +210,7 @@ impl Config {
     }
 
     /// Serialize and write the config to its on-disk path atomically:
-    /// a uniquely-named sibling temp is written `0o600`, fsync'd (unix),
+    /// a uniquely-named sibling temp is created (`0o600` on Unix), fsync'd,
     /// renamed over the target (atomic replace), and the directory is
     /// fsync'd (unix) so the rename survives a crash. A concurrent reader
     /// therefore always sees either the complete old or complete new file.
@@ -231,6 +233,8 @@ impl Config {
     }
 
     fn warn_on_insecure_permissions(path: &std::path::Path) {
+        #[cfg(not(unix))]
+        let _ = path;
         #[cfg(unix)]
         {
             if let Some(parent) = path.parent() {
@@ -244,35 +248,29 @@ impl Config {
 }
 
 /// Atomically write `content` to `path`: write a uniquely-named sibling
-/// temp file, durably flush it (unix), then rename it over `path`.
+/// temp file, sync its contents, then rename it over `path`.
 /// `rename` replaces the destination atomically on POSIX and on Windows
 /// (`MoveFileExW`). The directory is fsync'd on unix so the rename is
 /// durable across a crash; on non-unix the concurrent-reader atomicity
 /// holds but crash-durability is best-effort.
 fn atomic_write(path: &std::path::Path, content: &str) -> Result<()> {
-    // Create + write the temp. `create_new` is collision-tolerant: a stale
-    // same-pid crash-orphan younger than the reaper's age gate could share
-    // the first candidate name, so retry with fresh names before failing.
-    let tmp = write_unique_temp(path, content)?;
-    // Test-only fault seam: simulate a crash/failure *after* the temp is
-    // written but *before* the rename, to deterministically verify that a
-    // failed write leaves the previous config intact (CONC-1 atomicity).
+    let mut tmp = write_unique_temp(path, content)?;
+    // Keep rollback fault injection at the last point before replacement.
     #[cfg(test)]
     if FAIL_AFTER_TEMP.with(std::cell::Cell::get) {
-        let _ = fs::remove_file(&tmp);
         return Err(BzrError::config("injected post-temp failure (test)"));
     }
-    if let Err(e) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(io_with_context(
+    fs::rename(&tmp.path, path).map_err(|e| {
+        io_with_context(
             format!(
                 "rename config temp file '{}' to '{}'",
-                tmp.display(),
+                tmp.path.display(),
                 path.display()
             ),
             &e,
-        ));
-    }
+        )
+    })?;
+    tmp.cleanup = false;
     fsync_parent_dir(path)
 }
 
@@ -332,22 +330,52 @@ fn open_lock_file(lock_path: &Path) -> Result<fs::File> {
 /// Take the exclusive advisory lock, giving the user feedback if another
 /// `bzr` process already holds it. A bare blocking `lock()` would hang the
 /// CLI with no output under contention; instead we `try_lock` first and only
-/// fall back to blocking after printing a one-line notice to stderr, so the
-/// wait is visible rather than a silent freeze.
+/// fall back to blocking after a warn-level tracing event, so the wait is
+/// visible on stderr at the default log filter rather than a silent freeze.
+/// OS lock failures are I/O errors (ADR 0142).
 fn acquire_exclusive_lock(file: &fs::File, lock_path: &Path) -> Result<()> {
     let lock_err = |e: std::io::Error| {
-        BzrError::config(format!("could not lock {}: {e}", lock_path.display()))
+        io_with_context(format!("lock config file '{}'", lock_path.display()), &e)
     };
-    match file.try_lock() {
+    match try_lock_config(file) {
         Ok(()) => Ok(()),
-        Err(std::fs::TryLockError::WouldBlock) => {
-            let _ = writeln!(
-                std::io::stderr(),
-                "waiting for another bzr process to finish writing the config…"
-            );
+        Err(fs::TryLockError::WouldBlock) => {
+            tracing::warn!("waiting for another bzr process to finish writing the config…");
             file.lock().map_err(lock_err)
         }
-        Err(std::fs::TryLockError::Error(e)) => Err(lock_err(e)),
+        Err(fs::TryLockError::Error(e)) => Err(lock_err(e)),
+    }
+}
+
+fn try_lock_config(file: &fs::File) -> std::result::Result<(), fs::TryLockError> {
+    #[cfg(test)]
+    {
+        if tests::fail_temp_io(tests::TempIoFailure::LockBusy).is_err() {
+            return Err(fs::TryLockError::WouldBlock);
+        }
+        tests::fail_temp_io(tests::TempIoFailure::LockError).map_err(fs::TryLockError::Error)?;
+    }
+    file.try_lock()
+}
+
+#[derive(Debug)]
+struct ConfigTempPath {
+    path: PathBuf,
+    cleanup: bool,
+}
+
+impl AsRef<Path> for ConfigTempPath {
+    fn as_ref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for ConfigTempPath {
+    fn drop(&mut self) {
+        if self.cleanup {
+            // Preserve the original error; the stale-temp sweep can retry cleanup later.
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -381,12 +409,8 @@ fn candidate_temp_path(path: &std::path::Path) -> PathBuf {
     }
 }
 
-/// Create a fresh `0600` sibling temp (collision-tolerant) and write
-/// `content` to it durably. Returns the temp path on success. On an
-/// `AlreadyExists` collision with a stale orphan, retries with a fresh
-/// name; on a write/flush failure, removes the temp it created and
-/// propagates the error.
-fn write_unique_temp(path: &std::path::Path, content: &str) -> Result<PathBuf> {
+/// Return an owned original-spelling sibling after closing its synced file.
+fn write_unique_temp(path: &Path, content: &str) -> Result<ConfigTempPath> {
     for _ in 0..TEMP_CREATE_ATTEMPTS {
         let tmp = candidate_temp_path(path);
         let mut file = match create_new_private(&tmp) {
@@ -403,26 +427,40 @@ fn write_unique_temp(path: &std::path::Path, content: &str) -> Result<PathBuf> {
                 ))
             }
         };
-        if let Err(e) = file.write_all(content.as_bytes()) {
-            let _ = fs::remove_file(&tmp);
-            return Err(io_with_context(
-                format!("write config temp file '{}'", tmp.display()),
+        let tmp = ConfigTempPath {
+            path: tmp,
+            cleanup: true,
+        };
+        write_temp_contents(&mut file, content).map_err(|e| {
+            io_with_context(
+                format!("write config temp file '{}'", tmp.path.display()),
                 &e,
-            ));
-        }
-        if let Err(e) = file.sync_all() {
-            let _ = fs::remove_file(&tmp);
-            return Err(io_with_context(
-                format!("fsync config temp file '{}'", tmp.display()),
+            )
+        })?;
+        sync_temp_contents(&file).map_err(|e| {
+            io_with_context(
+                format!("fsync config temp file '{}'", tmp.path.display()),
                 &e,
-            ));
-        }
+            )
+        })?;
         return Ok(tmp);
     }
     Err(BzrError::config(format!(
         "could not create a unique config temp file for '{}' after repeated attempts",
         path.display()
     )))
+}
+
+fn write_temp_contents(file: &mut fs::File, content: &str) -> std::io::Result<()> {
+    #[cfg(test)]
+    tests::fail_temp_io(tests::TempIoFailure::Write)?;
+    file.write_all(content.as_bytes())
+}
+
+fn sync_temp_contents(file: &fs::File) -> std::io::Result<()> {
+    #[cfg(test)]
+    tests::fail_temp_io(tests::TempIoFailure::Sync)?;
+    file.sync_all()
 }
 
 fn create_new_private(tmp: &std::path::Path) -> std::io::Result<fs::File> {
@@ -440,18 +478,35 @@ pub(super) fn fsync_parent_dir(path: &std::path::Path) -> Result<()> {
     let Some(dir) = path.parent() else {
         return Ok(());
     };
-    let handle = fs::File::open(dir).map_err(|e| {
-        BzrError::config(format!(
-            "failed to open config parent directory '{}' for fsync: {e}",
-            dir.display()
-        ))
-    })?;
-    handle.sync_all().map_err(|e| {
-        BzrError::config(format!(
-            "failed to fsync config parent directory '{}': {e}",
-            dir.display()
-        ))
-    })
+    let handle = fs::File::open(dir)
+        .map_err(|e| after_replacement_error("open config parent directory", dir, path, &e))?;
+    #[cfg(test)]
+    let sync_result =
+        tests::fail_temp_io(tests::TempIoFailure::ParentSync).and_then(|()| handle.sync_all());
+    #[cfg(not(test))]
+    let sync_result = handle.sync_all();
+    sync_result.map_err(|e| after_replacement_error("fsync config parent directory", dir, path, &e))
+}
+
+/// Report a directory-durability failure that follows the rename: `path` already
+/// holds the new config, so the caller must check it rather than assume the old
+/// one survived (ADR 0142).
+#[cfg(unix)]
+fn after_replacement_error(
+    operation: &str,
+    dir: &Path,
+    path: &Path,
+    error: &std::io::Error,
+) -> BzrError {
+    BzrError::Io(std::io::Error::new(
+        error.kind(),
+        format!(
+            "{operation} '{}': {error}; '{}' was already replaced, so the new config may \
+             already be visible; check it before retrying",
+            dir.display(),
+            path.display()
+        ),
+    ))
 }
 
 #[cfg(not(unix))]
@@ -460,19 +515,13 @@ fn fsync_parent_dir(_path: &std::path::Path) -> Result<()> {
 }
 
 /// How old a temp sibling must be before the reaper treats it as a
-/// crash orphan. Comfortably longer than any single atomic write, so a
-/// *live* temp belonging to a concurrent `bzr` process is never reaped.
+/// crash orphan. This is a conservative retention window for fresh siblings,
+/// rather than a process-liveness check.
 const STALE_TEMP_AGE: std::time::Duration = std::time::Duration::from_secs(3600);
 
-/// Remove crash-orphaned `config.toml.*.tmp` siblings **older than
-/// [`STALE_TEMP_AGE`]**. A crash between temp-create and rename leaves a
-/// unique-named orphan that no graceful cleanup reaps; sweep old ones so
-/// they do not accumulate. The age gate is essential: CONC-1 ships before
-/// the CONC-2 lock, so two concurrent processes can each have a fresh
-/// in-flight temp — reaping unconditionally would delete the other's live
-/// temp and make its `rename` fail (lost write). Only temps untouched for
-/// an hour — which no live write produces — are removed. The match prefix
-/// comes from [`temp_prefix`], the same source [`candidate_temp_path`] uses.
+/// Remove config-prefixed `.tmp` crash orphans older than [`STALE_TEMP_AGE`].
+/// Named owners clean ordinary errors but cannot run after process death. Keep the
+/// age gate so fresh siblings are retained; both naming generations use [`temp_prefix`].
 fn reap_stale_temps(path: &std::path::Path) {
     let Some(dir) = path.parent() else {
         return;
@@ -532,15 +581,19 @@ fn warn_if_path_permissions_too_open(path: &std::path::Path, mask: u32, kind: &s
         return;
     }
 
-    warn_security(&format!(
-        "{kind} '{}' has overly broad permissions ({:o}); expected owner-only access. Fix with `chmod {}` '{}'",
-        path.display(),
+    let shown = escape_terminal_controls(&path.display().to_string());
+    let mode_fix = if kind == "config directory" {
+        "700"
+    } else {
+        "600"
+    };
+    tracing::warn!(
+        "{kind} '{shown}' has overly broad permissions ({:o}); expected owner-only access. \
+         Fix with `chmod {mode_fix}` '{shown}'",
         mode & 0o777,
-        if kind == "config directory" { "700" } else { "600" },
-        path.display()
-    ));
+    );
 }
 
-fn warn_security(message: &str) {
-    let _ = writeln!(std::io::stderr(), "warning: {message}");
-}
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod tests;

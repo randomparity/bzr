@@ -10,7 +10,7 @@ impl BugzillaClient {
     /// Send a GET request and deserialize the JSON response.
     pub(super) async fn get_json<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T> {
         let req = self.apply_auth(self.http.get(self.url(path)));
-        let resp = self.send(req).await?;
+        let resp = self.send_read(req).await?;
         self.parse_json(resp).await
     }
 
@@ -21,7 +21,7 @@ impl BugzillaClient {
         query: &[(&str, &str)],
     ) -> Result<T> {
         let req = self.apply_auth(self.http.get(self.url(path)).query(query));
-        let resp = self.send(req).await?;
+        let resp = self.send_read(req).await?;
         self.parse_json(resp).await
     }
 
@@ -62,7 +62,7 @@ impl BugzillaClient {
     /// Send a GET request and return the parsed JSON body as a `Value`.
     pub(super) async fn get_json_value(&self, path: &str) -> Result<serde_json::Value> {
         let req = self.apply_auth(self.http.get(self.url(path)));
-        let resp = self.send(req).await?;
+        let resp = self.send_read(req).await?;
         self.parse_json_value(resp).await
     }
 }

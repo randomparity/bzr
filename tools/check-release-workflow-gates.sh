@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Verify that every package-publishing job is gated on the GitHub Release and
+# the installer smoke matrix (ADR 0140). Usage: check-release-workflow-gates.sh
+# [workflows-dir]. Reads only the workflow files; never runs them.
+set -euo pipefail
+
+workflows=${1:-.github/workflows}
+release="$workflows/release.yml"
+stable_guard="\${{ !contains(github.ref_name, '-') }}"
+# preflight carries the only tag/Cargo.toml version check.
+required_needs=(preflight release installer-smoke)
+# Jobs whose steps must not tolerate failure: the tag/version check and the
+# verification the publishers wait for.
+verification_jobs=(preflight release installer-smoke)
+q="'"
+# Publishing credentials in any reference form, or every secret at once.
+secret_use="secrets([.]|[[][${q}\"])(CARGO_REGISTRY_TOKEN|HOMEBREW_TAP_TOKEN)"
+secret_use+="|secrets:[[:space:]]*inherit|toJSON[(]secrets"
+# A real crates.io publish, including a toolchain override such as cargo +stable.
+publish_use="cargo([[:space:]]+[+][^[:space:]]+)?[[:space:]]+publish"
+# A line chaining commands may hide a real publish behind a dry run.
+chained="&&|[|][|]|;"
+failures=0
+
+fail() {
+  echo "ERROR: $*" >&2
+  failures=$((failures + 1))
+}
+
+# A publisher is any line using a publishing credential or a real crates.io
+# publish. A lone --dry-run publishes nothing, so it is not a publisher.
+is_publisher_line() {
+  [[ $1 =~ $secret_use ]] ||
+    { [[ $1 =~ $publish_use ]] && { [[ ! $1 =~ --dry-run ]] || [[ $1 =~ $chained ]]; }; }
+}
+
+if [[ ! -f $release ]]; then
+  echo "ERROR: $release not found; pass the workflows directory as the first argument." >&2
+  exit 1
+fi
+
+for file in "$workflows"/*.yml "$workflows"/*.yaml; do
+  [[ -f $file && $file != "$release" ]] || continue
+  while IFS= read -r line; do
+    if is_publisher_line "$line"; then
+      fail "$file publishes outside release.yml: $line"
+    fi
+  done <"$file"
+done
+
+trigger=$(awk '/^on:/ { on = 1; print; next } on && /^[^ ]/ { exit } on && NF { print }' "$release")
+expected_trigger=$'on:\n  push:\n    tags: [\'v*\']'
+if [[ $trigger != "$expected_trigger" ]]; then
+  fail "$release must trigger only on pushed v* tags; found: ${trigger//$'\n'/ | }"
+fi
+
+# Check the job graph: every publisher carries the stable-only guard, waits
+# (directly or transitively) for each required job, and no upstream job uses a
+# status function or continue-on-error, either of which lets a failure count as
+# success for the jobs that need it. Inside the required jobs themselves a
+# step-level continue-on-error would mask a failed verification the same way.
+graph_errors=$(awk -v guard="$stable_guard" -v required="${required_needs[*]}" \
+  -v verification="${verification_jobs[*]}" -v secret_use="$secret_use" \
+  -v publish_use="$publish_use" -v chained="$chained" '
+  function publishes(line) {
+    if (line ~ secret_use) return 1
+    return line ~ publish_use && (line !~ /--dry-run/ || line ~ chained)
+  }
+  /^jobs:$/ { in_jobs = 1; next }
+  in_jobs && /^[^ #]/ { in_jobs = 0 }
+  !in_jobs && publishes($0) { print "publishing credential or command outside jobs: " $0 }
+  !in_jobs { next }
+  /^  [A-Za-z0-9_-]+:$/ {
+    job = substr($0, 3, length($0) - 3); order[++count] = job
+    needs[job] = ""; cond[job] = ""; next
+  }
+  /^  [^ #]/ { print "unsupported job key form: " $0; job = ""; next }
+  job == "" { next }
+  /^    needs:/ {
+    value = $0; sub(/^    needs:[[:space:]]*/, "", value)
+    if (value == "" || value ~ /^[|>]/)
+      print "job " job " uses an unsupported multi-line needs form"
+    gsub(/[][,]/, " ", value); needs[job] = value; next
+  }
+  /^    if:/ {
+    value = $0; sub(/^    if:[[:space:]]*/, "", value)
+    if (value == "" || value ~ /^[|>]/) print "job " job " uses an unsupported multi-line if form"
+    cond[job] = value; next
+  }
+  /^    continue-on-error:/ {
+    value = $0; sub(/^    continue-on-error:[[:space:]]*/, "", value)
+    if (value != "false") tolerant[job] = value
+    next
+  }
+  /^      +(- )?continue-on-error:/ {
+    value = $0; sub(/^ +(- )?continue-on-error:[[:space:]]*/, "", value)
+    if (value != "false") step_tolerant[job] = value
+  }
+  publishes($0) { pub[job] = 1 }
+  END {
+    nreq = split(required, req, " ")
+    nver = split(verification, ver, " ")
+    for (v = 1; v <= nver; v++)
+      if (ver[v] in step_tolerant)
+        print "verification job " ver[v] " has a step with continue-on-error: " \
+          step_tolerant[ver[v]]
+    for (i = 1; i <= count; i++) {
+      p = order[i]
+      if (!(p in pub)) continue
+      found++
+      if (cond[p] != guard)
+        print "publisher " p " must use exactly: if: " guard " (found: " cond[p] ")"
+      split("", seen); head = 1; tail = 0; queue[++tail] = p
+      while (head <= tail) {
+        n = split(needs[queue[head++]], parents, " ")
+        for (k = 1; k <= n; k++) {
+          a = parents[k]
+          if (a in seen) continue
+          seen[a] = 1; queue[++tail] = a
+          if (!(a in needs)) print "publisher " p " needs unknown job " a
+          else if (cond[a] ~ /(always|failure|cancelled|success)\(/)
+            print "job " a " (upstream of " p ") overrides failure propagation: " cond[a]
+          if (a in tolerant)
+            print "job " a " (upstream of " p ") sets continue-on-error: " tolerant[a]
+        }
+      }
+      for (r = 1; r <= nreq; r++)
+        if (!(req[r] in seen)) print "publisher " p " does not wait for " req[r]
+    }
+    if (!found) print "no publishing job found; the gate check has nothing to verify"
+  }
+' "$release")
+if [[ -n $graph_errors ]]; then
+  while IFS= read -r error; do
+    fail "$release $error"
+  done <<<"$graph_errors"
+fi
+
+if ((failures > 0)); then
+  echo "Package publication must wait for preflight, release and installer-smoke (ADR 0140)." >&2
+  exit 1
+fi
+echo "release workflow gates: OK"

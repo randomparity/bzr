@@ -26,9 +26,9 @@ pub(super) async fn handle(
             "--body-file",
         )?,
         "--body-file",
-        crate::commands::runtime::shared::CommentBodyRequirement::RequiredWithFallback(
-            super::read_comment_body,
-        ),
+        crate::commands::runtime::shared::CommentBodyRequirement::RequiredWithFallback(&|| {
+            super::read_comment_body(w.stdout_suppressed())
+        }),
     )?;
     let Some(text) = text else {
         return Err(BzrError::DataIntegrity(

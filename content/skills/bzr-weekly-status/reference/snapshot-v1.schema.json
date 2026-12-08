@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/randomparity/bzr/content/skills/bzr-weekly-status/reference/snapshot-v1.schema.json",
   "type": "object",
+  "$comment": "Files contain exactly one snapshot. Helpers additionally validate UTC calendar dates, exact bug keys matching fields, identity consistency and rule-required fields. JSON null is an observed value; a missing key is unobserved.",
   "additionalProperties": false,
   "required": ["format_version", "created_at", "server", "scope_label", "scope_fingerprint", "fields", "rules", "bugs", "limitations"],
   "properties": {

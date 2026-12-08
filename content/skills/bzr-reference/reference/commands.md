@@ -46,7 +46,7 @@ Operate on bugs.
     --keywords --groups --flag`.
   - Exits 11 when the bug is created but the "Cloned from bug #N" comment fails;
     the new bug ID is still printed.
-- `bzr bug update 12345 --status RESOLVED --resolution FIXED --flag "review+(a@b.com)"`
+- `bzr bug update 12345 --status RESOLVED --resolution FIXED --flag "review+"`
   - `--expect-unchanged-since <last_change_time>`   # abort (exit 14) on mid-air collision
   - `--comment <body>` / `--comment-file <path|->` post a comment atomically with
     the field changes, so no second `comment add` call is needed.
@@ -85,7 +85,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `3.0.8` envelope with `.data.requests` and
+    sections. JSON is the `4.0.0` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and
@@ -270,3 +270,10 @@ Operate on bugs.
 - Also published: `history`, `whoami`, `server-capabilities`,
   `compound-create-result`, and one per resource and result type. Run
   `bzr schema` rather than trusting a list in prose.
+
+## skills
+- `bzr skills install --agent codex --global`
+- `bzr skills install --agent all --project .`
+  - The binary installs its bundled skills offline. `standard`, `bob`, and
+    `codex` use `.agents/skills`. `claude` uses `.claude/skills`. `all` installs
+    both layouts. The project path must already exist.

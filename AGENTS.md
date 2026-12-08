@@ -283,9 +283,8 @@ output.
   feature) must be installed in **every** place the crate is built, not just
   one workflow. When adding or changing a native dependency, audit all of:
   - `.github/workflows/ci.yml` (native host jobs)
-  - `.github/workflows/release.yml` (native host jobs **and** the QEMU
-    container for `powerpc64le`)
-  - `.github/workflows/publish-crates.yml` (native host job)
+  - `.github/workflows/release.yml` (native host jobs, including the
+    `crates-io` publish job, **and** the QEMU container for `powerpc64le`)
   - `Cross.toml` `pre-build` hooks for every `cross`-driven target (adds the
     target-arch dev package via Debian multiarch:
     `apt-get install libdbus-1-dev:$CROSS_DEB_ARCH`)

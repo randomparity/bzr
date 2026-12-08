@@ -23,6 +23,7 @@ fi
 # Generated native installer flows
 python3 "$HERE/../../tools/generate-skill-replacement.py" --check || rc=1
 run "replacement-drift-test.sh"
+run "mount-boundary-test.sh"
 
 # Content checks
 sh "$HERE/validate-skills.sh" || rc=1
@@ -31,6 +32,11 @@ sh "$HERE/flag-drift-check.sh" || rc=1
 sh "$HERE/skills-flag-check.sh" || rc=1
 sh "$HERE/version-check.sh" || rc=1
 sh "$HERE/package-content-check.sh" || rc=1
+bash "$HERE/installed-runtime-test.sh" || rc=1
+bash "$HERE/reporting-contract-test.sh" || rc=1
+bash "$HERE/reporting-input-test.sh" || rc=1
+bash "$HERE/reporting-review-test.sh" || rc=1
+bash "$HERE/reporting-fixture-test.sh" || rc=1
 sh "$HERE/../../content/skills/bzr-weekly-status/tests/run.sh" || rc=1
 sh "$HERE/../../content/skills/bzr-release-readiness/tests/run.sh" || rc=1
 sh "$HERE/../../content/skills/bzr-project-manager-reporting/tests/run.sh" || rc=1

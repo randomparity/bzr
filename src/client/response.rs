@@ -20,13 +20,45 @@ struct ErrorResponse {
     message: Option<String>,
 }
 
+impl ErrorResponse {
+    fn classified_code(&self) -> Option<i64> {
+        (self.error && self.code != default_error_code()).then_some(self.code)
+    }
+}
+
+/// Require a JSON object while letting the derived reader check its original map entries.
+struct JsonObject<T>(T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for JsonObject<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct ObjectVisitor<T>(std::marker::PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for ObjectVisitor<T> {
+            type Value = JsonObject<T>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<M: serde::de::MapAccess<'de>>(
+                self,
+                map: M,
+            ) -> std::result::Result<Self::Value, M::Error> {
+                T::deserialize(serde::de::value::MapAccessDeserializer::new(map)).map(JsonObject)
+            }
+        }
+
+        deserializer.deserialize_map(ObjectVisitor(std::marker::PhantomData))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StrictAdjacencyEnvelope {
     #[serde(default)]
-    bugs: Vec<StrictAdjacencyBug>,
+    bugs: Vec<JsonObject<StrictAdjacencyBug>>,
     #[serde(default)]
-    faults: Vec<StrictAdjacencyFault>,
+    faults: Vec<JsonObject<StrictAdjacencyFault>>,
 }
 
 #[derive(Deserialize)]
@@ -239,14 +271,15 @@ impl BugzillaClient {
             });
         }
 
-        let envelope: StrictAdjacencyEnvelope = serde_json::from_str(&body).map_err(|error| {
-            BzrError::DataIntegrity(format!(
-                "invalid strict Bug.get response for '{requested}': {error}"
-            ))
-        })?;
+        let JsonObject(envelope): JsonObject<StrictAdjacencyEnvelope> = serde_json::from_str(&body)
+            .map_err(|error| {
+                BzrError::DataIntegrity(format!(
+                    "invalid strict Bug.get response for '{requested}': {error}"
+                ))
+            })?;
         match (envelope.bugs.as_slice(), envelope.faults.as_slice()) {
-            ([bug], []) => Ok(Ok(strict_bug_to_public(bug, requested)?)),
-            ([], [fault]) => Ok(Err(strict_fault_to_public(fault, requested)?)),
+            ([JsonObject(bug)], []) => Ok(Ok(strict_bug_to_public(bug, requested)?)),
+            ([], [JsonObject(fault)]) => Ok(Err(strict_fault_to_public(fault, requested)?)),
             _ => Err(BzrError::DataIntegrity(format!(
                 "strict Bug.get for '{requested}' must return exactly one bug or fault"
             ))),
@@ -266,7 +299,7 @@ impl BugzillaClient {
     /// isn't valid JSON surfaces as a deserialization error, matching the
     /// read path's strictness.
     pub(super) async fn check_mutation_response(&self, resp: reqwest::Response) -> Result<()> {
-        let safe_url = Self::safe_url(resp.url());
+        let safe_url = crate::http::safe_url(resp.url());
         let body = crate::http::read_body_bounded(resp, "mutation response").await?;
         if body.trim().is_empty() {
             return Ok(());
@@ -285,7 +318,7 @@ impl BugzillaClient {
         serde_json::from_value(value).map_err(|e| {
             BzrError::Deserialize(format!(
                 "failed to deserialize response from {safe_url}: {e}\nbody preview ({} chars): {}",
-                body.chars().count().min(BODY_PREVIEW_MAX_BYTES),
+                preview_char_count(&body),
                 format_body_preview(&body),
             ))
         })
@@ -301,7 +334,7 @@ impl BugzillaClient {
         &self,
         resp: reqwest::Response,
     ) -> Result<serde_json::Value> {
-        let safe_url = Self::safe_url(resp.url());
+        let safe_url = crate::http::safe_url(resp.url());
         let body = crate::http::read_body_bounded(resp, "response body").await?;
         Self::parse_body_to_value(&body, &safe_url)
     }
@@ -309,10 +342,7 @@ impl BugzillaClient {
     pub(super) fn parse_body_to_value(body: &str, safe_url: &str) -> Result<serde_json::Value> {
         tracing::trace!(
             url = safe_url,
-            body = crate::bugzilla_auth::redact_api_key(crate::http::utf8_prefix(
-                body,
-                BODY_TRACE_MAX_BYTES,
-            )),
+            body = crate::http::redacted_body_excerpt(body, BODY_TRACE_MAX_BYTES),
             "response body"
         );
 
@@ -320,15 +350,12 @@ impl BugzillaClient {
             tracing::debug!(
                 url = safe_url,
                 error = %e,
-                body_preview = crate::bugzilla_auth::redact_api_key(crate::http::utf8_prefix(
-                    body,
-                    BODY_PREVIEW_MAX_BYTES,
-                )),
+                body_preview = crate::http::redacted_body_excerpt(body, BODY_PREVIEW_MAX_BYTES),
                 "JSON deserialization failed"
             );
             BzrError::Deserialize(format!(
                 "failed to parse response from {safe_url}: {e}\nbody preview ({} chars): {}",
-                body.chars().count().min(BODY_PREVIEW_MAX_BYTES),
+                preview_char_count(body),
                 format_body_preview(body),
             ))
         })?;
@@ -390,8 +417,8 @@ impl BugzillaClient {
     /// extractors whose `envelope_key` is present first, then any
     /// remaining as fallbacks. On total failure, returns the first
     /// candidate's error annotated with the list of envelopes tried and
-    /// a redacted body preview built from the re-serialized `Value`
-    /// (so the user sees what shape the server actually sent).
+    /// a redacted body preview built from a bounded re-serialization of the
+    /// `Value` (so the user sees what shape the server actually sent).
     ///
     /// Used to tolerate response-shape variants between Bugzilla
     /// deployments — e.g. `bug/<id>/attachment` returns `bugs`-keyed on
@@ -400,16 +427,13 @@ impl BugzillaClient {
         value: &serde_json::Value,
         candidates: &[EnvelopeCandidate<T>],
     ) -> Result<T> {
-        let present_keys: std::collections::HashSet<&str> = value
-            .as_object()
-            .map(|m| m.keys().map(String::as_str).collect())
-            .unwrap_or_default();
+        let is_present = |key: &str| value.as_object().is_some_and(|m| m.contains_key(key));
 
         let mut first_error: Option<BzrError> = None;
 
         // First pass: try candidates whose envelope key is present.
         for (key, extractor) in candidates {
-            if present_keys.contains(*key) {
+            if is_present(key) {
                 match extractor(value) {
                     Ok(v) => return Ok(v),
                     Err(e) if first_error.is_none() => first_error = Some(e),
@@ -420,7 +444,7 @@ impl BugzillaClient {
 
         // Second pass: try remaining candidates as fallbacks.
         for (key, extractor) in candidates {
-            if !present_keys.contains(*key) {
+            if !is_present(key) {
                 match extractor(value) {
                     Ok(v) => return Ok(v),
                     Err(e) if first_error.is_none() => first_error = Some(e),
@@ -439,10 +463,9 @@ impl BugzillaClient {
         // Re-serialize the parsed Value so the user sees what envelope shape
         // the server actually sent — the only diagnostic available once
         // typed deserialization has failed against every known shape.
-        let body_str =
-            serde_json::to_string(value).unwrap_or_else(|_| "<value not serializable>".to_string());
+        let body_str = serialized_preview_source(value);
         let preview = format_body_preview(&body_str);
-        let preview_chars = body_str.chars().count().min(BODY_PREVIEW_MAX_BYTES);
+        let preview_chars = preview_char_count(&body_str);
         Err(BzrError::Deserialize(format!(
             "no matching envelope (tried envelopes: {envelope_list}): {underlying}\nbody preview ({preview_chars} chars): {preview}"
         )))
@@ -452,47 +475,12 @@ impl BugzillaClient {
         &self,
         response: reqwest::Response,
     ) -> Result<reqwest::Response> {
-        if response.status().is_client_error() || response.status().is_server_error() {
-            let status = response.status();
-            let body = match crate::http::read_body_bounded(response, "error response").await {
-                Ok(body) => body,
-                Err(error) => return Err(Self::error_from_body_read_failure(status, error)),
-            };
+        let status = response.status();
+        if crate::http::is_error_status(status) {
+            let body = crate::http::read_refused_body(response, "error response").await?;
             return Err(Self::error_from_status_body(status, &body));
         }
         Ok(response)
-    }
-
-    /// Classify a failed body read on a response that already carried an error
-    /// status.
-    ///
-    /// A refusal outranks the status: an ordinary 4xx or 5xx is already
-    /// reported by the normal path, and what the operator needs to know is that
-    /// this one arrived with a body bzr would not buffer. The status rides
-    /// along on the variant so nothing is lost. A transport failure keeps its
-    /// existing shape — the status is still meaningful, and surfacing the read
-    /// error as the body text beats swallowing it into an empty string.
-    pub(super) fn error_from_body_read_failure(
-        status: reqwest::StatusCode,
-        error: crate::http::BodyReadError,
-    ) -> BzrError {
-        match error {
-            crate::http::BodyReadError::TooLarge {
-                operation,
-                limit_bytes,
-            } => BzrError::ResponseTooLarge {
-                operation,
-                limit_bytes,
-                status: Some(status.as_u16()),
-            },
-            crate::http::BodyReadError::Transport(e) => {
-                let body = format!("<failed to read response body: {e}>");
-                BzrError::HttpStatus {
-                    status: status.as_u16(),
-                    body: crate::http::diagnostic_body_preview(&body),
-                }
-            }
-        }
     }
 
     /// Classify an HTTP error status and its already-read body into the error
@@ -502,10 +490,7 @@ impl BugzillaClient {
     pub(super) fn error_from_status_body(status: reqwest::StatusCode, body: &str) -> BzrError {
         tracing::debug!(
             %status,
-            body = crate::bugzilla_auth::redact_api_key(crate::http::utf8_prefix(
-                body,
-                BODY_PREVIEW_MAX_BYTES,
-            )),
+            body = crate::http::redacted_body_excerpt(body, BODY_PREVIEW_MAX_BYTES),
             "API error response"
         );
         if let Ok(err) = serde_json::from_str::<ErrorResponse>(body) {
@@ -530,7 +515,13 @@ impl BugzillaClient {
     /// signal about *why* it was refused.
     pub(super) fn bugzilla_error_code(body: &str) -> Option<i64> {
         let envelope: ErrorResponse = serde_json::from_str(body).ok()?;
-        (envelope.error && envelope.code != default_error_code()).then_some(envelope.code)
+        envelope.classified_code()
+    }
+
+    /// Only named fields in an object can classify the initial response (ADR 0123).
+    pub(super) fn initial_bugzilla_error_code(body: &str) -> Option<i64> {
+        let JsonObject(envelope): JsonObject<ErrorResponse> = serde_json::from_str(body).ok()?;
+        envelope.classified_code()
     }
 }
 
@@ -538,11 +529,12 @@ fn parse_strict_adjacency_resource_error(
     body: &str,
     requested: &str,
 ) -> Result<std::result::Result<BugAdjacencyBug, BugAdjacencyError>> {
-    let resource: StrictAdjacencyResourceError = serde_json::from_str(body).map_err(|error| {
-        BzrError::DataIntegrity(format!(
-            "invalid strict Bug.get resource error for '{requested}': {error}"
-        ))
-    })?;
+    let JsonObject(resource): JsonObject<StrictAdjacencyResourceError> = serde_json::from_str(body)
+        .map_err(|error| {
+            BzrError::DataIntegrity(format!(
+                "invalid strict Bug.get resource error for '{requested}': {error}"
+            ))
+        })?;
     if !resource.error {
         return Err(BzrError::DataIntegrity(format!(
             "strict Bug.get resource response for '{requested}' is not an error"
@@ -554,15 +546,9 @@ fn parse_strict_adjacency_resource_error(
 fn strict_bug_to_public(wire: &StrictAdjacencyBug, requested: &str) -> Result<BugAdjacencyBug> {
     validate_strict_identity(wire.id, requested, "bug")?;
     validate_strict_id(wire.id, "bug ID")?;
-    let mut blocks = wire.blocks.clone();
-    let mut depends_on = wire.depends_on.clone();
-    validate_strict_ids(&blocks, "blocks")?;
-    validate_strict_ids(&depends_on, "depends_on")?;
-    blocks.sort_unstable();
-    blocks.dedup();
-    depends_on.sort_unstable();
-    depends_on.dedup();
-    Ok(BugAdjacencyBug {
+    validate_strict_ids(&wire.blocks, "blocks")?;
+    validate_strict_ids(&wire.depends_on, "depends_on")?;
+    let mut bug = BugAdjacencyBug {
         id: wire.id,
         summary: wire.summary.clone(),
         status: wire.status.clone(),
@@ -572,9 +558,11 @@ fn strict_bug_to_public(wire: &StrictAdjacencyBug, requested: &str) -> Result<Bu
         assigned_to: wire.assigned_to.clone(),
         last_change_time: wire.last_change_time.clone(),
         target_milestone: wire.target_milestone.clone(),
-        blocks,
-        depends_on,
-    })
+        blocks: wire.blocks.clone(),
+        depends_on: wire.depends_on.clone(),
+    };
+    bug.canonicalize_relations();
+    Ok(bug)
 }
 
 fn strict_fault_to_public(
@@ -672,6 +660,86 @@ const BODY_PREVIEW_MAX_BYTES: usize = crate::http::DIAGNOSTIC_BODY_PREVIEW_MAX_B
 /// [`BODY_PREVIEW_MAX_BYTES`] because trace logs are opt-in diagnostics where
 /// seeing more of the payload outweighs message compactness.
 const BODY_TRACE_MAX_BYTES: usize = 2048;
+
+/// Bytes in which [`BODY_PREVIEW_MAX_BYTES`] characters always fit.
+const PREVIEW_LABEL_SCAN_BYTES: usize = 4 * BODY_PREVIEW_MAX_BYTES;
+
+/// Character count shown beside a preview: the body's length in characters,
+/// capped at [`BODY_PREVIEW_MAX_BYTES`], without scanning past the cap.
+fn preview_char_count(body: &str) -> usize {
+    body.chars().take(BODY_PREVIEW_MAX_BYTES).count()
+}
+
+/// Serialized bytes of a `Value` that a preview of the whole serialization
+/// can depend on: enough for the char label, the preview cut, and the
+/// credential lookahead past that cut.
+///
+/// Trimming a character split at the limit loses at most three bytes. That
+/// still leaves [`BODY_PREVIEW_MAX_BYTES`] whole characters, and the trimmed
+/// character starts after any key or marker that ends inside the limit, so
+/// no slack is needed.
+fn preview_capture_limit() -> usize {
+    let cut_lookahead = BODY_PREVIEW_MAX_BYTES + crate::bugzilla_auth::api_key_preview_lookahead();
+    PREVIEW_LABEL_SCAN_BYTES.max(cut_lookahead)
+}
+
+/// Serialize `value` only as far as [`preview_capture_limit`] bytes.
+///
+/// [`format_body_preview`] and [`preview_char_count`] give the same result on
+/// this source as on the full serialization, without materializing a payload
+/// that may be tens of MiB.
+fn serialized_preview_source(value: &serde_json::Value) -> String {
+    let mut capture = PreviewCapture::new(preview_capture_limit());
+    match serde_json::to_writer(&mut capture, value) {
+        Err(_) if !capture.full => "<value not serializable>".to_string(),
+        _ => capture.into_utf8_prefix(),
+    }
+}
+
+/// An `io::Write` sink that keeps the first `limit` bytes and then fails,
+/// which stops the serializer walking the rest of the tree.
+struct PreviewCapture {
+    bytes: Vec<u8>,
+    limit: usize,
+    full: bool,
+}
+
+impl PreviewCapture {
+    fn new(limit: usize) -> Self {
+        Self {
+            bytes: Vec::with_capacity(limit),
+            limit,
+            full: false,
+        }
+    }
+
+    /// The captured bytes up to the last complete UTF-8 character.
+    fn into_utf8_prefix(mut self) -> String {
+        let valid_len = match std::str::from_utf8(&self.bytes) {
+            Ok(text) => text.len(),
+            Err(error) => error.valid_up_to(),
+        };
+        self.bytes.truncate(valid_len);
+        String::from_utf8(self.bytes).unwrap_or_default()
+    }
+}
+
+impl std::io::Write for PreviewCapture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let room = self.limit - self.bytes.len();
+        if buf.len() > room {
+            self.bytes.extend_from_slice(&buf[..room]);
+            self.full = true;
+            return Err(std::io::Error::other("diagnostic preview capture is full"));
+        }
+        self.bytes.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 
 /// Format a response body for inclusion in a `BzrError::Deserialize` message.
 ///

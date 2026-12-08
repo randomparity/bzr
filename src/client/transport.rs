@@ -1,9 +1,10 @@
 //! Wire transport for [`BugzillaClient`]: applying auth to a request, the
-//! send/retry state machine (429 / 5xx / timeout with exponential backoff),
-//! and the 401 alternate-auth (header ↔ query param) fallback.
+//! REST attempt run under the shared retry policy
+//! ([`crate::http::send_with_retry_budget`]), and the bounded
+//! query-to-header authentication fallback on REST reads.
 
 use reqwest::header::HeaderValue;
-use reqwest::RequestBuilder;
+use reqwest::{Method, RequestBuilder};
 
 use crate::bugzilla_auth::{AUTH_HEADER_NAME, AUTH_QUERY_PARAM};
 use crate::error::{BzrError, Result};
@@ -22,7 +23,7 @@ enum AlternateAuth {
     /// unrelated to authentication. Establishing that consumed the body, so the
     /// refusal travels as the error it will be reported as.
     Refused(BzrError),
-    /// The original 401 stands: no retry was possible, or the retry proved
+    /// The original 401 stands: the retry proved
     /// authentication itself failed, or it said nothing that distinguishes the
     /// two.
     Original,
@@ -32,7 +33,8 @@ enum AlternateAuth {
 /// `Bugzilla/WebService/Constants.pm`: "Authentication errors are usually
 /// 300-400", plus the historical `login_required` at 410. Every other code
 /// Bugzilla maps onto HTTP 401 — 102, 106, 109, 110, 113, 115, 120, 504, 505 —
-/// refuses a caller who did authenticate. Keying on the band rather than an
+/// reports a policy refusal, including on servers that ignored the credential.
+/// Keying on the band rather than an
 /// enumerated list matters because `REST_STATUS_CODE_MAP` is extended at
 /// runtime through the `webservice_status_code_map` hook. The band is
 /// `300..=399`: 400 is Bugzilla's own `STATUS_BAD_REQUEST` and no
@@ -73,139 +75,124 @@ impl BugzillaClient {
     ) -> Result<reqwest::Response> {
         let response = self.apply_auth(builder).send().await?;
         tracing::debug!(
-            url = Self::safe_url(response.url()),
+            url = crate::http::safe_url(response.url()),
             status = %response.status(),
             "strict API response"
         );
         Ok(response)
     }
 
-    /// Send a request, applying transient-failure retries (429 / 5xx / connect
-    /// timeout) with exponential backoff when `--retry` is enabled. Each attempt
-    /// also performs the 401 alternate-auth fallback (see [`Self::send_raw`]).
-    /// The final attempt keeps the usual response/error classification.
+    /// Send with the configured auth method and ordinary transient retry policy.
     pub(super) async fn send(&self, builder: RequestBuilder) -> Result<reqwest::Response> {
-        self.send_with_diagnostic_label(builder, None).await
+        self.send_with_retries(builder, None, None).await
     }
 
+    /// [`Self::send`] with a diagnostic label replacing a private request path.
     pub(super) async fn send_with_diagnostic_label(
         &self,
         builder: RequestBuilder,
         label: Option<&'static str>,
     ) -> Result<reqwest::Response> {
-        // A write must not be replayed after 429, 5xx or a read timeout: the server
-        // may have already applied it, so a retry would duplicate the effect.
-        // We gate on `is_safe()` (GET/HEAD), not `is_idempotent()`, because
-        // bzr's PUT `Bug.update` is not effect-idempotent — `--work-time` is
-        // additive and `--comment` posts atomically, so a replayed PUT could
-        // double-count work or duplicate a comment. Connect errors keep their
-        // separate per-hop rule (see should_retry_transport); an undeterminable
-        // method is treated as unsafe.
-        let safe = builder
-            .try_clone()
-            .and_then(|b| b.build().ok())
-            .is_some_and(|r| r.method().is_safe());
-        let mut attempt: u32 = 0;
-        loop {
-            // Clone for a possible retry; a non-cloneable body (streaming) can't
-            // be replayed, so send it once without retry.
-            let Some(this) = builder.try_clone() else {
-                return self
-                    .check_response_status(self.send_raw(builder, label).await?)
-                    .await;
-            };
-            match self.send_raw(this, label).await {
-                Ok(resp)
-                    if attempt < self.retry_max
-                        && crate::http::should_retry_status(resp.status().as_u16(), safe) =>
-                {
-                    let status = resp.status().as_u16();
-                    let retry_after = resp
-                        .headers()
-                        .get(reqwest::header::RETRY_AFTER)
-                        .and_then(|v| v.to_str().ok())
-                        .and_then(crate::http::parse_retry_after);
-                    Self::sleep_before_retry(attempt, retry_after, &format!("HTTP {status}")).await;
-                    attempt += 1;
-                }
-                Ok(resp) => return self.check_response_status(resp).await,
-                Err(e) if attempt < self.retry_max && Self::is_transient(&e, safe) => {
-                    Self::sleep_before_retry(attempt, None, &e.to_string()).await;
-                    attempt += 1;
-                }
-                Err(e) => return Err(e),
-            }
-        }
+        self.send_with_retries(builder, label, None).await
     }
 
-    /// Whether an error is a transient transport failure worth retrying for a
-    /// request with the given safety (GET/HEAD).
-    fn is_transient(err: &BzrError, safe: bool) -> bool {
-        matches!(err, BzrError::Http(e) if crate::http::should_retry_transport(e, safe))
+    /// A known read may change credential placement once under ADR 0139.
+    pub(super) async fn send_read(&self, builder: RequestBuilder) -> Result<reqwest::Response> {
+        self.send_read_with_diagnostic_label(builder, None).await
     }
 
-    /// Sleep for the backoff interval before the next retry, logging the reason.
-    async fn sleep_before_retry(
-        attempt: u32,
-        retry_after: Option<std::time::Duration>,
-        reason: &str,
-    ) {
-        let delay = crate::http::backoff_delay(attempt, retry_after);
-        tracing::warn!(
-            attempt = attempt + 1,
-            delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
-            reason,
-            "transient failure; retrying after backoff"
-        );
-        tokio::time::sleep(delay).await;
-    }
-
-    /// One request attempt: send, log, and perform the 401 alternate-auth
-    /// fallback. Returns the raw response without status-checking so the caller
-    /// ([`Self::send`]) can decide whether a retryable status warrants a retry.
-    async fn send_raw(
+    pub(super) async fn send_read_with_diagnostic_label(
         &self,
         builder: RequestBuilder,
         label: Option<&'static str>,
     ) -> Result<reqwest::Response> {
-        let retry_builder = builder.try_clone();
+        let alternate_key = match &self.auth {
+            Some(PreparedAuth::QueryParam(key)) if self.rest_read_auth_alternate => {
+                Some(key.as_str())
+            }
+            _ => None,
+        };
+        self.send_with_retries(builder, label, alternate_key).await
+    }
+
+    async fn send_with_retries(
+        &self,
+        builder: RequestBuilder,
+        label: Option<&'static str>,
+        mut alternate_key: Option<&str>,
+    ) -> Result<reqwest::Response> {
+        // A write must not be replayed after 429, 5xx or a read timeout: the server
+        // may have already applied it. `send_with_retry_budget` gates on `is_safe()`,
+        // not `is_idempotent()`, because bzr's PUT `Bug.update` is not
+        // effect-idempotent — `--work-time` is additive and `--comment` posts
+        // atomically. An undeterminable method is treated as unsafe.
+        let method = builder
+            .try_clone()
+            .and_then(|clone| clone.build().ok())
+            .map(|request| request.method().clone());
+        if !matches!(method, Some(Method::GET | Method::HEAD)) {
+            alternate_key = None;
+        }
+        let response = crate::http::send_with_retry_budget(
+            builder,
+            method.as_ref(),
+            self.retry_max,
+            async |request| self.send_raw(request, label, &mut alternate_key).await,
+        )
+        .await?;
+        self.check_response_status(response).await
+    }
+
+    /// One request attempt: send, log, and perform the 401 alternate-auth
+    /// fallback. Returns the raw response without status-checking so the caller
+    /// can decide whether a retryable status warrants a retry.
+    async fn send_raw(
+        &self,
+        builder: RequestBuilder,
+        label: Option<&'static str>,
+        alternate_key: &mut Option<&str>,
+    ) -> Result<reqwest::Response> {
+        let alternate = alternate_key.and_then(|key| builder.try_clone().map(|clone| (key, clone)));
         let resp = Self::send_once(builder, label).await?;
         tracing::debug!(
             url = Self::diagnostic_url(&resp),
             status = %resp.status(),
             "API response"
         );
-        if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
-            match self.retry_with_alternate_auth(retry_builder, label).await? {
-                AlternateAuth::Replace(retried) => return Ok(retried),
-                AlternateAuth::Refused(err) => return Err(err),
-                AlternateAuth::Original => {}
-            }
+        let status = resp.status();
+        if status != reqwest::StatusCode::UNAUTHORIZED {
+            return Ok(resp);
         }
-        Ok(resp)
+        let Some((key, clone)) = alternate else {
+            return Ok(resp);
+        };
+        let body = crate::http::read_refused_body(resp, "error response").await?;
+        if Self::initial_bugzilla_error_code(&body)
+            .is_some_and(|code| !code_proves_auth_failure(code))
+        {
+            return Err(Self::error_from_status_body(status, &body));
+        }
+        *alternate_key = None;
+        match self.retry_with_alternate_auth(clone, key, label).await? {
+            AlternateAuth::Replace(retried) => Ok(retried),
+            AlternateAuth::Refused(err) => Err(err),
+            AlternateAuth::Original => Err(Self::error_from_status_body(status, &body)),
+        }
     }
 
-    /// On 401, retry the request with the alternate auth method (header ↔ query
-    /// param) and classify what came back. Bugzilla maps fifteen distinct error
-    /// codes onto HTTP 401, so the status alone cannot say whether the retry
+    /// Retry an eligible refusal with header auth and classify the result.
+    /// Bugzilla maps fifteen distinct error codes onto HTTP 401, so the status
+    /// alone cannot say whether the retry
     /// failed to authenticate or authenticated and was then refused; only the
     /// body can (ADR 0057).
     async fn retry_with_alternate_auth(
         &self,
-        retry_builder: Option<RequestBuilder>,
+        clone: RequestBuilder,
+        key: &str,
         label: Option<&'static str>,
     ) -> Result<AlternateAuth> {
-        if !matches!(
-            self.auth,
-            Some(PreparedAuth::Header(_) | PreparedAuth::QueryParam(_))
-        ) {
-            return Ok(AlternateAuth::Original);
-        }
-        let Some(clone) = retry_builder else {
-            return Ok(AlternateAuth::Original);
-        };
         tracing::debug!("401 received, retrying with alternate auth method");
-        let retried = Self::send_once(self.apply_alternate_auth(clone)?, label).await?;
+        let retried = Self::send_once(self.apply_alternate_auth(clone, key)?, label).await?;
         let status = retried.status();
         tracing::debug!(
             url = Self::diagnostic_url(&retried),
@@ -228,9 +215,7 @@ impl BugzillaClient {
                 );
                 return Ok(AlternateAuth::Original);
             }
-            // The transport error's `Display` carries the request URL, which on
-            // the query-parameter path holds the API key, so nothing derived
-            // from it is logged. Nothing was learned; the original stands.
+            // Keep the original refusal when the alternate yields no readable evidence.
             Err(crate::http::BodyReadError::Transport(_)) => {
                 tracing::debug!("auth fallback response body unreadable, returning original 401");
                 return Ok(AlternateAuth::Original);
@@ -257,24 +242,14 @@ impl BugzillaClient {
         }
     }
 
-    fn apply_alternate_auth(&self, builder: RequestBuilder) -> Result<RequestBuilder> {
+    fn apply_alternate_auth(&self, builder: RequestBuilder, key: &str) -> Result<RequestBuilder> {
         let mut request = builder.build()?;
-        request.headers_mut().remove(AUTH_HEADER_NAME);
+        let value = HeaderValue::from_str(key).map_err(|e| {
+            BzrError::Config(format!("API key contains invalid header characters: {e}"))
+        })?;
         strip_auth_query_param(request.url_mut());
-        let builder = RequestBuilder::from_parts(self.http.clone(), request);
-
-        match (&self.auth, self.api_key.as_deref()) {
-            (Some(PreparedAuth::Header(_)), Some(api_key)) => {
-                Ok(builder.query(&[(AUTH_QUERY_PARAM, api_key)]))
-            }
-            (Some(PreparedAuth::QueryParam(_)), Some(api_key)) => {
-                let value = HeaderValue::from_str(api_key).map_err(|e| {
-                    BzrError::Config(format!("API key contains invalid header characters: {e}"))
-                })?;
-                Ok(builder.header(AUTH_HEADER_NAME, value))
-            }
-            _ => Ok(builder),
-        }
+        request.headers_mut().insert(AUTH_HEADER_NAME, value);
+        Ok(RequestBuilder::from_parts(self.http.clone(), request))
     }
 
     async fn send_once(
@@ -297,12 +272,8 @@ impl BugzillaClient {
     pub(super) fn diagnostic_url(response: &reqwest::Response) -> String {
         match response.extensions().get::<DiagnosticLabel>() {
             Some(label) => label.0.to_owned(),
-            None => Self::safe_url(response.url()),
+            None => crate::http::safe_url(response.url()),
         }
-    }
-
-    pub(super) fn safe_url(url: &reqwest::Url) -> String {
-        format!("{}{}", url.origin().ascii_serialization(), url.path())
     }
 }
 

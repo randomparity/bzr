@@ -48,7 +48,7 @@ For installation and quick start, see [README.md](../README.md).
 | `--json` | Shorthand for `--output json` |
 | `--config <PATH>` | Use an alternate `config.toml` for reads and writes. Takes precedence over `BZR_CONFIG`; both override the default config directory. |
 | `--no-color` | Disable colored output on stdout and on the stderr diagnostic stream. Color is also suppressed automatically per stream, each following its own TTY status. |
-| `--quiet` | Suppress stdout and tracing logs (exit code confirms success) |
+| `--quiet` | Suppress command stdout, editor stdout and tracing logs. Errors still use stderr. |
 | `--api <MODE>` | Override preferred API transport: `rest`, `xmlrpc`, or `hybrid`. Some operations use transport-specific exceptions when one Bugzilla API cannot provide equivalent behavior. Auto-detected from server version if not set. |
 | `--timeout <SECS>` | Per-request timeout in seconds (default 30). Takes precedence over `BZR_TIMEOUT`. The 10s connect timeout is unaffected. |
 | `--retry <N>` | For cloneable requests in the REST retry loop, retry transient failures up to N times with exponential backoff honoring `Retry-After`. HTTP 429/5xx responses and read timeouts are retried only for safe reads (GET/HEAD): a write may already have been applied. Connect failures may retry any HTTP method; a later redirect/auth hop failure does not prove the original write was never received. Default 0 (disabled); max 10. The final response keeps its usual error type and details. |
@@ -61,9 +61,11 @@ For installation and quick start, see [README.md](../README.md).
 
 `--retry` controls the shared REST transient-retry loop. XML-RPC calls bypass
 that loop, and resource-level Hybrid fallbacks are independent of the retry
-budget. In particular, Hybrid `user create` can try XML-RPC after a plaintext
-REST 429 even with `--retry 0`; the original REST refusal may be replaced by
-the fallback result.
+budget. Hybrid `user create` selects XML-RPC before dispatch when a separate
+login is supplied through `--login` or the JSON `login` field in `--from-json`;
+otherwise it uses REST and returns that helper’s result unchanged.
+A REST creation error, including plaintext HTTP 429, does not trigger XML-RPC
+creation. Select `--api xmlrpc` explicitly when REST user creation is unavailable.
 
 Agent note: at an interactive TTY, `bzr` defaults to table output. For agent workflows, prefer `--json` on read operations so downstream parsing is deterministic.
 
@@ -90,7 +92,7 @@ Agent note: at an interactive TTY, `bzr` defaults to table output. For agent wor
 | 3 | Config or TOML parse error |
 | 4 | Bugzilla API or XML-RPC error |
 | 5 | HTTP/network error |
-| 6 | IO error |
+| 6 | IO error (a filesystem failure, including acquiring the config lock or syncing the config directory; after a failed directory sync the new config may already be in place, so check it before retrying) |
 | 7 | Input validation error (e.g. invalid flag syntax, empty comment) |
 | 8 | Response deserialization error |
 | 9 | Authentication error |
@@ -111,6 +113,14 @@ bug you cannot see — that answer is relayed as an API error (exit 4, with
 `api_code` on the `--json` error object), not rewritten as not-found. Scripts
 that branched on exit 2 to mean "absent or restricted" should branch on 2 or 4.
 See ADR-0015.
+
+### REST resource identifiers
+
+When building REST requests, `product update`, `group update`, `user update`,
+`group add-user`, `group remove-user` and `classification view` reject an
+empty target, `.` or `..` with exit code 7. The check applies to the user argument of the
+membership commands. For a product, group or classification whose name is
+`.` or `..`, use its numeric ID. Supply the account login for `user update`.
 
 ## Field Projection (`--fields` / `--exclude-fields`)
 
@@ -373,7 +383,7 @@ Filter flags (`--product`, `--component`, `--status`, `--assignee`, `--creator`,
 | `--email-type <TYPE>` | No | | Boolean-chart operator for `--assignee`, `--creator`, and `--qa-contact`; cannot be combined with a `!`-prefixed value. |
 | `--limit <N>` | No | 50 | Max results |
 | `--offset <N>` | No | | Skip the first N matches (manual paging past `--limit`). Mutually exclusive with `--paginate`; cannot be combined with `--count` or with `--limit 0` when N is nonzero. |
-| `--paginate` | No | | Retrieve every matching page, looping internally past `--limit` (which becomes the per-request page size). For "process all matching bugs" workflows. Cannot be combined with `--count`. |
+| `--paginate` | No | | Fetch successive pages when the effective limit is positive. Cannot be combined with `--count`. |
 | `--count` | No | | Print only the count of matching bugs — an integer (table) or `{"count": N}` (JSON). Fetches ids only and lifts the row limit, so the count reflects all matches (bounded by the server's max-results setting). Ignores `--fields`, `--limit`, and `--sort`. |
 | `--fields <F>` | No | | Comma-separated built-in fields or Bugzilla custom fields named `cf_*` requested from the server; in table output, selects which columns to show (in order). Under `--json`, the object contains only the selected fields (gh-style; `id` is included only when requested). A selection that resolves to no known fields is rejected with exit code 7 rather than emitting an empty object. |
 | `--exclude-fields <F>` | No | | Comma-separated fields dropped from the server request; in table output, removes those columns. Under `--json`, the object omits the dropped fields (including custom `cf_*` fields and `id`, when excluded). Excluding every field is rejected with exit code 7 rather than emitting `{}`. |
@@ -403,14 +413,13 @@ persists an order into the saved query.
 is rejected with exit code 7 instead of sending an ambiguous window to Bugzilla.
 
 - **`--offset <N>`** skips the first `N` matches, so a window beyond the first
-  `--limit` is retrievable. Page through a large set by repeating with
-  offsets increased by the rows actually returned; an empty page means there
-  are no more matches.
-- **`--paginate`** loops internally — `--limit` becomes the requested per-page
-  size, and pagination advances by the rows the server actually returns so a
-  lower server-side cap does not skip or truncate matches. The loop ends after
-  an empty response, then emits the full result set. This is the path for
-  "process all matching bugs" workflows.
+  `--limit` is retrievable. In a single search, advance the offset by the
+  number of matches shown. An empty page means there are no more matches.
+  For `bug my`, the offset applies separately to each selected category.
+- **`--paginate`** uses a positive effective limit as the requested page
+  size. To account for server-side page size caps, it advances by the number
+  of rows the server returns. It emits the full result set after an empty
+  page. A zero or unset effective limit uses a single unbounded request per search.
   (For `bug my`, each of the assigned/created/CC categories is paged
   independently and the union is de-duplicated.)
 
@@ -526,7 +535,7 @@ bzr bug view my-alias --fields id,summary,assigned_to
 | Option | Required | Description |
 |--------|----------|-------------|
 | `<IDS>...` | Yes | One or more bug IDs or aliases. Aliases and numeric IDs may be mixed. |
-| `--web` | No | Open each bug's web page (`show_bug.cgi?id=<ID>`) on the active server in the default browser instead of printing its record. Resolves the URL from local config — no network call or authentication, so it works before credentials are set. When stdout is not a terminal or no display is available (headless / SSH without X), the URL is printed to stdout and the command exits 0 instead of opening a browser. `--fields` and `--permissive` are ignored with `--web`. |
+| `--web` | No | Open each bug's web page (`show_bug.cgi?id=<ID>`) on the active server in the default browser instead of printing its record. Resolves the URL from local config — no network call or authentication, so it works before credentials are set. When stdout is not a terminal or no display is available (headless / SSH without X), the URL is printed to stdout and the command exits 0 instead of opening a browser. With `--quiet`, the URL is resolved silently and the browser stays closed. `--fields` and `--permissive` are ignored with `--web`. |
 | `--permissive` | No | Multi-ID only. Continue past per-bug failures, surfacing them as `Bug #N — UNAVAILABLE` placeholder rows (table) or entries in `failed` (JSON). Exit 0 even if some bugs fail. Has no effect on session-wide failures (transport, auth, security) — those still bail. Setting `--permissive` with a single ID returns input-validation error (exit 7). |
 | `--fields <F>` | No | Comma-separated built-in fields or Bugzilla custom fields named `cf_*` requested from the server; in table output, selects which detail rows to show. Under `--json`, the object contains only the selected fields (gh-style; `id` is included only when requested). |
 | `--exclude-fields <F>` | No | Comma-separated fields dropped from the server request; in table output, removes those detail rows. Under `--json`, the object omits the dropped fields (including custom `cf_*` fields and `id`, when excluded). |
@@ -566,6 +575,14 @@ bzr bug search --saved-search "team list" --sharer 112233
 
 > **Note:** Bugzilla's quicksearch defaults to OPEN bugs only. Prepend the bare token `ALL` to the query to include closed/resolved bugs. For a Summary-field-only substring match across all bug states with no quicksearch tokenization or status defaults at play, use [`bzr bug list --summary <text>`](#bzr-bug-list); quicksearch additionally searches description and comments, so `ALL <term>` is broader than `--summary <term>` against the same term.
 
+Quicksearch uses REST in every API mode, including queries imported from URLs or
+saved locally. With `--api xmlrpc` or a profile's top-level `api_mode = 'xmlrpc'`
+preference, bzr warns once per search invocation, including `--paginate`.
+Endpoint-bound detected/cached modes and ordinary Hybrid quicksearch
+do not emit this override warning. Other raw URL parameters retain their existing
+REST-routing warning. Empty results and REST errors remain authoritative; bzr
+never retries quicksearch through XML-RPC. A working REST endpoint is required.
+
 `--from-url` and the positional `<QUERY>` argument are mutually exclusive.
 
 `--saved-search` is a third, mutually exclusive query source: it runs a saved search stored in your Bugzilla account, which is unrelated to bzr's local saved queries (see [`bzr query`](#bzr-query----saved-query-management)).
@@ -581,7 +598,7 @@ bzr bug search --saved-search "team list" --sharer 112233
 | `--sharer <ID>` | No | | Numeric Bugzilla user ID of the account that shared the saved search (Bugzilla `sharer_id`). Requires `--saved-search`. |
 | `--limit <N>` | No | 50 | Max results. When `--from-url` is used, the URL's own limit parameter takes precedence unless overridden here. |
 | `--offset <N>` | No | | Skip the first N matches (manual paging past `--limit`). Mutually exclusive with `--paginate`; cannot be combined with `--count` or with `--limit 0` when N is nonzero. |
-| `--paginate` | No | | Retrieve every matching page, looping internally past `--limit`. Cannot be combined with `--count`. |
+| `--paginate` | No | | Fetch successive pages when the effective limit is positive. Cannot be combined with `--count`. |
 | `--count` | No | | Print only the count of matching bugs — an integer (table) or `{"count": N}` (JSON). Counts all matches (bounded by the server's max-results setting). |
 | `--fields <F>` | No | | Comma-separated built-in fields or Bugzilla custom fields named `cf_*` requested from the server; in table output, selects which columns to show (in order). Under `--json`, the object contains only the selected fields (gh-style; `id` is included only when requested). A selection that resolves to no known fields is rejected with exit code 7 rather than emitting an empty object. |
 | `--exclude-fields <F>` | No | | Comma-separated fields dropped from the server request; in table output, removes those columns. Under `--json`, the object omits the dropped fields (including custom `cf_*` fields and `id`, when excluded). Excluding every field is rejected with exit code 7 rather than emitting `{}`. |
@@ -710,11 +727,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `3.0.10` envelope contains a closed result object:
+Under `--json`, the usual `4.0.0` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "3.0.10",
+  "schema_version": "4.0.0",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -783,6 +800,21 @@ bzr bug external-bug remove 12345 --tracker 7 --external-id EXT-1
 the linked issue identifier. Add and update require non-empty `--status` and
 `--description`; remove targets the same `(bug, tracker, external-id)` link.
 
+`--dry-run` validates the arguments and prints a preview without connecting or
+reading credentials. The preview is a `dry-run-result` (`bzr schema
+dry-run-result`) whose `ids` holds the one bug ID given and whose `changes`
+names the operation and the values as typed; it does not check that the bug,
+tracker, or link exists:
+
+```json
+{"resource": "external_bug", "action": "dry-run", "ids": [12345],
+ "changes": {"operation": "remove", "tracker_id": 7, "external_id": "EXT-1"}}
+```
+
+`add` and `update` previews also carry `status` and `description`. `--json`
+wraps the preview in the usual envelope; `--output ndjson` prints it as one
+bare line.
+
 ### `bzr bug my`
 
 Show bugs related to the authenticated user. Defaults to bugs assigned to you.
@@ -825,7 +857,7 @@ bzr bug my --status NEW --status '!RESOLVED'  # mixed positive and negated
 | `--email-type <TYPE>` | No | | Boolean-chart operator for `--assignee`, `--creator`, and `--qa-contact`; cannot be combined with a `!`-prefixed value. |
 | `--limit <N>` | No | 50 | Max results per category. With `--all`, each of the three categories (assigned, created, CC'd) is queried separately up to this limit; duplicates across categories are removed. |
 | `--offset <N>` | No | | Skip the first N matches in each category. Mutually exclusive with `--paginate`; cannot be combined with `--count` or with `--limit 0` when N is nonzero. |
-| `--paginate` | No | | Retrieve every matching page of each category, looping internally past `--limit`, then de-duplicate. Cannot be combined with `--count`. |
+| `--paginate` | No | | Page each selected category with a positive effective limit and de-duplicate results. Cannot be combined with `--count`. |
 | `--count` | No | | Print only the count of distinct matching bugs (deduped across the active categories) — an integer (table) or `{"count": N}` (JSON). |
 | `--fields <F>` | No | | Comma-separated built-in fields or Bugzilla custom fields named `cf_*` requested from the server; in table output, selects which columns to show (in order). Under `--json`, the object contains only the selected fields (gh-style; `id` is included only when requested). A selection that resolves to no known fields is rejected with exit code 7 rather than emitting an empty object. |
 | `--exclude-fields <F>` | No | | Comma-separated fields dropped from the server request; in table output, removes those columns. Under `--json`, the object omits the dropped fields (including custom `cf_*` fields and `id`, when excluded). Excluding every field is rejected with exit code 7 rather than emitting `{}`. |
@@ -1583,7 +1615,7 @@ Update metadata on an existing attachment.
 bzr attachment update 67890 --summary "Updated patch"
 bzr attachment update 67890 --obsolete
 bzr attachment update 67890 --no-private
-bzr attachment update 67890 --flag "review+(alice@example.com)"
+bzr attachment update 67890 --flag "review+"
 ```
 
 Each boolean property is a `--x` / `--no-x` pair: pass `--x` to set it true,
@@ -1663,7 +1695,7 @@ bzr --dry-run product update "My Product" --is-open false
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `<NAME>` | Yes unless JSON supplies `name` | Product name |
+| `<NAME>` | Yes unless JSON supplies `name` | Product name or ID |
 | `--from-json <PATH>` | No | Read product update fields from a JSON object (`-` reads stdin). Schema: `bzr schema product-update-input` |
 | `--description <D>` | No | New description |
 | `--default-milestone <M>` | No | Default milestone |
@@ -1811,7 +1843,7 @@ bzr --dry-run user update alice@example.com --disable-login false
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `<USER>` | Yes unless JSON supplies `user` | User ID or login name |
+| `<USER>` | Yes unless JSON supplies `user` | User login name |
 | `--from-json <PATH>` | No | Read user update fields from a JSON object (`-` reads stdin). Schema: `bzr schema user-update-input` |
 | `--real-name <N>` | No | New real name |
 | `--email <E>` | No | New email |
@@ -2112,6 +2144,11 @@ bzr --dry-run component update --product Fedora --component kernel \
 
 Configuration is stored in `~/.config/bzr/config.toml`. Multiple servers can be configured and switched between using aliases.
 
+Config writes take an advisory lock on `config.lock` beside the config file. While another
+bzr process holds it, bzr prints a warning that it is waiting. That warning and the Unix
+permission warnings are tracing output on stderr: `--quiet`, or a `RUST_LOG` that excludes
+`bzr=warn`, hides them.
+
 ### `bzr config import-bugzillarc`
 
 Import server URLs and API keys from python-bugzilla configuration. Without `--path`, bzr reads
@@ -2313,10 +2350,18 @@ bzr --json config rename-server old-name new-name
 Display the current configuration. Inline API keys and tokens appear as `***` in table,
 JSON, and NDJSON output.
 
-The `Auth Source` field (and `auth_method_source` in JSON) is **display-only**: it reports how
-the persisted `auth_method` was determined (`pinned`, `detected`, or `unstamped`) and must not
-be written back into a config file — the persisted marker is the raw generation string, and a
-copied-back label is treated as unstamped (one extra detection round-trip).
+On stock Bugzilla 5.0 and 5.2, an explicitly pinned REST header profile can receive
+HTTP 401 and Bugzilla code 102 for a restricted bug the member can read. bzr reports
+that refusal directly. To migrate the existing profile, change only its `auth_method`
+from `"header"` to `"query_param"` in the named server's TOML entry and keep
+`auth_method_source = "pinned"`. This preserves its credential source and TLS settings.
+Fresh unpinned profiles use existing auth detection.
+
+The `Auth Source` field (`auth_method_source` in JSON) displays `pinned`, `detected`, or
+`unstamped`. An explicit pin keeps the `pinned` marker in the server's profile. Confirmed detection
+writes `auth_method_source = "differential-probe"` in that profile's `discovery` table.
+Copying the display label `detected` into the file would cause bzr to probe again on its
+next connection.
 
 ```bash
 bzr config show
@@ -2410,6 +2455,29 @@ The selected server runs the argv directly at most once per invocation. The help
 inherits stdin and stderr for unlock prompts. It has 30 seconds to exit and close
 stdout. Print a single UTF-8 key of up to 16,384 bytes including its optional LF or
 CRLF. Remaining spaces are preserved and control characters are rejected.
+On timeout or lookup cancellation, bzr terminates descendants still attached to the
+helper's Unix process group or Windows job, even if the direct helper has exited.
+On Unix, launch bzr with the default SIGCHLD disposition or a handler that leaves the
+helper waitable. Explicitly ignoring SIGCHLD or setting SA_NOCLDWAIT causes a config
+error (exit 3) before the helper runs. Programs embedding bzr must keep the disposition
+stable and let bzr alone reap the helper until lookup and cleanup finish.
+
+On Unix, foreground helpers receive terminal control for prompts. bzr restores it
+when collection ends or startup fails. Other foreground jobs retain their terminal.
+At a helper prompt, Ctrl-Z suspends the whole command: bzr returns the terminal to its
+own job and stops it, so the shell regains the terminal. `fg` gives the terminal back to
+the helper and resumes its prompt. After `bg`, a helper that reads the terminal, directly
+or through one of its child processes, stops again until `fg`. If the helper ignores
+SIGTTIN, a child's prompt instead keeps waiting until the deadline. The suspension bzr
+performs after the helper stops does not count toward the 30-second deadline; other stops
+of the bzr job do. When bzr did not hold the terminal at
+launch, a stopped helper stays stopped until the deadline terminates it and its attached
+descendants.
+A successful lookup leaves background services running. Services must close or
+redirect their copies of credential stdout so lookup can complete. Ordinary errors
+(such as oversized output or a nonzero exit) clean up the direct helper without
+terminating its services. Independently supervised services outside the group or job
+are unaffected; abrupt termination of bzr itself is outside this cleanup guarantee.
 A failed helper produces a config error (exit 3). The key enters bzr’s existing
 redaction path. Keep secrets out of argv, which `config show` displays, and out
 of the helper’s own stderr. To replace the command with a manually supplied keyring
@@ -2717,7 +2785,7 @@ bzr query run recent-firefox --changed-since 2026-05-01
 | `<NAME>` | Yes | Query name |
 | `--limit <N>` | No | Override the saved limit |
 | `--offset <N>` | No | Skip the first N matches (manual paging past `--limit`). Mutually exclusive with `--paginate`; cannot be combined with `--count` or with an effective `--limit 0` when N is nonzero. |
-| `--paginate` | No | Retrieve every matching page, looping internally past `--limit`. Cannot be combined with `--count`. |
+| `--paginate` | No | Fetch successive pages when the effective limit is positive. Cannot be combined with `--count`. |
 | `--count` | No | Print only the count of matching bugs — an integer (table) or `{"count": N}` (JSON). Fetches ids only and lifts the row limit, so the count reflects all matches (bounded by the server's max-results setting). Ignores saved and per-run `--fields` and `--limit`; sort settings do not affect the count output. |
 | `--fields <F>` | No | Comma-separated built-in fields or Bugzilla custom fields named `cf_*` requested from the server; in table output, selects which columns to show (in order). Under `--json`, the object contains only the selected fields (gh-style; `id` is included only when requested). |
 | `--exclude-fields <F>` | No | Comma-separated fields dropped from the server request; in table output, removes those columns. Under `--json`, the object omits the dropped fields (including custom `cf_*` fields and `id`, when excluded). |
@@ -2771,6 +2839,13 @@ permissions after activation. A permission adjustment failure warns with the ins
 path. A backup cleanup warning leaves the installed skill active.
 A restored or retained original keeps its previous permissions, including on Windows.
 Existing readers can retain access to the reported recovery path.
+A skill directory owns only the storage on its own mount. Replacement refuses (exit 10)
+when anything below the existing directory belongs to another mount, or when that cannot
+be checked: a Linux mount point (bind mounts included), a directory on another device, or a
+Windows directory junction, mount point or link. If the detached backup reaches another
+mount after activation, the install succeeds with a warning that names the retained backup.
+On Windows any directory reparse point counts, including cloud-sync placeholders such as
+OneDrive folders, so keep managed skills outside cloud-synced folders.
 On Linux, the installer verifies that its empty reservation is a directory owned by the
 effective user, with no group or other access, before writing payloads. If that check
 fails, it attempts to remove the empty reservation and reports any cleanup error.
@@ -2877,8 +2952,14 @@ Flags use the pattern `name[status](requestee)`:
 | `review?(alice@example.com)` | Request review from alice |
 | `review+` | Grant review (no specific user) |
 | `review-` | Deny review |
+| `reviewX` | Clear an existing review flag |
 | `needinfo?(bob@example.com)` | Request needinfo from bob |
 | `approval+` | Grant approval |
+
+A requestee is only valid with `?`, and it cannot be empty or blank. A
+requestee on `+`, `-`, or `X`, or an empty or blank `()` on `?`, is an input error
+(exit 7) whose message names the flag with the requestee shown as
+`[REDACTED]`.
 
 The `--flag` option is available on `bzr bug update`, `bzr attachment upload`, and `bzr attachment update`. It can be repeated to set multiple flags.
 
@@ -2892,7 +2973,7 @@ Every pretty `--json` response is wrapped in a stable envelope:
 
 ```json
 {
-  "schema_version": "3.0.10",
+  "schema_version": "4.0.0",
   "data": <the command's payload>
 }
 ```
@@ -2907,7 +2988,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 ```
 
 `--json` error output carries the version too, beside an `error` object:
-`{"schema_version":"3.0.10","error":{"type":...,"message":...,"exit_code":...}}`.
+`{"schema_version":"4.0.0","error":{"type":...,"message":...,"exit_code":...}}`.
 
 Two outputs are deliberately **not** enveloped:
 
@@ -2939,7 +3020,7 @@ then read the keys relevant to that type:
 | `resource` | string | `not_found` | The resource kind (e.g. `bug`). |
 | `identifier` | string | `not_found` | The identifier that was not found. |
 | `status` | integer | `http`, `response_too_large` | The HTTP status code. Present on `response_too_large` only when the refused response carried an error status. |
-| `api_code` | integer | `api` | The Bugzilla fault code. |
+| `api_code` | integer | `api` | Bugzilla fault code for API errors, including XML-RPC faults. REST errors without a code and XML-RPC fault structs without an integer faultCode use -1. XML-RPC protocol errors omit this field. |
 | `operation` | string | `response_too_large` | The operation whose response was refused. |
 | `limit_bytes` | integer | `response_too_large` | The response-body byte limit that was exceeded. |
 | `succeeded` / `failed` | integer | `batch_partial_failure` | Counts of elements that succeeded / failed. |
@@ -3149,13 +3230,16 @@ api_key_env = "MOZILLA_BZ_API_KEY"
 url = "https://bugzilla.example.com"
 api_key = "old-server-key"
 email = "you@example.com"
-auth_method = "query_param"               # auto-detected: header or query_param
-auth_method_source = "differential-probe" # provenance of auth_method: "differential-probe"
-                                          # when bzr detected it, "pinned" when --auth-method
-                                          # set it. Absent or unrecognised means bzr re-probes
-                                          # auth_method once on the next credentialed connect.
-api_mode = "hybrid"        # auto-detected: rest, xmlrpc, or hybrid
-server_version = "5.0.4"   # auto-detected (absent if version endpoint unavailable)
+# Optional operator override. Omit to use the transport detected from this endpoint.
+# api_mode = "hybrid"
+
+[servers.older.discovery]
+url = "https://bugzilla.example.com"
+generation = 1
+auth_method = "query_param"
+auth_method_source = "differential-probe"
+api_mode = "hybrid"
+server_version = "5.0.4"
 
 # Self-hosted with a private CA — pin the CA file so a compromised public
 # CA cannot mint a cert for this hostname. tls_insecure is mutually
@@ -3190,6 +3274,18 @@ priority = "P1"
 severity = "critical"
 ```
 
+bzr uses discovery only while its URL matches the profile URL and its generation is supported.
+The next operation that writes config converts older flat discovery entries. Reads and skipped
+writes leave the file bytes intact. A mode saved by itself or a legacy mode that differs from what
+the older version detector would choose stays as an override. A matching flat mode and version is
+ambiguous, so bzr probes again. To keep an intentionally selected matching mode, remove the flat
+`server_version` before the first rewrite. `--api` selects a mode for one invocation.
+
+Auth chosen with `config set-server --auth-method` stays in the profile with source `pinned`.
+The prior legacy method is kept only until a confirmed probe can report a change. If you run an
+older bzr that may write this file, use a separate copy and keep the canonical config for the
+newer client. Older versions can overwrite an explicit mode during discovery.
+
 ---
 
 ## Authentication
@@ -3199,7 +3295,7 @@ For REST connections to `bugzilla.redhat.com`, bzr sends configured API keys as
 transport. Other hosts retain their configured or detected API-key header/query
 method; XML-RPC continues to place API keys in its request body.
 
-`bzr` authenticates using Bugzilla API keys when a command needs an identity or write access. Public Bugzilla servers can omit credentials for read-only commands; writes and identity-derived reads such as `whoami` and `bug my` fail fast until a credential source is configured. Prefer `--api-key-env` so the secret is resolved at runtime rather than stored in `~/.config/bzr/config.toml`. On Unix systems, `bzr` warns if the config directory or config file permissions are broader than owner-only access. On first credentialed use, it auto-detects whether your server supports header-based auth (`X-BUGZILLA-API-KEY`) or query parameter auth (`Bugzilla_api_key`), and caches the result.
+`bzr` authenticates using Bugzilla API keys when a command needs an identity or write access. Public Bugzilla servers can omit credentials for read-only commands; writes and identity-derived reads such as `whoami` and `bug my` fail fast until a credential source is configured. Prefer `--api-key-env` so the secret is resolved at runtime rather than stored in `~/.config/bzr/config.toml`. On Unix systems, `bzr` warns if the config directory or config file permissions are broader than owner-only access (a tracing warning, hidden by `--quiet`). On first credentialed use, it auto-detects whether your server supports header-based auth (`X-BUGZILLA-API-KEY`) or query parameter auth (`Bugzilla_api_key`), and caches the result.
 
 For username/password login, configure a named server with no API-key source and run
 `bzr --server <NAME> auth login --email <EMAIL>`; it prompts with hidden input, or accepts
@@ -3231,6 +3327,14 @@ bzr config set-server myserver --url https://bugzilla.example.com --api-key-env 
 ```
 
 `bzr` records which of the two wrote the cached value. A value it detected itself is re-probed once after an upgrade that changed how detection works, so a server cached by an older `bzr` is corrected on its next credentialed use rather than staying wrong; when the re-probe changes the method, `bzr` warns and names the `--auth-method` command that pins the old value back. A value you set with `--auth-method` is a deliberate pin and is never re-probed. A value cached before `bzr` began recording this is re-probed once, which will overwrite a pin set that long ago — re-run the `--auth-method` line above to restore it.
+
+For REST requests, a pinned auth method stays in use after a refusal. With
+automatically selected query-parameter auth, a known read may try header auth once
+per REST request when the server returns an eligible authentication refusal.
+Header auth stays in the header. Writes, login, and logout keep the configured
+method. If a legacy server requires query authentication, pin it with
+`--auth-method query_param` on the `set-server` line above. `set-server` replaces
+the whole entry, so re-supply every credential and TLS option the profile uses.
 
 To generate an API key:
 

@@ -287,8 +287,10 @@ _PROV_DIR=$(mktemp -d /tmp/bzr-func-altcfg.XXXXXX)
 
 test_begin "config-show-auth-source-detected" "config show: detected provenance"
 printf 'default_server = "det"\n[servers.det]\nurl = "http://example.invalid:1"\napi_key = "k"\nauth_method = "header"\nauth_method_source = "differential-probe"\n' >"$_PROV_DIR/det.toml"
+cp "$_PROV_DIR/det.toml" "$_PROV_DIR/det-original.toml"
 run_bzr --config "$_PROV_DIR/det.toml" config show
-if assert_success && assert_json '.servers.det.auth_method_source' "detected"; then
+if assert_success && assert_json '.servers.det.auth_method_source' "detected" &&
+    cmp -s "$_PROV_DIR/det.toml" "$_PROV_DIR/det-original.toml"; then
     run_bzr_raw --config "$_PROV_DIR/det.toml" config show --output table
     if assert_success && assert_stdout_contains "Auth Source"; then test_pass; fi
 fi
@@ -311,5 +313,42 @@ if assert_success && assert_json '.servers.cred.auth_method' "null" &&
 
 rm -rf "$_PROV_DIR"
 unset _PROV_DIR
+
+# Config-store diagnostics (ADR 0142): broad-permission warnings are tracing
+# warnings that --quiet hides, and a directory sync failure after the config
+# was replaced reports I/O (exit 6) with guidance to check the new config.
+_DIAG_DIR=$(mktemp -d /tmp/bzr-func-config-diag.XXXXXX)
+_DIAG_CONFIG="$_DIAG_DIR/config.toml"
+printf '[servers.diag]\nurl = "%s"\n' "$BZ_URL" >"$_DIAG_CONFIG"
+chmod 644 "$_DIAG_CONFIG"
+
+test_begin "config-broad-permission-warning" "config show warns on a broad config mode"
+# Pin the filter: an inherited RUST_LOG may exclude bzr=warn (ADR 0142).
+RUST_LOG=bzr=warn run_bzr --config "$_DIAG_CONFIG" config show
+if assert_success && assert_stderr_contains 'WARN' &&
+    assert_stderr_contains 'overly broad permissions'; then test_pass; fi
+
+test_begin "config-broad-permission-warning-quiet" "--quiet hides the config mode warning"
+run_bzr --config "$_DIAG_CONFIG" --quiet config show
+if assert_success && assert_stderr_not_contains 'overly broad permissions'; then test_pass; fi
+
+chmod 600 "$_DIAG_CONFIG"
+test_begin "config-post-replacement-sync-io" "unreadable config dir reports exit 6 after replace"
+if [[ $(id -u) -eq 0 ]]; then
+    test_skip "root can read a mode 0300 directory"
+else
+    chmod 300 "$_DIAG_DIR"
+    run_bzr --config "$_DIAG_CONFIG" config set-server diag2 --url "$BZ_URL"
+    chmod 700 "$_DIAG_DIR"
+    if assert_exit_code 6 && assert_stderr_contains 'may already be visible'; then
+        if grep -Fq '[servers.diag2]' "$_DIAG_CONFIG"; then
+            test_pass
+        else
+            test_fail "config was not replaced before the directory sync failed"
+        fi
+    fi
+fi
+rm -rf "$_DIAG_DIR"
+unset _DIAG_DIR _DIAG_CONFIG
 
 echo ""

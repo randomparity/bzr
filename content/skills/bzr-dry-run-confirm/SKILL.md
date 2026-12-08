@@ -30,8 +30,11 @@ The dry-run payload is a `DryRunResult`: with `--json` it arrives inside the
 versioned envelope as `{"schema_version":…,"data":{"resource":"bug",
 "action":"dry-run","ids":[42],"changes":{…}}}` where `changes` is the exact
 request body the write API would receive (`ids` lists affected existing bugs,
-empty for creates). With `--output ndjson` the record is bare — read
-`.action`/`.changes` directly, no `.data`.
+empty for creates). The exception is `bug external-bug`: its `changes` is an
+operation summary (`operation`, `tracker_id`, `external_id`, plus `status` and
+`description` for add/update), not the XML-RPC request body. With
+`--output ndjson` the record is bare — read `.action`/`.changes` directly, no
+`.data`.
 
 Never pipe the dry-run into the real run blindly: parse it first. The
 verification step is not optional — that is the point of this skill.

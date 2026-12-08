@@ -1,7 +1,7 @@
 //! TLS trust handling for connection setup: classifying TLS verification
 //! failures and driving the interactive trust-on-first-use (TOFU) prompt,
 //! pin-rotation prompt, issuer-change hard failure, and the cached-connection
-//! probe that surfaces those at connect time.
+//! probe that surfaces those at connect time where it can change trust.
 
 use crate::client::BugzillaClient;
 use crate::config::{ConfigChange, ServerConfig};
@@ -224,11 +224,26 @@ pub(super) async fn pin_current_cert_for_session(
     Ok(())
 }
 
+/// Whether a cached connection's probe can reach a trust decision.
+///
+/// [`classify_and_handle_tls_failure`] acts only on a certificate error under
+/// default trust or a leaf-pin verifier failure. A plain-HTTP URL performs no
+/// handshake, and a custom CA is selected ahead of any pin, so neither can
+/// produce those errors (ADR 0141). A URL that does not parse keeps the probe.
+pub(super) fn cached_probe_can_decide_trust(url: &str, tls_config: &TlsConfig) -> bool {
+    if tls_config.insecure || tls_config.ca_cert_path.is_some() {
+        return false;
+    }
+    url::Url::parse(url)
+        .ok()
+        .is_none_or(|parsed| parsed.scheme() != "http")
+}
+
 pub(super) async fn probe_cached_connection(
     ctx: &ConnectContext,
     tls_config: &TlsConfig,
 ) -> Result<Option<BugzillaClient>> {
-    if tls_config.insecure {
+    if !cached_probe_can_decide_trust(&ctx.url, tls_config) {
         return Ok(None);
     }
 

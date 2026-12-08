@@ -93,6 +93,13 @@ pub fn test_client_query_param(base_url: &str) -> BugzillaClient {
     .unwrap()
 }
 
+#[cfg(test)]
+pub(crate) fn test_client_with_rest_alternate(base_url: &str) -> BugzillaClient {
+    let mut client = test_client_query_param(base_url);
+    client.allow_rest_read_auth_alternate();
+    client
+}
+
 pub fn test_client_xmlrpc(base_url: &str) -> BugzillaClient {
     BugzillaClient::new(BugzillaClientConfig {
         base_url,

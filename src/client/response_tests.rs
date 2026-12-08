@@ -84,6 +84,40 @@ async fn parse_strict_rest_bug(
         .await
 }
 
+#[test]
+fn bug_adjacency_rest_object_decoder_rejects_lists_and_keeps_duplicate_keys() {
+    #[derive(Deserialize)]
+    struct Sample {
+        name: String,
+    }
+
+    let JsonObject(sample) =
+        serde_json::from_str::<JsonObject<Sample>>(r#"{"name":"sample"}"#).unwrap();
+    assert_eq!(sample.name, "sample");
+    assert!(serde_json::from_str::<JsonObject<serde_json::Value>>("[]").is_err());
+    let duplicate = serde_json::from_str::<JsonObject<Sample>>(r#"{"name":"one","name":"two"}"#);
+    assert!(matches!(duplicate, Err(error) if error.to_string().contains("duplicate field")));
+}
+
+#[tokio::test]
+async fn bug_adjacency_rest_requires_objects_at_each_record_boundary() {
+    for body in [
+        serde_json::json!(false),
+        serde_json::json!({"bugs": [false]}),
+        serde_json::json!({"faults": [false]}),
+    ] {
+        let error = parse_strict_rest_bug(body).await.unwrap_err();
+        assert!(
+            matches!(error, BzrError::DataIntegrity(ref message) if message.contains("a JSON object"))
+        );
+    }
+
+    let error = parse_strict_adjacency_resource_error("false", "42").unwrap_err();
+    assert!(
+        matches!(error, BzrError::DataIntegrity(ref message) if message.contains("a JSON object"))
+    );
+}
+
 #[tokio::test]
 async fn bug_adjacency_rest_ignores_structured_assignee_detail_byte_equivalently() {
     let without = parse_strict_rest_bug(minimal_strict_rest_bug())
@@ -228,6 +262,57 @@ fn strict_adjacency_resource_error_rejects_open_or_malformed_envelopes() {
         assert!(parse_strict_adjacency_resource_error(&body.to_string(), "42").is_err());
     }
     assert!(parse_strict_adjacency_resource_error("not json", "42").is_err());
+}
+
+#[test]
+fn diagnostic_redaction_keeps_the_safe_rest_trace_prefix() {
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::TRACE);
+    let placeholder = "sample-value";
+    let _context = crate::bugzilla_auth::active_api_key_test_guard(Some(placeholder));
+    let leading = r#"{"value":""#;
+    let prefix = format!(
+        "{leading}{}",
+        "x".repeat(BODY_TRACE_MAX_BYTES - leading.len() - 2)
+    );
+    let body = format!(r#"{prefix}{placeholder}"}}"#);
+    BugzillaClient::parse_body_to_value(&body, "http://bugzilla.test").unwrap();
+
+    let log = capture.output();
+    assert!(log.contains("response body"));
+    assert!(log.contains(&format!("body={prefix:?}")));
+}
+
+#[test]
+fn diagnostic_redaction_caps_the_rest_json_failure_preview() {
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::DEBUG);
+    let placeholder = "sample-value";
+    let _context = crate::bugzilla_auth::active_api_key_test_guard(Some(placeholder));
+    let leading = "invalid JSON ";
+    let prefix = format!(
+        "{leading}{}",
+        "x".repeat(BODY_PREVIEW_MAX_BYTES - leading.len() - 2)
+    );
+    let body = format!("{prefix}{placeholder}");
+    assert!(BugzillaClient::parse_body_to_value(&body, "http://bugzilla.test").is_err());
+
+    let log = capture.output();
+    assert!(log.contains("JSON deserialization failed"));
+    assert!(log.contains(&format!("body_preview={prefix:?}")));
+}
+
+#[test]
+fn diagnostic_redaction_caps_the_rest_status_preview() {
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::DEBUG);
+    let placeholder = "sample-value";
+    let _context = crate::bugzilla_auth::active_api_key_test_guard(Some(placeholder));
+    let prefix = "x".repeat(BODY_PREVIEW_MAX_BYTES - 2);
+    let body = format!("{prefix}{placeholder}");
+    let err = BugzillaClient::error_from_status_body(reqwest::StatusCode::BAD_GATEWAY, &body);
+
+    let log = capture.output();
+    assert!(err.to_string().starts_with("HTTP 502: "));
+    assert!(log.contains("API error response"));
+    assert!(log.contains(&format!("body={prefix:?}")));
 }
 
 #[test]
@@ -1231,56 +1316,138 @@ async fn error_body_without_a_code_reports_the_unknown_code_sentinel() {
     }
 }
 
-// ── Bounded body reads on an error status (#740) ────────────────────
-
-/// The sole producer of the `status` key that `schemas/error.json` now
-/// publishes for `response_too_large`.
 #[test]
-fn error_status_body_refusal_reports_response_too_large_with_the_status() {
-    let error = BugzillaClient::error_from_body_read_failure(
-        reqwest::StatusCode::SERVICE_UNAVAILABLE,
-        crate::http::BodyReadError::TooLarge {
-            operation: "error response".to_owned(),
-            limit_bytes: 67_108_864,
-        },
-    );
-
-    assert_eq!(error.exit_code(), 16);
-    assert_eq!(error.error_type(), "response_too_large");
-    let detail = error.structured_detail();
-    assert_eq!(detail["status"], 503);
-    assert_eq!(detail["operation"], "error response");
-    assert_eq!(detail["limit_bytes"], 67_108_864_u64);
+fn initial_auth_refusal_requires_a_named_bugzilla_error_code() {
+    for (body, expected) in [
+        (r#"{"error":true,"code":102}"#, Some(102)),
+        (r#"{"error":true,"code":"410"}"#, Some(410)),
+        (r#"[true,102,"sample"]"#, None),
+        (r#"{"error":false,"code":102}"#, None),
+        (r#"{"error":true}"#, None),
+        ("plain challenge", None),
+    ] {
+        assert_eq!(BugzillaClient::initial_bugzilla_error_code(body), expected);
+    }
 }
 
-/// A transport failure on the same seam keeps the shape it had before the
-/// bound existed: the status, and the read error as the body preview.
-#[tokio::test]
-async fn error_status_body_transport_failure_still_reports_http_status() {
-    let (url, handle) = spawn_truncated_http_error_server();
-    let mut response = reqwest::Client::new().get(url).send().await.unwrap();
-    // The declared body outruns what the server wrote, so the error surfaces on
-    // a later chunk, not the first.
-    let transport = loop {
-        match response.chunk().await {
-            Ok(Some(_)) => {}
-            Ok(None) => panic!("server closed cleanly; expected a truncated body"),
-            Err(error) => break error,
-        }
-    };
-    handle.join().unwrap();
+// --- Bounded diagnostic previews (#1094) ---
 
-    let error = BugzillaClient::error_from_body_read_failure(
-        reqwest::StatusCode::BAD_GATEWAY,
-        crate::http::BodyReadError::Transport(transport),
-    );
+fn unbounded_preview(value: &serde_json::Value) -> (String, usize) {
+    let full = serde_json::to_string(value).unwrap();
+    (
+        format_body_preview(&full),
+        full.chars().count().min(BODY_PREVIEW_MAX_BYTES),
+    )
+}
 
-    let BzrError::HttpStatus { status, body } = error else {
-        panic!("expected HttpStatus, got {error:?}");
-    };
-    assert_eq!(status, 502);
+fn bounded_preview(value: &serde_json::Value) -> (String, usize) {
+    let source = serialized_preview_source(value);
+    (format_body_preview(&source), preview_char_count(&source))
+}
+
+#[test]
+fn preview_char_count_matches_unbounded_label() {
+    for body in [
+        String::new(),
+        "short".to_string(),
+        "a".repeat(BODY_PREVIEW_MAX_BYTES * 3),
+        "é".repeat(BODY_PREVIEW_MAX_BYTES * 3),
+        "😀".repeat(BODY_PREVIEW_MAX_BYTES - 1),
+    ] {
+        assert_eq!(
+            preview_char_count(&body),
+            body.chars().count().min(BODY_PREVIEW_MAX_BYTES),
+            "label mismatch for a {}-byte body",
+            body.len()
+        );
+    }
+}
+
+#[test]
+fn serialized_preview_source_caps_a_multi_mib_value() {
+    let value = serde_json::json!({ "bugs": vec!["x".repeat(1024); 4096] });
+    let source = serialized_preview_source(&value);
+    let limit = preview_capture_limit();
     assert!(
-        body.contains("failed to read response body"),
-        "preview must carry the read error: {body}",
+        source.len() <= limit && source.len() + 3 >= limit,
+        "capture kept {} bytes, limit {limit}",
+        source.len()
     );
+    assert_eq!(bounded_preview(&value), unbounded_preview(&value));
+}
+
+#[test]
+fn serialized_preview_source_keeps_a_value_of_exactly_the_limit() {
+    let _redaction_guard = crate::bugzilla_auth::active_api_key_test_guard(None);
+    let limit = preview_capture_limit();
+    let exact = serde_json::Value::String("a".repeat(limit - 2));
+    assert_eq!(
+        serialized_preview_source(&exact),
+        serde_json::to_string(&exact).unwrap()
+    );
+
+    let over = serde_json::Value::String("a".repeat(limit - 1));
+    let over_json = serde_json::to_string(&over).unwrap();
+    assert_eq!(serialized_preview_source(&over), over_json[..limit]);
+}
+
+#[test]
+fn serialized_preview_source_keeps_small_values_whole() {
+    let value = serde_json::json!({ "unknown_key": "é😀" });
+    assert_eq!(
+        serialized_preview_source(&value),
+        serde_json::to_string(&value).unwrap()
+    );
+}
+
+#[test]
+fn try_envelopes_preview_does_not_keep_a_long_key_straddling_the_cut() {
+    let secret = format!("K{}", "q".repeat(4 * BODY_PREVIEW_MAX_BYTES));
+    let _redaction_guard = crate::bugzilla_auth::active_api_key_test_guard(Some(&secret));
+    let filler = "a".repeat(BODY_PREVIEW_MAX_BYTES - 20);
+    let value = serde_json::json!({ "unknown": format!("{filler}{secret} trailing") });
+    let fail: fn(&serde_json::Value) -> Result<i32> =
+        |_v| Err(crate::error::BzrError::Deserialize("no match".into()));
+
+    let msg = BugzillaClient::try_envelopes(&value, &[("bugs", fail)])
+        .unwrap_err()
+        .to_string();
+
+    assert!(!msg.contains("Kqq"), "straddling key prefix leaked: {msg}");
+    assert!(msg.contains(&filler), "preview lost its safe prefix: {msg}");
+    assert!(msg.ends_with('…'), "truncation marker missing: {msg}");
+}
+
+fn preview_fragment() -> impl proptest::strategy::Strategy<Value = String> {
+    proptest::prop_oneof![
+        proptest::strategy::Just("a".to_string()),
+        proptest::strategy::Just("é".to_string()),
+        proptest::strategy::Just("€".to_string()),
+        proptest::strategy::Just("😀".to_string()),
+        proptest::strategy::Just("\n".to_string()),
+        proptest::strategy::Just("Bugzilla_api_key=".to_string()),
+        proptest::strategy::Just("Bugzilla_token%3D".to_string()),
+        proptest::strategy::Just("&".to_string()),
+    ]
+}
+
+proptest::proptest! {
+    #[test]
+    fn bounded_preview_equals_unbounded_preview(
+        fragments in proptest::collection::vec(preview_fragment(), 0..1200),
+        key_len in 0_usize..3000,
+        key_at in 0_usize..1200,
+    ) {
+        let key = (key_len >= 8).then(|| format!("Z{}", "z".repeat(key_len - 1)));
+        let _redaction_guard = crate::bugzilla_auth::active_api_key_test_guard(key.as_deref());
+        let mut text = String::new();
+        for (index, fragment) in fragments.iter().enumerate() {
+            if index == key_at {
+                text.push_str(key.as_deref().unwrap_or_default());
+            }
+            text.push_str(fragment);
+        }
+        let value = serde_json::json!({ "unknown": text });
+        proptest::prop_assert_eq!(bounded_preview(&value), unbounded_preview(&value));
+    }
 }

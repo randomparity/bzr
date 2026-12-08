@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 
 /// Bugzilla's non-standard auth header (not `Authorization`).
@@ -26,6 +27,33 @@ pub(crate) fn bearer_header_value(
 pub(crate) const TOKEN_QUERY_PARAM: &str = "Bugzilla_token";
 
 const MIN_BARE_KEY_LEN: usize = 8;
+
+/// Every spelling of a credential query parameter joined to its echoed value:
+/// each of `AUTH_QUERY_PARAM` and `TOKEN_QUERY_PARAM` followed by `=`, `%3D`, or `%3d`.
+const CREDENTIAL_MARKERS: [&str; 6] = [
+    "Bugzilla_api_key=",
+    "Bugzilla_api_key%3D",
+    "Bugzilla_api_key%3d",
+    "Bugzilla_token=",
+    "Bugzilla_token%3D",
+    "Bugzilla_token%3d",
+];
+
+/// Bytes past a preview cut needed to finish a credential marker crossing it,
+/// or to see whether a marker ending at the cut carries a value.
+const MARKER_PREVIEW_LOOKAHEAD: usize = longest_len(&CREDENTIAL_MARKERS);
+
+const fn longest_len(items: &[&str]) -> usize {
+    let mut longest = 0;
+    let mut index = 0;
+    while index < items.len() {
+        if items[index].len() > longest {
+            longest = items[index].len();
+        }
+        index += 1;
+    }
+    longest
+}
 
 thread_local! {
     static ACTIVE_API_KEY: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -130,45 +158,54 @@ fn ends_api_key_value(c: char) -> bool {
     c.is_whitespace() || matches!(c, '&' | ')' | '"' | '\'' | '<' | '>' | '#')
 }
 
-/// Redact every Bugzilla API key value out of a string for safe display.
+/// Redact the value after every `marker` occurrence, or `None` when `msg` has none.
 ///
-/// Replaces the value following each literal `Bugzilla_api_key=` marker —
-/// up to the next whitespace or `&`, `)`, `"`, `'`, `<`, `>`, `#` — with
-/// `[REDACTED]`. A string with no marker is returned byte-for-byte unchanged,
-/// and re-running the function over its own output is a no-op.
-///
+/// Each value runs up to the next whitespace or `&`, `)`, `"`, `'`, `<`, `>`, `#`.
 /// Every occurrence is redacted, not just the first: this runs over raw HTTP
 /// error bodies (`BzrError::HttpStatus`), and an error page from a proxy or
 /// `CGI::Carp` typically echoes the request URI more than once.
-fn redact_marked_api_key(msg: &str, marker: &str) -> String {
+fn redact_marked_api_key(msg: &str, marker: &str) -> Option<String> {
+    let mut next = Some(msg.find(marker)?);
     let mut out = String::with_capacity(msg.len());
     let mut rest = msg;
-    while let Some(idx) = rest.find(marker) {
+    while let Some(idx) = next {
         out.push_str(&rest[..idx + marker.len()]);
         out.push_str("[REDACTED]");
         let value = &rest[idx + marker.len()..];
         let end = value.find(ends_api_key_value).unwrap_or(value.len());
         rest = &value[end..];
+        next = rest.find(marker);
     }
     out.push_str(rest);
-    out
+    Some(out)
 }
 
-pub(crate) fn redact_api_key(msg: &str) -> String {
-    let mut redacted = msg.to_string();
-    for parameter in [AUTH_QUERY_PARAM, TOKEN_QUERY_PARAM] {
-        for suffix in ["=", "%3D", "%3d"] {
-            let marker = format!("{parameter}{suffix}");
-            redacted = redact_marked_api_key(&redacted, &marker);
+/// Redact marked credential values and the active bare key, borrowing `msg`
+/// unchanged when neither occurs.
+fn redact_credentials(msg: &str) -> Cow<'_, str> {
+    let mut redacted = Cow::Borrowed(msg);
+    for marker in CREDENTIAL_MARKERS {
+        if let Some(rewritten) = redact_marked_api_key(&redacted, marker) {
+            redacted = Cow::Owned(rewritten);
         }
     }
-    ACTIVE_API_KEY.with(|slot| {
-        let key = slot.borrow();
-        match key.as_deref() {
-            Some(key) if key.len() >= MIN_BARE_KEY_LEN => redacted.replace(key, "[REDACTED]"),
-            _ => redacted,
+    ACTIVE_API_KEY.with(|slot| match slot.borrow().as_deref() {
+        Some(key) if key.len() >= MIN_BARE_KEY_LEN && redacted.contains(key) => {
+            Cow::Owned(redacted.replace(key, "[REDACTED]"))
         }
+        _ => redacted,
     })
+}
+
+/// Redact every Bugzilla API key and login token out of a string for safe display.
+///
+/// Values after each marker in [`CREDENTIAL_MARKERS`] become `[REDACTED]`, as does
+/// every occurrence of the active bare key of at least `MIN_BARE_KEY_LEN` bytes.
+/// A string with neither is returned byte-for-byte unchanged at the cost of the
+/// returned `String` alone. Re-running the marker redaction over its own output
+/// is a no-op.
+pub(crate) fn redact_api_key(msg: &str) -> String {
+    redact_credentials(msg).into_owned()
 }
 
 /// Move a response-preview boundary before any API key it would split.
@@ -177,22 +214,22 @@ pub(crate) fn redact_api_key(msg: &str) -> String {
 /// redaction seam. Only an active bare key or marked value intersected by the
 /// cut moves the boundary, preventing a credential prefix from being retained.
 pub(crate) fn safe_api_key_preview_boundary(body: &str, boundary: usize) -> usize {
+    // Later bytes than the marker lookahead cannot move the cut.
+    let marked_body =
+        crate::http::utf8_prefix(body, boundary.saturating_add(MARKER_PREVIEW_LOOKAHEAD));
     let mut boundary = boundary;
-    for parameter in [AUTH_QUERY_PARAM, TOKEN_QUERY_PARAM] {
-        for suffix in ["=", "%3D", "%3d"] {
-            let marker = format!("{parameter}{suffix}");
-            let mut offset = 0;
-            while let Some(relative_start) = body[offset..].find(&marker) {
-                let marker_start = offset + relative_start;
-                let value_start = marker_start + marker.len();
-                let value_end = body[value_start..]
-                    .find(ends_api_key_value)
-                    .map_or(body.len(), |end| value_start + end);
-                if marker_start < boundary && value_end > boundary {
-                    boundary = marker_start;
-                }
-                offset = value_start;
+    for marker in CREDENTIAL_MARKERS {
+        let mut offset = 0;
+        while let Some(relative_start) = marked_body[offset..].find(marker) {
+            let marker_start = offset + relative_start;
+            let value_start = marker_start + marker.len();
+            let value_end = marked_body[value_start..]
+                .find(ends_api_key_value)
+                .map_or(marked_body.len(), |end| value_start + end);
+            if marker_start < boundary && value_end > boundary {
+                boundary = marker_start;
             }
+            offset = value_start;
         }
     }
 
@@ -201,13 +238,30 @@ pub(crate) fn safe_api_key_preview_boundary(body: &str, boundary: usize) -> usiz
         let Some(key) = key.as_deref().filter(|key| key.len() >= MIN_BARE_KEY_LEN) else {
             return boundary;
         };
-        for (key_start, _) in body.match_indices(key) {
+        // A full match beginning before the cut needs at most one key of lookahead.
+        let bare_body = crate::http::utf8_prefix(body, boundary.saturating_add(key.len()));
+        for (key_start, _) in bare_body.match_indices(key) {
             if key_start < boundary && key_start + key.len() > boundary {
                 boundary = boundary.min(key_start);
             }
         }
         boundary
     })
+}
+
+/// Bytes past a preview cut that [`safe_api_key_preview_boundary`] may read.
+///
+/// A caller that materializes only a prefix of a larger body must keep at
+/// least this many bytes beyond its cut for the safe boundary to equal the one
+/// computed on the whole body.
+pub(crate) fn api_key_preview_lookahead() -> usize {
+    let active_key_len = ACTIVE_API_KEY.with(|slot| {
+        slot.borrow()
+            .as_deref()
+            .filter(|key| key.len() >= MIN_BARE_KEY_LEN)
+            .map_or(0, str::len)
+    });
+    MARKER_PREVIEW_LOOKAHEAD.max(active_key_len)
 }
 
 #[cfg(test)]

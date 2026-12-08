@@ -1,5 +1,8 @@
 #![expect(clippy::disallowed_methods, clippy::unwrap_used, clippy::panic)]
 
+use std::io::{Read as _, Write as _};
+use std::net::TcpListener;
+
 use super::*;
 
 // ── Timeout + retry helpers (#311) ──────────────────────────────────
@@ -102,6 +105,15 @@ fn utf8_prefix_backs_off_without_exceeding_max() {
     assert_eq!(utf8_prefix("abcdef", 3), "abc");
     // A cap at or beyond the length returns the whole string.
     assert_eq!(utf8_prefix(s, 100), s);
+}
+
+#[test]
+fn diagnostic_redaction_preserves_utf8_and_visible_text() {
+    assert_eq!(redacted_body_excerpt("héllo", 2), "h");
+    assert_eq!(
+        redacted_body_excerpt("before Bugzilla_token=fixture after", 64),
+        "before Bugzilla_token=[REDACTED] after"
+    );
 }
 
 // ── Bounded response-body reads (#740) ──────────────────────────────
@@ -340,4 +352,196 @@ async fn retry_transport_distinguishes_safe_and_unsafe_read_timeouts() {
     assert!(!error.is_connect());
     assert!(should_retry_transport(&error, true));
     assert!(!should_retry_transport(&error, false));
+}
+
+// ── Shared refusal policy (#1052) ───────────────────────────────────
+
+fn spawn_truncated_http_error_server() -> (String, std::thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = std::thread::spawn(move || {
+        let Ok((mut stream, _addr)) = listener.accept() else {
+            return;
+        };
+        let _ = stream.read(&mut [0_u8; 1024]);
+        let _ = stream
+            .write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 32\r\n\r\noops");
+    });
+
+    (format!("http://127.0.0.1:{port}"), handle)
+}
+
+#[test]
+fn is_error_status_matches_4xx_and_5xx() {
+    use reqwest::StatusCode;
+    for (status, expected) in [
+        (StatusCode::OK, false),
+        (StatusCode::NO_CONTENT, false),
+        (StatusCode::FOUND, false),
+        (StatusCode::BAD_REQUEST, true),
+        (StatusCode::NOT_FOUND, true),
+        (StatusCode::INTERNAL_SERVER_ERROR, true),
+        (StatusCode::SERVICE_UNAVAILABLE, true),
+    ] {
+        assert_eq!(is_error_status(status), expected, "{status}");
+    }
+}
+
+#[test]
+fn safe_url_strips_query_params() {
+    let url = reqwest::Url::parse(&format!(
+        "https://user:pass@bugzilla.example.com/rest/bug/1?{}=secret",
+        crate::bugzilla_auth::AUTH_QUERY_PARAM
+    ))
+    .unwrap();
+    let safe = safe_url(&url);
+    assert!(
+        !safe.contains("secret"),
+        "API key should be stripped: {safe}"
+    );
+    assert!(
+        !safe.contains("pass"),
+        "userinfo should be stripped: {safe}"
+    );
+    assert!(
+        safe.contains("/rest/bug/1"),
+        "path should be preserved: {safe}"
+    );
+}
+
+#[test]
+fn safe_url_preserves_path() {
+    let url = reqwest::Url::parse("https://bugzilla.example.com/rest/bug/42").unwrap();
+    assert_eq!(safe_url(&url), "https://bugzilla.example.com/rest/bug/42");
+}
+
+/// The sole producer of the `status` key that `schemas/error.json` publishes
+/// for `response_too_large`.
+#[test]
+fn refused_body_too_large_reports_response_too_large_with_the_status() {
+    let error = refused_body_read_error(
+        reqwest::StatusCode::SERVICE_UNAVAILABLE,
+        BodyReadError::TooLarge {
+            operation: "error response".to_owned(),
+            limit_bytes: 67_108_864,
+        },
+    );
+
+    assert_eq!(error.exit_code(), 16);
+    assert_eq!(error.error_type(), "response_too_large");
+    let detail = error.structured_detail();
+    assert_eq!(detail["status"], 503);
+    assert_eq!(detail["operation"], "error response");
+    assert_eq!(detail["limit_bytes"], 67_108_864_u64);
+}
+
+/// A transport failure keeps the shape it had before the bound existed: the
+/// status, and the read error as the body preview.
+#[tokio::test]
+async fn refused_body_transport_failure_still_reports_http_status() {
+    let (url, handle) = spawn_truncated_http_error_server();
+    let mut response = reqwest::Client::new().get(url).send().await.unwrap();
+    // The declared body outruns what the server wrote, so the error surfaces on
+    // a later chunk, not the first.
+    let transport = loop {
+        match response.chunk().await {
+            Ok(Some(_)) => {}
+            Ok(None) => panic!("server closed cleanly; expected a truncated body"),
+            Err(error) => break error,
+        }
+    };
+    handle.join().unwrap();
+
+    let error = refused_body_read_error(
+        reqwest::StatusCode::BAD_GATEWAY,
+        BodyReadError::Transport(transport),
+    );
+
+    let crate::error::BzrError::HttpStatus { status, body } = error else {
+        panic!("expected HttpStatus, got {error:?}");
+    };
+    assert_eq!(status, 502);
+    assert!(
+        body.contains("failed to read response body"),
+        "preview must carry the read error: {body}",
+    );
+}
+
+// ── Shared retry engine (#1052) ─────────────────────────────────────
+
+async fn count_attempts(
+    builder: reqwest::RequestBuilder,
+    method: Option<&reqwest::Method>,
+    retry_max: u32,
+) -> (u32, crate::error::Result<reqwest::Response>) {
+    let mut attempts = 0;
+    let result = send_with_retry_budget(builder, method, retry_max, async |request| {
+        attempts += 1;
+        Ok(request.send().await?)
+    })
+    .await;
+    (attempts, result)
+}
+
+async fn always_503() -> wiremock::MockServer {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::any())
+        .respond_with(wiremock::ResponseTemplate::new(503).insert_header("Retry-After", "0"))
+        .mount(&server)
+        .await;
+    server
+}
+
+#[tokio::test]
+async fn retry_budget_zero_sends_once() {
+    let server = always_503().await;
+    let builder = reqwest::Client::new().get(server.uri());
+    let (attempts, result) = count_attempts(builder, Some(&reqwest::Method::GET), 0).await;
+    assert_eq!(attempts, 1);
+    assert_eq!(result.unwrap().status(), 503);
+}
+
+#[tokio::test]
+async fn retry_budget_retries_safe_503_up_to_the_budget() {
+    let server = always_503().await;
+    let builder = reqwest::Client::new().get(server.uri());
+    let (attempts, result) = count_attempts(builder, Some(&reqwest::Method::GET), 2).await;
+    assert_eq!(attempts, 3);
+    assert_eq!(result.unwrap().status(), 503);
+}
+
+#[tokio::test]
+async fn retry_budget_never_retries_unsafe_503() {
+    let server = always_503().await;
+    for method in [
+        Some(reqwest::Method::POST),
+        Some(reqwest::Method::PUT),
+        None,
+    ] {
+        let builder = reqwest::Client::new().post(server.uri()).body("x");
+        let (attempts, result) = count_attempts(builder, method.as_ref(), 2).await;
+        assert_eq!(attempts, 1, "{method:?}");
+        assert_eq!(result.unwrap().status(), 503);
+    }
+}
+
+#[tokio::test]
+async fn retry_budget_retries_connect_errors_for_unsafe_methods() {
+    // Reserve a local port without listening so every connect fails.
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .connect_timeout(std::time::Duration::from_secs(1))
+        .build()
+        .unwrap();
+    let builder = client
+        .post(format!(
+            "http://{}/xmlrpc.cgi",
+            socket.local_addr().unwrap()
+        ))
+        .body("x");
+    let (attempts, result) = count_attempts(builder, Some(&reqwest::Method::POST), 1).await;
+    assert_eq!(attempts, 2);
+    assert!(matches!(result, Err(crate::error::BzrError::Http(ref e)) if e.is_connect()));
 }
