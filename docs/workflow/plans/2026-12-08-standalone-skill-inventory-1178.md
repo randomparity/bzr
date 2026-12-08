@@ -13,8 +13,7 @@ Tech stack: POSIX sh (shellcheck, `shfmt -i 2`), PowerShell 5.1 and 7, bash func
 Spec: `docs/workflow/specs/2026-12-08-standalone-skill-inventory-1178-design.md`.
 ADR: `docs/adr/0154-standalone-skill-inventory-from-payload.md`.
 
-This plan implements the recommended options P1-A, P2-A, P3-A. A different operator decision
-revises the affected task before the build.
+This plan implements the operator-selected options P1-A, P2-A, P3-A (2026-12-08).
 
 Expected implementation size: 300–420 changed lines (M) — ~60 install.sh, ~60 install.ps1,
 ~180 fixtures and assertions in two suites, ~40 compat/native/functional, ~30 docs.

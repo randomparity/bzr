@@ -2,11 +2,10 @@
 
 ## Status
 
-Proposed. The operator decides policy choices P1–P3 in the
+Accepted (2026-12-08). The operator selected P1-A, P2-A and P3-A in the
 [#1178 design](../workflow/specs/2026-12-08-standalone-skill-inventory-1178-design.md).
-This record states the recommended options. If accepted, it partly supersedes ADR
-0145: its clause that the standalone installers keep the six-core-skill selection
-no longer applies.
+This record partly supersedes ADR 0145: its clause that the standalone installers keep
+the six-core-skill selection no longer applies.
 
 ## Context
 
