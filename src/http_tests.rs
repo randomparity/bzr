@@ -539,3 +539,68 @@ async fn retry_budget_retries_connect_errors_for_unsafe_methods() {
     assert_eq!(attempts, 2);
     assert!(matches!(result, Err(crate::error::BzrError::Http(ref e)) if e.is_connect()));
 }
+
+/// The builder's URL buffer address — kept by a move, fresh in a `try_clone` — and the
+/// builder reassembled unchanged.
+fn url_address(builder: reqwest::RequestBuilder) -> (*const u8, reqwest::RequestBuilder) {
+    let (client, request) = builder.build_split();
+    let request = request.unwrap();
+    let address = request.url().as_str().as_ptr();
+    (
+        address,
+        reqwest::RequestBuilder::from_parts(client, request),
+    )
+}
+
+/// For each attempt, whether it sent the caller's builder rather than a copy.
+async fn attempts_sending_the_original(
+    builder: reqwest::RequestBuilder,
+    safe: bool,
+    retry_max: u32,
+) -> Vec<bool> {
+    let (original, builder) = url_address(builder);
+    let mut sent_original = Vec::new();
+    let _ = send_with_retry_budget(builder, safe, retry_max, async |request| {
+        let (address, request) = url_address(request);
+        sent_original.push(std::ptr::eq(address, original));
+        Ok(request.send().await?)
+    })
+    .await;
+    sent_original
+}
+
+#[tokio::test]
+async fn retry_budget_zero_sends_the_callers_builder_not_a_copy() {
+    let server = always_503().await;
+    for (verb, safe) in [(reqwest::Method::GET, true), (reqwest::Method::POST, false)] {
+        let builder = reqwest::Client::new().request(verb, server.uri());
+        assert_eq!(
+            attempts_sending_the_original(builder, safe, 0).await,
+            [true]
+        );
+    }
+}
+
+#[tokio::test]
+async fn retry_budget_copies_only_attempts_that_may_be_replayed() {
+    let server = always_503().await;
+    let get = reqwest::Client::new().get(server.uri());
+    assert_eq!(
+        attempts_sending_the_original(get, true, 2).await,
+        [false, false, true]
+    );
+    // A 503 never replays a write, but a connect error could, so its first attempt copies.
+    let post = reqwest::Client::new().post(server.uri());
+    assert_eq!(attempts_sending_the_original(post, false, 2).await, [false]);
+}
+
+#[tokio::test]
+async fn retry_budget_sends_an_uncloneable_request_once() {
+    let server = always_503().await;
+    let body = reqwest::Body::wrap(reqwest::Body::from("fixture"));
+    let builder = reqwest::Client::new().get(server.uri()).body(body);
+    assert!(builder.try_clone().is_none());
+    let (attempts, result) = count_attempts(builder, true, 2).await;
+    assert_eq!(attempts, 1);
+    assert_eq!(result.unwrap().status(), 503);
+}
