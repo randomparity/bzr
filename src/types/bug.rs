@@ -9,6 +9,7 @@ use super::flag::Flag;
 mod adjacency;
 mod fields;
 mod links;
+mod normalized_search;
 mod payload;
 mod search;
 
@@ -19,6 +20,7 @@ pub use fields::{
     field_selected, partition_include, selected_custom_detail_fields, selected_keys, BugField,
     ColumnSpec, SelectedBugField, BUG_FIELDS,
 };
+pub(crate) use normalized_search::force_id_fields;
 
 pub use links::{
     BugLink, BugLinksNode, LinkRelation, LINKS_ID_CHUNK, LINKS_INCLUDE_FIELDS, LINKS_MAX_NODES,

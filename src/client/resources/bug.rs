@@ -6,8 +6,8 @@ use crate::client::{encode_path, BugzillaClient};
 use crate::error::{BzrError, Result, BUGZILLA_INTERNAL_ERROR};
 use crate::http::XMLRPC_FALLBACK_TIMEOUT;
 use crate::types::bug::{
-    partition_filters, Bug, BugLinksNode, CreateBugParams, HistoryEntry, SearchParams,
-    UpdateBugParams, BUG_SEARCH_DEFAULT_FIELDS, FIELD_MAPPINGS, LINKS_ID_CHUNK,
+    force_id_fields, partition_filters, Bug, BugLinksNode, CreateBugParams, HistoryEntry,
+    SearchParams, UpdateBugParams, BUG_SEARCH_DEFAULT_FIELDS, FIELD_MAPPINGS, LINKS_ID_CHUNK,
     LINKS_INCLUDE_FIELDS,
 };
 use crate::types::transport::ApiMode;
@@ -17,42 +17,6 @@ const BUG_VIEW_DEFAULT_FIELDS: &str =
     assigned_to,qa_contact,priority,severity,creation_time,last_change_time,creator,\
     url,whiteboard,keywords,alias,see_also,blocks,depends_on,cc,op_sys,platform,deadline,\
     target_milestone,groups,estimated_time,remaining_time,flags";
-
-/// Ensure `id` is present in an include list and absent from an exclude list,
-/// so the non-defaulted `Bug.id` always deserializes. `None` include is left
-/// as-is (the search sinks inject `BUG_SEARCH_DEFAULT_FIELDS`, which leads with
-/// `id`). Returns owned strings only when a change is needed.
-fn force_id_fields(
-    include: Option<&str>,
-    exclude: Option<&str>,
-) -> (Option<String>, Option<String>) {
-    let has_id = |list: &str| list.split(',').any(|t| t.trim().eq_ignore_ascii_case("id"));
-
-    let include = include.map(|list| {
-        if has_id(list) {
-            list.to_string()
-        } else {
-            format!("id,{list}")
-        }
-    });
-
-    let exclude = exclude.and_then(|list| {
-        if !has_id(list) {
-            return Some(list.to_string());
-        }
-        let kept: Vec<&str> = list
-            .split(',')
-            .filter(|t| !t.trim().eq_ignore_ascii_case("id"))
-            .collect();
-        if kept.is_empty() {
-            None
-        } else {
-            Some(kept.join(","))
-        }
-    });
-
-    (include, exclude)
-}
 
 #[derive(Deserialize)]
 struct BugLinksResponse {
