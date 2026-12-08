@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (pending the operator's compatibility decision on #1074)
+Accepted (operator accepted the compatibility change on #1074, 2026-12-08)
 
 ## Context
 
@@ -32,7 +32,9 @@ shell runs and nothing is expanded: `$VAR`, `%VAR%`, `~`, globs and `| ; & < >` 
   is empty is rejected as an input error (exit 7) before the draft is created. The C runtime
   accepts an unterminated quote; rejecting it is a deliberate deviation.
 - An unset or non-Unicode `EDITOR` still selects `vi`. A spawn failure stays I/O exit 6 and an
-  unsuccessful editor exit stays input exit 7.
+  unsuccessful editor exit stays input exit 7. When the value split into more than one word, the
+  spawn-failure message also names the program word and says to quote a program path that
+  contains spaces, so a formerly working unquoted spaced path fails with its remedy.
 
 ## Consequences
 
