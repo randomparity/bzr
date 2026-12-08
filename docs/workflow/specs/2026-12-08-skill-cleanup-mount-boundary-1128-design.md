@@ -59,7 +59,9 @@ shared by both scripts (criteria 2–3). No compatibility path is retained.
    - A POSIX mount (not Linux) that reports its parent's device ID — no portable metadata
      identifies it; recorded in ADR 0149.
    - Windows trees containing any directory reparse point are refused even when the link is
-     not a mount — the installer never writes one; refusal loses nothing.
+     not a mount — the installer never writes one; refusal loses nothing. This includes
+     cloud-sync placeholders: a skill inside such a folder cannot be replaced or uninstalled
+     in place until moved; the docs say so.
    - Stage and lock directories are not checked — the installer creates them privately.
 4. Covered elsewhere: activation, rollback, permissions (#1044, ADR 0118); inventory (#1080);
    archive and offline inventory (#1178); concurrent installers (maintainer).
@@ -98,6 +100,8 @@ shared by both scripts (criteria 2–3). No compatibility path is retained.
   the `/bin/sh` check through a reinstall, an uninstall and a quoted path under legacy passing.
 - Rust: `src/skills/mount_boundary_tests.rs` and `installer_tests.rs` (focused-test) —
   mountinfo parsing and decoding, walk predicate, injected inspect and discard outcomes.
+  Windows CI filters to `skills::installer::tests` and macOS CI runs no lib tests, so there
+  `mount_boundary` is exercised through `installer_tests` and the native scripts only.
 - Functional: `18c-skills-install.sh` reinstall over a nested managed tree (mount-free path).
   A real mount needs privileges the harness does not have (task-test-not-applicable for the
   boundary arm; covered by the fault tests above).
