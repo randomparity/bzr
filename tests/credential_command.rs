@@ -792,12 +792,19 @@ mod job_control {
         block_sigttou();
         let mut command = Command::new(env!("CARGO_BIN_EXE_bzr"));
         command.arg("whoami");
-        // SAFETY: setpgid and tcsetpgrp are async-signal-safe; SIGTTOU stays blocked from
-        // the parent's mask so the new group may take the terminal.
+        // SAFETY: setpgid, tcsetpgrp and sigprocmask are async-signal-safe. SIGTTOU stays
+        // blocked from the parent's mask until the new group owns the terminal; bzr then
+        // starts with the default mask, as a shell would leave it.
         unsafe {
             command.pre_exec(|| {
                 process::setpgid(None, None)?;
                 tcsetpgrp(BorrowedFd::borrow_raw(0), process::getpid())?;
+                let mut set = std::mem::zeroed();
+                libc::sigemptyset(&raw mut set);
+                libc::sigaddset(&raw mut set, libc::SIGTTOU);
+                if libc::sigprocmask(libc::SIG_UNBLOCK, &raw const set, std::ptr::null_mut()) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
                 Ok(())
             });
         }
