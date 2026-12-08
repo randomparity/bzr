@@ -447,19 +447,22 @@ def rebuild(runtime, sidecar, stage):
         native = native_release(root, root / "target" / "bzr-compare-native", source)
         # A fresh inode preserves macOS executable-signature validity.
         copy_executable(native, host)
-        expected = version_of(host)
+        expected = checked_version(
+            host, "the native build of this checkout", "fix its error above and rerun"
+        )
         if not expected.endswith(f" ({revision[:8]})"):
             raise ValueError(
-                f"{host} does not identify checkout {revision[:8]}; rebuild the native release"
+                f"the native build of this checkout reports {expected!r}, not revision "
+                f"{revision[:8]}; check the Cargo configuration for a stale target, then rerun"
             )
         linux_release(runtime, sidecar, root, source, revision, stage / "sidecar-bzr")
     return expected
 
 
-def selected_version(selected, candidate):
-    """Report a host failure against the operator's path, not the staged copy."""
+def checked_version(binary, subject, remedy):
+    """Report a host failure against the operator's subject, not the staged copy."""
     try:
-        return version_of(candidate)
+        return version_of(binary)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         if isinstance(error, OSError):
             reason = error.strerror
@@ -467,14 +470,18 @@ def selected_version(selected, candidate):
             reason = exit_reason(error.returncode)
         else:
             reason = "no bzr version string"
-        remedy = selection_remedy(
-            "select a bzr executable built for this host, or unset BZR_COMPARE_BIN to use "
-            "the checkout build",
-            "fix the checkout build's error above and rerun make release",
-        )
         raise ValueError(
-            f"{selected} did not report a bzr version on this host ({reason}); {remedy}"
+            f"{subject} did not report a bzr version on this host ({reason}); {remedy}"
         ) from None
+
+
+def selected_version(selected, candidate):
+    remedy = selection_remedy(
+        "select a bzr executable built for this host, or unset BZR_COMPARE_BIN to use "
+        "the checkout build",
+        "fix the checkout build's error above and rerun make release",
+    )
+    return checked_version(candidate, selected, remedy)
 
 
 def prepare(runtime, sidecar, stage, selected):
@@ -483,9 +490,14 @@ def prepare(runtime, sidecar, stage, selected):
     linux = stage / "sidecar-bzr"
     ready = stage / "ready"
     if ready.exists():
-        expected = version_of(host)
-        if sidecar_probe(runtime, sidecar, linux) != ["version", expected]:
-            raise ValueError(f"staged bzr failed the version check inside {sidecar}")
+        stale = f"the staged comparison executables are stale; remove {stage} and rerun"
+        expected = checked_version(host, "the staged host executable", stale)
+        result = sidecar_probe(runtime, sidecar, linux)
+        if result != ["version", expected]:
+            raise ValueError(
+                f"the staged sidecar executable reported {result[1]!r} inside {sidecar}, "
+                f"expected {expected!r}; {stale}"
+            )
         return
     candidate = stage / "selected-bzr"
     copy_executable(selected, candidate)
@@ -509,12 +521,16 @@ def prepare(runtime, sidecar, stage, selected):
     if kind == "incompatible":
         expected = rebuild(runtime, sidecar, stage)
         kind, result = sidecar_probe(runtime, sidecar, linux)
+        subject = "the Linux build of this checkout"
+        remedy = "fix the builder diagnostics above, then rerun"
     else:
         candidate.rename(host)
         copy_executable(host, linux)
+        subject = selected
+        remedy = "select an executable that reports the same version in both locations"
     if (kind, result) != ("version", expected):
         raise ValueError(
-            f"{sidecar} executable reported {result!r}; expected {expected!r}"
+            f"{subject} reported {result!r} inside {sidecar}, expected {expected!r}; {remedy}"
         )
     ready.touch(mode=0o600, exist_ok=False)
 

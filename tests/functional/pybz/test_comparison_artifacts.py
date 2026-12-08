@@ -743,6 +743,46 @@ class SelectionTests(unittest.TestCase):
         self.native.assert_not_called()
         self.linux.assert_not_called()
 
+    def test_version_mismatch_in_sidecar_names_operator_path(self):
+        self.probe.return_value = ["version", "bzr 0.0 (other)"]
+        with self.assertRaisesRegex(
+            ValueError, "same version in both locations"
+        ) as caught:
+            self.prepare()
+        self.assertIn(str(self.selected), str(caught.exception))
+        self.assertFalse((self.stage / "ready").exists())
+
+    def test_linux_build_mismatch_names_checkout_build(self):
+        self.probe.side_effect = [["incompatible", ""], ["version", "bzr 0.0 (other)"]]
+        with self.assertRaisesRegex(
+            ValueError,
+            "the Linux build of this checkout reported .*builder diagnostics",
+        ):
+            self.prepare()
+
+    def test_native_build_without_version_names_checkout_build(self):
+        self.probe.return_value = ["incompatible", ""]
+        self.reference.write_text("#!/bin/sh\nexit 3\n")
+        with self.assertRaisesRegex(
+            ValueError, "native build of this checkout did not report .*exit status 3"
+        ) as caught:
+            self.prepare()
+        self.assertNotIn("host-bzr", str(caught.exception))
+        self.linux.assert_not_called()
+
+    def test_stale_ready_stage_names_remedy(self):
+        self.probe.return_value = ["version", self.version]
+        self.prepare()
+        self.probe.return_value = ["version", "bzr 0.0 (other)"]
+        with self.assertRaisesRegex(ValueError, "stale; remove .* and rerun") as caught:
+            self.prepare()
+        self.assertIn("bzr 0.0 (other)", str(caught.exception))
+        (self.stage / "host-bzr").write_text("#!/bin/sh\nexit 4\n")
+        with self.assertRaisesRegex(
+            ValueError, "staged host executable did not report"
+        ):
+            self.prepare()
+
     def test_host_incompatible_selection_names_operator_path(self):
         os.environ["BZR_COMPARE_BIN"] = str(self.selected)
         self.selected.write_bytes(b"foreign machine code")
