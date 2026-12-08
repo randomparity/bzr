@@ -3,7 +3,7 @@
 Status: design under review. Three policy choices (P1–P3 below) await an operator
 decision; each lists its options and the recommended one. The rest of the design
 assumes the recommended options. Decision record:
-[ADR 0152](../../adr/0152-standalone-skill-inventory-from-payload.md).
+[ADR 0154](../../adr/0154-standalone-skill-inventory-from-payload.md).
 
 ## Problem
 
@@ -28,7 +28,7 @@ v0.8.2 silently drops `bzr-dry-run-confirm` and `bzr-release-tracking`.
 Every tagged payload root contains only skill directories, each with a `SKILL.md`.
 
 ADR 0145 records that the standalone installers keep the six-core selection. ADR
-0152 partly supersedes that clause.
+0154 partly supersedes that clause.
 
 ## Scope
 

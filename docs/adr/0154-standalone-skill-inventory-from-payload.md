@@ -1,4 +1,4 @@
-# ADR 0152: Standalone installers take their skill inventory from the payload
+# ADR 0154: Standalone installers take their skill inventory from the payload
 
 ## Status
 
