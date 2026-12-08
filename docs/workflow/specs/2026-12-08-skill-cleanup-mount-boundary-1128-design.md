@@ -25,7 +25,8 @@ device ID differs from the root's, or a Windows directory reparse point below th
 | `install.ps1` | same two outcomes and messages | same |
 | `bzr skills install` | `Transaction::inspect` and `preflight_destination` refuse (`DataIntegrity`, exit 10) | `discard_aside` warning naming the aside; command succeeds |
 
-`<reason>` is `'<path>' is on another mount` or the error that stopped the check. The
+`<reason>` is `'<path>' is on another mount` (a Linux mount point found by the shell check is
+shown octal-escaped as in `mountinfo`) or the error that stopped the check. The
 replacement transition table (`tools/generate-skill-replacement.py` `EDGES`) is unchanged.
 
 Components:
@@ -35,7 +36,7 @@ Components:
   could not complete. Linux reads `TABLE` (field 5, octal-escaped) and walks device IDs; other
   systems walk device IDs with `stat -c %d` or `stat -f %d`, whichever the host accepts.
 - The generator embeds it in `install.sh` (called with `"$MOUNT_TABLE"`, a global set to
-  `/proc/self/mountinfo`) and in `install.ps1` as `Get-MountBoundaryProgram`, run with `/bin/sh`
+  `/proc/self/mountinfo`) and in `install.ps1` as `Get-MountBoundaryProgram`, run with `/bin/sh -s`
   on non-Windows. `Find-MountBoundary` in `install.ps1` walks reparse points on Windows.
 - `src/skills/mount_boundary.rs` — `find(root) -> io::Result<Option<PathBuf>>` with the same
   rule; `FileOperations::mount_boundary` defaults to it so tests inject outcomes.
@@ -69,7 +70,8 @@ shared by both scripts (criteria 2–3). No compatibility path is retained.
   added — `/proc/self/mountinfo` text read by the shell and Rust checks.
 - Actor model: the local operator and other processes of the same user; trust is placed in the
   kernel's mount table and `stat`.
-- Controls: mount table paths are compared after decoding only; names never reach a command
+- Controls: the shell compares mount table paths in the kernel's escaped form and reports them
+  escaped; Rust decodes before comparing; names never reach a command
   line except as quoted arguments; an unreadable table or failed walk refuses or retains.
 - Out of scope: another user racing the walk (destination is private, ADR 0118).
 
