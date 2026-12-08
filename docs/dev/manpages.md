@@ -42,9 +42,61 @@ archive pages without running the generator.
 
 `xtask/Cargo.toml` disables default features on its `bzr` dependency, so
 manpage generation does not require the keyring backends. Its rendering and
-error-reporting dependencies (`clap_mangen` and `anyhow`) belong to this
+error-reporting dependencies (`clap_mangen` and `anyhow`), and the
+record hashing and staging dependencies (`sha2` and `tempfile`), belong to this
 separate package rather than the root package's production dependencies.
 The workspace still shares one lockfile.
+
+## Output ownership
+
+Generation reconciles each output directory against a reserved record,
+`.bzr-manpages-v1`, written beside the pages
+([ADR 0144](../adr/0144-manpage-output-ownership-manifest.md)). It lists every
+page the generator installed, by exact basename, with the SHA-256 of the
+installed bytes. A page belongs to the generator only while that basename is
+spelled exactly so in the directory and its bytes still match the record.
+
+Each run renders into a private `.bzr-manpages-stage-*` directory inside the
+output directory, then checks before changing anything:
+
+- A page about to be written may be created when absent, or replaced when it
+  is a regular file matching its record. Anything else there -- an unrecorded
+  page (even a byte-identical one), an edited page, a link, a directory, or a
+  name that only resolves through a differently cased entry -- is a collision.
+  The run lists every collision and exits without changing any file.
+- A recorded page that is no longer generated is removed only when it is a
+  regular file matching its record. Otherwise it is left in place, reported as
+  `kept stale <name>`, and dropped from the record. Later runs ignore it
+  unless a command of that name is generated again, which makes it a collision.
+- A malformed, unreadable, linked, or non-regular record halts the run.
+- Files that are neither recorded nor generated are never inspected.
+
+Pages are then renamed into place, proven stale pages removed, and the new
+record renamed into place last. The output directory belongs to whoever runs
+the generator: run one generation at a time, and do not edit the record.
+Ownership proves matching content at a recorded name, not who wrote it.
+
+### First run on an existing directory
+
+A directory written before the record existed has no record, so its pages are
+collisions. Move the whole old directory aside (`mv man man.old`) or pass a
+fresh `--out`, then rerun. Stale pages that were never recorded are not removed
+automatically, so for a clean distribution from an existing checkout, generate
+into a fresh directory.
+
+### Interrupted runs
+
+There is no multi-file transaction. Until the final record rename the previous
+record (or its absence) stays authoritative, and a run that fails part-way
+names the operation and path. Rerun the same command:
+
+- If only stale pages had been removed, the rerun completes.
+- If a new or replaced page had already been installed, the rerun reports it
+  as a collision. Move the named pages aside, or generate into a fresh
+  directory, and rerun.
+- A killed run can leave a `.bzr-manpages-stage-*` directory; no run deletes
+  it. Remove it by hand. Package and release globs select only `*.1` files, so
+  neither it nor the record is shipped.
 
 ## Ownership comparison and decision
 
