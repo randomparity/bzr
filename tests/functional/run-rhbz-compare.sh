@@ -3,6 +3,7 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
+source "$SCRIPT_DIR/compare-lib.sh"
 source "$SCRIPT_DIR/compare-sha256.sh"
 comparison_sha256_tool >/dev/null
 [[ $BZ_VERSION == rhbz ]] || { echo "ERROR: requires BZR_BZ_VERSION=rhbz" >&2; exit 2; }

@@ -7,6 +7,8 @@ set -euo pipefail
 PYBZ_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tests/functional/lib.sh
 source "$PYBZ_DIR/../lib.sh"
+# shellcheck source=tests/functional/compare-lib.sh
+source "$PYBZ_DIR/../compare-lib.sh"
 # Captured fixture verdicts must be identical on a terminal and in CI.
 GREEN='' RED='' YELLOW='' CYAN='' RESET=''
 
@@ -1572,6 +1574,46 @@ run_namespace_proxy_helper_fixture() (
         return 1
     fi
 )
+# Ordinary functional runners source only lib.sh; comparison consumers add compare-lib.sh.
+run_comparison_library_boundary_fixture() {
+    local functional_dir
+    local common_defined
+    local comparison_defined
+    local -a moved=(
+        PYBZ_RUNTIME RESOURCE_GAP_ELIGIBLE RESOURCE_GAP_FILE RESOURCE_SERVER
+        RESOURCE_MEMBERSHIPS expect_gap run_bzr_in_pybz pybz_image_name pybz_sidecar_name
+        pybz_home_volume_name pybz_sidecar_start pybz_auth_cache_clear pybz_sidecar_stop
+        pybz_stage_proxy _pybz_proxy_pid_alive pybz_proxy_start pybz_proxy_stop
+        pybz_redhat_alias_install _run_pybz_command run_pybz run_pybz_adapter
+        pybz_write_api_key_identity_request resource_init resource_membership_record
+        resource_membership_clear resource_membership_cleanup resource_name_is_safe
+        resource_capture_bzr resource_bzr resource_pybz resource_positive_id
+        resource_require_positive_id resource_equal resource_gap_reset resource_gap_allow
+        resource_expect_gap seed_comparison_attachment_flag_type
+    )
+    # shellcheck disable=SC2016 # The child shell expands its own positional parameters.
+    local list_defined='
+        for library in "${@:2:$1}"; do source "$library" >/dev/null; done
+        shift "$(($1 + 1))"
+        for name; do
+            if declare -F "$name" >/dev/null || declare -p "$name" >/dev/null 2>&1; then
+                printf "%s\n" "$name"
+            fi
+        done'
+
+    functional_dir=$(cd "$PYBZ_DIR/.." && pwd)
+    common_defined=$(bash -c "$list_defined" _ 1 "$functional_dir/lib.sh" "${moved[@]}")
+    if [[ -n $common_defined ]]; then
+        printf 'common functional library defines comparison helpers:\n%s\n' \
+            "$common_defined" >&2
+        return 1
+    fi
+    comparison_defined=$(bash -c "$list_defined" _ 2 "$functional_dir/lib.sh" \
+        "$functional_dir/compare-lib.sh" "${moved[@]}")
+    assert_equals "$(printf '%s\n' "${moved[@]}")" "$comparison_defined" \
+        "comparison library definitions"
+}
+
 run_adapter_staging_cleanup_fixture() (
     local fixture_root
     local residue
@@ -4175,6 +4217,7 @@ run_auth_config_tls_phase_fixture
 run_parity_report_fixture
 run_sidecar_stop_failure_fixture
 run_namespace_proxy_helper_fixture
+run_comparison_library_boundary_fixture
 run_adapter_staging_cleanup_fixture
 run_comment_phase_fixture
 run_attachment_seed_fixture

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Compare bzr with python-bugzilla against one real Bugzilla instance.
-# SC1091: lib.sh is resolved from the computed script directory.
+# SC1091: lib.sh and compare-lib.sh are resolved from the computed script directory.
 # SC2317/SC2329: cleanup is invoked through the EXIT trap.
 # shellcheck disable=SC1090,SC1091,SC2034,SC2043,SC2317,SC2329
 set -euo pipefail
@@ -9,6 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 source "$SCRIPT_DIR/lib.sh"
+source "$SCRIPT_DIR/compare-lib.sh"
 source "$SCRIPT_DIR/compare-sha256.sh"
 comparison_sha256_tool >/dev/null
 
