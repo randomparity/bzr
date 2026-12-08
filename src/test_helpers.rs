@@ -31,6 +31,15 @@ impl<'a> ScopedEditor<'a> {
         Self { previous, lock }
     }
 
+    /// Point `EDITOR` at one fixture program, quoted as a single native word (ADR 0150).
+    pub(crate) fn program(
+        lock: &'a tokio::sync::MutexGuard<'static, ()>,
+        program: &std::path::Path,
+    ) -> Self {
+        let value = editor_value(&program.to_string_lossy());
+        Self::replace(lock, Some(std::ffi::OsStr::new(&value)))
+    }
+
     fn write(_lock: &tokio::sync::MutexGuard<'_, ()>, value: Option<&std::ffi::OsStr>) {
         // SAFETY: The borrowed ENV_LOCK guard serializes participating fixtures
         // throughout installation and restoration, as required by ADR-0002.
@@ -48,6 +57,16 @@ impl<'a> ScopedEditor<'a> {
 impl Drop for ScopedEditor<'_> {
     fn drop(&mut self) {
         Self::write(self.lock, self.previous.as_deref());
+    }
+}
+
+/// Quote `program` as one `EDITOR` word in the native grammar (ADR 0150).
+#[cfg(test)]
+pub(crate) fn editor_value(program: &str) -> String {
+    if cfg!(windows) {
+        format!("\"{program}\"")
+    } else {
+        format!("'{}'", program.replace('\'', r"'\''"))
     }
 }
 

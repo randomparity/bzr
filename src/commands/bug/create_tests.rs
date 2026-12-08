@@ -1555,7 +1555,7 @@ async fn run_editor_flow_returns_parsed_editor_output() {
     let lock = crate::ENV_LOCK.lock().await;
 
     let (_script_dir, script) = install_fake_editor();
-    let _editor = crate::test_helpers::ScopedEditor::replace(&lock, Some(script.as_os_str()));
+    let _editor = crate::test_helpers::ScopedEditor::program(&lock, &script);
 
     let merged = super::MergedFields {
         product: "Prod".into(),

@@ -60,6 +60,12 @@ fn install_fake_editor(contents: &str) -> (tempfile::TempDir, PathBuf) {
     (dir, script)
 }
 
+/// Parse a fixture program path, quoted as one word, with the native grammar.
+fn native_command(program: &std::path::Path) -> super::EditorCommand {
+    let value = crate::test_helpers::editor_value(program.to_str().unwrap());
+    super::parse_editor(&value, super::Grammar::NATIVE).unwrap()
+}
+
 #[cfg(unix)]
 #[test]
 fn fake_editor_executable_is_owner_only() {
@@ -89,7 +95,7 @@ printf '%s' "$1" > "$0.draft-path"
     );
     let (script_dir, script) = install_fake_editor(contents);
 
-    let _editor = crate::test_helpers::ScopedEditor::replace(&lock, Some(script.as_os_str()));
+    let _editor = crate::test_helpers::ScopedEditor::program(&lock, &script);
 
     let result = super::launch("initial body\n", "test launch", false).unwrap();
     let expected = if cfg!(windows) {
@@ -119,7 +125,7 @@ fn quiet_editor_preserves_stderr_and_edited_draft() {
         let script = "@echo off\r\necho stdout-marker\r\n1>&2 echo stderr-marker\r\n> \"%~1\" echo edited\r\n";
         let (_dir, editor) = install_fake_editor(script);
         let draft = super::create_tempfile("stream-test", "initial").unwrap();
-        let result = super::edit_file(editor.to_str().unwrap(), &draft, mode == "quiet").unwrap();
+        let result = super::edit_file(&native_command(&editor), &draft, mode == "quiet").unwrap();
         assert_eq!(result.trim_end(), "edited");
         return;
     }
@@ -153,8 +159,7 @@ fn launch_error_names_editor_command() {
     let lock = crate::ENV_LOCK.blocking_lock();
     let missing_editor =
         std::env::temp_dir().join(format!("bzr-missing-editor-{}", std::process::id()));
-    let _editor =
-        crate::test_helpers::ScopedEditor::replace(&lock, Some(missing_editor.as_os_str()));
+    let _editor = crate::test_helpers::ScopedEditor::program(&lock, &missing_editor);
 
     let err = super::launch("initial\n", "test-missing-editor", false)
         .unwrap_err()
@@ -181,7 +186,7 @@ fn launch_propagates_editor_failure_as_input_validation() {
     );
     let (script_dir, script) = install_fake_editor(contents);
 
-    let _editor = crate::test_helpers::ScopedEditor::replace(&lock, Some(script.as_os_str()));
+    let _editor = crate::test_helpers::ScopedEditor::program(&lock, &script);
 
     let result = super::launch("initial\n", "test fail", false);
     let draft = std::fs::read_to_string(script_dir.path().join("editor.draft-path")).unwrap();
@@ -224,15 +229,191 @@ fn edit_file_reports_invalid_utf8_in_saved_draft() {
     std::fs::write(&draft, [0xff]).unwrap();
 
     #[cfg(unix)]
-    let editor = "true";
+    let editor = super::parse_editor("true", super::Grammar::NATIVE).unwrap();
     #[cfg(windows)]
     let (_script_dir, script) = install_fake_editor("@echo off\r\nexit /b 0\r\n");
     #[cfg(windows)]
-    let editor = script.to_str().unwrap();
-    let err = super::edit_file(editor, &draft, false).unwrap_err();
+    let editor = native_command(&script);
+    let err = super::edit_file(&editor, &draft, false).unwrap_err();
     assert!(matches!(&err, crate::error::BzrError::Io(cause)
         if cause.kind() == std::io::ErrorKind::InvalidData));
     let message = err.to_string();
     assert!(message.contains("failed to read editor temp file"));
     assert!(message.contains(&*draft.to_string_lossy()));
+}
+
+fn words(value: &str, grammar: super::Grammar) -> Vec<String> {
+    let command = super::parse_editor(value, grammar).unwrap();
+    std::iter::once(command.program)
+        .chain(command.args)
+        .collect()
+}
+
+#[test]
+fn posix_grammar_splits_without_expansion() {
+    for (value, expected) in [
+        ("vi", &["vi"][..]),
+        (" code\t--wait \n", &["code", "--wait"]),
+        ("'/opt/My Editor/ed' -n", &["/opt/My Editor/ed", "-n"]),
+        (
+            r#""/opt/My Editor/ed" "a b""#,
+            &["/opt/My Editor/ed", "a b"],
+        ),
+        (r"/opt/My\ Editor/ed", &["/opt/My Editor/ed"]),
+        ("ed '' x", &["ed", "", "x"]),
+        (r#"ed "q\"b\\c\$d\e\`""#, &["ed", r#"q"b\c$d\e`"#]),
+        (r"ed 'a\b' a\'b", &["ed", r"a\b", "a'b"]),
+        ("ed a\\\nb \"c\\\nd\"", &["ed", "ab", "cd"]),
+        ("ed a'b c'\"d\"", &["ed", "ab cd"]),
+        (
+            "ed $HOME ~ * %P% '|' ;",
+            &["ed", "$HOME", "~", "*", "%P%", "|", ";"],
+        ),
+        ("éditeur 'données brutes'", &["éditeur", "données brutes"]),
+    ] {
+        assert_eq!(words(value, super::Grammar::Posix), expected, "{value:?}");
+    }
+}
+
+#[test]
+fn windows_grammar_follows_c_runtime_rules() {
+    for (value, expected) in [
+        (r"C:\tools\ed.exe", &[r"C:\tools\ed.exe"][..]),
+        (
+            r#""C:\Program Files\Ed\ed.exe" -n"#,
+            &[r"C:\Program Files\Ed\ed.exe", "-n"],
+        ),
+        (r#"C:\Pro" "gram\ed.exe x"#, &[r"C:\Pro gram\ed.exe", "x"]),
+        (r#"C:\dir\"ed".exe"#, &[r"C:\dir\ed.exe"]),
+        ("ed \"a b\"\tc", &["ed", "a b", "c"]),
+        (r#"ed a\\\"b"#, &["ed", r#"a\"b"#]),
+        (r#"ed a\\"b c""#, &["ed", r"a\b c"]),
+        (r#"ed a\"b"#, &["ed", r#"a"b"#]),
+        (r"ed a\\b\", &["ed", r"a\\b\"]),
+        (r#"ed "a""b" """#, &["ed", r#"a"b"#, ""]),
+        (
+            "ed %P% $HOME ~ 'a b'",
+            &["ed", "%P%", "$HOME", "~", "'a", "b'"],
+        ),
+    ] {
+        assert_eq!(words(value, super::Grammar::Windows), expected, "{value:?}");
+    }
+}
+
+#[test]
+fn malformed_editor_values_are_input_errors() {
+    use super::Grammar::{Posix, Windows};
+    for (value, grammar) in [
+        ("", Posix),
+        (" \t\n", Posix),
+        ("'' -n", Posix),
+        ("'/opt/ed", Posix),
+        ("ed \"a", Posix),
+        ("ed a\\", Posix),
+        ("ed \"a\\", Posix),
+        ("", Windows),
+        (" \t", Windows),
+        (r#""" -n"#, Windows),
+        (r#""C:\ed.exe"#, Windows),
+        (r#"ed "a"#, Windows),
+        (r#"ed a\\"b"#, Windows),
+    ] {
+        let err = super::parse_editor(value, grammar).unwrap_err();
+        assert!(
+            matches!(&err, crate::error::BzrError::InputValidation { message, .. }
+                if message.contains(&format!("EDITOR value '{value}'"))
+                    && message.contains("quote a program path that contains spaces")),
+            "{value:?}: {err:?}"
+        );
+    }
+}
+
+#[test]
+fn editor_value_round_trips_a_fixture_path() {
+    let path = "/tmp/a b/it's";
+    let command = native_command(std::path::Path::new(path));
+    assert_eq!((command.program.as_str(), command.args.len()), (path, 0));
+}
+
+#[test]
+fn launch_passes_editor_arguments_before_draft() {
+    let lock = crate::ENV_LOCK.blocking_lock();
+    #[cfg(unix)]
+    let contents = concat!(
+        "#!/bin/sh\n",
+        "[ \"$#\" -eq 3 ] || exit 9\n",
+        "printf '[%s] [%s]' \"$1\" \"$2\" > \"$0.argv\"\n",
+        "printf 'edited\\n' > \"$3\"\n",
+    );
+    #[cfg(windows)]
+    let contents = concat!(
+        "@echo off\r\n",
+        "if not \"%~4\"==\"\" exit /b 9\r\n",
+        "> \"%~dp0editor.argv\" <nul set /p \"=[%~1] [%~2]\"\r\n",
+        "> \"%~3\" echo edited\r\n",
+    );
+    let (dir, script) = install_fake_editor(contents);
+    let quoted_words = if cfg!(windows) {
+        "\"two words\""
+    } else {
+        "'two words'"
+    };
+    let value = format!(
+        "{} --flag {quoted_words}",
+        crate::test_helpers::editor_value(script.to_str().unwrap())
+    );
+    let _editor =
+        crate::test_helpers::ScopedEditor::replace(&lock, Some(std::ffi::OsStr::new(&value)));
+
+    let edited = super::launch("initial\n", "test-argv", false).unwrap();
+
+    assert_eq!(edited.trim_end(), "edited");
+    let argv = std::fs::read_to_string(dir.path().join("editor.argv")).unwrap();
+    assert_eq!(argv, "[--flag] [two words]");
+}
+
+#[test]
+fn launch_rejects_malformed_editor_without_draft() {
+    let lock = crate::ENV_LOCK.blocking_lock();
+    let _editor =
+        crate::test_helpers::ScopedEditor::replace(&lock, Some(std::ffi::OsStr::new("\"vi")));
+
+    // This prefix makes draft creation fail with an I/O error (see
+    // `tempfile_create_error_names_temp_path`), so an input error proves the
+    // value was rejected before any draft was attempted.
+    let err = super::launch("initial\n", "missing-parent/test-malformed", false).unwrap_err();
+
+    assert!(
+        matches!(&err, crate::error::BzrError::InputValidation { message, .. }
+            if message.contains("unterminated quote")),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn launch_hints_quoting_when_a_spaced_path_fails_to_spawn() {
+    let lock = crate::ENV_LOCK.blocking_lock();
+    let missing = std::env::temp_dir()
+        .join(format!("bzr missing {}", std::process::id()))
+        .join("editor");
+    let value = missing.to_str().unwrap().to_owned();
+    let _editor =
+        crate::test_helpers::ScopedEditor::replace(&lock, Some(std::ffi::OsStr::new(&value)));
+
+    let err = super::launch("initial\n", "test-spaced-spawn", false).unwrap_err();
+
+    let message = err.to_string();
+    assert!(
+        matches!(err, crate::error::BzrError::Io(_)),
+        "spawn failure must stay I/O: {err:?}"
+    );
+    assert!(
+        message.contains(&format!("failed to launch editor '{value}'")),
+        "{message}"
+    );
+    assert!(message.contains(" as program '"), "{message}");
+    assert!(
+        message.contains("quote a program path that contains spaces"),
+        "{message}"
+    );
 }
