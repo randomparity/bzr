@@ -10,7 +10,7 @@ including the additional weekly prerequisite. The operator also adopted the boun
 [first-review corrections](https://github.com/randomparity/bzr/issues/1045#issuecomment-7397966632),
 including errno-preserving selector stat and verified macOS spool privacy before stdin.
 Prior code `968b8993` was unmergeable; its passing gates did not establish byte integrity.
-Exclusions stay #1044 installer, #1065 fixture classification and #1047 demos. ADR 0119 retains
+Exclusions stay #1044 installer, #1065 fixture classification and #1047 demos. ADR 0145 retains
 runtime ownership and delivery; ADRs 0018/0023 retain offline extraction and immutable publication.
 
 ## Evidence and selected boundary

@@ -109,7 +109,7 @@ Use the installed skill's absolute root and explicit interpreters as shown in it
 The compiled `bzr skills install` command provides the reporting programs; the operator provides
 these runtimes. Standalone installers retain six core skills and do not install reporting.
 Live collection requires Bugzilla connectivity; processing existing evidence does not need a checkout or download.
-[ADR 0119](../docs/adr/0119-embedded-reporting-runtime.md) records ownership and the retained
+[ADR 0145](../docs/adr/0145-embedded-reporting-runtime.md) records ownership and the retained
 offline delivery contract. `make skills-test` exercises the installed reporting runtimes from
 a fresh project outside the checkout, using local evidence at the Bugzilla boundary.
 
