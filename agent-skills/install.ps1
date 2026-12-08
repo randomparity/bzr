@@ -899,7 +899,7 @@ function Invoke-List {
                 Write-Output ("  {0,-18} present ({1})" -f $s, $iv)
             } elseif (-not $SkillsSrc -or -not (Test-Path -LiteralPath $SkillsSrc -PathType Container)) {
                 Write-Output ("  {0,-18} present (installed {1})" -f $s, $iv)
-            } elseif ($SkillsSrc -and (Test-Path -LiteralPath (Join-Path $SkillsSrc $s) -PathType Container)) {
+            } elseif (Test-Path -LiteralPath (Join-Path $SkillsSrc $s) -PathType Container) {
                 Write-Output ("  {0,-18} present, stale (installed {1}, source {2}) -- re-run install.ps1" -f $s, $iv, $cur)
             } else {
                 Write-Output ("  {0,-18} present (installed {1}, not in this payload)" -f $s, $iv)
