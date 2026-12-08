@@ -37,7 +37,7 @@ rejected.
 | [0028](0028-signed-metadata-sort-keys.md) | Model Bugzilla metadata sort keys as signed integers | Accepted |
 | [0029](0029-semantic-functional-test-ids.md) | Identify functional tests by phase and semantic slug | Accepted |
 | [0030](0030-dynamic-functional-test-container-ports.md) | Functional-test containers use runtime-assigned ports and checkout-scoped names | Accepted |
-| [0031](0031-compose-dependency-presentation-artifacts.md) | Compose dependency presentation artifacts through active capabilities | Accepted |
+| [0031](0031-compose-dependency-presentation-artifacts.md) | Compose dependency presentation artifacts through active capabilities | Accepted; partly superseded by [ADR-0151](0151-checkout-only-skill-test-assets.md) |
 | [0032](0032-operation-scoped-search-transport.md) | Resolve search transport once per operation | Accepted |
 | [0033](0033-share-lenient-deserialization-adapters.md) | Share lenient deserialization adapters by wire contract | Accepted |
 | [0034](0034-platform-naming-transition.md) | Use `platform` for Bugzilla's hardware field | Accepted |
@@ -99,8 +99,25 @@ rejected.
 | [0116](0116-attachment-list-metadata.md) | Request metadata for attachment lists | Accepted |
 | [0118](0118-generate-native-skill-replacement-flow.md) | Generate the skill installer replacement transaction | Proposed |
 | [0120](0120-config-tempfile-ownership.md) | Preserve config paths with one cleanup owner | Accepted |
+| [0121](0121-functional-phase-state.md) | Isolate functional phases in foreground Bash subshells | Accepted |
 | [0122](0122-quiet-output.md) | Scope quiet output to command writers and child stdout | Accepted |
 | [0123](0123-initial-rest-refusal.md) | Classify the first REST authentication refusal | Accepted |
+| [0130](0130-endpoint-bound-discovery.md) | Bind saved discovery observations to the configured endpoint | Accepted |
 | [0132](0132-rest-quicksearch-routing.md) | Route quicksearch through REST | Accepted |
 | [0133](0133-hybrid-user-create-single-dispatch.md) | Choose the user-create protocol before dispatch | Accepted |
 | [0135](0135-credential-helper-lifetime.md) | Own attached credential-helper descendants until lookup completes | Accepted |
+| [0137](0137-functional-proxy-port-allocation.md) | Allocate host functional proxy ports at bind time | Accepted |
+| [0139](0139-rest-alternate-auth-eligibility.md) | Limit alternate REST auth to one read using header auth | Accepted |
+| [0140](0140-gate-package-publication-on-release-verification.md) | Gate package publication on the verified release | Accepted |
+| [0141](0141-skip-cached-probe-without-trust-decision.md) | Skip the cached TLS probe where it cannot change trust | Accepted |
+| [0142](0142-config-store-diagnostics.md) | Route config-store notices through tracing and classify OS failures as I/O | Accepted |
+| [0143](0143-external-bug-dry-run-preview.md) | Typed external-bug dry-run preview and schema_version 4.0.0 | Accepted |
+| [0144](0144-manpage-output-ownership-manifest.md) | Manpage output ownership manifest | Accepted |
+| [0145](0145-embedded-reporting-runtime.md) | Retain reporting runtimes with their installed skills | Accepted; partly superseded by [ADR-0154](0154-standalone-skill-inventory-from-payload.md) |
+| [0147](0147-shared-http-transport-policy.md) | Share the HTTP transport policy between REST and XML-RPC | Accepted |
+| [0148](0148-credential-helper-job-control.md) | Credential helpers follow the invoking shell's job control | Accepted |
+| [0149](0149-skill-cleanup-mount-boundary.md) | Stop skill directory cleanup at mount boundaries | Accepted |
+| [0150](0150-editor-argv-grammar.md) | Editor values use a per-platform argv grammar without a shell | Accepted |
+| [0151](0151-checkout-only-skill-test-assets.md) | Keep skill test assets in the checkout | Accepted |
+| [0153](0153-xmlrpc-replay-safety-by-method-name.md) | Key XML-RPC replay safety on the XML-RPC method name | Accepted |
+| [0154](0154-standalone-skill-inventory-from-payload.md) | Standalone installers take their skill inventory from the payload | Accepted |
