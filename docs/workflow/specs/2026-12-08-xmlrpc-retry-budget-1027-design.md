@@ -9,9 +9,12 @@ the XML-RPC half that [ADR 0147](../../adr/0147-shared-http-transport-policy.md)
 At main `2159ac2a` the global `--retry <N>` budget reaches only REST. `BugzillaClient` stores
 `retry_max` (`src/client/mod.rs:131`) and REST sends run `crate::http::send_with_retry_budget`
 (`src/client/transport.rs:136`). `XmlRpcClient` (`src/xmlrpc/protocol/client.rs:9`) has no
-budget, and `send_call` sends once (`client.rs:78-83`, comment "XML-RPC retries are #1027's
-decision"). So `--api xmlrpc`, `api_mode = "xmlrpc"`, and Hybrid XML-RPC-first reads
-(`comment`, `attachment`, `group`) ignore `--retry`.
+budget, and `send_call` sends once (`client.rs:74-81`, comment "XML-RPC retries are #1027's
+decision"). So every XML-RPC call ignores `--retry`, whatever the API mode: XML-RPC mode,
+Hybrid in either fallback direction (XML-RPC-first `comment`/`attachment`; REST-first `bug
+view`, `group`, `login`/`logout`, the structured-search fallback), and XML-RPC-only operations
+in REST mode (`bug tag`, `component update`, `bug external-bug`, the `Group.get` 32610
+fallback).
 
 Every XML-RPC call is an HTTP POST. The shared loop decides replay safety from the HTTP method
 (`method.is_some_and(Method::is_safe)`, `src/http.rs:260`), so passing XML-RPC's POST would make
@@ -40,17 +43,21 @@ its replay-safety input protocol-neutral and gives XML-RPC a caller of it.
    `User.logout`, and any method added later) is unsafe: it retries only a connect error, the
    REST rule for POST/PUT.
 4. **Strict calls** [criterion 3]. `send_call(.., require_success = true)` (reached only through
-   `call_strict`) passes budget `0`, whatever the instance's budget, so strict stays one attempt.
+   `call_strict`) keeps its direct single `send()` outside the loop, as ADR 0147 states. That
+   branch carries criterion 3; `strict_xmlrpc`'s unset budget is incidental.
 5. **Per-attempt work.** Each attempt builds nothing new: the XML body is a `String`, so
    `RequestBuilder::try_clone` succeeds and the same bytes are resent. The attempt logs the
    `safe_url` response line; the status check and `read_refused_body` run once, on the final
    response, exactly as today.
 6. **Docs** [criterion 5]. `docs/bzr-cli.md` `--retry` row and the paragraph after the global
-   flag table describe XML-RPC: read methods retry like REST GET; XML-RPC writes and strict
-   lookups retry only connect failures or nothing.
+   flag table describe XML-RPC in any API mode: read methods retry like REST GET; other
+   XML-RPC methods retry only connect failures; strict lookups never retry; the Hybrid search
+   fallback's retries stay inside its 8-second cap.
 
 Out of scope: `Bugzilla.version` and auth-detection probes (sent before a client exists, ADR
-0147); Hybrid fallback decisions (`is_transport_failure`) are unchanged.
+0147). Hybrid fallback predicates (`is_transport_failure`) are unchanged; the Hybrid
+structured-search fallback keeps its 8-second `XMLRPC_FALLBACK_TIMEOUT` cap, which now bounds
+that call's retries too (failure model, entry 3).
 
 ## Failure model
 
@@ -64,8 +71,13 @@ Out of scope: `Bugzilla.version` and auth-detection probes (sent before a client
 3. **Accepted failure classes**
    - connect-error replay of an XML-RPC write: same rule and same residual as REST POST
      (`should_retry_transport`, ADR 0147); a connect error precedes dispatch of that hop.
-   - Hybrid XML-RPC-first read that exhausts its budget then falls back to REST, which has its
-     own budget: up to `2 × (N + 1)` attempts, bounded by `N ≤ 10` and the backoff cap.
+   - a Hybrid read that exhausts one protocol's budget then falls back to the other, which has
+     its own budget: up to `2 × (N + 1)` attempts, bounded by `N ≤ 10` and the backoff cap.
+   - Hybrid structured-search fallback (REST returned no rows): its `Bug.search` retries run
+     inside the existing 8-second cap, so a backoff or `Retry-After` past the cap ends in the
+     existing "fallback timed out" warning and REST's empty answer (exit 0) where `--retry 0`
+     reports the XML-RPC status. Accepted: REST already answered authoritatively, the cap's
+     cap-out path predates this change, and the warning names it.
    - a read method missing from `READ_ONLY_METHODS` loses status retries (fails closed).
 4. **Covered elsewhere**
    - REST 429 policy — #1016 (closed); search normalization — #1002/#1053.

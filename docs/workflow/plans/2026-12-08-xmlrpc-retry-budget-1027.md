@@ -6,7 +6,7 @@ per [the spec](../specs/2026-12-08-xmlrpc-retry-budget-1027-design.md) and
 
 Architecture: `crate::http::send_with_retry_budget` takes `safe: bool`; REST derives it from
 `Method::is_safe`, `XmlRpcClient::send_call` from a closed read-method allow-list, and a strict
-call passes budget 0. `BugzillaClient::new` hands its `retry_max` to the XML-RPC client.
+call keeps its direct single send outside the loop (ADR 0147). `BugzillaClient::new` hands its `retry_max` to the XML-RPC client.
 Tech stack: Rust 1.89, reqwest, tokio, wiremock; bash + python3 for the functional phase.
 
 Expected implementation size: 200–260 changed lines (M) — about 40 lines of production code
@@ -49,7 +49,8 @@ No caller migration beyond `send_with_retries` (the loop's only caller).
   passes today and must stay green (guards criterion 2); bite check: temporarily make `safe`
   `true` and observe 2 requests. Green: `make test-one T=xmlrpc_write_methods < /dev/null`.
 - Strict single attempt. Mode: focused-test. `xmlrpc_strict_call_ignores_the_retry_budget`;
-  bite check: pass `self.retry_max` for strict and observe 2 requests.
+  bite check: route the strict branch through the loop with `self.retry_max` and observe 2
+  requests.
 - Zero budget. Mode: focused-test. `xmlrpc_read_without_budget_sends_once`.
 - Client wiring. Mode: focused-test. `xmlrpc_get_group_honors_configured_retry_budget` in
   `group_tests.rs`; red today: `HttpStatus 503`; green:
@@ -111,28 +112,38 @@ fn budgeted_client(uri: &str, retry_max: u32) -> XmlRpcClient {
 
 ```rust
 let request = self.http.post(&url).header("Content-Type", "text/xml").body(body);
-// A strict call is one attempt; only a read method is safe to replay (ADR 0153).
-let (safe, retry_max) = if require_success {
-    (false, 0)
+// Strict callers stay outside the loop (ADR 0147); only a read is replayed (ADR 0153).
+let resp = if require_success {
+    send_logged(request).await?
 } else {
-    (READ_ONLY_METHODS.contains(&method), self.retry_max)
+    let safe = READ_ONLY_METHODS.contains(&method);
+    crate::http::send_with_retry_budget(request, safe, self.retry_max, send_logged).await?
 };
-let resp = crate::http::send_with_retry_budget(request, safe, retry_max, async |request| {
+```
+
+   with a private free function
+
+```rust
+async fn send_logged(request: reqwest::RequestBuilder) -> Result<reqwest::Response> {
     let resp = request.send().await?;
     tracing::debug!(url = crate::http::safe_url(resp.url()), status = %resp.status(),
         "XML-RPC response");
     Ok(resp)
-}).await?;
+}
 ```
+
+   (if the 1.89 compiler rejects the fn item as `AsyncFnMut`, pass
+   `async |request| send_logged(request).await`).
 
 6. `src/client/mod.rs`: `let mut xmlrpc = XmlRpcClient::new(..); xmlrpc.set_retry_max(retry_max);`
    and `self.xmlrpc.set_retry_max(n);` in the test-only `set_retry_max`.
 7. `src/http_tests.rs`: `count_attempts(builder, safe: bool, retry_max)`; GET cases pass `true`;
    the unsafe-503 test sends one POST with `false`; the connect-error test passes `false`.
-8. `docs/bzr-cli.md`: `--retry` row and the paragraph after the flag table state that XML-RPC
-   read methods (`Bug.get`, `Bug.search`, `Bug.comments`, `Bug.attachments`, `Group.get`,
-   `Bugzilla.extensions`) retry like REST GET; other XML-RPC methods retry only connect
-   failures; strict lookups never retry.
+8. `docs/bzr-cli.md`: `--retry` row and the paragraph after the flag table state that, in any
+   API mode, XML-RPC read methods (`Bug.get`, `Bug.search`, `Bug.comments`, `Bug.attachments`,
+   `Group.get`, `Bugzilla.extensions`) retry like REST GET; other XML-RPC methods retry only
+   connect failures; strict lookups never retry; the Hybrid search fallback's retries stay
+   inside its 8-second cap, after which the empty REST result is returned with a warning.
 9. Green: the focused commands above, then `make lint`; commit
    `fix(client): honor --retry for XML-RPC read calls`.
 
