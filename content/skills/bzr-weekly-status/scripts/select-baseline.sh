@@ -33,11 +33,13 @@ script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P) ||
 validator=$script_dir/validate-json.sh
 [ -f "$validator" ] && [ -r "$validator" ] || fail 4 validation-unavailable validator
 command -v jq >/dev/null 2>&1 || fail 4 validation-unavailable jq
-jq -n -L "$script_dir" 'include "report-contract"; true' >/dev/null 2>&1 ||
+# Pin owned includes to this directory so a caller's working directory cannot supply them.
+contract="include \"report-contract\" {search: $(jq -n --arg dir "$script_dir" '$dir')};" ||
   fail 4 validation-unavailable module
+jq -n "$contract true" >/dev/null 2>&1 || fail 4 validation-unavailable module
 
-jq -en -L "$script_dir" --argjson required "$required_fields" '
-  include "report-contract"; $required | field_set
+jq -en --argjson required "$required_fields" "$contract"'
+  $required | field_set
 ' >/dev/null 2>&1 || fail 2 invalid-input required-fields
 
 validate_bytes() {
@@ -50,8 +52,7 @@ validate_bytes() {
   *) fail 4 validation-unavailable "$2" ;;
   esac
   status=0
-  jq --stream -en -L "$script_dir" '
-    include "report-contract";
+  jq --stream -en "$contract"'
     reduce inputs as $event (true; . and ($event | permitted_stream_keys))
   ' -- "$1" >/dev/null 2>&1 || status=$?
   case "$status" in
@@ -66,8 +67,7 @@ validate_bytes() {
 validate_current() {
   status=0
   validate_bytes "$current" current
-  jq -se -L "$script_dir" --argjson required "$required_fields" '
-    include "report-contract";
+  jq -se --argjson required "$required_fields" "$contract"'
     one_document(.) | require_snapshot(.) | require_fields(.; $required) | true
   ' -- "$current" >/dev/null 2>&1 || status=$?
   case "$status" in
@@ -149,23 +149,38 @@ best_path=
 best_key=
 skipped='[]'
 for directory in "$runs"/* "$runs"/.[!.]* "$runs"/..?*; do
-  if [ ! -d "$directory" ]; then
-    [ ! -L "$directory" ] || [ -e "$directory" ] || fail 3 io-error run-target
+  lookup_status=0
+  lookup_path "$directory" directory || lookup_status=$?
+  case "$lookup_status" in
+  0) ;;
+  11)
+    [ ! -L "$directory" ] || fail 3 io-error run-target
     continue
-  fi
+    ;;
+  12) continue ;;
+  13) fail 3 io-error run-lookup ;;
+  *) fail 4 validation-unavailable run-lookup ;;
+  esac
   [ -x "$directory" ] || fail 3 io-error run-search
   candidate=$directory/snapshot.json
-  if [ ! -f "$candidate" ]; then
-    [ ! -L "$candidate" ] || [ -e "$candidate" ] || fail 3 io-error snapshot-target
+  lookup_status=0
+  lookup_path "$candidate" file || lookup_status=$?
+  case "$lookup_status" in
+  0) ;;
+  11)
+    [ ! -L "$candidate" ] || fail 3 io-error snapshot-target
     fail 2 invalid-input missing-snapshot
-  fi
+    ;;
+  12) fail 2 invalid-input missing-snapshot ;;
+  13) fail 3 io-error snapshot-lookup ;;
+  *) fail 4 validation-unavailable snapshot-lookup ;;
+  esac
   [ "$candidate" -ef "$current" ] && continue
   [ -r "$candidate" ] || fail 3 io-error snapshot-read
   validate_bytes "$candidate" snapshot
   status=0
-  result=$(jq -cs -L "$script_dir" --slurpfile current "$current" \
-    --argjson required "$required_fields" '
-      include "report-contract";
+  result=$(jq -cs --slurpfile current "$current" \
+    --argjson required "$required_fields" "$contract"'
       one_document(.) |
       (if unsupported_version then . else require_snapshot(.) end) as $old |
       {bad:incompatibilities($old; $current[0]; $required), created_at:$old.created_at}
