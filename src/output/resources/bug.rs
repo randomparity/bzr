@@ -705,9 +705,10 @@ pub(crate) struct BatchCreateResult {
 ///
 /// A plain **create** failure (the bug was never filed) serializes as just
 /// `{index, error}` — byte-for-byte the original shape. A **sub-step** failure
-/// (the bug was filed but its comment or an attachment POST failed) additionally
-/// carries `bug_id` (the filed bug, which also appears in
-/// [`BatchCreateResult::created`]), `step` (`"comment"`/`"attachment"`), and
+/// (the bug was filed but its comment POST, an attachment POST, or tagging its
+/// initial comment failed) additionally carries `bug_id` (the filed bug, which
+/// also appears in [`BatchCreateResult::created`]), `step`
+/// (`"comment"`/`"attachment"`/`"comment_tags"`), and
 /// `file` (the attachment filename, when applicable). The optional fields use
 /// `skip_serializing_if` so existing create-failure consumers are unaffected.
 #[derive(Debug, Serialize)]
@@ -736,8 +737,8 @@ impl CreateFailure {
     }
 
     /// A sub-step failure: the bug (`bug_id`) was filed but `step`
-    /// (`"comment"`/`"attachment"`) failed; `file` names the attachment when
-    /// applicable.
+    /// (`"comment"`/`"attachment"`/`"comment_tags"`) failed; `file` names the
+    /// attachment when applicable.
     pub fn sub_step(
         index: usize,
         bug_id: u64,

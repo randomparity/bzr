@@ -151,8 +151,9 @@ from pathlib import Path
 def run_after_config_change(command, config, replacement):
     with config.with_name("config.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        # The wait notice is a bzr=warn tracing event; pin the filter (ADR 0142).
         with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                              bufsize=0) as child:
+                              bufsize=0, env=dict(os.environ, RUST_LOG="bzr=warn")) as child:
             try:
                 notice = b"waiting for another bzr process"
                 pending = b""
@@ -193,9 +194,11 @@ with tempfile.TemporaryDirectory() as directory:
     # Check the config before a second probe can fill in any missing keys. One
     # valid cache hit below accounts for this single set of capability keys.
     saved = config.read_text()
-    for key in ("server_extensions", "server_extensions_url", "server_extensions_known"):
+    for key in ("server_extensions", "server_extensions_known"):
         if len(re.findall(rf"^{key}\s*=", saved, re.MULTILINE)) != 1:
             raise RuntimeError(f"expected exactly one stored {key}")
+    if "[servers.original.discovery]" not in saved:
+        raise RuntimeError("expected the capability answer in endpoint-bound discovery")
     if not re.search(r"^server_extensions\s*=\s*\[\s*\]", saved, re.MULTILINE):
         raise RuntimeError("expected an empty stock-server capability list")
     # The explicit original must hit its cache. The implicit default must still be

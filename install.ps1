@@ -116,8 +116,12 @@ try {
     if (-not $SkipSmoke) {
         try {
             & (Join-Path $BzrInstallDir 'bzr.exe') --version | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                throw "bzr --version exited with status $LASTEXITCODE"
+            }
         } catch {
             Write-Err "bzr installed at $BzrInstallDir\bzr.exe but failed to run: $_"
+            exit 7
         }
     }
 

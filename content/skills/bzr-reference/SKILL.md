@@ -59,12 +59,9 @@ acknowledgment option, and when `whoami` fails.
 
 ## Command groups
 
-The full surface (with one example each) is in `reference/commands.md`. The
-groups: `bug`, `comment`, `attachment`, `config`, `product`, `field`, `user`,
-`group`, `whoami`, `server`, `classification`, `component`, `template`, `query`,
-plus two local (no-network) top-level commands: `completion` (shell completion
-scripts) and `schema` (published JSON Schemas for `--json` output and
-`--from-json` input).
+See `reference/commands.md` for command groups and examples. It covers
+Bugzilla resources, named server authentication, and local commands such as
+`completion`, `schema`, and `skills install`.
 
 Surface facts agents get wrong:
 

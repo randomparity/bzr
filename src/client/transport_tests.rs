@@ -4,7 +4,9 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::client::test_helpers::{test_client, test_client_query_param};
+use crate::client::test_helpers::{
+    test_client, test_client_query_param, test_client_with_rest_alternate,
+};
 use crate::client::{BugzillaClientConfig, UserDetailLevel};
 use crate::types::transport::{ApiMode, AuthMethod};
 
@@ -195,50 +197,124 @@ fn alternate_auth_rejects_invalid_header_characters() {
     .unwrap();
 
     let builder = client.http.get(client.url("bug"));
-    let err = client.apply_alternate_auth(builder).unwrap_err();
+    let err = client
+        .apply_alternate_auth(builder, "bad\nkey")
+        .unwrap_err();
     assert!(err.to_string().contains("invalid header characters"));
 }
 
 #[tokio::test]
-async fn auth_fallback_header_to_query_param_on_401() {
+async fn rest_alternate_eligibility_header_read_keeps_the_original_error() {
     let mock = MockServer::start().await;
-    // Success response requires query param auth (registered first)
     Mock::given(method("GET"))
         .and(path("/rest/user"))
-        .and(query_param(
-            crate::bugzilla_auth::AUTH_QUERY_PARAM,
-            "test-key",
-        ))
-        .and(has_no_auth_header)
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "users": [{"id": 1, "name": "alice@example.com"}]
-        })))
-        .expect(1)
+        .respond_with(login_required())
         .mount(&mock)
         .await;
-    // First request returns 401. wiremock stable-sorts by priority and takes
-    // the FIRST match, so with equal priorities the first-registered mock wins;
-    // what separates these two is the auth matchers above, which the header
-    // attempt fails, not registration order.
+
+    let mut client = test_client(&mock.uri());
+    client.allow_rest_read_auth_alternate();
+    let error = client
+        .search_users("alice", UserDetailLevel::Basic)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, BzrError::Api { code: 410, .. }));
+    let requests = mock.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].headers.contains_key(AUTH_HEADER_NAME));
+    assert!(has_no_auth_query_param(&requests[0]));
+}
+
+#[tokio::test]
+async fn rest_alternate_eligibility_requires_client_opt_in() {
+    let mock = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/rest/user"))
-        .respond_with(ResponseTemplate::new(401).set_body_json(serde_json::json!({
-            "error": true,
-            "code": 410,
-            "message": "You must log in."
-        })))
-        .up_to_n_times(1)
+        .and(query_param(AUTH_QUERY_PARAM, "test-key"))
+        .respond_with(login_required())
         .expect(1)
         .mount(&mock)
         .await;
 
-    let client = test_client(&mock.uri());
-    let users = client
-        .search_users("alice", UserDetailLevel::Basic)
+    let error = test_client_query_param(&mock.uri())
+        .search_users("user", UserDetailLevel::Basic)
         .await
-        .unwrap();
-    assert_eq!(users.len(), 1);
-    assert_eq!(users[0].name.as_deref(), Some("alice@example.com"));
+        .unwrap_err();
+    assert!(matches!(error, BzrError::Api { code: 410, .. }));
+    assert_eq!(mock.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn rest_alternate_eligibility_requires_known_read_and_get_or_head() {
+    let mock = MockServer::start().await;
+    Mock::given(|_: &wiremock::Request| true)
+        .and(query_param(AUTH_QUERY_PARAM, "test-key"))
+        .respond_with(login_required())
+        .expect(4)
+        .mount(&mock)
+        .await;
+    Mock::given(method("HEAD"))
+        .and(wiremock::matchers::header(AUTH_HEADER_NAME, "test-key"))
+        .and(has_no_auth_query_param)
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let client = test_client_with_rest_alternate(&mock.uri());
+    let url = client.url("version");
+    let ordinary = client.apply_auth(client.http.get(&url));
+    assert!(client.send(ordinary).await.is_err());
+    for verb in [Method::POST, Method::OPTIONS] {
+        let request = client.apply_auth(client.http.request(verb, &url));
+        assert!(client.send_read(request).await.is_err());
+    }
+    let head = client.apply_auth(client.http.head(&url));
+    assert_eq!(client.send_read(head).await.unwrap().status(), 200);
+    assert_eq!(mock.received_requests().await.unwrap().len(), 5);
+}
+
+#[tokio::test]
+async fn rest_alternate_eligibility_keeps_a_non_replayable_request_single_send() {
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(query_param(AUTH_QUERY_PARAM, "test-key"))
+        .and(has_no_auth_header)
+        .respond_with(login_required())
+        .expect(1)
+        .mount(&mock)
+        .await;
+
+    let mut client = test_client_with_rest_alternate(&mock.uri());
+    client.set_retry_max(1);
+    let body = reqwest::Body::wrap(reqwest::Body::from("fixture"));
+    let builder = client.http.get(client.url("version")).body(body);
+    let request = client.apply_auth(builder);
+    assert!(request.try_clone().is_none());
+    let error = client.send_read(request).await.unwrap_err();
+
+    assert!(matches!(error, BzrError::Api { code: 410, message }
+        if message == "You must log in"));
+    assert_eq!(mock.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn rest_alternate_eligibility_session_operations_use_configured_auth() {
+    let _credentials = crate::bugzilla_auth::active_api_key_test_guard(None);
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(query_param(AUTH_QUERY_PARAM, "test-key"))
+        .respond_with(login_required())
+        .expect(2)
+        .mount(&mock)
+        .await;
+    let client = test_client_with_rest_alternate(&mock.uri());
+    let login = client
+        .login("user@example.com", "fixture-password", false)
+        .await;
+    assert!(matches!(login, Err(BzrError::Api { code: 410, .. })));
+    let logout = client.logout("fixture-token").await;
+    assert!(matches!(logout, Err(BzrError::Api { code: 410, .. })));
+    assert_eq!(mock.received_requests().await.unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -274,7 +350,7 @@ async fn auth_fallback_query_param_to_header_on_401() {
         .mount(&mock)
         .await;
 
-    let client = test_client_query_param(&mock.uri());
+    let client = test_client_with_rest_alternate(&mock.uri());
     let users = client
         .search_users("bob", UserDetailLevel::Basic)
         .await
@@ -284,63 +360,98 @@ async fn auth_fallback_query_param_to_header_on_401() {
 }
 
 #[tokio::test]
-async fn auth_fallback_retryable_status_uses_retry_budget() {
+async fn rest_alternate_once_survives_an_earlier_transient_retry() {
+    let mock = MockServer::start().await;
+    Mock::given(query_param(AUTH_QUERY_PARAM, "test-key"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "0"))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&mock)
+        .await;
+    Mock::given(query_param(AUTH_QUERY_PARAM, "test-key"))
+        .respond_with(login_required())
+        .expect(1)
+        .mount(&mock)
+        .await;
+    Mock::given(wiremock::matchers::header(AUTH_HEADER_NAME, "test-key"))
+        .and(has_no_auth_query_param)
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"users": []})))
+        .expect(1)
+        .mount(&mock)
+        .await;
+
+    let mut client = test_client_with_rest_alternate(&mock.uri());
+    client.set_retry_max(1);
+    let users = client
+        .search_users("fixture", UserDetailLevel::Basic)
+        .await
+        .unwrap();
+    assert!(users.is_empty());
+    let requests = mock.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(has_no_auth_header(&requests[0]));
+    assert!(has_no_auth_header(&requests[1]));
+    assert!(has_no_auth_query_param(&requests[2]));
+}
+
+#[tokio::test]
+async fn rest_alternate_once_after_retryable_status() {
+    assert_rest_alternate_spent(ResponseTemplate::new(429).insert_header("Retry-After", "0")).await;
+}
+
+#[tokio::test]
+async fn rest_alternate_once_after_pre_header_timeout() {
+    assert_rest_alternate_spent(
+        ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(3)),
+    )
+    .await;
+}
+
+async fn assert_rest_alternate_spent(alternate: ResponseTemplate) {
     let mock = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/rest/user"))
-        .and(query_param(
-            crate::bugzilla_auth::AUTH_QUERY_PARAM,
-            "test-key",
-        ))
+        .and(query_param(AUTH_QUERY_PARAM, "test-key"))
+        .and(query_param("match", "carol"))
         .and(has_no_auth_header)
-        .respond_with(
-            ResponseTemplate::new(429)
-                .insert_header("Retry-After", "0")
-                .set_body_string("slow down"),
-        )
-        .up_to_n_times(1)
-        .with_priority(1)
-        .mount(&mock)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/rest/user"))
-        .and(query_param(
-            crate::bugzilla_auth::AUTH_QUERY_PARAM,
-            "test-key",
-        ))
-        .and(has_no_auth_header)
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "users": [{"id": 3, "name": "carol@example.com"}]
-        })))
-        .with_priority(2)
-        .mount(&mock)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/rest/user"))
-        .and(wiremock::matchers::header(
-            crate::bugzilla_auth::AUTH_HEADER_NAME,
-            "test-key",
-        ))
-        .and(has_no_auth_query_param)
-        .respond_with(ResponseTemplate::new(401).set_body_json(serde_json::json!({
-            "error": true,
-            "code": 410,
-            "message": "You must log in."
-        })))
+        .respond_with(login_required())
         .expect(2)
-        .with_priority(3)
+        .mount(&mock)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/rest/user"))
+        .and(wiremock::matchers::header(AUTH_HEADER_NAME, "test-key"))
+        .and(query_param("match", "carol"))
+        .and(has_no_auth_query_param)
+        .respond_with(alternate)
         .mount(&mock)
         .await;
 
-    let mut client = test_client(&mock.uri());
-    client.set_retry_max(1);
-    let users = client
+    let mut client = BugzillaClient::new(BugzillaClientConfig {
+        base_url: &mock.uri(),
+        credential: Some("test-key"),
+        token: None,
+        auth_method: Some(AuthMethod::QueryParam),
+        api_mode: ApiMode::Rest,
+        email_hint: None,
+        server_name: "test",
+        tls_config: &crate::tls::TlsConfig::default(),
+        request_timeout: std::time::Duration::from_secs(1),
+        retry_max: 1,
+    })
+    .unwrap();
+    client.allow_rest_read_auth_alternate();
+    let error = client
         .search_users("carol", UserDetailLevel::Basic)
         .await
-        .unwrap();
+        .unwrap_err();
 
-    assert_eq!(users.len(), 1);
-    assert_eq!(users[0].name.as_deref(), Some("carol@example.com"));
+    assert!(matches!(error, BzrError::Api { code: 410, .. }));
+    let requests = mock.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(has_no_auth_header(&requests[0]));
+    assert!(has_no_auth_query_param(&requests[1]));
+    assert!(has_no_auth_header(&requests[2]));
 }
 
 #[tokio::test]
@@ -353,10 +464,11 @@ async fn auth_fallback_both_fail_returns_original_error() {
             "code": 410,
             "message": "You must log in."
         })))
+        .expect(2)
         .mount(&mock)
         .await;
 
-    let client = test_client(&mock.uri());
+    let client = test_client_with_rest_alternate(&mock.uri());
     let err = client
         .search_users("anyone", UserDetailLevel::Basic)
         .await
@@ -467,7 +579,7 @@ async fn non_401_errors_do_not_trigger_fallback() {
         .mount(&mock)
         .await;
 
-    let client = test_client(&mock.uri());
+    let client = test_client_with_rest_alternate(&mock.uri());
     let err = client
         .search_users("anyone", UserDetailLevel::Basic)
         .await
@@ -752,7 +864,7 @@ async fn auth_fallback_relays_a_policy_refusal_from_the_retried_body() {
     )
     .await;
 
-    let client = test_client(&mock.uri());
+    let client = test_client_with_rest_alternate(&mock.uri());
     let err = client.get_json_value("bug/1").await.unwrap_err();
     match err {
         BzrError::Api { code, message } => {
@@ -782,7 +894,7 @@ async fn auth_fallback_keeps_the_original_401_when_the_retry_also_fails_to_log_i
     )
     .await;
 
-    let client = test_client(&mock.uri());
+    let client = test_client_with_rest_alternate(&mock.uri());
     let err = client.get_json_value("bug/1").await.unwrap_err();
     match err {
         BzrError::Api { code, message } => {
@@ -806,7 +918,7 @@ async fn auth_fallback_keeps_the_original_401_when_the_retry_carries_no_envelope
     )
     .await;
 
-    let client = test_client(&mock.uri());
+    let client = test_client_with_rest_alternate(&mock.uri());
     let err = client.get_json_value("bug/1").await.unwrap_err();
     match err {
         BzrError::Api { code, .. } => assert_eq!(code, 410),
@@ -825,7 +937,7 @@ async fn auth_fallback_keeps_the_original_401_when_the_retried_envelope_has_no_c
     )
     .await;
 
-    let client = test_client(&mock.uri());
+    let client = test_client_with_rest_alternate(&mock.uri());
     let err = client.get_json_value("bug/1").await.unwrap_err();
     match err {
         BzrError::Api { code, .. } => assert_eq!(code, 410),
@@ -843,7 +955,7 @@ async fn auth_fallback_relays_a_403_policy_refusal() {
     )
     .await;
 
-    let client = test_client(&mock.uri());
+    let client = test_client_with_rest_alternate(&mock.uri());
     let err = client.get_json_value("bug/1").await.unwrap_err();
     match err {
         BzrError::Api { code, .. } => assert_eq!(code, 120),
@@ -869,7 +981,7 @@ async fn auth_fallback_keeps_the_original_when_a_403_retry_carries_an_auth_code(
     )
     .await;
 
-    let client = test_client(&mock.uri());
+    let client = test_client_with_rest_alternate(&mock.uri());
     let err = client.get_json_value("bug/1").await.unwrap_err();
     match err {
         BzrError::Api { code, .. } => assert_eq!(code, 410, "the original 401 must stand"),
@@ -896,7 +1008,7 @@ async fn auth_fallback_treats_a_retried_410_as_an_authentication_failure() {
     )
     .await;
 
-    let client = test_client(&mock.uri());
+    let client = test_client_with_rest_alternate(&mock.uri());
     let err = client.get_json_value("bug/1").await.unwrap_err();
     match err {
         BzrError::Api { code, .. } => assert_eq!(code, 300, "410 is an authentication code"),
@@ -920,7 +1032,7 @@ async fn auth_fallback_relays_a_refusal_when_the_original_401_carried_no_envelop
     )
     .await;
 
-    let client = test_client(&mock.uri());
+    let client = test_client_with_rest_alternate(&mock.uri());
     let err = client.get_json_value("bug/1").await.unwrap_err();
     assert_eq!(
         err.exit_code(),
@@ -949,7 +1061,7 @@ async fn auth_fallback_band_edges_separate_login_failure_from_refusal() {
         )
         .await;
 
-        let client = test_client(&mock.uri());
+        let client = test_client_with_rest_alternate(&mock.uri());
         let err = client.get_json_value("bug/1").await.unwrap_err();
         match err {
             BzrError::Api { code, .. } => {
@@ -994,13 +1106,19 @@ fn permissive_view_action(ids: &[&str]) -> crate::cli::BugAction {
 /// ADR 0057 Consequences: relaying the retry's `api_code` is the one place this
 /// change moves a process exit code. `api_code` is control flow — code 102 is a
 /// per-resource fault `--permissive` skips (`BzrError::is_permissive_bug_view_error`),
-/// while the header attempt's 410 is not — so a batch that previously aborted
+/// while the original attempt's 410 is not — so a batch that previously aborted
 /// with exit 4 now completes with exit 0 and the bug listed as failed. Driving
 /// the command is what makes that observable; asserting the predicate on the
 /// error would never exercise the exit-0 path.
 #[tokio::test]
 async fn relayed_per_resource_refusal_makes_permissive_view_exit_zero_not_four() {
     let (mock, _tmp, config_path) = crate::test_helpers::setup_isolated_env().await;
+    let config = std::fs::read_to_string(&config_path).unwrap();
+    std::fs::write(
+        &config_path,
+        config.replace("auth_method = \"header\"", "auth_method = \"query_param\""),
+    )
+    .unwrap();
     Mock::given(method("GET"))
         .and(path("/rest/bug/1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(view_ok_bug_body(1, "first")))
@@ -1044,6 +1162,12 @@ async fn relayed_per_resource_refusal_makes_permissive_view_exit_zero_not_four()
 #[tokio::test]
 async fn initial_policy_refusal_is_suppressed_in_permissive_view() {
     let (mock, _tmp, config_path) = crate::test_helpers::setup_isolated_env().await;
+    let config = std::fs::read_to_string(&config_path).unwrap();
+    std::fs::write(
+        &config_path,
+        config.replace("auth_method = \"header\"", "auth_method = \"query_param\""),
+    )
+    .unwrap();
     Mock::given(method("GET"))
         .and(path("/rest/bug/1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(view_ok_bug_body(1, "first")))
@@ -1096,7 +1220,9 @@ async fn initial_auth_code_selects_alternate_only_for_authentication_errors() {
             .expect(u64::from(alternate))
             .mount(&mock)
             .await;
-        let result = test_client(&mock.uri()).get_json_value("bug/1").await;
+        let result = test_client_with_rest_alternate(&mock.uri())
+            .get_json_value("bug/1")
+            .await;
         if alternate {
             assert_eq!(result.unwrap()["ok"], true);
         } else {
@@ -1117,7 +1243,7 @@ async fn initial_positional_array_remains_eligible_and_keeps_original_error() {
         login_required(),
     )
     .await;
-    let err = test_client(&mock.uri())
+    let err = test_client_with_rest_alternate(&mock.uri())
         .get_json_value("bug/1")
         .await
         .unwrap_err();
@@ -1139,7 +1265,7 @@ async fn initial_auth_refusal_is_reclassified_after_a_transient_retry() {
             .mount(&mock)
             .await;
     }
-    let mut client = test_client(&mock.uri());
+    let mut client = test_client_with_rest_alternate(&mock.uri());
     client.set_retry_max(1);
     let err = client.get_json_value("bug/1").await.unwrap_err();
     assert!(matches!(err, BzrError::Api { code: 102, message } if message == "last"));
@@ -1199,7 +1325,8 @@ async fn serve_fixture_refusal(stream: tokio::net::TcpStream, body: &FixtureBody
 )]
 async fn auth_read_error(responses: &'static [FixtureBody]) -> BzrError {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let mut client = test_client(&format!("http://{}", listener.local_addr().unwrap()));
+    let mut client =
+        test_client_with_rest_alternate(&format!("http://{}", listener.local_addr().unwrap()));
     client.set_retry_max(1);
     let fixture = tokio::spawn(async move {
         for response in responses {

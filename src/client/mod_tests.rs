@@ -91,24 +91,205 @@ async fn new_retains_a_no_redirect_client_for_strict_operations() {
     Mock::given(method("GET"))
         .and(path("/start"))
         .respond_with(ResponseTemplate::new(302).insert_header("location", "/landed"))
-        .expect(1)
+        .expect(2)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path("/landed"))
         .respond_with(ResponseTemplate::new(200))
-        .expect(0)
+        .expect(1)
         .mount(&server)
         .await;
 
-    let client = test_helpers::test_client(&server.uri());
-    let response = client
-        .strict_http
-        .get(format!("{}/start", server.uri()))
-        .send()
-        .await
-        .unwrap();
+    let client = BugzillaClient::new(BugzillaClientConfig {
+        base_url: &server.uri(),
+        credential: None,
+        token: None,
+        auth_method: None,
+        api_mode: ApiMode::Rest,
+        email_hint: None,
+        server_name: "test",
+        tls_config: &crate::tls::TlsConfig {
+            pin_sha256: Some(crate::tls::fingerprint::compute_fingerprint(
+                b"redirect fixture",
+            )),
+            ..Default::default()
+        },
+        request_timeout: crate::http::REQUEST_TIMEOUT,
+        retry_max: 0,
+    })
+    .unwrap();
+    let url = format!("{}/start", server.uri());
+    let ordinary_response = client.http.get(&url).send().await.unwrap();
+    assert_eq!(ordinary_response.status(), reqwest::StatusCode::OK);
+
+    let response = client.strict_http.get(url).send().await.unwrap();
     assert_eq!(response.status(), reqwest::StatusCode::FOUND);
+}
+
+#[tokio::test]
+async fn new_preserves_the_configured_pin_for_both_clients() {
+    use crate::tls::fingerprint::compute_fingerprint;
+    use crate::tls::pin_failure::{classify, TlsPinFailure};
+
+    let (server_config, matching_pin) = self_signed_tls_server_config();
+    let fixture = TlsFixture::spawn(server_config, 4);
+    let matching = fixture.pinned_client(matching_pin);
+    let different = fixture.pinned_client(compute_fingerprint(b"different TLS fixture"));
+
+    let ordinary_match = matching.http.get(&fixture.url).send().await;
+    let strict_match = matching.strict_http.get(&fixture.url).send().await;
+    let ordinary_mismatch = different.http.get(&fixture.url).send().await;
+    let strict_mismatch = different.strict_http.get(&fixture.url).send().await;
+    let server_results = fixture.finish();
+
+    for response in [ordinary_match, strict_match] {
+        assert_eq!(response.unwrap().status(), reqwest::StatusCode::NO_CONTENT);
+    }
+    for response in [ordinary_mismatch, strict_mismatch] {
+        let error = BzrError::Http(response.unwrap_err());
+        assert!(
+            matches!(classify(&error), Some(TlsPinFailure::PinMismatch { .. })),
+            "{error:?}"
+        );
+    }
+    for (result, expects_request) in server_results.into_iter().zip([true, true, false, false]) {
+        assert_eq!(result.is_ok(), expects_request, "{result:?}");
+    }
+}
+
+#[tokio::test]
+async fn new_keeps_tls_session_resumption_separate_per_client() {
+    use rustls::HandshakeKind::{Full, Resumed};
+
+    let (server_config, pin) = self_signed_tls_server_config();
+    let fixture = TlsFixture::spawn(server_config, 3);
+    let client = fixture.pinned_client(pin);
+
+    // The ordinary client's first handshake stores a session ticket. A strict
+    // client sharing that session store would resume instead of starting fresh.
+    for http in [&client.http, &client.strict_http, &client.http] {
+        let response = http.get(&fixture.url).send().await.unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::NO_CONTENT);
+    }
+
+    let handshakes: Vec<_> = fixture
+        .finish()
+        .into_iter()
+        .map(|result| result.unwrap())
+        .collect();
+    assert_eq!(handshakes, [Some(Full), Some(Full), Some(Resumed)]);
+}
+
+const TLS_FIXTURE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Build a loopback TLS server config and the SHA-256 pin of its certificate.
+fn self_signed_tls_server_config() -> (std::sync::Arc<rustls::ServerConfig>, String) {
+    let rcgen::CertifiedKey { cert, signing_key } =
+        rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
+    let pin = crate::tls::fingerprint::compute_fingerprint(cert.der().as_ref());
+    let key = rustls::pki_types::PrivatePkcs8KeyDer::from(signing_key.serialize_der());
+    let config = rustls::ServerConfig::builder_with_provider(crate::tls::default_provider())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert.der().clone()], key.into())
+        .unwrap();
+    (std::sync::Arc::new(config), pin)
+}
+
+type TlsFixtureResult = std::io::Result<Option<rustls::HandshakeKind>>;
+
+/// An HTTPS loopback server that answers a fixed number of connections.
+struct TlsFixture {
+    url: String,
+    server: std::thread::JoinHandle<Vec<TlsFixtureResult>>,
+}
+
+impl TlsFixture {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the anonymous loopback fixture serves blocking TLS on a test thread"
+    )]
+    fn spawn(config: std::sync::Arc<rustls::ServerConfig>, connections: usize) -> Self {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("https://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+                    let mut results = Vec::new();
+                    for _ in 0..connections {
+                        let (socket, _) =
+                            tokio::time::timeout(TLS_FIXTURE_TIMEOUT, listener.accept())
+                                .await
+                                .unwrap()
+                                .unwrap();
+                        results.push(respond_over_tls(
+                            socket.into_std().unwrap(),
+                            std::sync::Arc::clone(&config),
+                        ));
+                    }
+                    results
+                })
+        });
+        Self { url, server }
+    }
+
+    fn pinned_client(&self, pin_sha256: String) -> BugzillaClient {
+        BugzillaClient::new(BugzillaClientConfig {
+            base_url: &self.url,
+            credential: None,
+            token: None,
+            auth_method: None,
+            api_mode: ApiMode::Rest,
+            email_hint: None,
+            server_name: "pin fixture",
+            tls_config: &crate::tls::TlsConfig {
+                pin_sha256: Some(pin_sha256),
+                ..Default::default()
+            },
+            request_timeout: TLS_FIXTURE_TIMEOUT,
+            retry_max: 0,
+        })
+        .unwrap()
+    }
+
+    fn finish(self) -> Vec<TlsFixtureResult> {
+        self.server.join().unwrap()
+    }
+}
+
+/// Answer one HTTP request with 204 and report how the TLS handshake completed.
+fn respond_over_tls(
+    socket: std::net::TcpStream,
+    config: std::sync::Arc<rustls::ServerConfig>,
+) -> TlsFixtureResult {
+    use std::io::{BufRead as _, Write as _};
+
+    socket.set_nonblocking(false)?;
+    socket.set_read_timeout(Some(TLS_FIXTURE_TIMEOUT))?;
+    socket.set_write_timeout(Some(TLS_FIXTURE_TIMEOUT))?;
+    let connection = rustls::ServerConnection::new(config).map_err(std::io::Error::other)?;
+    let mut stream = std::io::BufReader::new(rustls::StreamOwned::new(connection, socket));
+    let mut line = String::new();
+    while stream.read_line(&mut line)? != 0 {
+        if line == "\r\n" {
+            let stream = stream.get_mut();
+            stream.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")?;
+            stream.flush()?;
+            return Ok(stream.conn.handshake_kind());
+        }
+        line.clear();
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::UnexpectedEof,
+        "HTTPS fixture did not receive a complete request",
+    ))
 }
 
 #[tokio::test]

@@ -35,7 +35,7 @@ writing. Under `--json` each record carries `id`, `relation`, `direction`,
 bzr bug update <id> --status RESOLVED --resolution FIXED
 
 # Set or clear a flag (flags go through bug update, not a 'flags' command)
-bzr bug update <id> --flag "review+(alice@example.com)"
+bzr bug update <id> --flag "review+"
 
 # Add context as a comment rather than overwriting the description
 bzr comment add <id> --body "Reproduced on Fedora 42; root cause is X."

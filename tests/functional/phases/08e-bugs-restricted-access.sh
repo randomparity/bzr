@@ -62,7 +62,7 @@ test_begin "fixture-second-credentialed-identity" "fixture: second credentialed 
 # any server message.
 run_bzr user create --email "$RESTRICTED_USER" --full-name "Restricted Member" \
     --password "RestrictPass1!"
-_RU_SQL=$(mktemp /tmp/bzr-func-restricted-key.XXXXXX.sql)
+_RU_SQL=$(mktemp /tmp/bzr-func-restricted-key.XXXXXX)
 cat >"$_RU_SQL" <<SQL
 INSERT IGNORE INTO user_api_keys (user_id, api_key, description, revoked)
 SELECT userid, '${RESTRICTED_KEY}', 'functional-test-restricted', 0
@@ -114,7 +114,7 @@ run_bzr group create --name "$RESTRICTED_GROUP" --description "restricted access
 if ! assert_success; then
     : # assert_success already recorded the failure
 else
-    _RG_SQL=$(mktemp /tmp/bzr-func-restricted-ctl.XXXXXX.sql)
+    _RG_SQL=$(mktemp /tmp/bzr-func-restricted-ctl.XXXXXX)
     cat >"$_RG_SQL" <<SQL
 INSERT INTO group_control_map
     (group_id, product_id, entry, membercontrol, othercontrol, canedit,
@@ -159,7 +159,7 @@ for _RESTRICTED_MODE in rest xmlrpc; do
         run_bzr_raw --json --server "restricted-$_RESTRICTED_MODE" \
             bug adjacency "$RESTRICTED_BUG"
         if assert_exit_code 0 &&
-            assert_raw_json '.schema_version' '3.0.10' &&
+            assert_raw_json '.schema_version' '4.0.0' &&
             assert_json '. == {
                 requests: [{
                     requested: "'"$RESTRICTED_BUG"'",
@@ -317,15 +317,18 @@ fi
 test_begin "header-auth-member-reads-the-restricted-root" "pinned header reports the restricted root's initial REST result"
 if [[ $_RESTRICTED_HEADER_OK -ne 1 ]]; then
     test_fail "restricted header alias setup failed"
-elif [[ -z "$RESTRICTED_BUG" ]]; then
-    test_skip "no restricted bug"
+elif [[ -z "$RESTRICTED_BUG" || -z "$RESTRICTED_DEP_BUG" ]]; then
+    test_skip "no restricted bug or dependency edge"
 else
-    run_bzr --api rest --server restricted-header bug links "$RESTRICTED_BUG"
-    if [[ "$BZ_VERSION" == bz53 ]]; then
-        if assert_success && assert_stderr_not_contains "$RESTRICTED_KEY"; then test_pass; fi
-    elif assert_exit_code 4 && assert_stderr_json '.error.api_code' "102" &&
+    RUST_LOG=bzr=debug run_bzr --api rest --server restricted-header bug links "$RESTRICTED_BUG"
+    if assert_stderr_contains "API response" &&
+        assert_stderr_not_contains "401 received, retrying with alternate auth method" &&
         assert_stderr_not_contains "$RESTRICTED_KEY"; then
-        test_pass
+        if [[ "$BZ_VERSION" == bz53 ]]; then
+            if assert_success && assert_json '.[0].id' "$RESTRICTED_DEP_BUG"; then test_pass; fi
+        elif assert_exit_code 4 && assert_stderr_json '.error.api_code' "102"; then
+            test_pass
+        fi
     fi
 fi
 
@@ -424,7 +427,7 @@ if assert_success; then
     run_bzr component create --product "$RESTRICTED_PRODUCT" --name RestrictComp \
         --description "restricted component" --default-assignee "$ADMIN_EMAIL"
     if assert_success; then
-        _RP_SQL=$(mktemp /tmp/bzr-func-restricted-prod.XXXXXX.sql)
+        _RP_SQL=$(mktemp /tmp/bzr-func-restricted-prod.XXXXXX)
         cat >"$_RP_SQL" <<SQL
 INSERT INTO group_control_map
     (group_id, product_id, entry, membercontrol, othercontrol, canedit,
@@ -487,7 +490,7 @@ if assert_success; then
         --name "$DEFAULT_GROUP_COMPONENT" --description "default group component" \
         --default-assignee "$ADMIN_EMAIL"
     if assert_success; then
-        _DG_SQL=$(mktemp /tmp/bzr-func-default-group.XXXXXX.sql)
+        _DG_SQL=$(mktemp /tmp/bzr-func-default-group.XXXXXX)
         cat >"$_DG_SQL" <<SQL
 INSERT INTO group_control_map
     (group_id, product_id, entry, membercontrol, othercontrol, canedit,

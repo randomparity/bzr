@@ -1352,6 +1352,15 @@ run_auth_config_tls_phase_fixture() (
     assert_equals 14 "$PASS_COUNT" "auth/config/TLS pass count"
     assert_equals 0 "$FAIL_COUNT" "auth/config/TLS failure count"
     assert_equals 1 "$GAP_COUNT" "auth/config/TLS gap count"
+    BZR_COMPARE_API_KEY=synthetic-fixture-key
+    printf 'auth-kind %s\nauth-kind query count=1\n' "$BZR_COMPARE_API_KEY" \
+        >"$COMPARE_EXCHANGE_DIR/auth-evidence"
+    if r11_auth_evidence_is query "$COMPARE_EXCHANGE_DIR/auth-evidence" 1 2>"$fixture_output"; then
+        printf 'comparison accepted rejected warmup evidence\n' >&2
+        return 1
+    fi
+    assert_equals 'r11 auth evidence rejected a fixture key record' \
+        "$(<"$fixture_output")" "fixed auth evidence rejection diagnostic"
     (
         unset -f r11_tls_control
         tls_fixture_start() { return 0; }
@@ -1394,7 +1403,7 @@ run_namespace_proxy_helper_fixture() (
     local fixture_root staged log_path error_output
     fixture_root=$(mktemp -d)
     error_output=$(mktemp)
-    trap 'rm -rf "$fixture_root"; rm -f "$error_output"' EXIT
+    trap 'redhat_shape_stop || :; _tls_cleanup; rm -rf "$fixture_root"; rm -f "$error_output"' EXIT
     FUNC_CONFIG_DIR="$fixture_root"
     COMPARE_EXCHANGE_DIR="$fixture_root/compare"
     mkdir -p "$COMPARE_EXCHANGE_DIR"
@@ -1404,7 +1413,7 @@ run_namespace_proxy_helper_fixture() (
     FAKE_PROXY_ALIVE=0
     FAKE_PROXY_READY=1
     : >"$FAKE_PROXY_LOG"
-    sleep() { :; }
+    sleep() { [[ $1 == 1 ]] || /bin/sleep "$1"; }
     fixture_mode() {
         file_mode "$1"
     }
@@ -1424,8 +1433,17 @@ run_namespace_proxy_helper_fixture() (
             ;;
         esac
     }
-    python3() { return 0; }
-    curl() { return 0; }
+    python3() {
+        case "$HOST_PROXY_READY" in
+        stderr)
+            printf 'BZR_PROXY_READY 41001\n' >&2
+            exec /bin/sleep 0.3 ;;
+        stdout)
+            printf 'BZR_PROXY_READY 41001\n'
+            exec /bin/sleep 60 ;;
+        *) return 1 ;;
+        esac
+    }
     reject_proxy_call() {
         local message="$1"
         shift
@@ -1456,15 +1474,36 @@ run_namespace_proxy_helper_fixture() (
         *) return 2 ;;
         esac
     }
+    HOST_PROXY_READY=dead
+    reject_proxy_call 'exited host TLS proxy was accepted' tls_fixture_start 8080
+    HOST_PROXY_READY=stderr
+    reject_proxy_call 'diagnostic text was interpreted as readiness' tls_fixture_start 8080
+    HOST_PROXY_READY=stdout
+    BZR_FUNC_TLS_PORT=0_0 reject_proxy_call 'malformed TLS port accepted' tls_fixture_start 8080
+    BZR_FUNC_REDHAT_PORT=0_0 reject_proxy_call 'malformed Red Hat port accepted' \
+        redhat_shape_start 8080
     tls_fixture_start 8080
     if [[ $TLS_FIXTURE_DIR != "$FUNC_CONFIG_DIR"/tls.* ]]; then
         printf 'TLS fixture was not created beneath FUNC_CONFIG_DIR\n' >&2
         return 1
     fi
+    assert_equals 41001 "$TLS_PORT" "announced host TLS port"
+    if ! compgen -G "$PROXY_LOG_DIR/tls.*" >/dev/null || [[ -e $TLS_FIXTURE_DIR/proxy.log ]]; then
+        printf 'TLS diagnostics did not stay in the host capture directory\n' >&2
+        return 1
+    fi
     assert_equals 700 "$(fixture_mode "$TLS_FIXTURE_DIR")" "TLS fixture directory mode"
+    assert_equals 700 "$(fixture_mode "$PROXY_LOG_DIR")" "host proxy diagnostics directory mode"
     assert_equals 600 "$(fixture_mode "$TLS_FIXTURE_DIR/server.key")" \
         "TLS fixture key mode"
     _tls_cleanup
+    mkdir "$FUNC_CONFIG_DIR/redhat-shape-proxy.log"
+    redhat_shape_start 8080
+    [[ $REDHAT_SHAPE_LOG == "$PROXY_LOG_DIR"/redhat.* && -f $REDHAT_SHAPE_LOG ]] || {
+        printf 'Red Hat diagnostics did not stay in the host capture directory\n' >&2
+        return 1
+    }
+    redhat_shape_stop
     staged=$(pybz_stage_proxy "$PYBZ_DIR/../redhat-shape-proxy.py" redhat-proxy.py)
     assert_equals /work/compare/redhat-proxy.py "$staged" "staged proxy path"
     assert_equals 600 "$(fixture_mode "$COMPARE_EXCHANGE_DIR/redhat-proxy.py")" \
@@ -3918,6 +3957,111 @@ run_pybz_fixture_source_volume_fixture() {
     return 0
 }
 
+run_controlled_proxy_reuse() (
+    local tls_port redhat_port previous_log
+    FUNC_CONFIG_DIR=$(mktemp -d)
+    trap 'redhat_shape_stop || :; _tls_cleanup; rm -r "$FUNC_CONFIG_DIR"' EXIT
+    unset BZR_FUNC_TLS_PORT BZR_FUNC_REDHAT_PORT
+    if [[ -e $PROXY_LOG_DIR ]]; then
+        printf 'Sourcing fixture helpers allocated host proxy diagnostics\n' >&2
+        return 1
+    fi
+
+    tls_fixture_start 1
+    redhat_shape_start 1
+    tls_port=$TLS_PORT redhat_port=$REDHAT_SHAPE_PORT previous_log=$REDHAT_SHAPE_LOG
+    redhat_shape_stop
+    _tls_cleanup
+    [[ -z $TLS_FIXTURE_PID && -z $REDHAT_SHAPE_PID ]] || return 1
+
+    python3 - "$tls_port" "$redhat_port" <<'PYPROBE'
+import errno
+import socket
+import sys
+
+for port in sys.argv[1:]:
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        if probe.connect_ex(("127.0.0.1", int(port))) != errno.ECONNREFUSED:
+            raise SystemExit(f"fixture listener {port} was not released")
+PYPROBE
+
+    BZR_FUNC_TLS_PORT=$tls_port tls_fixture_start 1
+    BZR_FUNC_REDHAT_PORT=$redhat_port redhat_shape_start 1
+    [[ $TLS_PORT == "$tls_port" && $REDHAT_SHAPE_PORT == "$redhat_port" &&
+        $REDHAT_SHAPE_LOG != "$previous_log" && -f $previous_log ]] || return 1
+    redhat_shape_stop
+    _tls_cleanup
+)
+
+# Expire readiness only after the child has bound and reported its port.
+run_controlled_proxy_rollback() (
+    local name pid_variable port_variable start stop requested_port bound_pid bound_port
+    FUNC_CONFIG_DIR=$(mktemp -d)
+    trap 'redhat_shape_stop || :; _tls_cleanup; rm -r "$FUNC_CONFIG_DIR"' EXIT
+    unset BZR_FUNC_TLS_PORT BZR_FUNC_REDHAT_PORT
+    eval "$(declare -f wait_for_proxy_port | sed '1s/^wait_for_proxy_port /reported_proxy_port /')"
+    expire_after_report() {
+        bound_pid=$1
+        reported_proxy_port "$@" && bound_port=${!3}
+        return 1
+    }
+
+    for name in tls redhat; do
+        if [[ $name == tls ]]; then
+            pid_variable=TLS_FIXTURE_PID port_variable=TLS_PORT
+            start=tls_fixture_start stop=_tls_cleanup requested_port=BZR_FUNC_TLS_PORT
+        else
+            pid_variable=REDHAT_SHAPE_PID port_variable=REDHAT_SHAPE_PORT
+            start=redhat_shape_start stop=redhat_shape_stop requested_port=BZR_FUNC_REDHAT_PORT
+        fi
+        bound_pid='' bound_port=''
+        eval "$(declare -f expire_after_report | sed '1s/^expire_after_report /wait_for_proxy_port /')"
+        if "$start" 1 2>/dev/null; then
+            printf '%s startup succeeded despite an expired readiness wait\n' "$name" >&2
+            return 1
+        fi
+        if [[ -z $bound_port || -z $bound_pid || -n ${!pid_variable} || -n ${!port_variable} ]]; then
+            printf '%s rollback kept ownership or never bound a port\n' "$name" >&2
+            return 1
+        fi
+        if kill -0 "$bound_pid" 2>/dev/null; then
+            printf '%s rollback left its child running\n' "$name" >&2
+            return 1
+        fi
+        python3 - "$bound_port" <<'PYPROBE'
+import errno
+import socket
+import sys
+
+with socket.socket() as probe:
+    probe.settimeout(1)
+    if probe.connect_ex(("127.0.0.1", int(sys.argv[1]))) != errno.ECONNREFUSED:
+        raise SystemExit(f"rolled-back listener {sys.argv[1]} was not released")
+PYPROBE
+
+        eval "$(declare -f reported_proxy_port | sed '1s/^reported_proxy_port /wait_for_proxy_port /')"
+        export "$requested_port=$bound_port"
+        "$start" 1
+        unset "$requested_port"
+        if [[ ${!port_variable} != "$bound_port" ]]; then
+            printf '%s retry did not bind the released port %s\n' "$name" "$bound_port" >&2
+            return 1
+        fi
+        # A peer owner requesting the port the retry now holds must fail unpublished.
+        if (
+            TLS_FIXTURE_DIR='' TLS_FIXTURE_PID='' REDHAT_SHAPE_PID=''
+            trap 'redhat_shape_stop || :; _tls_cleanup' EXIT
+            export "$requested_port=$bound_port"
+            "$start" 1 2>/dev/null || [[ -n ${!port_variable} ]]
+        ); then
+            printf '%s accepted the occupied explicit port %s\n' "$name" "$bound_port" >&2
+            return 1
+        fi
+        "$stop"
+    done
+)
+
 run_container_fixture() (
     local runtime
     local checkout_id
@@ -3950,6 +4094,14 @@ run_container_fixture() (
         source /work/lib.sh
         $(declare -f assert_equals run_transport_observation_fixture)
         run_transport_observation_fixture
+    "
+    # No unrelated listeners can claim a released port in this network namespace.
+    "$runtime" run --rm --network none --volume "$(pybz_fixture_source_volume "$runtime")" \
+        "$fixture_image" bash -euc "
+        source /work/lib.sh
+        $(declare -f run_controlled_proxy_reuse run_controlled_proxy_rollback)
+        run_controlled_proxy_reuse
+        run_controlled_proxy_rollback
     "
     package_version=$("$runtime" run --rm "$fixture_image" python -c \
         'from importlib.metadata import version; print(version("python-bugzilla"))')

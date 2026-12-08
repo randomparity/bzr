@@ -683,3 +683,36 @@ async fn get_comments_since_other_keyed_bugs_map_does_not_fall_back_to_flat() {
         "expected NotFound rather than another bug's or the flat array's records: {err:?}"
     );
 }
+
+#[tokio::test]
+async fn rest_alternate_route_identity_requires_a_comment_tag_selector() {
+    for (query, known) in [("reviewed", true), ("", false)] {
+        let mock = MockServer::start().await;
+        Mock::given(query_param(
+            crate::bugzilla_auth::AUTH_QUERY_PARAM,
+            "test-key",
+        ))
+        .respond_with(ResponseTemplate::new(401))
+        .expect(1)
+        .mount(&mock)
+        .await;
+        Mock::given(wiremock::matchers::header(
+            crate::bugzilla_auth::AUTH_HEADER_NAME,
+            "test-key",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(["reviewed"]))
+        .expect(u64::from(known))
+        .mount(&mock)
+        .await;
+        let client = crate::client::test_helpers::test_client_with_rest_alternate(&mock.uri());
+        let result = client.search_comment_tags(query).await;
+        if known {
+            assert_eq!(result.unwrap(), ["reviewed"]);
+        } else {
+            assert!(matches!(
+                result,
+                Err(crate::error::BzrError::HttpStatus { status: 401, .. })
+            ));
+        }
+    }
+}

@@ -15,3 +15,5 @@ bzr = { path = "..", default-features = false }
 clap = { version = ">=4.5.60, <4.7", features = ["derive"] }
 clap_mangen = "0.3"
 anyhow = "1"
+sha2 = "=0.10.9"
+tempfile = "=3.27.0"

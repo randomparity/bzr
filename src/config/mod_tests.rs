@@ -22,12 +22,7 @@ fn make_server_config(url: &str) -> ServerConfig {
         auth_method: None,
         auth_method_source: None,
         api_mode: None,
-        server_version: None,
-        server_extensions: None,
-        server_extensions_url: None,
-        server_extensions_known: None,
-        bug_field_names: None,
-        bug_field_names_url: None,
+        discovery: None,
         tls_insecure: false,
         tls_insecure_acknowledged: false,
         tls_ca_cert: None,
@@ -374,12 +369,7 @@ fn env_backed_server_reports_env_credential_source() {
         auth_method: None,
         auth_method_source: None,
         api_mode: None,
-        server_version: None,
-        server_extensions: None,
-        server_extensions_url: None,
-        server_extensions_known: None,
-        bug_field_names: None,
-        bug_field_names_url: None,
+        discovery: None,
         tls_insecure: false,
         tls_insecure_acknowledged: false,
         tls_ca_cert: None,
@@ -436,12 +426,7 @@ fn server_config_rejects_multiple_api_key_sources() {
         auth_method: None,
         auth_method_source: None,
         api_mode: None,
-        server_version: None,
-        server_extensions: None,
-        server_extensions_url: None,
-        server_extensions_known: None,
-        bug_field_names: None,
-        bug_field_names_url: None,
+        discovery: None,
         tls_insecure: false,
         tls_insecure_acknowledged: false,
         tls_ca_cert: None,
@@ -515,12 +500,7 @@ fn credential_source_keyring_variant() {
         auth_method: None,
         auth_method_source: None,
         api_mode: None,
-        server_version: None,
-        server_extensions: None,
-        server_extensions_url: None,
-        server_extensions_known: None,
-        bug_field_names: None,
-        bug_field_names_url: None,
+        discovery: None,
         tls_insecure: false,
         tls_insecure_acknowledged: false,
         tls_ca_cert: None,
@@ -557,12 +537,7 @@ fn credential_source_keyring_explicit_account_variant() {
         auth_method: None,
         auth_method_source: None,
         api_mode: None,
-        server_version: None,
-        server_extensions: None,
-        server_extensions_url: None,
-        server_extensions_known: None,
-        bug_field_names: None,
-        bug_field_names_url: None,
+        discovery: None,
         tls_insecure: false,
         tls_insecure_acknowledged: false,
         tls_ca_cert: None,
@@ -595,12 +570,7 @@ fn credential_source_rejects_keyring_with_inline() {
         auth_method: None,
         auth_method_source: None,
         api_mode: None,
-        server_version: None,
-        server_extensions: None,
-        server_extensions_url: None,
-        server_extensions_known: None,
-        bug_field_names: None,
-        bug_field_names_url: None,
+        discovery: None,
         tls_insecure: false,
         tls_insecure_acknowledged: false,
         tls_ca_cert: None,
@@ -628,12 +598,7 @@ fn credential_source_rejects_keyring_with_env() {
         auth_method: None,
         auth_method_source: None,
         api_mode: None,
-        server_version: None,
-        server_extensions: None,
-        server_extensions_url: None,
-        server_extensions_known: None,
-        bug_field_names: None,
-        bug_field_names_url: None,
+        discovery: None,
         tls_insecure: false,
         tls_insecure_acknowledged: false,
         tls_ca_cert: None,
@@ -661,12 +626,7 @@ fn credential_source_rejects_all_three() {
         auth_method: None,
         auth_method_source: None,
         api_mode: None,
-        server_version: None,
-        server_extensions: None,
-        server_extensions_url: None,
-        server_extensions_known: None,
-        bug_field_names: None,
-        bug_field_names_url: None,
+        discovery: None,
         tls_insecure: false,
         tls_insecure_acknowledged: false,
         tls_ca_cert: None,
@@ -691,12 +651,7 @@ fn validate_tls_insecure_with_ca_cert_conflicts() {
         auth_method: None,
         auth_method_source: None,
         api_mode: None,
-        server_version: None,
-        server_extensions: None,
-        server_extensions_url: None,
-        server_extensions_known: None,
-        bug_field_names: None,
-        bug_field_names_url: None,
+        discovery: None,
         tls_insecure: true,
         tls_insecure_acknowledged: false,
         tls_ca_cert: Some(PathBuf::from("/tmp/ca.pem")),
@@ -724,12 +679,7 @@ fn validate_tls_insecure_with_pin_conflicts() {
         auth_method: None,
         auth_method_source: None,
         api_mode: None,
-        server_version: None,
-        server_extensions: None,
-        server_extensions_url: None,
-        server_extensions_known: None,
-        bug_field_names: None,
-        bug_field_names_url: None,
+        discovery: None,
         tls_insecure: true,
         tls_insecure_acknowledged: false,
         tls_ca_cert: None,
@@ -757,12 +707,7 @@ fn validate_tls_ca_cert_with_pin_conflicts() {
         auth_method: None,
         auth_method_source: None,
         api_mode: None,
-        server_version: None,
-        server_extensions: None,
-        server_extensions_url: None,
-        server_extensions_known: None,
-        bug_field_names: None,
-        bug_field_names_url: None,
+        discovery: None,
         tls_insecure: false,
         tls_insecure_acknowledged: false,
         tls_ca_cert: Some(PathBuf::from("/tmp/ca.pem")),
@@ -790,12 +735,7 @@ fn validate_tls_no_conflicts_passes() {
         auth_method: None,
         auth_method_source: None,
         api_mode: None,
-        server_version: None,
-        server_extensions: None,
-        server_extensions_url: None,
-        server_extensions_known: None,
-        bug_field_names: None,
-        bug_field_names_url: None,
+        discovery: None,
         tls_insecure: false,
         tls_insecure_acknowledged: false,
         tls_ca_cert: None,
@@ -1083,12 +1023,18 @@ fn fsync_parent_dir_errors_when_parent_cannot_be_opened() {
     let parent = tmp.path().join("missing-parent");
     let path = parent.join("config.toml");
 
-    let err = super::fsync_parent_dir(&path).unwrap_err().to_string();
+    let error = super::fsync_parent_dir(&path).unwrap_err();
+    assert_eq!(error.exit_code(), 6);
+    let err = error.to_string();
     let parent = parent.to_string_lossy();
 
     assert!(
         err.contains("open config parent directory") && err.contains(parent.as_ref()),
         "error should name parent directory and failed operation, got: {err}"
+    );
+    assert!(
+        err.contains("may already be visible"),
+        "error should say the config may already be replaced, got: {err}"
     );
 }
 
@@ -1117,6 +1063,7 @@ fn update_locked_preserves_disjoint_concurrent_edits() {
     Config::update_locked_at(Some(&config_path), |cfg| {
         let srv = cfg.servers.get_mut("s").unwrap();
         srv.auth_method = Some(crate::types::AuthMethod::Header);
+        srv.auth_method_source = Some(AUTH_METHOD_SOURCE_PINNED.into());
         Ok(())
     })
     .unwrap();
@@ -1340,4 +1287,30 @@ fn conditional_config_skip_validates_and_preserves_invalid_bytes() {
     })
     .unwrap();
     assert_eq!(fs::read_to_string(path).unwrap(), invalid);
+}
+
+#[test]
+fn config_discovery_repair_preserves_policy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let text = "# original bytes\ndefault_server = 'legacy'\n\
+        [servers.legacy]\nurl = 'https://example.test'\napi_mode = 'hybrid'\nserver_version = '5.0.6'\n\
+        [servers.invalid]\nurl = 'https://other.test'\ntls_insecure_acknowledged = true\n";
+    let path = crate::test_helpers::write_config_to(&tmp, text);
+    Config::update_locked_if_at(Some(&path), ConfigValidation::Unvalidated, |_| {
+        Ok(ConfigChange::Skip)
+    })
+    .unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+
+    let config = Config::update_locked_without_validation_at(Some(&path), |config| {
+        config.default_server = None;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(config.servers["legacy"].api_mode, None);
+    assert!(config.servers["invalid"].tls_insecure_acknowledged);
+    assert!(Config::load_at(Some(&path)).is_err());
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("[servers.legacy.discovery]"));
+    assert!(!saved.contains("server_version"));
 }

@@ -4,12 +4,16 @@
 //! for `bzr` and all of its subcommands by introspecting the clap-derive CLI
 //! tree at `bzr::cli::Cli`.
 //!
-//! Run via `cargo run -p xtask -- man [--out DIR]`.
+//! Run via `cargo run -p xtask -- man [--out DIR]`. Regeneration reconciles
+//! against the output directory's `.bzr-manpages-v1` record; see
+//! `docs/dev/manpages.md`.
 
-use std::fs;
-use std::path::PathBuf;
+mod manifest;
+mod manpages;
 
-use anyhow::{Context, Result};
+use std::path::{Path, PathBuf};
+
+use anyhow::Result;
 use clap::{CommandFactory, Parser, Subcommand};
 
 #[derive(Parser)]
@@ -37,16 +41,19 @@ fn main() -> Result<()> {
     }
 }
 
-fn generate_man(out: &PathBuf) -> Result<()> {
-    fs::create_dir_all(out)
-        .with_context(|| format!("creating manpage output directory {}", out.display()))?;
-
+fn generate_man(out: &Path) -> Result<()> {
     let cmd = <bzr::cli::Cli as CommandFactory>::command();
-
-    clap_mangen::generate_to(cmd, out)
-        .with_context(|| format!("writing manpages to {}", out.display()))?;
-
-    eprintln!("wrote manpages to {}", out.display());
+    let summary = manpages::generate(cmd, out)?;
+    eprintln!(
+        "wrote {}, unchanged {}, removed {} manpages in {}",
+        summary.written,
+        summary.unchanged,
+        summary.removed,
+        out.display()
+    );
+    for (name, reason) in &summary.kept {
+        eprintln!("kept stale {name}: {reason}; no longer tracked");
+    }
     Ok(())
 }
 

@@ -156,6 +156,7 @@ main() {
       err "Or use the .deb/.rpm package, which declares libdbus as a runtime dep."
       err "Or rebuild without the keyring feature:"
       err "  cargo install bzr --locked --no-default-features"
+      exit 7
     fi
   fi
 

@@ -1,3 +1,4 @@
+pub(crate) use auth::detect_version_with_auth_method;
 pub(crate) mod attachment_stream;
 pub(crate) mod auth;
 pub(crate) use auth::{
@@ -112,8 +113,11 @@ pub struct BugzillaClient {
     pub(super) strict_http: reqwest::Client,
     pub(super) base_url: String,
     auth: Option<PreparedAuth>,
+    rest_read_auth_alternate: bool,
     pub(super) api_key: Option<String>,
     pub(super) api_mode: ApiMode,
+    /// Whether the caller selected a mode rather than connection discovery.
+    pub(crate) api_mode_explicit: bool,
     pub(super) xmlrpc: XmlRpcClient,
     pub(super) strict_xmlrpc: Box<XmlRpcClient>,
     /// Email hint for the Bugzilla 5.0/5.2 whoami fallback via user lookup.
@@ -232,8 +236,7 @@ impl BugzillaClient {
             }
         };
 
-        let http = crate::tls::build_tls_client(tls_config, request_timeout)?;
-        let strict_http = crate::tls::build_no_redirect_tls_client(tls_config, request_timeout)?;
+        let (http, strict_http) = crate::tls::build_tls_client_pair(tls_config, request_timeout)?;
 
         // Always construct the XML-RPC client — even in REST mode, some
         // methods (e.g. Group.get on Bugzilla 5.3+) require XML-RPC fallback
@@ -254,8 +257,10 @@ impl BugzillaClient {
             strict_http,
             base_url: base_url.trim_end_matches('/').to_string(),
             auth,
+            rest_read_auth_alternate: false,
             api_key: credential.map(String::from),
             api_mode,
+            api_mode_explicit: true,
             xmlrpc,
             strict_xmlrpc,
             email_hint: email_hint.map(String::from),
@@ -263,6 +268,15 @@ impl BugzillaClient {
             config_path: None,
             retry_max,
         })
+    }
+
+    pub(crate) fn allow_rest_read_auth_alternate(&mut self) {
+        // The REST operation suffix must belong to the parsed request path.
+        self.rest_read_auth_alternate = reqwest::Url::parse(&self.base_url).is_ok_and(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.query().is_none()
+                && url.fragment().is_none()
+        });
     }
 
     /// The configured/inline server name this client resolved against.

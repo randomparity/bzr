@@ -133,6 +133,10 @@ pub mod fuzz {
 /// `Display` implementation on the same thread. Then call
 /// `bzr::error::clear_error_redaction_context()` on that thread before the next
 /// dispatch. Call the cleanup hook even if you discard the error.
+///
+/// On Unix, command-backed credential lookup requires a stable `SIGCHLD` disposition
+/// that leaves children waitable. Until lookup cleanup finishes, the host must leave
+/// the helper's wait status to bzr, including in signal handlers and other threads.
 pub async fn dispatch(
     cli: &cli::Cli,
     format: types::OutputFormat,
@@ -307,3 +311,6 @@ pub mod test_helpers;
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod test_alloc;

@@ -1383,3 +1383,125 @@ fn initial_auth_refusal_requires_a_named_bugzilla_error_code() {
         assert_eq!(BugzillaClient::initial_bugzilla_error_code(body), expected);
     }
 }
+
+// --- Bounded diagnostic previews (#1094) ---
+
+fn unbounded_preview(value: &serde_json::Value) -> (String, usize) {
+    let full = serde_json::to_string(value).unwrap();
+    (
+        format_body_preview(&full),
+        full.chars().count().min(BODY_PREVIEW_MAX_BYTES),
+    )
+}
+
+fn bounded_preview(value: &serde_json::Value) -> (String, usize) {
+    let source = serialized_preview_source(value);
+    (format_body_preview(&source), preview_char_count(&source))
+}
+
+#[test]
+fn preview_char_count_matches_unbounded_label() {
+    for body in [
+        String::new(),
+        "short".to_string(),
+        "a".repeat(BODY_PREVIEW_MAX_BYTES * 3),
+        "é".repeat(BODY_PREVIEW_MAX_BYTES * 3),
+        "😀".repeat(BODY_PREVIEW_MAX_BYTES - 1),
+    ] {
+        assert_eq!(
+            preview_char_count(&body),
+            body.chars().count().min(BODY_PREVIEW_MAX_BYTES),
+            "label mismatch for a {}-byte body",
+            body.len()
+        );
+    }
+}
+
+#[test]
+fn serialized_preview_source_caps_a_multi_mib_value() {
+    let value = serde_json::json!({ "bugs": vec!["x".repeat(1024); 4096] });
+    let source = serialized_preview_source(&value);
+    let limit = preview_capture_limit();
+    assert!(
+        source.len() <= limit && source.len() + 3 >= limit,
+        "capture kept {} bytes, limit {limit}",
+        source.len()
+    );
+    assert_eq!(bounded_preview(&value), unbounded_preview(&value));
+}
+
+#[test]
+fn serialized_preview_source_keeps_a_value_of_exactly_the_limit() {
+    let _redaction_guard = crate::bugzilla_auth::active_api_key_test_guard(None);
+    let limit = preview_capture_limit();
+    let exact = serde_json::Value::String("a".repeat(limit - 2));
+    assert_eq!(
+        serialized_preview_source(&exact),
+        serde_json::to_string(&exact).unwrap()
+    );
+
+    let over = serde_json::Value::String("a".repeat(limit - 1));
+    let over_json = serde_json::to_string(&over).unwrap();
+    assert_eq!(serialized_preview_source(&over), over_json[..limit]);
+}
+
+#[test]
+fn serialized_preview_source_keeps_small_values_whole() {
+    let value = serde_json::json!({ "unknown_key": "é😀" });
+    assert_eq!(
+        serialized_preview_source(&value),
+        serde_json::to_string(&value).unwrap()
+    );
+}
+
+#[test]
+fn try_envelopes_preview_does_not_keep_a_long_key_straddling_the_cut() {
+    let secret = format!("K{}", "q".repeat(4 * BODY_PREVIEW_MAX_BYTES));
+    let _redaction_guard = crate::bugzilla_auth::active_api_key_test_guard(Some(&secret));
+    let filler = "a".repeat(BODY_PREVIEW_MAX_BYTES - 20);
+    let value = serde_json::json!({ "unknown": format!("{filler}{secret} trailing") });
+    let fail: fn(&serde_json::Value) -> Result<i32> =
+        |_v| Err(crate::error::BzrError::Deserialize("no match".into()));
+
+    let msg = BugzillaClient::try_envelopes(&value, &[("bugs", fail)])
+        .unwrap_err()
+        .to_string();
+
+    assert!(!msg.contains("Kqq"), "straddling key prefix leaked: {msg}");
+    assert!(msg.contains(&filler), "preview lost its safe prefix: {msg}");
+    assert!(msg.ends_with('…'), "truncation marker missing: {msg}");
+}
+
+fn preview_fragment() -> impl proptest::strategy::Strategy<Value = String> {
+    proptest::prop_oneof![
+        proptest::strategy::Just("a".to_string()),
+        proptest::strategy::Just("é".to_string()),
+        proptest::strategy::Just("€".to_string()),
+        proptest::strategy::Just("😀".to_string()),
+        proptest::strategy::Just("\n".to_string()),
+        proptest::strategy::Just("Bugzilla_api_key=".to_string()),
+        proptest::strategy::Just("Bugzilla_token%3D".to_string()),
+        proptest::strategy::Just("&".to_string()),
+    ]
+}
+
+proptest::proptest! {
+    #[test]
+    fn bounded_preview_equals_unbounded_preview(
+        fragments in proptest::collection::vec(preview_fragment(), 0..1200),
+        key_len in 0_usize..3000,
+        key_at in 0_usize..1200,
+    ) {
+        let key = (key_len >= 8).then(|| format!("Z{}", "z".repeat(key_len - 1)));
+        let _redaction_guard = crate::bugzilla_auth::active_api_key_test_guard(key.as_deref());
+        let mut text = String::new();
+        for (index, fragment) in fragments.iter().enumerate() {
+            if index == key_at {
+                text.push_str(key.as_deref().unwrap_or_default());
+            }
+            text.push_str(fragment);
+        }
+        let value = serde_json::json!({ "unknown": text });
+        proptest::prop_assert_eq!(bounded_preview(&value), unbounded_preview(&value));
+    }
+}

@@ -317,6 +317,40 @@ fn batch_create_result_conforms() {
     assert_conforms("batch-create-result", &to_value(&batch));
 }
 
+/// Builds each sub-step failure the way `bug create --from-json` does: the
+/// compound runner's `SubStepFailure` copied into `CreateFailure::sub_step`.
+#[test]
+fn batch_create_result_schema_accepts_every_sub_step() {
+    let sub_steps = [
+        SubStepFailure::comment("comment service unavailable"),
+        SubStepFailure::attachment("trace.log", "413 payload too large"),
+        SubStepFailure::comment_tags("comment tag too long"),
+    ];
+    let failed = sub_steps
+        .into_iter()
+        .map(|sub| CreateFailure::sub_step(1, 11, sub.step, sub.file, sub.error))
+        .collect();
+    let batch = to_value(&BatchCreateResult::new(vec![11], failed));
+    assert!(
+        schema_accepts("batch-create-result", &batch),
+        "rejected {batch}"
+    );
+}
+
+#[test]
+fn batch_create_result_schema_rejects_unknown_step() {
+    let batch = json!({
+        "resource": "bug",
+        "action": "created",
+        "created": [11],
+        "failed": [{"index": 1, "bug_id": 11, "step": "comment_tag", "error": "x"}]
+    });
+    assert!(
+        !schema_accepts("batch-create-result", &batch),
+        "accepted {batch}"
+    );
+}
+
 #[test]
 fn compound_create_result_conforms() {
     let result = CompoundCreateResult::new(
@@ -643,6 +677,120 @@ fn dry_run_result_conforms() {
     let changes = json!({ "summary": "new title" });
     let dry = DryRunResult::new(ResourceKind::Bug, &ids, &changes);
     assert_conforms("dry-run-result", &to_value(&dry));
+}
+
+/// The `data` payload of `--dry-run bug external-bug <verb>` as the command emits it.
+async fn external_bug_previews() -> Vec<Value> {
+    use crate::cli::{
+        AddExternalBugArgs, BugAction, ExternalBugAction, ExternalBugArgs, RemoveExternalBugArgs,
+        UpdateExternalBugArgs,
+    };
+    let actions = [
+        ExternalBugAction::Add(AddExternalBugArgs {
+            id: 42,
+            tracker: 7,
+            external_id: "EXT-1".into(),
+            status: "NEW".into(),
+            description: "created".into(),
+        }),
+        ExternalBugAction::Update(UpdateExternalBugArgs {
+            id: 42,
+            tracker: 7,
+            external_id: "EXT-1".into(),
+            status: "ASSIGNED".into(),
+            description: "updated".into(),
+        }),
+        ExternalBugAction::Remove(RemoveExternalBugArgs {
+            id: 42,
+            tracker: 7,
+            external_id: "EXT-1".into(),
+        }),
+    ];
+    let mut previews = Vec::new();
+    for action in actions {
+        let mut io = CapturedIo::new();
+        crate::commands::bug::execute(
+            &BugAction::ExternalBug(ExternalBugArgs { action }),
+            &crate::commands::runtime::invocation::CommandContext::new(
+                None,
+                crate::types::OutputFormat::Json,
+                None,
+            )
+            .with_dry_run(true),
+            &mut io.writers(),
+        )
+        .await
+        .unwrap();
+        previews.push(crate::test_helpers::json_envelope_data(io.out_str()));
+    }
+    previews
+}
+
+#[tokio::test]
+async fn external_bug_dry_run_previews_conform() {
+    for preview in external_bug_previews().await {
+        assert_conforms("dry-run-result", &preview);
+        assert!(schema_accepts("dry-run-result", &preview), "{preview}");
+        let changes_schema = json!({"$ref": "#/$defs/external_bug_changes"});
+        assert!(
+            value_matches_schema(
+                &changes_schema,
+                &preview["changes"],
+                &schema_for("dry-run-result")
+            ),
+            "{preview}"
+        );
+    }
+}
+
+#[test]
+fn external_bug_changes_variants_are_closed() {
+    let root = schema_for("dry-run-result");
+    let changes_schema = json!({"$ref": "#/$defs/external_bug_changes"});
+    let accepts = |changes: Value| value_matches_schema(&changes_schema, &changes, &root);
+    let add = json!({"operation": "add", "tracker_id": 7, "external_id": "EXT-1",
+        "status": "NEW", "description": "created"});
+    assert!(accepts(add.clone()));
+    let mut missing_status = add.clone();
+    missing_status.as_object_mut().unwrap().remove("status");
+    assert!(!accepts(missing_status));
+    let mut unknown_key = add.clone();
+    unknown_key["bug_id"] = json!(42);
+    assert!(!accepts(unknown_key));
+    let mut unknown_operation = add.clone();
+    unknown_operation["operation"] = json!("replace");
+    assert!(!accepts(unknown_operation));
+    let mut zero_tracker = add.clone();
+    zero_tracker["tracker_id"] = json!(0);
+    assert!(!accepts(zero_tracker));
+    let mut empty_external_id = add;
+    empty_external_id["external_id"] = json!("");
+    assert!(!accepts(empty_external_id));
+    assert!(!accepts(
+        json!({"operation": "remove", "tracker_id": 7, "external_id": "EXT-1", "status": "NEW"})
+    ));
+    assert!(!accepts(json!("Remove(RemoveExternalBugArgs { id: 42 })")));
+}
+
+/// The internal checker does not evaluate `allOf`/`if`/`then`, so pin the conditional that
+/// binds the closed `changes` variants and the single target ID to `external_bug`.
+#[test]
+fn external_bug_conditional_is_wired() {
+    let schema = schema_for("dry-run-result");
+    let branch = &schema["allOf"][0];
+    assert_eq!(
+        branch["if"],
+        json!({"properties": {"resource": {"const": "external_bug"}}, "required": ["resource"]})
+    );
+    assert_eq!(
+        branch["then"],
+        json!({"properties": {
+            "action": {"const": "dry-run"},
+            "ids": {"minItems": 1, "maxItems": 1},
+            "changes": {"$ref": "#/$defs/external_bug_changes"}
+        }})
+    );
+    assert_eq!(schema["allOf"].as_array().map(Vec::len), Some(1));
 }
 
 #[test]

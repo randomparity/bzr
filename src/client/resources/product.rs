@@ -58,7 +58,7 @@ impl BugzillaClient {
             let id_params: Vec<(&str, String)> =
                 chunk.iter().map(|id| ("ids", id.to_string())).collect();
             let req = self.apply_auth(self.http.get(self.url("product")).query(&id_params));
-            let resp = self.send(req).await?;
+            let resp = self.send_read(req).await?;
             let data: ProductResponse = self.parse_json(resp).await?;
             all_products.extend(data.products);
         }
