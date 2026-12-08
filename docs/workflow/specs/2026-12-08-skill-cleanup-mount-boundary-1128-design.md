@@ -94,6 +94,8 @@ shared by both scripts (criteria 2–3). No compatibility path is retained.
   injected boundary at inspect, discard and both uninstall points.
 - PowerShell: `agent-skills/tests/native-replacement.ps1` (focused-test) — stubbed
   `Find-MountBoundary` faults; a junction inside the target on Windows CI.
+  `installer-ps1-test.sh` (focused-test, run wherever `pwsh` is, including Linux CI) —
+  the `/bin/sh` check through a reinstall, an uninstall and a quoted path under legacy passing.
 - Rust: `src/skills/mount_boundary_tests.rs` and `installer_tests.rs` (focused-test) —
   mountinfo parsing and decoding, walk predicate, injected inspect and discard outcomes.
 - Functional: `18c-skills-install.sh` reinstall over a nested managed tree (mount-free path).

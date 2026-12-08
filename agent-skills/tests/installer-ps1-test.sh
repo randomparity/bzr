@@ -41,6 +41,24 @@ run_ps "$root"
 assert_eq "ps1 foreign refusal exits non-zero" "1" "$PS_RC"
 assert_file "ps1 foreign content kept" "$root/.agents/skills/bzr-reference/keep.txt"
 
+# A managed reinstall and uninstall run the /bin/sh mount check on the target and its aside.
+root="$fx/quote\"d managed"
+run_ps "$root"
+run_ps "$root"
+assert_eq "ps1 managed reinstall exits 0" "0" "$PS_RC"
+assert_not_contains "ps1 managed reinstall retains nothing" "$(cat "$fx/error")" "retained"
+set -- "$root/.agents/skills"/.bzr-skill.*
+assert_no_path "ps1 managed reinstall removes its backup" "$1"
+PS_RC=0
+BZR_SKILL_DEST_ROOT="$root" pwsh -NoProfile -File "$PS1" -Agent standard -Uninstall \
+  >"$fx/output" 2>"$fx/error" || PS_RC=$?
+assert_eq "ps1 mount-free uninstall exits 0" "0" "$PS_RC"
+assert_no_path "ps1 uninstall removes the skill" "$root/.agents/skills/bzr-reference"
+PS_RC=0
+pwsh -NoProfile -File "$HERE/mount-check-path.ps1" -Installer "$PS1" -Root "$fx" \
+  >"$fx/output" 2>"$fx/error" || PS_RC=$?
+assert_eq "ps1 mount check keeps a quoted path ($(cat "$fx/error"))" "0" "$PS_RC"
+
 # Execute the documented ScriptBlock entry from a directory with only the raw script.
 cp "$PS1" "$fx/install.ps1"
 cd "$fx"
