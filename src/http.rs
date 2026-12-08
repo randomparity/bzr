@@ -260,13 +260,16 @@ where
 {
     let mut retries: u32 = 0;
     loop {
+        // Only an attempt another may follow needs a copy to replay; the last
+        // permitted attempt, the only one when the budget is 0, takes the builder.
+        if retries >= retry_max {
+            return attempt(builder).await;
+        }
         let Some(this) = builder.try_clone() else {
             return attempt(builder).await;
         };
         match attempt(this).await {
-            Ok(resp)
-                if retries < retry_max && should_retry_status(resp.status().as_u16(), safe) =>
-            {
+            Ok(resp) if should_retry_status(resp.status().as_u16(), safe) => {
                 let status = resp.status().as_u16();
                 let retry_after = resp
                     .headers()
@@ -275,7 +278,7 @@ where
                     .and_then(parse_retry_after);
                 sleep_before_retry(retries, retry_after, &format!("HTTP {status}")).await;
             }
-            Err(e) if retries < retry_max && is_transient(&e, safe) => {
+            Err(e) if is_transient(&e, safe) => {
                 sleep_before_retry(retries, None, &e.to_string()).await;
             }
             result => return result,
