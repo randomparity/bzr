@@ -23,15 +23,17 @@ stay single-attempt.
   bzr sends (`Bug.attachments`, `Bug.comments`, `Bug.get`, `Bug.search`,
   `Bugzilla.extensions`, `Group.get`). Any other method, including one added later, is unsafe:
   it retries only a connect error, the REST POST rule.
-- A strict call (`call_strict`) uses budget 0 on any instance.
+- A strict call (`call_strict`) keeps its single direct send outside the loop, as ADR 0147
+  states.
 
 ## Consequences
 
-`--retry` now applies to XML-RPC and Hybrid XML-RPC-first reads with the REST classes, backoff
-and `Retry-After` cap. XML-RPC writes may now be re-sent after a connect error, the residual
-ADR 0147 already accepts for REST writes. A Hybrid read that exhausts its XML-RPC budget and
-falls back to REST spends a second budget: at most `2 × (N + 1)` attempts. A new read method
-gets status retries only when added to the list; forgetting it fails closed.
+`--retry` now applies to XML-RPC reads in every API mode with the REST classes, backoff and
+the `Retry-After` cap. XML-RPC writes may now be re-sent after a connect error, the residual
+ADR 0147 already accepts for REST writes. A Hybrid read that falls back between protocols
+spends both budgets: at most `2 × (N + 1)` attempts. The Hybrid structured-search fallback keeps its 8-second cap, so a long backoff there
+ends in that cap's existing warning and REST's empty answer instead of the XML-RPC status. A new
+read method gets status retries only when added to the list; forgetting it fails closed.
 
 ## Considered & rejected
 
@@ -43,7 +45,7 @@ gets status retries only when added to the list; forgetting it fails closed.
 - **Treat every XML-RPC call as safe.** judgment: replays `Bug.update_tags`,
   `Component.update`, `ExternalBugs.*` and `User.create` after a 5xx the server may have
   applied, the #1016 hazard.
-- **Let each resource pass its own safety flag.** judgment: twelve call sites each choosing,
+- **Let each resource pass its own safety flag.** judgment: sixteen call sites each choosing,
   with a default someone picks wrong; one allow-list next to the send fails closed.
 - **A deny-list of write methods.** judgment: a forgotten new write would be replayed; an
   allow-list's omission only loses a retry.
