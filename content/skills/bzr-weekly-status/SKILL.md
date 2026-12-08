@@ -275,7 +275,8 @@ report it and never delete an older run.
 
 ## Demonstration
 
-The repository's `tools/record-demo.sh --weekly-status` recording predates these installed helper
-contracts and is not yet verified against them; do not treat it as a compatibility check for this
-installed workflow. It renders `docs/assets/bzr-weekly-status-demo.gif` when `asciinema` and `agg`
-are available.
+The repository's `tools/record-demo.sh --weekly-status` recording installs this skill into a
+throwaway project and runs these helpers through `sh` against a local Bugzilla: a baseline run, one
+seeded bug update, and a comparison run. It renders `docs/assets/bzr-weekly-status-demo.gif` when
+`asciinema` and `agg` are available, and keeps the previous GIF when a step fails. It demonstrates
+the workflow; it is not a compatibility check for other environments.
