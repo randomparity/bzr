@@ -466,3 +466,82 @@ async fn refused_body_transport_failure_still_reports_http_status() {
         "preview must carry the read error: {body}",
     );
 }
+
+// ── Shared retry engine (#1052) ─────────────────────────────────────
+
+async fn count_attempts(
+    builder: reqwest::RequestBuilder,
+    method: Option<&reqwest::Method>,
+    retry_max: u32,
+) -> (u32, crate::error::Result<reqwest::Response>) {
+    let mut attempts = 0;
+    let result = send_with_retry_budget(builder, method, retry_max, async |request| {
+        attempts += 1;
+        Ok(request.send().await?)
+    })
+    .await;
+    (attempts, result)
+}
+
+async fn always_503() -> wiremock::MockServer {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::any())
+        .respond_with(wiremock::ResponseTemplate::new(503).insert_header("Retry-After", "0"))
+        .mount(&server)
+        .await;
+    server
+}
+
+#[tokio::test]
+async fn retry_budget_zero_sends_once() {
+    let server = always_503().await;
+    let builder = reqwest::Client::new().get(server.uri());
+    let (attempts, result) = count_attempts(builder, Some(&reqwest::Method::GET), 0).await;
+    assert_eq!(attempts, 1);
+    assert_eq!(result.unwrap().status(), 503);
+}
+
+#[tokio::test]
+async fn retry_budget_retries_safe_503_up_to_the_budget() {
+    let server = always_503().await;
+    let builder = reqwest::Client::new().get(server.uri());
+    let (attempts, result) = count_attempts(builder, Some(&reqwest::Method::GET), 2).await;
+    assert_eq!(attempts, 3);
+    assert_eq!(result.unwrap().status(), 503);
+}
+
+#[tokio::test]
+async fn retry_budget_never_retries_unsafe_503() {
+    let server = always_503().await;
+    for method in [
+        Some(reqwest::Method::POST),
+        Some(reqwest::Method::PUT),
+        None,
+    ] {
+        let builder = reqwest::Client::new().post(server.uri()).body("x");
+        let (attempts, result) = count_attempts(builder, method.as_ref(), 2).await;
+        assert_eq!(attempts, 1, "{method:?}");
+        assert_eq!(result.unwrap().status(), 503);
+    }
+}
+
+#[tokio::test]
+async fn retry_budget_retries_connect_errors_for_unsafe_methods() {
+    // Reserve a local port without listening so every connect fails.
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .connect_timeout(std::time::Duration::from_secs(1))
+        .build()
+        .unwrap();
+    let builder = client
+        .post(format!(
+            "http://{}/xmlrpc.cgi",
+            socket.local_addr().unwrap()
+        ))
+        .body("x");
+    let (attempts, result) = count_attempts(builder, Some(&reqwest::Method::POST), 1).await;
+    assert_eq!(attempts, 2);
+    assert!(matches!(result, Err(crate::error::BzrError::Http(ref e)) if e.is_connect()));
+}

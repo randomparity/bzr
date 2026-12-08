@@ -1,6 +1,7 @@
 //! Wire transport for [`BugzillaClient`]: applying auth to a request, the
-//! send/retry state machine (429 / 5xx / timeout with exponential backoff),
-//! and the bounded query-to-header authentication fallback on REST reads.
+//! REST attempt run under the shared retry policy
+//! ([`crate::http::send_with_retry_budget`]), and the bounded
+//! query-to-header authentication fallback on REST reads.
 
 use reqwest::header::HeaderValue;
 use reqwest::{Method, RequestBuilder};
@@ -121,74 +122,25 @@ impl BugzillaClient {
         mut alternate_key: Option<&str>,
     ) -> Result<reqwest::Response> {
         // A write must not be replayed after 429, 5xx or a read timeout: the server
-        // may have already applied it, so a retry would duplicate the effect.
-        // We gate on `is_safe()`, not `is_idempotent()`, because
-        // bzr's PUT `Bug.update` is not effect-idempotent — `--work-time` is
-        // additive and `--comment` posts atomically, so a replayed PUT could
-        // double-count work or duplicate a comment. Connect errors keep their
-        // separate per-hop rule (see should_retry_transport); an undeterminable
-        // method is treated as unsafe.
+        // may have already applied it. `send_with_retry_budget` gates on `is_safe()`,
+        // not `is_idempotent()`, because bzr's PUT `Bug.update` is not
+        // effect-idempotent — `--work-time` is additive and `--comment` posts
+        // atomically. An undeterminable method is treated as unsafe.
         let method = builder
             .try_clone()
             .and_then(|clone| clone.build().ok())
             .map(|request| request.method().clone());
-        let safe = method.as_ref().is_some_and(Method::is_safe);
         if !matches!(method, Some(Method::GET | Method::HEAD)) {
             alternate_key = None;
         }
-        let mut attempt: u32 = 0;
-        loop {
-            // Clone for a possible retry; a non-cloneable body (streaming) can't
-            // be replayed, so send it once without retry.
-            let Some(this) = builder.try_clone() else {
-                return self
-                    .check_response_status(self.send_raw(builder, label, &mut alternate_key).await?)
-                    .await;
-            };
-            match self.send_raw(this, label, &mut alternate_key).await {
-                Ok(resp)
-                    if attempt < self.retry_max
-                        && crate::http::should_retry_status(resp.status().as_u16(), safe) =>
-                {
-                    let status = resp.status().as_u16();
-                    let retry_after = resp
-                        .headers()
-                        .get(reqwest::header::RETRY_AFTER)
-                        .and_then(|v| v.to_str().ok())
-                        .and_then(crate::http::parse_retry_after);
-                    Self::sleep_before_retry(attempt, retry_after, &format!("HTTP {status}")).await;
-                    attempt += 1;
-                }
-                Ok(resp) => return self.check_response_status(resp).await,
-                Err(e) if attempt < self.retry_max && Self::is_transient(&e, safe) => {
-                    Self::sleep_before_retry(attempt, None, &e.to_string()).await;
-                    attempt += 1;
-                }
-                Err(e) => return Err(e),
-            }
-        }
-    }
-
-    /// Whether an error is a transient transport failure worth retrying for a
-    /// request with the given method safety.
-    fn is_transient(err: &BzrError, safe: bool) -> bool {
-        matches!(err, BzrError::Http(e) if crate::http::should_retry_transport(e, safe))
-    }
-
-    /// Sleep for the backoff interval before the next retry, logging the reason.
-    async fn sleep_before_retry(
-        attempt: u32,
-        retry_after: Option<std::time::Duration>,
-        reason: &str,
-    ) {
-        let delay = crate::http::backoff_delay(attempt, retry_after);
-        tracing::warn!(
-            attempt = attempt + 1,
-            delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
-            reason,
-            "transient failure; retrying after backoff"
-        );
-        tokio::time::sleep(delay).await;
+        let response = crate::http::send_with_retry_budget(
+            builder,
+            method.as_ref(),
+            self.retry_max,
+            async |request| self.send_raw(request, label, &mut alternate_key).await,
+        )
+        .await?;
+        self.check_response_status(response).await
     }
 
     /// One request attempt: send, log, and perform the 401 alternate-auth
