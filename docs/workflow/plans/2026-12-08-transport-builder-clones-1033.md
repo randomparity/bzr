@@ -162,8 +162,11 @@ Verification:
   Alternate-auth retry at budget 0 and 1 stays covered by the existing
   `auth_fallback_query_param_to_header_on_401` and
   `rest_alternate_once_survives_an_earlier_transient_retry`.
-- `Mode: focused-test` — unbuildable builder fails without sending. Test
-  `send_returns_a_builder_error_without_sending`; preservation.
+- `Mode: focused-test` — unbuildable builder fails without sending, with label redaction.
+  Test `send_returns_a_builder_error_without_sending`; preservation. Red check: replacing
+  `request.map_err(..)?` with `request?` in `split_method` must fail its labelled case.
+- Existing `rest_alternate_eligibility_keeps_a_non_replayable_request_single_send` pins the
+  uncloneable REST GET (alternate opt-in, budget 1, 401) at one request; it must stay green.
 - `Mode: task-test-not-applicable` — removing the probe copy in `send_with_retries`: the copy
   is dropped unsent, so no executable observation distinguishes its presence.
 - Green: `make test-one T=transport < /dev/null` and
@@ -236,16 +239,18 @@ async fn retry_and_method_rules_hold_for_every_auth_variant() {
 async fn send_returns_a_builder_error_without_sending() {
     let mock = MockServer::start().await;
     let client = test_client(&mock.uri());
+    // A URL with no host fails to build, and reqwest attaches the URL to that error.
     for label in [None, Some("fixture label")] {
-        let builder = client
-            .http
-            .get(client.url("bug/1"))
-            .header("X-Fixture", "line\nbreak");
+        let builder = client.http.get("unix:/private/bug/1");
         let error = client
             .send_with_diagnostic_label(builder, label)
             .await
             .unwrap_err();
-        assert!(matches!(&error, BzrError::Http(inner) if inner.is_builder()), "{error:?}");
+        let BzrError::Http(inner) = &error else {
+            panic!("expected a transport error, got {error:?}");
+        };
+        assert!(inner.is_builder(), "{error:?}");
+        assert_eq!(inner.url().is_some(), label.is_none(), "{error:?}");
     }
     assert!(mock.received_requests().await.unwrap().is_empty());
 }
@@ -256,8 +261,9 @@ async fn send_returns_a_builder_error_without_sending() {
    code (preservation baseline).
 3. In `src/client/transport.rs`, replace the probe in `send_with_retries` with
    `let (method, builder) = Self::split_method(builder, label)?;`, use
-   `!matches!(method, Method::GET | Method::HEAD)` and `method.is_safe()`, and keep the
-   existing replay comment. Add:
+   `!matches!(method, Method::GET | Method::HEAD)` and `method.is_safe()`. Keep the replay
+   comment but replace its last sentence ("An undeterminable method is treated as unsafe.")
+   with "A builder that cannot build fails before the loop." Add:
 
 ```rust
     /// The request's method, read from the one built request instead of a throwaway copy
