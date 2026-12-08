@@ -471,11 +471,11 @@ async fn refused_body_transport_failure_still_reports_http_status() {
 
 async fn count_attempts(
     builder: reqwest::RequestBuilder,
-    method: Option<&reqwest::Method>,
+    safe: bool,
     retry_max: u32,
 ) -> (u32, crate::error::Result<reqwest::Response>) {
     let mut attempts = 0;
-    let result = send_with_retry_budget(builder, method, retry_max, async |request| {
+    let result = send_with_retry_budget(builder, safe, retry_max, async |request| {
         attempts += 1;
         Ok(request.send().await?)
     })
@@ -496,7 +496,7 @@ async fn always_503() -> wiremock::MockServer {
 async fn retry_budget_zero_sends_once() {
     let server = always_503().await;
     let builder = reqwest::Client::new().get(server.uri());
-    let (attempts, result) = count_attempts(builder, Some(&reqwest::Method::GET), 0).await;
+    let (attempts, result) = count_attempts(builder, true, 0).await;
     assert_eq!(attempts, 1);
     assert_eq!(result.unwrap().status(), 503);
 }
@@ -505,7 +505,7 @@ async fn retry_budget_zero_sends_once() {
 async fn retry_budget_retries_safe_503_up_to_the_budget() {
     let server = always_503().await;
     let builder = reqwest::Client::new().get(server.uri());
-    let (attempts, result) = count_attempts(builder, Some(&reqwest::Method::GET), 2).await;
+    let (attempts, result) = count_attempts(builder, true, 2).await;
     assert_eq!(attempts, 3);
     assert_eq!(result.unwrap().status(), 503);
 }
@@ -513,16 +513,10 @@ async fn retry_budget_retries_safe_503_up_to_the_budget() {
 #[tokio::test]
 async fn retry_budget_never_retries_unsafe_503() {
     let server = always_503().await;
-    for method in [
-        Some(reqwest::Method::POST),
-        Some(reqwest::Method::PUT),
-        None,
-    ] {
-        let builder = reqwest::Client::new().post(server.uri()).body("x");
-        let (attempts, result) = count_attempts(builder, method.as_ref(), 2).await;
-        assert_eq!(attempts, 1, "{method:?}");
-        assert_eq!(result.unwrap().status(), 503);
-    }
+    let builder = reqwest::Client::new().post(server.uri()).body("x");
+    let (attempts, result) = count_attempts(builder, false, 2).await;
+    assert_eq!(attempts, 1);
+    assert_eq!(result.unwrap().status(), 503);
 }
 
 #[tokio::test]
@@ -541,7 +535,7 @@ async fn retry_budget_retries_connect_errors_for_unsafe_methods() {
             socket.local_addr().unwrap()
         ))
         .body("x");
-    let (attempts, result) = count_attempts(builder, Some(&reqwest::Method::POST), 1).await;
+    let (attempts, result) = count_attempts(builder, false, 1).await;
     assert_eq!(attempts, 2);
     assert!(matches!(result, Err(crate::error::BzrError::Http(ref e)) if e.is_connect()));
 }

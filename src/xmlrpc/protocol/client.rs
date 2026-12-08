@@ -6,10 +6,23 @@ use crate::xmlrpc::protocol::call::build_request;
 use crate::xmlrpc::protocol::parsing::parse_response;
 use crate::xmlrpc::protocol::Value;
 
+/// The XML-RPC methods bzr sends that only read. Every call is an HTTP POST,
+/// so the method name is the only replay-safety signal: a listed method is
+/// retried like a REST GET, any other only after a connect error (ADR 0153).
+const READ_ONLY_METHODS: [&str; 6] = [
+    "Bug.attachments",
+    "Bug.comments",
+    "Bug.get",
+    "Bug.search",
+    "Bugzilla.extensions",
+    "Group.get",
+];
+
 pub struct XmlRpcClient {
     http: reqwest::Client,
     base_url: String,
     api_key: Option<String>,
+    retry_max: u32,
 }
 
 impl XmlRpcClient {
@@ -18,7 +31,13 @@ impl XmlRpcClient {
             http,
             base_url: base_url.trim_end_matches('/').to_string(),
             api_key: api_key.map(String::from),
+            retry_max: 0,
         }
+    }
+
+    /// Set the transient-retry budget for non-strict calls (`--retry`).
+    pub(crate) fn set_retry_max(&mut self, retry_max: u32) {
+        self.retry_max = retry_max;
     }
 
     // SECURITY: When configured, the request body contains Bugzilla_api_key in
@@ -71,19 +90,19 @@ impl XmlRpcClient {
         let url = format!("{}/xmlrpc.cgi", self.base_url);
         tracing::debug!(method, "XML-RPC call");
 
-        // One attempt: XML-RPC retries are #1027's decision (ADR 0147).
-        let resp = self
+        let request = self
             .http
             .post(&url)
             .header("Content-Type", "text/xml")
-            .body(body)
-            .send()
-            .await?;
-        tracing::debug!(
-            url = crate::http::safe_url(resp.url()),
-            status = %resp.status(),
-            "XML-RPC response"
-        );
+            .body(body);
+        // Strict callers stay outside the retry loop (ADR 0147); only a read
+        // method is replayed after a status or read timeout (ADR 0153).
+        let resp = if require_success {
+            send_logged(request).await?
+        } else {
+            let safe = READ_ONLY_METHODS.contains(&method);
+            crate::http::send_with_retry_budget(request, safe, self.retry_max, send_logged).await?
+        };
 
         let status = resp.status();
         if crate::http::is_error_status(status) || (require_success && !status.is_success()) {
@@ -101,6 +120,16 @@ impl XmlRpcClient {
 
         Ok(resp)
     }
+}
+
+async fn send_logged(request: reqwest::RequestBuilder) -> Result<reqwest::Response> {
+    let resp = request.send().await?;
+    tracing::debug!(
+        url = crate::http::safe_url(resp.url()),
+        status = %resp.status(),
+        "XML-RPC response"
+    );
+    Ok(resp)
 }
 
 fn trace_http_error(status: reqwest::StatusCode, body: &str) {
