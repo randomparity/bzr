@@ -11,6 +11,45 @@ import termios
 import time
 
 binary, marker, mode = sys.argv[1:]
+
+
+def foreground_job():
+    os.setpgrp()
+    os.tcsetpgrp(0, os.getpid())
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGTTOU])
+
+
+def stopped_by(job, expected):
+    _, status = os.waitpid(job, os.WUNTRACED)
+    return os.WIFSTOPPED(status) and os.WSTOPSIG(status) == expected
+
+
+def suspend_and_resume():
+    """Act as a job-control shell: Ctrl-Z, bg, then fg after the 30 s deadline."""
+    signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTTOU])
+    job = subprocess.Popen(
+        [binary, "--server", "dynamic", "whoami"], preexec_fn=foreground_job
+    )
+    try:
+        os.tcsetpgrp(0, job.pid)
+        if not (stopped_by(job.pid, signal.SIGTSTP) and os.tcgetpgrp(0) == job.pid):
+            return False
+        os.tcsetpgrp(0, os.getpgrp())
+        os.killpg(job.pid, signal.SIGCONT)
+        if not stopped_by(job.pid, signal.SIGTTIN):
+            return False
+        time.sleep(31)
+        os.tcsetpgrp(0, job.pid)
+        os.killpg(job.pid, signal.SIGCONT)
+        os.write(1, b"lookup resumed\n")
+        succeeded = job.wait(timeout=10) == 0
+        restored = os.tcgetpgrp(0) == job.pid
+    finally:
+        if job.poll() is None:
+            os.killpg(job.pid, signal.SIGKILL)
+    return succeeded and restored
+
+
 pid, fd = pty.fork()
 if pid == 0:
     if mode == "foreign":
@@ -31,17 +70,18 @@ if pid == 0:
                 os.tcsetpgrp(0, os.getpgrp())
             other.terminate()
         os._exit(0 if kept and lookup.returncode == 3 else 1)
-    result = subprocess.run(
-        [binary, "--server", "dynamic", "whoami"],
-        timeout=35 if mode == "suspend" else 6,
-    )
+    if mode == "suspend":
+        os._exit(0 if suspend_and_resume() else 1)
+    result = subprocess.run([binary, "--server", "dynamic", "whoami"], timeout=6)
     restored = os.tcgetpgrp(0) == os.getpgrp()
     os._exit(0 if result.returncode == 3 and restored else 1)
 transcript = b""
 handed = mode in ("spawn-failure", "foreign")
 answered = False
+resumed = False
 status = None
-end = time.monotonic() + (40 if mode == "suspend" else 8)
+# Suspend mode spends 31 s stopped and up to 10 s in job.wait; leave room for both.
+end = time.monotonic() + (60 if mode == "suspend" else 8)
 while time.monotonic() < end:
     ready, _, _ = select.select([fd], [], [], 0.05)
     if ready:
@@ -69,6 +109,9 @@ while time.monotonic() < end:
         else:
             os.write(fd, b"hello fixture\n")
         answered = True
+    if b"lookup resumed" in transcript and not resumed:
+        os.write(fd, os.environ["BZR_FUNCTIONAL_COMMAND_KEY"].encode() + b"\n")
+        resumed = True
     done, status = os.waitpid(pid, os.WNOHANG)
     if done:
         break
@@ -83,6 +126,6 @@ assert handed, "helper did not own foreground: " + transcript.decode(errors="rep
 if mode in ("prompt", "foreign"):
     assert b"prompt read: hello fixture" in transcript
 elif mode == "suspend":
-    assert b"timed out" in transcript
+    assert b"prompt answered" in transcript
 else:
     assert b"start program" in transcript

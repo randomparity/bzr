@@ -159,11 +159,21 @@ async fn collect(
     let mut bytes = Vec::new();
     let mut buffer = [0; 1024];
     let mut eof = false;
+    let mut suspended = Duration::ZERO;
     loop {
+        match child.follow_stop() {
+            Ok(elapsed) => suspended += elapsed,
+            Err(error) => {
+                child
+                    .finish(true)
+                    .map_err(|error| format!("terminate or reap helper: {error}"))?;
+                return Err(format!("follow helper suspension: {error}"));
+            }
+        }
         let status = child
             .status()
             .map_err(|error| format!("wait for helper: {error}"))?;
-        if start.elapsed() >= timeout {
+        if start.elapsed().saturating_sub(suspended) >= timeout {
             let observed = observed_status(status);
             child
                 .finish(true)
