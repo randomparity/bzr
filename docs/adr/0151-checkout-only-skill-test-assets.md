@@ -45,8 +45,8 @@ fallback, visual inspection, and the narrow scope of the fixture check.
 - Installed skills contain no repository test drivers, fixtures, or oracles. An agent cannot
   mistake a test oracle for runtime guidance, and installs no longer carry 35 inert files.
 - A runtime example must live outside `tests/`. A new installed instruction that names a
-  `tests/` path finds nothing after installation; the embedded-payload unit tests and the
-  installed-skill functional phases are where that surfaces.
+  `tests/` path finds nothing after installation. No check reads instruction text for such a
+  path; it surfaces only when a functional phase executes that instruction.
 - Installed functional proof of the presentation contract now pairs installed programs with
   checkout fixtures, so it needs a checkout. The functional runner already requires one.
 - Releases built before this change keep their earlier payload and instruction paths.
