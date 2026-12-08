@@ -23,10 +23,11 @@ group leader stop, it coordinates job control:
    stopped job and takes the terminal back.
 3. When bzr continues and its group owns the foreground (`fg`), it hands the foreground back to
    the helper group; it then sends the helper group SIGCONT. A command continued in the
-   background (`bg`) leaves the terminal with the shell, so a helper that reads the terminal
-   stops again with SIGTTIN and the job stops again.
-4. Time bzr spends stopped is excluded from the 30-second deadline. Time the helper is stopped
-   while bzr is running, including a stop the kernel discards for an orphaned job, still counts.
+   background (`bg`) leaves the terminal with the shell, so a helper group leader that reads the
+   terminal stops again with SIGTTIN and the job stops again.
+4. The time bzr spends stopped by its own step-2 signal is excluded from the 30-second deadline.
+   Any other stop of bzr's job, and time the helper is stopped while bzr runs (including a stop
+   the kernel discards for an orphaned job), still counts.
 5. A failure while coordinating terminates the helper group and reports a config error.
 
 Lookups where bzr did not own the foreground at launch keep #1025's behavior: a stopped helper
@@ -34,8 +35,12 @@ stays stopped until the deadline terminates its group. Windows is unchanged.
 
 ## Consequences
 
-- Ctrl-Z, `fg`, `bg` and `jobs` behave as for any foreground command, and normal prompting,
-  timeout cleanup and descendant termination from #1025 are unchanged.
+- Ctrl-Z at the helper prompt, then `fg` or `bg`, behave as for a foreground command whose
+  prompt is read by the helper group leader; normal prompting, timeout cleanup and descendant
+  termination from #1025 are unchanged.
+- The step-2 stop must take effect before `kill` returns, which Linux guarantees only when the
+  signalling thread is the thread-group leader. bzr calls it from the main thread: `src/main.rs`
+  runs a current-thread runtime and `make check-no-spawn` forbids thread fan-out.
 - A helper stop caused by another sender, such as `kill -STOP`, also suspends bzr's job.
 - Detection is a 10 ms poll of the group leader; a stop of only a descendant is not observed.
 - Wall-clock duration of a lookup is unbounded while the user keeps the job suspended.
