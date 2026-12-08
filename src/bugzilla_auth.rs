@@ -27,6 +27,17 @@ pub(crate) const TOKEN_QUERY_PARAM: &str = "Bugzilla_token";
 
 const MIN_BARE_KEY_LEN: usize = 8;
 
+/// Bytes past a preview cut needed to finish a query-param marker crossing it,
+/// or to see whether a marker ending at the cut carries a value.
+const MARKER_PREVIEW_LOOKAHEAD: usize = {
+    let longest_name = if AUTH_QUERY_PARAM.len() > TOKEN_QUERY_PARAM.len() {
+        AUTH_QUERY_PARAM.len()
+    } else {
+        TOKEN_QUERY_PARAM.len()
+    };
+    longest_name + "%3D".len()
+};
+
 thread_local! {
     static ACTIVE_API_KEY: RefCell<Option<String>> = const { RefCell::new(None) };
 }
@@ -177,10 +188,9 @@ pub(crate) fn redact_api_key(msg: &str) -> String {
 /// redaction seam. Only an active bare key or marked value intersected by the
 /// cut moves the boundary, preventing a credential prefix from being retained.
 pub(crate) fn safe_api_key_preview_boundary(body: &str, boundary: usize) -> usize {
-    // Keep enough text to finish a marker crossing the cut or to see whether
-    // a marker ending at the cut has a value. Later bytes cannot move the cut.
-    let longest_marker = AUTH_QUERY_PARAM.len().max(TOKEN_QUERY_PARAM.len()) + "%3D".len();
-    let marked_body = crate::http::utf8_prefix(body, boundary.saturating_add(longest_marker));
+    // Later bytes than the marker lookahead cannot move the cut.
+    let marked_body =
+        crate::http::utf8_prefix(body, boundary.saturating_add(MARKER_PREVIEW_LOOKAHEAD));
     let mut boundary = boundary;
     for parameter in [AUTH_QUERY_PARAM, TOKEN_QUERY_PARAM] {
         for suffix in ["=", "%3D", "%3d"] {
@@ -214,6 +224,21 @@ pub(crate) fn safe_api_key_preview_boundary(body: &str, boundary: usize) -> usiz
         }
         boundary
     })
+}
+
+/// Bytes past a preview cut that [`safe_api_key_preview_boundary`] may read.
+///
+/// A caller that materializes only a prefix of a larger body must keep at
+/// least this many bytes beyond its cut for the safe boundary to equal the one
+/// computed on the whole body.
+pub(crate) fn api_key_preview_lookahead() -> usize {
+    let active_key_len = ACTIVE_API_KEY.with(|slot| {
+        slot.borrow()
+            .as_deref()
+            .filter(|key| key.len() >= MIN_BARE_KEY_LEN)
+            .map_or(0, str::len)
+    });
+    MARKER_PREVIEW_LOOKAHEAD.max(active_key_len)
 }
 
 #[cfg(test)]

@@ -399,3 +399,22 @@ fn active_api_key_test_guard_restores_prior_thread_state() {
     let _guard = active_api_key_test_guard(None);
     assert_eq!(redact_api_key("former-secret"), "former-secret");
 }
+
+#[test]
+fn api_key_preview_lookahead_covers_markers_without_an_active_key() {
+    let _guard = active_api_key_test_guard(None);
+    assert_eq!(api_key_preview_lookahead(), "Bugzilla_api_key%3D".len());
+}
+
+#[test]
+fn api_key_preview_lookahead_grows_to_a_long_active_key() {
+    let key = "k".repeat(4096);
+    let _guard = active_api_key_test_guard(Some(&key));
+    assert_eq!(api_key_preview_lookahead(), key.len());
+}
+
+#[test]
+fn api_key_preview_lookahead_ignores_keys_below_the_bare_minimum() {
+    let _guard = active_api_key_test_guard(Some("short"));
+    assert_eq!(api_key_preview_lookahead(), "Bugzilla_api_key%3D".len());
+}
