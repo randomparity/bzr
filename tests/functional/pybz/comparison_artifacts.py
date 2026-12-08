@@ -138,7 +138,15 @@ def capture(root, revision, snapshot):
     contained = snapshot.resolve()
     for name in names:
         copied = snapshot / os.fsdecode(name)
-        if copied.is_symlink() and not copied.resolve().is_relative_to(contained):
+        if not copied.is_symlink():
+            continue
+        try:
+            target = copied.resolve(strict=True)
+        except (OSError, RuntimeError):
+            raise ValueError(
+                f"build input link does not name another build input: {os.fsdecode(name)}"
+            ) from None
+        if not target.is_relative_to(contained):
             raise ValueError(
                 f"build input link leaves the snapshot: {os.fsdecode(name)}"
             )
@@ -162,6 +170,8 @@ def local_probe(binary):
         raise FileNotFoundError(binary)
     try:
         return ["version", output(binary, "--version")]
+    except subprocess.CalledProcessError as error:
+        return ["failed", f"exit status {error.returncode}"]
     except OSError as error:
         if error.errno not in (errno.ENOEXEC, errno.ENOENT):
             raise
@@ -463,6 +473,12 @@ def prepare(runtime, sidecar, stage, selected):
             "executable built for this host, or unset BZR_COMPARE_BIN to use the checkout build"
         ) from None
     kind, result = sidecar_probe(runtime, sidecar, candidate)
+    if kind == "failed":
+        raise ValueError(
+            f"{selected} exited with {result} inside {sidecar}; see its error above. Select "
+            "an executable linked for the sidecar's Linux libraries, or unset BZR_COMPARE_BIN "
+            "to build this checkout for both locations"
+        )
     if kind == "incompatible" and os.environ.get("BZR_COMPARE_BIN"):
         raise ValueError(
             f"{selected} cannot run in {sidecar} ({result}); unset BZR_COMPARE_BIN to build "

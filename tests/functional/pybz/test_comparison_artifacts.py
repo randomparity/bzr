@@ -69,8 +69,9 @@ class SourceStateTests(unittest.TestCase):
             binary.chmod(0o700)
             self.assertEqual(artifacts.local_probe(binary)[0], "incompatible")
             binary.write_text("#!/bin/sh\nexit 126\n")
-            with self.assertRaises(subprocess.CalledProcessError):
-                artifacts.local_probe(binary)
+            self.assertEqual(
+                artifacts.local_probe(binary), ["failed", "exit status 126"]
+            )
             binary.unlink()
             with self.assertRaises(FileNotFoundError):
                 artifacts.local_probe(binary)
@@ -514,6 +515,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(os.readlink(self.snapshot / "src/inside"), "a.rs")
         for name, make in (
             ("escape", lambda p: p.symlink_to("../../secret")),
+            ("non-input", lambda p: p.symlink_to("../README.md")),
             (
                 "chain",
                 lambda p: (p.symlink_to("up/.."), (p.parent / "up").symlink_to("..")),
@@ -523,7 +525,7 @@ class SnapshotTests(unittest.TestCase):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as fresh:
                 path = self.root / "src" / name
                 make(path)
-                with self.assertRaisesRegex(ValueError, "build input"):
+                with self.assertRaisesRegex(ValueError, "build input (link|is not)"):
                     artifacts.capture(self.root, self.revision, Path(fresh))
                 shutil.rmtree(
                     path
@@ -721,6 +723,17 @@ class SelectionTests(unittest.TestCase):
         self.native.assert_not_called()
         self.linux.assert_not_called()
         self.assertFalse((self.stage / "ready").exists())
+
+    def test_program_failure_in_sidecar_names_operator_path(self):
+        self.probe.return_value = ["failed", "exit status 127"]
+        with self.assertRaisesRegex(
+            ValueError, "exited with exit status 127"
+        ) as caught:
+            self.prepare()
+        self.assertIn(str(self.selected), str(caught.exception))
+        self.capture.assert_not_called()
+        self.native.assert_not_called()
+        self.linux.assert_not_called()
 
     def test_host_incompatible_selection_names_operator_path(self):
         os.environ["BZR_COMPARE_BIN"] = str(self.selected)
