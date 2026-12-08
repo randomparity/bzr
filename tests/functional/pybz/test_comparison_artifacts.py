@@ -752,6 +752,14 @@ class SelectionTests(unittest.TestCase):
         self.assertNotIn("selected-bzr", str(caught.exception))
         self.probe.assert_not_called()
 
+    def test_crashing_checkout_build_gets_checkout_remedy(self):
+        self.selected.write_text("#!/bin/sh\nkill -SEGV $$\n")
+        with self.assertRaisesRegex(ValueError, "signal 11") as caught:
+            self.prepare()
+        self.assertIn("rerun make release", str(caught.exception))
+        self.assertNotIn("unset BZR_COMPARE_BIN", str(caught.exception))
+        self.probe.assert_not_called()
+
     def test_default_refreshes_and_builds_once(self):
         self.selected.write_text("#!/bin/sh\necho 'bzr 0.1 (stale)'\n")
         good = ["version", self.version]

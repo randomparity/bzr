@@ -165,14 +165,22 @@ def capture(root, revision, snapshot):
         )
 
 
+def exit_reason(code):
+    return f"exit status {code}" if code >= 0 else f"signal {-code}"
+
+
+def selection_remedy(explicit, default):
+    """Advice for an explicit BZR_COMPARE_BIN differs from advice for the checkout build."""
+    return explicit if os.environ.get("BZR_COMPARE_BIN") else default
+
+
 def local_probe(binary):
     if not binary.is_file():
         raise FileNotFoundError(binary)
     try:
         return ["version", output(binary, "--version")]
     except subprocess.CalledProcessError as error:
-        code = error.returncode
-        return ["failed", f"exit status {code}" if code >= 0 else f"signal {-code}"]
+        return ["failed", exit_reason(error.returncode)]
     except OSError as error:
         if error.errno not in (errno.ENOEXEC, errno.ENOENT):
             raise
@@ -448,6 +456,27 @@ def rebuild(runtime, sidecar, stage):
     return expected
 
 
+def selected_version(selected, candidate):
+    """Report a host failure against the operator's path, not the staged copy."""
+    try:
+        return version_of(candidate)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        if isinstance(error, OSError):
+            reason = error.strerror
+        elif isinstance(error, subprocess.CalledProcessError):
+            reason = exit_reason(error.returncode)
+        else:
+            reason = "no bzr version string"
+        remedy = selection_remedy(
+            "select a bzr executable built for this host, or unset BZR_COMPARE_BIN to use "
+            "the checkout build",
+            "fix the checkout build's error above and rerun make release",
+        )
+        raise ValueError(
+            f"{selected} did not report a bzr version on this host ({reason}); {remedy}"
+        ) from None
+
+
 def prepare(runtime, sidecar, stage, selected):
     require_private_directory(stage)
     host = stage / "host-bzr"
@@ -460,25 +489,12 @@ def prepare(runtime, sidecar, stage, selected):
         return
     candidate = stage / "selected-bzr"
     copy_executable(selected, candidate)
-    try:
-        expected = version_of(candidate)
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
-        if isinstance(error, OSError):
-            reason = error.strerror
-        elif isinstance(error, subprocess.CalledProcessError):
-            reason = f"exit status {error.returncode}"
-        else:
-            reason = "no bzr version string"
-        raise ValueError(
-            f"{selected} did not report a bzr version on this host ({reason}); select a bzr "
-            "executable built for this host, or unset BZR_COMPARE_BIN to use the checkout build"
-        ) from None
+    expected = selected_version(selected, candidate)
     kind, result = sidecar_probe(runtime, sidecar, candidate)
     if kind == "failed":
-        remedy = (
-            "unset BZR_COMPARE_BIN to build this checkout for both locations"
-            if os.environ.get("BZR_COMPARE_BIN")
-            else "select a compatible executable with BZR_COMPARE_BIN"
+        remedy = selection_remedy(
+            "unset BZR_COMPARE_BIN to build this checkout for both locations",
+            "select a compatible executable with BZR_COMPARE_BIN",
         )
         raise ValueError(
             f"{selected} failed with {result} inside {sidecar}; see its error above. Use "
