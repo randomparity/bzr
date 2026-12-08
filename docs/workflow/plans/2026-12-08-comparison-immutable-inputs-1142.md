@@ -49,11 +49,13 @@ Verification:
 ## Task 3: one snapshot for both builds
 
 Files: `comparison_artifacts.py`, tests.
-`snapshot(root, revision, destination)` copies the allowlisted inputs, writes the synthetic
-`.git/HEAD`, and returns the snapshot digest. `prepare` checks HEAD and digests around the
-capture, then passes the snapshot to `native_release` (persistent target
+`snapshot(root, revision, destination)` copies the allowlisted inputs, writes `.git/HEAD`
+plus empty `objects` and `refs`, and returns the snapshot digest. `prepare` checks HEAD and
+digests around the capture, then passes the snapshot to `native_release` (persistent target
 `<root>/target/bzr-compare-native`, or a per-run reference target) and to `linux_release`.
-The post-build live-tree check is removed.
+`native-release.mk` adds a literal `--manifest-path` for the snapshot; Make still runs in
+the checkout. The native recipe runs `$(CARGO) clean --release --locked -p bzr` with the
+same target and manifest before building. The post-build live-tree check is removed.
 
 Verification:
 - focused-test `SnapshotTests.test_allowlist`: an untracked `src` file and tracked `.cargo`
@@ -62,6 +64,9 @@ Verification:
 - focused-test `SnapshotTests.test_synthetic_head`: `git rev-parse HEAD` in the snapshot
   prints the full revision and the snapshot holds no objects or config. Red: absent.
 - focused-test `SnapshotTests.test_escaping_link_and_special_file_refused`. Red: absent.
+- focused-test `CargoArtifactTests.test_native_build_cleans_then_builds_snapshot_manifest`:
+  the fake Cargo sees `clean ... -p bzr` then `build`, both with the snapshot manifest and
+  target, from the checkout working directory. Red: no clean or manifest.
 - focused-test `SelectionTests.test_builds_share_one_snapshot`: both builders receive the
   same snapshot path, never the checkout. Red: they receive the checkout.
 - focused-test `SelectionTests.test_edit_during_capture_fails` and
@@ -70,25 +75,28 @@ Verification:
 ## Task 4: builder identity
 
 Files: `comparison_artifacts.py`, tests.
-`builder_image` resolves the tag to a local image ID for the sidecar platform, pulling
-with `--platform` only when missing or mismatched. `linux_release` runs that ID, mounts only
-the snapshot read-only at `/src` and the two volumes, and derives the cache name from the
-checkout path, image ID, toolchain and platform. The build script arrives on standard
-input; `emit_linux_release` marks `/src` safe and verifies HEAD.
+`builder_image` resolves the tag to a local image ID, pulling with `--platform` first when
+it is missing or the reported platform differs. `linux_release` runs that ID with
+`--platform`, mounts only the snapshot at `/src:ro,Z` and the two volumes, and derives the
+cache name from the checkout path, image ID, toolchain and platform. The build script
+arrives on standard input; `emit_linux_release` marks `/src` safe, verifies HEAD, runs
+`cargo clean --release --locked -p bzr --target-dir /target`, then builds.
 
 Verification:
 - focused-test `BuilderTests.test_cache_names_follow_image_id`: two image IDs under one tag
   give different volume names. Red: the tag names the cache.
-- focused-test `BuilderTests.test_platform_mismatch_pulls_then_requires_match`. Red: absent.
+- focused-test `BuilderTests.test_missing_or_other_platform_image_is_pulled`: a missing tag or
+  one reporting another platform is pulled with `--platform`; a containerd-style ID that
+  reports the default platform for a matching sidecar is used without a pull. Red: absent.
 - focused-test `BuilderTests.test_builder_mounts_only_snapshot`: the run arguments carry
-  one read-only bind mount (the snapshot) and run the image ID. Red: the checkout and Git
-  directories are mounted.
+  one bind mount, the snapshot with `:ro,Z`, plus `--platform`, and run the image ID. Red:
+  the checkout and Git directories are mounted.
 
 ## Task 5: documentation
 
 Files: `tests/functional/README.md`. Describe the snapshot, its allowlist, the native
-target directory, private staging, and how to reclaim the native target and per-image
-volumes.
+target directory, private staging, that the host configuration directory is still shared,
+and how to reclaim the native target and per-image volumes.
 
 Verification: task-test-not-applicable — prose only; no executable consumer validates it.
 
