@@ -781,7 +781,8 @@ class SelectionTests(unittest.TestCase):
         self.assertNotIn(str(self.stage), str(caught.exception))
         (self.stage / "host-bzr").write_text("#!/bin/sh\nexit 4\n")
         with self.assertRaisesRegex(
-            ValueError, "accepted earlier did not report"
+            ValueError,
+            "accepted earlier did not report .*prepares the executables again",
         ) as caught:
             self.prepare()
         self.assertNotIn(str(self.stage), str(caught.exception))

@@ -495,7 +495,9 @@ def prepare(runtime, sidecar, stage, selected):
             f"check that {sidecar} runs the same python-bugzilla image, then rerun"
         )
         expected = checked_version(
-            host, "the host executable accepted earlier", recheck
+            host,
+            "the host executable accepted earlier",
+            "rerun the comparison so it prepares the executables again",
         )
         result = sidecar_probe(runtime, sidecar, linux)
         if result != ["version", expected]:
