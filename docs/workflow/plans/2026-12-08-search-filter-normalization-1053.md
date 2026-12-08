@@ -7,13 +7,15 @@ XML-RPC `Bug.search` adapters only serialize.
 
 **Architecture:** a crate-private module `src/types/bug/normalized_search.rs` owns validation and
 filter compilation. `BugSearch::execute` builds it once; `search_bugs_rest`, `search_bugs_hybrid`
-and `XmlRpcClient::search_bugs` take `&NormalizedBugSearch`. `force_id_fields` moves to
-`src/types/bug/fields.rs` because both search normalization and `get_bug` use it.
+and `XmlRpcClient::search_bugs` take `&NormalizedBugSearch`. `force_id_fields` moves into
+the new module (search normalization and `get_bug` both use it), so it lands first with callers.
 
 **Tech stack:** Rust 1.89 (MSRV, `rust-toolchain.toml`), tokio current-thread, reqwest, wiremock.
 
-Expected implementation size: 330–450 changed lines (M) — new module ~120 + its tests ~120,
-adapter net removals ~-150 with ~90 added, test migrations ~80, functional ~25.
+Expected implementation size: 650–800 changed lines (M) — gross (added + removed) from the file
+map: new module ~130 + tests ~150; adapters ~150 removed + ~110 added; Task 1 move ~170
+(85 out, 85 in); XML-RPC test call-site rewrites and deletions ~70; functional ~15. Net growth is
+about +250.
 
 ## Global Constraints
 
@@ -29,32 +31,32 @@ adapter net removals ~-150 with ~90 added, test migrations ~80, functional ~25.
 
 | File | Change |
 | --- | --- |
-| `src/types/bug/fields.rs`, `fields_tests.rs` | gain `force_id_fields` + its 8 tests (moved) |
-| `src/types/bug/normalized_search.rs`, `_tests.rs` | new: `NormalizedBugSearch`, `ChartTerm`, `PositiveFilter` |
+| `src/types/bug/normalized_search.rs`, `_tests.rs` | new: `force_id_fields` (moved, Task 1), `NormalizedBugSearch`, `ChartTerm`, `PositiveFilter` |
 | `src/types/bug.rs` | `mod normalized_search;` + `pub(crate) use` of the three types and `force_id_fields` |
 | `src/client/resources/bug.rs`, `bug_tests.rs` | REST serializer from normalized form; shared-order tests |
 | `src/xmlrpc/resources/bug.rs`, `bug_tests.rs` | XML-RPC serializer from normalized form |
 | `tests/functional/phases/08-bugs.sh` | `bug-list-mixed-charts-all-api-modes` |
 
-## Task 1: Move `force_id_fields` to `types/bug/fields.rs`
+## Task 1: Move `force_id_fields` into the new `types/bug/normalized_search.rs`
 
 **Verification**
 - Contract: `force_id_fields` behavior. Mode: focused-test. The 8 moved tests
-  (`force_id_fields_*`) in `src/types/bug/fields_tests.rs`. Red: before the function moves the
-  moved tests fail to compile (`cannot find function force_id_fields`). Green:
-  `make test-one T=force_id_fields < /dev/null` → 8 passed.
+  (`force_id_fields_*`) in `src/types/bug/normalized_search_tests.rs`. Red: with the tests moved
+  and the function not yet moved, the build fails (`cannot find function force_id_fields`).
+  Green: `make test-one T=force_id_fields < /dev/null` → 8 passed.
 
 Steps:
-1. Cut the 8 `force_id_fields_*` tests from `src/client/resources/bug_tests.rs` (section
-   `// ── force_id_fields (F1)`) into the end of `src/types/bug/fields_tests.rs` (`use super::*;`
-   already present).
-2. Cut `fn force_id_fields` with its doc comment from `src/client/resources/bug.rs` into
-   `src/types/bug/fields.rs`, as `pub(crate) fn force_id_fields(...)`, body unchanged.
-3. In `src/types/bug.rs` change `pub(crate) use fields::BUG_SEARCH_DEFAULT_FIELDS;` to
-   `pub(crate) use fields::{force_id_fields, BUG_SEARCH_DEFAULT_FIELDS};` and import it in
+1. Create `src/types/bug/normalized_search_tests.rs` with `use super::*;` and cut the 8
+   `force_id_fields_*` tests from `src/client/resources/bug_tests.rs` (section
+   `// ── force_id_fields (F1)`) into it.
+2. Create `src/types/bug/normalized_search.rs` with a module doc line, `fn force_id_fields` cut
+   from `src/client/resources/bug.rs` as `pub(crate)`, body and doc unchanged, and the
+   `#[cfg(test)] #[path = "normalized_search_tests.rs"] mod tests;` footer.
+3. In `src/types/bug.rs` add `mod normalized_search;` and
+   `pub(crate) use normalized_search::force_id_fields;`; import it in
    `src/client/resources/bug.rs`'s `crate::types::bug::{...}` list.
 4. `make test-one T=force_id_fields < /dev/null`; `make lint`; commit
-   `refactor(search): move force_id_fields beside bug field lists`.
+   `refactor(search): move force_id_fields into search normalization module`.
 
 ## Task 2: Normalize once and migrate both adapters
 
@@ -64,14 +66,26 @@ Interfaces (consumed by Task 3 tests and later work such as #1017):
 pub(crate) struct ChartTerm<'a> { pub(crate) field: &'static str, pub(crate) operator: &'static str, pub(crate) value: &'a str }
 pub(crate) struct PositiveFilter<'a> { pub(crate) key: &'static str, pub(crate) values: Vec<&'a str> }
 pub(crate) struct NormalizedBugSearch<'a> {
-    pub(crate) source: &'a SearchParams,
     pub(crate) positive: Vec<PositiveFilter<'a>>,
     pub(crate) charts: Vec<ChartTerm<'a>>,
     pub(crate) scalar_filters: Vec<(&'static str, &'a str)>,
     pub(crate) include_fields: String,
     pub(crate) exclude_fields: Option<String>,
+    pub(crate) ids: &'a [u64],
+    pub(crate) limit: Option<u32>,
+    pub(crate) offset: Option<u32>,
+    pub(crate) sharer_id: Option<u64>,
+    pub(crate) quicksearch: Option<&'a str>,
+    pub(crate) order: Option<&'a str>,
+    pub(crate) raw_params: &'a [(String, String)],
+    has_quicksearch: bool,        // SearchParams::has_quicksearch (typed or raw)
+    has_structured_filters: bool, // SearchParams::has_structured_filters
 }
-impl<'a> NormalizedBugSearch<'a> { pub(crate) fn new(params: &'a SearchParams) -> Result<Self>; }
+impl<'a> NormalizedBugSearch<'a> {
+    pub(crate) fn new(params: &'a SearchParams) -> Result<Self>;
+    pub(crate) const fn has_quicksearch(&self) -> bool;
+    pub(crate) const fn has_structured_filters(&self) -> bool;
+}
 // client: async fn search_bugs_rest(&self, search: &NormalizedBugSearch<'_>) -> Result<Vec<Bug>>
 // client: pub(crate) async fn search_bugs_hybrid(&self, search: &NormalizedBugSearch<'_>, fallback_timeout: Duration)
 // xmlrpc: pub async fn search_bugs(&self, search: &NormalizedBugSearch<'_>) -> Result<Vec<Bug>>
@@ -82,7 +96,7 @@ impl<'a> NormalizedBugSearch<'a> { pub(crate) fn new(params: &'a SearchParams) -
   focused-test, `src/types/bug/normalized_search_tests.rs`
   (`charts_put_explicit_match_types_before_negations`, `positive_filters_group_per_field`,
   `scalar_filters_exclude_quicksearch_and_order`, `include_fields_defaults_and_forces_id`,
-  `exclude_fields_drop_id`). Red: module absent → compile failure. Green:
+  `exclude_fields_drop_id`). Red: after green, swap the `chart_terms` chain (negated first) and observe this test and `shared_chart_order_*` fail, then restore. Green:
   `make test-one T=normalized_search < /dev/null`.
 - Contract: validation (explicit type + `!`, zero-word role negation, negation + raw chart).
   Mode: focused-test, same file (`rejects_negation_with_explicit_match_type`,
@@ -100,12 +114,12 @@ impl<'a> NormalizedBugSearch<'a> { pub(crate) fn new(params: &'a SearchParams) -
 Steps:
 1. Write `src/types/bug/normalized_search_tests.rs` and the three `shared_chart_order_*` tests
    (fixture below); confirm red.
-2. Create `src/types/bug/normalized_search.rs`:
+2. Extend `src/types/bug/normalized_search.rs` (Task 1 created it):
 
 ```rust
 //! Transport-neutral `Bug.search` request, validated and compiled once (#1053).
 use crate::error::{BzrError, Result};
-use super::fields::{force_id_fields, BUG_SEARCH_DEFAULT_FIELDS};
+use super::fields::BUG_SEARCH_DEFAULT_FIELDS;
 use super::search::{partition_filters, SearchParams, FIELD_MAPPINGS};
 
 // structs as in Interfaces, deriving Debug (+ Clone, Copy, PartialEq, Eq for ChartTerm)
@@ -116,12 +130,20 @@ impl<'a> NormalizedBugSearch<'a> {
         let (include, exclude) = force_id_fields(
             params.include_fields.as_deref(), params.exclude_fields.as_deref());
         Ok(Self {
-            source: params,
             positive: positive_filters(params),
             charts: chart_terms(params),
             scalar_filters: scalar_filters(params),
             include_fields: include.unwrap_or_else(|| BUG_SEARCH_DEFAULT_FIELDS.to_owned()),
             exclude_fields: exclude,
+            ids: &params.id,
+            limit: params.limit,
+            offset: params.offset,
+            sharer_id: params.sharer_id,
+            quicksearch: params.quicksearch.as_deref(),
+            order: params.order.as_deref(),
+            raw_params: &params.raw_params,
+            has_quicksearch: params.has_quicksearch(),
+            has_structured_filters: params.has_structured_filters(),
         })
     }
 }
@@ -138,8 +160,8 @@ impl<'a> NormalizedBugSearch<'a> {
 // has_negated_filters / has_raw_boolean_chart_params: moved verbatim from client bug.rs.
 ```
 
-3. `src/types/bug.rs`: `mod normalized_search;` and
-   `pub(crate) use normalized_search::{ChartTerm, NormalizedBugSearch, PositiveFilter};`
+3. `src/types/bug.rs`: extend the re-export to
+   `pub(crate) use normalized_search::{force_id_fields, NormalizedBugSearch};`
    (drop any name clippy reports unused).
 4. REST (`src/client/resources/bug.rs`): delete the four `append_*` helpers, `append_raw_params`,
    `has_negated_filters`, `has_raw_boolean_chart_params`, `validate_role_negations`; add
@@ -148,13 +170,13 @@ impl<'a> NormalizedBugSearch<'a> {
    `quicksearch`; `include_fields`; `exclude_fields`; `order`; `limit`; `offset`; `sharer_id`;
    each `id`; raw params verbatim. `search_bugs_rest` sends `self.http.get(self.url("bug"))
    .query(&rest_search_query(search))`, keeping the auth, label and read/non-read send choice
-   (`search.source.raw_params.is_empty()`).
+   (`search.raw_params.is_empty()`).
 5. `BugSearch::execute`: `let search = NormalizedBugSearch::new(params)?;` first, then the existing
    debug log and warning, then `search_bugs_rest(&search)` or `search_bugs_configured(&search)`;
    remove the `SearchParams` clone. `search_bugs_configured`/`search_bugs_hybrid` take
-   `&NormalizedBugSearch` and read predicates from `search.source`.
+   `&NormalizedBugSearch` and read the predicates from `search.has_quicksearch()` / `search.has_structured_filters()`.
 6. XML-RPC (`src/xmlrpc/resources/bug.rs`): `search_bugs(&self, search)` keeps the quicksearch
-   refusal (on `search.source.has_quicksearch()`), then inserts positive arrays, chart triples
+   refusal (on `search.has_quicksearch()`), then inserts positive arrays, chart triples
    numbered from 1, scalar filters, `ids`/`limit`/`offset`/`sharer_id` as today, and
    `include_fields`/`exclude_fields` through one `field_list(list: &str) -> Value` helper (split
    on `,`, trim) that `add_field_lists_for_get` also uses. Comment: `order` is not forwarded
@@ -162,8 +184,10 @@ impl<'a> NormalizedBugSearch<'a> {
 7. XML-RPC tests: add
    `async fn search(client: &XmlRpcClient, params: &SearchParams) -> crate::error::Result<Vec<Bug>>`
    that normalizes then calls `search_bugs`; replace `client.search_bugs(&params)` calls with
-   `search(&client, &params)`; delete `add_vec_filters_increments_chart_index_per_negation`
-   (covered by the normalized tests). Client tests: move the `has_negated_filters_*` and
+   `search(&client, &params)`; delete `add_vec_filters_increments_chart_index_per_negation`,
+   `search_bugs_xmlrpc_rejects_negation_with_explicit_match_type_before_request` and
+   `search_bugs_xmlrpc_rejects_zero_word_role_negation_before_request` (now pure duplicates of
+   the normalized validation tests; client-level tests keep proving no request is sent). Client tests: move the `has_negated_filters_*` and
    `has_raw_boolean_chart_params_*` tests to `normalized_search_tests.rs`; update the two
    `search_bugs_hybrid(&params, …)` calls to pass `&NormalizedBugSearch::new(&params).unwrap()`.
 8. Green: `make test-one T=normalized_search`, `T=shared_chart_order`, `T=search`; `make lint`;
