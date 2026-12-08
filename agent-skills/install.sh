@@ -172,8 +172,9 @@ payload_skills() {
 }
 
 # Succeed when $1/$SENTINEL passes the binary's sentinel reader for skill $2
-# (src/skills/installer.rs parse_sentinel). Lines outside printable ASCII are
-# also rejected, which only narrows what uninstall may remove.
+# (src/skills/installer.rs parse_sentinel). Lines with other non-printable bytes
+# are also rejected, which only narrows what uninstall may remove; awk passes NUL,
+# which the binary's reader also accepts.
 sentinel_owns() {
   sentinel="$1/$SENTINEL"
   [ -f "$sentinel" ] && [ ! -L "$sentinel" ] || return 1

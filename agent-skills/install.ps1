@@ -169,7 +169,9 @@ function Test-SentinelOwns {
     } catch {
         return $false
     }
-    if ($text.StartsWith([char]0xFEFF)) { $text = $text.Substring(1) }
+    # Compare the code point: Windows PowerShell 5.1 has no StartsWith(char) overload and
+    # its culture-aware string overload treats U+FEFF as ignorable, matching every string.
+    if ($text.Length -gt 0 -and [int]$text[0] -eq 0xFEFF) { $text = $text.Substring(1) }
     $lines = $text -split "`n"
     $fields = @{}
     for ($i = 0; $i -lt $lines.Count; $i++) {

@@ -57,7 +57,8 @@ change does not edit `src/skills/embedded_tests.rs`.
   top-level name and entrypoint rule `build.rs` applies. A directory with no
   regular file at any depth is ignored, as `build.rs` ignores it. Validation of
   files nested inside a skill stays with the existing staging (#1044); `build.rs`
-  checks more there. The same rule applies to the local checkout. Pinning v0.5.0
+  checks more there. Staging leaves out each skill's direct `tests/` directory, as
+  `build.rs` does (ADR 0151), so the installed files match the binary's. The same rule applies to the local checkout. Pinning v0.5.0
   then installs 5 skills, v0.8.2 installs 8, and `main` installs 12, which is
   what each ref's own binary embeds.
 - P1-B: a specified set for each layout: the six names for `agent-skills/skills/`
@@ -78,7 +79,8 @@ change does not edit `src/skills/embedded_tests.rs`.
   `source-version` and `source-commit` present with ASCII values;
   `managed-by` equal to `bzr-skill` and `installed-skill` equal to the
   directory's name. The scripts also reject any line with a character outside
-  printable ASCII, which is stricter than the binary and only narrows removal.
+  printable ASCII (NUL excepted in the POSIX reader, as in the binary), which is
+  stricter than the binary and only narrows removal.
   Every bzr installer since v0.5.0, and the binary, writes
   such a sentinel, so a skill installed by `bzr skills install` or from another
   ref is found the same way.

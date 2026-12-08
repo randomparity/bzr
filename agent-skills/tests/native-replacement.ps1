@@ -429,6 +429,15 @@ function Test-DiscoveredUninstall {
     Invoke-CheckedProcess $pwsh $uninstallArgs 0
     Assert-Contains $output "uninstall: removed $target"
     Assert-Equal (Test-Path -LiteralPath $target) $false 'discovered skill removed'
+
+    # A BOM-less sentinel, as the binary and install.sh write it, is discovered too.
+    [void][IO.Directory]::CreateDirectory($target)
+    [IO.File]::WriteAllText((Join-Path $target 'SKILL.md'), 'other')
+    $owned = "managed-by: bzr-skill`ninstalled-skill: $skill`nsource-version: 1`nsource-commit: x`n"
+    [IO.File]::WriteAllText((Join-Path $target $sentinel), $owned, [Text.UTF8Encoding]::new($false))
+    Invoke-CheckedProcess $pwsh $uninstallArgs 0
+    Assert-Contains $output "uninstall: removed $target"
+    Assert-Equal (Test-Path -LiteralPath $target) $false 'BOM-less discovered skill removed'
 }
 
 function Test-UninstallMount {
