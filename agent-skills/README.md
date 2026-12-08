@@ -85,6 +85,12 @@ activation. Permission and backup cleanup failures each produce a warning and le
 the installed skill active.
 A restored or retained original keeps its previous permissions, including on Windows.
 Existing readers can retain access to the reported recovery path.
+A managed skill folder owns only the storage on its own mount. Before replacing or
+uninstalling an existing folder, the installers refuse when anything below it belongs to
+another mount, or when they cannot check: a Linux mount point (bind mounts included), a
+directory on another device, or a Windows directory junction, mount point or link. If such
+a mount appears after the old folder is detached, the installer keeps the detached copy and
+reports its path. A replacement still succeeds with a warning; an uninstall exits non-zero.
 On Linux, the installer verifies that its empty reservation is a directory owned by the
 effective user, with no group or other access, before writing payloads. If that check
 fails, it attempts to remove the empty reservation and reports any cleanup error.
