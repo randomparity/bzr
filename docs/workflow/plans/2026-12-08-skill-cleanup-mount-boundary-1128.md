@@ -50,7 +50,9 @@ Verification:
 
 Steps:
 1. Write the test (sources `src/skills/mount_boundary.sh`, defines `uname() { echo Linux; }`
-   for table cases and `echo Darwin` for device cases). Run; expect failure.
+   for table cases and `echo Darwin` for device cases). Fixture tables use the physical path
+   `$(cd -P "$tmp" && pwd -P)` (macOS `mktemp -d` is under the `/var` symlink), and the
+   must-detect cases are positive controls. Run; expect failure.
 2. Write the checker:
 
 ```sh
@@ -152,8 +154,9 @@ Steps:
 function Find-MountBoundary {
     param([string]$Path)
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+        # stdin avoids legacy native argument quoting on pwsh 7.0-7.2.
         $program = (Get-MountBoundaryProgram) + "`n" + 'mount_boundary "$1" /proc/self/mountinfo'
-        $found = @(& /bin/sh -c $program mount-boundary $Path)
+        $found = @($program | & /bin/sh -s -- $Path)
         if ($LASTEXITCODE -ne 0) { throw "mount check exited $LASTEXITCODE" }
         if ($found.Count) { return $found[0] }
         return $null
