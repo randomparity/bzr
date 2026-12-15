@@ -54,8 +54,8 @@ ci-workflow-tools:
 	cd "$$dir"; \
 	actionlint_url=https://github.com/rhysd/actionlint/releases/download/v1.7.12; \
 	zizmor_url=https://github.com/zizmorcore/zizmor/releases/download/v1.33.1; \
-	curl -fsSL "$actionlint_url/actionlint_1.7.12_linux_amd64.tar.gz" -o actionlint.tgz; \
-	curl -fsSL "$zizmor_url/zizmor-x86_64-unknown-linux-gnu.tar.gz" -o zizmor.tgz; \
+	curl -fsSL "$$actionlint_url/actionlint_1.7.12_linux_amd64.tar.gz" -o actionlint.tgz; \
+	curl -fsSL "$$zizmor_url/zizmor-x86_64-unknown-linux-gnu.tar.gz" -o zizmor.tgz; \
 	actionlint_sha=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8; \
 	zizmor_sha=3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43; \
 	echo "$$actionlint_sha  actionlint.tgz" | sha256sum -c -; \
