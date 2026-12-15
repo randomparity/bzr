@@ -29,7 +29,17 @@ mkfixtures() {
     fi
     cat <<'STUB'
 [ "$#" -eq 1 ] && [ "$1" = "--version" ] || exit 82
+echo 'stub stdout'
+case "${LC_ALL:-$LANG}" in
+  ja*) printf 'bzr: libdbus-1.so.3: 見つかりません\n' >&2 ;;
+  *) printf 'bzr: libdbus-1.so.3: \033missing\007\r\177\n' >&2 ;;
+esac
 STUB
+    if [ -n "${5:-}" ]; then
+      printf '%s\n' "printf 'detail\nmore\nhidden line\n' >&2"
+    else
+      echo "printf '%2048s' 'hidden tail' >&2"
+    fi
     printf 'exit %s\n' "${4:-0}"
   } >"$fix/$staging/bzr"
   chmod 0755 "$fix/$staging/bzr"
@@ -77,7 +87,8 @@ test_success_path() {
     BZR_SKIP_SMOKE="$skip_smoke" \
     sh "$INSTALL_SH" >"$td/output" 2>&1 ||
     [ ! -x "$install_dir/bzr" ] ||
-    ! grep -Fq "installed bzr to $install_dir/bzr" "$td/output"; then
+    ! grep -Fq "installed bzr to $install_dir/bzr" "$td/output" ||
+    grep -Fq -e 'stub stdout' -e 'libdbus-1.so.3' "$td/output"; then
     echo "smoke: $case_name failed to install $install_dir/bzr" >&2
     cat "$td/output" >&2
     return 1
@@ -96,20 +107,48 @@ test_smoke_failure() {
     return 0
   fi
   mkfixtures "$fixtures" "v0.0.0-test" "$target" "$2" "$3"
+  case "$case_name" in
+  head_failure | tr_failure)
+    tool="${case_name%_failure}"
+    printf '#!/bin/sh\nexit 127\n' >"$td/$tool"
+    chmod +x "$td/$tool"
+    ;;
+  log_failure)
+    cat >"$td/mktemp" <<STUB
+#!/bin/sh
+[ "\$1" = -d ] || exit 1
+exec "$(command -v mktemp)" "\$@"
+STUB
+    chmod +x "$td/mktemp"
+    ;;
+  esac
 
   rc=0
-  BZR_BASE_URL="file://$td/releases" \
+  PATH="$td:$PATH" LC_ALL='' LANG=ja_JP.UTF-8 BZR_BASE_URL="file://$td/releases" \
     BZR_VERSION="v0.0.0-test" \
     BZR_INSTALL_DIR="$install_dir" \
     BZR_SKIP_SMOKE='' \
-    sh "$INSTALL_SH" >"$td/output" 2>&1 || rc=$?
+    sh "$INSTALL_SH" >"$td/stdout" 2>"$td/output" || rc=$?
 
   if [ "$rc" != "7" ] || [ ! -x "$install_dir/bzr" ] ||
     ! grep -Fq "bzr installed at $install_dir/bzr but failed to run." "$td/output" ||
-    grep -Fq -e "installed bzr to" -e "is not on your PATH" "$td/output"; then
+    ! grep -Fq "If this is Linux" "$td/output" ||
+    grep -Fq -e "installed bzr to" -e "is not on your PATH" -e 'stub stdout' \
+      "$td/output" "$td/stdout"; then
     echo "smoke: expected exit 7 and a failure for $install_dir/bzr, got exit $rc" >&2
     cat "$td/output" >&2
     return 1
+  fi
+  if [ "$case_name" = smoke_failure ] || [ "$case_name" = text_fallback_failure ]; then
+    if ! awk '
+    $0 == "install.sh: bzr: libdbus-1.so.3: missing" { diagnostic = NR }
+    /If this is Linux/ { hint = NR }
+    diagnostic && !hint && (/hidden/ || length > 1024) { overflow = 1 }
+    END { exit !(diagnostic && hint > diagnostic && !overflow) }
+    ' "$td/output"; then
+      echo "smoke: $case_name expected bounded, clean stderr before the hints" >&2
+      return 1
+    fi
   fi
   echo "smoke: $case_name OK"
 }
@@ -216,6 +255,9 @@ test_success_path skip_smoke 1 81
 test_smoke_failure smoke_failure 81 /bin/sh
 test_smoke_failure text_fallback_failure 81 ''
 test_smoke_failure launch_failure 0 "$WORKDIR/missing-interpreter"
+test_smoke_failure log_failure 81 /bin/sh
+test_smoke_failure tr_failure 81 /bin/sh
+test_smoke_failure head_failure 81 /bin/sh
 test_checksum_mismatch
 test_unsupported_target
 test_missing_dep
