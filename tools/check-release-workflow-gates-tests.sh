@@ -330,7 +330,14 @@ awk -v guard="        if: steps.tap.outputs.publish == 'true'" '
   /^      - [&*]tap_gate$/ { active = 1; gate[job]++; next }
   active && /^      - / { steps[job]++; next }
   active && $0 == guard { guarded[job]++ }
+  active && /^          HOMEBREW_NO_AUTO_UPDATE: "1"$/ {
+    pinned[job, steps[job]] = 1
+  }
   END {
+    if (!pinned["bottles:", 1] || !pinned["bottles-merge:", 2]) {
+      print "Disable Homebrew auto-update during bottle build and merge"
+      exit 1
+    }
     split("homebrew: bottles: bottles-merge:", jobs)
     for (i in jobs) {
       j = jobs[i]
