@@ -170,8 +170,9 @@ Run `make functional-compare` for one server or `make functional-compare-all` fo
 directory under `/tmp` (mode 0700, outside the sidecar's writable `/work` mount) and
 runs host commands only from there. It streams the same bytes into a sidecar-private
 path and tries them in the actual Linux python-bugzilla sidecar. Compatible Linux hosts
-use their selected executable throughout, including the authentication controls. The
-host bzr configuration directory is still shared with the sidecar, as before.
+use their selected executable throughout, including the authentication controls.
+Stock and RHBZ comparison runners mount only the exchange at `/work`. Host bzr
+configuration stays in a separate private directory.
 
 On macOS, keep Docker Desktop or the Podman machine running with `/tmp` shared. The
 first incompatible executable triggers a rebuild from a snapshot of the working

@@ -1641,7 +1641,7 @@ run_adapter_staging_cleanup_fixture() (
         printf '%s\n' "$path"
     }
     cp() {
-        if [[ ${2:-} == "$residue/compare/python-bugzilla-adapter.py" ]]; then
+        if [[ ${2:-} == "$residue/work/compare/python-bugzilla-adapter.py" ]]; then
             return 1
         fi
         command cp "$@"
@@ -4164,12 +4164,30 @@ PYPROBE
     done
 )
 
+run_mount_fixture() {
+    local runtime="$1" sidecar="$2"
+
+    mkdir -p "$XDG_CONFIG_HOME/bzr"
+    printf 'host-only\n' >"$XDG_CONFIG_HOME/bzr/config.toml"
+    printf 'from-host\n' >"$FUNC_CONFIG_DIR/input"
+    # shellcheck disable=SC2016 # The sidecar shell reads the exchange input.
+    "$runtime" exec "$sidecar" sh -ec '
+        if test -e /work/bzr/config.toml || test -e /work/host; then
+            echo "host configuration visible inside /work" >&2
+            exit 1
+        fi
+        test "$(cat /work/input)" = from-host
+        printf %s exchange-proof > /work/proof'
+    assert_equals host-only "$(<"$XDG_CONFIG_HOME/bzr/config.toml")" "host config"
+    assert_equals exchange-proof "$(<"$FUNC_CONFIG_DIR/proof")" "bind-mount bytes"
+}
+
 run_container_fixture() (
     local runtime
     local checkout_id
     local fixture_image
     local donor
-    local config_dir
+    local fixture_root
     local package_version
     local cli_version
     local sidecar
@@ -4185,10 +4203,10 @@ run_container_fixture() (
     checkout_id=$(bugzilla_checkout_id)
     fixture_image="localhost/bzr-pybz-fixture-${checkout_id}:3.3.0"
     donor="bzr-pybz-fixture-${checkout_id}"
-    config_dir=$(mktemp -d)
-    export FUNC_CONFIG_DIR="$config_dir"
+    fixture_root=$(mktemp -d)
+    trap 'cleanup_container_fixture "$runtime" "$donor" "$fixture_root"' EXIT
     BZ_VERSION="bz50"
-    trap 'cleanup_container_fixture "$runtime" "$donor" "$config_dir"' EXIT
+    comparison_directories "$fixture_root"
 
     "$runtime" build -t "$fixture_image" -f "$PYBZ_DIR/Containerfile" "$PYBZ_DIR"
     # Exercise the same records with the sidecar's Linux awk as with the host's awk.
@@ -4222,7 +4240,7 @@ run_container_fixture() (
 
     sidecar=$(pybz_sidecar_name)
     sidecar_id=$("$runtime" container inspect --format '{{.Id}}' "$sidecar")
-    collision_error="$config_dir/running-sidecar.stderr"
+    collision_error="$fixture_root/running-sidecar.stderr"
     PYBZ_RUNTIME=''
     set +e
     pybz_sidecar_start "$runtime" "$donor" 2>"$collision_error"
@@ -4253,9 +4271,8 @@ run_container_fixture() (
     run_pybz --definitely-invalid-option
     assert_failure
 
-    "$runtime" exec "$sidecar" sh -c "printf '%s' exchange-proof > /work/proof"
-    assert_equals exchange-proof "$(<"$config_dir/proof")" "bind-mount bytes"
-    run_adapter_fixture "$runtime" "$sidecar" "$config_dir"
+    run_mount_fixture "$runtime" "$sidecar"
+    run_adapter_fixture "$runtime" "$sidecar" "$FUNC_CONFIG_DIR"
     pybz_auth_cache_clear
     # shellcheck disable=SC2016 # HOME expands in the sidecar shell.
     "$runtime" exec "$sidecar" sh -c \
