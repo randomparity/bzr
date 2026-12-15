@@ -44,12 +44,18 @@ output and `fixture_env()` for the filtered process environment in the Python fi
    `SourceStateTests`. The helper keeps setup of the disposable caller safe during red.
 
 ```python
+MAKE_CONTROLS = {
+    "MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEOVERRIDES", "MAKEFILES", "MAKELEVEL"
+}
+
+
 def fixture_env():
     return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 
 
 def fixture_git(*args):
-    return subprocess.check_output(["git", *args], env=fixture_env(), text=True).strip()
+    command = ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"]
+    return subprocess.check_output([*command, *args], env=fixture_env(), text=True).strip()
 
 
 class GitIsolationTests(unittest.TestCase):
@@ -67,7 +73,7 @@ class GitIsolationTests(unittest.TestCase):
                 fixture_git("init", "-q", repo)
                 fixture_git(
                     "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t",
-                    "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "base",
+                    "commit", "--allow-empty", "-qm", "base",
                 )
                 fixture_git("-C", repo, "worktree", "add", "-q", "--detach", linked)
                 gitdir = Path(fixture_git("-C", linked, "rev-parse", "--absolute-git-dir"))
@@ -75,7 +81,8 @@ class GitIsolationTests(unittest.TestCase):
                 index = gitdir / "index"
                 before = config.read_bytes(), index.read_bytes()
                 trace = root / "trace"
-                env = dict(fixture_env(), GIT_DIR=str(gitdir), GIT_TRACE=str(trace))
+                env = {k: v for k, v in fixture_env().items() if k not in MAKE_CONTROLS}
+                env.update(GIT_DIR=str(gitdir), GIT_TRACE=str(trace))
                 result = subprocess.run(command, env=env, capture_output=True, text=True)
                 self.assertEqual(fixture_git("config", "-f", config, "core.bare"), "false")
                 self.assertEqual((config.read_bytes(), index.read_bytes()), before)
@@ -87,16 +94,22 @@ class GitIsolationTests(unittest.TestCase):
 3. Insert module setup after the helpers to cover indirect Git reads.
 
 ```python
+module_environment = ExitStack()
+
+
 def setUpModule():
-    environment = patch.dict(os.environ, fixture_env(), clear=True)
-    environment.start()
-    unittest.addModuleCleanup(environment.stop)
+    module_environment.enter_context(patch.dict(os.environ, fixture_env(), clear=True))
+
+
+def tearDownModule():
+    module_environment.close()
 ```
 
 4. In the two source cases and `git_checkout`, replace direct init calls with
    `fixture_git("init", "-q", root)` and staging calls with
    `fixture_git("-C", root, "add", ".")`. Use `lambda p: fixture_git("init", "-q", p)`
-   for nested setup. End `git_checkout` after staging with these lines.
+   for nested setup. Replace the inline Make variable set in `CargoArtifactTests`
+   with `MAKE_CONTROLS`. End `git_checkout` after staging with these lines.
 
 ```python
     fixture_git(
@@ -107,7 +120,10 @@ def setUpModule():
 
 5. After strict mode in the two shell files, insert `unset -v "${!GIT_@}"`.
    Delete `unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE` from the release fixture.
-6. Run the focused command again, then the Python file without a selector and each
+6. Repeat the focused command with and without
+   `MAKEFLAGS=' -- VERBOSE=1 CARGO=/nonexistent'`. Confirm a passing and deliberately
+   failing in-process unittest both restore an injected Git setting after module teardown.
+   Run the Python file without a selector and each
    shell file with Bash. Expect clean exits. Run `make lint`, `make test` and
    `make functional-test`. Require exit zero, then `make functional-stop` for cleanup.
    Commit the three test files together. Revert that commit as a unit if needed.
