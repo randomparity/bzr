@@ -147,8 +147,14 @@ main() {
   chmod 0755 "$BZR_INSTALL_DIR/bzr"
 
   if [ -z "$BZR_SKIP_SMOKE" ]; then
-    if ! "$BZR_INSTALL_DIR/bzr" --version >/dev/null 2>&1; then
+    smoke_log="$(mktemp "$workdir/smoke.XXXXXX")" || smoke_log=/dev/null
+    # Request default diagnostics before filtering to printable ASCII.
+    if ! LC_ALL=C "$BZR_INSTALL_DIR/bzr" --version >/dev/null 2>"$smoke_log"; then
       err "bzr installed at $BZR_INSTALL_DIR/bzr but failed to run."
+      if smoke_err="$(head -c 1024 "$smoke_log" | LC_ALL=C tr -cd '\012\040-\176' | head -n 3)" &&
+        [ -n "$smoke_err" ]; then
+        err "$smoke_err"
+      fi
       err "If this is Linux and the error mentions libdbus, install the runtime lib:"
       err "  Debian/Ubuntu:  sudo apt-get install libdbus-1-3"
       err "  Fedora/RHEL:    sudo dnf install dbus-libs"
