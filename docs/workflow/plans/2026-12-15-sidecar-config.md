@@ -5,7 +5,7 @@ One comparison library helper creates sibling directories. Existing runners own
 the root lifetime and the existing sidecar start function binds only the work child.
 The stack is Bash, the bzr binary and the python-bugzilla container.
 
-Expected implementation size: 55–125 changed lines (M) — shared setup, two runners and fixtures
+Expected implementation size: 85–160 changed lines (M) — shared setup, two runners and fixtures
 
 ## Global Constraints
 
@@ -55,6 +55,41 @@ resource_init and the existing CLI config precedence. No other tasks depend on i
    Replace FUNC_CONFIG_DIR with XDG_CONFIG_HOME in the config assertions, backup
    and explicit config paths only. Keep the executable check on FUNC_CONFIG_DIR.
    Run the host command and confirm red.
+   Also exercise RHBZ staging failure in the same tools fixture. Append these
+   functions to the lib.sh fixture before its LIB delimiter. Keep the temporary
+   root inside the fixture so the parent can clean it after a failing assertion.
+
+   ```bash
+   if [[ ${FIXTURE_STAGE_FAILURE:-0} == 1 ]]; then
+       mktemp() {
+           if [[ $* == '-d /tmp/bzr-rhbz-compare-config.XXXXXX' ]]; then
+               mkdir "$FIXTURE_CAPTURE_DIR/staging"
+               printf '%s\n' "$FIXTURE_CAPTURE_DIR/staging"
+           else
+               command mktemp "$@"
+           fi
+       }
+       cp() {
+           if [[ $1 == */python-bugzilla-adapter.py && $2 == "$COMPARE_EXCHANGE_DIR/" ]]; then
+               return 42
+           fi
+           command cp "$@"
+       }
+   fi
+   ```
+
+   Before the first entry loop, test the setup error independently. Run the host
+   command again with this test. Expect a leftover root until the trap moves.
+
+   ```bash
+   status=0
+   PATH="$FIXTURES/bin" FIXTURE_STAGE_FAILURE=1 BZR_COMPARE_BIN="$BZR_BIN" \
+     BZR_BZ_VERSION=rhbz bash "$RUNNER/run-rhbz-compare.sh" || status=$?
+   [[ $status == 42 && ! -e $FIXTURE_CAPTURE_DIR/staging ]] || {
+     echo 'RHBZ adapter staging failure lost its status or left the root behind' >&2
+     exit 1
+   }
+   ```
 2. In run_container_fixture, after installing the trap, initially mirror the old
    runner with `export XDG_CONFIG_HOME="$FUNC_CONFIG_DIR"`. Before startup seed
 
