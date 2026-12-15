@@ -150,7 +150,12 @@ for _so_actor in authenticated anonymous; do
     fi
 done
 if [[ $_SO_READY -eq 1 ]]; then
-    with_runtime_environment "$_SO_RUNTIME" exec "$_SO_CONTAINER" rm -f "$_SO_REMOTE"
+    test_begin "fixture-cleanup" "remove REST-empty search fixture"
+    if with_runtime_environment "$_SO_RUNTIME" exec "$_SO_CONTAINER" rm -f "$_SO_REMOTE"; then
+        test_pass
+    else
+        BZR_STDOUT='' BZR_STDERR='' test_fail "could not remove $_SO_REMOTE"
+    fi
 fi
 
 # Discriminating filter: this run's own bug is present, the foreign-marker bug

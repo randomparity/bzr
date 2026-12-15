@@ -70,14 +70,33 @@ container_runtime() { printf 'unused-container-runtime\n'; }
 bugzilla_container_name() { printf 'unused-container\n'; }
 bugzilla_container_port() { printf '1234\n'; }
 rm() {
-    if [[ ${FIXTURE_REMOVE_FAILURE:-0} -eq 1 && $* == "-rf $FUNC_CONFIG_DIR" ]]; then
+    if [[ ${FIXTURE_REMOVE_FAILURE:-0} -eq 1 && $* == "-rf $COMPARE_ROOT" ]]; then
         command rm "$@"
+        return 1
+    fi
+    if [[ ${FIXTURE_CAPTURE_FAILURE:-0} == 1 && ${2:-} == "$BZR_STDOUT" ]]; then
         return 1
     fi
     command rm "$@"
 }
 redhat_shape_stop() { :; }
 _tls_cleanup() { :; }
+if [[ ${FIXTURE_STAGE_FAILURE:-0} == 1 ]]; then
+    mktemp() {
+        if [[ $* == '-d /tmp/bzr-rhbz-compare-config.XXXXXX' ]]; then
+            mkdir "$FIXTURE_CAPTURE_DIR/staging"
+            printf '%s\n' "$FIXTURE_CAPTURE_DIR/staging"
+        else
+            command mktemp "$@"
+        fi
+    }
+    cp() {
+        if [[ $1 == */python-bugzilla-adapter.py && $2 == "$COMPARE_EXCHANGE_DIR/" ]]; then
+            return 42
+        fi
+        command cp "$@"
+    }
+fi
 LIB
 # compare-lib.sh is sourced after lib.sh, so its stubs must follow its definitions.
 cat >>"$RUNNER/compare-lib.sh" <<'COMPARE_LIB'
@@ -150,27 +169,55 @@ cmp "$CALLER_CONFIG" "$CALLER_EXPECTED" || {
     echo 'inherited BZR_CONFIG caller sentinel was changed by resource_init' >&2
     exit 1
 }
-[[ -f "$FUNC_CONFIG_DIR/bzr/config.toml" ]] || {
+if [[ $XDG_CONFIG_HOME == "$FUNC_CONFIG_DIR" || $XDG_CONFIG_HOME == "$FUNC_CONFIG_DIR/"* ]]; then
+    echo 'host config is inside the sidecar mount' >&2
+    exit 1
+fi
+[[ -f "$XDG_CONFIG_HOME/bzr/config.toml" ]] || {
     echo 'resource_init did not create the harness config' >&2
     exit 1
 }
-run_bzr --config "$FUNC_CONFIG_DIR/bzr/config.toml" config show
+run_bzr --config "$XDG_CONFIG_HOME/bzr/config.toml" config show
 assert_success && assert_json '.servers["compare-resource"].url' "$BZ_URL" || exit 1
-cp "$FUNC_CONFIG_DIR/bzr/config.toml" "$FUNC_CONFIG_DIR/harness-before.toml"
-explicit_config="$FUNC_CONFIG_DIR/explicit config.toml"
+cp "$XDG_CONFIG_HOME/bzr/config.toml" "$XDG_CONFIG_HOME/harness-before.toml"
+explicit_config="$XDG_CONFIG_HOME/explicit config.toml"
 run_bzr --config "$explicit_config" config set-server explicit --url "$BZ_URL"
 assert_success || exit 1
 [[ -f "$explicit_config" ]] || {
     echo 'explicit --config did not create the requested disposable file' >&2
     exit 1
 }
-cmp "$FUNC_CONFIG_DIR/bzr/config.toml" "$FUNC_CONFIG_DIR/harness-before.toml"
+cmp "$XDG_CONFIG_HOME/bzr/config.toml" "$XDG_CONFIG_HOME/harness-before.toml"
 run_bzr --config "$explicit_config" config show
 assert_success && assert_json '.servers.explicit.url' "$BZ_URL" || exit 1
 cmp "$CALLER_CONFIG" "$CALLER_EXPECTED"
 exit 0
 PHASE
 cp "$RUNNER/compare/00-products.sh" "$RUNNER/compare/rhbz/07-rhbz-smoke.sh"
+
+for capture in stdout stdout-raw stderr; do
+  : >"$FIXTURE_CAPTURE_DIR/$capture"
+done
+status=0
+PATH="$FIXTURES/bin" FIXTURE_STAGE_FAILURE=1 BZR_COMPARE_BIN="$BZR_BIN" \
+  BZR_BZ_VERSION=rhbz bash "$RUNNER/run-rhbz-compare.sh" || status=$?
+[[ $status == 42 && ! -e $FIXTURE_CAPTURE_DIR/staging ]] || {
+  echo 'RHBZ adapter staging failure lost its status or left the root behind' >&2
+  exit 1
+}
+for capture in stdout stdout-raw stderr; do
+  [[ ! -e $FIXTURE_CAPTURE_DIR/$capture ]] || {
+    echo "RHBZ adapter staging failure left the $capture capture behind" >&2
+    exit 1
+  }
+done
+
+status=0
+PATH="$FIXTURES/bin" FIXTURE_STAGE_FAILURE=1 FIXTURE_CAPTURE_FAILURE=1 \
+  BZR_COMPARE_BIN="$BZR_BIN" BZR_BZ_VERSION=rhbz bash "$RUNNER/run-rhbz-compare.sh" \
+  2>"$FIXTURES/err" || status=$?
+[[ $status == 42 ]]
+grep -Fq 'could not release functional capture files' "$FIXTURES/err"
 
 for entry in run-compare.sh run-rhbz-compare.sh; do
   version=bz53

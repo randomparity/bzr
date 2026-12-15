@@ -286,14 +286,14 @@ r11_gap_test() {
 }
 r11_token_control() { r11_login_control && r11_cached_control; }
 r11_bzr_token_control() {
-    local token_file="$COMPARE_EXCHANGE_DIR/r11-bzr-token" config_file token
-    curl --fail --silent --show-error \
-        --get \
-        --data-urlencode "login=$COMPARE_ADMIN_EMAIL" \
-        --data-urlencode "password=$COMPARE_ADMIN_PASSWORD" \
-        "$BZ_URL/rest/login" | jq --raw-output '.token // empty' >"$token_file" || return 1
-    chmod 600 "$token_file"
-    token=$(<"$token_file")
+    local config_file token
+    token=$(
+        curl --fail --silent --show-error \
+            --get \
+            --data-urlencode "login=$COMPARE_ADMIN_EMAIL" \
+            --data-urlencode "password=$COMPARE_ADMIN_PASSWORD" \
+            "$BZ_URL/rest/login" | jq --raw-output '.token // empty'
+    ) || return 1
     [[ -n $token ]] || return 1
     config_file="$XDG_CONFIG_HOME/bzr/config.toml"
     printf '\n[servers.r11-token]\nurl = "%s"\nemail = "%s"\ntoken = "%s"\n' \
