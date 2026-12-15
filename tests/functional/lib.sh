@@ -150,6 +150,10 @@ test_pass() {
 }
 
 test_fail() {
+    # Rendering clears TEST_RESULT_PENDING, but test_begin resets the result.
+    if [[ $LAST_TEST_RESULT == FAIL ]]; then
+        return 0
+    fi
     local reason="${1:-}"
     FAIL_COUNT=$((FAIL_COUNT + 1))
     LAST_TEST_RESULT="FAIL"
