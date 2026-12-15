@@ -1297,11 +1297,37 @@ run_sidecar_stop_failure_fixture() (
     assert_equals fake_runtime "$PYBZ_RUNTIME" "failed sidecar ownership"
 )
 
+check_host_login_fixture() (
+    local file host_config="$XDG_CONFIG_HOME/bzr/config.toml"
+    grep -Fxq 'token = "fixture-token"' "$host_config"
+    shopt -s dotglob nullglob
+    for file in "$COMPARE_EXCHANGE_DIR"/*; do
+        printf 'host login left a file in the exchange: %s\n' "${file##*/}" >&2
+        return 1
+    done
+
+    : >"$host_config"
+    curl() { printf '{}\n'; }
+    if r11_bzr_token_control || [[ -s $host_config ]]; then
+        printf 'host login accepted a missing token\n' >&2
+        return 1
+    fi
+    curl() {
+        printf '{"token":"fixture-token"}\n'
+        return 1
+    }
+    if r11_bzr_token_control || [[ -s $host_config ]]; then
+        printf 'host login accepted a failed request\n' >&2
+        return 1
+    fi
+)
+
 run_auth_config_tls_phase_fixture() (
-    local phase="$PYBZ_DIR/../compare/06-auth-config-tls.sh" fixture_output
-    COMPARE_EXCHANGE_DIR=$(mktemp -d)
-    fixture_output=$(mktemp)
-    trap 'rm -rf "$COMPARE_EXCHANGE_DIR"; rm -f "$fixture_output"' EXIT
+    local phase="$PYBZ_DIR/../compare/06-auth-config-tls.sh" fixture_root fixture_output
+    fixture_root=$(mktemp -d)
+    trap 'rm -rf "$fixture_root"' EXIT
+    comparison_directories "$fixture_root"
+    fixture_output="$fixture_root/output"
     if [[ ! -r $phase ]]; then
         printf 'missing auth/config/TLS comparison phase\n' >&2
         return 1
@@ -1310,15 +1336,9 @@ run_auth_config_tls_phase_fixture() (
     COMPARE_ADMIN_EMAIL=admin@test.bzr
     COMPARE_ADMIN_PASSWORD=test-password
     BZ_URL=http://127.0.0.1:8080
-    XDG_CONFIG_HOME="$COMPARE_EXCHANGE_DIR/xdg"
-    BZR_STDOUT="$COMPARE_EXCHANGE_DIR/bzr.stdout"
-    BZR_STDERR="$COMPARE_EXCHANGE_DIR/bzr.stderr"
-    BZR_STDOUT_RAW="$COMPARE_EXCHANGE_DIR/bzr.stdout.raw"
+    BZR_STDOUT="$fixture_root/bzr.stdout" BZR_STDERR="$fixture_root/bzr.stderr"
+    BZR_STDOUT_RAW="$fixture_root/bzr.stdout.raw"
     mkdir -p "$XDG_CONFIG_HOME/bzr"
-    : >"$XDG_CONFIG_HOME/bzr/config.toml"
-    : >"$BZR_STDOUT"
-    : >"$BZR_STDERR"
-    : >"$BZR_STDOUT_RAW"
     r11_api_key_control() { return 0; }
     r11_login_control() { return 0; }
     r11_cached_control() { [[ ${R11_FIXTURE_CACHED_FAIL:-0} -eq 0 ]]; }
@@ -1354,6 +1374,7 @@ run_auth_config_tls_phase_fixture() (
     assert_equals 14 "$PASS_COUNT" "auth/config/TLS pass count"
     assert_equals 0 "$FAIL_COUNT" "auth/config/TLS failure count"
     assert_equals 1 "$GAP_COUNT" "auth/config/TLS gap count"
+    check_host_login_fixture
     BZR_COMPARE_API_KEY=synthetic-fixture-key
     printf 'auth-kind %s\nauth-kind query count=1\n' "$BZR_COMPARE_API_KEY" \
         >"$COMPARE_EXCHANGE_DIR/auth-evidence"
@@ -1641,7 +1662,7 @@ run_adapter_staging_cleanup_fixture() (
         printf '%s\n' "$path"
     }
     cp() {
-        if [[ ${2:-} == "$residue/compare/python-bugzilla-adapter.py" ]]; then
+        if [[ ${2:-} == "$residue/work/compare/python-bugzilla-adapter.py" ]]; then
             return 1
         fi
         command cp "$@"
@@ -4164,12 +4185,37 @@ PYPROBE
     done
 )
 
+prepare_container_directories() {
+    # Podman needs the caller’s XDG settings to find its machine connection.
+    local XDG_CONFIG_HOME BZR_CONFIG
+    comparison_directories "$1"
+    fixture_host_dir="$XDG_CONFIG_HOME"
+}
+
+run_mount_fixture() {
+    local runtime="$1" sidecar="$2" host_dir="$3"
+
+    mkdir -p "$host_dir/bzr"
+    printf 'host-only\n' >"$host_dir/bzr/config.toml"
+    printf 'from-host\n' >"$FUNC_CONFIG_DIR/input"
+    # shellcheck disable=SC2016 # The sidecar shell reads the exchange input.
+    "$runtime" exec "$sidecar" sh -ec '
+        if test -e /work/bzr/config.toml || test -e /work/host; then
+            echo "host configuration visible inside /work" >&2
+            exit 1
+        fi
+        test "$(cat /work/input)" = from-host
+        printf %s exchange-proof > /work/proof'
+    assert_equals host-only "$(<"$host_dir/bzr/config.toml")" "host config"
+    assert_equals exchange-proof "$(<"$FUNC_CONFIG_DIR/proof")" "bind-mount bytes"
+}
+
 run_container_fixture() (
     local runtime
     local checkout_id
     local fixture_image
     local donor
-    local config_dir
+    local fixture_root fixture_host_dir
     local package_version
     local cli_version
     local sidecar
@@ -4185,10 +4231,10 @@ run_container_fixture() (
     checkout_id=$(bugzilla_checkout_id)
     fixture_image="localhost/bzr-pybz-fixture-${checkout_id}:3.3.0"
     donor="bzr-pybz-fixture-${checkout_id}"
-    config_dir=$(mktemp -d)
-    export FUNC_CONFIG_DIR="$config_dir"
+    fixture_root=$(mktemp -d)
+    trap 'cleanup_container_fixture "$runtime" "$donor" "$fixture_root"' EXIT
     BZ_VERSION="bz50"
-    trap 'cleanup_container_fixture "$runtime" "$donor" "$config_dir"' EXIT
+    prepare_container_directories "$fixture_root"
 
     "$runtime" build -t "$fixture_image" -f "$PYBZ_DIR/Containerfile" "$PYBZ_DIR"
     # Exercise the same records with the sidecar's Linux awk as with the host's awk.
@@ -4222,7 +4268,7 @@ run_container_fixture() (
 
     sidecar=$(pybz_sidecar_name)
     sidecar_id=$("$runtime" container inspect --format '{{.Id}}' "$sidecar")
-    collision_error="$config_dir/running-sidecar.stderr"
+    collision_error="$fixture_root/running-sidecar.stderr"
     PYBZ_RUNTIME=''
     set +e
     pybz_sidecar_start "$runtime" "$donor" 2>"$collision_error"
@@ -4253,9 +4299,8 @@ run_container_fixture() (
     run_pybz --definitely-invalid-option
     assert_failure
 
-    "$runtime" exec "$sidecar" sh -c "printf '%s' exchange-proof > /work/proof"
-    assert_equals exchange-proof "$(<"$config_dir/proof")" "bind-mount bytes"
-    run_adapter_fixture "$runtime" "$sidecar" "$config_dir"
+    run_mount_fixture "$runtime" "$sidecar" "$fixture_host_dir"
+    run_adapter_fixture "$runtime" "$sidecar" "$FUNC_CONFIG_DIR"
     pybz_auth_cache_clear
     # shellcheck disable=SC2016 # HOME expands in the sidecar shell.
     "$runtime" exec "$sidecar" sh -c \
@@ -4264,6 +4309,30 @@ test ! -e "$HOME/.cache/bzr-comparison/python-bugzilla-stale-token"'
     return 0
 )
 
+run_container_environment_fixture() (
+    local root fixture_host_dir
+    root=$(mktemp -d)
+    trap 'rm -r "$root"' EXIT
+    check_build_environment() {
+        prepare_container_directories "$root"
+        local observed
+        observed=$(
+            bash -eu <<'ENV'
+printf '%s|%s\n' "${XDG_CONFIG_HOME-unset}" "${BZR_CONFIG-unset}"
+ENV
+        )
+        assert_equals "$1" "$observed" "container runtime configuration"
+    }
+
+    unset XDG_CONFIG_HOME BZR_CONFIG
+    check_build_environment 'unset|unset'
+    export XDG_CONFIG_HOME='' BZR_CONFIG=''
+    check_build_environment '|'
+    export XDG_CONFIG_HOME='/caller home' BZR_CONFIG='/caller config'
+    check_build_environment '/caller home|/caller config'
+)
+
+run_container_environment_fixture
 run_expected_gap_fixture
 run_summary_fixture
 run_product_normalization_fixture
