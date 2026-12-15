@@ -126,7 +126,8 @@ cmd_build() {
 cmd_start() {
     if container_exists; then
         log "Container ${CONTAINER_NAME} already exists. Use 'reset' to restart."
-        if $CONTAINER_RT inspect --format '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null | grep -q true; then
+        if $CONTAINER_RT inspect --format '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null |
+            grep true >/dev/null; then
             log "Container is already running."
             resolve_bz_port || exit 1
             wait_for_ready

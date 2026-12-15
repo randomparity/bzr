@@ -64,7 +64,7 @@ echo "2. Migrating inline -> keyring..."
     --service "$SERVICE_NAME" --yes
 
 echo "3. Verifying 'config show' reports api_key_source=keyring..."
-if ! "$BZR" config show --json | grep -q '"api_key_source": *"keyring"'; then
+if ! "$BZR" config show --json | grep '"api_key_source": *"keyring"' >/dev/null; then
     echo "FAIL: expected api_key_source=keyring in config show output"
     "$BZR" config show --json
     exit 1
@@ -88,7 +88,7 @@ echo "6. Verifying config stays editable after unset-keyring (#278)..."
 "$BZR" config set-default "$SERVER_NAME"
 BZR_KEYRING_TEST_SECRET="$SECRET" "$BZR" config set-keyring "$SERVER_NAME" \
     --service "$SERVICE_NAME"
-if ! "$BZR" config show --json | grep -q '"api_key_source": *"keyring"'; then
+if ! "$BZR" config show --json | grep '"api_key_source": *"keyring"' >/dev/null; then
     echo "FAIL: expected re-credentialing after unset-keyring to restore keyring source"
     "$BZR" config show --json
     exit 1
@@ -115,7 +115,8 @@ fi
 CONFIG_FILE="$TMP_CONFIG_HOME/bzr/config.toml"
 # Scope the check to the target server's table: a file-wide grep would also
 # match a second keyring-backed server if one is ever added to this script.
-if sed -n "/^\[servers\.$SERVER_NAME\]/,/^\[/p" "$CONFIG_FILE" | grep -q 'api_key_keyring'; then
+if sed -n "/^\[servers\.$SERVER_NAME\]/,/^\[/p" "$CONFIG_FILE" |
+    grep 'api_key_keyring' >/dev/null; then
     echo "FAIL: unset-keyring did not clear the keyring source"
     cat "$CONFIG_FILE"
     exit 1

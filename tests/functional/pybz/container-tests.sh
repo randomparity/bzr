@@ -3776,7 +3776,8 @@ run_rhbz_fields_fixture() (
         printf 'RHBZ entrypoint does not grant field-control groups\n' >&2
         return 1
     fi
-    if ! awk '/07-rhbz-smoke/,/08-rhbz-externalbugs/' "$runner" | grep -Fq '09-rhbz-fields.sh'; then
+    if ! awk '/07-rhbz-smoke/,/08-rhbz-externalbugs/' "$runner" |
+        grep -F '09-rhbz-fields.sh' >/dev/null; then
         printf 'RHBZ runner does not source phase 09 between phases 07 and 08\n' >&2
         return 1
     fi

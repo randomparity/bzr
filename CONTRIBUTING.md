@@ -33,6 +33,13 @@ the repository hooks, and builds `bzr`. It does not install operating-system pac
 `pkg-config` reports a missing library, install its development headers with your platform's
 package manager and run setup again.
 
+For the same shell diagnostics and formatting as CI, put
+[ShellCheck 0.12.0](https://github.com/koalaman/shellcheck/releases/tag/v0.12.0) and
+[shfmt 3.14.1](https://github.com/mvdan/sh/releases/tag/v3.14.1) first on your `PATH`.
+Confirm with `shellcheck --version` and `shfmt --version` before running `make check-shell`
+or `make skills-test`. Both CI jobs use the Makefile's `ci-shell-tools` recipe.
+When updating either tool, update its version and SHA-256 there and the version here.
+
 ## Making changes
 
 - Create a branch from the current `main`; do not develop directly on `main`.
