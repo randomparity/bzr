@@ -86,8 +86,8 @@ fn flag_error(input: &str, requestee_status: Option<FlagStatus>, reason: &str) -
     let prefix = input.split_once('(').map_or(input, |(name, _)| name);
     let shown = if let Some(pos) = prefix.find('?') {
         &prefix[..=pos]
-    } else if requestee_status.is_none() && prefix == input {
-        // Without parentheses or a request marker, hide ambiguous trailing text.
+    } else if requestee_status.is_none() {
+        // A misplaced opening parenthesis can follow the rejected suffix.
         prefix
             .find(['+', '-', 'X'])
             .map_or(prefix, |pos| &prefix[..=pos])

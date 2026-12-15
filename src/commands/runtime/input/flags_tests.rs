@@ -216,3 +216,12 @@ fn malformed_requestee_preserves_hyphenated_name() {
     assert_eq!(value, "needs-info?([REDACTED])");
     assert!(!message.contains("alice"));
 }
+
+#[test]
+fn misplaced_parentheses_redact_the_entire_rejected_suffix() {
+    for status in ['+', '-', 'X', '?'] {
+        let (message, value) = requestee_rejection(&format!("review{status}alice@example.com()"));
+        assert_eq!(value, format!("review{status}([REDACTED])"));
+        assert!(!message.contains("alice"));
+    }
+}
