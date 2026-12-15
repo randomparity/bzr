@@ -1444,7 +1444,11 @@ run_namespace_proxy_helper_fixture() (
         fi
         retries=$((retries + 1))
         if [[ $signal == delayed ]]; then
-            printf 'BZR_PROXY_READY 18080\n' >"$COMPARE_EXCHANGE_DIR/redhat.proxy.log"
+            if [[ $retries == 1 ]]; then
+                printf "BZR_PROXY_READY 18080" >"$COMPARE_EXCHANGE_DIR/redhat.proxy.log"
+            else
+                printf "\n" >>"$COMPARE_EXCHANGE_DIR/redhat.proxy.log"
+            fi
         fi
     }
     fixture_mode() {
@@ -1592,17 +1596,17 @@ run_namespace_proxy_helper_fixture() (
     FAKE_PROXY_ALIVE=1
     printf 'BZR_PROXY_READY 18080\n' >"$COMPARE_EXCHANGE_DIR/redhat.proxy.log"
     pybz_proxy_start redhat 18080 >/dev/null
-    assert_equals 1 "$retries" "delayed launch retries"
+    assert_equals 2 "$retries" "delayed launch retries"
     pybz_proxy_stop redhat
 
     signal=wrong
     retries=0
     FAKE_PROXY_ALIVE=1
     reject_proxy_call 'wrong port accepted' pybz_proxy_start tls 18443 tls-fixture
-
     assert_equals 30 "$retries" "wrong port retries"
     assert_equals 0 "$FAKE_PROXY_ALIVE" "wrong port cleanup"
     [[ ! -e $COMPARE_EXCHANGE_DIR/tls.proxy.pid ]]
+
     signal=ready
     FAKE_PROXY_ALIVE=1
     FAKE_PROXY_READY=0
