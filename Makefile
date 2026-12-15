@@ -8,7 +8,7 @@ RUST_MIN_VERSION := 1.89.0
         mutants mutants-fast mutants-list audit-mutant-skips \
         functional-build functional-start functional-test functional-stop functional-compare functional-compare-all \
         functional-test-bz50 functional-test-bz52 functional-test-bz53 functional-test-all functional-stop-all \
-        functional-test-keyring
+        functional-test-keyring functional-compare-rhbz
 
 ## Setup & Environment
 
@@ -313,7 +313,8 @@ endif
 ifneq (,$(filter environment%,$(origin BZR_COMPARE_BIN)))
 override BZR_COMPARE_BIN := $(value BZR_COMPARE_BIN)
 endif
-functional-compare functional-compare-all: export BZR_COMPARE_BIN := $(BZR_COMPARE_BIN)
+functional-compare functional-compare-all functional-compare-rhbz: export \
+  BZR_COMPARE_BIN := $(BZR_COMPARE_BIN)
 functional-compare: $(if $(BZR_COMPARE_BIN),,release) ## Compare bzr and python-bugzilla (recreates the container)
 	bash tests/functional/compare-executable.sh
 	tests/functional/setup-bugzilla.sh reset
@@ -346,11 +347,11 @@ functional-compare-all: $(if $(BZR_COMPARE_BIN),,release) ## Compare bzr and pyt
 	python3 tests/functional/pybz/test_comparison_artifacts.py
 	tests/functional/run-compare-all.sh
 
-functional-compare-rhbz: release ## Run the isolated RHBZ core comparison
+functional-compare-rhbz: $(if $(BZR_COMPARE_BIN),,release) ## Run the isolated RHBZ core comparison
 	@status=0; \
 	BZR_BZ_VERSION=rhbz tests/functional/setup-bugzilla.sh reset || status=1; \
 	if [ $$status -eq 0 ]; then \
-	  BZR_BZ_VERSION=rhbz BZR_COMPARE_BIN="$(BZR_COMPARE_BIN)" tests/functional/run-rhbz-compare.sh || status=1; \
+	  BZR_BZ_VERSION=rhbz tests/functional/run-rhbz-compare.sh || status=1; \
 	fi; \
 	BZR_BZ_VERSION=rhbz tests/functional/setup-bugzilla.sh stop || status=1; \
 	exit $$status
