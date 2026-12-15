@@ -32,7 +32,12 @@ check_exit 2 validate_snapshot_file "$work/prohibited.json"
 check_exit 3 validate_snapshot_file "$work/missing.json"
 
 for tool in sh python3 mkdir dirname find grep; do
-  ln -s "$(command -v "$tool")" "$work/bin/$tool"
+  tool_path=$(command -v "$tool")
+  case "$tool_path" in
+  /*) ;;
+  *) tool_path=$PWD/$tool_path ;;
+  esac
+  ln -s "$tool_path" "$work/bin/$tool"
 done
 env PATH="$work/bin" sh "$VALIDATOR" "$snapshot"
 for scenario in absent failing; do

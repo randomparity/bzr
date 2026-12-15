@@ -2,11 +2,11 @@
 set -eu
 
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-sh "$HERE/validation-exits.sh" "$HERE/.."
 FILTER="$HERE/../scripts/compare-snapshots.jq"
 WORK=$(mktemp -d) || exit 1
 WORK=$(CDPATH='' cd -- "$WORK" && pwd -P) || exit 1
 trap 'rm -r -- "$WORK"' EXIT
+sh "$HERE/validation-exits.sh" "$HERE/.."
 
 # File-backed fixture calls follow the installed recipe before jq interprets bytes.
 compare_files() {
