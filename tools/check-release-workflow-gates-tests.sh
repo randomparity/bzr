@@ -319,6 +319,9 @@ check_tap homebrew '  version "2.0.0"' v1.10.0 skip
 check_tap homebrew '' v1.0.0 error
 check_tap homebrew '  version "1.2.x"' v1.0.0 error
 check_tap homebrew $'  version "1.2.0"\n  version "2.0.0"' v1.0.0 error
+check_tap homebrew $'  version "1.0.0"\n  version("2.0.0")' v1.1.0 error
+check_tap bottles-merge $'  version "1.0.0"\n  self.version "2.0.0"' v1.0.0 error
+check_tap homebrew $'  version "1.0.0"\n  system "bzr", "--version"' v1.1.0 allow
 check_tap homebrew '  version "1.2.0"' v1.02.0 error
 
 # Each tap check must precede and gate both publishing steps in its job.

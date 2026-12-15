@@ -594,7 +594,9 @@ jobs:
             brew tap randomparity/tap
             tap_dir=$(brew --repository randomparity/tap)
           fi
-          line=$(awk '/^[[:space:]]*version([[:space:]]|$)/' "$tap_dir/Formula/bzr.rb")
+          # Count alternative Ruby calls too, but ignore the CLI's --version.
+          line=$(awk '!/^[[:space:]]*#/ && /(^|[^[:alnum:]_-])version([^[:alnum:]_]|$)/' \
+            "$tap_dir/Formula/bzr.rb")
           number='(0|[1-9][0-9]*)'
           stable="$number\.$number\.$number"
           declaration="^  version \"($stable)\"$"
