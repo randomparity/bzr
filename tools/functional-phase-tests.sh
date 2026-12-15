@@ -78,6 +78,11 @@ if [[ $CASE == counted || $CASE == regressed ]]; then
   test_begin recorded "recorded failure"; test_fail example
   test_begin guarded "guarded assertion"; BZR_EXIT=5
   if assert_success; then exit 26; fi
+  if assert_exit_code 3; then exit 26; fi
+  if [[ $FAIL_COUNT != 2 || $LAST_TEST_REASON != 'expected exit 0, got 5' ]]; then
+    printf 'unexpected failure count %s or reason %s\n' "$FAIL_COUNT" "$LAST_TEST_REASON" >&2
+    exit 27
+  fi
 fi
 SH
 cat >"$runner/phases/08-bugs.sh" <<'SH'
@@ -132,6 +137,7 @@ run_case isolation 0
 grep -Eq 'PASSED: 2 +FAILED: 0 +SKIPPED: 7' "$workspace/out"
 run_case noclobber 0
 run_case counted 1
+[[ $(grep -c 'FAIL  (' "$workspace/out") == 2 ]]
 grep -Eq 'PASSED: 2 +FAILED: 2 +SKIPPED: 7' "$workspace/out"
 run_case fatal 23
 [[ $(sort "$TRACE") == $'child-cleanup\nparent-cleanup\nredhat-cleanup' ]] || exit 1
