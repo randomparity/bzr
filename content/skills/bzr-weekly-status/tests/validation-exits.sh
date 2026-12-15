@@ -31,7 +31,10 @@ check_exit 0 validate_snapshot_file "$snapshot"
 check_exit 2 validate_snapshot_file "$work/prohibited.json"
 check_exit 3 validate_snapshot_file "$work/missing.json"
 
-for tool in sh python3 mkdir dirname find grep; do
+# Link the interpreter itself so Python launchers need no tools from the original PATH.
+python=$(python3 -I -S -c 'import sys; print(sys.executable)')
+ln -s "$python" "$work/bin/python3"
+for tool in sh mkdir dirname find grep; do
   tool_path=$(command -v "$tool")
   case "$tool_path" in
   /*) ;;
