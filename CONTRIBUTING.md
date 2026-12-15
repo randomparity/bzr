@@ -40,6 +40,9 @@ Confirm with `shellcheck --version` and `shfmt --version` before running `make c
 or `make skills-test`. Both CI jobs use the Makefile's `ci-shell-tools` recipe.
 When updating either tool, update its version and SHA-256 there and the version here.
 
+`make check-shell` also requires `python3` on your `PATH` to run the Red Hat proxy self-tests.
+These tests use only the Python standard library.
+
 ## Making changes
 
 - Create a branch from the current `main`; do not develop directly on `main`.
@@ -89,7 +92,9 @@ record both observations in the pull-request body.
    line under test. Do not weaken the test.
 3. Run the narrowest command that covers it:
    - a unit test: `make test-one T=<name-substring>`;
-   - a production-shape proxy rewrite: `python3 tests/functional/redhat-shape-proxy.py --self-test`;
+   - for a production-shape proxy rewrite, run
+     `no_proxy=127.0.0.1 python3 tests/functional/redhat-shape-proxy.py --self-test`.
+     `make check-shell` runs the same command in CI. The proxy bypass keeps fixture requests local.
    - a single functional arm: `make functional-test-bz50`, `make functional-test-bz52`,
      `make functional-test-bz53`, or `make functional-test` for the unpinned default.
 4. Observe the failure. Record the exact command and the failing assertion.
