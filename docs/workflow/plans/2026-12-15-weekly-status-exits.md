@@ -35,7 +35,8 @@ Phase 18c supplies the existing project installation.
   prohibited keys before the fix and exit 0 from the test suite afterwards.
 - Mode: focused-test — unavailable publication. Run
   `sh content/skills/bzr-weekly-status/tests/validation-exits.sh content/skills/bzr-weekly-status`.
-  Expect the publisher to return 127 instead of 4 initially and the test to pass after the guard.
+  Expect the publisher to return 127 for absent jq and 9 for failing jq instead of 4.
+  Both checks pass after the guard.
 - Mode: focused-test — exercise both exits in the installed payload. Run
   `make functional-test` with Docker. Phase 18g fails on the old payload with the
   same mismatches and passes on the rebuilt binary. Use a local debug installation
@@ -83,13 +84,19 @@ check_exit 3 validate_snapshot_file "$work/missing.json"
 for tool in sh python3 mkdir dirname find grep; do
   ln -s "$(command -v "$tool")" "$work/bin/$tool"
 done
-PATH="$work/bin" check_exit 4 sh "$SKILL_ROOT/scripts/publish-run.sh" "$work" run "$stage" \
-  2>"$work/publish.err"
-grep -Fx 'publish-run: validation unavailable' "$work/publish.err" || {
-  cat "$work/publish.err" >&2
-  exit 1
-}
-[ -f "$snapshot" ] && [ ! -e "$work/runs/run" ] || exit 1
+for scenario in absent failing; do
+  if [ "$scenario" = failing ]; then
+    printf '%s\n' '#!/bin/sh' 'exit 9' >"$work/bin/jq"
+    chmod +x "$work/bin/jq"
+  fi
+  PATH="$work/bin" check_exit 4 sh "$SKILL_ROOT/scripts/publish-run.sh" "$work" run "$stage" \
+    2>"$work/publish.err"
+  grep -Fxq 'publish-run: validation unavailable' "$work/publish.err" || {
+    cat "$work/publish.err" >&2
+    failures=1
+  }
+  [ -f "$snapshot" ] && [ ! -e "$work/runs/run" ] || exit 1
+done
 
 jq() {
   if [ "$1" = --stream ]; then return "$stream_exit"; fi
