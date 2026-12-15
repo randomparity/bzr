@@ -37,11 +37,30 @@ For the same shell diagnostics and formatting as CI, put
 [ShellCheck 0.12.0](https://github.com/koalaman/shellcheck/releases/tag/v0.12.0) and
 [shfmt 3.14.1](https://github.com/mvdan/sh/releases/tag/v3.14.1) first on your `PATH`.
 Confirm with `shellcheck --version` and `shfmt --version` before running `make check-shell`
-or `make skills-test`. Both CI jobs use the Makefile's `ci-shell-tools` recipe.
+or `make skills-test`. CI uses the Makefile's `ci-shell-tools` recipe.
 When updating either tool, update its version and SHA-256 there and the version here.
 
 `make check-shell` also requires `python3` on your `PATH` to run the Red Hat proxy self-tests.
 These tests use only the Python standard library.
+
+### Check GitHub Actions workflows
+
+To run the same checks as PR CI, install
+[actionlint 1.7.12](https://github.com/rhysd/actionlint/releases/tag/v1.7.12) and
+[zizmor 1.33.1](https://github.com/zizmorcore/zizmor/releases/tag/v1.33.1)
+on your `PATH` alongside ShellCheck 0.12.0. From the repository root, run
+
+```sh
+make check-release-workflow
+make check-actionlint
+make check-zizmor
+```
+
+The first check verifies release ordering. The second checks workflow syntax and
+embedded scripts. The third runs offline and fails on findings of low severity or
+higher. When updating action pins, also run an authenticated `zizmor` check on
+the changed workflows to verify version comments against upstream references.
+Update linter versions and SHA-256 digests in `ci-workflow-tools` together.
 
 ## Making changes
 

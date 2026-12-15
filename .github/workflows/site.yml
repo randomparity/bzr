@@ -46,7 +46,7 @@ jobs:
       - name: Build pages from README and CHANGELOG
         run: |
           mkdir -p _site/docs
-          cp -r docs/assets _site/docs/assets
+          cp -R docs/assets _site/docs/assets
           cp site/style.css _site/style.css
           pandoc -f gfm -t html5 --template site/template.html \
             --metadata title="bzr - Bugzilla CLI" \

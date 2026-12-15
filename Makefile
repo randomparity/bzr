@@ -159,7 +159,31 @@ check-release-workflow: ## Verify package publishers wait for release and instal
 	bash tools/check-release-workflow-gates-tests.sh
 	bash tools/check-release-workflow-gates.sh .github/workflows
 
-# Both Ubuntu x86-64 lint jobs use these pins. Local checks use PATH.
+.PHONY: ci-workflow-tools check-actionlint check-zizmor
+ci-workflow-tools:
+	@set -eu; \
+	: "$${GITHUB_PATH:?Requires GitHub Actions}"; \
+	dir=$$(mktemp -d "$${RUNNER_TEMP:?}/workflow-tools.XXXXXX"); \
+	cd "$$dir"; \
+	actionlint_url=https://github.com/rhysd/actionlint/releases/download/v1.7.12; \
+	zizmor_url=https://github.com/zizmorcore/zizmor/releases/download/v1.33.1; \
+	curl -fsSL "$$actionlint_url/actionlint_1.7.12_linux_amd64.tar.gz" -o actionlint.tgz; \
+	curl -fsSL "$$zizmor_url/zizmor-x86_64-unknown-linux-gnu.tar.gz" -o zizmor.tgz; \
+	actionlint_sha=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8; \
+	zizmor_sha=3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43; \
+	echo "$$actionlint_sha  actionlint.tgz" | sha256sum -c -; \
+	echo "$$zizmor_sha  zizmor.tgz" | sha256sum -c -; \
+	tar -xzf actionlint.tgz actionlint; \
+	tar -xzf zizmor.tgz zizmor; \
+	printf '%s\n' "$$dir" >> "$$GITHUB_PATH"
+
+check-actionlint: ## Lint GitHub Actions workflows
+	actionlint
+
+check-zizmor: ## Check GitHub Actions workflows offline
+	zizmor --offline --min-severity low --strict-collection .github/workflows
+
+# Ubuntu x86-64 lint jobs use these pins. Local checks use PATH.
 ci-shell-tools:
 	@set -eu; \
 	: "$${GITHUB_PATH:?Requires GitHub Actions}"; \
