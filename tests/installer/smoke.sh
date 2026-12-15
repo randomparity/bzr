@@ -29,7 +29,14 @@ mkfixtures() {
     fi
     cat <<'STUB'
 [ "$#" -eq 1 ] && [ "$1" = "--version" ] || exit 82
+echo 'stub stdout'
+printf 'bzr: libdbus-1.so.3: \033missing\007\r\177\n' >&2
 STUB
+    if [ -n "${5:-}" ]; then
+      printf '%s\n' "printf 'detail\nmore\nhidden line\n' >&2"
+    else
+      echo "printf '%2048s' 'hidden tail' >&2"
+    fi
     printf 'exit %s\n' "${4:-0}"
   } >"$fix/$staging/bzr"
   chmod 0755 "$fix/$staging/bzr"
@@ -77,7 +84,8 @@ test_success_path() {
     BZR_SKIP_SMOKE="$skip_smoke" \
     sh "$INSTALL_SH" >"$td/output" 2>&1 ||
     [ ! -x "$install_dir/bzr" ] ||
-    ! grep -Fq "installed bzr to $install_dir/bzr" "$td/output"; then
+    ! grep -Fq "installed bzr to $install_dir/bzr" "$td/output" ||
+    grep -Fq -e 'stub stdout' -e 'libdbus-1.so.3' "$td/output"; then
     echo "smoke: $case_name failed to install $install_dir/bzr" >&2
     cat "$td/output" >&2
     return 1
@@ -102,13 +110,23 @@ test_smoke_failure() {
     BZR_VERSION="v0.0.0-test" \
     BZR_INSTALL_DIR="$install_dir" \
     BZR_SKIP_SMOKE='' \
-    sh "$INSTALL_SH" >"$td/output" 2>&1 || rc=$?
+    sh "$INSTALL_SH" >"$td/stdout" 2>"$td/output" || rc=$?
 
   if [ "$rc" != "7" ] || [ ! -x "$install_dir/bzr" ] ||
     ! grep -Fq "bzr installed at $install_dir/bzr but failed to run." "$td/output" ||
-    grep -Fq -e "installed bzr to" -e "is not on your PATH" "$td/output"; then
+    grep -Fq -e "installed bzr to" -e "is not on your PATH" -e 'stub stdout' \
+      "$td/output" "$td/stdout"; then
     echo "smoke: expected exit 7 and a failure for $install_dir/bzr, got exit $rc" >&2
     cat "$td/output" >&2
+    return 1
+  fi
+  if [ "$case_name" != launch_failure ] && ! awk '
+    $0 == "install.sh: bzr: libdbus-1.so.3: missing" { diagnostic = NR }
+    /If this is Linux/ { hint = NR }
+    diagnostic && !hint && (/hidden/ || length > 1024) { overflow = 1 }
+    END { exit !(diagnostic && hint > diagnostic && !overflow) }
+  ' "$td/output"; then
+    echo "smoke: $case_name expected bounded, clean stderr before the hints" >&2
     return 1
   fi
   echo "smoke: $case_name OK"
