@@ -2,6 +2,7 @@
 set -eu
 
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+sh "$HERE/validation-exits.sh" "$HERE/.."
 FILTER="$HERE/../scripts/compare-snapshots.jq"
 WORK=$(mktemp -d) || exit 1
 WORK=$(CDPATH='' cd -- "$WORK" && pwd -P) || exit 1
