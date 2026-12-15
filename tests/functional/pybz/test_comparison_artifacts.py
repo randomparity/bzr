@@ -259,6 +259,35 @@ class CargoArtifactTests(unittest.TestCase):
             self.assertEqual(record.read_text(), str(selected))
             self.assertFalse((self.root / "observed.json").exists())
 
+    def test_rhbz_binary_selection(self):
+        goal = "functional-compare-rhbz"
+        (self.root / goal).touch()
+        runner = self.root / "tests/functional/run-rhbz-compare.sh"
+        runner.write_text(
+            '#!/bin/sh\nprintf "runner %s %s\\n" "$BZR_BZ_VERSION" "$BZR_COMPARE_BIN" >> events\n'
+        )
+        runner.chmod(0o700)
+        events = self.root / "events"
+        for selected in (None, "", "bzr $NATIVE_GOAL"):
+            with self.subTest(selected=selected):
+                events.write_text("")
+                env = dict(self.env, CARGO="echo cargo >> events")
+                if selected is None:
+                    env.pop("BZR_COMPARE_BIN", None)
+                else:
+                    env["BZR_COMPARE_BIN"] = selected
+                subprocess.run(
+                    ["make", goal],
+                    cwd=self.root,
+                    env=env,
+                    check=True,
+                    capture_output=True,
+                )
+                build = "" if selected else "cargo build --release\n"
+                self.assertEqual(
+                    events.read_text(), f"{build}runner rhbz {selected or ''}\n"
+                )
+
     def test_release_context_and_literal_paths_on_both_make_entries(self):
         config = [
             f"CARGO={self.recipe} '$(LITERAL)'",
