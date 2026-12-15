@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset -v "${!GIT_@}"
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 FIXTURES=$(mktemp -d)
