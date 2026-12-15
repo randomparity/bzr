@@ -597,7 +597,7 @@ mount_boundary() {
   case $1 in -*) set -- "./$1" "$2" ;; esac
   mount_boundary_system=$(uname -s) || return 1
   if [ "$mount_boundary_system" = Linux ]; then
-    mount_boundary_root=$(cd -P -- "$1" && pwd -P) || return 1
+    mount_boundary_root=$(CDPATH='' cd -P -- "$1" && pwd -P) || return 1
     case $mount_boundary_root in *'
 '*)
       echo "mount_boundary: cannot match a path containing a newline: $1" >&2
