@@ -406,3 +406,59 @@ for http_case in normal early; do
   done <"$HTTP_FIXTURES"
 done
 printf 'HTTP fixtures stopped and were reaped on normal and early exits.\n'
+
+# Keep the real runner, phases and result accounting. Simulate CLI responses
+# and container operations so only the two fixture removals can fail.
+cp "$root"/tests/functional/phases/{08b-bugs-paging,09c-bug-links}.sh "$runner/phases/"
+cat >>"$runner/lib.sh" <<'SH'
+make_bug() { echo 1; }
+run_bzr() {
+  echo '{"id":1,"marker":"prior-cli-output"}' >"$BZR_STDOUT"
+  printf '{"event":"page","marker":"prior-cli-output"}\n%.0s' 1 2 3 >"$BZR_STDERR"
+}
+run_bzr_raw() { run_bzr; }
+assert_success() { :; }
+assert_failure() { :; }
+assert_exit_code() { :; }
+assert_json() { :; }
+assert_json_exists() { :; }
+assert_json_array_length() { :; }
+assert_count() { :; }
+assert_stdout_contains() { :; }
+assert_stderr_contains() { :; }
+assert_stderr_json() { :; }
+container_runtime() { echo fixture_runtime; }
+bugzilla_container_name() { echo fixture_container; }
+fixture_runtime() {
+  if [[ $1 == exec && $3 == rm ]]; then
+    printf '%s\n' "$*" >>"$TRACE"
+    if [[ $CASE == removal_failure ]]; then return 39; fi
+  fi
+}
+SH
+check_removal() {
+  local id="$1/fixture-cleanup" remote="/var/www/html/bugzilla/$2" result
+  [[ $(grep -Fxc "exec fixture_container rm -f $remote" "$TRACE") == 1 ]]
+  result=$(grep -F "[$id]" "$workspace/out") || {
+    echo "Missing cleanup result for $id" >&2
+    exit 1
+  }
+  if [[ $CASE == removal_failure ]]; then
+    [[ $result == *"FAIL  ("*"$remote"* ]]
+  else
+    [[ $result == *"PASS" ]]
+  fi
+}
+run_case removal_success 0
+check_removal 08b-bugs-paging rest-empty-search.cgi
+check_removal 09c-bug-links redhat-links.cgi
+grep -Eq 'FAILED: 0 +' "$workspace/out"
+run_case removal_failure 1
+check_removal 08b-bugs-paging rest-empty-search.cgi
+check_removal 09c-bug-links redhat-links.cgi
+grep -Eq 'FAILED: 2 +' "$workspace/out"
+if grep -Fq prior-cli-output "$workspace/out"; then
+  echo "Cleanup showed output from the previous CLI command" >&2
+  exit 1
+fi
+printf 'Server fixture removal results passed.\n'
