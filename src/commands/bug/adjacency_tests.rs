@@ -7,6 +7,7 @@ use super::{handle, validate};
 use crate::cli::AdjacencyArgs;
 use crate::client::{BugzillaClient, BugzillaClientConfig};
 use crate::commands::runtime::invocation::CommandContext;
+use crate::error::BzrError;
 use crate::test_helpers::CapturedIo;
 use crate::types::{ApiMode, AuthMethod, OutputFormat};
 
@@ -250,30 +251,17 @@ async fn fatal_strict_shape_failure_leaves_stdout_empty() {
 #[tokio::test]
 async fn fatal_transport_failure_leaves_stdout_empty() {
     let server = MockServer::start().await;
-    mount_get(
-        &server,
-        "1",
-        success(&complete_bug(1, "too slow", &[], &[]))
-            .set_delay(std::time::Duration::from_secs(1)),
-        1,
-    )
-    .await;
-    let client = BugzillaClient::new(BugzillaClientConfig {
-        base_url: &server.uri(),
-        credential: None,
-        token: None,
-        auth_method: None,
-        api_mode: ApiMode::Rest,
-        email_hint: None,
-        server_name: "test",
-        tls_config: &crate::tls::TlsConfig::default(),
-        request_timeout: std::time::Duration::from_millis(10),
-        retry_max: 10,
-    })
-    .unwrap();
-    let (io, result) = run(&client, &action(&["1"])).await;
-    assert!(result.is_err());
-    assert!(io.out_str().is_empty());
+    // Exceed the HTTP/1 client's 100-header limit only after the expected GET arrives.
+    let response = ResponseTemplate::new(200).append_headers([("x-padding", "1"); 128]);
+    mount_get(&server, "1", response, 1).await;
+
+    let (io, result) = run(&client(&server, None, None, 10), &action(&["1"])).await;
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    assert!(
+        matches!(&result, Err(BzrError::Http(error)) if !error.is_timeout()),
+        "expected a transport error after dispatch, got {result:?}"
+    );
+    assert!(io.out.is_empty());
 }
 
 #[tokio::test]
