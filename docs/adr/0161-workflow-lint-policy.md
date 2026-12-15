@@ -18,5 +18,7 @@ trusted publishing for crates.io, and cannot detect moving upstream tags.
 
 ## Considered & rejected
 - **Keep manual checks.** judgment: contributors can miss the release guard.
-- **Require online lint.** judgment: API availability and tokens would affect parity.
+- **Require online lint.** verified: `zizmor --help` (1.33.1, macOS arm64) lists
+  online rules and a GitHub API token option. Judgment: depending on API access
+  would make the local check harder to reproduce.
 - **Use installer actions.** judgment: direct checksums fit the existing shell tool recipe.
