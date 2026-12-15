@@ -74,6 +74,9 @@ rm() {
         command rm "$@"
         return 1
     fi
+    if [[ ${FIXTURE_CAPTURE_FAILURE:-0} == 1 && ${2:-} == "$BZR_STDOUT" ]]; then
+        return 1
+    fi
     command rm "$@"
 }
 redhat_shape_stop() { :; }
@@ -192,6 +195,9 @@ exit 0
 PHASE
 cp "$RUNNER/compare/00-products.sh" "$RUNNER/compare/rhbz/07-rhbz-smoke.sh"
 
+for capture in stdout stdout-raw stderr; do
+  : >"$FIXTURE_CAPTURE_DIR/$capture"
+done
 status=0
 PATH="$FIXTURES/bin" FIXTURE_STAGE_FAILURE=1 BZR_COMPARE_BIN="$BZR_BIN" \
   BZR_BZ_VERSION=rhbz bash "$RUNNER/run-rhbz-compare.sh" || status=$?
@@ -199,6 +205,19 @@ PATH="$FIXTURES/bin" FIXTURE_STAGE_FAILURE=1 BZR_COMPARE_BIN="$BZR_BIN" \
   echo 'RHBZ adapter staging failure lost its status or left the root behind' >&2
   exit 1
 }
+for capture in stdout stdout-raw stderr; do
+  [[ ! -e $FIXTURE_CAPTURE_DIR/$capture ]] || {
+    echo "RHBZ adapter staging failure left the $capture capture behind" >&2
+    exit 1
+  }
+done
+
+status=0
+PATH="$FIXTURES/bin" FIXTURE_STAGE_FAILURE=1 FIXTURE_CAPTURE_FAILURE=1 \
+  BZR_COMPARE_BIN="$BZR_BIN" BZR_BZ_VERSION=rhbz bash "$RUNNER/run-rhbz-compare.sh" \
+  2>"$FIXTURES/err" || status=$?
+[[ $status == 42 ]]
+grep -Fq 'could not release functional capture files' "$FIXTURES/err"
 
 for entry in run-compare.sh run-rhbz-compare.sh; do
   version=bz53

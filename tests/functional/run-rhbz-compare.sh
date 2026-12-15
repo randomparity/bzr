@@ -34,6 +34,7 @@ cleanup() {
     if ! rm -rf "$COMPARE_ROOT"; then
         [[ $status -ne 0 ]] || status=1
     fi
+    _cleanup_tmpfiles || echo "WARNING: could not release functional capture files" >&2
     exit "$status"
 }
 COMPARE_ROOT=$(mktemp -d /tmp/bzr-rhbz-compare-config.XXXXXX)
