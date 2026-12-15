@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset -v "${!GIT_@}"
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 VALIDATOR="$SCRIPT_DIR/check-release-security-notes.sh"
@@ -636,7 +637,6 @@ fi
 CLIFF
   mkdir "$FIXTURES/repo"
   cd "$FIXTURES/repo"
-  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
   git init -q
   git config user.name Fixture
   git config user.email fixture@example.invalid

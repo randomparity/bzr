@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -27,16 +28,94 @@ esac
 """
 
 
+MAKE_CONTROLS = {
+    "MAKEFLAGS",
+    "MFLAGS",
+    "GNUMAKEFLAGS",
+    "MAKEOVERRIDES",
+    "MAKEFILES",
+    "MAKELEVEL",
+}
+
+
+def fixture_env():
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
+def fixture_git(*args):
+    command = ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"]
+    return subprocess.check_output(
+        [*command, *args], env=fixture_env(), text=True
+    ).strip()
+
+
+module_environment = ExitStack()
+
+
+def setUpModule():
+    module_environment.enter_context(patch.dict(os.environ, fixture_env(), clear=True))
+
+
+def tearDownModule():
+    module_environment.close()
+
+
+class GitIsolationTests(unittest.TestCase):
+    def test_linked_worktree(self):
+        tools = Path(__file__).resolve().parents[3] / "tools"
+        for command in (
+            [sys.executable, __file__, "SourceStateTests", "SnapshotTests"],
+            ["bash", tools / "claude-pre-commit-tests.sh"],
+            ["bash", tools / "check-release-security-notes-tests.sh"],
+        ):
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                repo = root / "caller"
+                linked = root / "linked"
+                fixture_git("init", "-q", repo)
+                fixture_git(
+                    "-C",
+                    repo,
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "commit",
+                    "--allow-empty",
+                    "-qm",
+                    "base",
+                )
+                fixture_git("-C", repo, "worktree", "add", "-q", "--detach", linked)
+                gitdir = Path(
+                    fixture_git("-C", linked, "rev-parse", "--absolute-git-dir")
+                )
+                config = repo / ".git" / "config"
+                index = gitdir / "index"
+                before = config.read_bytes(), index.read_bytes()
+                trace = root / "trace"
+                env = {k: v for k, v in fixture_env().items() if k not in MAKE_CONTROLS}
+                env.update(GIT_DIR=str(gitdir), GIT_TRACE=str(trace))
+                result = subprocess.run(
+                    command, env=env, capture_output=True, text=True
+                )
+                self.assertEqual(
+                    fixture_git("config", "-f", config, "core.bare"), "false"
+                )
+                self.assertEqual((config.read_bytes(), index.read_bytes()), before)
+                self.assertFalse(trace.exists())
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+
 class SourceStateTests(unittest.TestCase):
     def test_dirty_and_untracked_build_inputs_change_state(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            subprocess.run(["git", "init", "-q", root], check=True)
+            fixture_git("init", "-q", root)
             source = root / "src"
             source.mkdir()
             file = source / "a.rs"
             file.write_bytes(b"one")
-            subprocess.run(["git", "-C", root, "add", "."], check=True)
+            fixture_git("-C", root, "add", ".")
             initial = artifacts.input_digest(root)
             file.write_bytes(b"two")
             self.assertNotEqual(initial, artifacts.input_digest(root))
@@ -54,7 +133,7 @@ class SourceStateTests(unittest.TestCase):
     def test_release_rule_and_loader_change_input_fingerprint(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            subprocess.run(["git", "init", "-q", root], check=True)
+            fixture_git("init", "-q", root)
             for name in ("Makefile", "tests/functional/pybz/native-release.mk"):
                 file = root / name
                 file.parent.mkdir(parents=True, exist_ok=True)
@@ -127,16 +206,7 @@ class CargoArtifactTests(unittest.TestCase):
             {
                 k: v
                 for k, v in os.environ.items()
-                if not k.startswith("BZR_NATIVE_")
-                and k
-                not in {
-                    "MAKEFLAGS",
-                    "MFLAGS",
-                    "GNUMAKEFLAGS",
-                    "MAKEOVERRIDES",
-                    "MAKEFILES",
-                    "MAKELEVEL",
-                }
+                if not k.startswith("BZR_NATIVE_") and k not in MAKE_CONTROLS
             },
             TEST_TARGET=str(self.target),
             TEST_ARTIFACT=str(self.binary),
@@ -437,7 +507,7 @@ class BuilderTests(FakeRuntimeCase):
 
 
 def git_checkout(root):
-    subprocess.run(["git", "init", "-q", root], check=True)
+    fixture_git("init", "-q", root)
     for name, data in {
         "src/a.rs": "one",
         ".cargo/mutants.toml": "tracked",
@@ -446,23 +516,11 @@ def git_checkout(root):
     }.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(data)
-    subprocess.run(["git", "-C", root, "add", "."], check=True)
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            root,
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@t",
-            "commit",
-            "-qm",
-            "x",
-        ],
-        check=True,
+    fixture_git("-C", root, "add", ".")
+    fixture_git(
+        "-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"
     )
-    return artifacts.output("git", "rev-parse", "HEAD", cwd=root)
+    return fixture_git("-C", root, "rev-parse", "HEAD")
 
 
 class SnapshotTests(unittest.TestCase):
@@ -522,7 +580,7 @@ class SnapshotTests(unittest.TestCase):
                 "chain",
                 lambda p: (p.symlink_to("up/.."), (p.parent / "up").symlink_to("..")),
             ),
-            ("nested", lambda p: subprocess.run(["git", "init", "-q", p], check=True)),
+            ("nested", lambda p: fixture_git("init", "-q", p)),
         ):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as fresh:
                 path = self.root / "src" / name
