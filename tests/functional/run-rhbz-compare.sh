@@ -26,28 +26,25 @@ fi
 printf 'RHBZ comparison binary: %s\n' "$BZR_BIN"
 TEST_ID_PREFIX=compare
 umask 077
-FUNC_CONFIG_DIR=$(mktemp -d /tmp/bzr-rhbz-compare-config.XXXXXX)
-COMPARE_EXCHANGE_DIR="$FUNC_CONFIG_DIR/compare"
-mkdir -p "$COMPARE_EXCHANGE_DIR"
-COMPARE_ADMIN_EMAIL="admin@test.bzr"
-BZR_COMPARE_API_KEY="FuncTest0123456789abcdef0123456789abcdef"
-export FUNC_CONFIG_DIR COMPARE_EXCHANGE_DIR COMPARE_ADMIN_EMAIL BZR_COMPARE_API_KEY
-export XDG_CONFIG_HOME="$FUNC_CONFIG_DIR"
-# BZR_CONFIG overrides XDG and may select a caller-owned config.
-unset BZR_CONFIG
-cp "$SCRIPT_DIR/compare/python-bugzilla-adapter.py" "$COMPARE_EXCHANGE_DIR/"
-chmod 600 "$COMPARE_EXCHANGE_DIR/python-bugzilla-adapter.py"
 cleanup() {
     local status=$?
     if [[ -n ${PYBZ_RUNTIME:-} ]] && ! pybz_sidecar_stop "$runtime"; then
         [[ $status -ne 0 ]] || status=1
     fi
-    if ! rm -rf "$FUNC_CONFIG_DIR"; then
+    if ! rm -rf "$COMPARE_ROOT"; then
         [[ $status -ne 0 ]] || status=1
     fi
+    _cleanup_tmpfiles || echo "WARNING: could not release functional capture files" >&2
     exit "$status"
 }
+COMPARE_ROOT=$(mktemp -d /tmp/bzr-rhbz-compare-config.XXXXXX)
 trap cleanup EXIT
+comparison_directories "$COMPARE_ROOT"
+COMPARE_ADMIN_EMAIL="admin@test.bzr"
+BZR_COMPARE_API_KEY="FuncTest0123456789abcdef0123456789abcdef"
+export FUNC_CONFIG_DIR COMPARE_EXCHANGE_DIR COMPARE_ADMIN_EMAIL BZR_COMPARE_API_KEY
+cp "$SCRIPT_DIR/compare/python-bugzilla-adapter.py" "$COMPARE_EXCHANGE_DIR/"
+chmod 600 "$COMPARE_EXCHANGE_DIR/python-bugzilla-adapter.py"
 pybz_sidecar_start "$runtime" "$container"
 resource_init
 server_revision=$("$runtime" exec "$container" git -C /var/www/html/bugzilla rev-parse HEAD)
