@@ -370,7 +370,10 @@ bottle compatibility. A deployment target alone is not runtime proof.
 
 The `homebrew` job in `release.yml` runs after the `release` job and every
 `installer-smoke` leg succeed, on stable (non-prerelease) `v*` tags only
-(`if: !contains(github.ref_name, '-')`). It:
+(`if: !contains(github.ref_name, '-')`). It first checks the version in
+`Formula/bzr.rb`. A newer version triggers a logged skip. A missing or
+malformed version fails the job so you can check the tag and repair the
+tap. For a newer or equal release tag, the job proceeds as follows.
 
 - Downloads the just-published release tarballs for macOS arm64 and Linux
   x86_64/aarch64
@@ -382,7 +385,10 @@ The `homebrew` job in `release.yml` runs after the `release` job and every
 
 The `bottles` job then installs that formula with `--build-bottle`, creates
 the platform bottles and uploads their archives. `bottles-merge` combines
-their JSON into the tap's bottle block. Linux bottle coverage is unchanged.
+their JSON into the tap's bottle block. Both jobs check their own tap
+checkout and skip bottle work unless the formula matches the tag exactly.
+If a competing update causes a push rejection, retry the failed job to
+check the new tap version. Do not force the push.
 
 This job needs a `HOMEBREW_TAP_TOKEN` repo secret — a fine-grained PAT with
 `Contents: Write` on `randomparity/homebrew-tap`. See
@@ -411,14 +417,29 @@ has already verified the tag version matches `Cargo.toml`. The job:
 If `release` or any `installer-smoke` leg fails, neither `crates-io` nor
 `homebrew` runs, so crates.io and the Homebrew tap are not updated. A smoke
 failure still leaves the GitHub Release public, because `release` creates it
-first; mark it as partial as described in the security assessment section
-above. After fixing a transient failure,
-re-run the failed jobs; GitHub re-runs their dependent publishers with them.
-Re-run only while that tag is still the newest stable release: the `homebrew`
-job does not compare versions, so a late re-run of an older tag would move the
-tap back to it.
-`make check-release-workflow` verifies this ordering without running the
-workflow ([ADR 0140](docs/adr/0140-gate-package-publication-on-release-verification.md)).
+first. Mark it as partial as described in the security assessment section
+above. Before recovering a skipped `crates-io` job, confirm that the exact
+version is still unpublished.
+
+- **The tag includes Check tap version.** After fixing a transient failure,
+  [re-run the failed jobs][reruns].
+  GitHub re-runs dependent publishers. This is safe for the tap even
+  after a newer release. Verify the crate published. For a superseded
+  release, close any obsolete post-release bump PR without merging it
+  and skip the manual replacement described below.
+- **The tag predates the guard or the retry window has closed.** Re-runs
+  use the original commit. Do not retry an unguarded run against a newer
+  tap. From a clean checkout of that exact stable tag, first verify the
+  tag matches `Cargo.toml`, the release succeeded and each installer smoke
+  check passed. Stop if verification is incomplete. With crates.io
+  publish credentials, run `cargo publish --dry-run --locked` and,
+  if it succeeds, `cargo publish --locked`.
+
+`make check-release-workflow` tests the tap guard and publication ordering
+locally ([ADR 0140](docs/adr/0140-gate-package-publication-on-release-verification.md),
+[ADR 0162](docs/adr/0162-tap-version-guard.md)).
+
+[reruns]: https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs
 
 This job requires the repository secret `CARGO_REGISTRY_TOKEN`.
 
