@@ -34,7 +34,7 @@ RUNNER_TEMP and GITHUB_PATH. Provide the three new phony targets below.
 - Mode: focused-test. Run `make check-actionlint` and `make check-zizmor`.
   Both initially lack rules. Bare `actionlint` flags SC2336 at site.yml:49.
   Both targets must pass after the changes. In scratch workflows check an unknown job
-  key and a checkout persisting credentials respectively. Expect nonzero statuses.
+  key and a floating checkout reference respectively. Expect nonzero statuses.
 - Mode: focused-test. Run authenticated `zizmor .github/workflows/ci.yml` locally.
   Expect 12 version mismatches before and none after. Verify the v1 commit with
   `gh api repos/dtolnay/rust-toolchain/commits/v1 --jq .sha`.
