@@ -4,7 +4,7 @@ RUST_MIN_VERSION := 1.89.0
 .PHONY: setup check-rust ensure-components ensure-coverage-prereqs ensure-checksum-prereq ensure-mutants-prereq install-hooks \
         check-commit build release test test-verbose test-fast test-one coverage fmt clippy lint check-build-script check-test-layout check-functional-test-ids \
         check-no-spawn check-release-security-notes check-release-workflow check-shell clean help man \
-        skills-test \
+        ci-shell-tools skills-test \
         mutants mutants-fast mutants-list audit-mutant-skips \
         functional-build functional-start functional-test functional-stop functional-compare functional-compare-all \
         functional-test-bz50 functional-test-bz52 functional-test-bz53 functional-test-all functional-stop-all \
@@ -158,6 +158,25 @@ check-release-security-notes: ## Validate release-note security assessments
 check-release-workflow: ## Verify package publishers wait for release and installer smoke
 	bash tools/check-release-workflow-gates-tests.sh
 	bash tools/check-release-workflow-gates.sh .github/workflows
+
+# Both Ubuntu x86-64 lint jobs use these pins. Local checks use PATH.
+ci-shell-tools:
+	@set -eu; \
+	: "$${GITHUB_PATH:?Requires GitHub Actions}"; \
+	dir=$$(mktemp -d "$${RUNNER_TEMP:?}/shell-tools.XXXXXX"); \
+	cd "$$dir"; \
+	sc=v0.12.0; fmt=v3.14.1; \
+	sc_sha=28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754; \
+	fmt_sha=76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf; \
+	sc_base=https://github.com/koalaman/shellcheck/releases/download; \
+	fmt_base=https://github.com/mvdan/sh/releases/download; \
+	curl -fsSL "$$sc_base/$$sc/shellcheck-$$sc.linux.x86_64.tar.xz" -o shellcheck.tar.xz; \
+	curl -fsSL "$$fmt_base/$$fmt/shfmt_$${fmt}_linux_amd64" -o shfmt; \
+	echo "$$sc_sha  shellcheck.tar.xz" | sha256sum -c -; \
+	echo "$$fmt_sha  shfmt" | sha256sum -c -; \
+	tar -xJf shellcheck.tar.xz --strip-components=1 "shellcheck-$$sc/shellcheck"; \
+	chmod +x shfmt; \
+	printf '%s\n' "$$dir" >> "$$GITHUB_PATH"
 
 check-shell: ## Lint shell scripts (shellcheck + shfmt, POSIX and bash)
 	bash tools/compare-sha256-tests.sh

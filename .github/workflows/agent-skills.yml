@@ -11,6 +11,7 @@ on:
       - "docs/bzr-cli.md"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "Makefile"
       - ".github/workflows/agent-skills.yml"
   pull_request:
     paths:
@@ -22,6 +23,7 @@ on:
       - "docs/bzr-cli.md"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "Makefile"
       - ".github/workflows/agent-skills.yml"
 
 permissions:
@@ -42,9 +44,8 @@ jobs:
         run: |
           set -eux
           sudo apt-get update
-          sudo apt-get install -y shellcheck libdbus-1-dev pkg-config
-          go install mvdan.cc/sh/v3/cmd/shfmt@v3.13.1
-          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+          sudo apt-get install -y libdbus-1-dev pkg-config
+          make ci-shell-tools
       - name: Assert pwsh is present
         run: command -v pwsh
       - name: Build bzr
