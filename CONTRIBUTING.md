@@ -93,8 +93,8 @@ record both observations in the pull-request body.
 3. Run the narrowest command that covers it:
    - a unit test: `make test-one T=<name-substring>`;
    - for a production-shape proxy rewrite, run
-     `python3 tests/functional/redhat-shape-proxy.py --self-test` on its own or use
-     `make check-shell` to run it alongside the other script checks in CI.
+     `no_proxy=127.0.0.1 python3 tests/functional/redhat-shape-proxy.py --self-test`.
+     `make check-shell` runs the same command in CI. The proxy bypass keeps fixture requests local.
    - a single functional arm: `make functional-test-bz50`, `make functional-test-bz52`,
      `make functional-test-bz53`, or `make functional-test` for the unpinned default.
 4. Observe the failure. Record the exact command and the failing assertion.

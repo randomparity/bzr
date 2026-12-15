@@ -179,7 +179,7 @@ ci-shell-tools:
 	printf '%s\n' "$$dir" >> "$$GITHUB_PATH"
 
 check-shell: ## Lint shell scripts and run script self-tests
-	python3 tests/functional/redhat-shape-proxy.py --self-test
+	no_proxy=127.0.0.1 python3 tests/functional/redhat-shape-proxy.py --self-test
 	bash tools/compare-sha256-tests.sh
 	bash tools/functional-build-tests.sh
 	bash tools/functional-fixture-temp-tests.sh
