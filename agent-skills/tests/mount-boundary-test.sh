@@ -42,6 +42,16 @@ printf '42 22 0:32 / %s rw - tmpfs t rw\n' "$escaped" >"$table"
 check "$root" "$table"
 assert_eq "root mount point is a boundary" "$escaped" "$out"
 
+mkdir -p "$physical/decoy/root dir"
+rc=0
+out=$(
+  cd "$physical" || exit 1
+  export CDPATH="$physical/decoy"
+  mount_boundary "root dir" "$table"
+) || rc=$?
+assert_eq "relative root with CDPATH exits 0" 0 "$rc"
+assert_eq "relative root reports the local mount despite CDPATH" "$escaped" "$out"
+
 check "$root" "$work/missing-table"
 assert_eq "unreadable mount table fails" 1 "$rc"
 
