@@ -30,7 +30,10 @@ mkfixtures() {
     cat <<'STUB'
 [ "$#" -eq 1 ] && [ "$1" = "--version" ] || exit 82
 echo 'stub stdout'
-printf 'bzr: libdbus-1.so.3: \033missing\007\r\177\n' >&2
+case "${LC_ALL:-$LANG}" in
+  ja*) printf 'bzr: libdbus-1.so.3: 見つかりません\n' >&2 ;;
+  *) printf 'bzr: libdbus-1.so.3: \033missing\007\r\177\n' >&2 ;;
+esac
 STUB
     if [ -n "${5:-}" ]; then
       printf '%s\n' "printf 'detail\nmore\nhidden line\n' >&2"
@@ -106,7 +109,7 @@ test_smoke_failure() {
   mkfixtures "$fixtures" "v0.0.0-test" "$target" "$2" "$3"
 
   rc=0
-  BZR_BASE_URL="file://$td/releases" \
+  LC_ALL='' LANG=ja_JP.UTF-8 BZR_BASE_URL="file://$td/releases" \
     BZR_VERSION="v0.0.0-test" \
     BZR_INSTALL_DIR="$install_dir" \
     BZR_SKIP_SMOKE='' \
