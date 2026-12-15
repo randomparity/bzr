@@ -149,8 +149,13 @@ awk -v guard="        if: steps.tap.outputs.publish == 'true'" '
    older tag, verify release and installer smoke first, then use
    `cargo publish --dry-run --locked` and `cargo publish --locked` from
    that clean tag. Avoid republishing an existing version.
+   Close stale bump PRs and skip manual replacement for a superseded tag.
 4. Expect OK from `make check-release-workflow` and a clean exit from
-   `actionlint`, `zizmor --offline .github/workflows/release.yml`,
+   `actionlint .github/workflows/release.yml`,
+   `zizmor --offline --min-severity low .github/workflows/release.yml`,
    `make lint`, `make test` and `make functional-test`. Restore the test
    mutation before integration. Commit the workflow, tests and guide
    together. Revert that commit together if rollback is needed.
+   Report separate baseline comparisons for bare `actionlint` (SC2336
+   in site.yml) and `zizmor --offline .github/workflows/release.yml`
+   (informational suggestion for crates.io trusted publishing).
