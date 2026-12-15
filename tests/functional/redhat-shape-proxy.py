@@ -8,6 +8,7 @@ Evidence is emitted after all matching hooks, preserving registry order.
 """
 
 import contextlib
+import errno
 import http.client
 import http.server
 import io
@@ -634,7 +635,39 @@ class DrainWaiter:
         self.ready = False
 
 
-class DrainServer(http.server.ThreadingHTTPServer):
+class ProxyServer(http.server.ThreadingHTTPServer):
+    def __init__(self, address, handler):
+        if address[1]:
+            self.allow_reuse_address = False
+            self.allow_reuse_port = False
+        try:
+            super().__init__(address, handler)
+        except OSError as error:
+            if not address[1] or error.errno != errno.EADDRINUSE:
+                raise
+            sys.exit(f"port {address[1]}: Address already in use. Choose another port.")
+
+    def shutdown_request(self, request):
+        # Let the client close first so TIME_WAIT does not block the next pinned fixture.
+        # Discard trailing transport bytes without interpreting another request.
+        try:
+            if not self.allow_reuse_address:
+                deadline = time.monotonic() + 1
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    request.settimeout(remaining)
+                    try:
+                        if not socket.socket.recv(request, 65536):
+                            break
+                    except (ConnectionError, socket.timeout):
+                        break
+        finally:
+            super().shutdown_request(request)
+
+
+class DrainServer(ProxyServer):
     def __init__(self, address, handler):
         self.drain_lock = threading.Lock()
         self.active_connections = 0
@@ -1665,7 +1698,7 @@ def main():
             "usage: redhat-shape-proxy.py <listen_port> <backend_port> [--drain-auth]\n"
         )
         return 2
-    server_type = DrainServer if options else http.server.ThreadingHTTPServer
+    server_type = DrainServer if options else ProxyServer
     server = server_type(("127.0.0.1", int(sys.argv[1])), make_handler(int(sys.argv[2])))
 
     def stop_server(_signum, _frame):

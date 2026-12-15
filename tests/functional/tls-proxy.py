@@ -17,11 +17,14 @@ Stdlib only (ssl, http.server, http.client) so it runs anywhere python3 does,
 with no third-party packages.
 """
 
+import errno
 import http.client
 import http.server
+import socket
 import ssl
 import sys
 import threading
+import time
 import typing
 
 # Hop-by-hop headers must not be forwarded across a proxy (RFC 7230 6.1).
@@ -119,6 +122,38 @@ def _make_handler(backend_host, backend_port, request_log):  # noqa: C901
     return Handler
 
 
+class ProxyServer(http.server.ThreadingHTTPServer):
+    def __init__(self, address, handler):
+        if address[1]:
+            self.allow_reuse_address = False
+            self.allow_reuse_port = False
+        try:
+            super().__init__(address, handler)
+        except OSError as error:
+            if not address[1] or error.errno != errno.EADDRINUSE:
+                raise
+            sys.exit(f"port {address[1]}: Address already in use. Choose another port.")
+
+    def shutdown_request(self, request):
+        # Let the client close first so TIME_WAIT does not block the next pinned fixture.
+        # Discard trailing transport bytes without interpreting another request.
+        try:
+            if not self.allow_reuse_address:
+                deadline = time.monotonic() + 1
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    request.settimeout(remaining)
+                    try:
+                        if not socket.socket.recv(request, 65536):
+                            break
+                    except (ConnectionError, socket.timeout):
+                        break
+        finally:
+            super().shutdown_request(request)
+
+
 def main():
     if len(sys.argv) not in (6, 7):
         sys.stderr.write(
@@ -135,7 +170,7 @@ def main():
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(certfile, keyfile)
 
-    httpd = http.server.ThreadingHTTPServer(
+    httpd = ProxyServer(
         ("127.0.0.1", listen_port), _make_handler(backend_host, backend_port, request_log)
     )
     httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
