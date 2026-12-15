@@ -4012,6 +4012,38 @@ run_controlled_proxy_reuse() (
 
     tls_fixture_start 1
     redhat_shape_start 1
+    python3 - "$SCRIPT_DIR" "$TLS_FIXTURE_DIR" <<'PYBUSY'
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+scripts, tls = map(Path, sys.argv[1:])
+commands = [
+    ("tls-proxy.py", "127.0.0.1", "1", tls / "server.crt", tls / "server.key"),
+    ("redhat-shape-proxy.py", "1"),
+    ("redhat-shape-proxy.py", "1", "--drain-auth"),
+]
+
+# Linux can admit a second reuse-enabled bind before the first listen().
+for listening in (False, True):
+    with socket.socket() as owner:
+        owner.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if listening:
+            owner.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        owner.bind(("127.0.0.1", 0))
+        if listening:
+            owner.listen()
+        port = str(owner.getsockname()[1])
+        for script, *args in commands:
+            result = subprocess.run(
+                [sys.executable, scripts / script, port, *args],
+                capture_output=True, text=True, timeout=5,
+            )
+            expected = f"port {port}: Address already in use"
+            if not result.returncode or result.stdout or expected not in result.stderr:
+                raise SystemExit(f"{script} {args[-1]}: expected {expected} ({listening=})")
+PYBUSY
     tls_port=$TLS_PORT redhat_port=$REDHAT_SHAPE_PORT previous_log=$REDHAT_SHAPE_LOG
     redhat_shape_stop
     _tls_cleanup
@@ -4029,12 +4061,39 @@ for port in sys.argv[1:]:
             raise SystemExit(f"fixture listener {port} was not released")
 PYPROBE
 
-    BZR_FUNC_TLS_PORT=$tls_port tls_fixture_start 1
-    BZR_FUNC_REDHAT_PORT=$redhat_port redhat_shape_start 1
-    [[ $TLS_PORT == "$tls_port" && $REDHAT_SHAPE_PORT == "$redhat_port" &&
-        $REDHAT_SHAPE_LOG != "$previous_log" && -f $previous_log ]] || return 1
-    redhat_shape_stop
-    _tls_cleanup
+    local attempt
+    for attempt in restart slow; do
+        BZR_FUNC_TLS_PORT=$tls_port tls_fixture_start 1
+        BZR_FUNC_REDHAT_PORT=$redhat_port redhat_shape_start 1 --drain-auth
+        [[ $TLS_PORT == "$tls_port" && $REDHAT_SHAPE_PORT == "$redhat_port" &&
+            $REDHAT_SHAPE_LOG != "$previous_log" && -f $previous_log ]] || return 1
+        python3 - "$tls_port" "$redhat_port" "$TLS_CA_CERT" "$attempt" <<'PYCLOSE'
+import socket
+import ssl
+import sys
+
+tls, redhat, ca, attempt = sys.argv[1:]
+context = ssl.create_default_context(cafile=ca)
+for port, path, status in (
+    (tls, "/redirect-same/rest/version", b"302"),
+    (redhat, "/_bzr_drain", b"204"),
+):
+    with socket.create_connection(("127.0.0.1", int(port)), timeout=5) as client:
+        if port == tls:
+            client = context.wrap_socket(client, server_hostname="localhost")
+        with client, client.makefile("rb") as response:
+            client.sendall(f"GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n".encode())
+            if response.readline().split()[1:2] != [status]:
+                raise SystemExit(f"unexpected response for {path}")
+            while (line := response.readline()) != b"\r\n":
+                if not line:
+                    raise SystemExit(f"truncated headers for {path}")
+            if attempt == "slow" and response.read(1):
+                raise SystemExit(f"unexpected body for {path}")
+PYCLOSE
+        redhat_shape_stop
+        _tls_cleanup
+    done
 )
 
 # Expire readiness only after the child has bound and reported its port.
