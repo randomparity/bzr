@@ -24,7 +24,14 @@ Preserve loopback, port zero, explicit overrides and readiness under ADR 0137.
   Check failure, diagnostic and empty stdout. A listener alone can reject a second
   bind even on the permissive implementation.
 - C3 (#1048, ADR 0137). Leave kernel allocation and readiness untouched. Existing
-  reuse and rollback tests verify explicit success after release. No caller changes.
+  rollback tests verify plain Red Hat startup. Exercise TLS redirects and the
+  drain control before immediately restarting both pinned fixtures. No caller changes.
+
+A server that initiates TCP close can strand its own explicit port in TIME_WAIT,
+as with the redirect before the second certificate in phase 02c. After responding
+on a pinned port, give the peer up to one second to close first. Discard trailing
+transport bytes without parsing requests, then use normal cleanup even on timeout.
+The peer that waits for EOF must also see the fixture close within the test timeout.
 
 A probe followed by closing and rebinding would race the other process. A shared
 Python module would change the single-file staging in `run-compare.sh`. The two
@@ -34,12 +41,14 @@ small local classes keep that packaging intact. No exclusions from #1245.
 
 - Actors and deployments — local operators and CI on macOS or Linux, including
   Linux comparison namespaces and concurrent checkouts.
-- Invariants and assets — the intended listener receives test credentials.
-  A failed bind publishes no ready port.
-- Accepted failure classes — a recently closed explicit port may remain busy.
-  The operator can wait or choose another port.
+- Invariants and assets — the proxy owns its explicit endpoint before it
+  publishes readiness. A failed bind publishes no ready port.
+- Accepted failure classes — a peer that outlasts bounded teardown can leave a
+  port busy. Waiting or selecting a different port preserves exclusive binding.
 - Covered elsewhere — ADR 0137 and the existing rollback fixture cover
-  startup publication and child cleanup.
+  host publication and child cleanup. ADR 0050 owns the separate comparison
+  caller readiness check. An unrelated listener answering that caller before
+  proxy startup is outside the scripts’ bind-time guarantee.
 
 ## Threat model
 

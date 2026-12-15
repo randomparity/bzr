@@ -4,7 +4,7 @@ Goal — prevent an explicit listener from sharing a port with a competing bind.
 Both standalone Python scripts set their own socket policy. Red Hat drain mode
 inherits its script's policy. The Bash comparison fixture runs the actual scripts.
 
-Expected implementation size: 60–90 changed lines (M) — two server classes and a socket fixture
+Expected implementation size: 115–155 changed lines (M) — two server classes and socket fixtures for collisions and restart
 
 ## Global Constraints
 
@@ -32,7 +32,13 @@ Mode: focused-test — C1 and C2, explicit port conflict for TLS, plain and drai
 Run `bash tests/functional/pybz/container-tests.sh` with Docker or Podman.
 Expect the old scripts to time out after accepting a conflicting bind or fail
 the diagnostic check. The fixed commands must exit with the port diagnostic
-and no stdout. Existing reuse and rollback cases in that run exercise C3.
+and no stdout.
+
+Mode: focused-test — C3, rapid restart with real traffic and bounded cleanup.
+The same command must exercise TLS redirects and drain requests on pinned ports.
+With exclusive binding alone, expect a busy port after the server closes first.
+With bounded teardown, expect both restarts and EOF for a client waiting for the
+server to close. The existing rollback case also exercises plain Red Hat success.
 
 ### Steps
 
@@ -74,10 +80,49 @@ for listening in (False, True):
 PYBUSY
 ```
 
+   Replace the final explicit start-through-cleanup block in the same function.
+
+```bash
+    local attempt
+    for attempt in restart slow; do
+        BZR_FUNC_TLS_PORT=$tls_port tls_fixture_start 1
+        BZR_FUNC_REDHAT_PORT=$redhat_port redhat_shape_start 1 --drain-auth
+        [[ $TLS_PORT == "$tls_port" && $REDHAT_SHAPE_PORT == "$redhat_port" &&
+            $REDHAT_SHAPE_LOG != "$previous_log" && -f $previous_log ]] || return 1
+        python3 - "$tls_port" "$redhat_port" "$TLS_CA_CERT" "$attempt" <<'PYCLOSE'
+import socket
+import ssl
+import sys
+
+tls, redhat, ca, attempt = sys.argv[1:]
+context = ssl.create_default_context(cafile=ca)
+for port, path, status in (
+    (tls, "/redirect-same/rest/version", b"302"),
+    (redhat, "/_bzr_drain", b"204"),
+):
+    with socket.create_connection(("127.0.0.1", int(port)), timeout=5) as client:
+        if port == tls:
+            client = context.wrap_socket(client, server_hostname="localhost")
+        with client, client.makefile("rb") as response:
+            client.sendall(f"GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n".encode())
+            if response.readline().split()[1:2] != [status]:
+                raise SystemExit(f"unexpected response for {path}")
+            while (line := response.readline()) != b"\r\n":
+                if not line:
+                    raise SystemExit(f"truncated headers for {path}")
+            if attempt == "slow" and response.read(1):
+                raise SystemExit(f"unexpected body for {path}")
+PYCLOSE
+        redhat_shape_stop
+        _tls_cleanup
+    done
+```
+
 2. Run the focused command and confirm the expected failure. The socket context
    closes the owner and the subprocess timeout kills and reaps a stuck child.
    The existing EXIT trap cleans up the original fixtures.
-3. Add `import errno` to each script. In TLS before `main`, and in Red Hat before
+3. Add `import errno` to each script. TLS also needs `import socket` and
+   `import time`, already present in Red Hat. In TLS before `main`, and in Red Hat before
    `DrainServer`, insert the same standalone class.
 
 ```python
@@ -92,6 +137,22 @@ class ProxyServer(http.server.ThreadingHTTPServer):
             if error.errno != errno.EADDRINUSE:
                 raise
             sys.exit(f"port {address[1]}: Address already in use. Choose another port.")
+
+    def shutdown_request(self, request):
+        # Let the client close first so TIME_WAIT does not block the next pinned fixture.
+        # Discard trailing transport bytes without interpreting another request.
+        try:
+            if not self.allow_reuse_address:
+                deadline = time.monotonic() + 1
+                while (remaining := deadline - time.monotonic()) > 0:
+                    request.settimeout(remaining)
+                    try:
+                        if not socket.socket.recv(request, 65536):
+                            break
+                    except (ConnectionError, socket.timeout):
+                        break
+        finally:
+            super().shutdown_request(request)
 ```
 
 4. In TLS replace the constructor call with
@@ -112,7 +173,8 @@ class DrainServer(ProxyServer):
     server_type = DrainServer if options else ProxyServer
 ```
 
-5. Re-run the focused command and `python3 tests/functional/redhat-shape-proxy.py --self-test`.
+5. Verify C3 fails without the new shutdown method, then restore it.
+   Re-run the focused command and `python3 tests/functional/redhat-shape-proxy.py --self-test`.
    Both must exit zero. Run `make lint` and `make test` and require zero failures
    before committing the three files together. Run `make functional-test`
    for live Bugzilla coverage and require zero failures before delivery.
