@@ -112,13 +112,12 @@ assert_inventory() {
   fi
 }
 
-# assert_inventory_rejected <name> <expected-diagnostic>, with the rows on stdin
+# assert_inventory_rejected <name> <line> <reason> <original-row>
 assert_inventory_rejected() {
-  write_inventory
   if diagnostic=$(documented_inventory "$TEST_ROOT/inventory.md" 2>&1 >/dev/null); then
     _fail "$1" "a malformed row was accepted"
   else
-    assert_contains "$1" "$diagnostic" "$2"
+    assert_eq "$1" "README Skills table line $2: $3: $4" "$diagnostic"
   fi
 }
 
@@ -139,14 +138,16 @@ assert_inventory "CRLF line endings keep the inventory" "bzr-included
 bzr-second
 bug-summary
 bzr-indented"
-assert_inventory_rejected "unnamed skill row fails" \
-  "skill cell is not one backticked skill name" <<'EOF'
-| bzr-plain | Unquoted name |
+write_inventory <<'EOF'
+|  bzr-plain   | Unquoted name |
 EOF
-assert_inventory_rejected "row without a leading pipe fails" \
-  "table row does not start with |" <<'EOF'
+assert_inventory_rejected "unnamed skill row fails" 15 \
+  "skill cell is not one backticked skill name" '|  bzr-plain   | Unquoted name |'
+write_inventory <<'EOF'
 `bzr-bare` | No leading pipe |
 EOF
+assert_inventory_rejected "row without a leading pipe fails" 15 \
+  "table row does not start with |" "\`bzr-bare\` | No leading pipe |"
 cat >"$TEST_ROOT/inventory.md" <<'EOF'
 ## Skills
 
@@ -154,27 +155,29 @@ cat >"$TEST_ROOT/inventory.md" <<'EOF'
 | ----- | ---------- | ------- |
 | `bzr-first` | Yes | Old header |
 EOF
-if diagnostic=$(documented_inventory "$TEST_ROOT/inventory.md" 2>&1 >/dev/null); then
-  _fail "superseded Standalone header fails" "the old three-column table was accepted"
-else
-  assert_contains "superseded Standalone header fails" "$diagnostic" \
-    "expected the Skill | Purpose header"
-fi
+assert_inventory_rejected "superseded Standalone header fails" 3 \
+  "expected the Skill | Purpose header" '| Skill | Standalone | Purpose |'
 cat >"$TEST_ROOT/inventory.md" <<'EOF'
 ## Skills
 
 | `bzr-first` | No header |
 EOF
-if diagnostic=$(documented_inventory "$TEST_ROOT/inventory.md" 2>&1 >/dev/null); then
-  _fail "missing table header fails" "a headerless table was accepted"
-else
-  assert_contains "missing table header fails" "$diagnostic" "expected the Skill | Purpose header"
-fi
+assert_inventory_rejected "missing table header fails" 3 \
+  "expected the Skill | Purpose header" "| \`bzr-first\` | No header |"
+cat >"$TEST_ROOT/inventory.md" <<'EOF'
+## Skills
+
+| Skill | Purpose |
+| ----- | invalid |
+| `bzr-first` | Valid name |
+EOF
+assert_inventory_rejected "malformed header separator fails" 4 \
+  "expected the header separator" '| ----- | invalid |'
 printf '%s\n' '## Skills' '' 'No table.' >"$TEST_ROOT/inventory.md"
-if documented_inventory "$TEST_ROOT/inventory.md" >/dev/null 2>&1; then
+if diagnostic=$(documented_inventory "$TEST_ROOT/inventory.md" 2>&1 >/dev/null); then
   _fail "missing Skills table fails" "an empty inventory was accepted"
 else
-  _pass "missing Skills table fails"
+  assert_eq "missing Skills table fails" "README has no Skills table data rows" "$diagnostic"
 fi
 
 installers="rust posix"
