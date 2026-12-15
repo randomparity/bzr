@@ -140,7 +140,10 @@ class ProxyServer(http.server.ThreadingHTTPServer):
         try:
             if not self.allow_reuse_address:
                 deadline = time.monotonic() + 1
-                while (remaining := deadline - time.monotonic()) > 0:
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
                     request.settimeout(remaining)
                     try:
                         if not socket.socket.recv(request, 65536):
