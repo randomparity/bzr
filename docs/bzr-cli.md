@@ -2964,10 +2964,11 @@ Flags use the pattern `name[status](requestee)`:
 | `needinfo?(bob@example.com)` | Request needinfo from bob |
 | `approval+` | Grant approval |
 
-A requestee is only valid with `?`, and it cannot be empty or blank. A
-requestee on `+`, `-`, or `X`, or an empty or blank `()` on `?`, is an input error
-(exit 7) whose message names the flag with the requestee shown as
-`[REDACTED]`.
+A requestee is only valid with `?`, and it cannot be empty or blank. Malformed
+flags are input errors (exit 7). Even when the status or parentheses are
+missing, bzr replaces requestee text with `[REDACTED]` and escapes terminal
+controls in the displayed flag. JSON and NDJSON errors use the same display
+in `error.value` and identify the field as `flags`.
 
 The `--flag` option is available on `bzr bug update`, `bzr attachment upload`, and `bzr attachment update`. It can be repeated to set multiple flags.
 

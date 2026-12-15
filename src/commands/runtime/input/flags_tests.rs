@@ -178,3 +178,41 @@ fn requestee_rejection_redacts_earlier_parenthesized_groups() {
         assert!(!message.contains("bob"), "{message:?}");
     }
 }
+
+#[test]
+fn missing_status_redacts_requestee_and_escapes_name() {
+    let (message, value) = requestee_rejection("rev\x1b[31miew(alice@example.com)");
+    assert_eq!(value, "rev\\u{1b}[31miew([REDACTED])");
+    assert!(message.contains("must contain"));
+    assert!(!message.contains("alice"));
+}
+
+#[test]
+fn empty_name_redacts_requestee() {
+    let (message, value) = requestee_rejection("?(alice\x1b[31m@example.com)");
+    assert_eq!(value, "?([REDACTED])");
+    assert!(message.contains("flag name cannot be empty"));
+    assert!(!message.contains("alice"));
+}
+
+#[test]
+fn malformed_parentheses_redact_requestee_and_escape_name() {
+    for suffix in [
+        "(alice",
+        "alice)",
+        "alice+tag@example.com",
+        "(alice+tag@example.com",
+    ] {
+        let (message, value) = requestee_rejection(&format!("rev\x1b[31miew?{suffix}"));
+        assert_eq!(value, "rev\\u{1b}[31miew?([REDACTED])");
+        assert!(message.contains("requestee must be in parentheses"));
+        assert!(!message.contains("alice"));
+    }
+}
+
+#[test]
+fn malformed_requestee_preserves_hyphenated_name() {
+    let (message, value) = requestee_rejection("needs-info?alice+tag@example.com");
+    assert_eq!(value, "needs-info?([REDACTED])");
+    assert!(!message.contains("alice"));
+}

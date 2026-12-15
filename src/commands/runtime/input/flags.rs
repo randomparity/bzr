@@ -2,7 +2,7 @@ use crate::error::{BzrError, Result};
 use crate::output::escape_terminal_controls;
 use crate::types::flag::{FlagStatus, FlagUpdate};
 
-/// Structured field that requestee rejections attribute, for both `--flag` and
+/// Structured field for flag parsing errors, for both `--flag` and
 /// the `flags` key of structured input.
 const FLAGS_FIELD: &str = "flags";
 
@@ -28,17 +28,12 @@ pub fn parse_flags(raw: &[String]) -> Result<Vec<FlagUpdate>> {
 
 fn parse_single_flag(s: &str) -> Result<(String, FlagStatus, Option<String>)> {
     // The status is the final character, or immediately before a requestee.
-    let status_pos = status_position(s).ok_or_else(|| {
-        BzrError::input(format!(
-            "invalid flag '{s}': must contain +, -, ?, or X (e.g. 'review?')"
-        ))
-    })?;
+    let status_pos = status_position(s)
+        .ok_or_else(|| flag_error(s, None, "must contain +, -, ?, or X (e.g. 'review?')"))?;
 
     let name = s[..status_pos].to_string();
     if name.is_empty() {
-        return Err(BzrError::input(format!(
-            "invalid flag '{s}': flag name cannot be empty"
-        )));
+        return Err(flag_error(s, None, "flag name cannot be empty"));
     }
 
     let status = match s.as_bytes()[status_pos] {
@@ -60,17 +55,17 @@ fn parse_requestee(
 ) -> Result<Option<String>> {
     let requestee = if remainder.starts_with('(') && remainder.ends_with(')') {
         if status != FlagStatus::Request {
-            return Err(requestee_error(
+            return Err(flag_error(
                 name,
-                status,
+                Some(status),
                 "requestee requires status '?' (or omit the requestee)",
             ));
         }
         let requestee = &remainder[1..remainder.len() - 1];
         if requestee.trim().is_empty() {
-            return Err(requestee_error(
+            return Err(flag_error(
                 name,
-                status,
+                Some(status),
                 "requestee cannot be blank (or omit the parentheses)",
             ));
         }
@@ -78,29 +73,35 @@ fn parse_requestee(
     } else if remainder.is_empty() {
         None
     } else {
-        return Err(BzrError::input(format!(
-            "invalid flag '{s}': requestee must be in parentheses"
-        )));
+        return Err(flag_error(s, None, "requestee must be in parentheses"));
     };
 
     Ok(requestee)
 }
 
-/// Reject a flag's requestee without echoing it: the diagnostic names the flag
-/// with terminal controls escaped (ADR 0070) and redacts the requestee text.
-/// The structured `value` is this synthetic redacted form, not the raw input.
-///
-/// A name holding `(` may contain requestee text from an earlier group, so
-/// everything from the name's first `(` is redacted as well.
-fn requestee_error(name: &str, status: FlagStatus, reason: &str) -> BzrError {
-    let shown_name = match name.split_once('(') {
-        Some((prefix, _)) => format!("{prefix}([REDACTED])"),
-        None => name.to_string(),
+/// Render either malformed input or the name preceding a parsed requestee.
+/// A requestee can contain status characters (e.g. an email tag), so the
+/// parser's last status candidate is unsafe as a display boundary.
+fn flag_error(input: &str, requestee_status: Option<FlagStatus>, reason: &str) -> BzrError {
+    let prefix = input.split_once('(').map_or(input, |(name, _)| name);
+    let shown = if let Some(pos) = prefix.find('?') {
+        &prefix[..=pos]
+    } else if requestee_status.is_none() && prefix == input {
+        // Without parentheses or a request marker, hide ambiguous trailing text.
+        prefix
+            .find(['+', '-', 'X'])
+            .map_or(prefix, |pos| &prefix[..=pos])
+    } else {
+        prefix
     };
-    let flag = format!(
-        "{}{status}([REDACTED])",
-        escape_terminal_controls(&shown_name)
-    );
+    let mut flag = escape_terminal_controls(shown);
+    if shown.len() < input.len() {
+        flag.push_str("([REDACTED])");
+    }
+    if let Some(status) = requestee_status {
+        flag.push(status.to_char());
+        flag.push_str("([REDACTED])");
+    }
     BzrError::input_field(
         format!("invalid flag '{flag}': {reason}"),
         FLAGS_FIELD,

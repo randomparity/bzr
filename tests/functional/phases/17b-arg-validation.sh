@@ -239,6 +239,15 @@ fi
 
 unset _FLAG_REQUESTEE_STATUS
 
+test_begin "malformed-flag-redacts-json" "malformed flag protects requestee without credentials"
+run_bzr --server-url "$BZ_URL" --dry-run bug update "$BUG1" \
+  --flag $'review\e[31m?(alice+tag@example.com'
+if assert_exit_code 7 && assert_stderr_json '.error.field' 'flags' &&
+  assert_stderr_json '.error.value' 'review\u{1b}[31m?([REDACTED])' &&
+  assert_stderr_not_contains 'alice' && assert_stderr_not_contains 'tag@example.com'; then
+  test_pass
+fi
+
 test_begin "attachment-update-no-fields-rejected" "attachment update no fields rejected"
 run_bzr attachment update 1
 if assert_exit_code 7 && assert_stderr_contains "no attachment fields to update"; then test_pass; fi
