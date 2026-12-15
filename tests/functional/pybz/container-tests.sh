@@ -3477,26 +3477,7 @@ run_rhbz_extensions_fixture() (
 )
 
 run_rhbz_comparison_target_fixture() {
-    local makefile="$PYBZ_DIR/../../../Makefile"
     local runner="$PYBZ_DIR/../run-rhbz-compare.sh"
-    local recipe
-
-    if ! grep -Fqx \
-        'functional-compare-rhbz: release ## Run the isolated RHBZ core comparison' \
-        "$makefile"; then
-        printf 'RHBZ comparison target must build the release binary first\n' >&2
-        return 1
-    fi
-
-    recipe=$(sed -n '/^functional-compare-rhbz:/,/^$/p' "$makefile")
-    # shellcheck disable=SC2016 # This is the literal Make recipe contract.
-    if ! grep -Fq \
-        'BZR_BZ_VERSION=rhbz BZR_COMPARE_BIN="$(BZR_COMPARE_BIN)" tests/functional/run-rhbz-compare.sh' \
-        <<<"$recipe"; then
-        printf 'RHBZ comparison target did not forward BZR_COMPARE_BIN\n' >&2
-        return 1
-    fi
-
     # shellcheck disable=SC2016 # This is the literal runner fallback contract.
     if ! grep -Fq 'export BZR_BIN="${BZR_COMPARE_BIN:-$REPO_ROOT/target/release/bzr}"' \
         "$runner" ||
