@@ -84,13 +84,31 @@ for variable in _RU_SQL _RG_SQL _RP_SQL _DG_SQL; do
 done
 
 # Exercise malformed phase input without touching the checked-in scripts.
-(
-  cp "$phases/08-bugs.sh" "$scratch/08-bugs.sh"
-  phases=$scratch
-  printf '\000' >>"$phases/08-bugs.sh"
+expect_editor_error() {
+  local phases=$scratch expected=$1
   if check_fixture 08-bugs EDITOR_SCRIPT 2>"$scratch/diagnostic"; then
-    echo "Expected the editor fixture to reject NUL-containing phase input" >&2
+    echo "Editor fixture passed unexpectedly: $expected" >&2
     exit 1
   fi
-  grep -Fxq 'NUL byte in editor fixture phase 08-bugs' "$scratch/diagnostic"
-)
+  if ! grep -Fxq "$expected" "$scratch/diagnostic"; then
+    echo "Missing diagnostic: $expected" >&2
+    cat "$scratch/diagnostic" >&2
+    exit 1
+  fi
+}
+
+editor_phase="$phases/08-bugs.sh"
+copy="$scratch/08-bugs.sh"
+
+cp "$editor_phase" "$copy"
+printf '\000' >>"$copy"
+expect_editor_error 'NUL byte in editor fixture phase 08-bugs'
+
+sed '/^SH$/d' "$editor_phase" >"$copy"
+expect_editor_error 'Expected a closed editor heredoc followed by chmod +x in 08-bugs'
+
+sed '/^#!\/bin\/sh$/p' "$editor_phase" >"$copy"
+expect_editor_error 'Expected the two-line empty editor fixture in 08-bugs'
+
+sed '/^rm -f "[$]EDITOR_SCRIPT"$/s/$/ "other"/' "$editor_phase" >"$copy"
+expect_editor_error 'Expected single-path cleanup for EDITOR_SCRIPT in 08-bugs'
