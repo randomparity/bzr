@@ -4185,11 +4185,18 @@ PYPROBE
     done
 )
 
-run_mount_fixture() {
-    local runtime="$1" sidecar="$2"
+prepare_container_directories() {
+    # Podman needs the caller’s XDG settings to find its machine connection.
+    local XDG_CONFIG_HOME BZR_CONFIG
+    comparison_directories "$1"
+    fixture_host_dir="$XDG_CONFIG_HOME"
+}
 
-    mkdir -p "$XDG_CONFIG_HOME/bzr"
-    printf 'host-only\n' >"$XDG_CONFIG_HOME/bzr/config.toml"
+run_mount_fixture() {
+    local runtime="$1" sidecar="$2" host_dir="$3"
+
+    mkdir -p "$host_dir/bzr"
+    printf 'host-only\n' >"$host_dir/bzr/config.toml"
     printf 'from-host\n' >"$FUNC_CONFIG_DIR/input"
     # shellcheck disable=SC2016 # The sidecar shell reads the exchange input.
     "$runtime" exec "$sidecar" sh -ec '
@@ -4199,7 +4206,7 @@ run_mount_fixture() {
         fi
         test "$(cat /work/input)" = from-host
         printf %s exchange-proof > /work/proof'
-    assert_equals host-only "$(<"$XDG_CONFIG_HOME/bzr/config.toml")" "host config"
+    assert_equals host-only "$(<"$host_dir/bzr/config.toml")" "host config"
     assert_equals exchange-proof "$(<"$FUNC_CONFIG_DIR/proof")" "bind-mount bytes"
 }
 
@@ -4208,7 +4215,7 @@ run_container_fixture() (
     local checkout_id
     local fixture_image
     local donor
-    local fixture_root
+    local fixture_root fixture_host_dir
     local package_version
     local cli_version
     local sidecar
@@ -4227,7 +4234,7 @@ run_container_fixture() (
     fixture_root=$(mktemp -d)
     trap 'cleanup_container_fixture "$runtime" "$donor" "$fixture_root"' EXIT
     BZ_VERSION="bz50"
-    comparison_directories "$fixture_root"
+    prepare_container_directories "$fixture_root"
 
     "$runtime" build -t "$fixture_image" -f "$PYBZ_DIR/Containerfile" "$PYBZ_DIR"
     # Exercise the same records with the sidecar's Linux awk as with the host's awk.
@@ -4292,7 +4299,7 @@ run_container_fixture() (
     run_pybz --definitely-invalid-option
     assert_failure
 
-    run_mount_fixture "$runtime" "$sidecar"
+    run_mount_fixture "$runtime" "$sidecar" "$fixture_host_dir"
     run_adapter_fixture "$runtime" "$sidecar" "$FUNC_CONFIG_DIR"
     pybz_auth_cache_clear
     # shellcheck disable=SC2016 # HOME expands in the sidecar shell.
@@ -4302,6 +4309,30 @@ test ! -e "$HOME/.cache/bzr-comparison/python-bugzilla-stale-token"'
     return 0
 )
 
+run_container_environment_fixture() (
+    local root fixture_host_dir
+    root=$(mktemp -d)
+    trap 'rm -r "$root"' EXIT
+    check_build_environment() {
+        prepare_container_directories "$root"
+        local observed
+        observed=$(
+            bash -eu <<'ENV'
+printf '%s|%s\n' "${XDG_CONFIG_HOME-unset}" "${BZR_CONFIG-unset}"
+ENV
+        )
+        assert_equals "$1" "$observed" "container runtime configuration"
+    }
+
+    unset XDG_CONFIG_HOME BZR_CONFIG
+    check_build_environment 'unset|unset'
+    export XDG_CONFIG_HOME='' BZR_CONFIG=''
+    check_build_environment '|'
+    export XDG_CONFIG_HOME='/caller home' BZR_CONFIG='/caller config'
+    check_build_environment '/caller home|/caller config'
+)
+
+run_container_environment_fixture
 run_expected_gap_fixture
 run_summary_fixture
 run_product_normalization_fixture
