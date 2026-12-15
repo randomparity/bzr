@@ -89,7 +89,7 @@ cleanup() {
             [[ $status -ne 0 ]] || status=1
         fi
     fi
-    rm -rf "$FUNC_CONFIG_DIR" || true
+    rm -rf "$COMPARE_ROOT" || true
     [[ -z ${_compare_private_stage:-} ]] || rm -rf "$_compare_private_stage" || true
     _cleanup_tmpfiles || true
     trap - EXIT
@@ -97,10 +97,9 @@ cleanup() {
 }
 
 umask 077
-FUNC_CONFIG_DIR=$(mktemp -d /tmp/bzr-compare-config.XXXXXX)
+COMPARE_ROOT=$(mktemp -d /tmp/bzr-compare-config.XXXXXX)
 trap cleanup EXIT
-COMPARE_EXCHANGE_DIR="$FUNC_CONFIG_DIR/compare"
-mkdir -p "$COMPARE_EXCHANGE_DIR"
+comparison_directories "$COMPARE_ROOT"
 COMPARE_ADMIN_EMAIL="admin@test.bzr"
 COMPARE_ADMIN_PASSWORD="FuncTest1!"
 BZR_COMPARE_API_KEY="FuncTest0123456789abcdef0123456789abcdef"
@@ -117,9 +116,6 @@ if [[ ! -r $COMPARE_EXCHANGE_DIR/python-bugzilla-adapter.py ]]; then
 fi
 pybz_stage_proxy "$SCRIPT_DIR/tls-proxy.py" tls-proxy.py >/dev/null
 pybz_stage_proxy "$SCRIPT_DIR/redhat-shape-proxy.py" redhat-proxy.py >/dev/null
-export XDG_CONFIG_HOME="$FUNC_CONFIG_DIR"
-# BZR_CONFIG overrides XDG and may select a caller-owned config.
-unset BZR_CONFIG
 export BZ_URL BZR_BIN COMPARE_EXCHANGE_DIR COMPARE_ADMIN_EMAIL COMPARE_ADMIN_PASSWORD
 export BZR_COMPARE_API_KEY
 CURRENT_TEST_GROUP=""

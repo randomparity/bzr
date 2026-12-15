@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fixture tests for check-release-workflow-gates.sh. Fixtures are inert YAML
-# with fake publisher markers; nothing here runs a workflow or publishes.
+# Check the job graph with inert YAML and the tap decision with a local fake.
+# No workflow dispatch or publication.
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -261,5 +261,91 @@ expect_rejected "an undefined upstream job" "$dir" \
   "publisher bottles-merge needs unknown job missing-job"
 
 expect_rejected "a missing release workflow" "$FIXTURES/absent" "release.yml not found"
+
+# Run only the shared comparison with no credentials or publishing tools.
+workflow="$SCRIPT_DIR/../.github/workflows/release.yml"
+sandbox="$FIXTURES/tap test"
+mkdir -p "$sandbox/bin" "$sandbox/tap/Formula" "$sandbox/brew tap/Formula"
+for tool in awk sort tail; do
+  ln -s "$(command -v "$tool")" "$sandbox/bin/$tool"
+done
+cat >"$sandbox/bin/brew" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+case "$*" in
+  "tap randomparity/tap") ;;
+  "--repository randomparity/tap") echo "$PWD/brew tap" ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$sandbox/bin/brew"
+awk '/^      - &tap_gate$/ { gate = 1 }
+     gate && /^        run: [|]$/ { body = 1; next }
+     body && /^ +[^ ]/ && !/^          / { exit }
+     body { print substr($0, 11) }' "$workflow" >"$sandbox/gate"
+if [[ ! -s $sandbox/gate ]]; then
+  echo "Missing shared tap version check in $workflow" >&2
+  exit 1
+fi
+
+check_tap() (
+  cd "$sandbox"
+  formula=tap/Formula/bzr.rb
+  if [[ $1 != homebrew ]]; then formula="brew tap/Formula/bzr.rb"; fi
+  if [[ $2 != missing ]]; then printf '%s\n' "$2" >"$formula"; fi
+  : >output
+  result=allow
+  log=$(env -i PATH="$PWD/bin" GITHUB_JOB="$1" GITHUB_REF_NAME="$3" \
+    GITHUB_OUTPUT=output /bin/bash gate 2>&1) || result=error
+  if [[ $result == allow && ! -s output ]]; then result=skip; fi
+  if [[ $result != "$4" ]] ||
+    [[ $result == allow && $(cat output) != publish=true ]] ||
+    [[ $result == skip && $log != *Skipping* ]] ||
+    [[ $result == error && -s output ]]; then
+    echo "Unexpected tap decision for $1 $2 $3, expected $4, got $result ($log)" >&2
+    exit 1
+  fi
+)
+check_tap homebrew missing v1.0.0 error
+for job in homebrew bottles bottles-merge; do
+  check_tap "$job" '  version "1.10.0"' v1.9.9 skip
+  check_tap "$job" '  version "1.10.0"' v1.10.0 allow
+done
+check_tap homebrew '  version "1.9.9"' v1.10.0 allow
+check_tap bottles '  version "1.9.9"' v1.10.0 skip
+check_tap bottles-merge '  version "1.9.9"' v1.10.0 skip
+check_tap homebrew '  version "1.9.11"' v1.9.3 skip
+check_tap homebrew '  version "2.0.0"' v1.10.0 skip
+check_tap homebrew '' v1.0.0 error
+check_tap homebrew '  version "1.2.x"' v1.0.0 error
+check_tap homebrew $'  version "1.2.0"\n  version "2.0.0"' v1.0.0 error
+check_tap homebrew $'  version "1.0.0"\n  version("2.0.0")' v1.1.0 error
+check_tap bottles-merge $'  version "1.0.0"\n  self.version "2.0.0"' v1.0.0 error
+check_tap homebrew $'  version "1.0.0"\n  system "bzr", "--version"' v1.1.0 allow
+check_tap homebrew '  version "1.2.0"' v1.02.0 error
+
+# Each tap check must precede and gate both publishing steps in its job.
+awk -v guard="        if: steps.tap.outputs.publish == 'true'" '
+  /^  [a-z-]+:$/ { job = $1; active = 0 }
+  /^      - [&*]tap_gate$/ { active = 1; gate[job]++; next }
+  active && /^      - / { steps[job]++; next }
+  active && $0 == guard { guarded[job]++ }
+  active && /^          HOMEBREW_NO_AUTO_UPDATE: "1"$/ {
+    pinned[job, steps[job]] = 1
+  }
+  END {
+    if (!pinned["bottles:", 1] || !pinned["bottles-merge:", 2]) {
+      print "Disable Homebrew auto-update during bottle build and merge"
+      exit 1
+    }
+    split("homebrew: bottles: bottles-merge:", jobs)
+    for (i in jobs) {
+      j = jobs[i]
+      if (gate[j] != 1 || steps[j] != 2 || guarded[j] != 2) {
+        print "Missing tap guard in " j
+        exit 1
+      }
+    }
+  }' "$workflow"
 
 echo "check-release-workflow-gates tests: OK"

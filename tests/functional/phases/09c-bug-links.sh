@@ -274,7 +274,12 @@ done
 unset _FALLBACK_ARGS _fallback_actor _fallback_command
 
 if [[ $_RH_READY -eq 1 ]]; then
-    with_runtime_environment "$_RH_RUNTIME" exec "$_RH_CONTAINER" rm -f "$_RH_REMOTE"
+    test_begin "fixture-cleanup" "remove Red Hat links fixture"
+    if with_runtime_environment "$_RH_RUNTIME" exec "$_RH_CONTAINER" rm -f "$_RH_REMOTE"; then
+        test_pass
+    else
+        BZR_STDOUT='' BZR_STDERR='' test_fail "could not remove $_RH_REMOTE"
+    fi
 fi
 unset _RH_RUNTIME _RH_CONTAINER _RH_FIXTURE _RH_REMOTE _RH_READY
 
