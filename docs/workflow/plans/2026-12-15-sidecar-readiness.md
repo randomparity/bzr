@@ -74,6 +74,11 @@ Keep Bash 3.2 support, Docker and Podman, and ADR 0050's private mount and sidec
    assert_equals 0 "$FAKE_PROXY_ALIVE" "wrong port cleanup"
    [[ ! -e $COMPARE_EXCHANGE_DIR/tls.proxy.pid ]]
    signal=ready
+   FAKE_PROXY_ALIVE=1
+   FAKE_PROXY_READY=0
+   reject_proxy_call "failed socket probe accepted" pybz_proxy_start redhat 18080
+   assert_equals 0 "$FAKE_PROXY_ALIVE" "failed probe cleanup"
+   FAKE_PROXY_READY=1
    ```
 
 4. In the launcher declare `local attempt=0 ready_line`. Prefix the socket
