@@ -174,6 +174,21 @@ test_begin "inline-credentialless-server-info" "inline credentialless server inf
 run_bzr_raw --json --server-url "$BZ_URL" server info
 if assert_success && assert_json_exists '.version'; then test_pass; fi
 
+test_begin "inline-client-url" "client debug log hides server URL userinfo"
+_SA_LOG_URL="http://marker-user@127.0.0.1:${BZ_PORT}"
+RUST_LOG=bzr=debug run_bzr_raw --json --server-url "$_SA_LOG_URL" server info
+if assert_success && assert_json_exists '.version' &&
+  assert_stderr_contains "created Bugzilla client" &&
+  assert_stderr_not_contains "marker-user"; then test_pass; fi
+
+test_begin "inline-plaintext-url" "plaintext warning hides server URL userinfo"
+BZR_FUNC_INLINE_KEY="$API_KEY" run_bzr_raw --json --server-url "$_SA_LOG_URL" \
+  --server-api-key-env BZR_FUNC_INLINE_KEY --server-email "$ADMIN_EMAIL" server info
+if assert_success && assert_json_exists '.version' &&
+  assert_stderr_contains "server URL is not HTTPS" &&
+  assert_stderr_not_contains "marker-user"; then test_pass; fi
+unset _SA_LOG_URL
+
 test_begin "inline-credentialed-whoami" "inline credentialed whoami"
 export BZR_FUNC_INLINE_KEY="$API_KEY"
 if redhat_shape_start "$BZ_PORT"; then
