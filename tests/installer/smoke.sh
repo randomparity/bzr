@@ -107,9 +107,24 @@ test_smoke_failure() {
     return 0
   fi
   mkfixtures "$fixtures" "v0.0.0-test" "$target" "$2" "$3"
+  case "$case_name" in
+  head_failure | tr_failure)
+    tool="${case_name%_failure}"
+    printf '#!/bin/sh\nexit 127\n' >"$td/$tool"
+    chmod +x "$td/$tool"
+    ;;
+  log_failure)
+    cat >"$td/mktemp" <<STUB
+#!/bin/sh
+[ "\$1" = -d ] || exit 1
+exec "$(command -v mktemp)" "\$@"
+STUB
+    chmod +x "$td/mktemp"
+    ;;
+  esac
 
   rc=0
-  LC_ALL='' LANG=ja_JP.UTF-8 BZR_BASE_URL="file://$td/releases" \
+  PATH="$td:$PATH" LC_ALL='' LANG=ja_JP.UTF-8 BZR_BASE_URL="file://$td/releases" \
     BZR_VERSION="v0.0.0-test" \
     BZR_INSTALL_DIR="$install_dir" \
     BZR_SKIP_SMOKE='' \
@@ -117,20 +132,23 @@ test_smoke_failure() {
 
   if [ "$rc" != "7" ] || [ ! -x "$install_dir/bzr" ] ||
     ! grep -Fq "bzr installed at $install_dir/bzr but failed to run." "$td/output" ||
+    ! grep -Fq "If this is Linux" "$td/output" ||
     grep -Fq -e "installed bzr to" -e "is not on your PATH" -e 'stub stdout' \
       "$td/output" "$td/stdout"; then
     echo "smoke: expected exit 7 and a failure for $install_dir/bzr, got exit $rc" >&2
     cat "$td/output" >&2
     return 1
   fi
-  if [ "$case_name" != launch_failure ] && ! awk '
+  if [ "$case_name" = smoke_failure ] || [ "$case_name" = text_fallback_failure ]; then
+    if ! awk '
     $0 == "install.sh: bzr: libdbus-1.so.3: missing" { diagnostic = NR }
     /If this is Linux/ { hint = NR }
     diagnostic && !hint && (/hidden/ || length > 1024) { overflow = 1 }
     END { exit !(diagnostic && hint > diagnostic && !overflow) }
-  ' "$td/output"; then
-    echo "smoke: $case_name expected bounded, clean stderr before the hints" >&2
-    return 1
+    ' "$td/output"; then
+      echo "smoke: $case_name expected bounded, clean stderr before the hints" >&2
+      return 1
+    fi
   fi
   echo "smoke: $case_name OK"
 }
@@ -237,6 +255,9 @@ test_success_path skip_smoke 1 81
 test_smoke_failure smoke_failure 81 /bin/sh
 test_smoke_failure text_fallback_failure 81 ''
 test_smoke_failure launch_failure 0 "$WORKDIR/missing-interpreter"
+test_smoke_failure log_failure 81 /bin/sh
+test_smoke_failure tr_failure 81 /bin/sh
+test_smoke_failure head_failure 81 /bin/sh
 test_checksum_mismatch
 test_unsupported_target
 test_missing_dep
