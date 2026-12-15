@@ -1297,11 +1297,37 @@ run_sidecar_stop_failure_fixture() (
     assert_equals fake_runtime "$PYBZ_RUNTIME" "failed sidecar ownership"
 )
 
+check_host_login_fixture() (
+    local file host_config="$XDG_CONFIG_HOME/bzr/config.toml"
+    grep -Fxq 'token = "fixture-token"' "$host_config"
+    shopt -s dotglob nullglob
+    for file in "$COMPARE_EXCHANGE_DIR"/*; do
+        printf 'host login left a file in the exchange: %s\n' "${file##*/}" >&2
+        return 1
+    done
+
+    : >"$host_config"
+    curl() { printf '{}\n'; }
+    if r11_bzr_token_control || [[ -s $host_config ]]; then
+        printf 'host login accepted a missing token\n' >&2
+        return 1
+    fi
+    curl() {
+        printf '{"token":"fixture-token"}\n'
+        return 1
+    }
+    if r11_bzr_token_control || [[ -s $host_config ]]; then
+        printf 'host login accepted a failed request\n' >&2
+        return 1
+    fi
+)
+
 run_auth_config_tls_phase_fixture() (
-    local phase="$PYBZ_DIR/../compare/06-auth-config-tls.sh" fixture_output
-    COMPARE_EXCHANGE_DIR=$(mktemp -d)
-    fixture_output=$(mktemp)
-    trap 'rm -rf "$COMPARE_EXCHANGE_DIR"; rm -f "$fixture_output"' EXIT
+    local phase="$PYBZ_DIR/../compare/06-auth-config-tls.sh" fixture_root fixture_output
+    fixture_root=$(mktemp -d)
+    trap 'rm -rf "$fixture_root"' EXIT
+    comparison_directories "$fixture_root"
+    fixture_output="$fixture_root/output"
     if [[ ! -r $phase ]]; then
         printf 'missing auth/config/TLS comparison phase\n' >&2
         return 1
@@ -1310,15 +1336,9 @@ run_auth_config_tls_phase_fixture() (
     COMPARE_ADMIN_EMAIL=admin@test.bzr
     COMPARE_ADMIN_PASSWORD=test-password
     BZ_URL=http://127.0.0.1:8080
-    XDG_CONFIG_HOME="$COMPARE_EXCHANGE_DIR/xdg"
-    BZR_STDOUT="$COMPARE_EXCHANGE_DIR/bzr.stdout"
-    BZR_STDERR="$COMPARE_EXCHANGE_DIR/bzr.stderr"
-    BZR_STDOUT_RAW="$COMPARE_EXCHANGE_DIR/bzr.stdout.raw"
+    BZR_STDOUT="$fixture_root/bzr.stdout" BZR_STDERR="$fixture_root/bzr.stderr"
+    BZR_STDOUT_RAW="$fixture_root/bzr.stdout.raw"
     mkdir -p "$XDG_CONFIG_HOME/bzr"
-    : >"$XDG_CONFIG_HOME/bzr/config.toml"
-    : >"$BZR_STDOUT"
-    : >"$BZR_STDERR"
-    : >"$BZR_STDOUT_RAW"
     r11_api_key_control() { return 0; }
     r11_login_control() { return 0; }
     r11_cached_control() { [[ ${R11_FIXTURE_CACHED_FAIL:-0} -eq 0 ]]; }
@@ -1354,6 +1374,7 @@ run_auth_config_tls_phase_fixture() (
     assert_equals 14 "$PASS_COUNT" "auth/config/TLS pass count"
     assert_equals 0 "$FAIL_COUNT" "auth/config/TLS failure count"
     assert_equals 1 "$GAP_COUNT" "auth/config/TLS gap count"
+    check_host_login_fixture
     BZR_COMPARE_API_KEY=synthetic-fixture-key
     printf 'auth-kind %s\nauth-kind query count=1\n' "$BZR_COMPARE_API_KEY" \
         >"$COMPARE_EXCHANGE_DIR/auth-evidence"
