@@ -134,7 +134,7 @@ class ProxyServer(http.server.ThreadingHTTPServer):
         try:
             super().__init__(address, handler)
         except OSError as error:
-            if error.errno != errno.EADDRINUSE:
+            if not address[1] or error.errno != errno.EADDRINUSE:
                 raise
             sys.exit(f"port {address[1]}: Address already in use. Choose another port.")
 
