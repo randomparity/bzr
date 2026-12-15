@@ -67,6 +67,8 @@ jobs:
           command -v pwsh
           cargo build --locked --bin bzr
           BZR_BIN="$PWD/target/debug/bzr" sh agent-skills/tests/macos-staging-test.sh
+      - name: Check mount boundaries
+        run: sh agent-skills/tests/mount-boundary-test.sh
 
   windows-skill-replacement:
     runs-on: windows-latest
@@ -77,7 +79,7 @@ jobs:
       - name: Check native generated outputs
         run: python tools/generate-skill-replacement.py --check
       - name: Check Rust installer filesystem behavior
-        run: cargo test --quiet --locked --lib --features test-helpers skills::installer::tests
+        run: "cargo test --quiet --locked --lib --features test-helpers skills::installer::"
       - name: Build the packaged binary
         shell: pwsh
         run: |
