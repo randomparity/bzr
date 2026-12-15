@@ -1436,7 +1436,21 @@ run_namespace_proxy_helper_fixture() (
     FAKE_PROXY_ALIVE=0
     FAKE_PROXY_READY=1
     : >"$FAKE_PROXY_LOG"
-    sleep() { [[ $1 == 1 ]] || /bin/sleep "$1"; }
+    local signal=ready retries=0
+    sleep() {
+        if [[ $1 != 1 ]]; then
+            /bin/sleep "$1"
+            return
+        fi
+        retries=$((retries + 1))
+        if [[ $signal == delayed ]]; then
+            if [[ $retries == 1 ]]; then
+                printf "BZR_PROXY_READY 18080" >"$COMPARE_EXCHANGE_DIR/redhat.proxy.log"
+            else
+                printf "\n" >>"$COMPARE_EXCHANGE_DIR/redhat.proxy.log"
+            fi
+        fi
+    }
     fixture_mode() {
         file_mode "$1"
     }
@@ -1481,8 +1495,12 @@ run_namespace_proxy_helper_fixture() (
         [[ $1 == exec ]] || return 2
         case "${3:-}:${5:-}" in
         sh:*pybz-proxy-start*)
-            [[ $FAKE_PROXY_READY -eq 1 ]] || \
-                printf 'OSError: Address already in use\n' >"$COMPARE_EXCHANGE_DIR/redhat.proxy.log"
+            local evidence="$COMPARE_EXCHANGE_DIR/$7.proxy.log"
+            case "$signal" in
+            ready) printf 'BZR_PROXY_READY %s\n' "$9" >"$evidence" ;;
+            wrong) printf 'BZR_PROXY_READY 1844\n' >"$evidence" ;;
+            busy) printf 'OSError: Address already in use\n' >"$evidence" ;;
+            esac
             if [[ $7 == tls ]]; then
                 printf 'mapped-cert=/work/%s/server.crt mapped-key=/work/%s/server.key\n' \
                     "${10}" "${10}" >>"$FAKE_PROXY_LOG"
@@ -1538,7 +1556,7 @@ run_namespace_proxy_helper_fixture() (
     log_path=$(pybz_proxy_start redhat 18080)
     assert_equals "$COMPARE_EXCHANGE_DIR/redhat.proxy.log" "$log_path" \
         "Red Hat evidence path"
-    assert_equals '' "$(<"$log_path")" "fresh Red Hat evidence"
+    assert_equals "BZR_PROXY_READY 18080" "$(<"$log_path")" "fresh Red Hat evidence"
     assert_equals 600 "$(fixture_mode "$log_path")" "Red Hat evidence mode"
     assert_equals 4242 "$(<"$COMPARE_EXCHANGE_DIR/redhat.proxy.pid")" \
         "Red Hat proxy PID"
@@ -1573,6 +1591,29 @@ run_namespace_proxy_helper_fixture() (
         return 1
     fi
     pybz_proxy_stop tls
+
+    signal=delayed
+    FAKE_PROXY_ALIVE=1
+    printf 'BZR_PROXY_READY 18080\n' >"$COMPARE_EXCHANGE_DIR/redhat.proxy.log"
+    pybz_proxy_start redhat 18080 >/dev/null
+    assert_equals 2 "$retries" "delayed launch retries"
+    pybz_proxy_stop redhat
+
+    signal=wrong
+    retries=0
+    FAKE_PROXY_ALIVE=1
+    reject_proxy_call 'wrong port accepted' pybz_proxy_start tls 18443 tls-fixture
+    assert_equals 30 "$retries" "wrong port retries"
+    assert_equals 0 "$FAKE_PROXY_ALIVE" "wrong port cleanup"
+    [[ ! -e $COMPARE_EXCHANGE_DIR/tls.proxy.pid ]]
+
+    signal=ready
+    FAKE_PROXY_ALIVE=1
+    FAKE_PROXY_READY=0
+    reject_proxy_call "failed socket probe accepted" pybz_proxy_start redhat 18080
+    assert_equals 0 "$FAKE_PROXY_ALIVE" "failed probe cleanup"
+    FAKE_PROXY_READY=1
+
     for invalid in 'invalid 18080' 'redhat 0' 'redhat 65536' 'redhat not-a-port'; do
         # shellcheck disable=SC2086 # fixture intentionally splits kind and port
         reject_proxy_call "invalid proxy start was accepted: $invalid" pybz_proxy_start $invalid
@@ -1584,6 +1625,7 @@ run_namespace_proxy_helper_fixture() (
     reject_proxy_call 'dead launch PID was accepted via unrelated listener' \
         pybz_proxy_start redhat 18080
     grep -Fq 'redhat proxy exited before readiness confirmation' "$error_output"
+    signal=busy
     FAKE_PROXY_READY=0
     reject_proxy_call 'proxy readiness exhaustion was accepted' pybz_proxy_start redhat 18080
     grep -Fq 'redhat proxy was not ready after 30 attempts (port unavailable)' "$error_output"

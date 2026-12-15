@@ -279,11 +279,14 @@ printf "%s\n" "$!"' sh "$kind" "$script" "$port" "$cert_dir" \
     printf '%s\n' "$pid" >"$pid_temp"
     chmod 600 "$pid_temp" || return 1
     mv "$pid_temp" "$pid_file" || return 1
-    local attempt=0
+    local attempt=0 ready_line
     while [[ $attempt -lt 30 ]]; do
-        if "$PYBZ_RUNTIME" exec "$sidecar" python -c \
-            'import socket,sys; socket.create_connection(("127.0.0.1", int(sys.argv[1])), 1).close()' \
-            "$port" >/dev/null 2>&1; then
+        if IFS= read -r ready_line <"$log" &&
+            [[ $ready_line == "BZR_PROXY_READY $((10#$port))" ]] &&
+            "$PYBZ_RUNTIME" exec "$sidecar" python -c \
+                'import socket, sys
+socket.create_connection(("127.0.0.1", int(sys.argv[1])), 1).close()' \
+                "$port" >/dev/null 2>&1; then
             if ! _pybz_proxy_pid_alive "$pid"; then
                 printf 'pybz_proxy_start: %s proxy exited before readiness confirmation\n' \
                     "$kind" >&2

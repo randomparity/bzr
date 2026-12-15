@@ -26,6 +26,7 @@ import unittest.mock
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import Dict, cast
 
 _HOP_BY_HOP = frozenset(
     {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
@@ -221,7 +222,8 @@ def shape_metadata_sort_keys_response(path, data):
     cycle = (-1, 0, 1)
     for candidate in candidates:
         if isinstance(candidate, dict) and "sort_key" in candidate:
-            candidate["sort_key"] = cycle[changed % len(cycle)]
+            metadata = cast(Dict[str, object], candidate)
+            metadata["sort_key"] = cycle[changed % len(cycle)]
             changed += 1
     if changed == 0:
         return data, 0
@@ -835,7 +837,7 @@ def make_handler(backend_port):
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
     return Handler
@@ -1396,7 +1398,7 @@ class ShapeTests(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(body)
 
-            def log_message(self, *args):
+            def log_message(self, format, *args):
                 pass
 
         backend = http.server.ThreadingHTTPServer(("127.0.0.1", 0), BackendHandler)
@@ -1511,7 +1513,7 @@ class ShapeTests(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(body)
 
-            def log_message(self, *args):
+            def log_message(self, format, *args):
                 pass
 
         backend = http.server.ThreadingHTTPServer(("127.0.0.1", 0), BackendHandler)
