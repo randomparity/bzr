@@ -823,7 +823,8 @@ jobs:
   #
   # The default bump is `patch` (e.g. v0.4.0 -> 0.4.1-dev), which is
   # the smallest forward step. If the next planned release is a minor
-  # or major bump instead, the maintainer edits Cargo.toml/Cargo.lock
+  # or major bump instead, the maintainer edits Cargo.toml and refreshes
+  # both Cargo.lock and fuzz/Cargo.lock with the version-only helper
   # on the auto-opened PR before merging — that's the human-in-the-
   # loop angle. The PR is opened against `main`, so it can be amended
   # exactly like a hand-crafted release-prep PR.
@@ -944,8 +945,7 @@ jobs:
 
       - name: Refresh Cargo.lock
         run: |
-          cargo update -p bzr
-          cargo update -p bzr --manifest-path fuzz/Cargo.toml
+          bash tools/refresh-version-locks.sh
 
       - name: Insert generated section into CHANGELOG.md
         env:
@@ -1007,7 +1007,14 @@ jobs:
           cat > /tmp/pr-body.md <<EOF
           Automated post-release version bump opened by \`release.yml\` after \`$TAG\` shipped successfully (\`release\` + \`installer-smoke\` green).
 
-          The default bump policy is \`patch\` (\`$TAG\` -> \`$NEXT\`) -- the smallest forward step. If the next planned release is a minor or major bump, edit \`Cargo.toml\`, run \`cargo update -p bzr\` to refresh \`Cargo.lock\`, and amend the version line in this commit before merging.
+          The default bump policy is \`patch\` (\`$TAG\` -> \`$NEXT\`) -- the smallest forward step.
+          If the next planned release is a minor or major bump, edit \`Cargo.toml\`, then run
+          \`bash tools/refresh-version-locks.sh\` to update only the bzr version in both lockfiles
+          and validate both workspaces with \`--locked\`. Amend the version line in this commit
+          before merging.
+          Also synchronize \`agent-skills/VERSION\` and the authored-against version claims in
+          \`agent-skills/README.md\` and \`content/skills/\`, then run
+          \`sh agent-skills/tests/version-check.sh\` before amending.
 
           Per the dev-version convention in [\`RELEASING.md\`](../blob/main/RELEASING.md), \`Cargo.toml\` on \`main\` between releases carries a \`-dev\` SemVer pre-release suffix so dev builds are visually distinct from the most recent release. \`build.rs\` additionally embeds the git short SHA, so \`bzr --version\` prints e.g. \`bzr $NEXT (abcdef12)\`.
 

@@ -258,10 +258,12 @@ package.
 
    Cargo's semver supports prerelease identifiers, and `bzr --version` reads from `Cargo.toml`, so keeping the two aligned means the binary always reports the same string as the tag the user installed. The `installer-smoke` job in `release.yml` validates this on every tag push by comparing the running binary's `--version` output against the Cargo.toml field (substring match — the git-SHA suffix from `build.rs` does not affect it). Prerelease tags are not published to crates.io — the `crates-io` job's `if: !contains(github.ref_name, '-')` gates them out.
 
-   Run `cargo build` (or `cargo check`) after the bump so `Cargo.lock` regenerates with the new version.
-   `fuzz/` is outside the workspace and pins `bzr` in its own lockfile, so also run
-   `cargo update -p bzr --manifest-path fuzz/Cargo.toml`; `dependency-policy.yml` fails the
-   PR when `fuzz/Cargo.lock` is out of sync.
+   From the checkout root, run `bash tools/refresh-version-locks.sh` after editing the version.
+   It changes only the local `bzr` version in `Cargo.lock` and the separate `fuzz/Cargo.lock`,
+   preserving all dependency edges, then validates both workspaces with `cargo metadata --locked`.
+   Inspect `git diff -- Cargo.lock fuzz/Cargo.lock`: only the `bzr` version lines should change.
+   A validation failure stops the operation; inspect the error and version edits before retrying.
+   Avoid `cargo update -p bzr` for a version-only bump: it can move compatible dependency edges.
 
 2. If `rust-version` changed, update the MSRV badge in `README.md` and the "Requires Rust X+" line in the "From source" install section.
 3. Verify installation docs still match the published crate name. The release workflow
@@ -478,7 +480,8 @@ bzr --version
      `0.4.1-dev`). Patch is the safest default; if the next planned
      release is a minor or major bump (e.g. `0.4.0` → `0.5.0-dev`),
      edit the version on the PR before merging.
-   - Refreshes `Cargo.lock` and `fuzz/Cargo.lock` via `cargo update -p bzr`.
+   - Updates only the local `bzr` version in both lockfiles via `tools/refresh-version-locks.sh`
+     and verifies both workspaces with `cargo metadata --locked`.
    - Generates the dated release section from conventional commits and inserts it at
      the top of `CHANGELOG.md`.
 
