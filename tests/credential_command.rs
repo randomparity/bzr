@@ -743,6 +743,7 @@ mod job_control {
     use rustix::termios::{tcgetattr, tcgetpgrp, tcsetpgrp, SpecialCodeIndex};
 
     const ROLE: &str = "BZR_TEST_JOB_CONTROL_ROLE";
+    const LONG_SUSPENSION: Duration = Duration::from_secs(31);
     const PROMPT: &str = "printf 'fixture ready\\n' >&2; IFS= read -r key; printf '%s\\n' \"$key\"";
 
     #[tokio::test]
@@ -818,6 +819,8 @@ mod job_control {
         assert_eq!(tcgetpgrp(terminal.as_fd()).unwrap(), group);
         tcsetpgrp(terminal.as_fd(), process::getpgrp()).unwrap();
         announce("shell owns the terminal");
+        // Stay stopped past the real 30-second helper deadline before trying bg and fg.
+        std::thread::sleep(LONG_SUSPENSION);
         process::kill_process_group(group, Signal::CONT).unwrap();
         assert_eq!(wait_stopped(group), libc::SIGTTIN);
         tcsetpgrp(terminal.as_fd(), group).unwrap();
@@ -917,7 +920,7 @@ mod job_control {
         rustix::fs::fcntl_setfl(&controller, rustix::fs::OFlags::NONBLOCK).unwrap();
         let mut transcript = String::new();
         let (mut suspended, mut answered) = (false, false);
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + LONG_SUSPENSION + Duration::from_secs(20);
         let status = loop {
             let mut buffer = [0; 1024];
             match controller.read(&mut buffer) {
