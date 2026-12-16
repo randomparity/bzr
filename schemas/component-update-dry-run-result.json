@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/component-update-dry-run-result.json",
+  "title": "ComponentUpdateDryRunResult",
+  "description": "Component update preview with nulls for unspecified fields.",
+  "type": "object",
+  "properties": {
+    "resource": { "const": "component" },
+    "product": { "type": "string", "minLength": 1 },
+    "component": { "type": "string", "minLength": 1 },
+    "action": { "const": "dry-run" },
+    "changes": {
+      "type": "object",
+      "properties": {
+        "description": { "type": ["string", "null"] },
+        "default_assignee": { "type": ["string", "null"] },
+        "is_active": { "type": ["boolean", "null"] }
+      },
+      "required": ["description", "default_assignee", "is_active"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["resource", "product", "component", "action", "changes"],
+  "additionalProperties": false
+}
