@@ -1436,7 +1436,7 @@ bzr --json comment search-tags needs-info
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `<QUERY>` | Yes | Tag to search for |
+| `<QUERY>` | Yes | Tag to search for. Whole `.` and `..` queries fail locally with exit 7. An empty string retains the server’s empty-search behavior. |
 
 ---
 

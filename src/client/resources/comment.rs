@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-use crate::client::{encode_path, encode_rest_identifier, BugzillaClient};
+use crate::client::{encode_rest_identifier, BugzillaClient};
 use crate::error::Result;
 use crate::types::comment::{AddCommentParams, Comment, UpdateCommentTagsParams};
 
@@ -136,12 +136,13 @@ impl BugzillaClient {
     }
 
     pub async fn search_comment_tags(&self, query: &str) -> Result<Vec<String>> {
-        let Ok(segment) = encode_rest_identifier(query, "comment tag") else {
-            let path = format!("bug/comment/tags/{}", encode_path(query));
-            let request = self.apply_auth(self.http.get(self.url(&path)));
+        if query.is_empty() {
+            // Empty searches have no selector for alternate-route dispatch.
+            let request = self.apply_auth(self.http.get(self.url("bug/comment/tags/")));
             let response = self.send(request).await?;
             return self.parse_json(response).await;
-        };
+        }
+        let segment = encode_rest_identifier(query, "comment tag")?;
         self.get_json(&format!("bug/comment/tags/{segment}")).await
     }
 
