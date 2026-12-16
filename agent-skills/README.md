@@ -89,10 +89,16 @@ aside. The marker must be a regular file of at most 16 KiB with unique
 and nonempty `source-version` and `source-commit`. Both scripts require printable
 ASCII fields. They accept LF or CRLF and an optional leading UTF-8 BOM.
 
-PowerShell reserves `.bzr-skill.lock` per destination during installation and
-uninstall. If another installer holds it, retry when that run finishes. After
-an interruption, check that no installer is active and inspect the lock before
-removing it manually. Run installers sequentially when mixing POSIX and the
+POSIX and PowerShell reserve `.bzr-skill.lock` per destination during
+installation and uninstall. Both refuse an existing lock even with force.
+If a lock blocks installation, wait for active installers to finish and retry.
+If a lock remains after an interruption or a cleanup error, pause other
+installs and confirm no installer is using that destination. Inspect the lock
+and its contents. Leave uncertain locks, unfamiliar files and links untouched.
+After independently confirming abandonment, move a legacy `pid` file to a
+safe, unused path. A PID alone cannot establish ownership. Use `rmdir` on
+the empty owner directory if present, then on the empty lock directory.
+Run installers sequentially when mixing POSIX and the
 binary or when another lock handoff or recovery is in progress. PowerShell
 coordinates with one peer at a time.
 
