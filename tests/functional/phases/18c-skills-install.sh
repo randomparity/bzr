@@ -74,6 +74,15 @@ else
   [[ $FAIL_COUNT -gt 0 ]] || test_fail "nested bundled files were not installed"
 fi
 
+test_begin "skills-install-omits-python-caches" "installed skills contain no Python caches"
+if _SKILL_CACHES=$(find "$SKILLS_PROJECT" \( -type d -name __pycache__ \) -o \
+  \( -type f -name '*.pyc' \)) && [[ -z $_SKILL_CACHES ]]; then
+  test_pass
+else
+  test_fail "could not verify cache-free skills in both project layouts"
+fi
+unset _SKILL_CACHES
+
 test_begin "reporting-runtimes-outside-checkout" "installed Python validation and reporting workflows work offline"
 if BZR_BIN="$BZR_BIN" bash "$REPO_ROOT/agent-skills/tests/installed-runtime-test.sh"; then
   test_pass
