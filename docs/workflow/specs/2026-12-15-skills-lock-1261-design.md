@@ -15,8 +15,10 @@ No new runtime or binary dependency. Preserve ADR 0163 ownership and force seman
 
 ## Success
 
-- A second writer overlapping PowerShell at one destination fails with a lock
+- A second writer reaching a held reservation fails with a lock
   diagnostic before modifying skills, in either order (#1261 Expected).
+  Earlier prerequisite errors stand. Serialized success is valid. POSIX uninstall
+  skips destinations it did not reserve, even when PowerShell creates them later.
 - After path checks, destination creation and read-only staging prerequisites,
   guard the full installation loop or uninstall discovery through removal. Skip
   absent uninstall destinations, list and install dry runs (#1261 Proposed approach).
@@ -28,7 +30,10 @@ No new runtime or binary dependency. Preserve ADR 0163 ownership and force seman
 
 - Actors and deployments
   - Local operators and CI using current installers on one private filesystem
-    with exclusive directory creation, starting free or with a live holder.
+    with exclusive directory creation. Pairwise operations involve PowerShell
+    and one other installer, without an independent peer handoff or stale
+    recovery in progress. Multiple simultaneous peer handoffs require separate
+    Rust and POSIX recovery work and remain subject to sequential guidance.
 - Invariants and assets at stake
   - One mutator when PowerShell participates. Preserve existing skills and locks
     on refusal, including with force.

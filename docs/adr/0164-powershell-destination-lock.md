@@ -12,7 +12,7 @@ Both peers reserve `.bzr-skill.lock`. They disagree about how to reclaim a PID.
 
 ## Decision
 
-For each destination PowerShell reserves that directory exclusively with the existing
+For pairwise contention with one installer per side, PowerShell reserves that directory exclusively with the existing
 private workspace primitive. It creates a unique empty owner directory inside and
 publishes no PID. Preserve both reader rules when changing the installers. POSIX
 refuses a missing PID. Rust refuses missing PID or unexpected entries.
@@ -20,6 +20,10 @@ refuses a missing PID. Rust refuses missing PID or unexpected entries.
 Refuse an existing lock even with force. Hold the reservation through the destination
 loop, including uninstall discovery. In cleanup remove the empty owner directory
 and only then the empty lock directory. Report failure to release.
+
+POSIX uninstall discovers skills only where it acquired the lock. A peer can
+create a missing destination after the lock pass. This decision assumes no
+independent stale recovery or simultaneous handoff between other writers.
 
 ## Consequences
 
