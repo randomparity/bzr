@@ -151,13 +151,13 @@ if wait_for_proxy_port "$_tls_upgrade_pid" "$_tls_upgrade_ready" _tls_upgrade_po
       test_begin "tls-redirect-upgrade-credential" "HTTP upgrade explains HTTPS setup with credentials"
       ;;
     esac
-    _upgrade_args=()
+    _upgrade_args=(--json --api rest)
     if [[ "$_upgrade_auth" == credential ]]; then
       export BZR_TLS_UPGRADE_KEY=synthetic-request-secret
-      _upgrade_args=(--server-api-key-env BZR_TLS_UPGRADE_KEY)
+      _upgrade_args+=(--server-api-key-env BZR_TLS_UPGRADE_KEY)
     fi
-    run_bzr_raw --json --api rest --server-url "http://127.0.0.1:${_tls_upgrade_port}" \
-      "${_upgrade_args[@]}" server info </dev/null
+    run_bzr_raw "${_upgrade_args[@]}" --server-url "http://127.0.0.1:${_tls_upgrade_port}" \
+      server info </dev/null
     if assert_exit_code 5 && assert_stderr_json '.error.type' http &&
       assert_stderr_contains "redirect to https://127.0.0.1:${_tls_upgrade_port}" &&
       assert_stderr_contains 'configure the server URL with https://' &&
