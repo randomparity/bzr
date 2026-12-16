@@ -373,6 +373,34 @@ fn launch_passes_editor_arguments_before_draft() {
 }
 
 #[test]
+fn launch_accepts_unset_editor_before_draft_creation() {
+    let lock = crate::ENV_LOCK.blocking_lock();
+    let _editor = crate::test_helpers::ScopedEditor::replace(&lock, None);
+
+    // A NUL makes the draft path invalid, so this test cannot open the user's vi.
+    let err = super::launch("", "test-unset\0", false).unwrap_err();
+    assert!(err.to_string().contains("create editor temp file"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn launch_rejects_non_unicode_editor() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let lock = crate::ENV_LOCK.blocking_lock();
+    let value = std::ffi::OsStr::from_bytes(b"private-\xff");
+    let _editor = crate::test_helpers::ScopedEditor::replace(&lock, Some(value));
+
+    let err = super::launch("", "test-encoding\0", false).unwrap_err();
+    assert_eq!(err.exit_code(), 7);
+    assert!(
+        matches!(&err, crate::error::BzrError::InputValidation { message, .. }
+            if message == "EDITOR must be valid UTF-8"),
+        "{err:?}"
+    );
+}
+
+#[test]
 fn launch_rejects_malformed_editor_without_draft() {
     let lock = crate::ENV_LOCK.blocking_lock();
     let _editor =
