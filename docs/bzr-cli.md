@@ -1237,6 +1237,13 @@ field added on the server since is accepted rather than wrongly rejected.
 Combined with `--from-json`, the flags apply on top of the document — and to
 every element of an array form, the same way the other CLI overrides do.
 
+For `bug create` (including `--from-json`) and `bug update`, bzr leaves
+requestee validation to Bugzilla when you supply raw flag objects under
+`flags` in `--field-json`. For local [flag syntax](#flag-syntax) checks,
+use `--flag` or put flag strings in the `flags` array of the `--from-json`
+document. If those inputs already set a nonempty list of flags, bzr rejects
+a second `flags` key from `--field-json` (exit 7).
+
 If the catalogue cannot be fetched at all, the write is **refused** rather than
 sent unvalidated. That failure keeps the underlying error's own exit code (4, 5,
 8, or 9) and says the field catalogue was not retrieved, so it is never
@@ -2972,7 +2979,8 @@ error can shorten a hyphenated name such as `needs-info` to `needs-([REDACTED])`
 JSON and NDJSON errors use the same display
 in `error.value` and identify the field as `flags`.
 
-The `--flag` option is available on `bzr bug update`, `bzr attachment upload`, and `bzr attachment update`. It can be repeated to set multiple flags.
+You can repeat `--flag` to set multiple flags on `bzr bug create`, `bzr bug update`,
+`bzr attachment upload`, and `bzr attachment update`.
 
 ---
 
