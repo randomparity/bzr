@@ -11,7 +11,14 @@ echo "── Phase 16: Global Options ──────────────
 test_begin "build-source-version" "--version includes the compiled source identity"
 run_bzr_raw --version
 if assert_success; then
-    _BUILD_SHA=$(git -C "$REPO_ROOT" rev-parse --short=8 HEAD)
+    _BUILD_SHA=$(
+        unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE \
+            GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM GIT_NAMESPACE \
+            GIT_REFERENCE_BACKEND GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+            GIT_QUARANTINE_PATH GIT_REPLACE_REF_BASE GIT_NO_REPLACE_OBJECTS \
+            GIT_SHALLOW_FILE GIT_GRAFT_FILE
+        git -C "$REPO_ROOT" rev-parse --short=8 HEAD
+    )
     if grep -Eq '^bzr [^ ]+ \([0-9a-f]{8,64}\)$' "$BZR_STDOUT" &&
         grep -Fq "($_BUILD_SHA)" "$BZR_STDOUT"; then
         test_pass
