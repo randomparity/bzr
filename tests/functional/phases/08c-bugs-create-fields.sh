@@ -243,6 +243,17 @@ if assert_exit_code 11 && assert_json '.created | length' "1" &&
     fi
 fi
 
+test_begin "bug-create-array-table-tag-failure" "Batch create reports a created bug on tag failure"
+run_bzr_raw --output table bug create --from-json "$_FJ/comment-tag-fail.json"
+if assert_exit_code 11 && assert_stdout_contains '^Created bugs: #[0-9][0-9]*$'; then
+    _created_id=$(sed 's/^Created bugs: #//' "$BZR_STDOUT")
+    _created="Bug #$_created_id (item 0) was created"
+    if assert_stderr_contains "$_created, but its comment_tags step failed:" &&
+        assert_stderr_not_contains "Failed to create bug"; then
+        test_pass
+    fi
+fi
+
 test_begin "bug-update-clears-existing-flag" "bug update clears an existing flag with the X status"
 run_bzr bug update "$FID" --flag 'bzr-bug-reviewX'
 if assert_success; then

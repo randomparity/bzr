@@ -33,6 +33,39 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn excludes_python_caches_at_any_depth_from_skill_payloads() {
+    let fixture = Fixture::new("python-caches");
+    let root = fixture.path();
+    let expected = [
+        "example/SKILL.md",
+        "example/__pycache__-old/file",
+        "example/data.pyc/file",
+        "example/scripts/tests/sample",
+        "example/scripts/x.py",
+        "example/scripts/x.pyc.txt",
+    ];
+    let excluded = [
+        "example/__pycache__/x.pyc",
+        "example/scripts/__pycache__/nested/data",
+        "example/scripts/x.pyc",
+        "example/.pyc",
+        "example/tests/fixture",
+    ];
+    for name in expected.into_iter().chain(excluded) {
+        let path = root.join(name);
+        fs::create_dir_all(path.parent().expect("fixture parent")).expect("create directory");
+        fs::write(path, []).expect("write fixture file");
+    }
+
+    let files = super::collect_payload_files(root).expect("collect skill payload");
+    let paths: Vec<_> = files
+        .iter()
+        .map(|file| file.relative_path.as_str())
+        .collect();
+    assert_eq!(paths, expected);
+}
+
+#[test]
 fn accepts_canonical_skill_names() {
     for name in ["bzr-setup", "bzr-file-bug", "skill1", "a1-b2-c3"] {
         assert!(validate_skill_name(name).is_ok(), "{name}");

@@ -318,16 +318,24 @@ fn write_batch_create(result: &BatchCreateResult, format: OutputFormat, w: &mut 
                 let ids: Vec<String> = result.created.iter().map(|id| format!("#{id}")).collect();
                 let _ = writeln!(w.out, "Created bugs: {}", ids.join(", "));
             }
-            for f in &result.failed {
-                let _ = writeln!(
-                    w.err,
-                    "Failed to create bug (item {}): {}",
-                    f.index,
-                    escape_terminal_controls(&f.error)
-                );
+            for failure in &result.failed {
+                let _ = writeln!(w.err, "{}", batch_failure_message(failure));
             }
         }
     }
+}
+
+fn batch_failure_message(failure: &CreateFailure) -> String {
+    let index = failure.index;
+    let error = escape_terminal_controls(&failure.error);
+    let Some(id) = failure.bug_id else {
+        return format!("Failed to create bug (item {index}): {error}");
+    };
+    let step = escape_terminal_controls(failure.step.as_deref().unwrap_or("follow-up"));
+    let file = failure.file.as_ref().map_or_else(String::new, |name| {
+        format!(" (file {})", escape_terminal_controls(name))
+    });
+    format!("Bug #{id} (item {index}) was created, but its {step} step failed{file}: {error}")
 }
 
 /// Create a batch of bugs (top-level JSON array). The array shape always yields
