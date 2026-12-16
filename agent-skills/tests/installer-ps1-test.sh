@@ -19,6 +19,8 @@ trap 'rm -r "$fx"' EXIT
 trap 'exit 1' HUP INT TERM
 unset BZR_SKILL_REF BZR_SKILL_TARBALL_URL
 pwsh_bin=$(command -v pwsh)
+pwsh -NoProfile -File "$HERE/destination-lock.ps1" -Root "$fx" \
+  -Binary "${BZR_BIN:-$HERE/../../target/debug/bzr}" -ShellPath "$pwsh_bin"
 mkdir "$fx/native-tools"
 for tool in mkdir id stat; do
   ln -s "$(command -v "$tool")" "$fx/native-tools/$tool"
@@ -44,6 +46,20 @@ done | LC_ALL=C sort)
 assert_eq "ps1 checkout install matches payload directories" "$expected" "$installed"
 assert_eq "ps1 checkout install omits each skill's tests directory" "" \
   "$(find "$root/.agents/skills" -mindepth 2 -maxdepth 2 -name tests -print)"
+
+# Reveal the PowerShell tree only when POSIX takes its second destination lock.
+mkdir -p "$root/.claude/skills" "$root/.agents/skills/.bzr-skill.lock" "$fx/reveal"
+mv "$root/.agents" "$root/pending"
+cat >"$fx/reveal/mkdir" <<'STUB'
+#!/bin/sh
+set -eu
+mv "$BZR_SKILL_DEST_ROOT/pending" "$BZR_SKILL_DEST_ROOT/.agents"
+exec "$REAL_MKDIR" "$@"
+STUB
+chmod 700 "$fx/reveal/mkdir"
+REAL_MKDIR=$(command -v mkdir) PATH="$fx/reveal:$PATH" BZR_SKILL_DEST_ROOT="$root" \
+  sh "$HERE/../install.sh" --agent all --uninstall
+assert_file "uninstall skips the unreserved tree" "$root/.agents/skills/bzr-reference/SKILL.md"
 
 root="$fx/foreign"
 mkdir -p "$root/.agents/skills/bzr-reference"

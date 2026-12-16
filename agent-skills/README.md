@@ -89,7 +89,14 @@ aside. The marker must be a regular file of at most 16 KiB with unique
 and nonempty `source-version` and `source-commit`. Both scripts require printable
 ASCII fields. They accept LF or CRLF and an optional leading UTF-8 BOM.
 
-Run one installer at a time per destination. If a marker is missing or invalid,
+PowerShell reserves `.bzr-skill.lock` per destination during installation and
+uninstall. If another installer holds it, retry when that run finishes. After
+an interruption, check that no installer is active and inspect the lock before
+removing it manually. Run installers sequentially when mixing POSIX and the
+binary or when another lock handoff or recovery is in progress. PowerShell
+coordinates with one peer at a time.
+
+If a marker is missing or invalid,
 inspect the existing directory before using `--force` or `-Force` to replace it.
 Force skips marker contents and still requires a known directory and marker
 metadata. An unreadable marker without force stops replacement. If reading fails

@@ -791,6 +791,11 @@ do_uninstall() {
     acquire_lock "$dest"
   done
   for dest in "$@"; do
+    # A destination absent during acquisition may now belong to another installer.
+    case "$dest" in
+    "$AGENTS_DIR") [ "$AGENTS_LOCK_HELD" -eq 1 ] || continue ;;
+    "$CLAUDE_DIR") [ "$CLAUDE_LOCK_HELD" -eq 1 ] || continue ;;
+    esac
     for s in $(discovered_skills "$dest"); do
       uninstall_skill "$s" "$dest" || rc=1
     done
