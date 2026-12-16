@@ -60,6 +60,7 @@ pub(super) async fn resolve(
     ctx: &CommandContext,
     w: &mut Writers<'_>,
 ) -> Result<()> {
+    super::update::validate_unique_ids(args.ids.iter().copied())?;
     let comment = comment_update(&args.comment)?;
     validate_target_status_value(&args.status)?;
     let params = UpdateBugParams {
@@ -88,6 +89,7 @@ pub(super) async fn close(
 ) -> Result<()> {
     // Resolve the comment (local validation) before the network status check so
     // a bad --comment-private combination fails without a round-trip.
+    super::update::validate_unique_ids(args.ids.iter().copied())?;
     let comment = comment_update(&args.comment)?;
     validate_target_status_value(&args.status)?;
     let params = UpdateBugParams {
@@ -114,6 +116,7 @@ pub(super) async fn reopen(
     ctx: &CommandContext,
     w: &mut Writers<'_>,
 ) -> Result<()> {
+    super::update::validate_unique_ids(args.ids.iter().copied())?;
     let comment = comment_update(&args.comment)?;
     validate_target_status_value(&args.status)?;
     let params = UpdateBugParams {
