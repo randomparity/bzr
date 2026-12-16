@@ -185,3 +185,111 @@ fn credential_command_job_stop_keeps_terminal_access_signals() {
         assert_eq!(job_stop_signal(other), Signal::TSTP);
     }
 }
+
+#[cfg(target_os = "macos")]
+fn exited_helper(script: &str) -> (std::process::Child, super::Containment) {
+    use std::os::unix::process::CommandExt;
+    let child = std::process::Command::new("/bin/sh")
+        .args(["-c", script])
+        .process_group(0)
+        .spawn()
+        .expect("spawn dummy group leader");
+    let group = process::Pid::from_child(&child);
+    let options = process::WaitIdOptions::EXITED | process::WaitIdOptions::NOWAIT;
+    process::waitid(process::WaitId::Pid(group), options)
+        .expect("observe exit")
+        .expect("leader remains waitable");
+    (
+        child,
+        super::Containment {
+            group,
+            terminal: None,
+        },
+    )
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn credential_command_exited_group() {
+    let (mut child, guard) = exited_helper("exit 0");
+    let other = guard.signal_result(Err(rustix::io::Errno::ACCESS));
+    let resume = guard.signal_group(process::Signal::CONT);
+    let cleanup = guard.terminate();
+    assert!(child.wait().expect("reap after group cleanup").success());
+    cleanup.expect("an exited group needs no termination");
+    resume.expect("an exited group needs no resume");
+    assert_eq!(
+        other.expect_err("unrelated error").raw_os_error(),
+        Some(libc::EACCES)
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn credential_command_uncertain_snapshot() {
+    let group = 12;
+    let mut buffer = [0; 64];
+    buffer[0] = group;
+    for bytes in [-1, 0, 3, 5, 256] {
+        assert_eq!(super::members(&buffer, bytes, group), None);
+    }
+    assert_eq!(super::members(&buffer, 4, group + 1), None);
+    assert_eq!(super::members(&buffer, 4, group), Some(&[group][..]));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn credential_command_denied_group_with_live_descendant() {
+    use rustix::io::Errno;
+    let (mut child, guard) = exited_helper("sleep 15 & exit 0");
+    let stale = super::stable_zombies(guard.group, &[guard.group.as_raw_nonzero().get()]);
+    let denied = guard.signal_result(Err(Errno::PERM));
+    let cleanup = process::kill_process_group(guard.group, process::Signal::KILL);
+    child.wait().expect("reap leader");
+    cleanup.expect("clean up live descendant");
+    assert!(!stale, "a new member invalidates the observed zombie list");
+    assert_eq!(
+        denied.expect_err("live member").raw_os_error(),
+        Some(libc::EPERM)
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn credential_command_denied_group_signals_retain_real_errno() {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    let thread = std::thread::current();
+    let name = thread.name().expect("test name");
+    if std::env::var_os("BZR_TEST_RESTRICTED_SENDER").is_none() {
+        let result = Command::new("/usr/bin/sandbox-exec")
+            .args(["-p", "(version 1)(allow default)(deny signal)"])
+            .arg(std::env::current_exe().expect("test executable"))
+            .args(["--exact", name])
+            .env("BZR_TEST_RESTRICTED_SENDER", "1")
+            .output()
+            .expect("start restricted sender");
+        assert!(result.status.success(), "{result:?}");
+        assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed"));
+        return;
+    }
+    // The child exits on pipe closure even though this process cannot signal it.
+    let mut child = Command::new("/bin/cat")
+        .process_group(0)
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("start live helper");
+    let guard = super::Containment {
+        group: process::Pid::from_child(&child),
+        terminal: None,
+    };
+    let results = [guard.signal_group(process::Signal::CONT), guard.terminate()];
+    assert!(child.wait().expect("exit on EOF").success());
+    for result in results {
+        assert_eq!(
+            result.expect_err("denied signal").raw_os_error(),
+            Some(libc::EPERM)
+        );
+    }
+}

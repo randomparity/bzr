@@ -182,16 +182,31 @@ impl Containment {
         if tcgetpgrp(&terminal.file)? == terminal.original {
             transfer_foreground(&terminal.file, self.group)?;
         }
-        match process::kill_process_group(self.group, Signal::CONT) {
-            Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(elapsed),
-            Err(error) => Err(error.into()),
-        }
+        self.signal_group(Signal::CONT)?;
+        Ok(elapsed)
     }
 
     pub(super) fn terminate(&self) -> io::Result<()> {
-        // The direct child has never been reaped, so this is still our group identity.
-        match process::kill_process_group(self.group, Signal::KILL) {
+        self.signal_group(Signal::KILL)
+    }
+
+    // The unreaped child still pins our group identity during signaling and inspection.
+    fn signal_group(&self, signal: Signal) -> io::Result<()> {
+        self.signal_result(process::kill_process_group(self.group, signal))
+    }
+
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            clippy::unused_self,
+            reason = "Only Darwin checks the group identity after EPERM"
+        )
+    )]
+    fn signal_result(&self, result: rustix::io::Result<()>) -> io::Result<()> {
+        match result {
             Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(()),
+            #[cfg(target_os = "macos")]
+            Err(rustix::io::Errno::PERM) if exited_group(self.group) => Ok(()),
             Err(error) => Err(error.into()),
         }
     }
@@ -201,6 +216,63 @@ impl Containment {
             .as_ref()
             .map_or(Ok(()), |tty| tty.restore(Some(self.group)))
     }
+}
+
+#[cfg(target_os = "macos")]
+fn exited_group(group: Pid) -> bool {
+    group_members(group, &mut [0; 64]).is_some_and(|members| stable_zombies(group, members))
+}
+
+#[cfg(target_os = "macos")]
+fn stable_zombies(group: Pid, members: &[i32]) -> bool {
+    members.iter().all(|pid| zombie(*pid, group))
+        && group_members(group, &mut [0; 64]) == Some(members)
+}
+
+#[cfg(target_os = "macos")]
+fn group_members(group: Pid, buffer: &mut [i32; 64]) -> Option<&[i32]> {
+    // Darwin sys/proc_info.h. A full buffer may conceal more members.
+    const PROC_PGRP_ONLY: u32 = 2;
+    let group = group.as_raw_nonzero().get();
+    let size = i32::try_from(std::mem::size_of_val(buffer)).ok()?;
+    // SAFETY: buffer holds size writable bytes for the entire call.
+    let bytes = unsafe {
+        libc::proc_listpids(
+            PROC_PGRP_ONLY,
+            group.cast_unsigned(),
+            buffer.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    members(buffer, bytes, group)
+}
+
+#[cfg(target_os = "macos")]
+fn members(buffer: &[i32], bytes: i32, group: i32) -> Option<&[i32]> {
+    let bytes = usize::try_from(bytes).ok()?;
+    if bytes >= std::mem::size_of_val(buffer) || bytes % size_of::<i32>() != 0 {
+        return None;
+    }
+    let members = &buffer[..bytes / size_of::<i32>()];
+    members.contains(&group).then_some(members)
+}
+
+#[cfg(target_os = "macos")]
+fn zombie(pid: i32, group: Pid) -> bool {
+    let Ok(size) = i32::try_from(size_of::<libc::proc_bsdinfo>()) else {
+        return false;
+    };
+    // SAFETY: proc_bsdinfo holds plain integer fields and size writable bytes.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+
+    // A nonzero argument includes unreaped zombies in PROC_PIDTBSDINFO.
+    // SAFETY: info is live, aligned and uniquely borrowed for the call.
+    let bytes =
+        unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 1, (&raw mut info).cast(), size) };
+    bytes == size
+        && info.pbi_status == libc::SZOMB
+        && info.pbi_pid == pid.cast_unsigned()
+        && info.pbi_pgid == group.as_raw_nonzero().get().cast_unsigned()
 }
 
 /// Terminal-access stops keep their meaning for the shell; any other stop is a suspension.

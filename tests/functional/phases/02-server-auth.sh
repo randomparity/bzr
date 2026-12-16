@@ -559,6 +559,10 @@ cat >"$_CC_HELPER" <<'HELPER'
 #!/bin/sh
 set -eu
 printf 'run\n' >>"$1"
+if [ "$2" = exit-before-resume ]; then
+  printf '%s\n' "$$" >"$1.pid"
+  kill -STOP "$$"
+fi
 if [ "$2" = prompt ] || [ "$2" = prompt-key ]; then
   printf '%s\n' "$$" >"$1.pid"
   printf 'fixture ready\n' >&2
@@ -733,11 +737,12 @@ _credential_terminal() {
   local mode program prompt argv
   printf '%s\n' '#!/bzr-fixture-missing-interpreter' >"$_CC_DIR/broken"
   chmod 700 "$_CC_DIR/broken"
-  for mode in foreign prompt spawn-failure suspend; do
+  for mode in foreign prompt spawn-failure suspend exit-before-resume; do
     program=$_CC_HELPER
     prompt=prompt
     if [[ $mode == spawn-failure ]]; then program=$_CC_DIR/broken; fi
     if [[ $mode == suspend ]]; then prompt='prompt-key'; fi
+    if [[ $mode == exit-before-resume ]]; then prompt=$mode; fi
     argv=$(jq -cn --arg exe "$program" --arg marker "$_CC_DIR/terminal" --arg prompt "$prompt" \
       '[$exe,$marker,$prompt]')
     _run_credential_fixture config set-server dynamic --url "$BZ_URL" --email "$ADMIN_EMAIL" \
