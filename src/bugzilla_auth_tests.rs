@@ -5,6 +5,14 @@ use crate::types::AuthMethod;
 use proptest::strategy::Strategy;
 
 #[test]
+fn dispatch_guard_clears_stale_credential_before_command_work() {
+    let _isolation = active_api_key_test_guard(Some("fixture-stale-key"));
+    let guard = DispatchRedactionGuard::new();
+    assert_eq!(redact_api_key("fixture-stale-key"), "fixture-stale-key");
+    drop(guard);
+}
+
+#[test]
 fn apply_auth_to_request_adds_header_auth() {
     let client = reqwest::Client::new();
     let header = reqwest::header::HeaderValue::from_static("secret-key");
