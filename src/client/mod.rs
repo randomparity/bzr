@@ -121,6 +121,8 @@ pub struct BugzillaClient {
     pub(super) base_url: String,
     auth: Option<PreparedAuth>,
     rest_read_auth_alternate: bool,
+    /// Explicit profile choice, distinct from the effective detected auth method.
+    pub(crate) pinned_auth_method: Option<AuthMethod>,
     pub(super) api_key: Option<String>,
     pub(super) api_mode: ApiMode,
     /// Whether the caller selected a mode rather than connection discovery.
@@ -271,6 +273,7 @@ impl BugzillaClient {
             base_url: base_url.trim_end_matches('/').to_string(),
             auth,
             rest_read_auth_alternate: false,
+            pinned_auth_method: None,
             api_key: credential.map(String::from),
             api_mode,
             api_mode_explicit: true,

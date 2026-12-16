@@ -633,3 +633,130 @@ async fn quicksearch_connection_preserves_explicit_selection() {
             .all(|request| request.method.as_str() != "POST"));
     }
 }
+
+#[tokio::test]
+async fn pinned_header_hint_requires_explicit_pin_and_initial_401_102() {
+    use crate::types::transport::AuthMethod;
+
+    let cases = [
+        (Some(AuthMethod::Header), AuthMethod::Header, 401, 102, true),
+        (None, AuthMethod::Header, 401, 102, false),
+        (
+            Some(AuthMethod::QueryParam),
+            AuthMethod::QueryParam,
+            401,
+            102,
+            false,
+        ),
+        (
+            Some(AuthMethod::Header),
+            AuthMethod::QueryParam,
+            401,
+            102,
+            false,
+        ),
+        (
+            Some(AuthMethod::Header),
+            AuthMethod::Header,
+            403,
+            102,
+            false,
+        ),
+        (
+            Some(AuthMethod::Header),
+            AuthMethod::Header,
+            200,
+            102,
+            false,
+        ),
+        (
+            Some(AuthMethod::Header),
+            AuthMethod::Header,
+            401,
+            101,
+            false,
+        ),
+        (
+            Some(AuthMethod::Header),
+            AuthMethod::Header,
+            401,
+            410,
+            false,
+        ),
+        (
+            Some(AuthMethod::Header),
+            AuthMethod::Header,
+            401,
+            306,
+            false,
+        ),
+        (
+            Some(AuthMethod::Header),
+            AuthMethod::Header,
+            401,
+            120,
+            false,
+        ),
+    ];
+    for (pin, effective, status, code, hint) in cases {
+        assert_pinned_header_hint_case(pin, effective, status, code, hint).await;
+    }
+}
+
+async fn assert_pinned_header_hint_case(
+    pin: Option<crate::types::transport::AuthMethod>,
+    effective: crate::types::transport::AuthMethod,
+    status: u16,
+    code: i64,
+    hint: bool,
+) {
+    use crate::types::transport::ApiMode;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug/1"))
+        .respond_with(
+            ResponseTemplate::new(status).set_body_json(serde_json::json!({
+                "error": true, "code": code, "message": "restricted bug"
+            })),
+        )
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let mut ctx = make_ctx(None, &mock.uri(), false, None);
+    ctx.api_key = Some("test-key".into());
+    ctx.initial_auth_pin = pin;
+    let client = ctx
+        .build_client(
+            Some(effective),
+            ApiMode::Rest,
+            &crate::tls::TlsConfig::default(),
+        )
+        .unwrap();
+    let error = client.get_bug("1", None, None).await.unwrap_err();
+    assert_eq!(error.exit_code(), 4);
+    assert_eq!(error.error_type(), "api");
+    assert_eq!(error.structured_detail()["api_code"], code);
+    let message = error.to_string();
+    for expected in [
+        "stock Bugzilla 5.0/5.2",
+        "ignore the API-key header on REST",
+        "auth_method = \"query_param\"",
+        "auth_method_source = \"pinned\"",
+    ] {
+        assert_eq!(
+            message.contains(expected),
+            hint,
+            "{pin:?}/{effective:?}/{status}/{code}: {message}"
+        );
+    }
+    if !hint {
+        assert_eq!(
+            message,
+            format!("Bugzilla API error: restricted bug (code {code})")
+        );
+    }
+    assert_eq!(mock.received_requests().await.unwrap().len(), 1);
+}

@@ -1427,3 +1427,62 @@ async fn send_returns_a_builder_error_without_sending() {
     }
     assert!(mock.received_requests().await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn pinned_header_hint_ignores_non_header_credentials_and_unclassified_bodies() {
+    let bodies = [
+        r#"{"error":false,"code":102,"message":"refused"}"#,
+        r#"{"error":true,"message":"refused"}"#,
+        r#"[true,102,"refused"]"#,
+        "not JSON",
+    ];
+    for body in bodies {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug/1"))
+            .respond_with(ResponseTemplate::new(401).set_body_string(body))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let mut client = test_client(&mock.uri());
+        client.pinned_auth_method = Some(AuthMethod::Header);
+        let error = client.get_json_value("bug/1").await.unwrap_err();
+        assert!(
+            !error.to_string().contains("Hint: stock Bugzilla"),
+            "{body}"
+        );
+        assert_eq!(mock.received_requests().await.unwrap().len(), 1);
+    }
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug/1"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(bugzilla_error(102, "refused")))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let mut client = test_client_anon(&mock.uri());
+    client.pinned_auth_method = Some(AuthMethod::Header);
+    let error = client.get_json_value("bug/1").await.unwrap_err();
+    assert!(!error.to_string().contains("Hint: stock Bugzilla"));
+}
+
+#[tokio::test]
+async fn pinned_header_hint_preserves_mutation_refusal_without_replay() {
+    let mock = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/rest/bug/1"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(bugzilla_error(102, "refused")))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let mut client = test_client(&mock.uri());
+    client.pinned_auth_method = Some(AuthMethod::Header);
+    let error = client
+        .put_json("bug/1", &serde_json::json!({}))
+        .await
+        .unwrap_err();
+    assert_eq!(error.exit_code(), 4);
+    assert_eq!(error.structured_detail()["api_code"], 102);
+    assert!(error.to_string().contains("Hint: stock Bugzilla"));
+    assert_eq!(mock.received_requests().await.unwrap().len(), 1);
+}

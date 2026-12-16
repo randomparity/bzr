@@ -2367,8 +2367,12 @@ JSON, and NDJSON output.
 
 On stock Bugzilla 5.0 and 5.2, an explicitly pinned REST header profile can receive
 HTTP 401 and Bugzilla code 102 for a restricted bug the member can read. bzr reports
-that refusal directly. To migrate the existing profile, change only its `auth_method`
-from `"header"` to `"query_param"` in the named server's TOML entry and keep
+that refusal directly, with a hint explaining that these servers ignore the API-key
+header on REST and naming the configuration edit. The hint appears only for an
+explicitly header-pinned profile receiving initial HTTP 401 / Bugzilla code 102;
+it is included in the existing error message in table, JSON and NDJSON output.
+bzr does not retry or edit the profile. To migrate the existing profile, change only
+its `auth_method` from `"header"` to `"query_param"` in the named server's TOML entry and keep
 `auth_method_source = "pinned"`. This preserves its credential source and TLS settings.
 Fresh unpinned profiles use existing auth detection.
 

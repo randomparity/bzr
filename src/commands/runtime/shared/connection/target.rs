@@ -134,6 +134,7 @@ impl ConnectContext {
             request_timeout: self.request_timeout,
             retry_max: self.retry_max,
         })?;
+        client.pinned_auth_method = self.initial_auth_pin;
         if self.initial_auth_pin.is_none() {
             client.allow_rest_read_auth_alternate();
         }
