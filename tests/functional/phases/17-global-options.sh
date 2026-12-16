@@ -11,19 +11,27 @@ echo "── Phase 16: Global Options ──────────────
 test_begin "build-source-version" "--version includes the compiled source identity"
 run_bzr_raw --version
 if assert_success; then
-    _BUILD_SHA=$(
-        unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE \
-            GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM GIT_NAMESPACE \
-            GIT_REFERENCE_BACKEND GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
-            GIT_QUARANTINE_PATH GIT_REPLACE_REF_BASE GIT_NO_REPLACE_OBJECTS \
-            GIT_SHALLOW_FILE GIT_GRAFT_FILE
-        git -C "$REPO_ROOT" rev-parse --short=8 HEAD
-    )
-    if grep -Eq '^bzr [^ ]+ \([0-9a-f]{8,64}\)$' "$BZR_STDOUT" &&
+    if [[ -e "$REPO_ROOT/.git" || -L "$REPO_ROOT/.git" ]]; then
+        _BUILD_SHA=$(
+            unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE \
+                GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM GIT_NAMESPACE \
+                GIT_REFERENCE_BACKEND GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+                GIT_QUARANTINE_PATH GIT_REPLACE_REF_BASE GIT_NO_REPLACE_OBJECTS \
+                GIT_SHALLOW_FILE GIT_GRAFT_FILE
+            git -C "$REPO_ROOT" rev-parse --short=8 HEAD || {
+                printf 'cannot resolve Git SHA for %s; repair Git metadata and retry\n' \
+                    "$REPO_ROOT" >&2
+                exit 1
+            }
+        )
+    else
+        _BUILD_SHA=unknown
+    fi
+    if grep -Eq '^bzr [^ ]+ \(([0-9a-f]{8,64}|unknown)\)$' "$BZR_STDOUT" &&
         grep -Fq "($_BUILD_SHA)" "$BZR_STDOUT"; then
         test_pass
     else
-        test_fail "expected a version followed by the checkout's current Git SHA"
+        test_fail "expected the checkout's current Git SHA or unknown for a source copy"
     fi
     unset _BUILD_SHA
 fi
