@@ -149,6 +149,24 @@ fn observed_status(status: Option<ExitStatus>) -> String {
     status.map_or_else(String::new, |exit| format!(" ({exit})"))
 }
 
+#[derive(Default)]
+struct PollDelay {
+    output_len: usize,
+    millis: u64,
+}
+
+impl PollDelay {
+    fn next(&mut self, output_len: usize) -> Duration {
+        self.millis = if self.output_len == output_len {
+            (self.millis * 2).clamp(1, 10)
+        } else {
+            1
+        };
+        self.output_len = output_len;
+        Duration::from_millis(self.millis)
+    }
+}
+
 async fn collect(
     child: &mut RunningChild,
     mut stdout: ChildStdout,
@@ -160,6 +178,7 @@ async fn collect(
     let mut buffer = [0; 1024];
     let mut eof = false;
     let mut suspended = Duration::ZERO;
+    let mut delay = PollDelay::default();
     loop {
         match child.follow_stop() {
             Ok(elapsed) => suspended += elapsed,
@@ -208,7 +227,7 @@ async fn collect(
         if eof && status.is_some_and(|exit: ExitStatus| exit.success()) {
             return Ok(bytes);
         }
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        tokio::time::sleep(delay.next(bytes.len())).await;
     }
 }
 

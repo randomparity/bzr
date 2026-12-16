@@ -3,6 +3,13 @@
 use super::decode;
 
 #[test]
+fn helper_poll_delay() {
+    let mut delay = super::PollDelay::default();
+    let waits = [0, 0, 0, 0, 0, 0, 1, 1, 3, 3].map(|len| delay.next(len).as_millis());
+    assert_eq!(waits, [1, 2, 4, 8, 10, 10, 1, 2, 1, 2]);
+}
+
+#[test]
 fn credential_command_preserves_spaces_and_trims_one_line_ending() {
     for input in [b" key ".as_slice(), b" key \r\n", b" key \n"] {
         assert_eq!(decode(input).as_deref(), Ok(" key "));
