@@ -23,7 +23,9 @@ run_fixture() (
   export VERSION_FILE="$HERE/../VERSION" SOURCE_COMMIT_OVERRIDE=fixture
 
   mktemp() {
-    if [ "$fault" = reservation ]; then return 1; fi
+    case "$fault:$2" in
+    reservation:*/.bzr-skill.work.*) return 1 ;;
+    esac
     command mktemp "$@"
   }
   cp() {
@@ -104,7 +106,10 @@ run_fixture() (
     command rm "$@"
   }
   rmdir() {
-    printf '%s\n' "$state" >>"$log"
+    case "$1" in
+    */.bzr-skill.lock | */.bzr-skill.lock/*) ;;
+    *) printf '%s\n' "$state" >>"$log" ;;
+    esac
     command rmdir "$@"
   }
   # Simulate storage mounted below a managed tree without mounting anything.

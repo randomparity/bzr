@@ -180,6 +180,28 @@ else
   assert_eq "missing Skills table fails" "README has no Skills table data rows" "$diagnostic"
 fi
 
+# Invoke Rust synchronously while POSIX holds its first reservation.
+root="$TEST_ROOT/contention"
+mkdir -p "$root/tools" "$root/.agents/skills" "$root/.claude/skills"
+cat >"$root/tools/mkdir" <<'STUB'
+#!/bin/sh
+set -eu
+project=$BZR_SKILL_DEST_ROOT
+if [ "$1" = "$project/.claude/skills/.bzr-skill.lock" ]; then
+  rc=0
+  "$BZR_BIN" skills install --agent standard --project "$project" >"$project/log" 2>&1 || rc=$?
+  printf '%s\n' "$rc" >"$project/status"
+fi
+exec "$REAL_MKDIR" "$@"
+STUB
+chmod +x "$root/tools/mkdir"
+REAL_MKDIR=$(command -v mkdir) PATH="$root/tools:$PATH" BZR_SKILL_DEST_ROOT="$root" \
+  "$INSTALL_SH" --agent all --uninstall
+assert_eq "binary refuses live POSIX lock" 10 "$(cat "$root/status")"
+assert_contains "binary names destination lock" "$(cat "$root/log")" "destination lock"
+assert_no_path "POSIX releases first lock" "$root/.agents/skills/.bzr-skill.lock"
+assert_no_path "POSIX releases second lock" "$root/.claude/skills/.bzr-skill.lock"
+
 installers="rust posix"
 if command -v pwsh >/dev/null 2>&1; then
   installers="$installers powershell"
