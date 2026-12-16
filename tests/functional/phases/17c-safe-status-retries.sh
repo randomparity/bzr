@@ -57,7 +57,7 @@ _retry_status_case() (
     ' "$BZR_STDERR" || return 1
     curl --max-time 30 -fsSG -H "X-BUGZILLA-API-KEY: $API_KEY" --data-urlencode "summary=$marker" \
       "$BZ_URL/rest/bug" | jq -e -s --arg marker "$marker" \
-      'if length == 1 then [.[0].bugs[] | select(.summary == $marker)] | length == 1
+        'if length == 1 then [.[0].bugs[] | select(.summary == $marker)] | length == 1
        else false end' || return 1
     ;;
   PUT)
@@ -72,7 +72,12 @@ _retry_status_case() (
         'if length == 1 then [.[0].bugs[$id].comments[] | select(.text == $marker)] | length == 1
          else false end' || return 1
     ;;
-  GET | XMLRPC_GET)
+  GET)
+    RUST_LOG=warn run_bzr "${options[@]}" bug view "$BUG1"
+    [[ $BZR_EXIT == 0 ]] || return 1
+    grep -Fq 'reason="HTTP 429"' "$BZR_STDERR" || return 1
+    ;;
+  XMLRPC_GET)
     run_bzr "${options[@]}" bug view "$BUG1"
     [[ $BZR_EXIT == 0 ]] || return 1
     ;;
