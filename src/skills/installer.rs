@@ -563,6 +563,9 @@ fn detach_destination_lock(path: &Path, file: &File) -> std::io::Result<PathBuf>
     windows_lock::detach(path, file, &cleanup)?;
     #[cfg(not(windows))]
     {
+        #[cfg(unix)]
+        verify_lock_owner(path, file)?;
+        #[cfg(not(unix))]
         let _ = file;
         fs::rename(path, &cleanup)?;
     }
@@ -593,28 +596,70 @@ fn acquire_destination_lock(destination: &Path) -> Result<DestinationLock> {
     }
 }
 
+#[cfg(unix)]
+fn verify_lock_owner(path: &Path, file: &File) -> std::io::Result<()> {
+    use std::os::unix::fs::MetadataExt as _;
+
+    // The original owner may have released this name between open and lock.
+    if !fs::symlink_metadata(path)?.is_dir() {
+        return Err(std::io::Error::other("lock directory changed"));
+    }
+    let marker = fs::symlink_metadata(path.join("pid"))?;
+    let held = file.metadata()?;
+    if !marker.is_file() || (marker.dev(), marker.ino()) != (held.dev(), held.ino()) {
+        return Err(std::io::Error::other("lock PID file changed"));
+    }
+    Ok(())
+}
+
 fn create_lock_file(lock_path: PathBuf) -> Result<DestinationLock> {
     let pid_path = lock_path.join("pid");
-    let result = (|| -> std::io::Result<File> {
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(&pid_path)?;
-        file.lock()?;
-        writeln!(file, "{}", std::process::id())?;
-        file.sync_data()?;
-        Ok(file)
-    })();
-    match result {
-        Ok(pid_file) => Ok(DestinationLock {
-            path: lock_path,
-            pid_file: Some(pid_file),
-        }),
-        Err(error) => {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&pid_path)
+        .map_err(|error| {
+            let failure = io_error("publish destination lock", &pid_path, error);
+            #[cfg(unix)]
+            if let Err(error) = fs::remove_dir(&lock_path) {
+                return append_detail(
+                    failure,
+                    &format!("lock cleanup failed at '{}': {error}", lock_path.display()),
+                );
+            }
+            #[cfg(not(unix))]
             let _ = fs::remove_dir_all(&lock_path);
-            Err(io_error("publish destination lock", &pid_path, error))
-        }
+            failure
+        })?;
+    let published = file
+        .lock()
+        .and_then(|()| writeln!(file, "{}", std::process::id()))
+        .and_then(|()| file.sync_data());
+    if let Err(error) = published {
+        return Err(publication_error(&lock_path, file, error));
+    }
+    Ok(DestinationLock {
+        path: lock_path,
+        pid_file: Some(file),
+    })
+}
+
+fn publication_error(lock: &Path, file: File, error: std::io::Error) -> BzrError {
+    let failure = io_error("publish destination lock", &lock.join("pid"), error);
+    // A failed sync can leave a valid marker. Keep recovery excluded until detach.
+    #[cfg(unix)]
+    let cleanup = detach_destination_lock(lock, &file);
+    drop(file);
+    #[cfg(not(unix))]
+    {
+        let _ = fs::remove_dir_all(lock);
+        failure
+    }
+    #[cfg(unix)]
+    match cleanup.and_then(fs::remove_dir_all) {
+        Ok(()) => failure,
+        Err(error) => append_detail(failure, &format!("lock cleanup failed: {error}")),
     }
 }
 
@@ -653,16 +698,20 @@ fn recover_or_refuse_existing_lock(lock_path: &Path) -> Result<()> {
         .write(true)
         .open(&pid_path)
         .map_err(|error| pid_open_error(lock_path, &pid_path, error))?;
+    recover_open_lock(lock_path, &pid_path, file)
+}
+
+fn recover_open_lock(lock_path: &Path, pid_path: &Path, file: File) -> Result<()> {
     match file.try_lock() {
         Err(TryLockError::WouldBlock) => Err(BzrError::DataIntegrity(format!(
             "destination is locked at '{}' by a live bzr process",
             lock_path.display()
         ))),
         Err(TryLockError::Error(error)) => {
-            Err(io_error("inspect destination lock", &pid_path, error))
+            Err(io_error("inspect destination lock", pid_path, error))
         }
         Ok(()) => {
-            validate_locked_pid(&file, &pid_path, lock_path)?;
+            validate_locked_pid(&file, pid_path, lock_path)?;
             validate_stale_lock_entries(lock_path)?;
             let cleanup = detach_destination_lock(lock_path, &file)
                 .map_err(|error| io_error("detach stale destination lock", lock_path, error))?;

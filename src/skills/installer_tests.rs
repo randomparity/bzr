@@ -1848,3 +1848,124 @@ fn workspace_reservation_blocks_inherited_group_grants_on_windows() {
         }",
     );
 }
+
+#[cfg(unix)]
+fn open_waiter(destination: &Path) -> (PathBuf, File) {
+    let mut owner = acquire_destination_lock(destination).unwrap();
+    let lock = owner.path().to_owned();
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(lock.join("pid"))
+        .unwrap();
+    owner.release(&mut TestOps::new(Failure::None)).unwrap();
+    (lock, file)
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_handoff_preserves_empty_successor() {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let temp = tempfile::tempdir().unwrap();
+    let (lock, file) = open_waiter(temp.path());
+    fs::create_dir(&lock).unwrap();
+    let directory = File::open(&lock).unwrap();
+    let error = super::recover_open_lock(&lock, &lock.join("pid"), file).unwrap_err();
+    assert_eq!(
+        fs::metadata(&lock).unwrap().ino(),
+        directory.metadata().unwrap().ino()
+    );
+    assert!(fs::read_dir(&lock).unwrap().next().is_none());
+    assert!(error.to_string().contains("detach stale destination lock"));
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_handoff_preserves_republished_successor() {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let temp = tempfile::tempdir().unwrap();
+    let (lock, file) = open_waiter(temp.path());
+    let mut successor = acquire_destination_lock(temp.path()).unwrap();
+    let pid = lock.join("pid");
+    let before = fs::metadata(&pid).unwrap();
+    let bytes = fs::read(&pid).unwrap();
+    super::recover_open_lock(&lock, &pid, file).unwrap_err();
+    assert_eq!(fs::metadata(&pid).unwrap().ino(), before.ino());
+    assert_eq!(fs::read(&pid).unwrap(), bytes);
+    let Err(error) = acquire_destination_lock(temp.path()) else {
+        panic!("successor must still exclude a competing installer");
+    };
+    assert!(error.to_string().contains("live bzr process"));
+    successor.release(&mut TestOps::new(Failure::None)).unwrap();
+    assert!(!lock.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_handoff_refuses_links_to_the_same_file() {
+    use std::os::unix::fs::symlink;
+
+    for link_directory in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let mut guard = acquire_destination_lock(temp.path()).unwrap();
+        let lock = guard.path().to_owned();
+        let entry = if link_directory {
+            lock.clone()
+        } else {
+            lock.join("pid")
+        };
+        let original = temp.path().join("original");
+        fs::rename(&entry, &original).unwrap();
+        symlink(&original, &entry).unwrap();
+        guard.release(&mut TestOps::new(Failure::None)).unwrap_err();
+        assert_eq!(fs::read_link(&entry).unwrap(), original);
+        assert!(lock.join("pid").is_file());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_handoff_preserves_successor_on_publication_error() {
+    let temp = tempfile::tempdir().unwrap();
+    let (lock, file) = open_waiter(temp.path());
+    file.try_lock().unwrap();
+    let mut successor = acquire_destination_lock(temp.path()).unwrap();
+    let failure = std::io::Error::other("sync failed");
+    let error = super::publication_error(&lock, file, failure);
+    assert!(error.to_string().contains("sync failed"));
+    assert!(lock.join("pid").is_file());
+    successor.release(&mut TestOps::new(Failure::None)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_handoff_cleans_up_failed_publication() {
+    let temp = tempfile::tempdir().unwrap();
+    let lock = temp.path().join(".bzr-skill.lock");
+    fs::create_dir(&lock).unwrap();
+    let mut file = File::create(lock.join("pid")).unwrap();
+    file.lock().unwrap();
+    file.write_all(b"12").unwrap();
+    let failure = std::io::Error::other("write failed");
+    let error = super::publication_error(&lock, file, failure);
+    assert!(error.to_string().contains("write failed"));
+    assert!(fs::read_dir(temp.path()).unwrap().next().is_none());
+    acquire_destination_lock(temp.path()).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_handoff_preserves_unexpected_entry_on_create_failure() {
+    let temp = tempfile::tempdir().unwrap();
+    let lock = temp.path().join(".bzr-skill.lock");
+    fs::create_dir(&lock).unwrap();
+    let pid = lock.join("pid");
+    fs::write(&pid, b"occupied").unwrap();
+    let Err(error) = super::create_lock_file(lock) else {
+        panic!("occupied marker must refuse publication");
+    };
+    assert_eq!(fs::read(pid).unwrap(), b"occupied");
+    assert!(error.to_string().contains("lock cleanup failed"));
+}
