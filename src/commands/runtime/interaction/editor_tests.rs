@@ -372,6 +372,24 @@ fn launch_passes_editor_arguments_before_draft() {
     assert_eq!(argv, "[--flag] [two words]");
 }
 
+#[cfg(unix)]
+#[test]
+fn launch_rejects_non_unicode_editor() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let lock = crate::ENV_LOCK.blocking_lock();
+    let value = std::ffi::OsStr::from_bytes(b"private-\xff");
+    let _editor = crate::test_helpers::ScopedEditor::replace(&lock, Some(value));
+
+    let err = super::launch("", "missing-parent/test-encoding", false).unwrap_err();
+    assert_eq!(err.exit_code(), 7);
+    assert!(
+        matches!(&err, crate::error::BzrError::InputValidation { message, .. }
+            if message == "EDITOR must be valid UTF-8"),
+        "{err:?}"
+    );
+}
+
 #[test]
 fn launch_rejects_malformed_editor_without_draft() {
     let lock = crate::ENV_LOCK.blocking_lock();

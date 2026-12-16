@@ -266,7 +266,13 @@ fn push_backslashes(word: &mut String, count: usize) {
 ///   be created or read.
 /// - `BzrError::Config` if no unique editor tempfile name is available.
 pub(crate) fn launch(initial: &str, prefix: &str, quiet: bool) -> Result<String> {
-    let configured = std::env::var("EDITOR").unwrap_or_else(|_| "vi".into());
+    let configured = match std::env::var("EDITOR") {
+        Ok(value) => value,
+        Err(std::env::VarError::NotPresent) => "vi".into(),
+        Err(std::env::VarError::NotUnicode(_)) => {
+            return Err(BzrError::input("EDITOR must be valid UTF-8".into()));
+        }
+    };
     let editor = parse_editor(&configured, Grammar::NATIVE)?;
     let tmpfile = create_tempfile(prefix, initial)?;
 

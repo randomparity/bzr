@@ -38,6 +38,50 @@ if [[ -n "$BUG1" ]]; then
     if assert_success && assert_stdout_empty; then test_pass; fi
 else test_skip "no BUG1"; fi
 
+test_begin "editor-encoding" "EDITOR falls back to vi only when unset"
+if python3 - "$BZR_BIN" <<'PYTHON'
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+with tempfile.TemporaryDirectory() as directory:
+    vi = Path(directory) / "vi"
+    vi.write_text('#!/bin/sh\necho called > "$0.called"\necho Summary > "$1"\n')
+    vi.chmod(0o700)
+    marker = Path(directory) / "vi.called"
+    env = os.environ.copy()
+    env["PATH"] = directory
+    env.pop("EDITOR", None)
+    env.pop("RUST_LOG", None)
+    cli = [sys.argv[1], "--config", directory + "/config.toml", "--json"]
+    create = ["--dry-run", "bug", "create", "--product", "FuncTestProd", "--component", "Backend"]
+    master, slave = os.openpty()
+    try:
+
+        def run(args):
+            return subprocess.run(cli + args, env=env, stdin=slave, capture_output=True, timeout=90)
+
+        control = run(create)
+        if control.returncode or not marker.exists():
+            sys.exit("unset EDITOR did not run vi successfully")
+        marker.unlink()
+        env["EDITOR"] = os.fsdecode(b"private-\xff")
+        for command in [create, ["comment", "add", "1"]]:
+            result = run(command)
+            if marker.exists() or result.returncode != 7 or result.stdout:
+                sys.exit(f"invalid EDITOR ran vi or gave unexpected status/output for {command}")
+            error = json.loads(result.stderr)["error"]
+            if error != {"type": "input", "exit_code": 7, "message": "EDITOR must be valid UTF-8"}:
+                sys.exit(f"unexpected EDITOR error for {command}")
+    finally:
+        os.close(slave)
+        os.close(master)
+PYTHON
+then test_pass; else test_fail "EDITOR encoding contract failed"; fi
+
 test_begin "quiet-editor-streams" "--quiet preserves editor stdin and stderr on a terminal"
 if [[ -n "$BUG1" ]]; then
     _QUIET_EDITOR="$FUNC_CONFIG_DIR/quiet-editor"
