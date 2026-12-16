@@ -278,3 +278,49 @@ fn redirect_origin_policy_redacts_rejection() {
         "refusing to follow cross-origin redirect to http://other.example (would leak credentials)"
     );
 }
+
+#[test]
+fn redirect_upgrade_diagnostic() {
+    for (initial, destination, upgrade) in [
+        ("http://example.com/", "https://example.com/", true),
+        ("http://example.com:80/", "https://example.com:443/", true),
+        (
+            "http://example.com:8443/",
+            "https://example.com:8443/",
+            true,
+        ),
+        ("http://example.com:443/", "https://example.com/", true),
+        ("http://example.com/", "https://example.com:80/", true),
+        (
+            "http://example.com:8000/",
+            "https://example.com:8443/",
+            false,
+        ),
+        ("http://example.com/", "https://example.com:8443/", false),
+        ("http://example.com/", "https://other.example/", false),
+        ("https://example.com/", "http://example.com/", false),
+        ("https://example.com/", "https://example.com:8443/", false),
+    ] {
+        let previous = [reqwest::Url::parse(initial).unwrap()];
+        let mut target = reqwest::Url::parse(destination).unwrap();
+        target.set_username("synthetic-user").unwrap();
+        target.set_password(Some("synthetic-password")).unwrap();
+        target.set_path("/private");
+        target.set_query(Some("Bugzilla_api_key=synthetic-key"));
+        target.set_fragment(Some("private-fragment"));
+        let origin = target.origin().ascii_serialization();
+        let expected = if upgrade {
+            format!(
+                "refusing to follow redirect to {origin}: server redirects to HTTPS; \
+                 configure the server URL with https:// to avoid sending credentials over HTTP"
+            )
+        } else {
+            format!("refusing to follow cross-origin redirect to {origin} (would leak credentials)")
+        };
+        assert_eq!(
+            validate_redirect(&previous, &target).unwrap_err(),
+            expected,
+            "{initial} -> {destination}"
+        );
+    }
+}

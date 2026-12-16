@@ -133,6 +133,46 @@ for _redirect in same scheme port; do
   fi
 done
 
+# The HTTP origin upgrades to HTTPS on the same effective port. No TLS
+# listener is needed: the redirect must be rejected before connecting to it.
+_tls_upgrade_ready=$(new_proxy_log ready)
+_tls_upgrade_log=$(new_proxy_log upgrade)
+python3 "$SCRIPT_DIR/tls-upgrade.py" >"$_tls_upgrade_ready" 2>"$_tls_upgrade_log" &
+_tls_upgrade_pid=$!
+trap 'stop_fixture_process "$_tls_upgrade_pid"; phase_cleanup' EXIT
+_tls_upgrade_port=""
+if wait_for_proxy_port "$_tls_upgrade_pid" "$_tls_upgrade_ready" _tls_upgrade_port; then
+  for _upgrade_auth in public credential; do
+    case "$_upgrade_auth" in
+    public)
+      test_begin "tls-redirect-upgrade-public" "HTTP upgrade explains HTTPS setup without credentials"
+      ;;
+    credential)
+      test_begin "tls-redirect-upgrade-credential" "HTTP upgrade explains HTTPS setup with credentials"
+      ;;
+    esac
+    _upgrade_args=(--json --api rest)
+    if [[ "$_upgrade_auth" == credential ]]; then
+      export BZR_TLS_UPGRADE_KEY=synthetic-request-secret
+      _upgrade_args+=(--server-api-key-env BZR_TLS_UPGRADE_KEY)
+    fi
+    run_bzr_raw "${_upgrade_args[@]}" --server-url "http://127.0.0.1:${_tls_upgrade_port}" \
+      server info </dev/null
+    if assert_exit_code 5 && assert_stderr_json '.error.type' http &&
+      assert_stderr_contains "redirect to https://127.0.0.1:${_tls_upgrade_port}" &&
+      assert_stderr_contains 'configure the server URL with https://' &&
+      assert_stderr_not_contains 'synthetic-' && assert_stderr_not_contains '/private'; then
+      test_pass
+    fi
+  done
+else
+  test_begin "tls-redirect-upgrade-fixture" "HTTP upgrade fixture starts"
+  test_fail "HTTP upgrade fixture did not become ready"
+fi
+stop_fixture_process "$_tls_upgrade_pid"
+trap phase_cleanup EXIT
+unset BZR_TLS_UPGRADE_KEY
+
 test_begin "tls-redirect-prefix-segment-boundary" "Similar TLS route names reach the backend"
 run_bzr_raw --json --api rest --server-url "${TLS_URL}/redirect-same-extra" \
   --server-tls-ca-cert "$TLS_CA_CERT" server info </dev/null
