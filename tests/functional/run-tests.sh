@@ -164,7 +164,7 @@ for _phase in \
     15-comments 15b-comments-private 16-attachments 16b-attachments-private 16c-attachments-large \
     17-global-options 17b-arg-validation 17c-safe-status-retries 18-completion-schema 18a-json-envelope \
     18b-http-error-preview 18c-skills-install 18d-dependency-analysis \
-    18e-release-readiness 18f-project-manager-reporting 99-sequences; do
+    18e-release-readiness 18f-project-manager-reporting 18g-weekly-status 99-sequences; do
     reported=(PASS_COUNT FAIL_COUNT SKIP_COUNT SEEN_TEST_IDS)
     case "$_phase" in
         00-build) reported+=(BZR_BIN) ;;

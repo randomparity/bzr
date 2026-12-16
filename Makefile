@@ -65,7 +65,7 @@ install-hooks: ## Install git pre-commit and pre-push hooks
 	@echo "Installing git hooks..."
 	@HOOKS_DIR=$$(git rev-parse --git-path hooks) && \
 	mkdir -p "$$HOOKS_DIR" && \
-	printf '#!/bin/sh\nset -eu\ncargo fmt -- --check || { echo "Run cargo fmt before committing."; exit 1; }\ncargo clippy --all-targets --features test-helpers -- -D warnings\nmake check-test-layout\nmake check-functional-test-ids\n' > "$$HOOKS_DIR/pre-commit" && \
+	printf '#!/bin/sh\nset -eu\ncargo fmt -- --check || { echo "Run cargo fmt before committing."; exit 1; }\nmake clippy\nmake check-test-layout\nmake check-functional-test-ids\n' > "$$HOOKS_DIR/pre-commit" && \
 	chmod +x "$$HOOKS_DIR/pre-commit" && \
 	printf '#!/bin/sh\nset -eu\nmake test\n' > "$$HOOKS_DIR/pre-push" && \
 	chmod +x "$$HOOKS_DIR/pre-push" && \
@@ -90,7 +90,7 @@ endif
 # their context small; VERBOSE=1 (or `make test-verbose`) restores the full
 # cargo output for debugging.
 test: ## Run tests (quiet by default; VERBOSE=1 or test-verbose for full output)
-	$(CARGO) test $(if $(filter 1,$(VERBOSE)),,--quiet)
+	$(CARGO) test --workspace $(if $(filter 1,$(VERBOSE)),,--quiet)
 
 test-verbose: ## Run tests with full output (same as VERBOSE=1 make test)
 	$(MAKE) --no-print-directory VERBOSE=1 test
@@ -117,7 +117,7 @@ fmt: ## Format source code
 	$(CARGO) fmt
 
 clippy: ## Run clippy lints
-	$(CARGO) clippy --all-targets --features test-helpers -- -D warnings
+	$(CARGO) clippy --workspace --all-targets --features test-helpers -- -D warnings
 
 check-commit: ## Check formatting, lint and tests before committing
 	$(CARGO) fmt -- --check

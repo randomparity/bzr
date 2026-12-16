@@ -153,7 +153,13 @@ validate_snapshot_file() {
   sh "$VALIDATOR" "$1" || return $?
   jq --stream -en "include \"report-contract\" {search: $modules};"'
     reduce inputs as $event (true; . and ($event | permitted_stream_keys))
-  ' -- "$1" > /dev/null || return $?
+  ' -- "$1" > /dev/null || {
+    case $? in
+    1 | 4 | 5) return 2 ;;
+    2) return 3 ;;
+    *) return 4 ;;
+    esac
+  }
 }
 CURRENT="$STAGING_DIR/snapshot.json"
 case "$CURRENT" in /*) ;; *) CURRENT=./$CURRENT ;; esac

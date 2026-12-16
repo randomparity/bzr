@@ -12,6 +12,39 @@ use crate::bugzilla_auth::AUTH_HEADER_NAME;
 use crate::client::test_helpers::test_http_client;
 use crate::error::BzrError;
 
+fn assert_server_url_logs(base: &str, expected: &str) {
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::DEBUG);
+    warn_plaintext_auth(base);
+    let client = crate::client::test_helpers::test_client_anon(base);
+    assert_eq!(client.base_url(), base);
+
+    let output = capture.output();
+    for (event, field) in [
+        ("server URL is not HTTPS", "url"),
+        ("created Bugzilla client", "base_url"),
+    ] {
+        let line = output.lines().find(|line| line.contains(event)).unwrap();
+        assert!(
+            !line.contains("marker"),
+            "{event} logged a private URL component"
+        );
+        assert!(line.contains(&format!("{field}=\"{expected}\"")), "{event}");
+    }
+}
+
+#[test]
+fn server_url_logs_keep_only_origin_and_path() {
+    assert_server_url_logs(
+        "http://marker-user:marker-pass@example.test:8080/bugs?api_key=marker-key#marker-fragment",
+        "http://example.test:8080/bugs",
+    );
+}
+
+#[test]
+fn server_url_logs_replace_invalid_input() {
+    assert_server_url_logs("http://[marker-invalid", "<invalid URL>");
+}
+
 #[tokio::test]
 async fn probe_transport_error_does_not_leak_the_api_key() {
     // reqwest's Display appends " for url (<url>)", and the query-parameter probe
