@@ -95,12 +95,16 @@ fn watches_head_and_symbolic_branch_ref_in_a_normal_checkout() {
 
     assert_eq!(
         git_rerun_paths(&git_dir, &git_dir),
-        vec![git_dir.join("HEAD"), git_dir.join("refs/heads/topic")]
+        vec![
+            git_dir.join("HEAD"),
+            git_dir.clone(),
+            git_dir.join("refs/heads/topic")
+        ]
     );
 }
 
 #[test]
-fn watches_only_head_in_a_detached_checkout() {
+fn watches_head_and_its_directory_in_a_detached_checkout() {
     let fixture = Fixture::new("detached");
     let git_dir = fixture.path().join(".git");
     fs::create_dir(&git_dir).expect("create git directory");
@@ -108,7 +112,7 @@ fn watches_only_head_in_a_detached_checkout() {
 
     assert_eq!(
         git_rerun_paths(&git_dir, &git_dir),
-        vec![git_dir.join("HEAD")]
+        vec![git_dir.join("HEAD"), git_dir.clone()]
     );
 }
 
@@ -136,6 +140,7 @@ fn resolves_worktree_head_and_shared_symbolic_ref() {
             .collect::<Vec<_>>(),
         vec![
             fixture.path().join(".git/worktrees/checkout/HEAD"),
+            fixture.path().join(".git/worktrees/checkout"),
             fixture.path().join(".git/refs/heads/topic")
         ]
     );
@@ -531,4 +536,72 @@ fn each_git_lookup_rejects_results_from_an_enclosing_checkout() {
     fs::create_dir(&inner).expect("create inner source directory");
     assert!(super::git_rev_parse(&inner, &["--short=8", "HEAD"]).is_none());
     assert!(checkout_dirs(&inner).is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn cargo_refreshes_after_head_becomes_a_symlink() {
+    for linked in [false, true] {
+        let fixture = Fixture::new("head-conversion");
+        let root = fixture.path();
+        let source = root.join("source");
+        package(&source);
+        git(&source, &["init", "-q"]);
+        let first = commit(&source, "first");
+        git(&source, &["branch", "first"]);
+        let second = commit(&source, "second");
+        assert_ne!(first, second);
+        let source = if linked {
+            let checkout = root.join("linked");
+            git(
+                &source,
+                &[
+                    "worktree",
+                    "add",
+                    "-b",
+                    "linked",
+                    checkout.to_str().expect("UTF-8 fixture path"),
+                ],
+            );
+            package(&checkout);
+            checkout
+        } else {
+            source
+        };
+        let warm = root.join("warm");
+        assert_build(&source, &warm, &[], &second, false);
+        assert_build(&source, &warm, &[], &second, true);
+
+        git(
+            &source,
+            &[
+                "-c",
+                "core.preferSymlinkRefs=true",
+                "symbolic-ref",
+                "HEAD",
+                "refs/heads/first",
+            ],
+        );
+        let (git_dir, common_dir) =
+            checkout_dirs(&source).expect("resolve fixture Git directories");
+        assert!(fs::symlink_metadata(git_dir.join("HEAD"))
+            .expect("inspect converted HEAD")
+            .file_type()
+            .is_symlink());
+        assert_eq!(git(&source, &["rev-parse", "--short=8", "HEAD"]), first);
+        assert_build(&source, &root.join("clean"), &[], &first, false);
+        assert_build(&source, &warm, &[], &first, false);
+        assert_build(&source, &warm, &[], &first, true);
+
+        // Existing reflogs would also invalidate the admin-directory watch.
+        git(&source, &["config", "core.logAllRefUpdates", "false"]);
+        fs::remove_file(git_dir.join("logs/HEAD")).expect("remove HEAD reflog");
+        fs::remove_file(common_dir.join("logs/refs/heads/first")).expect("remove branch reflog");
+        assert_build(&source, &warm, &[], &first, false);
+        assert_build(&source, &warm, &[], &first, true);
+        let next = commit(&source, "advance converted HEAD without reflogs");
+        assert_build(&source, &warm, &[], &next, false);
+        assert_build(&source, &root.join("clean-advanced"), &[], &next, false);
+        assert_build(&source, &warm, &[], &next, true);
+    }
 }
