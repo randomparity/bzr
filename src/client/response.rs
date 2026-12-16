@@ -478,7 +478,23 @@ impl BugzillaClient {
         let status = response.status();
         if crate::http::is_error_status(status) {
             let body = crate::http::read_refused_body(response, "error response").await?;
-            return Err(Self::error_from_status_body(status, &body));
+            let mut error = Self::error_from_status_body(status, &body);
+            // Pinned clients bypass send_raw's alternate-auth classification.
+            if status == reqwest::StatusCode::UNAUTHORIZED
+                && self.pinned_auth_method == Some(crate::types::transport::AuthMethod::Header)
+                && Self::initial_bugzilla_error_code(&body) == Some(102)
+            {
+                if let (Some(super::PreparedAuth::Header(_)), BzrError::Api { message, .. }) =
+                    (&self.auth, &mut error)
+                {
+                    message.push_str(
+                        "\nHint: stock Bugzilla 5.0/5.2 servers ignore the API-key header on REST. \
+                         In the server profile, change auth_method = \"header\" to \
+                         auth_method = \"query_param\" and keep auth_method_source = \"pinned\".",
+                    );
+                }
+            }
+            return Err(error);
         }
         Ok(response)
     }

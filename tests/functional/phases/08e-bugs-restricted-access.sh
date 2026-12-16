@@ -182,7 +182,8 @@ if [[ -n "$RESTRICTED_BUG" ]]; then
     if assert_exit_code 4 &&
         assert_stderr_json '.error.type' "api" &&
         assert_stderr_json '.error.api_code' "102" &&
-        assert_stderr_not_contains "not found"; then
+        assert_stderr_not_contains "not found" &&
+        assert_stderr_not_contains "Hint: stock Bugzilla"; then
         test_pass
     fi
 else test_skip "no restricted bug"; fi
@@ -193,7 +194,8 @@ if [[ -n "$RESTRICTED_BUG" ]]; then
     if assert_exit_code 4 &&
         assert_stderr_json '.error.type' "api" &&
         assert_stderr_json '.error.api_code' "102" &&
-        assert_stderr_not_contains "not found"; then
+        assert_stderr_not_contains "not found" &&
+        assert_stderr_not_contains "Hint: stock Bugzilla"; then
         test_pass
     fi
 else test_skip "no restricted bug"; fi
@@ -261,7 +263,8 @@ if [[ -n "$RESTRICTED_BUG" ]]; then
     if assert_exit_code 4 &&
         assert_stderr_json '.error.type' "api" &&
         assert_stderr_json '.error.api_code' "102" &&
-        assert_stderr_not_contains "not found"; then
+        assert_stderr_not_contains "not found" &&
+        assert_stderr_not_contains "Hint: stock Bugzilla"; then
         test_pass
     fi
 else test_skip "no restricted bug"; fi
@@ -326,9 +329,32 @@ else
         assert_stderr_not_contains "$RESTRICTED_KEY"; then
         if [[ "$BZ_VERSION" == bz53 ]]; then
             if assert_success && assert_json '.[0].id' "$RESTRICTED_DEP_BUG"; then test_pass; fi
-        elif assert_exit_code 4 && assert_stderr_json '.error.api_code' "102"; then
+        elif assert_exit_code 4 && assert_stderr_json '.error.api_code' "102" &&
+            assert_stderr_json '.error.type' "api" &&
+            assert_stderr_json '.error.exit_code' "4" &&
+            assert_stderr_contains "stock Bugzilla 5.0/5.2" &&
+            assert_stderr_contains "ignore the API-key header on REST" &&
+            assert_stderr_json '.error.message | contains("auth_method = \"query_param\"")' "true" &&
+            assert_stderr_json '.error.message | contains("auth_method_source = \"pinned\"")' "true" &&
+            assert_stderr_json '.error | keys | join(",")' "api_code,exit_code,message,type"; then
             test_pass
         fi
+    fi
+fi
+
+test_begin "header-pin-refusal-hint-table" "pinned header refusal names the config edit in table output"
+if [[ $_RESTRICTED_HEADER_OK -ne 1 || -z "$RESTRICTED_BUG" ]]; then
+    test_skip "no restricted header fixture"
+elif [[ "$BZ_VERSION" == bz53 ]]; then
+    test_skip "modern stock accepts header auth"
+else
+    run_bzr_raw --output table --api rest --server restricted-header bug links "$RESTRICTED_BUG"
+    if assert_exit_code 4 &&
+        assert_stderr_contains 'stock Bugzilla 5.0/5.2' &&
+        assert_stderr_contains 'auth_method = "query_param"' &&
+        assert_stderr_contains 'auth_method_source = "pinned"' &&
+        assert_stderr_not_contains "$RESTRICTED_KEY"; then
+        test_pass
     fi
 fi
 
@@ -456,7 +482,8 @@ if [[ -n "$RESTRICTED_PROD_BUG" ]]; then
         run_bzr_raw --json --server public bug view "$RESTRICTED_PROD_BUG"
         if assert_exit_code 4 &&
             assert_stderr_json '.error.api_code' "102" &&
-            assert_stderr_not_contains "not found"; then
+            assert_stderr_not_contains "not found" &&
+            assert_stderr_not_contains "Hint: stock Bugzilla"; then
             test_pass
         fi
     fi
