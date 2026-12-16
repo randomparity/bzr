@@ -1933,7 +1933,11 @@ fn lock_handoff_preserves_successor_on_publication_error() {
     file.try_lock().unwrap();
     let mut successor = acquire_destination_lock(temp.path()).unwrap();
     let failure = std::io::Error::other("sync failed");
-    let error = super::publication_error(&lock, file, failure);
+    let guard = DestinationLock {
+        path: lock.clone(),
+        pid_file: Some(file),
+    };
+    let error = super::publication_error(guard, failure, &mut super::StdFileOperations);
     assert!(error.to_string().contains("sync failed"));
     assert!(lock.join("pid").is_file());
     successor.release(&mut TestOps::new(Failure::None)).unwrap();
@@ -1949,7 +1953,11 @@ fn lock_handoff_cleans_up_failed_publication() {
     file.lock().unwrap();
     file.write_all(b"12").unwrap();
     let failure = std::io::Error::other("write failed");
-    let error = super::publication_error(&lock, file, failure);
+    let guard = DestinationLock {
+        path: lock,
+        pid_file: Some(file),
+    };
+    let error = super::publication_error(guard, failure, &mut super::StdFileOperations);
     assert!(error.to_string().contains("write failed"));
     assert!(fs::read_dir(temp.path()).unwrap().next().is_none());
     acquire_destination_lock(temp.path()).unwrap();
@@ -1968,4 +1976,17 @@ fn lock_handoff_preserves_unexpected_entry_on_create_failure() {
     };
     assert_eq!(fs::read(pid).unwrap(), b"occupied");
     assert!(error.to_string().contains("lock cleanup failed"));
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_handoff_reports_residual_path_on_publication_cleanup_failure() {
+    let temp = tempfile::tempdir().unwrap();
+    let guard = acquire_destination_lock(temp.path()).unwrap();
+    let mut ops = TestOps::new(Failure::ReleaseLock);
+    let failure = std::io::Error::other("sync failed");
+    let error = super::publication_error(guard, failure, &mut ops);
+    let detached = only_residual_path(temp.path(), ".bzr-skill.lock.release.");
+    assert!(error.to_string().contains("sync failed"));
+    assert!(error.to_string().contains(&detached.display().to_string()));
 }

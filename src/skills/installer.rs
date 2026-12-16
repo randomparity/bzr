@@ -636,31 +636,36 @@ fn create_lock_file(lock_path: PathBuf) -> Result<DestinationLock> {
         .lock()
         .and_then(|()| writeln!(file, "{}", std::process::id()))
         .and_then(|()| file.sync_data());
-    if let Err(error) = published {
-        return Err(publication_error(&lock_path, file, error));
-    }
-    Ok(DestinationLock {
+    let lock = DestinationLock {
         path: lock_path,
         pid_file: Some(file),
-    })
+    };
+    match published {
+        Ok(()) => Ok(lock),
+        Err(error) => Err(publication_error(lock, error, &mut StdFileOperations)),
+    }
 }
 
-fn publication_error(lock: &Path, file: File, error: std::io::Error) -> BzrError {
-    let failure = io_error("publish destination lock", &lock.join("pid"), error);
+fn publication_error(
+    mut lock: DestinationLock,
+    error: std::io::Error,
+    ops: &mut impl FileOperations,
+) -> BzrError {
+    let failure = io_error("publish destination lock", &lock.path.join("pid"), error);
     // A failed sync can leave a valid marker. Keep recovery excluded until detach.
     #[cfg(unix)]
-    let cleanup = detach_destination_lock(lock, &file);
-    drop(file);
+    if let Err(error) = lock.release(ops) {
+        return append_detail(
+            failure,
+            &format!("lock cleanup failed at '{}': {error}", lock.path.display()),
+        );
+    }
     #[cfg(not(unix))]
     {
-        let _ = fs::remove_dir_all(lock);
-        failure
+        drop(lock.pid_file.take());
+        let _ = ops.remove_dir_all(&lock.path);
     }
-    #[cfg(unix)]
-    match cleanup.and_then(fs::remove_dir_all) {
-        Ok(()) => failure,
-        Err(error) => append_detail(failure, &format!("lock cleanup failed: {error}")),
-    }
+    failure
 }
 
 fn recover_or_refuse_existing_lock(lock_path: &Path) -> Result<()> {
