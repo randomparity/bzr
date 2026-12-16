@@ -2479,20 +2479,23 @@ stable and let bzr alone reap the helper until lookup and cleanup finish.
 
 On Unix, foreground helpers receive terminal control for prompts. bzr restores it
 when collection ends or startup fails. Other foreground jobs retain their terminal.
-At a helper prompt, Ctrl-Z suspends the whole command: bzr returns the terminal to its
-own job and stops it, so the shell regains the terminal. `fg` gives the terminal back to
-the helper and resumes its prompt. After `bg`, a helper that reads the terminal, directly
-or through one of its child processes, stops again until `fg`. If the helper ignores
-SIGTTIN, a child's prompt instead keeps waiting until the deadline. The suspension bzr
-performs after the helper stops does not count toward the 30-second deadline; other stops
-of the bzr job do.
+If bzr held the foreground at helper launch and Ctrl-Z stops the helper at a prompt,
+bzr returns the terminal to its own job and tries to suspend it. If the job stops,
+the shell regains the terminal.
+`fg` gives the terminal back to the helper and resumes its prompt. After `bg`, a helper
+that reads the terminal, directly or through one of its child processes, stops again
+until `fg`. If the helper ignores SIGTTIN, a child's prompt instead keeps waiting until
+the deadline. Only the time bzr actually spends suspended by its own stop signal
+pauses the 30-second deadline. Other stops of the bzr job count toward it.
 
-The same rules apply inside a command substitution such as `identity=$(bzr whoami)`.
-If bzr held the terminal foreground when it launched the helper, Ctrl-Z at the prompt
-suspends the job and pauses the deadline. If bzr lacked the foreground at helper
-launch, it does not coordinate suspension on Ctrl-Z. The deadline keeps running,
-and a stopped helper stays stopped until bzr terminates it and its attached
-descendants at timeout.
+Inside a command substitution such as `identity=$(bzr whoami)`, Ctrl-Z depends on
+whether bzr held the terminal foreground when it launched the helper.
+
+- If it did, bzr tries to suspend its job as above. If the substitution shares an
+  orphaned process group with the shell, the kernel can discard the stop signal.
+  In that case bzr resumes the helper immediately and the deadline keeps running.
+- If it did not, bzr does not coordinate suspension. A stopped helper stays stopped
+  until the deadline terminates it and its attached descendants.
 
 A successful lookup leaves background services running. Services must close or
 redirect their copies of credential stdout so lookup can complete. Ordinary errors
