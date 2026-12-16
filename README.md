@@ -401,7 +401,7 @@ bzr group add-user --group testers --user alice@example.com
 
 All list and view commands support `--output json` for scripting and piping to
 tools like `jq`. Output is wrapped in a versioned envelope —
-`{"schema_version": "4.0.0", "data": <payload>}` — so read fields under `.data`
+`{"schema_version": "4.0.1", "data": <payload>}` — so read fields under `.data`
 (`--output ndjson` records stay bare). See
 [docs/bzr-cli.md](https://github.com/randomparity/bzr/blob/main/docs/bzr-cli.md#json-output)
 for the stability policy.
@@ -438,7 +438,9 @@ commands; writes and identity-derived reads such as `whoami` and `bug my`
 fail fast until a credential source is configured. Prefer `--api-key-env` so
 the secret stays out of `config.toml`, shell history, and most process
 listings. `bzr` warns when the config directory or file permissions are too
-broad on Unix systems. It also auto-detects whether your server supports
+broad on Unix systems. `--quiet` hides this tracing warning.
+
+`bzr` also auto-detects whether your server supports
 header-based auth (`X-BUGZILLA-API-KEY`) or query parameter auth
 (`Bugzilla_api_key`), and caches the result. See
 [docs/bzr-cli.md](https://github.com/randomparity/bzr/blob/main/docs/bzr-cli.md#authentication)

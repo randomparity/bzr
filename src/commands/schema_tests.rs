@@ -55,7 +55,7 @@ fn schema_for(name: &str) -> Value {
 }
 
 /// Assert `value` (the serialized form of a typed result) conforms to the named
-/// schema's property/required contract.
+/// schema, including nested constraints.
 ///
 /// `value` must be **maximally populated** — every optional field set — so the
 /// check is a bijection for closed schemas: every serialized key must be a
@@ -96,15 +96,7 @@ fn assert_conforms(name: &str, value: &Value) {
         }
     }
 
-    if let Some(required) = schema.get("required").and_then(Value::as_array) {
-        for req in required {
-            let req = req.as_str().unwrap();
-            assert!(
-                obj.contains_key(req),
-                "{name}: schema requires '{req}' but a representative value did not serialize it"
-            );
-        }
-    }
+    assert!(accepts(&schema, value), "{name} schema rejected {value}");
 }
 
 fn to_value(value: &impl serde::Serialize) -> Value {
@@ -116,20 +108,145 @@ fn serialized_fixture<T: serde::de::DeserializeOwned + serde::Serialize>(wire: V
 }
 
 fn schema_accepts(name: &str, value: &Value) -> bool {
-    let schema = schema_for(name);
-    value_matches_schema(&schema, value, &schema)
+    accepts(&schema_for(name), value)
+}
+
+fn accepts(schema: &Value, value: &Value) -> bool {
+    value_matches_schema(schema, value, schema)
+}
+
+#[test]
+fn all_of_requires_each_member() {
+    let schema = json!({"allOf": [{"minimum": 1}, {"maximum": 2}]});
+    assert!(accepts(&schema, &json!(1)));
+    assert!(!accepts(&schema, &json!(0)));
+    assert!(!accepts(&schema, &json!(3)));
+    assert!(schema_accepts("bug-update-input", &json!([{"id":1}])));
+    assert!(!schema_accepts("bug-update-input", &json!([{}])));
+}
+
+#[test]
+fn successful_references_and_alternatives_still_check_siblings() {
+    let reference = json!({"$defs":{"any":{}}, "$ref":"#/$defs/any", "const":1});
+    let alternative = json!({"oneOf":[{"type":"integer"}], "const":1});
+    for schema in [reference, alternative] {
+        assert!(accepts(&schema, &json!(1)));
+        assert!(!accepts(&schema, &json!(2)));
+    }
+}
+
+#[test]
+fn conditional_checks_only_the_selected_branch() {
+    let schema = json!({"if":{"type":"string"}, "then":{"const":"yes"}, "else":{"const":0}});
+    assert!(accepts(&schema, &json!("yes")));
+    assert!(accepts(&schema, &json!(0)));
+    assert!(!accepts(&schema, &json!("no")));
+    assert!(!accepts(&schema, &json!(1)));
+    assert!(accepts(&json!({"if":{}, "else":{"const":0}}), &json!(1)));
+    assert!(accepts(&json!({"then":{"const":0}}), &json!(1)));
+}
+
+#[test]
+fn item_bounds_apply_only_to_arrays() {
+    let schema = json!({"minItems":1,"maxItems":2});
+    assert!(accepts(&schema, &json!(null)));
+    assert!(accepts(&schema, &json!([1])));
+    assert!(accepts(&schema, &json!([1, 2])));
+    assert!(!accepts(&schema, &json!([])));
+    assert!(!accepts(&schema, &json!([1, 2, 3])));
+}
+
+#[test]
+fn envelope_requires_three_decimal_components() {
+    for (version, valid) in [
+        ("0.12.3", true),
+        ("1.2", false),
+        ("1..2", false),
+        ("1.2.x", false),
+    ] {
+        let envelope = json!({"schema_version":version,"data":{}});
+        assert_eq!(schema_accepts("envelope", &envelope), valid, "{version}");
+    }
+}
+
+#[test]
+fn create_deadline_requires_a_calendar_date_or_null() {
+    assert!(schema_accepts(
+        "bug-create-input",
+        &json!({"deadline":"2024-02-29"})
+    ));
+    assert!(schema_accepts(
+        "bug-create-input",
+        &json!({"deadline":null})
+    ));
+    assert!(!schema_accepts(
+        "bug-create-input",
+        &json!({"deadline":"2025-02-29"})
+    ));
+}
+
+const VERSION_PATTERN: &str = r"^\d+\.\d+\.\d+$";
+
+/// Visit schema positions independently of which branches the fixtures exercise.
+/// Property names and literal objects inside examples, const and enum are data.
+fn assert_supported_keywords(name: &str, schema: &Value) {
+    for (keyword, argument) in schema.as_object().unwrap() {
+        match keyword.as_str() {
+            "properties" | "$defs" => {
+                for child in argument.as_object().unwrap().values() {
+                    assert_supported_keywords(name, child);
+                }
+            }
+            "allOf" | "oneOf" => {
+                for child in argument.as_array().unwrap() {
+                    assert_supported_keywords(name, child);
+                }
+            }
+            "items" | "if" | "then" | "else" => assert_supported_keywords(name, argument),
+            "additionalProperties" => assert!(
+                argument.is_boolean(),
+                "{name}: unsupported additionalProperties {argument}"
+            ),
+            "pattern" => assert_eq!(argument, VERSION_PATTERN, "{name}: unsupported pattern"),
+            "format" => assert_eq!(argument, "date", "{name}: unsupported format"),
+            "$id" | "$schema" | "title" | "description" | "examples" | "$ref" | "type"
+            | "const" | "enum" | "minimum" | "maximum" | "minLength" | "minItems" | "maxItems"
+            | "required" => {}
+            other => panic!("{name}: unsupported schema keyword '{other}'"),
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "dry-run-result: unsupported schema keyword 'future'")]
+fn rejects_unknown_keyword_in_unused_branch() {
+    let mut schema = schema_for("dry-run-result");
+    schema["allOf"][0]["else"] = json!({"items":{"future":1}});
+    assert_supported_keywords("dry-run-result", &schema);
 }
 
 fn value_matches_schema(schema: &Value, value: &Value, root: &Value) -> bool {
-    if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
-        return reference_matches_schema(reference, value, root);
+    let matches = |child: &Value| value_matches_schema(child, value, root);
+    if let Some(reference) = schema.get("$ref") {
+        if !reference_matches_schema(reference.as_str().unwrap(), value, root) {
+            return false;
+        }
     }
-    if let Some(one_of) = schema.get("oneOf").and_then(Value::as_array) {
-        return one_of
-            .iter()
-            .filter(|variant| value_matches_schema(variant, value, root))
-            .count()
-            == 1;
+    if let Some(variants) = schema.get("oneOf").and_then(Value::as_array) {
+        if variants.iter().filter(|variant| matches(variant)).count() != 1 {
+            return false;
+        }
+    }
+    if let Some(members) = schema.get("allOf").and_then(Value::as_array) {
+        if !members.iter().all(matches) {
+            return false;
+        }
+    }
+    if let Some(condition) = schema.get("if") {
+        let branch = if matches(condition) { "then" } else { "else" };
+        if !schema.get(branch).is_none_or(matches) {
+            return false;
+        }
     }
     scalar_constraints_match(schema, value)
         && array_constraints_match(schema, value, root)
@@ -163,6 +280,23 @@ fn value_matches_primitive_type(kind: &Value, value: &Value) -> bool {
     }
 }
 
+fn string_constraints_match(schema: &Value, text: &str) -> bool {
+    if schema.get("format").is_some() && crate::validation::parse_date_only(text, "date").is_err() {
+        return false;
+    }
+    if schema.get("pattern").is_some() {
+        let mut parts = text.split('.');
+        let decimal = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        if !(0..3).all(|_| parts.next().is_some_and(decimal)) || parts.next().is_some() {
+            return false;
+        }
+    }
+    schema
+        .get("minLength")
+        .and_then(Value::as_u64)
+        .is_none_or(|minimum| text.chars().count() as u64 >= minimum)
+}
+
 fn scalar_constraints_match(schema: &Value, value: &Value) -> bool {
     if schema
         .get("const")
@@ -183,12 +317,11 @@ fn scalar_constraints_match(schema: &Value, value: &Value) -> bool {
     if !right_type {
         return false;
     }
-    if let Some(text) = value.as_str() {
-        if let Some(minimum) = schema.get("minLength").and_then(Value::as_u64) {
-            if text.chars().count() < usize::try_from(minimum).unwrap() {
-                return false;
-            }
-        }
+    if value
+        .as_str()
+        .is_some_and(|text| !string_constraints_match(schema, text))
+    {
+        return false;
     }
     if let Some(number) = value
         .as_i64()
@@ -211,16 +344,23 @@ fn scalar_constraints_match(schema: &Value, value: &Value) -> bool {
 }
 
 fn array_constraints_match(schema: &Value, value: &Value, root: &Value) -> bool {
-    if let Some(items) = schema.get("items") {
-        if !value.as_array().is_none_or(|values| {
+    let Some(values) = value.as_array() else {
+        return true;
+    };
+    let len = values.len() as u64;
+    schema
+        .get("minItems")
+        .and_then(Value::as_u64)
+        .is_none_or(|min| len >= min)
+        && schema
+            .get("maxItems")
+            .and_then(Value::as_u64)
+            .is_none_or(|max| len <= max)
+        && schema.get("items").is_none_or(|items| {
             values
                 .iter()
                 .all(|item| value_matches_schema(items, item, root))
-        }) {
-            return false;
-        }
-    }
-    true
+        })
 }
 
 fn object_constraints_match(schema: &Value, value: &Value, root: &Value) -> bool {
@@ -400,7 +540,6 @@ fn bug_adjacency_maximal_success_conforms() {
     };
     let value = to_value(&result);
     assert_conforms("bug-adjacency", &value);
-    assert!(schema_accepts("bug-adjacency", &value));
 }
 
 #[test]
@@ -594,11 +733,6 @@ fn attachment_download_batch_result_conforms() {
     let value = to_value(&result);
     assert_conforms("attachment-download-batch-result", &value);
 
-    // `assert_conforms` only checks top-level keys; it cannot see the nested
-    // per-bug and per-attachment shapes or the `status` enum. `schema_accepts`
-    // walks nested items and is what binds them.
-    assert!(schema_accepts("attachment-download-batch-result", &value));
-
     let mut missing_attachment_id = value.clone();
     missing_attachment_id["attachment_results"] = json!([{"status": "ok"}]);
     assert!(!schema_accepts(
@@ -632,11 +766,6 @@ fn attachment_upload_batch_result_conforms() {
     );
     let value = to_value(&result);
     assert_conforms("attachment-upload-batch-result", &value);
-
-    // `assert_conforms` only checks top-level keys; it cannot see the
-    // bug-to-attachment pairing inside `uploaded[]`/`failed[]` or the `step`
-    // enum. `schema_accepts` walks nested items and is what binds them.
-    assert!(schema_accepts("attachment-upload-batch-result", &value));
 
     let mut missing_attachment_id = value.clone();
     missing_attachment_id["uploaded"] = json!([{"bug_id": 1}]);
@@ -730,16 +859,6 @@ async fn external_bug_previews() -> Vec<Value> {
 async fn external_bug_dry_run_previews_conform() {
     for preview in external_bug_previews().await {
         assert_conforms("dry-run-result", &preview);
-        assert!(schema_accepts("dry-run-result", &preview), "{preview}");
-        let changes_schema = json!({"$ref": "#/$defs/external_bug_changes"});
-        assert!(
-            value_matches_schema(
-                &changes_schema,
-                &preview["changes"],
-                &schema_for("dry-run-result")
-            ),
-            "{preview}"
-        );
     }
 }
 
@@ -772,25 +891,19 @@ fn external_bug_changes_variants_are_closed() {
     assert!(!accepts(json!("Remove(RemoveExternalBugArgs { id: 42 })")));
 }
 
-/// The internal checker does not evaluate `allOf`/`if`/`then`, so pin the conditional that
-/// binds the closed `changes` variants and the single target ID to `external_bug`.
-#[test]
-fn external_bug_conditional_is_wired() {
-    let schema = schema_for("dry-run-result");
-    let branch = &schema["allOf"][0];
-    assert_eq!(
-        branch["if"],
-        json!({"properties": {"resource": {"const": "external_bug"}}, "required": ["resource"]})
-    );
-    assert_eq!(
-        branch["then"],
-        json!({"properties": {
-            "action": {"const": "dry-run"},
-            "ids": {"minItems": 1, "maxItems": 1},
-            "changes": {"$ref": "#/$defs/external_bug_changes"}
-        }})
-    );
-    assert_eq!(schema["allOf"].as_array().map(Vec::len), Some(1));
+#[tokio::test]
+async fn external_bug_preview_rejects_invalid_fields() {
+    let preview = &external_bug_previews().await[0];
+    for (field, invalid) in [
+        ("ids", json!([])),
+        ("ids", json!([42, 43])),
+        ("action", json!("updated")),
+        ("changes", json!({})),
+    ] {
+        let mut changed = preview.clone();
+        changed[field] = invalid;
+        assert!(!schema_accepts("dry-run-result", &changed), "{changed}");
+    }
 }
 
 #[test]
@@ -808,15 +921,203 @@ fn dry_run_result_schema_allows_admin_resources() {
     }
 }
 
+async fn mutation_data(config: &std::path::Path, args: &[&str]) -> Value {
+    use clap::Parser;
+    let cli = crate::cli::Cli::try_parse_from(
+        ["bzr", "--json", "--config", config.to_str().unwrap()]
+            .into_iter()
+            .chain(args.iter().copied()),
+    )
+    .unwrap();
+    let mut io = CapturedIo::new();
+    crate::dispatch(&cli, crate::types::OutputFormat::Json, &mut io.writers())
+        .await
+        .unwrap();
+    crate::test_helpers::json_envelope_data(io.out_str())
+}
+
+async fn extension_server() -> (wiremock::MockServer, tempfile::TempDir, std::path::PathBuf) {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, ResponseTemplate};
+
+    let env = crate::test_helpers::setup_isolated_env().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/extensions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "extensions": {"ExternalBugs": {}, "RedHat": {}}
+        })))
+        .mount(&env.0)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(concat!(
+            "<?xml version=\"1.0\"?><methodResponse><params><param>",
+            "<value><struct/></value></param></params></methodResponse>"
+        )))
+        .mount(&env.0)
+        .await;
+    env
+}
+
+#[tokio::test]
+async fn mutation_schema_external_bug_successes() {
+    let (_server, _tmp, config) = extension_server().await;
+    for (verb, action) in [
+        ("add", "created"),
+        ("update", "updated"),
+        ("remove", "removed"),
+    ] {
+        let mut args = vec![
+            "bug",
+            "external-bug",
+            verb,
+            "42",
+            "--tracker",
+            "7",
+            "--external-id",
+            "EXT-1",
+        ];
+        if verb != "remove" {
+            args.extend(["--status", "NEW", "--description", "linked"]);
+        }
+        let mut data = mutation_data(&config, &args).await;
+        assert_eq!(data["action"], action);
+        assert_eq!(data["bug_id"], 42);
+        assert_eq!(data["tracker_id"], 7);
+        assert_eq!(data["external_id"], "EXT-1");
+        assert_resource_conforms("external-bug-result", &data);
+        data["tracker_id"] = json!(0);
+        assert!(!schema_accepts("external-bug-result", &data));
+    }
+}
+
+#[tokio::test]
+async fn mutation_schema_component_success() {
+    let (_server, _tmp, config) = extension_server().await;
+    let data = mutation_data(
+        &config,
+        &[
+            "component",
+            "update",
+            "--product",
+            "Widget",
+            "--component",
+            "Core",
+            "--description",
+            "new",
+        ],
+    )
+    .await;
+    assert_resource_conforms("component-update-result", &data);
+    assert_eq!(data["product"], "Widget");
+    assert_eq!(data["component"], "Core");
+}
+
+#[tokio::test]
+async fn mutation_schema_component_preview() {
+    let (_tmp, config) = crate::test_helpers::setup_empty_isolated_env();
+    let mut data = mutation_data(
+        &config,
+        &[
+            "--dry-run",
+            "component",
+            "update",
+            "--product",
+            "Widget",
+            "--component",
+            "Core",
+            "--is-active",
+            "false",
+        ],
+    )
+    .await;
+    let schema = "component-update-dry-run-result";
+    assert_resource_conforms(schema, &data);
+    assert_eq!(
+        data["changes"],
+        json!({
+            "description": null, "default_assignee": null, "is_active": false
+        })
+    );
+    let text = mutation_data(
+        &config,
+        &[
+            "--dry-run",
+            "component",
+            "update",
+            "--product",
+            "Widget",
+            "--component",
+            "Core",
+            "--description",
+            "new",
+            "--default-assignee",
+            "owner@example.test",
+        ],
+    )
+    .await;
+    assert_resource_conforms(schema, &text);
+    assert_eq!(
+        text["changes"],
+        json!({
+            "description": "new", "default_assignee": "owner@example.test", "is_active": null
+        })
+    );
+    data["changes"]["extra"] = json!(true);
+    assert!(!schema_accepts(schema, &data));
+}
+
+#[tokio::test]
+async fn mutation_schema_batch_previews() {
+    let (tmp, config) = crate::test_helpers::setup_empty_isolated_env();
+    let input = tmp.path().join("batch.json");
+    let schema = "batch-bug-dry-run-result";
+    for (verb, items, ids) in [
+        (
+            "create",
+            json!([{"product": "P", "component": "C", "summary": "new"}]),
+            json!([]),
+        ),
+        (
+            "update",
+            json!([{"id": 9, "summary": "a"}, {"id": 2, "summary": "b"}]),
+            json!([9, 2]),
+        ),
+    ] {
+        std::fs::write(&input, items.to_string()).unwrap();
+        let mut data = mutation_data(
+            &config,
+            &[
+                "--dry-run",
+                "bug",
+                verb,
+                "--from-json",
+                input.to_str().unwrap(),
+            ],
+        )
+        .await;
+        assert_resource_conforms(schema, &data);
+        assert_eq!(data["ids"], ids);
+        let changes = data["changes"].as_array().unwrap();
+        assert_eq!(changes.len(), items.as_array().unwrap().len());
+        for (i, change) in changes.iter().enumerate() {
+            assert_eq!(change["summary"], items[i]["summary"]);
+        }
+        data["changes"][0] = json!("bad");
+        assert!(!schema_accepts(schema, &data));
+    }
+    assert_eq!(schema_for(schema)["properties"]["changes"]["minItems"], 1);
+}
+
+#[test]
+fn mutation_schema_version() {
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.1");
+}
+
 // ── Resource object types ────────────────────────────────────────────
 
 fn assert_resource_conforms(name: &str, resource: &impl serde::Serialize) {
-    let value = to_value(resource);
-    assert_conforms(name, &value);
-    assert!(
-        schema_accepts(name, &value),
-        "{name} schema rejected {value}"
-    );
+    assert_conforms(name, &to_value(resource));
 }
 
 #[test]
@@ -1052,8 +1353,7 @@ fn field_name_conforms() {
     assert_conforms("field-name", &to_value(&row));
 }
 
-/// `assert_conforms` checks top-level keys only, so it never looks at the
-/// `source` enum. Pin the published values against the Rust spellings directly.
+/// A single sample cannot exercise all permitted source values.
 #[test]
 fn field_name_source_enum_is_closed() {
     let schema = schema_for("field-name");
@@ -1252,6 +1552,7 @@ fn every_schema_is_wellformed_and_named_draft_2020_12() {
         checked += 1;
         let schema: Value =
             serde_json::from_str(body).unwrap_or_else(|e| panic!("{name}: invalid JSON: {e}"));
+        assert_supported_keywords(name, &schema);
         assert_eq!(
             schema.get("$schema").and_then(Value::as_str),
             Some("https://json-schema.org/draft/2020-12/schema"),

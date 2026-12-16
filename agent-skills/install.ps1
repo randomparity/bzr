@@ -794,6 +794,40 @@ function Install-Skill {
     return $true
 }
 
+function Invoke-WithDestinationLock {
+    param([string]$DestPath, [scriptblock]$Operation)
+
+    # No pid. Both POSIX and Rust refuse a missing pid (ADR 0164).
+    $lockPath = Join-Path $DestPath '.bzr-skill.lock'
+    $ownerPath = Join-Path $lockPath ([Guid]::NewGuid())
+    try {
+        New-ReplacementWorkspace $lockPath
+    } catch {
+        Write-InstallError "cannot reserve destination lock '$lockPath': $_"
+        $script:Failed = $true
+        return
+    }
+    try {
+        [void][IO.Directory]::CreateDirectory($ownerPath)
+    } catch {
+        $cause = $_
+        try { [IO.Directory]::Delete($lockPath) }
+        catch { throw "cannot mark destination lock '$lockPath': $cause. Cleanup failed: $_" }
+        throw "cannot mark destination lock '$lockPath': $cause"
+    }
+
+    try {
+        & $Operation
+    } finally {
+        try {
+            [IO.Directory]::Delete($ownerPath)
+            [IO.Directory]::Delete($lockPath)
+        } catch {
+            throw "cannot release destination lock '$lockPath': $_. Inspect the contents."
+        }
+    }
+}
+
 function Invoke-Install {
     param([string[]]$Dests)
 
@@ -823,12 +857,14 @@ function Invoke-Install {
             }
         }
 
-        foreach ($s in $skills) {
-            if (Install-Skill $s $dest) {
-                Write-Output "install: ok   $s -> $dest"
-            } else {
-                Write-Output "install: failed $s -> $dest"
-                $script:Failed = $true
+        Invoke-WithDestinationLock $destPath {
+            foreach ($s in $skills) {
+                if (Install-Skill $s $dest) {
+                    Write-Output "install: ok   $s -> $dest"
+                } else {
+                    Write-Output "install: failed $s -> $dest"
+                    $script:Failed = $true
+                }
             }
         }
     }
@@ -875,8 +911,12 @@ function Invoke-Uninstall {
     foreach ($dest in $Dests) {
         Assert-NoSymlinkPath $dest
 
-        foreach ($s in Get-DiscoveredSkills $dest) {
-            Remove-OwnedSkill $dest $s
+        if (-not (Test-Path -LiteralPath $dest -PathType Container)) { continue }
+        $destPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dest)
+        Invoke-WithDestinationLock $destPath {
+            foreach ($s in Get-DiscoveredSkills $dest) {
+                Remove-OwnedSkill $dest $s
+            }
         }
     }
 }

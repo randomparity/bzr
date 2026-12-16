@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/component-update-result.json",
+  "title": "ComponentUpdateResult",
+  "description": "Successful component update identified by product and component.",
+  "type": "object",
+  "properties": {
+    "resource": { "const": "component" },
+    "product": { "type": "string", "minLength": 1 },
+    "component": { "type": "string", "minLength": 1 },
+    "action": { "const": "updated" }
+  },
+  "required": ["resource", "product", "component", "action"],
+  "additionalProperties": false
+}

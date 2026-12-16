@@ -116,7 +116,8 @@ pub(super) async fn run_sub_steps(
         if let Err(e) = client.upload_attachment(&attachment).await {
             let _ = writeln!(
                 w.err,
-                "warning: created bug #{bug_id} but failed to upload attachment '{file}': {}",
+                "warning: created bug #{bug_id} but failed to upload attachment '{}': {}",
+                escape_terminal_controls(&file),
                 escape_terminal_controls(&e.to_string())
             );
             failures.push(SubStepFailure::attachment(file, e.to_string()));

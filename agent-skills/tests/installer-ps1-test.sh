@@ -19,6 +19,8 @@ trap 'rm -r "$fx"' EXIT
 trap 'exit 1' HUP INT TERM
 unset BZR_SKILL_REF BZR_SKILL_TARBALL_URL
 pwsh_bin=$(command -v pwsh)
+pwsh -NoProfile -File "$HERE/destination-lock.ps1" -Root "$fx" \
+  -Binary "${BZR_BIN:-$HERE/../../target/debug/bzr}" -ShellPath "$pwsh_bin"
 mkdir "$fx/native-tools"
 for tool in mkdir id stat; do
   ln -s "$(command -v "$tool")" "$fx/native-tools/$tool"
@@ -29,6 +31,30 @@ run_ps() {
   BZR_SKILL_DEST_ROOT="$1" pwsh -NoProfile -File "$PS1" -Agent standard \
     >"$fx/output" 2>"$fx/error" || PS_RC=$?
 }
+
+# Exercise a failing Linux workspace check after the destination lock succeeds.
+if [ "$(uname -s)" = Linux ]; then
+  mkdir "$fx/fail-stage"
+  cat >"$fx/fail-stage/stat" <<'STUB'
+#!/bin/sh
+set -eu
+case "${4-}" in
+*/.bzr-skill.bzr-reference.*)
+  printf 'fixture\n' >"$4/keep"
+  exit 1
+  ;;
+esac
+exec "$REAL_STAT" "$@"
+STUB
+  chmod 700 "$fx/fail-stage/stat"
+  root="$fx/linux-stage"
+  REAL_STAT=$(command -v stat) PATH="$fx/fail-stage:$PATH" run_ps "$root"
+  assert_eq "Linux staging fault fails" 1 "$PS_RC"
+  dest="$root/.agents/skills"
+  assert_no_path "failed staging releases its lock" "$dest/.bzr-skill.lock"
+  set -- "$dest"/.bzr-skill.bzr-reference.*/keep
+  assert_eq "failed staging preserves foreign bytes" fixture "$(cat "$1")"
+fi
 
 root="$fx/clean"
 run_ps "$root"
@@ -44,6 +70,29 @@ done | LC_ALL=C sort)
 assert_eq "ps1 checkout install matches payload directories" "$expected" "$installed"
 assert_eq "ps1 checkout install omits each skill's tests directory" "" \
   "$(find "$root/.agents/skills" -mindepth 2 -maxdepth 2 -name tests -print)"
+
+# A literal newline and glob must not split or expand into other destinations.
+spaced="$fx/team
+project[1]"
+mv "$root" "$spaced"
+root=$spaced
+
+# Reveal the PowerShell tree only when POSIX takes its second destination lock.
+mkdir -p "$root/.claude/skills" "$root/.agents/skills/.bzr-skill.lock" "$fx/reveal"
+mv "$root/.agents" "$root/pending"
+cat >"$fx/reveal/mkdir" <<'STUB'
+#!/bin/sh
+set -eu
+mv "$BZR_SKILL_DEST_ROOT/pending" "$BZR_SKILL_DEST_ROOT/.agents"
+exec "$REAL_MKDIR" "$@"
+STUB
+chmod 700 "$fx/reveal/mkdir"
+(
+  cd "$fx"
+  REAL_MKDIR=$(command -v mkdir) PATH="$fx/reveal:$PATH" BZR_SKILL_DEST_ROOT="$root" \
+    sh "$HERE/../install.sh" --agent all --uninstall
+)
+assert_file "uninstall skips the unreserved tree" "$root/.agents/skills/bzr-reference/SKILL.md"
 
 root="$fx/foreign"
 mkdir -p "$root/.agents/skills/bzr-reference"

@@ -185,6 +185,21 @@ if assert_success; then
     fi
 fi
 
+test_begin "bug-create-upload-warning" "Rejected uploads escape filenames only on stderr"
+_CA_NAME=$'trace\nline.log'
+cp "$_CA_FILE" "$_FJ/$_CA_NAME"
+# Invalid MIME type makes Bugzilla reject the upload after creating the bug.
+jq --arg file "$_FJ/$_CA_NAME" \
+    '.attachments = [{file: $file, description: "trace", content_type: "invalid"}]' \
+    "$_FJ/compound.json" >"$_FJ/rejected-upload.json"
+run_bzr bug create --from-json "$_FJ/rejected-upload.json"
+if assert_exit_code 11 && assert_json '.failed[0].step' attachment &&
+    assert_json '.failed[0].file' "$_CA_NAME" &&
+    assert_stderr_contains "failed to upload attachment 'trace\\\\nline.log'"; then
+    test_pass
+fi
+unset _CA_NAME
+
 test_begin "bug-create-with-comment-empty-body-exits-7" "bug create --with-comment empty body exits 7"
 run_bzr bug create "${_CF[@]}" --summary "empty compound comment" --with-comment "   "
 if assert_exit_code 7; then test_pass; fi

@@ -4,6 +4,8 @@
 
 Accepted (operator accepted the compatibility change on #1074, 2026-12-08)
 
+> **Superseded by [0171](0171-editor-utf8.md)** (2026-12-15) for non-Unicode `EDITOR` only.
+
 ## Context
 
 `bzr comment add` and `bzr bug create` open `$EDITOR` (or `vi` when it is unset). bzr passes

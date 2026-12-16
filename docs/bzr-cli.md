@@ -87,7 +87,7 @@ Agent note: at an interactive TTY, `bzr` defaults to table output. For agent wor
 | `NO_COLOR` | Disables stdout color when present at any value (`colored` crate behavior), unless `CLICOLOR_FORCE=1` is also set, which outranks it. Suppresses stderr tracing color only when non-empty, so `NO_COLOR=` leaves it on, per the no-color.org convention `tracing-subscriber` follows. |
 | `CLICOLOR` | Set to `0` to disable stdout color (standard convention respected by the `colored` crate). Does not affect the stderr diagnostic stream. |
 | `CLICOLOR_FORCE` | Set to `1` to force stdout color, outranking both `CLICOLOR=0` and `NO_COLOR`. It has no effect once stdout is redirected, because bzr disables color for a non-TTY stdout first, and it does not affect the stderr diagnostic stream. |
-| `EDITOR` | Editor for `comment add` and `bug create` at a terminal; `vi` when unset. bzr splits the value into a program and arguments itself, without a shell and without expanding `$VAR`, `%VAR%`, `~` or globs. On Unix it uses POSIX quoting (`'...'`, `"..."`, backslash); on Windows it uses the C runtime rules (`"..."`, backslashes before a quote). Quote a program path that contains spaces: `'/opt/My Editor/edit' --wait` on Unix, `"C:\Program Files\Ed\ed.exe" -n` on Windows; an unquoted spaced path runs only its first word, so it usually fails to launch (exit 6) with a quoting hint, or runs a different program if that first word names one. On Windows a bare program name is looked up only as `<name>.exe`, so name `.cmd`/`.bat` editors with their extension (`code.cmd --wait`). The draft path is appended as the last argument. An unterminated quote, a trailing unescaped backslash (Unix), or an empty program exits 7. |
+| `EDITOR` | Editor for `comment add` and `bug create` at a terminal. Only an unset `EDITOR` falls back to `vi`. If the value is not valid UTF-8, bzr exits 7 without printing it or launching an editor. bzr splits the value into a program and arguments itself, without a shell and without expanding `$VAR`, `%VAR%`, `~` or globs. On Unix it uses POSIX quoting (`'...'`, `"..."`, backslash); on Windows it uses the C runtime rules (`"..."`, backslashes before a quote). Quote a program path that contains spaces: `'/opt/My Editor/edit' --wait` on Unix, `"C:\Program Files\Ed\ed.exe" -n` on Windows; an unquoted spaced path runs only its first word, so it usually fails to launch (exit 6) with a quoting hint, or runs a different program if that first word names one. On Windows a bare program name is looked up only as `<name>.exe`, so name `.cmd`/`.bat` editors with their extension (`code.cmd --wait`). The draft path is appended as the last argument. An unterminated quote, a trailing unescaped backslash (Unix), or an empty program exits 7. |
 | `RUST_LOG` | Override log verbosity (e.g. `bzr=debug`). |
 
 ## Exit Codes
@@ -735,11 +735,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.0` envelope contains a closed result object:
+Under `--json`, the usual `4.0.1` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.0",
+  "schema_version": "4.0.1",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -2949,12 +2949,28 @@ mutation/result envelopes `action-result`, `batch-result`,
 `batch-create-result`, `compound-create-result`, `multi-bug-view`, `tag-result`,
 `membership-result`, `count-result`, `download-result`, `upload-result`,
 `attachment-download-batch-result`, `attachment-upload-batch-result`,
-`config-result`, `search-result`, `dry-run-result`, `error`; and the structured
-input contracts
+`config-result`, `search-result`, `dry-run-result`, `batch-bug-dry-run-result`,
+`external-bug-result`, `component-update-result`, `component-update-dry-run-result`,
+`error` and the structured input contracts
 `bug-create-input`, `bug-update-input`, `product-create-input`,
 `product-update-input`, `component-create-input`,
 `user-create-input`, `user-update-input`, `group-create-input`,
 `group-update-input`.
+
+For these commands, validate the `data` field of a `--json` response against the
+schema for the operation and input shape.
+
+| Command | Schema | Identifiers |
+| --- | --- | --- |
+| `bug external-bug` (all verbs) | `external-bug-result` | `bug_id`, `tracker_id`, `external_id` |
+| Same commands with `--dry-run` | `dry-run-result` | One bug ID in `ids` |
+| `component update` | `component-update-result` | `product` and `component` |
+| `component update --dry-run` | `component-update-dry-run-result` | `product` and `component` |
+| `bug create --from-json` array with `--dry-run` | `batch-bug-dry-run-result` | Empty `ids` |
+| `bug update --from-json` array with `--dry-run` | `batch-bug-dry-run-result` | Ordered `ids` |
+
+The batch previews carry an array of objects in `changes`, even for a one-item array.
+Object inputs keep the `dry-run-result` schema with a single `changes` object.
 
 ---
 
@@ -2979,8 +2995,9 @@ error can shorten a hyphenated name such as `needs-info` to `needs-([REDACTED])`
 JSON and NDJSON errors use the same display
 in `error.value` and identify the field as `flags`.
 
-You can repeat `--flag` to set multiple flags on `bzr bug create`, `bzr bug update`,
-`bzr attachment upload`, and `bzr attachment update`.
+You can repeat `--flag` to set multiple flags on `bzr bug create`, `bzr bug clone`,
+`bzr bug update`, `bzr attachment upload`, and `bzr attachment update`. You can also
+repeat `--flag` to set defaults with `bzr template save` and `bzr template update`.
 
 ---
 
@@ -2992,7 +3009,7 @@ Every pretty `--json` response is wrapped in a stable envelope:
 
 ```json
 {
-  "schema_version": "4.0.0",
+  "schema_version": "4.0.1",
   "data": <the command's payload>
 }
 ```
@@ -3007,7 +3024,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 ```
 
 `--json` error output carries the version too, beside an `error` object:
-`{"schema_version":"4.0.0","error":{"type":...,"message":...,"exit_code":...}}`.
+`{"schema_version":"4.0.1","error":{"type":...,"message":...,"exit_code":...}}`.
 
 Two outputs are deliberately **not** enveloped:
 

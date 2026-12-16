@@ -89,7 +89,20 @@ aside. The marker must be a regular file of at most 16 KiB with unique
 and nonempty `source-version` and `source-commit`. Both scripts require printable
 ASCII fields. They accept LF or CRLF and an optional leading UTF-8 BOM.
 
-Run one installer at a time per destination. If a marker is missing or invalid,
+POSIX and PowerShell reserve `.bzr-skill.lock` per destination during
+installation and uninstall. Both refuse an existing lock even with force.
+If a lock blocks installation, wait for active installers to finish and retry.
+If a lock remains after an interruption or a cleanup error, pause other
+installs and confirm no installer is using that destination. Inspect the lock
+and its contents. Leave uncertain locks, unfamiliar files and links untouched.
+After independently confirming abandonment, move a legacy `pid` file to a
+safe, unused path. A PID alone cannot establish ownership. Use `rmdir` on
+the empty owner directory if present, then on the empty lock directory.
+Run installers sequentially when mixing POSIX and the
+binary or when another lock handoff or recovery is in progress. PowerShell
+coordinates with one peer at a time.
+
+If a marker is missing or invalid,
 inspect the existing directory before using `--force` or `-Force` to replace it.
 Force skips marker contents and still requires a known directory and marker
 metadata. An unreadable marker without force stops replacement. If reading fails

@@ -12,8 +12,9 @@ DEST_ROOT="${BZR_SKILL_DEST_ROOT:-$HOME}"
 AGENTS_DIR="$DEST_ROOT/.agents/skills"
 CLAUDE_DIR="$DEST_ROOT/.claude/skills"
 TMP_FETCH_DIR=""
-AGENTS_LOCK_HELD=0
-CLAUDE_LOCK_HELD=0
+AGENTS_MARKER=""
+CLAUDE_MARKER=""
+LOCK_HELP="wait for installers to finish, then inspect the lock before manual recovery"
 SOURCE_COMMIT_OVERRIDE=""
 MOUNT_TABLE=/proc/self/mountinfo
 
@@ -214,19 +215,15 @@ discovered_skills() {
 }
 
 cleanup() {
-  [ -n "$TMP_FETCH_DIR" ] && rm -rf "$TMP_FETCH_DIR"
-  if [ "$AGENTS_LOCK_HELD" -eq 1 ]; then release_lock "$AGENTS_DIR"; fi
-  if [ "$CLAUDE_LOCK_HELD" -eq 1 ]; then release_lock "$CLAUDE_DIR"; fi
-}
-
-# Echo the destination dir(s) for the chosen agent, one per line.
-resolve_destinations() {
-  case "$1" in
-  standard | bob | codex) printf '%s\n' "$AGENTS_DIR" ;;
-  claude) printf '%s\n' "$CLAUDE_DIR" ;;
-  all) printf '%s\n%s\n' "$AGENTS_DIR" "$CLAUDE_DIR" ;;
-  *) return 1 ;;
-  esac
+  cleanup_rc=$?
+  if [ -n "$AGENTS_MARKER" ]; then
+    release_lock "$AGENTS_MARKER" "$AGENTS_LOCK_ID" "$AGENTS_MARKER_ID" || cleanup_rc=1
+  fi
+  if [ -n "$CLAUDE_MARKER" ]; then
+    release_lock "$CLAUDE_MARKER" "$CLAUDE_LOCK_ID" "$CLAUDE_MARKER_ID" || cleanup_rc=1
+  fi
+  if [ -n "$TMP_FETCH_DIR" ]; then rm -rf "$TMP_FETCH_DIR" || cleanup_rc=1; fi
+  exit "$cleanup_rc"
 }
 
 parse_args() {
@@ -696,28 +693,53 @@ reject_symlink_path() {
   done
 }
 
+directory_identity() {
+  [ ! -L "$1" ] && [ -d "$1" ] || return 1
+  if stat -c %d / >/dev/null 2>&1; then
+    stat -c '%d:%i' -- "$1"
+  else
+    stat -f '%d:%i' -- "$1"
+  fi
+}
+
 acquire_lock() {
-  # $1 = destination dir. Lock dir: $1/.bzr-skill.lock
   lockdir="$1/.bzr-skill.lock"
   ensure_dir "$1"
-  if ! mkdir "$lockdir" 2>/dev/null; then
-    # An empty pid is treated as live (fail-closed).
-    holder=$(cat "$lockdir/pid" 2>/dev/null || echo "")
-    if [ -z "$holder" ] || kill -0 "$holder" 2>/dev/null; then
-      die "destination locked ($lockdir); remove it if stale"
-    fi
-    rm -rf "$lockdir"
-    mkdir "$lockdir" 2>/dev/null || die "could not acquire lock $lockdir"
+  mkdir "$lockdir" 2>/dev/null ||
+    die "destination locked or unavailable ($lockdir); $LOCK_HELP"
+
+  # Rust may reclaim an unlocked PID. Match PowerShell's PID-free reservation.
+  if ! lock_id=$(directory_identity "$lockdir") ||
+    ! marker=$(mktemp -d "$lockdir/owner.XXXXXXXXXX") ||
+    ! marker_id=$(directory_identity "$marker"); then
+    die "cannot establish ownership of $lockdir; $LOCK_HELP"
   fi
   case "$1" in
-  "$AGENTS_DIR") AGENTS_LOCK_HELD=1 ;;
-  "$CLAUDE_DIR") CLAUDE_LOCK_HELD=1 ;;
+  "$AGENTS_DIR")
+    AGENTS_LOCK_ID=$lock_id
+    AGENTS_MARKER_ID=$marker_id
+    AGENTS_MARKER=$marker
+    ;;
+  "$CLAUDE_DIR")
+    CLAUDE_LOCK_ID=$lock_id
+    CLAUDE_MARKER_ID=$marker_id
+    CLAUDE_MARKER=$marker
+    ;;
   esac
-  printf '%s\n' "$$" >"$lockdir/pid"
+}
+
+same_directory() {
+  current_id=$(directory_identity "$1") && [ "$current_id" = "$2" ]
 }
 
 release_lock() {
-  rm -rf "$1/.bzr-skill.lock"
+  lockdir=${1%/*}
+  if same_directory "$lockdir" "$2" && same_directory "$1" "$3" &&
+    rmdir "$1" && same_directory "$lockdir" "$2" && rmdir "$lockdir"; then
+    return 0
+  fi
+  printf 'install: cannot release destination lock %s; %s\n' "$lockdir" "$LOCK_HELP" >&2
+  return 1
 }
 
 do_install() {
@@ -791,6 +813,11 @@ do_uninstall() {
     acquire_lock "$dest"
   done
   for dest in "$@"; do
+    # A destination absent during acquisition may now belong to another installer.
+    case "$dest" in
+    "$AGENTS_DIR") [ -n "$AGENTS_MARKER" ] || continue ;;
+    "$CLAUDE_DIR") [ -n "$CLAUDE_MARKER" ] || continue ;;
+    esac
     for s in $(discovered_skills "$dest"); do
       uninstall_skill "$s" "$dest" || rc=1
     done
@@ -830,36 +857,28 @@ do_list() {
 main() {
   parse_args "$@"
   case "$ACTION" in
-  install)
-    [ -n "$AGENT" ] || prompt_agent
-    dests=$(resolve_destinations "$AGENT") || die "unknown agent: $AGENT"
-    if [ "$DRY_RUN" -ne 1 ]; then probe_bzr; fi
-    trap cleanup EXIT
-    trap 'exit 1' INT TERM
-    resolve_skills_src
-    payload_skills
-    ;;
-  uninstall)
-    [ -n "$AGENT" ] || die "no --agent given (try --help)"
-    dests=$(resolve_destinations "$AGENT") || die "unknown agent: $AGENT"
-    trap cleanup EXIT
-    trap 'exit 1' INT TERM
-    ;;
-  list)
-    [ -n "$AGENT" ] || AGENT="all"
-    dests=$(resolve_destinations "$AGENT") || die "unknown agent: $AGENT"
-    ;;
+  install) [ -n "$AGENT" ] || prompt_agent ;;
+  uninstall) [ -n "$AGENT" ] || die "no --agent given (try --help)" ;;
+  list) [ -n "$AGENT" ] || AGENT="all" ;;
   *) die "action $ACTION not implemented yet" ;;
   esac
-  # Split the newline-separated dest list on newlines only, preserving spaces in paths.
-  oldifs=$IFS
-  IFS='
-'
-  # shellcheck disable=SC2086
-  set -- $dests
-  IFS=$oldifs
+  case "$AGENT" in
+  standard | bob | codex) set -- "$AGENTS_DIR" ;;
+  claude) set -- "$CLAUDE_DIR" ;;
+  all) set -- "$AGENTS_DIR" "$CLAUDE_DIR" ;;
+  *) die "unknown agent: $AGENT" ;;
+  esac
+  if [ "$ACTION" != list ]; then
+    trap cleanup EXIT
+    trap 'exit 1' INT TERM
+  fi
   case "$ACTION" in
-  install) do_install "$@" ;;
+  install)
+    if [ "$DRY_RUN" -ne 1 ]; then probe_bzr; fi
+    resolve_skills_src
+    payload_skills
+    do_install "$@"
+    ;;
   uninstall) do_uninstall "$@" ;;
   list) do_list "$@" ;;
   esac

@@ -101,26 +101,91 @@ assert_not_contains "refusal does not announce success" "$out" "ok   bzr-referen
 assert_file "later skills still install" "$dest/bzr-file-bug/SKILL.md"
 rm -rf "$root"
 
-# a held lock blocks a second run; stale (dead-pid) lock is broken
-root=$(newroot)
-ensure_lockdir="$root/.agents/skills/.bzr-skill.lock"
-mkdir -p "$ensure_lockdir"
-printf '999999\n' >"$ensure_lockdir/pid" # almost certainly-dead pid
-out=$(BZR_SKILL_DEST_ROOT="$root" "$INSTALL" --agent standard 2>&1) && rc=0 || rc=$?
-assert_eq "stale lock is broken, install proceeds" "0" "$rc"
-assert_file "install completed past stale lock" "$root/.agents/skills/bzr-reference/SKILL.md"
-rm -rf "$root"
+for holder in "$$" 999999 malformed; do
+  root=$(newroot)
+  lock="$root/.agents/skills/.bzr-skill.lock"
+  mkdir -p "$lock"
+  printf '%s\n' "$holder" >"$lock/pid"
+  if [ "$holder" = malformed ]; then printf 'mine\n' >"$lock/keep"; fi
+  out=$(BZR_SKILL_DEST_ROOT="$root" "$INSTALL" --agent standard --force 2>&1) && rc=0 || rc=$?
+  assert_eq "refuse existing PID $holder" 1 "$rc"
+  assert_contains "show lock path" "$out" "$lock"
+  assert_contains "explain recovery" "$out" "inspect the lock"
+  assert_eq "keep PID" "$holder" "$(cat "$lock/pid")"
+  if [ "$holder" = malformed ]; then
+    assert_eq "keep foreign file" mine "$(cat "$lock/keep")"
+  fi
+  assert_no_path "no installation" "$root/.agents/skills/bzr-reference"
+  rm -r "$root"
+done
 
-# a live lock (our own pid) blocks and reports
+# Change the first reservation as the installer takes its second lock.
 root=$(newroot)
-livelock="$root/.agents/skills/.bzr-skill.lock"
-mkdir -p "$livelock"
-printf '%s\n' "$$" >"$livelock/pid"
-out=$(BZR_SKILL_DEST_ROOT="$root" "$INSTALL" --agent standard 2>&1) && rc=0 || rc=$?
-assert_eq "live lock blocks" "1" "$rc"
-assert_contains "live lock message" "$out" "locked"
-assert_file "existing lock still has its pid" "$livelock/pid"
-rm -rf "$root"
+mkdir "$root/tools"
+cat >"$root/tools/mkdir" <<'STUB'
+#!/bin/sh
+set -eu
+if [ "$1" = "$BZR_SKILL_DEST_ROOT/.claude/skills/.bzr-skill.lock" ]; then
+  lock="$BZR_SKILL_DEST_ROOT/.agents/skills/.bzr-skill.lock"
+  case "$SCENARIO" in
+  replace)
+    mv "$lock" "$lock.old"
+    "$REAL_MKDIR" "$lock"
+    mv "$lock.old"/* "$lock/"
+    ;;
+  link)
+    mv "$lock" "$lock.old"
+    ln -s "$lock.old" "$lock"
+    ;;
+  marker)
+    for entry in "$lock"/*; do
+      mv "$entry" "$lock.old"
+      "$REAL_MKDIR" "$entry"
+    done
+    ;;
+  nested)
+    for entry in "$lock"/owner.*; do
+      if [ -d "$entry" ]; then printf 'mine\n' >"$entry/keep"; fi
+    done
+    ;;
+  foreign) printf 'mine\n' >"$lock/keep" ;;
+  esac
+fi
+exec "$REAL_MKDIR" "$@"
+STUB
+chmod +x "$root/tools/mkdir"
+for scenario in replace link marker nested foreign; do
+  project="$root/$scenario"
+  mkdir -p "$project/.agents/skills" "$project/.claude/skills"
+  lock="$project/.agents/skills/.bzr-skill.lock"
+  out=$(REAL_MKDIR=$(command -v mkdir) PATH="$root/tools:$PATH" SCENARIO="$scenario" \
+  BZR_SKILL_DEST_ROOT="$project" "$INSTALL" --agent all --uninstall 2>&1) && rc=0 || rc=$?
+  assert_eq "$scenario fails release" 1 "$rc"
+  assert_contains "$scenario reports retention" "$out" "cannot release destination lock"
+  assert_no_path "$scenario releases Claude" "$project/.claude/skills/.bzr-skill.lock"
+  if [ "$scenario" = nested ]; then
+    assert_eq "preserve marker contents" mine "$(cat "$lock"/owner.*/keep)"
+  elif [ "$scenario" = foreign ]; then
+    assert_eq "preserve foreign bytes" mine "$(cat "$lock/keep")"
+  else
+    assert_eq "$scenario preserves marker" 1 "$(count_skills "$lock")"
+  fi
+done
+rm -r "$root"
+
+root=$(newroot)
+mkdir "$root/tools"
+printf '#!/bin/sh\nexit 1\n' >"$root/tools/mktemp"
+chmod +x "$root/tools/mktemp"
+mkdir -p "$root/.claude/skills"
+out=$(PATH="$root/tools:$PATH" BZR_SKILL_DEST_ROOT="$root" \
+  "$INSTALL" --agent claude --uninstall 2>&1) && rc=0 || rc=$?
+assert_eq "failed publication stops uninstall" 1 "$rc"
+assert_contains "failed publication explains recovery" "$out" "inspect the lock"
+if [ ! -d "$root/.claude/skills/.bzr-skill.lock" ]; then
+  _fail "preserve unconfirmed reservation" "missing Claude lock"
+fi
+rm -r "$root"
 
 # uninstall removes owned folders, leaves a foreign same-named folder alone
 root=$(newroot)

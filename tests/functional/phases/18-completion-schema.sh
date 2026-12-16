@@ -53,6 +53,10 @@ if assert_success && assert_json_valid &&
     assert_schema_list_contains "server-capabilities" &&
     assert_schema_list_contains "attachment-download-batch-result" &&
     assert_schema_list_contains "attachment-upload-batch-result" &&
+    assert_schema_list_contains "batch-bug-dry-run-result" &&
+    assert_schema_list_contains "component-update-dry-run-result" &&
+    assert_schema_list_contains "component-update-result" &&
+    assert_schema_list_contains "external-bug-result" &&
     assert_schema_list_contains "error"; then test_pass; fi
 
 test_begin "schema-bug-valid-draft-2020-12-schema" "schema bug (valid draft 2020-12 schema)"
@@ -139,5 +143,32 @@ if assert_success && assert_json_valid &&
 test_begin "schema-unknown-name-input-error-exit-7" "schema unknown name (input error, exit 7)"
 run_bzr schema nosuchschema
 if assert_exit_code 7 && assert_stderr_contains '"type":"input"'; then test_pass; fi
+
+test_begin "schema-component-update-preview" "component preview uses names without IDs"
+run_bzr --server public --dry-run component update --product FuncTestProd \
+  --component Backend --is-active false
+if assert_success &&
+  assert_json '. == {resource:"component", action:"dry-run", product:"FuncTestProd",
+    component:"Backend",
+    changes:{description:null, default_assignee:null, is_active:false}}' true; then
+  test_pass
+fi
+
+test_begin "schema-batch-create-preview" "batch create previews an array without target IDs"
+run_bzr --server public --dry-run bug create --from-json - <<'JSON'
+[{"product":"FuncTestProd","component":"Backend","summary":"create preview"}]
+JSON
+if assert_success &&
+  assert_json '.resource == "bug" and .action == "dry-run" and .ids == []
+    and .changes[0].summary == "create preview"' true; then test_pass; fi
+
+test_begin "schema-batch-update-preview" "batch update previews requests and target IDs"
+run_bzr --server public --dry-run bug update --from-json - <<JSON
+[{"id":$BUG1,"summary":"update preview"}]
+JSON
+if assert_success &&
+  assert_json '.resource == "bug" and .action == "dry-run"
+    and .ids == [.changes[].id] and .changes[0].summary == "update preview"' true &&
+  assert_json '.ids[0]' "$BUG1"; then test_pass; fi
 
 echo ""
