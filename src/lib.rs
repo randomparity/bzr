@@ -126,13 +126,10 @@ pub mod fuzz {
 /// This is the shared dispatch logic used by both the binary (`main.rs`)
 /// and integration tests, ensuring they exercise the same code paths.
 ///
-/// Dispatch clears any prior redaction context on entry and clears its own
-/// context before returning success.
-///
-/// If dispatch fails, materialize the final error output using the error's
-/// `Display` implementation on the same thread. Then call
-/// `bzr::error::clear_error_redaction_context()` on that thread before the next
-/// dispatch. Call the cleanup hook even if you discard the error.
+/// Dispatch releases its redaction context before returning success or failure.
+/// Failures return an owned [`error::DispatchError`] with a stable, already-redacted
+/// display and the existing error metadata. Retaining or discarding an error needs
+/// no cleanup call. Calls must remain sequential on the current thread.
 ///
 /// On Unix, command-backed credential lookup requires a stable `SIGCHLD` disposition
 /// that leaves children waitable. Until lookup cleanup finishes, the host must leave
@@ -141,8 +138,18 @@ pub async fn dispatch(
     cli: &cli::Cli,
     format: types::OutputFormat,
     w: &mut output::writers::Writers<'_>,
+) -> std::result::Result<(), error::DispatchError> {
+    let _redaction = bugzilla_auth::DispatchRedactionGuard::new();
+    dispatch_command(cli, format, w)
+        .await
+        .map_err(error::DispatchError::from)
+}
+
+async fn dispatch_command(
+    cli: &cli::Cli,
+    format: types::OutputFormat,
+    w: &mut output::writers::Writers<'_>,
 ) -> error::Result<()> {
-    bugzilla_auth::clear_active_api_key();
     let capabilities = command_capabilities(&cli.command);
     let ctx = build_command_context(cli, format, capabilities);
     ensure_dispatch_allowed(cli, capabilities)?;
@@ -171,9 +178,6 @@ pub async fn dispatch(
         cli::Commands::Schema { name } => commands::schema::execute(name.as_deref(), &ctx, w).await,
         cli::Commands::Skills { action } => commands::skills::execute(action, &ctx, w).await,
     };
-    if result.is_ok() {
-        bugzilla_auth::clear_active_api_key();
-    }
     result
 }
 

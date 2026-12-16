@@ -60,6 +60,49 @@ async fn dispatch_clears_active_redaction_key_on_success() {
 }
 
 #[tokio::test]
+async fn dispatch_discarded_error_releases_credential_without_formatting() {
+    let _guard = crate::bugzilla_auth::active_api_key_test_guard(None);
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug/42"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+            "error": true, "code": 32000, "message": "invalid test-key"
+        })))
+        .mount(&mock)
+        .await;
+    let cli = cli_with_config(&config_path, &["--server", "test", "bug", "view", "42"]);
+    let mut io = crate::test_helpers::CapturedIo::new();
+    let result = dispatch(&cli, OutputFormat::Json, &mut io.writers()).await;
+    assert!(result.is_err());
+    drop(result);
+    assert_eq!(crate::bugzilla_auth::redact_api_key("test-key"), "test-key");
+}
+
+#[tokio::test]
+async fn dispatch_cancellation_releases_registered_credential() {
+    use std::future::Future as _;
+    use std::task::{Context, Poll, Waker};
+
+    let _guard = crate::bugzilla_auth::active_api_key_test_guard(None);
+    let (_mock, _tmp, config_path) = setup_isolated_env().await;
+    let cli = cli_with_config(&config_path, &["--server", "test", "bug", "view", "42"]);
+    let mut io = crate::test_helpers::CapturedIo::new();
+    let mut writers = io.writers();
+    let mut dispatch = Box::pin(dispatch(&cli, OutputFormat::Json, &mut writers));
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(matches!(
+        dispatch.as_mut().poll(&mut context),
+        Poll::Pending
+    ));
+    assert_eq!(
+        crate::bugzilla_auth::redact_api_key("test-key"),
+        "[REDACTED]"
+    );
+    drop(dispatch);
+    assert_eq!(crate::bugzilla_auth::redact_api_key("test-key"), "test-key");
+}
+
+#[tokio::test]
 async fn dispatch_whoami_defaults_to_show_action() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
 
@@ -183,10 +226,10 @@ async fn dispatch_rejects_dry_run_on_unsupported_command() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let result = dispatch(&cli, OutputFormat::Json, &mut io.writers()).await;
 
-    assert!(matches!(
-        result,
-        Err(error::BzrError::InputValidation { message: ref msg, .. }) if msg.contains("--dry-run")
-    ));
+    let err = result.unwrap_err();
+    assert_eq!(err.error_type(), "input");
+    let msg = err.to_string();
+    assert!(msg.contains("--dry-run"));
 }
 
 #[tokio::test]
@@ -322,11 +365,10 @@ async fn dispatch_validates_mutation_args_before_credentials() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let result = dispatch(&cli, OutputFormat::Json, &mut io.writers()).await;
 
-    assert!(matches!(
-        result,
-        Err(error::BzrError::InputValidation { message: ref msg, .. })
-            if msg.contains("'name' is required")
-    ));
+    let err = result.unwrap_err();
+    assert_eq!(err.error_type(), "input");
+    let msg = err.to_string();
+    assert!(msg.contains("'name' is required"));
 }
 
 #[tokio::test]
@@ -350,11 +392,14 @@ async fn dispatch_rejects_dry_run_on_group_membership_mutation() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let result = dispatch(&cli, OutputFormat::Json, &mut io.writers()).await;
 
-    assert!(matches!(
-        result,
-        Err(error::BzrError::InputValidation { message: ref msg, .. }) if msg.contains("product create")
-            && msg.contains("group create") && msg.contains("group update")
-    ));
+    let err = result.unwrap_err();
+    assert_eq!(err.error_type(), "input");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("product create")
+            && msg.contains("group create")
+            && msg.contains("group update")
+    );
 }
 
 #[test]
@@ -585,11 +630,10 @@ async fn dispatch_rejects_write_without_credentials_before_network() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let result = dispatch(&cli, OutputFormat::Json, &mut io.writers()).await;
 
-    assert!(matches!(
-        result,
-        Err(error::BzrError::Config(ref msg))
-            if msg.contains("comment add") && msg.contains("credentials")
-    ));
+    let err = result.unwrap_err();
+    assert_eq!(err.error_type(), "config");
+    let msg = err.to_string();
+    assert!(msg.contains("comment add") && msg.contains("credentials"));
 }
 
 #[tokio::test]
@@ -609,11 +653,10 @@ async fn dispatch_rejects_bug_my_without_credentials() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let result = dispatch(&cli, OutputFormat::Json, &mut io.writers()).await;
 
-    assert!(matches!(
-        result,
-        Err(error::BzrError::Config(ref msg))
-            if msg.contains("bug my") && msg.contains("credentials")
-    ));
+    let err = result.unwrap_err();
+    assert_eq!(err.error_type(), "config");
+    let msg = err.to_string();
+    assert!(msg.contains("bug my") && msg.contains("credentials"));
 }
 
 #[tokio::test]
@@ -633,11 +676,10 @@ async fn dispatch_rejects_whoami_without_credentials() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let result = dispatch(&cli, OutputFormat::Json, &mut io.writers()).await;
 
-    assert!(matches!(
-        result,
-        Err(error::BzrError::Config(ref msg))
-            if msg.contains("whoami") && msg.contains("credentials")
-    ));
+    let err = result.unwrap_err();
+    assert_eq!(err.error_type(), "config");
+    let msg = err.to_string();
+    assert!(msg.contains("whoami") && msg.contains("credentials"));
 }
 
 #[tokio::test]
@@ -650,11 +692,10 @@ async fn dispatch_uses_current_invocation_context_for_validation_errors() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let result = dispatch(&cli, OutputFormat::Json, &mut io.writers()).await;
 
-    assert!(matches!(
-        result,
-        Err(error::BzrError::Config(ref msg))
-            if msg.contains("whoami") && msg.contains("credentials")
-    ));
+    let err = result.unwrap_err();
+    assert_eq!(err.error_type(), "config");
+    let msg = err.to_string();
+    assert!(msg.contains("whoami") && msg.contains("credentials"));
 }
 
 #[tokio::test]
@@ -688,11 +729,10 @@ async fn dispatch_rejects_inline_write_without_api_key_env_before_network() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let result = dispatch(&cli, OutputFormat::Json, &mut io.writers()).await;
 
-    assert!(matches!(
-        result,
-        Err(error::BzrError::Config(ref msg))
-            if msg.contains("comment add") && msg.contains("--server-api-key-env")
-    ));
+    let err = result.unwrap_err();
+    assert_eq!(err.error_type(), "config");
+    let msg = err.to_string();
+    assert!(msg.contains("comment add") && msg.contains("--server-api-key-env"));
 }
 
 #[tokio::test]

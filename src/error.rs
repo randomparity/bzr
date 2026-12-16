@@ -127,15 +127,45 @@ pub enum BzrError {
 
 pub type Result<T> = std::result::Result<T, BzrError>;
 
-/// Clear the active API key after materializing the final error output.
+/// An owned dispatch failure whose display no longer depends on thread-local credentials.
 ///
-/// Calling this before formatting a [`BzrError`] disables bare-key redaction
-/// for that error. The package binary uses it only after building the complete
-/// output string; it is public solely because the library and binary are
-/// separate crates.
-#[doc(hidden)]
-pub fn clear_error_redaction_context() {
-    crate::bugzilla_auth::clear_active_api_key();
+/// Dispatch captures the existing error message and metadata before releasing its
+/// redaction context. No raw error or source chain is retained.
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub struct DispatchError {
+    message: String,
+    exit_code: i32,
+    error_type: &'static str,
+    detail: serde_json::Map<String, serde_json::Value>,
+}
+
+impl From<BzrError> for DispatchError {
+    fn from(error: BzrError) -> Self {
+        Self {
+            message: error.to_string(),
+            exit_code: error.exit_code(),
+            error_type: error.error_type(),
+            detail: error.structured_detail(),
+        }
+    }
+}
+
+impl DispatchError {
+    /// The process exit code associated with this failure.
+    pub fn exit_code(&self) -> i32 {
+        self.exit_code
+    }
+
+    /// The machine-readable error category.
+    pub fn error_type(&self) -> &'static str {
+        self.error_type
+    }
+
+    /// Variant-specific fields for structured error output.
+    pub fn structured_detail(&self) -> serde_json::Map<String, serde_json::Value> {
+        self.detail.clone()
+    }
 }
 
 /// Render a [`BzrError::ResponseTooLarge`] message.

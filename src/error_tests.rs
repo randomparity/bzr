@@ -485,15 +485,30 @@ fn diagnostic_redaction_preserves_xmlrpc_display_and_classification() {
 }
 
 #[test]
-fn clearing_redaction_context_before_display_disables_bare_key_masking() {
-    let _guard = crate::bugzilla_auth::active_api_key_test_guard(Some("SUPERSECRET"));
-    super::clear_error_redaction_context();
-    let err = BzrError::Api {
-        code: 32000,
-        message: "invalid SUPERSECRET".into(),
-    };
+fn dispatch_error_keeps_redacted_output_and_metadata_after_context_cleanup() {
+    use std::error::Error as _;
 
-    assert!(err.to_string().contains("SUPERSECRET"));
+    let _guard = crate::bugzilla_auth::active_api_key_test_guard(Some("fixture-primary-key"));
+    let err = DispatchError::from(BzrError::Api {
+        code: 32000,
+        message: "invalid fixture-primary-key".into(),
+    });
+    crate::bugzilla_auth::clear_active_api_key();
+    assert_eq!(
+        err.to_string(),
+        "Bugzilla API error: invalid [REDACTED] (code 32000)"
+    );
+    assert_eq!(err.exit_code(), 4);
+    assert_eq!(err.error_type(), "api");
+    assert_eq!(err.structured_detail()["api_code"], 32000);
+    assert!(err.source().is_none());
+    crate::bugzilla_auth::register_active_credential("fixture-secondary-key");
+    assert!(!err.to_string().contains("fixture-primary-key"));
+    drop(err);
+    assert_eq!(
+        crate::bugzilla_auth::redact_api_key("fixture-secondary-key"),
+        "[REDACTED]"
+    );
 }
 
 #[test]

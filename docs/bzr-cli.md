@@ -3251,6 +3251,13 @@ When `--json` is active, errors are emitted as JSON on stderr:
 {"error":{"type":"api","message":"Bugzilla API error: Invalid Bug ID (code 101)","exit_code":4}}
 ```
 
+Library `dispatch` returns `Result<(), bzr::error::DispatchError>`. The error owns an
+already-redacted display message, exit code, type, and structured details. Dispatch releases
+its redaction context before returning, including when the caller discards the error. Callers
+migrating from `BzrError` should use these metadata methods; the manual
+`clear_error_redaction_context` hook and raw-error/source traversal are removed. Calls remain
+sequential on the current thread; direct-client `BzrError` handling keeps its existing limits.
+
 The error envelope schema is published as `bzr schema error`.
 
 ---

@@ -2,6 +2,8 @@
 
 ## Status
 
+> **Superseded by [0180](0180-dispatch-error-snapshot.md)** (2026-12-16)
+
 Accepted
 
 ## Context
