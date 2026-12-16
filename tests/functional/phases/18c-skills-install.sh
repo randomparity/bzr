@@ -223,8 +223,9 @@ _SA_ROOT="$FUNC_CONFIG_DIR/standalone-skills"
 mkdir "$_SA_ROOT"
 if BZR_SKILL_DEST_ROOT="$_SA_ROOT" sh "$REPO_ROOT/agent-skills/install.sh" --agent standard \
   >/dev/null 2>&1 </dev/null &&
-  _SA_STANDALONE=$(cd "$_SA_ROOT/.agents/skills" && find . -type f ! -name .bzr-skill-managed |
-    LC_ALL=C sort) &&
+  _SA_STANDALONE=$(cd "$_SA_ROOT/.agents/skills" &&
+    find . -type d -name __pycache__ -prune -o \
+      -type f ! -name "*.pyc" ! -name .bzr-skill-managed -print | LC_ALL=C sort) &&
   _SA_BINARY=$(cd "$SKILLS_PROJECT/.agents/skills" && find . -type f ! -name .bzr-skill-managed |
     LC_ALL=C sort) &&
   [[ -n $_SA_BINARY && $_SA_STANDALONE == "$_SA_BINARY" ]]; then
