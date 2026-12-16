@@ -130,3 +130,7 @@ rejected.
 | [0171](0171-editor-utf8.md) | Only an unset `EDITOR` selects vi by default | Accepted |
 | [0173](0173-posix-destination-lock.md) | Reserve POSIX skill destinations without a PID | Accepted |
 | [0174](0174-darwin-helper-exit.md) | Require group exit evidence before accepting macOS EPERM | Accepted |
+| [0175](0175-functional-run-exemption.md) | Bound the functional-run exemption | Accepted |
+| [0178](0178-comment-tag-empty-search.md) | Preserve empty comment-tag search while rejecting dot selectors | Accepted |
+| [0180](0180-dispatch-error-snapshot.md) | Dispatch owns redaction cleanup | Accepted |
+| [0181](0181-pinned-header-refusal-hint.md) | Explain explicit header-pin REST refusals | Accepted |
