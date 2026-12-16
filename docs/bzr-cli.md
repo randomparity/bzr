@@ -735,11 +735,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.0` envelope contains a closed result object:
+Under `--json`, the usual `4.0.1` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.0",
+  "schema_version": "4.0.1",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -2949,12 +2949,28 @@ mutation/result envelopes `action-result`, `batch-result`,
 `batch-create-result`, `compound-create-result`, `multi-bug-view`, `tag-result`,
 `membership-result`, `count-result`, `download-result`, `upload-result`,
 `attachment-download-batch-result`, `attachment-upload-batch-result`,
-`config-result`, `search-result`, `dry-run-result`, `error`; and the structured
-input contracts
+`config-result`, `search-result`, `dry-run-result`, `batch-bug-dry-run-result`,
+`external-bug-result`, `component-update-result`, `component-update-dry-run-result`,
+`error` and the structured input contracts
 `bug-create-input`, `bug-update-input`, `product-create-input`,
 `product-update-input`, `component-create-input`,
 `user-create-input`, `user-update-input`, `group-create-input`,
 `group-update-input`.
+
+For these commands, validate the `data` field of a `--json` response against the
+schema for the operation and input shape.
+
+| Command | Schema | Identifiers |
+| --- | --- | --- |
+| `bug external-bug` (all verbs) | `external-bug-result` | `bug_id`, `tracker_id`, `external_id` |
+| Same commands with `--dry-run` | `dry-run-result` | One bug ID in `ids` |
+| `component update` | `component-update-result` | `product` and `component` |
+| `component update --dry-run` | `component-update-dry-run-result` | `product` and `component` |
+| `bug create --from-json` array with `--dry-run` | `batch-bug-dry-run-result` | Empty `ids` |
+| `bug update --from-json` array with `--dry-run` | `batch-bug-dry-run-result` | Ordered `ids` |
+
+The batch previews carry an array of objects in `changes`, even for a one-item array.
+Object inputs keep the `dry-run-result` schema with a single `changes` object.
 
 ---
 
@@ -2992,7 +3008,7 @@ Every pretty `--json` response is wrapped in a stable envelope:
 
 ```json
 {
-  "schema_version": "4.0.0",
+  "schema_version": "4.0.1",
   "data": <the command's payload>
 }
 ```
@@ -3007,7 +3023,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 ```
 
 `--json` error output carries the version too, beside an `error` object:
-`{"schema_version":"4.0.0","error":{"type":...,"message":...,"exit_code":...}}`.
+`{"schema_version":"4.0.1","error":{"type":...,"message":...,"exit_code":...}}`.
 
 Two outputs are deliberately **not** enveloped:
 

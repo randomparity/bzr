@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/batch-bug-dry-run-result.json",
+  "title": "BatchBugDryRunResult",
+  "description": "Preview of bug create or update from a top-level JSON array.",
+  "type": "object",
+  "properties": {
+    "resource": { "const": "bug" },
+    "action": { "const": "dry-run" },
+    "ids": {
+      "type": "array",
+      "items": { "type": "integer", "minimum": 0 }
+    },
+    "changes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "object" }
+    }
+  },
+  "required": ["resource", "action", "ids", "changes"],
+  "additionalProperties": false
+}

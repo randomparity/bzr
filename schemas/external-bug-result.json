@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/external-bug-result.json",
+  "title": "ExternalBugResult",
+  "description": "Successful external-bug add, update or remove.",
+  "type": "object",
+  "properties": {
+    "resource": { "const": "external_bug" },
+    "action": { "enum": ["created", "updated", "removed"] },
+    "bug_id": { "type": "integer", "minimum": 0 },
+    "tracker_id": { "type": "integer", "minimum": 1 },
+    "external_id": { "type": "string", "minLength": 1 }
+  },
+  "required": ["resource", "action", "bug_id", "tracker_id", "external_id"],
+  "additionalProperties": false
+}

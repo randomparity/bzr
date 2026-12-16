@@ -808,6 +808,199 @@ fn dry_run_result_schema_allows_admin_resources() {
     }
 }
 
+async fn mutation_data(config: &std::path::Path, args: &[&str]) -> Value {
+    use clap::Parser;
+    let cli = crate::cli::Cli::try_parse_from(
+        ["bzr", "--json", "--config", config.to_str().unwrap()]
+            .into_iter()
+            .chain(args.iter().copied()),
+    )
+    .unwrap();
+    let mut io = CapturedIo::new();
+    crate::dispatch(&cli, crate::types::OutputFormat::Json, &mut io.writers())
+        .await
+        .unwrap();
+    crate::test_helpers::json_envelope_data(io.out_str())
+}
+
+async fn extension_server() -> (wiremock::MockServer, tempfile::TempDir, std::path::PathBuf) {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, ResponseTemplate};
+
+    let env = crate::test_helpers::setup_isolated_env().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/extensions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "extensions": {"ExternalBugs": {}, "RedHat": {}}
+        })))
+        .mount(&env.0)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(concat!(
+            "<?xml version=\"1.0\"?><methodResponse><params><param>",
+            "<value><struct/></value></param></params></methodResponse>"
+        )))
+        .mount(&env.0)
+        .await;
+    env
+}
+
+#[tokio::test]
+async fn mutation_schema_external_bug_successes() {
+    let (_server, _tmp, config) = extension_server().await;
+    for (verb, action) in [
+        ("add", "created"),
+        ("update", "updated"),
+        ("remove", "removed"),
+    ] {
+        let mut args = vec![
+            "bug",
+            "external-bug",
+            verb,
+            "42",
+            "--tracker",
+            "7",
+            "--external-id",
+            "EXT-1",
+        ];
+        if verb != "remove" {
+            args.extend(["--status", "NEW", "--description", "linked"]);
+        }
+        let mut data = mutation_data(&config, &args).await;
+        assert_eq!(data["action"], action);
+        assert_eq!(data["bug_id"], 42);
+        assert_eq!(data["tracker_id"], 7);
+        assert_eq!(data["external_id"], "EXT-1");
+        assert_resource_conforms("external-bug-result", &data);
+        data["tracker_id"] = json!(0);
+        assert!(!schema_accepts("external-bug-result", &data));
+    }
+}
+
+#[tokio::test]
+async fn mutation_schema_component_success() {
+    let (_server, _tmp, config) = extension_server().await;
+    let data = mutation_data(
+        &config,
+        &[
+            "component",
+            "update",
+            "--product",
+            "Widget",
+            "--component",
+            "Core",
+            "--description",
+            "new",
+        ],
+    )
+    .await;
+    assert_resource_conforms("component-update-result", &data);
+    assert_eq!(data["product"], "Widget");
+    assert_eq!(data["component"], "Core");
+}
+
+#[tokio::test]
+async fn mutation_schema_component_preview() {
+    let (_tmp, config) = crate::test_helpers::setup_empty_isolated_env();
+    let mut data = mutation_data(
+        &config,
+        &[
+            "--dry-run",
+            "component",
+            "update",
+            "--product",
+            "Widget",
+            "--component",
+            "Core",
+            "--is-active",
+            "false",
+        ],
+    )
+    .await;
+    let schema = "component-update-dry-run-result";
+    assert_resource_conforms(schema, &data);
+    assert_eq!(
+        data["changes"],
+        json!({
+            "description": null, "default_assignee": null, "is_active": false
+        })
+    );
+    let text = mutation_data(
+        &config,
+        &[
+            "--dry-run",
+            "component",
+            "update",
+            "--product",
+            "Widget",
+            "--component",
+            "Core",
+            "--description",
+            "new",
+            "--default-assignee",
+            "owner@example.test",
+        ],
+    )
+    .await;
+    assert_resource_conforms(schema, &text);
+    assert_eq!(
+        text["changes"],
+        json!({
+            "description": "new", "default_assignee": "owner@example.test", "is_active": null
+        })
+    );
+    data["changes"]["extra"] = json!(true);
+    assert!(!schema_accepts(schema, &data));
+}
+
+#[tokio::test]
+async fn mutation_schema_batch_previews() {
+    let (tmp, config) = crate::test_helpers::setup_empty_isolated_env();
+    let input = tmp.path().join("batch.json");
+    let schema = "batch-bug-dry-run-result";
+    for (verb, items, ids) in [
+        (
+            "create",
+            json!([{"product": "P", "component": "C", "summary": "new"}]),
+            json!([]),
+        ),
+        (
+            "update",
+            json!([{"id": 9, "summary": "a"}, {"id": 2, "summary": "b"}]),
+            json!([9, 2]),
+        ),
+    ] {
+        std::fs::write(&input, items.to_string()).unwrap();
+        let mut data = mutation_data(
+            &config,
+            &[
+                "--dry-run",
+                "bug",
+                verb,
+                "--from-json",
+                input.to_str().unwrap(),
+            ],
+        )
+        .await;
+        assert_resource_conforms(schema, &data);
+        assert_eq!(data["ids"], ids);
+        let changes = data["changes"].as_array().unwrap();
+        assert_eq!(changes.len(), items.as_array().unwrap().len());
+        for (i, change) in changes.iter().enumerate() {
+            assert_eq!(change["summary"], items[i]["summary"]);
+        }
+        data["changes"][0] = json!("bad");
+        assert!(!schema_accepts(schema, &data));
+    }
+    assert_eq!(schema_for(schema)["properties"]["changes"]["minItems"], 1);
+}
+
+#[test]
+fn mutation_schema_version() {
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.1");
+}
+
 // ── Resource object types ────────────────────────────────────────────
 
 fn assert_resource_conforms(name: &str, resource: &impl serde::Serialize) {

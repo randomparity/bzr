@@ -32,6 +32,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../schemas/attachment-upload-batch-result.json"),
     ),
     (
+        "batch-bug-dry-run-result",
+        include_str!("../../schemas/batch-bug-dry-run-result.json"),
+    ),
+    (
         "batch-create-result",
         include_str!("../../schemas/batch-create-result.json"),
     ),
@@ -63,6 +67,14 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../schemas/component-create-input.json"),
     ),
     (
+        "component-update-dry-run-result",
+        include_str!("../../schemas/component-update-dry-run-result.json"),
+    ),
+    (
+        "component-update-result",
+        include_str!("../../schemas/component-update-result.json"),
+    ),
+    (
         "compound-create-result",
         include_str!("../../schemas/compound-create-result.json"),
     ),
@@ -84,6 +96,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
     ),
     ("envelope", include_str!("../../schemas/envelope.json")),
     ("error", include_str!("../../schemas/error.json")),
+    (
+        "external-bug-result",
+        include_str!("../../schemas/external-bug-result.json"),
+    ),
     ("field-name", include_str!("../../schemas/field-name.json")),
     (
         "field-value",
