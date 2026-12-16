@@ -45,7 +45,7 @@ class RetryProxyTests(unittest.TestCase):
         handler.headers = Message()
         for name, value in headers:
             handler.headers[name] = value
-        handler.rfile = io.BytesIO(body)
+        handler.rfile = Mock(wraps=io.BytesIO(body))
         handler.wfile = io.BytesIO()
         handler.command = command
         handler.path = "/rest/bug"
@@ -69,7 +69,7 @@ class RetryProxyTests(unittest.TestCase):
                 handler.send_error.assert_called_once()
                 self.assertEqual(handler.send_error.call_args.args[0], 400)
                 self.factory.assert_not_called()
-                self.assertEqual(handler.rfile.tell(), 0)
+                handler.rfile.read.assert_not_called()
 
     def test_rejects_invalid_lengths_before_reading(self):
         for value in ("", "-1", "+1", "1, 1", "1_0", "1.0", "abc", "١", "²"):
@@ -78,16 +78,19 @@ class RetryProxyTests(unittest.TestCase):
                 handler.forward()
                 self.assertEqual(handler.send_error.call_args.args[0], 400)
                 self.factory.assert_not_called()
-                self.assertEqual(handler.rfile.tell(), 0)
+                handler.rfile.read.assert_not_called()
 
     def test_rejects_oversized_lengths_before_reading(self):
-        for value in (str(self.proxy["MAX_BODY_BYTES"] + 1), "9" * 5000):
+        for value, statuses in (
+            (str(self.proxy["MAX_BODY_BYTES"] + 1), (413,)),
+            ("9" * 5000, (400, 413)),
+        ):
             with self.subTest(value_length=len(value)):
                 handler = self.handler([("Content-Length", value)])
                 handler.forward()
-                self.assertIn(handler.send_error.call_args.args[0], (400, 413))
+                self.assertIn(handler.send_error.call_args.args[0], statuses)
                 self.factory.assert_not_called()
-                self.assertEqual(handler.rfile.tell(), 0)
+                handler.rfile.read.assert_not_called()
 
     def test_rejects_incomplete_body_before_forwarding(self):
         handler = self.handler([("Content-Length", "4")], b"abc")
