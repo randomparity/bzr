@@ -579,3 +579,36 @@ fn write_batch_create_table_escapes_per_item_error() {
         "Failed to create bug (item 0): boom\\u{1b}\\u{202e}tail\n"
     );
 }
+
+#[test]
+fn write_batch_create_table_distinguishes_failed_steps_from_failed_creates() {
+    use crate::output::resources::bug::{BatchCreateResult, CreateFailure};
+    use crate::test_helpers::CapturedIo;
+
+    let result = BatchCreateResult::new(
+        vec![123],
+        vec![
+            CreateFailure::create(0, "invalid component"),
+            CreateFailure::sub_step(1, 123, "comment", None, "denied"),
+            CreateFailure::sub_step(
+                1,
+                123,
+                "attachment",
+                Some("a\n\u{202e}.log".into()),
+                "bad\u{1b}file",
+            ),
+        ],
+    );
+    let mut io = CapturedIo::new();
+
+    super::write_batch_create(&result, OutputFormat::Table, &mut io.writers());
+
+    assert_eq!(io.out_str(), "Created bugs: #123\n");
+    assert_eq!(
+        io.err_str(),
+        "Failed to create bug (item 0): invalid component\n\
+         Bug #123 (item 1) was created, but its comment step failed: denied\n\
+         Bug #123 (item 1) was created, but its attachment step failed \
+         (file a\\n\\u{202e}.log): bad\\u{1b}file\n"
+    );
+}
