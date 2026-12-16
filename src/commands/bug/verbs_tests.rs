@@ -778,3 +778,67 @@ async fn close_private_comment_without_body_is_rejected() {
         "got {err:?}"
     );
 }
+
+async fn assert_duplicate_verb_rejected(action: &BugAction) {
+    for dry_run in [true, false] {
+        let (mock, _tmp, config_path) = setup_isolated_env().await;
+        let mut io = crate::test_helpers::CapturedIo::new();
+        let err = crate::commands::bug::execute(
+            action,
+            &crate::commands::runtime::invocation::CommandContext::new(
+                None,
+                OutputFormat::Json,
+                None,
+            )
+            .with_dry_run(dry_run)
+            .with_config_path_override(Some(config_path)),
+            &mut io.writers(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            err.exit_code(),
+            7,
+            "expected duplicate input error, got {err:?}"
+        );
+        let (field, value) = match err {
+            crate::error::BzrError::InputValidation { field, value, .. } => (field, value),
+            _ => (None, None),
+        };
+        assert_eq!(field.as_deref(), Some("ids"));
+        assert_eq!(value.as_deref(), Some("5"));
+        assert!(
+            io.out_str().is_empty(),
+            "duplicate IDs must not produce a preview"
+        );
+        assert!(mock.received_requests().await.unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn close_duplicate_ids_rejected_before_network_or_preview() {
+    assert_duplicate_verb_rejected(&BugAction::Close(close_args(
+        vec![5, 6, 5],
+        "VERIFIED",
+        None,
+    )))
+    .await;
+}
+
+#[tokio::test]
+async fn resolve_duplicate_ids_rejected_before_network_or_preview() {
+    assert_duplicate_verb_rejected(&BugAction::Resolve(ResolveArgs {
+        ids: vec![5, 6, 5],
+        status: "RESOLVED".into(),
+        as_resolution: "FIXED".into(),
+        expect_unchanged_since: None,
+        comment: CommentArgs::default(),
+    }))
+    .await;
+}
+
+#[tokio::test]
+async fn reopen_duplicate_ids_rejected_before_network_or_preview() {
+    assert_duplicate_verb_rejected(&BugAction::Reopen(reopen_args(vec![5, 6, 5], "CONFIRMED")))
+        .await;
+}
