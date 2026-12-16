@@ -122,6 +122,8 @@ For every audit:
    - Run the drift checks (§"Drift detection").
    - Note any rendering risks (indented examples without `verbatim_doc_comment`, bullet lists, paragraphs longer than ≈4 lines).
 5. **Optionally regenerate manpages** if the user is in the middle of editing — `make man`, then `groff -man -Tutf8 man/man1/<page>.1 | head -100` on a representative sample (`bzr.1`, `bzr-bug-create.1`, `bzr-config-set-server.1`). Don't regenerate if the user hasn't made changes; just read the existing pages.
+   On the first run, `make man` may refuse to overwrite files in `man/man1` if it cannot
+   verify that it generated them. See the [recovery steps](../../docs/dev/manpages.md).
 6. **Cross-check tests.** If a test in `src/cli/mod.rs::tests` references a flag the audit flagged as drift, the test is now part of the fix.
 7. **Write the report** in the structure below.
 

@@ -24,8 +24,22 @@ def stopped_by(job, expected):
     return os.WIFSTOPPED(status) and os.WSTOPSIG(status) == expected
 
 
+def finish_stopped_helper():
+    """Resume the helper alone while its owner still holds the wait status."""
+    with open(marker) as stream:
+        helper = int(stream.read())
+    os.kill(helper, signal.SIGCONT)
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        state = subprocess.check_output(["ps", "-o", "stat=", "-p", str(helper)])
+        if state.strip().startswith(b"Z"):
+            return
+        time.sleep(0.02)
+    raise AssertionError("helper did not exit before job resume")
+
+
 def suspend_and_resume():
-    """Act as a job-control shell: Ctrl-Z, bg, then fg after the 30 s deadline."""
+    """Act as a job-control shell while the helper exits or waits to resume."""
     signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTTOU])
     job = subprocess.Popen(
         [binary, "--server", "dynamic", "whoami"], preexec_fn=foreground_job
@@ -35,13 +49,17 @@ def suspend_and_resume():
         if not (stopped_by(job.pid, signal.SIGTSTP) and os.tcgetpgrp(0) == job.pid):
             return False
         os.tcsetpgrp(0, os.getpgrp())
-        os.killpg(job.pid, signal.SIGCONT)
-        if not stopped_by(job.pid, signal.SIGTTIN):
-            return False
-        time.sleep(31)
+        if mode == "exit-before-resume":
+            finish_stopped_helper()
+        else:
+            os.killpg(job.pid, signal.SIGCONT)
+            if not stopped_by(job.pid, signal.SIGTTIN):
+                return False
+            time.sleep(31)
         os.tcsetpgrp(0, job.pid)
         os.killpg(job.pid, signal.SIGCONT)
-        os.write(1, b"lookup resumed\n")
+        if mode == "suspend":
+            os.write(1, b"lookup resumed\n")
         succeeded = job.wait(timeout=10) == 0
         restored = os.tcgetpgrp(0) == job.pid
     finally:
@@ -70,18 +88,19 @@ if pid == 0:
                 os.tcsetpgrp(0, os.getpgrp())
             other.terminate()
         os._exit(0 if kept and lookup.returncode == 3 else 1)
-    if mode == "suspend":
+    if mode in ("suspend", "exit-before-resume"):
         os._exit(0 if suspend_and_resume() else 1)
     result = subprocess.run([binary, "--server", "dynamic", "whoami"], timeout=6)
     restored = os.tcgetpgrp(0) == os.getpgrp()
     os._exit(0 if result.returncode == 3 and restored else 1)
 transcript = b""
-handed = mode in ("spawn-failure", "foreign")
+handed = mode in ("spawn-failure", "foreign", "exit-before-resume")
 answered = False
 resumed = False
 status = None
-# Suspend mode spends 31 s stopped and up to 10 s in job.wait; leave room for both.
-end = time.monotonic() + (60 if mode == "suspend" else 8)
+# Allow 10 s for job.wait after the 31 s suspension or the 3 s helper exit check.
+timeout = {"suspend": 60, "exit-before-resume": 20}.get(mode, 8)
+end = time.monotonic() + timeout
 while time.monotonic() < end:
     ready, _, _ = select.select([fd], [], [], 0.05)
     if ready:
@@ -127,5 +146,5 @@ if mode in ("prompt", "foreign"):
     assert b"prompt read: hello fixture" in transcript
 elif mode == "suspend":
     assert b"prompt answered" in transcript
-else:
+elif mode == "spawn-failure":
     assert b"start program" in transcript

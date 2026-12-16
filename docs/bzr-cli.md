@@ -2995,8 +2995,9 @@ error can shorten a hyphenated name such as `needs-info` to `needs-([REDACTED])`
 JSON and NDJSON errors use the same display
 in `error.value` and identify the field as `flags`.
 
-You can repeat `--flag` to set multiple flags on `bzr bug create`, `bzr bug update`,
-`bzr attachment upload`, and `bzr attachment update`.
+You can repeat `--flag` to set multiple flags on `bzr bug create`, `bzr bug clone`,
+`bzr bug update`, `bzr attachment upload`, and `bzr attachment update`. You can also
+repeat `--flag` to set defaults with `bzr template save` and `bzr template update`.
 
 ---
 

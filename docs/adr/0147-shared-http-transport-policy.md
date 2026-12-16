@@ -4,6 +4,9 @@
 
 Accepted (2026-12-07), for #1052 under q1052-15678c10.
 
+> **Amended by [0153](0153-xmlrpc-replay-safety-by-method-name.md)** (2026-12-08) —
+> XML-RPC now also calls `send_with_retry_budget`.
+
 ## Context
 
 REST requests go through `BugzillaClient::send_with_retries` in `src/client/transport.rs`;
