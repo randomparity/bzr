@@ -234,6 +234,7 @@ async fn comment_tags_put_failure_exits_11_naming_the_step() {
 
 #[tokio::test]
 async fn attachment_500_exits_11_naming_the_file() {
+    let file = "trace\n\t\u{1b}\u{202e}.log";
     let (mock, _tmp, config_path) = crate::test_helpers::setup_isolated_env().await;
     mock_create(&mock, 9).await;
     Mock::given(method("POST"))
@@ -243,7 +244,7 @@ async fn attachment_500_exits_11_naming_the_file() {
         .await;
     let plan = CompoundPlan {
         comment: None,
-        attachments: vec![attachment("trace.log")],
+        attachments: vec![attachment(file)],
         comment_tags: vec![],
     };
     let ctx = CommandContext::new(None, OutputFormat::Json, None)
@@ -253,15 +254,14 @@ async fn attachment_500_exits_11_naming_the_file() {
         .await
         .unwrap_err();
     assert_eq!(err.exit_code(), 11);
-    assert!(
-        io.err_str().contains("trace.log"),
-        "stderr: {}",
-        io.err_str()
-    );
+    let warning = io.err_str().strip_suffix('\n').unwrap();
+    assert!(!warning.contains(char::is_control), "{warning:?}");
+    assert!(!warning.contains('\u{202e}'), "{warning:?}");
+    assert!(warning.contains(r"attachment 'trace\n\t\u{1b}\u{202e}.log'"));
     let data = crate::test_helpers::json_envelope_data(io.out_str());
     assert_eq!(data["id"], 9);
     assert_eq!(data["failed"][0]["step"], "attachment");
-    assert_eq!(data["failed"][0]["file"], "trace.log");
+    assert_eq!(data["failed"][0]["file"], file);
 }
 
 #[tokio::test]
