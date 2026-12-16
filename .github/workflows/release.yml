@@ -8,6 +8,8 @@ permissions: read-all
 
 env:
   CARGO_TERM_COLOR: always
+  # Override rust-toolchain.toml as well as installing the intended compiler.
+  RUSTUP_TOOLCHAIN: stable
 
 jobs:
   # Preflight runs before any side-effecting work (build, package, attest,
@@ -50,7 +52,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@193d6aa1dbbc28bd2c0a6b0e327cfdce68baaf6e  # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # v1
+        with:
+          toolchain: stable
       - name: Generate manpages
         run: cargo run -p xtask --no-default-features --release --locked -- man --out man/man1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
@@ -122,8 +126,9 @@ jobs:
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
 
-      - uses: dtolnay/rust-toolchain@193d6aa1dbbc28bd2c0a6b0e327cfdce68baaf6e  # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # v1
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
 
       - name: Set up QEMU
@@ -158,14 +163,14 @@ jobs:
             FEATURES=(--features vendored-keyring)
           fi
           if [ "${{ matrix.use_qemu }}" = "true" ]; then
-            # Use the latest stable Rust image so the container's rustc tracks
-            # `dtolnay/rust-toolchain@stable` used by the rest of the matrix.
-            # A pinned older image (e.g. rust:1.85-bookworm) silently breaks
-            # whenever Cargo.toml's `rust-version` advances.
-            docker run --rm --platform linux/ppc64le \
+            # Docker does not inherit the workflow compiler override. Select
+            # stable here too, ahead of the mounted checkout's MSRV pin.
+            docker run --rm --platform linux/ppc64le --env RUSTUP_TOOLCHAIN=stable \
               -v "${{ github.workspace }}:/workspace" -w /workspace \
               rust:bookworm \
-              bash -c "apt-get update && apt-get install -y libdbus-1-dev pkg-config && cargo build --release --locked --target ${{ matrix.target }}"
+              bash -c "apt-get update && apt-get install -y libdbus-1-dev pkg-config && \
+                rustup toolchain install stable --profile minimal && cargo build \
+                --release --locked --target ${{ matrix.target }}"
             # The container ran as root and left target/ owned by root.
             # Subsequent host-side steps (cargo deb / cargo generate-rpm /
             # tarball staging / lintian) run as the runner user and would
@@ -541,7 +546,9 @@ jobs:
       - name: Install libdbus-1-dev
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
 
-      - uses: dtolnay/rust-toolchain@193d6aa1dbbc28bd2c0a6b0e327cfdce68baaf6e  # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # v1
+        with:
+          toolchain: stable
 
       - name: Dry run publish
         run: cargo publish --dry-run --locked
@@ -846,7 +853,9 @@ jobs:
           persist-credentials: true
           ref: main
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@193d6aa1dbbc28bd2c0a6b0e327cfdce68baaf6e  # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # v1
+        with:
+          toolchain: stable
       - name: Install git-cliff
         uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32  # v2.88.0
         with:
