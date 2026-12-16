@@ -803,7 +803,9 @@ function Invoke-WithDestinationLock {
     try {
         New-ReplacementWorkspace $lockPath
     } catch {
-        throw "cannot reserve destination lock '$lockPath': $_. Check for another installer."
+        Write-InstallError "cannot reserve destination lock '$lockPath': $_"
+        $script:Failed = $true
+        return
     }
     try {
         [void][IO.Directory]::CreateDirectory($ownerPath)

@@ -32,6 +32,30 @@ run_ps() {
     >"$fx/output" 2>"$fx/error" || PS_RC=$?
 }
 
+# Exercise a failing Linux workspace check after the destination lock succeeds.
+if [ "$(uname -s)" = Linux ]; then
+  mkdir "$fx/fail-stage"
+  cat >"$fx/fail-stage/stat" <<'STUB'
+#!/bin/sh
+set -eu
+case "${4-}" in
+*/.bzr-skill.bzr-reference.*)
+  printf 'fixture\n' >"$4/keep"
+  exit 1
+  ;;
+esac
+exec "$REAL_STAT" "$@"
+STUB
+  chmod 700 "$fx/fail-stage/stat"
+  root="$fx/linux-stage"
+  REAL_STAT=$(command -v stat) PATH="$fx/fail-stage:$PATH" run_ps "$root"
+  assert_eq "Linux staging fault fails" 1 "$PS_RC"
+  dest="$root/.agents/skills"
+  assert_no_path "failed staging releases its lock" "$dest/.bzr-skill.lock"
+  set -- "$dest"/.bzr-skill.bzr-reference.*/keep
+  assert_eq "failed staging preserves foreign bytes" fixture "$(cat "$1")"
+fi
+
 root="$fx/clean"
 run_ps "$root"
 assert_eq "ps1 clean install exits 0" "0" "$PS_RC"
