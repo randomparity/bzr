@@ -290,7 +290,7 @@ function Test-Staging {
         $realReserve = ${function:New-ReplacementWorkspace}
         function New-ReplacementWorkspace {
             param($Path)
-            if ($fault -eq 'collision') {
+            if ($fault -eq 'collision' -and (Split-Path -Leaf $Path) -ne '.bzr-skill.lock') {
                 [void][IO.Directory]::CreateDirectory($Path)
                 [IO.File]::WriteAllText((Join-Path $Path 'keep'), 'other owner')
             }
@@ -516,6 +516,7 @@ $savedRef = $env:BZR_SKILL_REF
 try {
     $env:BZR_SKILL_TARBALL_URL = $null
     $env:BZR_SKILL_REF = $null
+    & (Join-Path $PSScriptRoot 'destination-lock.ps1') -Root $testRoot -Binary $bzr -ShellPath $pwsh
     Test-NativeReplacement
     Write-Output 'ok - binary and standalone replacement, force policy and link refusal'
     Test-DiscoveredUninstall
