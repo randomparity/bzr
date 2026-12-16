@@ -155,10 +155,12 @@ check-no-spawn: ## Guard the single-threaded-runtime assumption (CONC-3)
 check-release-security-notes: ## Validate release-note security assessments
 	bash tools/check-release-security-notes-tests.sh
 
-check-release-workflow: ## Verify package publishers wait for release and installer smoke
+check-release-workflow: ## Verify release gates and workflow compiler policy
 	bash tools/refresh-version-locks-tests.sh
 	bash tools/check-release-workflow-gates-tests.sh
 	bash tools/check-release-workflow-gates.sh .github/workflows
+	bash tools/check-workflow-toolchains-tests.sh
+	bash tools/check-workflow-toolchains.sh .github/workflows
 
 .PHONY: ci-workflow-tools check-actionlint check-zizmor
 ci-workflow-tools:
