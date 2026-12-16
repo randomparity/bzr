@@ -377,8 +377,8 @@ fn launch_accepts_unset_editor_before_draft_creation() {
     let lock = crate::ENV_LOCK.blocking_lock();
     let _editor = crate::test_helpers::ScopedEditor::replace(&lock, None);
 
-    // Stop at draft creation so this test cannot open the user's vi.
-    let err = super::launch("", "missing-parent/test-unset", false).unwrap_err();
+    // A NUL makes the draft path invalid, so this test cannot open the user's vi.
+    let err = super::launch("", "test-unset\0", false).unwrap_err();
     assert!(err.to_string().contains("create editor temp file"), "{err}");
 }
 
@@ -391,7 +391,7 @@ fn launch_rejects_non_unicode_editor() {
     let value = std::ffi::OsStr::from_bytes(b"private-\xff");
     let _editor = crate::test_helpers::ScopedEditor::replace(&lock, Some(value));
 
-    let err = super::launch("", "missing-parent/test-encoding", false).unwrap_err();
+    let err = super::launch("", "test-encoding\0", false).unwrap_err();
     assert_eq!(err.exit_code(), 7);
     assert!(
         matches!(&err, crate::error::BzrError::InputValidation { message, .. }
