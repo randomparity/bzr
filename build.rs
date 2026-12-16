@@ -128,7 +128,14 @@ fn git_rev_parse(manifest_dir: &Path, args: &[&str]) -> Option<String> {
 
 fn git_rerun_paths(git_dir: &Path, common_dir: &Path) -> Vec<PathBuf> {
     let head = git_dir.join("HEAD");
-    let mut paths = vec![head.clone()];
+    // Cargo follows HEAD symlinks, so the old target's mtime can hide a
+    // regular-file-to-symlink conversion. Watch its directory for replacement.
+    let mut paths = vec![head.clone(), git_dir.to_path_buf()];
+    // Git resolves relative symlink refs against the common directory in a
+    // linked worktree; a direct watch would be permanently missing to Cargo.
+    if head.is_symlink() && !head.exists() {
+        paths.remove(0);
+    }
     let Some(reference) = read_symbolic_ref(&head) else {
         return paths;
     };
