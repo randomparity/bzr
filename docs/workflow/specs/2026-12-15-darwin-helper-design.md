@@ -34,7 +34,8 @@ No caller or ownership transition is needed.
   Check both signals with dummy processes and inject a denied signal at
   the syscall boundary. Also exercise both signals from a restricted local
   sender against a live dummy group on macOS. Confirm actual EPERM reaches
-  the caller and the unrestricted fixture owner can clean up.
+  the caller. In the automated test the sender closes the helper’s stdin
+  and verifies a successful exit without needing permission to signal it.
 
 ## Failure model
 
