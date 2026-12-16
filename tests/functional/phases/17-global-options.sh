@@ -11,11 +11,14 @@ echo "── Phase 16: Global Options ──────────────
 test_begin "build-source-version" "--version includes the compiled source identity"
 run_bzr_raw --version
 if assert_success; then
-    if grep -Eq '^bzr [^ ]+ \(([0-9a-f]{8,64}|unknown)\)$' "$BZR_STDOUT"; then
+    _BUILD_SHA=$(git -C "$REPO_ROOT" rev-parse --short=8 HEAD)
+    if grep -Eq '^bzr [^ ]+ \([0-9a-f]{8,64}\)$' "$BZR_STDOUT" &&
+        grep -Fq "($_BUILD_SHA)" "$BZR_STDOUT"; then
         test_pass
     else
-        test_fail "expected a version followed by a Git SHA or unknown"
+        test_fail "expected a version followed by the checkout's current Git SHA"
     fi
+    unset _BUILD_SHA
 fi
 
 test_begin "output-table" "--output table"
