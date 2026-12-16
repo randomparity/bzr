@@ -6,9 +6,8 @@
 #
 # Covers the convenience verbs added since v0.4.4 that work against stock
 # Bugzilla 5.x: `bug resolve` and `bug dup`. `bug close`/`bug reopen` are NOT
-# covered here — they target the CLOSED/REOPENED statuses, which the default
-# Bugzilla workflow used by these containers does not define (see verbs.rs and
-# issue #349).
+# exercised for successful transitions here: the default container workflow has
+# no CLOSED/REOPENED statuses (see verbs.rs and issue #349).
 
 # ══════════════════════════════════════════════════════════════════════
 # Phase 11b: Bug convenience verbs (resolve, dup)
@@ -99,6 +98,72 @@ if assert_success; then
         test_skip "last_change_time did not advance within retry budget"
     fi
 fi
+
+# Repeated IDs fail locally even when the default verb status is not configured.
+test_begin "bug-close-duplicate-ids" "bug close rejects repeated mutation IDs"
+VID=$(make_bug "${_VERB_CREATE[@]}" --summary "verb close duplicate IDs")
+run_bzr bug view "$VID"
+_VERB_STATUS=$(jq -r '.status' "$BZR_STDOUT")
+run_bzr --yes bug close "$VID" "0$VID"
+if assert_exit_code 7 && assert_stderr_json '.error.field' "ids" &&
+    assert_stderr_json '.error.value' "$VID" && assert_stdout_empty; then
+    run_bzr bug view "$VID"
+    if assert_json '.status' "$_VERB_STATUS"; then test_pass; fi
+fi
+
+test_begin "bug-close-duplicate-ids-credentialless" "credentialless close repeats"
+run_bzr --config "$FUNC_CONFIG_DIR/verbs-no-config.toml" bug close "$VID" "$VID"
+if assert_exit_code 7 && assert_stderr_json '.error.value' "$VID" &&
+    assert_stdout_empty; then test_pass; fi
+
+test_begin "bug-close-duplicate-ids-preview" "credentialless close preview repeats"
+run_bzr --config "$FUNC_CONFIG_DIR/verbs-no-config.toml" --dry-run bug close "$VID" "$VID"
+if assert_exit_code 7 && assert_stderr_json '.error.value' "$VID" &&
+    assert_stdout_empty; then test_pass; fi
+
+test_begin "bug-resolve-duplicate-ids" "bug resolve rejects repeated mutation IDs"
+VID=$(make_bug "${_VERB_CREATE[@]}" --summary "verb resolve duplicate IDs")
+run_bzr bug view "$VID"
+_VERB_STATUS=$(jq -r '.status' "$BZR_STDOUT")
+run_bzr --yes bug resolve "$VID" "0$VID"
+if assert_exit_code 7 && assert_stderr_json '.error.field' "ids" &&
+    assert_stderr_json '.error.value' "$VID" && assert_stdout_empty; then
+    run_bzr bug view "$VID"
+    if assert_json '.status' "$_VERB_STATUS"; then test_pass; fi
+fi
+
+test_begin "bug-resolve-duplicate-ids-credentialless" "credentialless resolve repeats"
+run_bzr --config "$FUNC_CONFIG_DIR/verbs-no-config.toml" bug resolve "$VID" "$VID"
+if assert_exit_code 7 && assert_stderr_json '.error.value' "$VID" &&
+    assert_stdout_empty; then test_pass; fi
+
+test_begin "bug-resolve-duplicate-ids-preview" "credentialless resolve preview repeats"
+run_bzr --config "$FUNC_CONFIG_DIR/verbs-no-config.toml" --dry-run bug resolve "$VID" "$VID"
+if assert_exit_code 7 && assert_stderr_json '.error.value' "$VID" &&
+    assert_stdout_empty; then test_pass; fi
+
+test_begin "bug-reopen-duplicate-ids" "bug reopen rejects repeated mutation IDs"
+VID=$(make_bug "${_VERB_CREATE[@]}" --summary "verb reopen duplicate IDs")
+run_bzr bug view "$VID"
+_VERB_STATUS=$(jq -r '.status' "$BZR_STDOUT")
+run_bzr --yes bug reopen "$VID" "0$VID"
+if assert_exit_code 7 && assert_stderr_json '.error.field' "ids" &&
+    assert_stderr_json '.error.value' "$VID" && assert_stdout_empty; then
+    run_bzr bug view "$VID"
+    if assert_json '.status' "$_VERB_STATUS"; then test_pass; fi
+fi
+
+test_begin "bug-reopen-duplicate-ids-credentialless" "credentialless reopen repeats"
+run_bzr --config "$FUNC_CONFIG_DIR/verbs-no-config.toml" bug reopen "$VID" "$VID"
+if assert_exit_code 7 && assert_stderr_json '.error.value' "$VID" &&
+    assert_stdout_empty; then test_pass; fi
+
+test_begin "bug-reopen-duplicate-ids-preview" "credentialless reopen preview repeats"
+run_bzr --config "$FUNC_CONFIG_DIR/verbs-no-config.toml" --dry-run bug reopen "$VID" "$VID"
+if assert_exit_code 7 && assert_stderr_json '.error.value' "$VID" &&
+    assert_stdout_empty; then test_pass; fi
+
+unset _VERB_STATUS
 
 unset _VERB_CREATE VID SRC TGT LCT
 echo ""
