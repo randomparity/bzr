@@ -16,6 +16,10 @@ reject_mutation() {
       matched++
       if (matched == occurrence) {
         if (operation == "damage") print $0 " invalid"
+        if (operation == "override") {
+          print "          RUSTUP_TOOLCHAIN: 1.89.0"
+          print
+        }
         if (operation == "suffix") {
           sub(/RUSTUP_TOOLCHAIN=stable/, "RUSTUP_TOOLCHAIN=stable-x86_64-unknown-linux-gnu")
           print
@@ -56,4 +60,6 @@ reset_fixture
 reject_mutation release.yml 'rustup toolchain install stable' 1
 reset_fixture
 reject_mutation release.yml '--env RUSTUP_TOOLCHAIN=stable' 1 suffix
+reset_fixture
+reject_mutation release.yml '          MACOSX_DEPLOYMENT_TARGET:' 1 override
 echo 'workflow toolchain mutations: OK'
