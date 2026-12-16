@@ -42,7 +42,8 @@ stays stopped until the deadline terminates its group. Windows is unchanged.
   signalling thread is the thread-group leader. bzr calls it from the main thread: `src/main.rs`
   runs a current-thread runtime and `make check-no-spawn` forbids thread fan-out.
 - A helper stop caused by another sender, such as `kill -STOP`, also suspends bzr's job.
-- Detection is a 10 ms poll of the group leader; a stop of only a descendant is not observed.
+- Polling the group leader starts at 1 ms, doubles to 10 ms while idle and resets on output.
+  A stop of only a descendant is not observed.
 - Wall-clock duration of a lookup is unbounded while the user keeps the job suspended.
 
 ## Considered & rejected
