@@ -12,6 +12,35 @@ use crate::output::escape_terminal_controls;
 
 use super::Config;
 
+#[cfg(test)]
+use self::tests::TestPersistence as ActivePersistence;
+#[cfg(not(test))]
+use self::FileSystem as ActivePersistence;
+
+trait PersistenceIo {
+    fn write(&self, file: &mut fs::File, content: &str) -> std::io::Result<()> {
+        file.write_all(content.as_bytes())
+    }
+
+    fn sync(&self, file: &fs::File) -> std::io::Result<()> {
+        file.sync_all()
+    }
+
+    fn replace(&self, temporary: &Path, path: &Path) -> std::io::Result<()> {
+        fs::rename(temporary, path)
+    }
+
+    #[cfg(unix)]
+    fn sync_parent(&self, directory: &fs::File) -> std::io::Result<()> {
+        directory.sync_all()
+    }
+}
+
+#[derive(Default)]
+struct FileSystem {}
+
+impl PersistenceIo for FileSystem {}
+
 /// The caller decides whether the locked mutation needs an atomic write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConfigChange {
@@ -254,13 +283,12 @@ impl Config {
 /// durable across a crash; on non-unix the concurrent-reader atomicity
 /// holds but crash-durability is best-effort.
 fn atomic_write(path: &std::path::Path, content: &str) -> Result<()> {
-    let mut tmp = write_unique_temp(path, content)?;
-    // Keep rollback fault injection at the last point before replacement.
-    #[cfg(test)]
-    if FAIL_AFTER_TEMP.with(std::cell::Cell::get) {
-        return Err(BzrError::config("injected post-temp failure (test)"));
-    }
-    fs::rename(&tmp.path, path).map_err(|e| {
+    atomic_write_with_io(path, content, &ActivePersistence::default())
+}
+
+fn atomic_write_with_io(path: &Path, content: &str, io: &impl PersistenceIo) -> Result<()> {
+    let mut tmp = write_unique_temp_with_io(path, content, io)?;
+    io.replace(&tmp.path, path).map_err(|e| {
         io_with_context(
             format!(
                 "rename config temp file '{}' to '{}'",
@@ -271,20 +299,13 @@ fn atomic_write(path: &std::path::Path, content: &str) -> Result<()> {
         )
     })?;
     tmp.cleanup = false;
-    fsync_parent_dir(path)
+    fsync_parent_dir_with_io(path, io)
 }
 
-#[cfg(test)]
-thread_local! {
-    /// When set, [`atomic_write`] fails after writing the temp but before the
-    /// rename. Lets a test prove a failed write does not destroy the old file.
-    static FAIL_AFTER_TEMP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Arm/disarm the [`atomic_write`] post-temp fault seam (test-only).
+/// Select the test adapter's failure before replacement.
 #[cfg(test)]
 pub(super) fn set_fail_after_temp(on: bool) {
-    FAIL_AFTER_TEMP.with(|f| f.set(on));
+    tests::set_fail_after_temp(on);
 }
 
 thread_local! {
@@ -410,7 +431,16 @@ fn candidate_temp_path(path: &std::path::Path) -> PathBuf {
 }
 
 /// Return an owned original-spelling sibling after closing its synced file.
+#[cfg(test)]
 fn write_unique_temp(path: &Path, content: &str) -> Result<ConfigTempPath> {
+    write_unique_temp_with_io(path, content, &FileSystem {})
+}
+
+fn write_unique_temp_with_io(
+    path: &Path,
+    content: &str,
+    io: &impl PersistenceIo,
+) -> Result<ConfigTempPath> {
     for _ in 0..TEMP_CREATE_ATTEMPTS {
         let tmp = candidate_temp_path(path);
         let mut file = match create_new_private(&tmp) {
@@ -431,13 +461,13 @@ fn write_unique_temp(path: &Path, content: &str) -> Result<ConfigTempPath> {
             path: tmp,
             cleanup: true,
         };
-        write_temp_contents(&mut file, content).map_err(|e| {
+        io.write(&mut file, content).map_err(|e| {
             io_with_context(
                 format!("write config temp file '{}'", tmp.path.display()),
                 &e,
             )
         })?;
-        sync_temp_contents(&file).map_err(|e| {
+        io.sync(&file).map_err(|e| {
             io_with_context(
                 format!("fsync config temp file '{}'", tmp.path.display()),
                 &e,
@@ -451,18 +481,6 @@ fn write_unique_temp(path: &Path, content: &str) -> Result<ConfigTempPath> {
     )))
 }
 
-fn write_temp_contents(file: &mut fs::File, content: &str) -> std::io::Result<()> {
-    #[cfg(test)]
-    tests::fail_temp_io(tests::TempIoFailure::Write)?;
-    file.write_all(content.as_bytes())
-}
-
-fn sync_temp_contents(file: &fs::File) -> std::io::Result<()> {
-    #[cfg(test)]
-    tests::fail_temp_io(tests::TempIoFailure::Sync)?;
-    file.sync_all()
-}
-
 fn create_new_private(tmp: &std::path::Path) -> std::io::Result<fs::File> {
     let mut options = OpenOptions::new();
     options.create_new(true).write(true);
@@ -473,19 +491,20 @@ fn create_new_private(tmp: &std::path::Path) -> std::io::Result<fs::File> {
     options.open(tmp)
 }
 
+#[cfg(all(test, unix))]
+pub(super) fn fsync_parent_dir(path: &Path) -> Result<()> {
+    fsync_parent_dir_with_io(path, &FileSystem {})
+}
+
 #[cfg(unix)]
-pub(super) fn fsync_parent_dir(path: &std::path::Path) -> Result<()> {
+fn fsync_parent_dir_with_io(path: &Path, io: &impl PersistenceIo) -> Result<()> {
     let Some(dir) = path.parent() else {
         return Ok(());
     };
     let handle = fs::File::open(dir)
         .map_err(|e| after_replacement_error("open config parent directory", dir, path, &e))?;
-    #[cfg(test)]
-    let sync_result =
-        tests::fail_temp_io(tests::TempIoFailure::ParentSync).and_then(|()| handle.sync_all());
-    #[cfg(not(test))]
-    let sync_result = handle.sync_all();
-    sync_result.map_err(|e| after_replacement_error("fsync config parent directory", dir, path, &e))
+    io.sync_parent(&handle)
+        .map_err(|e| after_replacement_error("fsync config parent directory", dir, path, &e))
 }
 
 /// Report a directory-durability failure that follows the rename: `path` already
@@ -510,7 +529,7 @@ fn after_replacement_error(
 }
 
 #[cfg(not(unix))]
-fn fsync_parent_dir(_path: &std::path::Path) -> Result<()> {
+fn fsync_parent_dir_with_io(_path: &Path, _io: &impl PersistenceIo) -> Result<()> {
     Ok(())
 }
 
