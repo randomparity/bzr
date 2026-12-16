@@ -565,6 +565,19 @@ fn parent_sync_failure_reports_error_after_visible_replacement() {
         "{message}"
     );
     assert!(message.contains("may already be visible"), "{message}");
+    assert!(
+        message.contains(&root.path().display().to_string()),
+        "{message}"
+    );
+    assert!(
+        message.contains("injected config temp I/O failure"),
+        "{message}"
+    );
+    assert!(
+        message.contains(&format!("'{}' was already replaced", path.display())),
+        "{message}"
+    );
+    assert!(message.contains("check it before retrying"), "{message}");
     assert_eq!(fs::read(&path).unwrap(), b"new");
     assert!(temp_siblings(&path).is_empty());
 }
