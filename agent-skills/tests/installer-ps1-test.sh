@@ -71,6 +71,12 @@ assert_eq "ps1 checkout install matches payload directories" "$expected" "$insta
 assert_eq "ps1 checkout install omits each skill's tests directory" "" \
   "$(find "$root/.agents/skills" -mindepth 2 -maxdepth 2 -name tests -print)"
 
+# A literal newline and glob must not split or expand into other destinations.
+spaced="$fx/team
+project[1]"
+mv "$root" "$spaced"
+root=$spaced
+
 # Reveal the PowerShell tree only when POSIX takes its second destination lock.
 mkdir -p "$root/.claude/skills" "$root/.agents/skills/.bzr-skill.lock" "$fx/reveal"
 mv "$root/.agents" "$root/pending"
@@ -81,8 +87,11 @@ mv "$BZR_SKILL_DEST_ROOT/pending" "$BZR_SKILL_DEST_ROOT/.agents"
 exec "$REAL_MKDIR" "$@"
 STUB
 chmod 700 "$fx/reveal/mkdir"
-REAL_MKDIR=$(command -v mkdir) PATH="$fx/reveal:$PATH" BZR_SKILL_DEST_ROOT="$root" \
-  sh "$HERE/../install.sh" --agent all --uninstall
+(
+  cd "$fx"
+  REAL_MKDIR=$(command -v mkdir) PATH="$fx/reveal:$PATH" BZR_SKILL_DEST_ROOT="$root" \
+    sh "$HERE/../install.sh" --agent all --uninstall
+)
 assert_file "uninstall skips the unreserved tree" "$root/.agents/skills/bzr-reference/SKILL.md"
 
 root="$fx/foreign"
