@@ -46,22 +46,41 @@ def upstream_succeeded(status: int, data: bytes) -> bool:
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    def forward(self) -> None:
-        """Record successful upstream execution before returning an injected error."""
+    def validated_body(self):
+        """Read only a single, bounded fixed-length fixture body."""
+        lengths = self.headers.get_all("Content-Length", [])
+        if "Transfer-Encoding" in self.headers or len(lengths) > 1:
+            self.send_error(400, "unsupported fixture request framing")
+            return None
+        value = lengths[0].strip(" \t") if lengths else "0"
+        if not value.isascii() or not value.isdecimal():
+            self.send_error(400, "invalid fixture request length")
+            return None
         try:
-            length = int(self.headers.get("Content-Length", "0"))
+            length = int(value)
         except ValueError:
             self.send_error(400, "invalid fixture request length")
-            return
-        if length < 0:
-            self.send_error(400, "negative fixture request length")
-            return
+            return None
         if length > MAX_BODY_BYTES:
             self.send_error(413, "fixture request body exceeds limit")
-            return
+            return None
         body = self.rfile.read(length)
-        headers = dict(self.headers)
-        headers.pop("Host", None)
+        if len(body) != length:
+            self.send_error(400, "incomplete fixture request body")
+            return None
+        return body
+
+    def forward(self) -> None:
+        """Record successful upstream execution before returning an injected error."""
+        body = self.validated_body()
+        if body is None:
+            return
+        headers = {
+            name: value
+            for name, value in self.headers.items()
+            if name.lower() not in ("host", "content-length")
+        }
+        headers["Content-Length"] = str(len(body))
         connection = http.client.HTTPConnection(
             upstream_host, upstream.port, timeout=15
         )
@@ -80,7 +99,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             attempts.append(status)
             counts_file.write_text(json.dumps(attempts), encoding="utf-8")
             replay_safe = self.command == "GET" or xmlrpc_class == "read"
-            if upstream_succeeded(status, data) and (not replay_safe or len(attempts) == 1):
+            if upstream_succeeded(status, data) and (
+                not replay_safe or len(attempts) == 1
+            ):
                 status, data, content_type = (
                     429,
                     b"post-application rate limit",
