@@ -156,6 +156,7 @@ check-release-security-notes: ## Validate release-note security assessments
 	bash tools/check-release-security-notes-tests.sh
 
 check-release-workflow: ## Verify package publishers wait for release and installer smoke
+	bash tools/refresh-version-locks-tests.sh
 	bash tools/check-release-workflow-gates-tests.sh
 	bash tools/check-release-workflow-gates.sh .github/workflows
 
