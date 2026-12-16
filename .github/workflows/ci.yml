@@ -350,6 +350,11 @@ jobs:
       - name: Test native credential helper lifecycle
         run: cargo test --locked --features test-helpers --test credential_command
 
+      - name: Test Unix credential helper lifecycle on macOS
+        run: >-
+          cargo test --locked --features test-helpers --lib
+          credentials::command::lifecycle::unix::tests::
+
       # Run against a dedicated throwaway keychain rather than the runner's
       # login keychain. A locked keychain does not fail a SecItem call -- it
       # blocks on an unlock dialog no one can answer, so an inherited lock
