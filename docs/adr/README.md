@@ -117,7 +117,16 @@ rejected.
 | [0147](0147-shared-http-transport-policy.md) | Share the HTTP transport policy between REST and XML-RPC | Accepted |
 | [0148](0148-credential-helper-job-control.md) | Credential helpers follow the invoking shell's job control | Accepted |
 | [0149](0149-skill-cleanup-mount-boundary.md) | Stop skill directory cleanup at mount boundaries | Accepted |
-| [0150](0150-editor-argv-grammar.md) | Editor values use a per-platform argv grammar without a shell | Accepted |
+| [0150](0150-editor-argv-grammar.md) | Editor values use a per-platform argv grammar without a shell | Accepted, partly superseded by [ADR-0171](0171-editor-utf8.md) |
 | [0151](0151-checkout-only-skill-test-assets.md) | Keep skill test assets in the checkout | Accepted |
 | [0153](0153-xmlrpc-replay-safety-by-method-name.md) | Key XML-RPC replay safety on the XML-RPC method name | Accepted |
-| [0154](0154-standalone-skill-inventory-from-payload.md) | Standalone installers take their skill inventory from the payload | Accepted |
+| [0154](0154-standalone-skill-inventory-from-payload.md) | Standalone installers take their skill inventory from the payload | Accepted, partly superseded by [ADR-0163](0163-strict-sentinel-replacement.md) |
+| [0158](0158-sidecar-config-boundary.md) | Keep the host comparison config outside the sidecar mount | Accepted |
+| [0161](0161-workflow-lint-policy.md) | Check workflows on pull requests without credentials | Accepted |
+| [0162](0162-tap-version-guard.md) | Check the tap version at each publication stage | Accepted |
+| [0163](0163-strict-sentinel-replacement.md) | Check skill ownership before standalone replacement | Accepted |
+| [0164](0164-powershell-destination-lock.md) | PowerShell joins the destination lock | Accepted |
+| [0167](0167-mutation-result-schemas.md) | Publish mutation results under dedicated schema names | Accepted |
+| [0171](0171-editor-utf8.md) | Only an unset `EDITOR` selects vi by default | Accepted |
+| [0173](0173-posix-destination-lock.md) | Reserve POSIX skill destinations without a PID | Accepted |
+| [0174](0174-darwin-helper-exit.md) | Require group exit evidence before accepting macOS EPERM | Accepted |
