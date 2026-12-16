@@ -194,6 +194,7 @@ fn collect_regular_files(
 ) -> io::Result<()> {
     let mut entries = fs::read_dir(directory)?.collect::<Result<Vec<_>, _>>()?;
     entries.sort_by_key(fs::DirEntry::file_name);
+    let at_skill_root = directory.parent() == Some(skills_dir);
 
     for entry in entries {
         let source_path = entry.path();
@@ -204,8 +205,9 @@ fn collect_regular_files(
                 source_path.display()
             )));
         }
+        let name = entry.file_name();
         if file_type.is_dir() {
-            if directory.parent() == Some(skills_dir) && entry.file_name() == "tests" {
+            if name == "__pycache__" || (at_skill_root && name == "tests") {
                 continue;
             }
             println!("cargo:rerun-if-changed={}", source_path.display());
@@ -217,6 +219,9 @@ fn collect_regular_files(
                 "only regular files are allowed: {}",
                 source_path.display()
             )));
+        }
+        if name.as_encoded_bytes().ends_with(b".pyc") {
+            continue;
         }
 
         let relative_path = normalized_relative_path(skills_dir, &source_path)?;

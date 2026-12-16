@@ -74,6 +74,15 @@ else
   [[ $FAIL_COUNT -gt 0 ]] || test_fail "nested bundled files were not installed"
 fi
 
+test_begin "skills-install-omits-python-caches" "installed skills contain no Python caches"
+if _SKILL_CACHES=$(find "$SKILLS_PROJECT" \( -type d -name __pycache__ \) -o \
+  \( -type f -name '*.pyc' \)) && [[ -z $_SKILL_CACHES ]]; then
+  test_pass
+else
+  test_fail "could not verify cache-free skills in both project layouts"
+fi
+unset _SKILL_CACHES
+
 test_begin "reporting-runtimes-outside-checkout" "installed Python validation and reporting workflows work offline"
 if BZR_BIN="$BZR_BIN" bash "$REPO_ROOT/agent-skills/tests/installed-runtime-test.sh"; then
   test_pass
@@ -214,8 +223,9 @@ _SA_ROOT="$FUNC_CONFIG_DIR/standalone-skills"
 mkdir "$_SA_ROOT"
 if BZR_SKILL_DEST_ROOT="$_SA_ROOT" sh "$REPO_ROOT/agent-skills/install.sh" --agent standard \
   >/dev/null 2>&1 </dev/null &&
-  _SA_STANDALONE=$(cd "$_SA_ROOT/.agents/skills" && find . -type f ! -name .bzr-skill-managed |
-    LC_ALL=C sort) &&
+  _SA_STANDALONE=$(cd "$_SA_ROOT/.agents/skills" &&
+    find . -type d -name __pycache__ -prune -o \
+      -type f ! -name "*.pyc" ! -name .bzr-skill-managed -print | LC_ALL=C sort) &&
   _SA_BINARY=$(cd "$SKILLS_PROJECT/.agents/skills" && find . -type f ! -name .bzr-skill-managed |
     LC_ALL=C sort) &&
   [[ -n $_SA_BINARY && $_SA_STANDALONE == "$_SA_BINARY" ]]; then
