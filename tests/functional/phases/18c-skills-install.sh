@@ -99,7 +99,7 @@ binary=$1
 scripts=$2
 work=$3
 url=$4
-mkdir "$work"
+mkdir -m 700 "$work"
 config="$work/config.toml"
 "$binary" --config "$config" config set-server weekly --url "$url" >"$work/setup"
 "$binary" --config "$config" query save weekly --product FuncTestProd \
