@@ -372,6 +372,16 @@ fn launch_passes_editor_arguments_before_draft() {
     assert_eq!(argv, "[--flag] [two words]");
 }
 
+#[test]
+fn launch_accepts_unset_editor_before_draft_creation() {
+    let lock = crate::ENV_LOCK.blocking_lock();
+    let _editor = crate::test_helpers::ScopedEditor::replace(&lock, None);
+
+    // Stop at draft creation so this test cannot open the user's vi.
+    let err = super::launch("", "missing-parent/test-unset", false).unwrap_err();
+    assert!(err.to_string().contains("create editor temp file"), "{err}");
+}
+
 #[cfg(unix)]
 #[test]
 fn launch_rejects_non_unicode_editor() {
