@@ -40,7 +40,7 @@ fn parse_flag_rejects_requestees_on_grant_deny_and_clear() {
     for status in ['+', '-', 'X'] {
         let (message, value) =
             requestee_rejection(&format!("needs-info{status}(alice+tag@example.com)"));
-        assert_eq!(value, format!("needs-info{status}([REDACTED])"));
+        assert_eq!(value, "needs-([REDACTED])");
         assert!(message.contains("requestee requires status '?'"));
         assert!(!message.contains("alice"), "{message:?}");
     }
@@ -166,15 +166,73 @@ fn parse_empty_flags() {
 #[test]
 fn requestee_rejection_redacts_earlier_parenthesized_groups() {
     for (flag, expected) in [
-        ("review?(alice)X(bob)", "review?([REDACTED])X([REDACTED])"),
-        (
-            "needs-info+(alice-(bob))",
-            "needs-info+([REDACTED])-([REDACTED])",
-        ),
+        ("review?(alice)X(bob)", "review?([REDACTED])"),
+        ("needs-info+(alice-(bob))", "needs-([REDACTED])"),
     ] {
         let (message, value) = requestee_rejection(flag);
         assert_eq!(value, expected);
         assert!(!message.contains("alice"), "{message:?}");
         assert!(!message.contains("bob"), "{message:?}");
+    }
+}
+
+#[test]
+fn missing_status_redacts_requestee_and_escapes_name() {
+    let (message, value) = requestee_rejection("rev\x1b[31miew(alice@example.com)");
+    assert_eq!(value, "rev\\u{1b}[31miew([REDACTED])");
+    assert!(message.contains("must contain"));
+    assert!(!message.contains("alice"));
+}
+
+#[test]
+fn empty_name_redacts_requestee() {
+    let (message, value) = requestee_rejection("?(alice\x1b[31m@example.com)");
+    assert_eq!(value, "?([REDACTED])");
+    assert!(message.contains("flag name cannot be empty"));
+    assert!(!message.contains("alice"));
+}
+
+#[test]
+fn malformed_parentheses_redact_requestee_and_escape_name() {
+    for suffix in [
+        "(alice",
+        "alice)",
+        "alice+tag@example.com",
+        "(alice+tag@example.com",
+    ] {
+        let (message, value) = requestee_rejection(&format!("rev\x1b[31miew?{suffix}"));
+        assert_eq!(value, "rev\\u{1b}[31miew?([REDACTED])");
+        assert!(message.contains("requestee must be in parentheses"));
+        assert!(!message.contains("alice"));
+    }
+}
+
+#[test]
+fn malformed_requestee_redacts_ambiguous_hyphenated_suffix() {
+    let (message, value) = requestee_rejection("needs-info?alice+tag@example.com");
+    assert_eq!(value, "needs-([REDACTED])");
+    assert!(!message.contains("alice"));
+}
+
+#[test]
+fn misplaced_parentheses_redact_the_entire_rejected_suffix() {
+    for status in ['+', '-', 'X', '?'] {
+        let (message, value) = requestee_rejection(&format!("review{status}alice@example.com()"));
+        assert_eq!(value, format!("review{status}([REDACTED])"));
+        assert!(!message.contains("alice"));
+    }
+}
+
+#[test]
+fn later_status_cannot_expose_a_malformed_requestee() {
+    for initial in ['+', '-', '?', 'X'] {
+        for later in ['+', '-', '?', 'X'] {
+            for ending in [")", "()"] {
+                let input = format!("review{initial}alice@example.com{later}{ending}");
+                let (message, value) = requestee_rejection(&input);
+                assert_eq!(value, format!("review{initial}([REDACTED])"));
+                assert!(!message.contains("alice"));
+            }
+        }
     }
 }
