@@ -351,6 +351,10 @@ To regenerate manpages locally:
 make man    # writes to man/man1/
 ```
 
+On the first run, `make man` may refuse to overwrite files in `man/man1` if it
+cannot verify that it generated them. See the [manpage guide](docs/dev/manpages.md)
+for how to move the old directory aside or generate into a fresh one.
+
 ### Homebrew tap
 
 Apple Silicon release binaries and Homebrew bottles support **macOS 15
