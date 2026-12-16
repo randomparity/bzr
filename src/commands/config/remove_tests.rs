@@ -310,10 +310,13 @@ async fn remove_server_keeps_the_secret_when_the_config_write_fails() {
     let secret = crate::credentials::keyring::retrieve(REMOVE_WRITE_FAILS_SERVICE, "dropme");
     crate::credentials::keyring::delete(REMOVE_WRITE_FAILS_SERVICE, "dropme").unwrap();
 
-    assert_eq!(
-        result.map_err(|err| err.to_string()),
-        Err(BzrError::config("injected post-temp failure (test)").to_string()),
-        "removal must reach the post-temp write boundary and fail there"
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 6);
+    let message = error.to_string();
+    assert!(message.contains("rename config temp file"), "{message}");
+    assert!(
+        message.contains("injected post-temp failure (test)"),
+        "{message}"
     );
     assert_eq!(
         std::fs::read(&config_path).unwrap(),
