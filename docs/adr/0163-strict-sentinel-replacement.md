@@ -30,6 +30,7 @@ A well-formed record is an ownership convention. It provides no authentication.
 - **Keep the current check.** verified: at `2cc3f6e7`, `inspect_candidate` in
   `agent-skills/install.sh` and `Test-ReplacementCandidate` in
   `agent-skills/install.ps1` accept an empty regular marker.
-- **Call the binary.** verified: [ADR 0118](0118-$(basename docs/adr/0118-* | cut -c6-)) requires standalone bootstrap.
+- **Call the binary.** verified: [ADR 0018](0018-embed-canonical-skills-in-binary.md)
+  keeps both scripts usable before bzr is installed.
 - **Add a separate replacement parser.** judgment: maintaining another reader
   would increase the chance of inconsistent decisions.

@@ -5,7 +5,7 @@ The two standalone adapters call their own reader at both existing inspection
 states. Rust supplies the reference verdicts for the shared tests. The stack
 is POSIX shell, PowerShell and Rust.
 
-Expected implementation size: 180–450 changed lines (L) — two adapters (~80), fixture bytes (~90), tests and operator documentation (~140)
+Expected implementation size: 180–450 changed lines (L) — adapters, ~90 fixture lines and four suites
 
 ## Global Constraints
 
@@ -50,7 +50,8 @@ changes and documentation together so every reader passes the same corpus.
 - Mode: focused-test. For reference verdicts run
   `make test-one T=shared_sentinel`. Deliberately invert the expected value,
   observe a mismatch and restore it for a passing result.
-- Mode: focused-test. For detached record changes and read errors run
+- Mode: focused-test. For detached record changes and both initial and detached
+  read errors run
   `sh agent-skills/tests/replacement-fault-test.sh` and
   `pwsh -NoProfile -File agent-skills/tests/native-replacement.ps1 -BzrBin target/debug/bzr`.
   The old code activates over invalid records. Require both suites green with
@@ -62,19 +63,24 @@ changes and documentation together so every reader passes the same corpus.
 
 1. Add raw markers named for their expected skill under `valid/`, `invalid/`
    or `rust-only/` with Git text conversion disabled. Include LF, BOM/CRLF,
-   optional final newline, extra and duplicate fields, empty/missing and wrong
+   optional final newline, a NUL after the final LF, extra and duplicate fields, empty/missing and wrong
    values, malformed syntax, case, multiple BOM, CR and NUL, numeric skill
    mismatch, 16384 and 16385 bytes. Use a source-version NUL for Rust-only.
    Loop over all three directories in Rust, copying each file as
    `.bzr-skill-managed` before calling the reader.
-2. In the shared runner create a temporary checkout with a VERSION and copied
+2. Use `valid/bzr-reference` so checkout detection succeeds. Resolve fixtures from
+   `"$HERE/fixtures/sentinels"` and clear both BZR_SKILL_REF and BZR_SKILL_TARBALL_URL.
+   In the shared runner create a temporary checkout with a VERSION and copied
    installer, matching payload skill directories with new SKILL.md files,
    and existing directories with old contents and fixture markers. Install
    into the temporary destination. Require mixed failure, valid replacements
    and byte-preserving refusals. Repeat with force and require all replacements.
    Keep list/uninstall coverage. In native fault tests seed a valid marker in
    place of the dummy text. Inject a malformed marker after detach, then
-   separately inject a marker read failure. Run the red checks above.
+   separately inject a marker read failure during inspection and recheck.
+   Expect no detach, an unchanged target, stage cleanup and a read diagnostic
+   on initial error. With known metadata and force, require replacement even
+   when reading the marker would fail. Run the red checks above.
 3. In shell preserve the metadata unknown branch, accept force after that
    check and replace regular-file success with this reader decision.
 
@@ -102,6 +108,7 @@ changes and documentation together so every reader passes the same corpus.
    }
    ```
 
+   Use `$last -and $line.Length -eq 0` to exempt only a genuinely empty final line.
    Separate byte reads from UTF-8 decoding and propagate only I/O uncertainty.
 5. Update the README and repeat the focused checks. Remove temporary roots
    via the harness cleanup traps. Run `python3 tools/generate-skill-replacement.py`
