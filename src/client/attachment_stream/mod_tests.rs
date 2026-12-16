@@ -264,3 +264,129 @@ async fn attachment_stream_rejects_xml_mapper_flattening_and_overwrites() {
         );
     }
 }
+
+fn decode_chunks(input: &[u8], chunk_size: usize, bulk: bool) -> (Vec<u8>, Option<String>) {
+    let mut reader = super::Reader {
+        response: Source::Chunks(std::collections::VecDeque::new()),
+        chunk: Bytes::new(),
+        position: 0,
+        body: Vec::new(),
+        limit: 1024,
+        output: std::io::BufWriter::new(tempfile::tempfile().unwrap()),
+        spans: Vec::new(),
+        written: 0,
+    };
+    let mut decoder = super::Decoder::default();
+    for mut chunk in input.chunks(chunk_size) {
+        while !chunk.is_empty() {
+            let consumed = if bulk {
+                decoder.push_quartets(chunk, &mut reader).unwrap()
+            } else {
+                0
+            };
+            if consumed == 0 {
+                decoder.push(chunk[0], &mut reader).unwrap();
+                chunk = &chunk[1..];
+            } else {
+                chunk = &chunk[consumed..];
+            }
+        }
+    }
+    reader.finish_payload(decoder, 0).unwrap();
+    let mut file = reader.output.into_inner().unwrap();
+    std::io::Seek::rewind(&mut file).unwrap();
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).unwrap();
+    assert_eq!(reader.written, bytes.len() as u64);
+    assert_eq!(reader.spans[0].length, reader.written);
+    (bytes, reader.spans.remove(0).error)
+}
+
+#[test]
+fn attachment_stream_bulk_matches_byte_decoder_across_chunk_boundaries() {
+    use base64::Engine;
+
+    for bytes in [Vec::new(), (0..=255).collect(), vec![0xfb; 6200]] {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        let reference = decode_chunks(encoded.as_bytes(), 1, false);
+        assert_eq!(reference, (bytes, None));
+        for chunk in [1, 2, 3, 4, 5, 7, 8, 11, 31, 8191, 8192, 8193, 16384] {
+            assert_eq!(
+                decode_chunks(encoded.as_bytes(), chunk, true),
+                reference,
+                "chunk {chunk}, encoded length {}",
+                encoded.len()
+            );
+        }
+    }
+}
+
+#[test]
+fn attachment_stream_bulk_matches_byte_decoder_at_padding() {
+    for encoded in [
+        "QUJDQQ==",
+        "QUJDQUI=",
+        "QUJDQQ==REVG",
+        "QUJDQUI=REVG",
+        "QQ==QUJDREVG",
+        "QUJDQR==",
+        "QUJDQQ=",
+        "QUJDQQ==!AAA",
+    ] {
+        let reference = decode_chunks(encoded.as_bytes(), 1, false);
+        for chunk in 1..=encoded.len() {
+            assert_eq!(
+                decode_chunks(encoded.as_bytes(), chunk, true),
+                reference,
+                "chunk {chunk}, input {encoded}"
+            );
+        }
+    }
+}
+
+#[test]
+fn attachment_stream_bulk_matches_byte_decoder_at_first_invalid_symbol() {
+    for invalid in [b'!', b' ', b'\n', 0xff] {
+        for offset in 0..4 {
+            let mut encoded = b"QUJDREVG".to_vec();
+            encoded.extend_from_slice(&b"QUJD"[..offset]);
+            encoded.push(invalid);
+            encoded.extend_from_slice(b"AAAQUJDREVG");
+            let reference = decode_chunks(&encoded, 1, false);
+            assert!(reference.1.is_some());
+            for chunk in 1..=encoded.len() {
+                assert_eq!(
+                    decode_chunks(&encoded, chunk, true),
+                    reference,
+                    "chunk {chunk}, invalid {invalid}, offset {offset}"
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn attachment_stream_bulk_json_matches_byte_sized_chunks() {
+    for encoded in ["QUJDREVGQQ==", "QUJDQQ==REVG", "QUJD!AAAQUJD", "QUJDQ"] {
+        let input = format!(r#"{{"data":"{encoded}"}}"#);
+        let reference = read(input.as_bytes(), Protocol::Json, 1, 1024)
+            .await
+            .unwrap();
+        let expected_error = reference.spans[0].error.clone();
+        let mut expected = Vec::new();
+        let mut file = reference.file;
+        std::io::Seek::rewind(&mut file).unwrap();
+        file.read_to_end(&mut expected).unwrap();
+        for chunk in 2..=input.len() {
+            let extracted = read(input.as_bytes(), Protocol::Json, chunk, 1024)
+                .await
+                .unwrap();
+            assert_eq!(extracted.spans[0].error, expected_error, "chunk {chunk}");
+            let mut bytes = Vec::new();
+            let mut file = extracted.file;
+            std::io::Seek::rewind(&mut file).unwrap();
+            file.read_to_end(&mut bytes).unwrap();
+            assert_eq!(bytes, expected, "chunk {chunk}, input {encoded}");
+        }
+    }
+}
