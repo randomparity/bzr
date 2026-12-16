@@ -54,6 +54,13 @@ pub(super) struct UserSearchResponse {
     pub(super) users: Vec<BugzillaUser>,
 }
 
+fn safe_base_url(base: &str) -> String {
+    reqwest::Url::parse(base).map_or_else(
+        |_| "<invalid URL>".to_owned(),
+        |url| crate::http::safe_url(&url),
+    )
+}
+
 pub(super) fn encode_path(segment: &str) -> String {
     use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
     utf8_percent_encode(segment, NON_ALPHANUMERIC).to_string()
@@ -251,7 +258,12 @@ impl BugzillaClient {
         xmlrpc.set_retry_max(retry_max);
         let strict_xmlrpc = Box::new(XmlRpcClient::new(strict_http.clone(), base_url, credential));
 
-        tracing::debug!(base_url, ?auth_method, %api_mode, "created Bugzilla client");
+        tracing::debug!(
+            base_url = safe_base_url(base_url),
+            ?auth_method,
+            %api_mode,
+            "created Bugzilla client"
+        );
 
         Ok(BugzillaClient {
             http,

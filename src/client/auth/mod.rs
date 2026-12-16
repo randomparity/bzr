@@ -205,7 +205,7 @@ pub async fn detect_server_settings(
 fn warn_plaintext_auth(base: &str) {
     if !base.starts_with("https://") {
         tracing::warn!(
-            url = base,
+            url = super::safe_base_url(base),
             "server URL is not HTTPS -- API key will be sent in plaintext"
         );
     }
