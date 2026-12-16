@@ -98,8 +98,9 @@ handed = mode in ("spawn-failure", "foreign", "exit-before-resume")
 answered = False
 resumed = False
 status = None
-# Suspend mode spends 31 s stopped and up to 10 s in job.wait; leave room for both.
-end = time.monotonic() + (60 if mode == "suspend" else 8)
+# Allow 10 s for job.wait after the 31 s suspension or the 3 s helper exit check.
+timeout = {"suspend": 60, "exit-before-resume": 20}.get(mode, 8)
+end = time.monotonic() + timeout
 while time.monotonic() < end:
     ready, _, _ = select.select([fd], [], [], 0.05)
     if ready:
