@@ -66,22 +66,23 @@ suite). Reserve full `make test` for pre-commit verification. Never invoke
 bare `cargo test`: it prints hundreds of per-test lines that pollute agent
 context and bypasses the quiet default.
 
-Observed local wall-clock timings (2026-09-18; warm build; `/usr/bin/time -p`
-`real` value; individual runs):
+Observed local wall-clock timings (2026-12-16; warm build and test artifacts;
+Apple M5 Max arm64, 18 logical CPUs, 128 GiB memory, macOS 27.2.1,
+Rust/Cargo 1.89.0; `/usr/bin/time -p` `real` value; sequential individual runs):
 
 | Command | Scope | Wall time |
 | --- | --- | ---: |
-| `cargo test --features test-helpers` | CI-style full suite | 130.81 s |
-| `make test` | Full suite, quiet output | 177.36 s |
-| `make test-verbose` | Full suite, per-test output | 128.13 s |
-| `make test-fast` | 3,215 library tests | 85.28 s |
-| `make test-one T=bug_list_returns_bugs` | One matching test | 20.79 s |
+| `cargo test --features test-helpers` | Package tests and doctests | 142.27 s |
+| `make test` | Workspace suite, quiet output | 166.17 s |
+| `make test-verbose` | Workspace suite, per-test output | 133.62 s |
+| `make test-fast` | 3,570 library tests | 89.12 s |
+| `make test-one T=bug_list_returns_bugs` | One matching test across package test targets | 0.32 s |
 
-These are current observations, not fixed budgets; filesystem, CPU, and test
-contention affect them. A focused `make test-one` still launches every Cargo
-test target, so a short default tool timeout can be insufficient even for one
-matching test. Use a timeout comfortably above three minutes for the full
-suite and wait for a timed-out run to exit before retrying.
+These observations are not fixed budgets; filesystem, CPU and test contention
+can change them. Budget above the measured duration for the selected command,
+with additional time for cold compilation or contention. A focused `make test-one`
+still launches every package test target. If a tool call yields or times out,
+wait for the original run to exit before retrying; yielding does not end the run.
 
 ## Architecture
 
@@ -238,8 +239,8 @@ output.
   containers (Docker or podman, auto-detected) and is the **only** tier
   that catches REST response-shape and server-behavior mismatches that
   `wiremock` fixtures cannot — fixtures only prove "given this shape, we
-  parse it right", never that the shape matches a live server. Two rules,
-  no exceptions:
+  parse it right", never that the shape matches a live server. The following requirements apply,
+  with the narrow exemption below:
 
   - **Runtime estimate** — `make functional-test-all` runs every supported
     Bugzilla version concurrently and took about 3.5 minutes on a warm local
@@ -254,7 +255,13 @@ output.
     container (cover the credentialless path too, when the command supports
     it). A feature without a functional test is incomplete; do not open the
     PR.
-  - **Any other change** — refactors, internal-only changes, dependency bumps —
+  - **Inert-change exemption** — a change confined to Markdown, `.gitignore`,
+    comments or rustdoc may omit functional runs only when they change neither
+    compiled behavior (apart from the automatic checkout SHA embedded by
+    `build.rs`) nor functional-harness behavior. Changes to the embedded
+    skills payload or functional harness are not exempt, regardless of file
+    extension. Inspect the diff's effect; a Markdown extension alone is not proof.
+  - **Other non-exempt changes** — refactors, internal-only changes, dependency bumps —
     **must get a full functional run green before the PR is opened**:
     `make functional-test-all` (all supported Bugzilla versions) or, at
     minimum, `make functional-test` (default version). If Docker/podman is
