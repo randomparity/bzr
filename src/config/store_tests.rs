@@ -566,7 +566,10 @@ fn parent_sync_failure_reports_error_after_visible_replacement() {
     );
     assert!(message.contains("may already be visible"), "{message}");
     assert!(
-        message.contains(&root.path().display().to_string()),
+        message.contains(&format!(
+            "fsync config parent directory '{}'",
+            root.path().display()
+        )),
         "{message}"
     );
     assert!(
