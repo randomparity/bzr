@@ -24,10 +24,11 @@ for policy in 'functional-tests.yml 1.89.0 3' 'release.yml stable 4'; do
     }
   ' "$workflows/$file"
 done
-grep -qF -- '--env RUSTUP_TOOLCHAIN=stable' "$workflows/release.yml" || {
-  echo 'release.yml: pass RUSTUP_TOOLCHAIN=stable into the PowerPC container' >&2
-  exit 1
-}
+grep -qE '^[[:space:]]*docker run .*--env RUSTUP_TOOLCHAIN=stable([[:space:]]|$)' \
+  "$workflows/release.yml" || {
+    echo 'release.yml: pass RUSTUP_TOOLCHAIN=stable into the PowerPC container' >&2
+    exit 1
+  }
 grep -qF 'rustup toolchain install stable --profile minimal && cargo build' \
   "$workflows/release.yml" || {
     echo 'release.yml: install stable before the PowerPC cargo build' >&2
