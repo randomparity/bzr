@@ -63,6 +63,22 @@ pub(crate) fn clear_active_api_key() {
     ACTIVE_API_KEY.with(|slot| *slot.borrow_mut() = None);
 }
 
+/// Owns the context only during one sequential dispatch invocation.
+pub(crate) struct DispatchRedactionGuard;
+
+impl DispatchRedactionGuard {
+    pub(crate) fn new() -> Self {
+        clear_active_api_key();
+        Self
+    }
+}
+
+impl Drop for DispatchRedactionGuard {
+    fn drop(&mut self) {
+        clear_active_api_key();
+    }
+}
+
 pub(crate) fn register_active_credential(credential: &str) {
     if !credential.is_empty() {
         ACTIVE_API_KEY.with(|slot| *slot.borrow_mut() = Some(credential.to_string()));

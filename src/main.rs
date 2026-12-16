@@ -5,7 +5,7 @@ use clap::Parser;
 use tracing_subscriber::EnvFilter;
 
 use bzr::cli::Cli;
-use bzr::error::{self, BzrError};
+use bzr::error::{self, BzrError, DispatchError};
 use bzr::output::escape_terminal_controls;
 use bzr::output::writers::{detected_stdout_width, resolve_table_width, TableWidth, Writers};
 use bzr::types::OutputFormat;
@@ -72,7 +72,7 @@ async fn main() -> ExitCode {
             e.exit_code(),
         );
         let _ = writeln!(writers.err, "{}", format_dispatch_error(&e, format));
-        return exit_code(&e);
+        return exit_code(e.exit_code());
     }
 
     ExitCode::SUCCESS
@@ -89,8 +89,8 @@ fn table_width_for_format(
 }
 
 /// Convert the library's error code at the process boundary.
-fn exit_code(e: &BzrError) -> ExitCode {
-    ExitCode::from(u8::try_from(e.exit_code()).unwrap_or(1))
+fn exit_code(code: i32) -> ExitCode {
+    ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
 /// Render a dispatch error for the user.
@@ -101,7 +101,7 @@ fn exit_code(e: &BzrError) -> ExitCode {
 /// top-level `schema_version` envelope key (present iff the format is `Json`,
 /// matching the success path); `ndjson` stays bare. Table output renders the
 /// conventional `error: …` prefix.
-fn format_dispatch_error(err: &BzrError, format: OutputFormat) -> String {
+fn format_dispatch_error(err: &DispatchError, format: OutputFormat) -> String {
     // Seed with the variant-specific structured keys, then write the three
     // universal keys LAST so a detail key can never clobber them.
     let mut error_object = err.structured_detail();
@@ -120,7 +120,6 @@ fn format_dispatch_error(err: &BzrError, format: OutputFormat) -> String {
             .unwrap_or_else(|_| fallback()),
         OutputFormat::Table => format_table_error(err),
     };
-    bzr::error::clear_error_redaction_context();
     if format.is_json_family() {
         bzr::output::escape_json_bidi(&formatted)
     } else {
@@ -140,7 +139,7 @@ fn format_dispatch_error(err: &BzrError, format: OutputFormat) -> String {
 /// escaped. A server message that embeds its own newline therefore renders as an extra
 /// stderr line rather than being flattened — a deliberate consequence recorded in
 /// ADR 0070, since a free-form error line has no row structure to forge.
-fn format_table_error(err: &BzrError) -> String {
+fn format_table_error(err: &impl std::fmt::Display) -> String {
     let body = err
         .to_string()
         .split('\n')
@@ -155,7 +154,7 @@ fn format_table_error(err: &BzrError) -> String {
 /// unit-testable without spawning the binary.
 fn handle_format_error(e: &BzrError, sink: &mut dyn Write) -> ExitCode {
     let _ = writeln!(sink, "{}", format_table_error(e));
-    exit_code(e)
+    exit_code(e.exit_code())
 }
 
 /// Select the tracing filter directive based on CLI flags.

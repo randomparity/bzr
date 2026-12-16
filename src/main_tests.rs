@@ -188,7 +188,7 @@ fn exit_code_maps_known_error_to_exit_code() {
     // Spot-check that exit_code() produces an ExitCode for an in-range value.
     // The ExitCode type is opaque, so we only verify the call succeeds.
     let err = BzrError::input("bad input".into());
-    let code = exit_code(&err);
+    let code = exit_code(err.exit_code());
     // ExitCode does not implement PartialEq; compare via Debug instead.
     let rendered = format!("{code:?}");
     assert!(
@@ -202,7 +202,7 @@ fn exit_code_maps_known_error_to_exit_code() {
 fn exit_code_maps_non_validation_variant() {
     // Cover the non-validation branch as well.
     let err = BzrError::Auth("boom".into());
-    let code = exit_code(&err);
+    let code = exit_code(err.exit_code());
     let rendered = format!("{code:?}");
     assert!(rendered.contains(&err.exit_code().to_string()));
 }
@@ -215,7 +215,7 @@ fn exit_code_maps_highest_code() {
         actual: "2026-06-22T01:02:04Z".into(),
     };
     assert_eq!(err.exit_code(), 14);
-    let code = exit_code(&err);
+    let code = exit_code(err.exit_code());
     let rendered = format!("{code:?}");
     assert!(
         rendered.contains("14"),
@@ -255,6 +255,7 @@ fn handle_format_error_escapes_and_returns_exit_code() {
 #[test]
 fn format_dispatch_error_renders_json() {
     let err = BzrError::Config("bad config".into());
+    let err = DispatchError::from(err);
     let out = format_dispatch_error(&err, OutputFormat::Json);
     let parsed: serde_json::Value = serde_json::from_str(&out).expect("output must be valid JSON");
     assert_eq!(
@@ -279,6 +280,7 @@ fn format_dispatch_error_ndjson_renders_compact_json_object() {
     // Under --output ndjson the error must stay a parseable JSON object (one
     // compact line), not degrade to the human `error: …` table form.
     let err = BzrError::Config("bad config".into());
+    let err = DispatchError::from(err);
     let out = format_dispatch_error(&err, OutputFormat::Ndjson);
     assert!(
         !out.starts_with("error:"),
@@ -300,6 +302,7 @@ fn format_dispatch_error_collision_carries_retry_tokens() {
         expected: "TOKEN-A".into(),
         actual: "2026-06-22T01:02:04Z".into(),
     };
+    let err = DispatchError::from(err);
     for format in [OutputFormat::Json, OutputFormat::Ndjson] {
         let out = format_dispatch_error(&err, format);
         let parsed: serde_json::Value =
@@ -319,6 +322,7 @@ fn format_dispatch_error_input_field_carries_field_and_value() {
         "deadline",
         Some("nope".into()),
     );
+    let err = DispatchError::from(err);
     let out = format_dispatch_error(&err, OutputFormat::Json);
     let parsed: serde_json::Value = serde_json::from_str(&out).expect("output must be valid JSON");
     assert_eq!(parsed["error"]["field"], "deadline", "{out}");
@@ -366,8 +370,8 @@ fn format_dispatch_error_universal_keys_present_and_correct_across_variants() {
             actual: "b".into(),
         },
     ];
-    for err in &errors {
-        let out = format_dispatch_error(err, OutputFormat::Ndjson);
+    for err in errors.map(DispatchError::from) {
+        let out = format_dispatch_error(&err, OutputFormat::Ndjson);
         let parsed: serde_json::Value =
             serde_json::from_str(&out).expect("output must be valid JSON");
         let inner = &parsed["error"];
@@ -514,7 +518,7 @@ async fn format_dispatch_error_json_family_matches_published_schema() {
         },
     ];
 
-    for err in errors {
+    for err in errors.map(DispatchError::from) {
         for format in [OutputFormat::Json, OutputFormat::Ndjson] {
             let out = format_dispatch_error(&err, format);
             let parsed: serde_json::Value =
@@ -527,6 +531,7 @@ async fn format_dispatch_error_json_family_matches_published_schema() {
 #[test]
 fn format_dispatch_error_renders_table() {
     let err = BzrError::Config("bad config".into());
+    let err = DispatchError::from(err);
     let out = format_dispatch_error(&err, OutputFormat::Table);
     assert!(out.starts_with("error:"), "got {out:?}");
     assert!(out.contains("bad config"), "got {out:?}");
@@ -535,6 +540,7 @@ fn format_dispatch_error_renders_table() {
 #[test]
 fn format_dispatch_error_table_for_non_config_error() {
     let err = BzrError::Auth("kaboom".into());
+    let err = DispatchError::from(err);
     let out = format_dispatch_error(&err, OutputFormat::Table);
     assert!(out.contains("kaboom"));
 }
@@ -555,13 +561,13 @@ fn format_dispatch_error_redacts_echoed_api_key_on_every_format() {
             body: "unauthorized for /rest/bug?Bugzilla_api_key=SUPERSECRET".into(),
         },
     ];
-    for err in &errs {
+    for err in errs.map(DispatchError::from) {
         for format in [
             OutputFormat::Json,
             OutputFormat::Ndjson,
             OutputFormat::Table,
         ] {
-            let out = format_dispatch_error(err, format);
+            let out = format_dispatch_error(&err, format);
             assert!(
                 !out.contains("SUPERSECRET"),
                 "{} leaked the key on {format:?}: {out}",
@@ -582,6 +588,7 @@ fn format_dispatch_error_table_escapes_server_controls() {
         code: 400,
         message: "hostile\u{1b}\u{202e}".into(),
     };
+    let err = DispatchError::from(err);
     let table = format_dispatch_error(&err, OutputFormat::Table);
     assert!(table.starts_with("error: "), "{table}");
     assert!(
@@ -626,6 +633,7 @@ fn format_dispatch_error_table_keeps_bzr_authored_hint_lines() {
          bzr config set-server <NAME> --tls-pin-sha256 <PIN>"
             .into(),
     );
+    let err = DispatchError::from(err);
     let table = format_dispatch_error(&err, OutputFormat::Table);
 
     assert_eq!(
@@ -651,6 +659,7 @@ fn format_dispatch_error_table_escapes_controls_on_every_line() {
         code: 400,
         message: "first\u{1b}[2J\nsecond\u{202e}tail".into(),
     };
+    let err = DispatchError::from(err);
     let table = format_dispatch_error(&err, OutputFormat::Table);
 
     assert_eq!(
@@ -770,6 +779,7 @@ fn format_dispatch_error_bidi_preserves_structured_values() {
     for control in controls.chars() {
         let value = format!("\\u202e\\{control}é\u{200c}\u{200d}\n");
         let err = BzrError::input_field(value.clone(), &value, Some(value.clone()));
+        let err = DispatchError::from(err);
         for format in [OutputFormat::Json, OutputFormat::Ndjson] {
             let out = format_dispatch_error(&err, format);
             assert!(!out.contains(control), "raw bidi in {format:?}");

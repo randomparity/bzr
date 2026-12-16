@@ -1681,7 +1681,7 @@ async fn config_set_default_integration() {
 async fn dispatch_cli(
     config_path: Option<&std::path::Path>,
     args: &[&str],
-) -> bzr::error::Result<()> {
+) -> Result<(), bzr::error::DispatchError> {
     dispatch_cli_with_io(config_path, args).await.0
 }
 
@@ -1690,7 +1690,7 @@ async fn dispatch_cli(
 async fn dispatch_cli_with_output(
     config_path: Option<&std::path::Path>,
     args: &[&str],
-) -> (bzr::error::Result<()>, String) {
+) -> (Result<(), bzr::error::DispatchError>, String) {
     let (result, out, _err) = dispatch_cli_with_io(config_path, args).await;
     (result, out)
 }
@@ -1700,7 +1700,7 @@ async fn dispatch_cli_with_output(
 async fn dispatch_cli_with_io(
     config_path: Option<&std::path::Path>,
     args: &[&str],
-) -> (bzr::error::Result<()>, String, String) {
+) -> (Result<(), bzr::error::DispatchError>, String, String) {
     let mut argv: Vec<&str> = Vec::with_capacity(args.len() + 2);
     argv.push(args[0]);
     if let Some(path) = config_path {
@@ -1713,7 +1713,7 @@ async fn dispatch_cli_with_io(
         Ok(c) => c,
         Err(e) => {
             return (
-                Err(bzr::error::BzrError::input(e.to_string())),
+                Err(bzr::error::BzrError::input(e.to_string()).into()),
                 String::new(),
                 String::new(),
             );
@@ -1730,8 +1730,8 @@ async fn dispatch_cli_with_io(
 }
 
 #[tokio::test]
-async fn dispatch_caller_releases_redaction_context_between_calls() {
-    use bzr::error::{clear_error_redaction_context, BzrError};
+async fn dispatch_automatically_releases_redaction_context_between_calls() {
+    use bzr::error::BzrError;
     use wiremock::matchers::header;
 
     let primary_key = "fixture-redaction-primary";
@@ -1775,6 +1775,7 @@ auth_method_source = "{auth_source}"
         message: format!("Synthetic diagnostic {key}"),
     };
 
+    let mut errors = Vec::new();
     for (server, key) in [("primary", primary_key), ("secondary", secondary_key)] {
         Mock::given(method("GET"))
             .and(path("/rest/bug/42"))
@@ -1793,40 +1794,31 @@ auth_method_source = "{auth_source}"
             &["bzr", "--server", server, "bug", "view", "42"],
         )
         .await;
-        let rendered = result.unwrap_err().to_string();
-        clear_error_redaction_context();
+        let error = result.unwrap_err();
+        assert!(masking_probe(key).to_string().contains(key));
+        let rendered = error.to_string();
 
         assert_eq!(
             rendered,
             "Bugzilla API error: Synthetic diagnostic [REDACTED] (code 32000)"
         );
         assert!(masking_probe(key).to_string().contains(key));
+        errors.push(error);
     }
-
-    Mock::given(method("GET"))
-        .and(path("/rest/whoami"))
-        .and(header("X-BUGZILLA-API-KEY", secondary_key))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "id": 1,
-            "name": "fixture-user"
-        })))
-        .expect(1)
-        .mount(&mock)
-        .await;
-
-    let (result, output) = dispatch_cli_with_output(
-        Some(&config_path),
-        &["bzr", "--server", "secondary", "whoami"],
-    )
-    .await;
-    result.unwrap();
-    assert_eq!(
-        bzr::test_helpers::json_envelope_data(&output)["name"],
-        "fixture-user"
-    );
-    assert!(masking_probe(secondary_key)
-        .to_string()
-        .contains(secondary_key));
+    for error in errors {
+        assert_eq!(
+            error.to_string(),
+            "Bugzilla API error: Synthetic diagnostic [REDACTED] (code 32000)"
+        );
+        assert_eq!(error.error_type(), "api");
+        assert_eq!(error.exit_code(), 4);
+        assert_eq!(error.structured_detail()["api_code"], 32000);
+        drop(error);
+        assert!(masking_probe(primary_key).to_string().contains(primary_key));
+        assert!(masking_probe(secondary_key)
+            .to_string()
+            .contains(secondary_key));
+    }
 }
 
 #[tokio::test]
