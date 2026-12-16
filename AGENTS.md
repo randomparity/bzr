@@ -66,7 +66,8 @@ suite). Reserve full `make test` for pre-commit verification. Never invoke
 bare `cargo test`: it prints hundreds of per-test lines that pollute agent
 context and bypasses the quiet default.
 
-Observed local wall-clock timings (2026-12-16; warm build and test artifacts;
+Observed local wall-clock timings (2026-12-16; test sources at `42f47ec3`;
+warm build and test artifacts;
 Apple M5 Max arm64, 18 logical CPUs, 128 GiB memory, macOS 27.2.1,
 Rust/Cargo 1.89.0; `/usr/bin/time -p` `real` value; sequential individual runs):
 
