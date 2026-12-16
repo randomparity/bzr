@@ -1,7 +1,7 @@
 #![expect(clippy::unwrap_used)]
 #![cfg_attr(unix, expect(clippy::panic))]
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::io::Read as _;
 use std::path::Path;
@@ -260,10 +260,10 @@ fn write_and_sync_failures_preserve_old_config_and_clean_temporary() {
     for (failure, operation) in [
         (TempIoFailure::Write, "write config temp file"),
         (TempIoFailure::Sync, "fsync config temp file"),
+        (TempIoFailure::Replace, "rename config temp file"),
     ] {
-        FAIL_TEMP_IO.with(|fault| fault.set(Some(failure)));
-        let result = atomic_write(&path, "new content");
-        FAIL_TEMP_IO.with(|fault| fault.set(None));
+        let io = TestPersistence::failing(failure);
+        let result = super::atomic_write_with_io(&path, "new content", &io);
         let error = result.unwrap_err();
         assert_eq!(error.exit_code(), 6);
         assert!(error.to_string().contains(operation));
@@ -272,10 +272,11 @@ fn write_and_sync_failures_preserve_old_config_and_clean_temporary() {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TempIoFailure {
     Write,
     Sync,
+    Replace,
     #[cfg(unix)]
     ParentSync,
     LockBusy,
@@ -554,9 +555,8 @@ fn parent_sync_failure_reports_error_after_visible_replacement() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("config.toml");
     atomic_write(&path, "old").unwrap();
-    FAIL_TEMP_IO.with(|failure| failure.set(Some(TempIoFailure::ParentSync)));
-    let result = atomic_write(&path, "new");
-    FAIL_TEMP_IO.with(|failure| failure.set(None));
+    let io = TestPersistence::failing(TempIoFailure::ParentSync);
+    let result = super::atomic_write_with_io(&path, "new", &io);
     let error = result.unwrap_err();
     assert_eq!(error.exit_code(), 6);
     let message = error.to_string();
@@ -565,6 +565,22 @@ fn parent_sync_failure_reports_error_after_visible_replacement() {
         "{message}"
     );
     assert!(message.contains("may already be visible"), "{message}");
+    assert!(
+        message.contains(&format!(
+            "fsync config parent directory '{}'",
+            root.path().display()
+        )),
+        "{message}"
+    );
+    assert!(
+        message.contains("injected config temp I/O failure"),
+        "{message}"
+    );
+    assert!(
+        message.contains(&format!("'{}' was already replaced", path.display())),
+        "{message}"
+    );
+    assert!(message.contains("check it before retrying"), "{message}");
     assert_eq!(fs::read(&path).unwrap(), b"new");
     assert!(temp_siblings(&path).is_empty());
 }
@@ -661,4 +677,85 @@ fn unreadable_directory_reports_io_after_replacement() {
     assert!(message.contains("may already be visible"), "{message}");
     assert_eq!(fs::read(&path).unwrap(), b"new");
     assert!(temp_siblings(&path).is_empty());
+}
+
+#[test]
+fn persistence_operations_are_ordered_for_durability() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let operations = TestPersistence::default();
+    super::atomic_write_with_io(&path, "new complete content", &operations).unwrap();
+    let mut expected = vec![TempIoFailure::Write, TempIoFailure::Sync];
+    expected.push(TempIoFailure::Replace);
+    #[cfg(unix)]
+    expected.push(TempIoFailure::ParentSync);
+    assert_eq!(*operations.calls.borrow(), expected);
+    assert_eq!(fs::read(&path).unwrap(), b"new complete content");
+    assert!(temp_siblings(&path).is_empty());
+}
+
+pub(super) struct TestPersistence {
+    failure: Option<TempIoFailure>,
+    calls: RefCell<Vec<TempIoFailure>>,
+}
+
+impl Default for TestPersistence {
+    fn default() -> Self {
+        Self {
+            failure: FAIL_TEMP_IO.with(Cell::get),
+            calls: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+impl TestPersistence {
+    fn failing(failure: TempIoFailure) -> Self {
+        Self {
+            failure: Some(failure),
+            calls: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn operation(&self, operation: TempIoFailure) -> std::io::Result<()> {
+        self.calls.borrow_mut().push(operation);
+        if self.failure == Some(operation) {
+            let message = if operation == TempIoFailure::Replace {
+                "injected post-temp failure (test)"
+            } else {
+                "injected config temp I/O failure (test)"
+            };
+            return Err(std::io::Error::other(message));
+        }
+        Ok(())
+    }
+}
+
+impl super::PersistenceIo for TestPersistence {
+    fn write(&self, file: &mut fs::File, content: &str) -> std::io::Result<()> {
+        if self.failure == Some(TempIoFailure::Write) {
+            super::FileSystem {}.write(file, "partial write")?;
+        }
+        self.operation(TempIoFailure::Write)?;
+        super::FileSystem {}.write(file, content)
+    }
+
+    fn sync(&self, file: &fs::File) -> std::io::Result<()> {
+        self.operation(TempIoFailure::Sync)?;
+        super::FileSystem {}.sync(file)
+    }
+
+    fn replace(&self, temporary: &Path, path: &Path) -> std::io::Result<()> {
+        self.operation(TempIoFailure::Replace)?;
+        super::FileSystem {}.replace(temporary, path)
+    }
+
+    #[cfg(unix)]
+    fn sync_parent(&self, directory: &fs::File) -> std::io::Result<()> {
+        self.operation(TempIoFailure::ParentSync)?;
+        super::FileSystem {}.sync_parent(directory)
+    }
+}
+
+pub(super) fn set_fail_after_temp(on: bool) {
+    FAIL_TEMP_IO.with(|failure| failure.set(on.then_some(TempIoFailure::Replace)));
 }
