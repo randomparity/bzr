@@ -2,6 +2,8 @@
 
 ## Status
 
+[ADR 0163](0163-strict-sentinel-replacement.md) supersedes the existence-only replacement clause.
+
 Accepted (2026-12-08). The operator selected P1-A, P2-A and P3-A in the
 [#1178 design](../workflow/specs/2026-12-08-standalone-skill-inventory-1178-design.md).
 This record partly supersedes ADR 0145: its clause that the standalone installers keep
