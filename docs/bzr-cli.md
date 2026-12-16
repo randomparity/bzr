@@ -2485,9 +2485,15 @@ the helper and resumes its prompt. After `bg`, a helper that reads the terminal,
 or through one of its child processes, stops again until `fg`. If the helper ignores
 SIGTTIN, a child's prompt instead keeps waiting until the deadline. The suspension bzr
 performs after the helper stops does not count toward the 30-second deadline; other stops
-of the bzr job do. When bzr did not hold the terminal at
-launch, a stopped helper stays stopped until the deadline terminates it and its attached
-descendants.
+of the bzr job do.
+
+The same rules apply inside a command substitution such as `identity=$(bzr whoami)`.
+If bzr held the terminal foreground when it launched the helper, Ctrl-Z at the prompt
+suspends the job and pauses the deadline. If bzr lacked the foreground at helper
+launch, it does not coordinate suspension on Ctrl-Z. The deadline keeps running,
+and a stopped helper stays stopped until bzr terminates it and its attached
+descendants at timeout.
+
 A successful lookup leaves background services running. Services must close or
 redirect their copies of credential stdout so lookup can complete. Ordinary errors
 (such as oversized output or a nonzero exit) clean up the direct helper without
