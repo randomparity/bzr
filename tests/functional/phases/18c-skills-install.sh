@@ -358,21 +358,22 @@ else
   [[ $FAIL_COUNT -gt 0 ]] || test_fail "regular-file target changed during refusal"
 fi
 
-test_begin "skills-install-checks-inheritable-macos-acls" "skills install refuses an exposed macOS stage"
+test_begin "skills-install-checks-inheritable-macos-acls" "skills install warns and completes on a shared macOS destination"
 if [[ $(uname -s) != Darwin ]]; then
   test_skip "macOS extended ACLs only"
 else
   SKILLS_ACL_PROJECT="$FUNC_CONFIG_DIR/skills-macos-acl"
   SKILLS_ACL_DEST="$SKILLS_ACL_PROJECT/.agents/skills"
   mkdir -p "$SKILLS_ACL_DEST"
-  chmod +a 'everyone allow read,file_inherit,directory_inherit' "$SKILLS_ACL_DEST"
+  chmod +a 'everyone allow write,file_inherit,directory_inherit' "$SKILLS_ACL_DEST"
   run_bzr skills install --agent standard --project "$SKILLS_ACL_PROJECT"
-  if assert_exit_code 10 &&
-    grep -Fq "private destination or adjust its inheritable ACL" "$BZR_STDERR" &&
-    [[ -z $(ls -A "$SKILLS_ACL_DEST") ]]; then
+  if assert_success &&
+    [[ $(grep -c 'warning: other principals can modify skills installed at' "$BZR_STDERR") == 1 ]] &&
+    [[ -f "$SKILLS_ACL_DEST/bzr-reference/SKILL.md" ]] &&
+    grep -Fq 'bzr-reference' "$BZR_STDOUT_RAW"; then
     test_pass
   else
-    [[ $FAIL_COUNT -gt 0 ]] || test_fail "installer used an exposed staging destination"
+    [[ $FAIL_COUNT -gt 0 ]] || test_fail "shared destination install did not complete with one warning"
   fi
   chmod -N "$SKILLS_ACL_DEST"
 fi

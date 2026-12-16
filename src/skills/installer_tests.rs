@@ -1990,3 +1990,32 @@ fn lock_handoff_reports_residual_path_on_publication_cleanup_failure() {
     assert!(error.to_string().contains("sync failed"));
     assert!(error.to_string().contains(&detached.display().to_string()));
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_probe_failures_warn_once_and_success_is_silent() {
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::process::{ExitStatus, Output};
+
+    let destination = Path::new("fixture skills");
+    for result in [
+        Err(std::io::Error::other("fixture execution failure")),
+        Ok(Output {
+            status: ExitStatus::from_raw(256),
+            stdout: Vec::new(),
+            stderr: b"fixture parse failure\nextra diagnostic\n".to_vec(),
+        }),
+    ] {
+        let warning = super::macos_staging_warning(destination, result).unwrap();
+        assert_eq!(warning.lines().count(), 1);
+        assert!(
+            warning.contains("other principals can modify skills installed at 'fixture skills'")
+        );
+    }
+    let success = Output {
+        status: ExitStatus::from_raw(0),
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+    };
+    assert!(super::macos_staging_warning(destination, Ok(success)).is_none());
+}

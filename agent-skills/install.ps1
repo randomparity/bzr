@@ -667,14 +667,22 @@ function checkVolumeOwnership(nil) {
 
 function checkEntries(entries, owner) {
     if (entries.shift() !== "!#acl 1") throw Error("unrecognized ACL format");
+    const modifying = ["write", "append", "delete", "delete_child", "writeattr",
+        "writeextattr", "writesecurity", "chown", "add_file", "add_subdirectory"];
+    const readonly = ["read", "execute", "readattr", "readextattr", "readsecurity",
+        "list", "search"];
     for (const line of entries) {
         const fields = line.split(":");
-        const rights = fields.pop();
+        const rights = fields.pop().split(",").filter(Boolean);
+        if (rights.some(right => !modifying.includes(right) && !readonly.includes(right))) {
+            throw Error("unrecognized ACL right");
+        }
         const flags = fields.pop().split(",");
         if (flags[0] !== "allow" && flags[0] !== "deny") throw Error("unrecognized ACL entry");
         const inheritable = flags.includes("file_inherit") || flags.includes("directory_inherit");
         const own = fields[0] === "user" && fields[fields.length - 1] === owner;
-        if (rights && flags[0] === "allow" && inheritable && !own) {
+        const permitsModification = rights.some(right => modifying.includes(right));
+        if (permitsModification && flags[0] === "allow" && inheritable && !own) {
             throw Error("an inheritable ACL grants access to another principal; " +
                 "use a private destination or adjust its inheritable ACL");
         }
@@ -849,11 +857,17 @@ function Invoke-Install {
         $destPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dest)
         [void][IO.Directory]::CreateDirectory($destPath)
         if ($PSVersionTable.PSEdition -eq 'Core' -and $IsMacOS) {
-            & /usr/bin/osascript -l JavaScript -e (Get-MacStagingAclProgram) -- $destPath
-            if ($LASTEXITCODE -ne 0) {
-                Write-InstallError "cannot stage privately in '$destPath'; select a private destination on an ownership-enabled volume"
-                $script:Failed = $true
-                continue
+            $permissionsVerified = $false
+            try {
+                & /usr/bin/osascript -l JavaScript -e (Get-MacStagingAclProgram) -- $destPath *> $null
+                $permissionsVerified = $LASTEXITCODE -eq 0
+            } catch {
+                $permissionsVerified = $false
+            }
+            if (-not $permissionsVerified) {
+                [Console]::Error.WriteLine(
+                    "warning: other principals can modify skills installed at '$destPath'; " +
+                    'destination permissions are shared or could not be verified')
             }
         }
 

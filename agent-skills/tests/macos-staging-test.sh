@@ -6,7 +6,18 @@ set -eu
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(mktemp -d)
 ROOT=$(cd "$ROOT" && pwd -P)
-trap 'chmod -RN "$ROOT"; rm -r "$ROOT"' EXIT
+cleanup() {
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    for output in "$ROOT/out" "$ROOT/err"; do
+      if [ -f "$output" ]; then cat "$output" >&2; fi
+    done
+  fi
+  chmod -RN "$ROOT"
+  rm -r "$ROOT"
+  exit "$rc"
+}
+trap cleanup EXIT
 owner=$(id -un)
 installers='rust posix'
 if command -v pwsh >/dev/null; then installers="$installers powershell"; fi
@@ -19,72 +30,108 @@ install() {
   esac
 }
 
-# Both controls use the same read-only disk image. Only the ownership mount flag changes.
+# Synthetic ACL text isolates read-only, mutation and malformed parsing outcomes.
+check_entries() {
+  rights=$1
+  expected=$2
+  cat "$HERE/../../src/skills/macos_staging.js" >"$ROOT/probe.js"
+  printf '\nfunction run() { checkEntries(["!#acl 1", "group:fixture:20:allow,file_inherit:%s"], "501"); }\n' \
+    "$rights" >>"$ROOT/probe.js"
+  if /usr/bin/osascript -l JavaScript "$ROOT/probe.js" >"$ROOT/out" 2>"$ROOT/err"; then
+    [ "$expected" = safe ]
+  else
+    [ "$expected" = warning ]
+  fi
+}
+check_entries "" safe
+check_entries read,readattr,readextattr,readsecurity safe
+for right in write append delete delete_child writeattr writeextattr writesecurity chown; do
+  check_entries "$right" warning
+done
+check_entries unknown_right warning
+
+# Writable disposable images prove successful installation with ownership ignored.
 mkdir -p "$ROOT/empty-project/.agents/skills"
-hdiutil create -quiet -size 16m -fs HFS+ -volname BzrPolicyTest \
+hdiutil create -quiet -size 32m -format UDRW -fs HFS+ -volname BzrPolicyTest \
   -srcfolder "$ROOT/empty-project" "$ROOT/policy.dmg"
 check_volume() (
   owners=$1
   mountpoint=$(mktemp -d)
-  if ! hdiutil attach -quiet -readonly -nobrowse -owners "$owners" \
+  if ! hdiutil attach -quiet -nobrowse -owners "$owners" \
     -mountpoint "$mountpoint" "$ROOT/policy.dmg"; then
     rmdir "$mountpoint"
     exit 1
   fi
   trap 'hdiutil detach -quiet "$mountpoint" && rmdir "$mountpoint"' EXIT
-  if /usr/bin/osascript -l JavaScript "$HERE/../../src/skills/macos_staging.js" "$mountpoint" \
-    >"$ROOT/volume-out" 2>"$ROOT/volume-err"; then
-    [ "$owners" = on ]
-  else
-    [ "$owners" = off ]
-    grep -Fq 'destination volume ignores ownership; select an ownership-enabled volume' "$ROOT/volume-err"
-    for installer in $installers; do
-      if install "$installer" "$mountpoint" >"$ROOT/volume-out" 2>"$ROOT/volume-err"; then
-        echo "$installer accepted an ownership-disabled volume" >&2
-        exit 1
-      fi
-      if ! grep -Fq "$mountpoint/.agents/skills" "$ROOT/volume-err" ||
-        ! grep -Fq 'select an ownership-enabled volume' "$ROOT/volume-err"; then
-        cat "$ROOT/volume-err" >&2
-        exit 1
-      fi
-    done
-  fi
+  for installer in $installers; do
+    if ! install "$installer" "$mountpoint" >"$ROOT/out" 2>"$ROOT/err"; then
+      cat "$ROOT/err" >&2
+      exit 1
+    fi
+    check_install "$mountpoint/.agents/skills" "$owners"
+  done
 )
+
+check_install() {
+  cmp "$HERE/../../content/skills/bzr-reference/SKILL.md" "$1/bzr-reference/SKILL.md"
+  grep -Fq 'bzr-reference' "$ROOT/out"
+  if [ "$2" = off ]; then
+    [ "$(grep -c 'warning: other principals can modify skills installed at' "$ROOT/err")" -eq 1 ]
+    [ "$(wc -l <"$ROOT/err" | tr -d ' ')" -eq 1 ]
+  else
+    [ ! -s "$ROOT/err" ]
+  fi
+}
 check_volume on
 check_volume off
-echo "ok - read-only macOS volume ownership controls"
+echo "ok - macOS volume ownership controls"
 
 for installer in $installers; do
-  for policy in ordinary owner deny local shared; do
+  for policy in ordinary owner deny local readonly shared; do
     root="$ROOT/$installer $policy"
     dest="$root/.agents/skills"
-    target="$dest/bzr-reference"
     mkdir -p "$dest"
     case "$policy" in
-    owner) chmod +a "$owner allow read,file_inherit,directory_inherit" "$dest" ;;
+    owner) chmod +a "$owner allow write,file_inherit,directory_inherit" "$dest" ;;
     deny) chmod +a 'everyone deny chown,file_inherit' "$dest" ;;
     local) chmod +a 'everyone allow list' "$dest" ;;
-    shared) chmod +a 'everyone allow read,file_inherit,directory_inherit' "$dest" ;;
+    readonly) chmod +a 'everyone allow read,file_inherit,directory_inherit' "$dest" ;;
+    shared) chmod +a 'everyone allow write,file_inherit,directory_inherit' "$dest" ;;
     esac
+    install "$installer" "$root" >"$ROOT/out" 2>"$ROOT/err"
     if [ "$policy" = shared ]; then
-      mkdir "$target"
-      printf '%s\n' 'managed-by: bzr-skill' 'installed-skill: bzr-reference' \
-        'source-version: fixture' 'source-commit: fixture' >"$target/.bzr-skill-managed"
-      printf '%s\n' 'original bytes' >"$target/keep"
-      if install "$installer" "$root" >"$ROOT/out" 2>"$ROOT/err"; then
-        echo "$installer accepted an exposed stage" >&2
-        exit 1
-      fi
-      grep -Fq "cannot stage privately in '$dest'" "$ROOT/err"
-      grep -Fq 'private destination or adjust its inheritable ACL' "$ROOT/err"
-      [ "$(cat "$target/keep")" = 'original bytes' ]
-      [ -z "$(find "$dest" -name '.bzr-skill.*' -print)" ]
-      [ ! -e "$dest/bzr-setup" ]
+      check_install "$dest" off
     else
-      install "$installer" "$root" >"$ROOT/out"
-      cmp "$HERE/../../content/skills/bzr-reference/SKILL.md" "$target/SKILL.md"
+      check_install "$dest" on
     fi
     echo "ok - $installer macOS $policy ACL"
+  done
+done
+
+# Copies of the standalone entry points exercise their degraded-check paths.
+mkdir -p "$ROOT/fault/agent-skills"
+ln -s "$HERE/../../content" "$ROOT/fault/content"
+for fault in execution parse; do
+  case "$fault" in
+  execution) replacement='s|/usr/bin/osascript|/nonexistent/bzr-fixture-osascript|g' ;;
+  parse) replacement='s|!#acl 1|!#acl fixture|g' ;;
+  esac
+  for extension in sh ps1; do
+    sed "$replacement" "$HERE/../install.$extension" >"$ROOT/fault/agent-skills/install.$extension"
+  done
+  for installer in $installers; do
+    [ "$installer" != rust ] || continue
+    root="$ROOT/$installer-$fault"
+    dest="$root/.agents/skills"
+    mkdir -p "$dest"
+    chmod +a 'everyone allow read,file_inherit,directory_inherit' "$dest"
+    case "$installer" in
+    posix) BZR_SKILL_DEST_ROOT="$root" sh "$ROOT/fault/agent-skills/install.sh" --agent standard \
+      >"$ROOT/out" 2>"$ROOT/err" ;;
+    powershell) BZR_SKILL_DEST_ROOT="$root" pwsh -NoProfile \
+      -File "$ROOT/fault/agent-skills/install.ps1" -Agent standard >"$ROOT/out" 2>"$ROOT/err" ;;
+    esac
+    check_install "$dest" off
+    echo "ok - $installer macOS $fault failure warns"
   done
 done

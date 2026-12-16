@@ -573,14 +573,22 @@ function checkVolumeOwnership(nil) {
 
 function checkEntries(entries, owner) {
     if (entries.shift() !== "!#acl 1") throw Error("unrecognized ACL format");
+    const modifying = ["write", "append", "delete", "delete_child", "writeattr",
+        "writeextattr", "writesecurity", "chown", "add_file", "add_subdirectory"];
+    const readonly = ["read", "execute", "readattr", "readextattr", "readsecurity",
+        "list", "search"];
     for (const line of entries) {
         const fields = line.split(":");
-        const rights = fields.pop();
+        const rights = fields.pop().split(",").filter(Boolean);
+        if (rights.some(right => !modifying.includes(right) && !readonly.includes(right))) {
+            throw Error("unrecognized ACL right");
+        }
         const flags = fields.pop().split(",");
         if (flags[0] !== "allow" && flags[0] !== "deny") throw Error("unrecognized ACL entry");
         const inheritable = flags.includes("file_inherit") || flags.includes("directory_inherit");
         const own = fields[0] === "user" && fields[fields.length - 1] === owner;
-        if (rights && flags[0] === "allow" && inheritable && !own) {
+        const permitsModification = rights.some(right => modifying.includes(right));
+        if (permitsModification && flags[0] === "allow" && inheritable && !own) {
             throw Error("an inheritable ACL grants access to another principal; " +
                 "use a private destination or adjust its inheritable ACL");
         }
@@ -749,8 +757,9 @@ do_install() {
     platform=$(uname -s) || die "cannot identify the platform for staging"
     for dest in "$@"; do
       ensure_dir "$dest"
-      if [ "$platform" = Darwin ] && ! macos_staging_acl "$dest"; then
-        die "cannot stage privately in '$dest'; select a private destination on an ownership-enabled volume"
+      if [ "$platform" = Darwin ] && ! macos_staging_acl "$dest" >/dev/null 2>&1; then
+        printf "warning: other principals can modify skills installed at '%s'; %s\n" \
+          "$dest" 'destination permissions are shared or could not be verified' >&2
       fi
     done
     for dest in "$@"; do acquire_lock "$dest"; done
