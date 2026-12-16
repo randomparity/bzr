@@ -716,3 +716,57 @@ async fn rest_alternate_route_identity_requires_a_comment_tag_selector() {
         }
     }
 }
+
+#[tokio::test]
+async fn search_comment_tags_rejects_dot_segments_without_a_request() {
+    for query in [".", ".."] {
+        let mock = MockServer::start().await;
+        for client in [
+            test_client(&mock.uri()),
+            crate::client::test_helpers::test_client_with_rest_alternate(&mock.uri()),
+        ] {
+            let result = client.search_comment_tags(query).await;
+            assert!(matches!(
+                result,
+                Err(crate::error::BzrError::InputValidation {
+                    field: Some(ref field), value: Some(ref value), ..
+                }) if field == "comment tag" && value == query
+            ));
+            assert!(mock.received_requests().await.unwrap().is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn search_comment_tags_preserves_empty_query_request() {
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug/comment/tags/"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(["reviewed"]))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let client = test_client(&mock.uri());
+    assert_eq!(client.search_comment_tags("").await.unwrap(), ["reviewed"]);
+}
+
+#[tokio::test]
+async fn search_comment_tags_encodes_query_as_one_segment() {
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/rest/bug/comment/tags/review%2Fneed%3F%23%25%20caf%C3%A9",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(["review/need?#% café"]))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let client = test_client(&mock.uri());
+    assert_eq!(
+        client
+            .search_comment_tags("review/need?#% café")
+            .await
+            .unwrap(),
+        ["review/need?#% café"]
+    );
+}

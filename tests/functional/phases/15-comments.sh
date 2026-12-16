@@ -444,6 +444,30 @@ run_bzr comment search-tags important
 # May return empty if tag was fully removed, but should succeed
 if assert_success; then test_pass; fi
 
+test_begin "comment-search-tags-dot-exits-7" "comment search-tags . rejects locally"
+run_bzr comment search-tags "."
+if assert_exit_code 7 && assert_stderr_contains "cannot be used in a REST path"; then
+    test_pass
+fi
+
+test_begin "credentialless-comment-search-tags-dot-exits-7" "anonymous dot tag"
+run_bzr_raw --json --server public comment search-tags "."
+if assert_exit_code 7 && assert_stderr_contains "cannot be used in a REST path"; then
+    test_pass
+fi
+
+test_begin "comment-search-tags-double-dot-exits-7" "comment search-tags .. rejects locally"
+run_bzr comment search-tags ".."
+if assert_exit_code 7 && assert_stderr_contains "cannot be used in a REST path"; then
+    test_pass
+fi
+
+test_begin "credentialless-comment-search-tags-double-dot-exits-7" "anonymous double-dot tag"
+run_bzr_raw --json --server public comment search-tags ".."
+if assert_exit_code 7 && assert_stderr_contains "cannot be used in a REST path"; then
+    test_pass
+fi
+
 # ─ Issue #161: bug update --comment / --comment-file / --comment-private ─
 
 test_begin "bug-update-comment-posts-atomically" "bug update --comment posts atomically"
