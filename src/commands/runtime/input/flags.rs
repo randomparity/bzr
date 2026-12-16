@@ -29,11 +29,11 @@ pub fn parse_flags(raw: &[String]) -> Result<Vec<FlagUpdate>> {
 fn parse_single_flag(s: &str) -> Result<(String, FlagStatus, Option<String>)> {
     // The status is the final character, or immediately before a requestee.
     let status_pos = status_position(s)
-        .ok_or_else(|| flag_error(s, None, "must contain +, -, ?, or X (e.g. 'review?')"))?;
+        .ok_or_else(|| flag_error(s, "must contain +, -, ?, or X (e.g. 'review?')"))?;
 
     let name = s[..status_pos].to_string();
     if name.is_empty() {
-        return Err(flag_error(s, None, "flag name cannot be empty"));
+        return Err(flag_error(s, "flag name cannot be empty"));
     }
 
     let status = match s.as_bytes()[status_pos] {
@@ -43,29 +43,22 @@ fn parse_single_flag(s: &str) -> Result<(String, FlagStatus, Option<String>)> {
         b'X' => FlagStatus::Clear,
         _ => unreachable!("find() only matches +, -, ?, X"),
     };
-    let requestee = parse_requestee(s, &name, status, &s[status_pos + 1..])?;
+    let requestee = parse_requestee(s, status, &s[status_pos + 1..])?;
     Ok((name, status, requestee))
 }
 
-fn parse_requestee(
-    s: &str,
-    name: &str,
-    status: FlagStatus,
-    remainder: &str,
-) -> Result<Option<String>> {
+fn parse_requestee(s: &str, status: FlagStatus, remainder: &str) -> Result<Option<String>> {
     let requestee = if remainder.starts_with('(') && remainder.ends_with(')') {
         if status != FlagStatus::Request {
             return Err(flag_error(
-                name,
-                Some(status),
+                s,
                 "requestee requires status '?' (or omit the requestee)",
             ));
         }
         let requestee = &remainder[1..remainder.len() - 1];
         if requestee.trim().is_empty() {
             return Err(flag_error(
-                name,
-                Some(status),
+                s,
                 "requestee cannot be blank (or omit the parentheses)",
             ));
         }
@@ -73,33 +66,21 @@ fn parse_requestee(
     } else if remainder.is_empty() {
         None
     } else {
-        return Err(flag_error(s, None, "requestee must be in parentheses"));
+        return Err(flag_error(s, "requestee must be in parentheses"));
     };
 
     Ok(requestee)
 }
 
-/// Render either malformed input or the name preceding a parsed requestee.
-/// A requestee can contain status characters (e.g. an email tag), so the
-/// parser's last status candidate is unsafe as a display boundary.
-fn flag_error(input: &str, requestee_status: Option<FlagStatus>, reason: &str) -> BzrError {
+/// A malformed requestee can contain status characters or parentheses.
+/// Only the prefix through the first possible status is safe to display.
+fn flag_error(input: &str, reason: &str) -> BzrError {
     let prefix = input.split_once('(').map_or(input, |(name, _)| name);
-    let shown = if let Some(pos) = prefix.find('?') {
-        &prefix[..=pos]
-    } else if requestee_status.is_none() {
-        // A misplaced opening parenthesis can follow the rejected suffix.
-        prefix
-            .find(['+', '-', 'X'])
-            .map_or(prefix, |pos| &prefix[..=pos])
-    } else {
-        prefix
-    };
+    let shown = prefix
+        .find(['+', '-', '?', 'X'])
+        .map_or(prefix, |pos| &prefix[..=pos]);
     let mut flag = escape_terminal_controls(shown);
     if shown.len() < input.len() {
-        flag.push_str("([REDACTED])");
-    }
-    if let Some(status) = requestee_status {
-        flag.push(status.to_char());
         flag.push_str("([REDACTED])");
     }
     BzrError::input_field(

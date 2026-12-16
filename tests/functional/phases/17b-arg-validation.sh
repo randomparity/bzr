@@ -202,17 +202,17 @@ if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then 
 test_begin "flag-requestee-error-redacts-json" "requestee rejection redacts value in JSON error"
 run_bzr --dry-run bug update "$BUG1" --flag $'bzr-bug-review+(secret-requestee\nerror: forged)'
 if assert_exit_code 7 && assert_stderr_json '.error.field' 'flags' &&
-    assert_stderr_json '.error.value' 'bzr-bug-review+([REDACTED])' &&
+    assert_stderr_json '.error.value' 'bzr-([REDACTED])' &&
     assert_stderr_not_contains 'secret-requestee' && assert_stderr_not_contains 'forged'; then
     test_pass
 fi
 
 test_begin "flag-requestee-error-escapes-table" "requestee rejection is one escaped table line"
 run_bzr_raw --output table --dry-run bug update "$BUG1" \
-    --flag $'bzr-bug\nerror: forged\e[31m-(secret-requestee)'
+    --flag $'bzrbug\nerror: forged\e[31m-(secret-requestee)'
 if assert_exit_code 7 && assert_stderr_not_contains 'secret-requestee'; then
     if [[ $(grep -c '^error: ' "$BZR_STDERR") -eq 1 ]] && ! grep -q $'\e' "$BZR_STDERR" &&
-        grep -qF "'bzr-bug\\nerror: forged\\u{1b}[31m-([REDACTED])'" "$BZR_STDERR"; then
+        grep -qF "'bzrbug\\nerror: forged\\u{1b}[31m-([REDACTED])'" "$BZR_STDERR"; then
         test_pass
     else
         test_fail "expected one escaped, redacted stderr line"
@@ -222,7 +222,7 @@ fi
 test_begin "flag-requestee-error-redacts-ndjson" "blank requestee rejection redacts ndjson error"
 run_bzr_raw --output ndjson --dry-run bug update "$BUG1" --flag $'bzr-bug-review?(\t)'
 if assert_exit_code 7 && assert_stderr_json '.error.field' 'flags' &&
-    assert_stderr_json '.error.value' 'bzr-bug-review?([REDACTED])' &&
+    assert_stderr_json '.error.value' 'bzr-([REDACTED])' &&
     assert_stderr_json '.error.message | contains("cannot be blank")' 'true'; then
     test_pass
 fi
@@ -232,7 +232,7 @@ run_bzr bug update --from-json - <<JSON
 {"id":$BUG1,"flags":["bzr-bug-reviewX(secret-requestee\u001b[31m\nerror: forged)"]}
 JSON
 if assert_exit_code 7 && assert_stderr_json '.error.field' 'flags' &&
-    assert_stderr_json '.error.value' 'bzr-bug-reviewX([REDACTED])' &&
+    assert_stderr_json '.error.value' 'bzr-([REDACTED])' &&
     assert_stderr_not_contains 'secret-requestee' && assert_stderr_not_contains 'forged'; then
     test_pass
 fi
