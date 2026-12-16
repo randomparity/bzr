@@ -2223,6 +2223,12 @@ bzr --server-url https://bugzilla.internal --server-tls-pin-now server info
 Writes and identity-derived commands such as `whoami` and `bug my` require a
 credential source and fail before writing when none is configured.
 
+Automatic redirects are followed only within the original request's origin:
+scheme, host, and port must all match. A same-host `http://` to `https://`
+upgrade is also refused. Configure the server URL with `https://` directly;
+otherwise credentials can be sent over cleartext HTTP before the redirect arrives.
+Other cross-origin redirects remain refused to prevent forwarding credentials.
+
 Ad-hoc `--server-url` invocations support prefixed TLS trust flags for
 stateless internal-server runs: `--server-tls-insecure`,
 `--server-tls-ca-cert <PATH>`, `--server-tls-pin-sha256 <PIN>`, and
