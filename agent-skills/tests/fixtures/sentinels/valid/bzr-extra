@@ -1,0 +1,5 @@
+managed-by: bzr-skill
+installed-skill: bzr-extra
+source-version: 1
+source-commit: old
+future: key: value

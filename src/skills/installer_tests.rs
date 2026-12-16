@@ -522,6 +522,30 @@ fn installs_all_embedded_files_and_replaces_owned_content_idempotently() {
 }
 
 #[test]
+fn shared_sentinel_verdicts() {
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("agent-skills/tests/fixtures/sentinels");
+    let target = tempfile::tempdir().unwrap();
+    for (group, owned) in [("valid", true), ("invalid", false), ("rust-only", true)] {
+        let mut cases = fs::read_dir(fixtures.join(group)).unwrap().peekable();
+        assert!(
+            cases.peek().is_some(),
+            "empty sentinel fixture group {group}"
+        );
+        for fixture in cases {
+            let fixture = fixture.unwrap();
+            let name = fixture.file_name();
+            let skill = name.to_str().unwrap();
+            fs::copy(fixture.path(), target.path().join(super::SENTINEL)).unwrap();
+            let actual =
+                super::has_valid_sentinel(target.path(), skill, &mut super::StdFileOperations)
+                    .unwrap();
+            assert_eq!(actual, owned, "{group}/{skill}");
+        }
+    }
+}
+
+#[test]
 fn accepts_posix_lf_and_powershell_bom_crlf_sentinels_with_unknown_fields() {
     for bytes in [
         sentinel(SKILL).into_bytes(),

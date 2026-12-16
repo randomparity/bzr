@@ -214,6 +214,7 @@ $faultStubs = {
         }
         if ($State -eq 'recheck') {
             switch ($fault) {
+                'malformed' { [IO.File]::WriteAllText((Join-Path $Context.Aside $Sentinel), 'bad') }
                 'foreign' { [IO.File]::Delete((Join-Path $Context.Aside $Sentinel)) }
                 'missing' {
                     [IO.Directory]::Move($Context.Aside, (Join-Path $DestRoot 'relocated'))
@@ -231,6 +232,13 @@ $faultStubs = {
                 }
                 'unexpected' { return 'unrecognized' }
             }
+        }
+        if ($fault -eq "$State-read" -or ($fault -eq 'force-read' -and $State -eq 'inspect')) {
+            $folder = if ($State -eq 'inspect') { $Context.Target } else { $Context.Aside }
+            $lock = [IO.File]::Open((Join-Path $folder $Sentinel), 'Open', 'Read', 'None')
+            try { & $realOperation $Context $State }
+            finally { $lock.Dispose() }
+            return
         }
         & $realOperation $Context $State
     }
@@ -353,7 +361,8 @@ function Test-Fault {
     if ($FaultName -notlike 'activate_new-*' -and $FaultName -ne 'inherit_new') {
         [void][IO.Directory]::CreateDirectory($target)
         [IO.File]::WriteAllText((Join-Path $target 'SKILL.md'), 'old')
-        [IO.File]::WriteAllText((Join-Path $target $sentinel), 'managed')
+        $valid = Join-Path $PSScriptRoot 'fixtures/sentinels/valid/bzr-reference'
+        [IO.File]::Copy($valid, (Join-Path $target $sentinel))
     }
     $aclFixture = Join-Path $PSScriptRoot 'original-permissions.ps1'
     $checkOriginal = $env:OS -eq 'Windows_NT' -and $FaultName -in 'activate_existing-failed', 'restore-failed'
@@ -365,10 +374,13 @@ function Test-Fault {
     [IO.File]::WriteAllText($fixture, $source.Replace('# Entry point', $body))
     $warning = $FaultName -like 'inherit_*' -or
         $FaultName -in 'discard', 'discard_aside-unknown', 'mount-discard', 'mount-discard-error'
-    $exitCode = if ($warning) { 0 } else { 1 }
-    Invoke-Standalone $fixture $exitCode -Force:($FaultName -in 'recheck-file', 'recheck-link')
-    Assert-Contains $diagnostic $Message
-    Assert-Equal ($output.Contains("install: ok   $skill")) $warning "$FaultName success stream"
+    $success = $warning -or $FaultName -eq 'force-read'
+    $exitCode = if ($success) { 0 } else { 1 }
+    $force = $FaultName -in 'recheck-file', 'recheck-link', 'force-read'
+    Invoke-Standalone $fixture $exitCode -Force:$force
+    if ($FaultName -eq 'force-read') { Assert-Equal $diagnostic '' 'force skips marker read' }
+    else { Assert-Contains $diagnostic $Message }
+    Assert-Equal ($output.Contains("install: ok   $skill")) $success "$FaultName success stream"
     Assert-Equal ($output.Contains($Message)) $false "$FaultName diagnostic stream"
     if ($FaultName -like 'inherit_*') { Assert-Contains $diagnostic $target }
     if ($FaultName -eq 'inherit_both') { Assert-Contains $diagnostic 'injected cleanup failure' }
@@ -516,6 +528,10 @@ try {
     Test-Staging collision 'reserve'
     Test-Staging partial-copy 'injected copy failure'
     Test-Staging missing-entry 'regular SKILL.md'
+    Test-Fault malformed clean_stage old absent absent 'foreign folder'
+    Test-Fault inspect-read clean_stage old absent absent 'cannot read'
+    Test-Fault recheck-read recheck absent new old 'cannot read'
+    Test-Fault force-read discard_aside new absent absent 'cannot read'
     Test-Fault inspect-error clean_stage old absent absent 'injected metadata error'
     Test-Fault detach-failed clean_stage old absent absent 'injected detach failure'
     Test-Fault detach-unknown detach absent new old 'lost acknowledgement'
