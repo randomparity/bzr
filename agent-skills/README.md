@@ -82,8 +82,19 @@ well-formed `bzr-skill` record naming that folder, whichever payload installed t
 Install stops before writing anything when the payload holds an entry that is not a
 skill directory with a `SKILL.md` file.
 
-Run one installer at a time per destination. Force only permits replacing a foreign
-directory. Regular files and symlinks are refused. If a move has an uncertain
+Before replacing a skill, both scripts validate the same marker used by list
+and uninstall. They check the original skill name again after moving the folder
+aside. The marker must be a regular file of at most 16 KiB with unique
+`key: value` lines, `managed-by: bzr-skill`, the matching `installed-skill`,
+and nonempty `source-version` and `source-commit`. Both scripts require printable
+ASCII fields. They accept LF or CRLF and an optional leading UTF-8 BOM.
+
+Run one installer at a time per destination. If a marker is missing or invalid,
+inspect the existing directory before using `--force` or `-Force` to replace it.
+Force skips marker contents and still requires a known directory and marker
+metadata. An unreadable marker without force stops replacement. If reading fails
+after the move, use the reported paths to recover the old directory.
+Regular files and symlinks are refused as replacement targets. If a move has an uncertain
 outcome, the installer preserves recoverable bytes and reports their locations.
 On Windows the installed skill and its contents inherit destination permissions after
 activation. Permission and backup cleanup failures each produce a warning and leave

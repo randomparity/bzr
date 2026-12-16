@@ -156,17 +156,23 @@ function Get-PayloadSkills {
 
 # True when the folder's sentinel passes the binary's sentinel reader for $Skill
 # (src/skills/installer.rs parse_sentinel): at most one BOM, CR only before LF. Lines
-# outside printable ASCII are also rejected, which only narrows what uninstall may remove.
+# outside printable ASCII are also rejected (ADR 0163).
 function Test-SentinelOwns {
-    param([string]$Folder, [string]$Skill)
+    param([string]$Folder, [string]$Skill, [switch]$Replacement)
     $path = Join-Path $Folder $Sentinel
     $invalid = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
     $attributes = Get-EntryAttributes $path
     if ($null -eq $attributes -or ($attributes -band $invalid)) { return $false }
     if ([IO.FileInfo]::new($path).Length -gt 16384) { return $false }
     try {
-        $text = [Text.UTF8Encoding]::new($false, $true).GetString([IO.File]::ReadAllBytes($path))
+        $bytes = [IO.File]::ReadAllBytes($path)
     } catch {
+        if ($Replacement) { throw "cannot read ownership sentinel '$path': $_" }
+        return $false
+    }
+    try {
+        $text = [Text.UTF8Encoding]::new($false, $true).GetString($bytes)
+    } catch [Text.DecoderFallbackException] {
         return $false
     }
     # Compare the code point: Windows PowerShell 5.1 has no StartsWith(char) overload and
@@ -177,7 +183,7 @@ function Test-SentinelOwns {
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $line = $lines[$i]
         $last = $i -eq $lines.Count - 1
-        if ($last -and $line -eq '') { break }
+        if ($last -and $line.Length -eq 0) { break }
         if ($line.EndsWith([string][char]13, [StringComparison]::Ordinal)) {
             if ($last) { return $false }
             $line = $line.Substring(0, $line.Length - 1)
@@ -396,10 +402,12 @@ function Test-ReplacementCandidate {
         $Context.Diagnostics.Add("refusing non-directory '$Path'")
         return 'failed'
     }
-    $marker = Get-EntryAttributes (Join-Path $Path $Sentinel)
-    $invalid = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
-    if (-not $Force -and ($null -eq $marker -or ($marker -band $invalid))) {
-        $Context.Diagnostics.Add("refusing foreign folder '$Path' (no sentinel); use -Force")
+    $skill = [IO.Path]::GetFileName($Context.Target)
+    if ($Force) {
+        # Force waives ownership only when the marker's metadata is known.
+        $null = Get-EntryAttributes (Join-Path $Path $Sentinel)
+    } elseif (-not (Test-SentinelOwns $Path $skill -Replacement)) {
+        $Context.Diagnostics.Add("refusing foreign folder '$Path' (invalid sentinel); use -Force")
         return 'failed'
     }
     if (-not $Detached) {

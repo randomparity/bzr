@@ -171,17 +171,20 @@ payload_skills() {
   [ -n "$SKILLS" ] || die "payload has no skills: $SKILLS_SRC"
 }
 
-# Succeed when $1/$SENTINEL passes the binary's sentinel reader for skill $2
-# (src/skills/installer.rs parse_sentinel). A NUL byte (which some awks cut a
-# line at) or any other non-printable byte is also rejected, which only narrows
-# what uninstall may remove.
+# Return 0 for ownership, 1 for invalid records, 2 for read failures.
+# The standalone readers accept only printable ASCII fields (ADR 0163).
 sentinel_owns() {
   sentinel="$1/$SENTINEL"
   [ -f "$sentinel" ] && [ ! -L "$sentinel" ] || return 1
-  size=$(wc -c <"$sentinel") && [ "$size" -le 16384 ] || return 1
-  [ "$(LC_ALL=C tr -d '\000' <"$sentinel" | wc -c)" -eq "$size" ] || return 1
-  case $(tail -c 1 "$sentinel" | od -An -tx1) in *0d*) return 1 ;; esac
-  SKILL="$2" LC_ALL=C awk '
+  size=$(wc -c <"$sentinel") || return 2
+  [ "$size" -le 16384 ] || return 1
+
+  # NUL cannot survive in a shell variable. Map it to another rejected byte.
+  # A suffix protects trailing newlines from command substitution.
+  record=$(LC_ALL=C tr '\000' '\001' <"$sentinel" && printf .) || return 2
+  record=${record%.}
+  case "$record" in *"$(printf '\r')") return 1 ;; esac
+  verdict=$(printf '%s' "$record" | SKILL="$2" LC_ALL=C awk '
     NR == 1 { sub(/^\357\273\277/, "") }
     { sub(/\r$/, "") }
     /\r/ || /[^ -~]/ || !/^[^:]+: ./ { bad = 1; next }
@@ -192,10 +195,11 @@ sentinel_owns() {
       seen[key] = substr($0, split_at + 2)
     }
     END {
-      exit !(!bad && seen["managed-by"] == "bzr-skill" &&
-        seen["installed-skill"] == ENVIRON["SKILL"] &&
+      print (!bad && seen["managed-by"] == "bzr-skill" &&
+        ":" seen["installed-skill"] == ":" ENVIRON["SKILL"] &&
         seen["source-version"] != "" && seen["source-commit"] != "")
-    }' "$sentinel"
+    }') || return 2
+  [ "$verdict" = 1 ]
 }
 
 # Print the bzr-owned skills in destination $1, one per line, sorted.
@@ -332,20 +336,18 @@ inspect_candidate() {
   outcome=failed
   case "$kind" in
   directory)
-    case "$(entry_kind "$1/$SENTINEL")" in
-    file) outcome=ok ;;
-    unknown)
+    marker=$(entry_kind "$1/$SENTINEL")
+    if [ "$marker" = unknown ]; then
       if [ "$state" = recheck ]; then outcome=unknown; fi
       replacement_error "cannot inspect $1/$SENTINEL"
-      ;;
-    *)
-      if [ "$FORCE" -eq 1 ]; then
-        outcome=ok
-      else
-        replacement_error "REFUSE $1: foreign folder (no sentinel); use --force to overwrite"
-      fi
-      ;;
-    esac
+    elif [ "$FORCE" -eq 1 ] || sentinel_owns "$1" "$skill"; then
+      outcome=ok
+    elif [ "$?" -eq 2 ]; then
+      if [ "$state" = recheck ]; then outcome=unknown; fi
+      replacement_error "cannot read $1/$SENTINEL"
+    else
+      replacement_error "REFUSE $1: foreign folder (invalid sentinel); use --force to overwrite"
+    fi
     ;;
   absent)
     if [ "$state" = inspect ]; then

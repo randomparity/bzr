@@ -1,0 +1,5 @@
+managed-by: bzr-skill
+installed-skill: bzr-dup
+source-version: 1
+source-commit: old
+installed-skill: bzr-dup

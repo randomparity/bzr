@@ -12,6 +12,8 @@ if ! command -v pwsh >/dev/null 2>&1; then
   exit 0
 fi
 
+test_sentinel_replacement ps1
+
 fx=$(mktemp -d)
 trap 'rm -r "$fx"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -208,35 +210,13 @@ assert_eq "ps1 dot entry does not stop install" "0" "$PS_RC"
 assert_eq "ps1 dot entry install delivers the two skills" "2" "$(count_skills "$root/.agents/skills")"
 
 # List and uninstall act on the bzr-owned skills of each destination (ADR 0154).
-# plant <dir> <sentinel bytes as a printf format>
-plant() {
-  mkdir -p "$1"
-  printf 'payload\n' >"$1/SKILL.md"
-  # shellcheck disable=SC2059 # the format carries the fixture's exact bytes
-  printf "$2" >"$1/.bzr-skill-managed"
-}
 root="$fx/discovery"
 agents="$root/.agents/skills"
 claude="$root/.claude/skills"
-plant "$agents/bzr-zeta" \
-  'managed-by: bzr-skill\ninstalled-skill: bzr-zeta\nsource-version: 0.0.9\nsource-commit: ref\n'
-plant "$claude/bzr-eta" '\357\273\277managed-by: bzr-skill\r\ninstalled-skill: bzr-eta\r\nsource-version: 0.0.9\r\nsource-commit: ps51\r\n'
-plant "$claude/bzr-zeta" ''
-plant "$agents/bzr-setup" \
-  'managed-by: bzr-skill\ninstalled-skill: other\nsource-version: 0.0.9\nsource-commit: x\n'
-plant "$agents/bzr-file-bug" \
-  'managed-by: bzr-skill\ninstalled-skill: bzr-file-bug\nsource-version: 0.0.9\n'
-plant "$agents/bzr-dup" 'managed-by: bzr-skill\ninstalled-skill: bzr-dup\ninstalled-skill: bzr-dup\nsource-version: 1\nsource-commit: x\n'
-plant "$agents/bzr-cr" \
-  'managed-by: bzr-skill\ninstalled-skill: bzr-cr\nsource-version: 1\nsource-commit: x\r'
-plant "$agents/bzr-bom2" '\357\273\277\357\273\277managed-by: bzr-skill\ninstalled-skill: bzr-bom2\nsource-version: 1\nsource-commit: x\n'
-plant "$agents/bzr-midcr" 'managed-by: bzr-skill\ninstalled-skill: bzr-midcr\nsource-version: 1\nsource-commit: x\nke\ry: v\n'
-plant "$agents/bzr-upper" 'MANAGED-BY: bzr-skill\nINSTALLED-SKILL: bzr-upper\nSOURCE-VERSION: 1\nSOURCE-COMMIT: x\n'
-plant "$agents/bzr-nul" 'managed-by: bzr-skill\000junk\ninstalled-skill: bzr-nul\nsource-version: 1\nsource-commit: x\n'
+plant_discovery_skills "$agents" "$claude"
 mkdir -p "$agents/bzr-foreign"
 printf 'mine\n' >"$agents/bzr-foreign/keep.txt"
-plant "$root/elsewhere/bzr-link" \
-  'managed-by: bzr-skill\ninstalled-skill: bzr-link\nsource-version: 1\nsource-commit: x\n'
+plant_sentinel "$root/elsewhere/bzr-link" valid/bzr-link
 ln -s "$root/elsewhere/bzr-link" "$agents/bzr-link"
 run_pathless() {
   PS_RC=0
@@ -275,8 +255,7 @@ fi
 co="$fx/checkout-list"
 make_checkout "$co"
 root="$fx/checkout-list-dest"
-plant "$root/.agents/skills/bzr-zeta" \
-  'managed-by: bzr-skill\ninstalled-skill: bzr-zeta\nsource-version: 0.0.9\nsource-commit: ref\n'
+plant_sentinel "$root/.agents/skills/bzr-zeta" valid/bzr-zeta
 PS_RC=0
 BZR_SKILL_DEST_ROOT="$root" pwsh -NoProfile -File "$co/agent-skills/install.ps1" -Agent standard \
   -List >"$fx/output" 2>"$fx/error" || PS_RC=$?

@@ -33,6 +33,12 @@ run_fixture() (
     missing_skill) command rm "$stage/SKILL.md" ;;
     esac
   }
+  wc() {
+    case "$fault:$state" in
+    inspect_read:inspect | recheck_read:recheck | force_read:inspect) return 1 ;;
+    esac
+    command wc "$@"
+  }
   cat() {
     if [ "$fault" = stamp ] && [ "$#" -eq 0 ]; then return 1; fi
     command cat "$@"
@@ -71,6 +77,7 @@ run_fixture() (
       printf 'occupant\n' >"$target/proof"
       ;;
     missing_aside:detach) command mv "$aside" "$dest/missing-aside" ;;
+    malformed:detach) printf 'bad' >"$aside/$SENTINEL" ;;
     recheck:detach | recheck_metadata:detach) command rm "$aside/$SENTINEL" ;;
     linked_aside:detach)
       command mv "$aside" "$dest/displaced"
@@ -173,7 +180,7 @@ retained() {
   assert_eq "$fault ends filesystem mutations at $4" "$4" "$(tail -n 1 "$log")"
 }
 
-for scenario in reservation copy stamp missing_skill detach activation recheck; do
+for scenario in reservation copy stamp missing_skill detach activation recheck malformed; do
   exercise "$scenario" existing
   failed
   old_target
@@ -184,7 +191,7 @@ for scenario in reservation copy stamp missing_skill detach activation recheck; 
   stamp) assert_contains "stamp diagnostic" "$out" "cannot write" ;;
   missing_skill) assert_contains "staging diagnostic" "$out" "SKILL.md" ;;
   detach | activation) assert_contains "$scenario keeps mv stderr" "$out" "move failure" ;;
-  recheck) assert_contains "recheck enforces ownership" "$out" "foreign folder" ;;
+  recheck | malformed) assert_contains "recheck enforces ownership" "$out" "foreign folder" ;;
   esac
 done
 
@@ -251,6 +258,23 @@ exercise recheck_metadata existing --force
 failed
 retained directory directory absent detach
 assert_contains "force cannot mask sentinel metadata error" "$out" "injected directory read error"
+
+exercise inspect_read existing
+failed
+old_target
+no_scratch
+assert_not_contains "read failure precedes detach" "$ops" "detach"
+assert_contains "inspection reports failed read" "$out" "cannot read"
+
+exercise recheck_read existing
+failed
+retained directory directory absent detach
+assert_contains "recheck reports failed read" "$out" "cannot read"
+
+exercise force_read existing --force
+assert_eq "force skips content read" 0 "$rc"
+assert_eq "force replaces old bytes" "new payload" "$(cat "$target/SKILL.md")"
+no_scratch
 
 exercise missing_aside existing
 failed
