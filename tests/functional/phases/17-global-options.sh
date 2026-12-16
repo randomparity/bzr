@@ -11,6 +11,7 @@ echo "── Phase 16: Global Options ──────────────
 test_begin "build-source-version" "--version includes the compiled source identity"
 run_bzr_raw --version
 if assert_success; then
+    _BUILD_SHA=unknown
     if [[ -e "$REPO_ROOT/.git" || -L "$REPO_ROOT/.git" ]]; then
         _BUILD_SHA=$(
             unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE \
@@ -18,14 +19,21 @@ if assert_success; then
                 GIT_REFERENCE_BACKEND GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
                 GIT_QUARANTINE_PATH GIT_REPLACE_REF_BASE GIT_NO_REPLACE_OBJECTS \
                 GIT_SHALLOW_FILE GIT_GRAFT_FILE
-            git -C "$REPO_ROOT" rev-parse --short=8 HEAD || {
-                printf 'cannot resolve Git SHA for %s; repair Git metadata and retry\n' \
-                    "$REPO_ROOT" >&2
-                exit 1
-            }
+            if _BUILD_LOOKUP=$(git -C "$REPO_ROOT" rev-parse \
+                --is-inside-work-tree --show-prefix --short=8 HEAD); then
+                for _BUILD_PREFIX in $'true\n\n' $'true\r\n\r\n'; do
+                    if [[ $_BUILD_LOOKUP == "$_BUILD_PREFIX"* ]]; then
+                        _BUILD_SHA=${_BUILD_LOOKUP#"$_BUILD_PREFIX"}
+                        break
+                    fi
+                done
+            fi
+            _BUILD_SHA=${_BUILD_SHA%$'\r'}
+            if [[ ${#_BUILD_SHA} -lt 8 || $_BUILD_SHA == *[!0-9a-fA-F]* ]]; then
+                _BUILD_SHA=unknown
+            fi
+            printf '%s\n' "$_BUILD_SHA"
         )
-    else
-        _BUILD_SHA=unknown
     fi
     if grep -Eq '^bzr [^ ]+ \(([0-9a-f]{8,64}|unknown)\)$' "$BZR_STDOUT" &&
         grep -Fq "($_BUILD_SHA)" "$BZR_STDOUT"; then
