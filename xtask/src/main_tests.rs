@@ -4,8 +4,59 @@ use std::fs;
 use std::path::Path;
 
 use clap::CommandFactory;
+use clap::Parser;
 
 use crate::manifest::MANIFEST_NAME;
+
+#[test]
+fn test_runtime_cli_accepts_collect_and_compare() {
+    for arguments in [
+        vec![
+            "xtask",
+            "test-runtime",
+            "collect",
+            "--context",
+            "fixture",
+            "--jsonl",
+            "run.jsonl",
+            "--markdown",
+            "run.md",
+        ],
+        vec![
+            "xtask",
+            "test-runtime",
+            "compare",
+            "--input",
+            "run.jsonl",
+            "--markdown",
+            "report.md",
+        ],
+    ] {
+        assert!(super::Xtask::try_parse_from(arguments).is_ok());
+    }
+}
+
+#[test]
+fn test_runtime_cli_rejects_zero_repetitions_and_missing_outputs() {
+    for arguments in [
+        vec![
+            "xtask",
+            "test-runtime",
+            "collect",
+            "--context",
+            "fixture",
+            "--jsonl",
+            "r.jsonl",
+            "--markdown",
+            "r.md",
+            "--runs",
+            "0",
+        ],
+        vec!["xtask", "test-runtime", "compare", "--input", "r.jsonl"],
+    ] {
+        assert!(super::Xtask::try_parse_from(arguments).is_err());
+    }
+}
 
 #[test]
 fn generate_man_writes_root_and_subcommand_pages() {

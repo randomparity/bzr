@@ -1,8 +1,6 @@
 //! Build helpers for the `bzr` workspace.
 //!
-//! Currently exposes a single `man` subcommand that generates roff manpages
-//! for `bzr` and all of its subcommands by introspecting the clap-derive CLI
-//! tree at `bzr::cli::Cli`.
+//! Generates manpages from the clap tree and measures Rust test targets offline.
 //!
 //! Run via `cargo run -p xtask -- man [--out DIR]`. Regeneration reconciles
 //! against the output directory's `.bzr-manpages-v1` record; see
@@ -10,8 +8,10 @@
 
 mod manifest;
 mod manpages;
+mod test_runtime;
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use anyhow::Result;
 use clap::{CommandFactory, Parser, Subcommand};
@@ -25,6 +25,11 @@ struct Xtask {
 
 #[derive(Subcommand)]
 enum XtaskCmd {
+    /// Measure Rust test targets and compare saved runs offline.
+    TestRuntime {
+        #[command(subcommand)]
+        action: test_runtime::Action,
+    },
     /// Generate roff manpages for `bzr` and all subcommands.
     Man {
         /// Output directory; created if missing. Defaults to `man/man1` at the
@@ -34,10 +39,11 @@ enum XtaskCmd {
     },
 }
 
-fn main() -> Result<()> {
+fn main() -> Result<ExitCode> {
     let xtask = Xtask::parse();
     match xtask.cmd {
-        XtaskCmd::Man { out } => generate_man(&out),
+        XtaskCmd::Man { out } => generate_man(&out).map(|()| ExitCode::SUCCESS),
+        XtaskCmd::TestRuntime { action } => Ok(ExitCode::from(test_runtime::execute(action))),
     }
 }
 

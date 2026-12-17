@@ -98,6 +98,13 @@ test-verbose: ## Run tests with full output (same as VERBOSE=1 make test)
 test-fast: ## Run unit tests only (--lib; skips the integration suite)
 	$(CARGO) test --lib $(if $(filter 1,$(VERBOSE)),,--quiet)
 
+.PHONY: test-runtime test-runtime-test
+test-runtime: ## Measure/replay offline Rust test runtimes (ARGS='collect ...' or 'compare ...')
+	$(CARGO) run --locked --offline --quiet -p xtask -- test-runtime $(ARGS)
+
+test-runtime-test: ## Run the offline runtime tool's focused tests
+	$(CARGO) test --locked -p xtask test_runtime --quiet
+
 test-one: ## Run tests matching a name substring: make test-one T=bug_list_returns_bugs
 ifeq ($(T),)
 	$(error T=<name-substring> is required, e.g. make test-one T=bug_list_returns_bugs)
