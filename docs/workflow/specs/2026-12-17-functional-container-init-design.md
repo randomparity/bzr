@@ -1,64 +1,77 @@
-# Functional container init (#1387)
+# Functional matrix memory isolation (#1387)
 
-## Problem
+## Problem and authority
 
-The concurrent matrix on an 8 GiB no-swap guest loses large transfers to global
-OOM kills. The existing entrypoints exec Apache as PID 1. Apache2::SizeLimit
-0.97 treats a worker whose parent is PID 1 as the main process and logs rather
-than recycling it. The observed workers retain large Perl allocations.
+An unchanged concurrent matrix on the 8 GiB no-swap guest still OOM-killed
+workers after init corrected Apache parentage. The measured init-only code at
+f0235077 produced 8 transfer failures in 505 seconds and 18 new guest OOM kills.
+The installed SizeLimit 0.97 retired some workers, while final idle pools still
+retained individual workers up to 455/627/518 MiB across bz50/bz52/bz53.
 
-## Scope and design
+WORK:SCOPE q1387-49cee32f and operator Decision 57 govern the revised design:
+“DECISION: Approve sequential versions with verified shutdown”. Preserve init;
+no worker-pool, host, fixture, mode, assertion or retry changes. Decision 58
+authorizes only AGENTS.md:246–252 runtime guidance, preserving testing requirements.
+See [ADR 0218](../../adr/0218-functional-container-init.md).
 
-Use the runtime's existing `--init` switch in setup-bugzilla.sh's container
-creation. The init becomes PID 1; Apache becomes its child; worker PPIDs exceed
-1, allowing SizeLimit's existing after-request child_terminate path to work.
-No change to images, entrypoints, SizeLimit thresholds, worker pool sizes,
-version concurrency, test fixtures, API modes, assertions, or transfer retries.
-Existing-container reuse remains reuse: reset recreates a pre-change container.
-The existing setup command owns the addition; callers and cleanup keep their
-current boundaries. See [ADR 0218](../../adr/0218-functional-container-init.md).
+## Design
 
-Authority: #1387 and WORK:SCOPE q1387-49cee32f, operator decision
-“DECISION: Approve the init-first design”. Product startup (#1328), xtask timing
-and Makefile (#1366), and VM provisioning (operator) remain excluded.
+Build once using the existing release override/fallback. Run bz50, bz52 and
+bz53 in the existing order, one foreground complete suite at a time. Stream
+version output directly. After each start/suite outcome, call the existing
+setup stop command and require its verified-removal result before the next
+start, including when BZR_FUNC_KEEP is inherited. That command already checks
+container absence and runtime reachability; do not duplicate runtime logic.
+
+Startup or suite failure remains a failed version; after verified shutdown,
+continue the remaining versions and retain the aggregate failure result. A
+shutdown failure fails that version, records later versions as not run, and
+prevents their startup. Retain current ownership for a final EXIT cleanup
+attempt; cleanup failure cannot turn a failure into success. No transfer retry.
+
+Only the current started/partially-started version is owned for cleanup. Remove
+the obsolete parallel PID array, log directory and buffered-output path. TERM
+and INT exit 143/130. A trapped TERM waits for the foreground suite to return,
+then stops the current container before exiting, without starting another.
+Existing inner-runner phase and fixture cleanup remain unchanged.
 
 ## Success and validation
 
-- A newly created functional container requests init under Podman or Docker.
-  A mock-runtime regression exercises actual setup start for each runtime;
-  removing --init must fail that regression. Runtime creation failure remains
-  fatal and must not proceed to health probing.
-- Current bz50, bz52 and bz53 definitions are built sequentially under private
-  tags without replacing shared tags. A private validation shim maps only the
-  existing three default image names to these private images.
-- Original `make functional-test-all` passes with the unchanged 49 MiB public
-  and private fixtures, modes, transfer shapes and byte comparisons. Capture
-  guest journal OOM counters and each container's memory peak/events, process
-  parentage and SizeLimit recycling evidence while it runs. Require no new
-  guest OOM kills or container OOM kills. A failed run is evidence, not success;
-  return to the operator before changing scheduling or pool settings.
-- Run make setup, make check-commit and make lint; obtain branch review and CI.
+- Mock external setup/suite/build boundaries while executing the actual matrix
+  runner: exact start/run/end/stop ordering for three versions with KEEP=1;
+  one build, prebuilt reuse, startup/suite failures, shutdown failure halting
+  progression, build failure before startup, and TERM after foreground completion.
+  Deliberately remove the shutdown call to prove the sequencing regression fails.
+- Original make functional-test-all must pass with the unchanged 49 MiB public
+  and private fixtures, modes, shapes and byte comparisons against the existing
+  private images of the current three source definitions. Wait for the explicit
+  VM grant. Collect guest OOM counters/kernel and container memory events/peaks,
+  parentage/recycling evidence before teardown. Require no new OOM kills. The
+  concurrent per-container peaks are not isolated upper bounds; serial memory
+  fit and wall time remain unmeasured until this run succeeds.
+- Canonical make lint/check-commit and reviewed final candidate must pass before
+  PR delivery; no PR while the functional criterion is incomplete. Preserve the
+  prior init-focused regression and its red/green/mutation evidence.
+- Correct only the approved AGENTS.md runtime paragraph: describe sequential
+  scheduling and, after successful validation, cite the observed full-run duration
+  with its warm/cold build context. Preserve every functional-testing requirement.
 
 ## Failure model
 
-- **Actors and deployments:** local developers/CI using Podman or Docker;
-  acceptance deployment is the approved 8 GiB no-swap Podman guest and three
-  current source images, with no unrelated concurrent functional workload.
-- **Invariants and assets:** complete fixture/mode/byte coverage, completed
-  requests, existing version concurrency/limits, container teardown, shared images.
-- **Accepted failure classes:** none for the stated matrix success criterion;
-  transient registry/build service failures block validation rather than justify retries.
-- **Covered elsewhere:** product startup #1328; xtask/Makefile #1366; VM provisioning
-  operator; existing cleanup and runtime-removal checks retain their owners.
+- **Actors and deployments:** local developers/CI on Podman or Docker; acceptance
+  deployment is the approved 8 GiB no-swap guest, three current private images,
+  and no unrelated concurrent functional workload.
+- **Invariants and assets:** full version/fixture/mode/byte coverage; no overlapping
+  owned servers; honest aggregate outcomes; shared images and other checkouts.
+- **Accepted failure classes:** none for matrix success; unavailable runtime or
+  failed removal blocks progression and records incomplete coverage.
+- **Covered elsewhere:** product startup #1328; timing/Makefile #1366; host/VM and
+  other instruction-file coordination operator; existing inner cleanup owns fixtures.
 
 ## Threat model
 
-- **Boundary inventory:** existing operator-to-runtime container creation gains
-  a literal --init switch; no new data source, network exposure or permission.
-- **Actor model:** local operator and runtime host are trusted; test Bugzilla
-  traffic retains the existing fixture credentials and reachability.
-- **Control per boundary:** existing quoted container/image/port arguments and
-  runtime create errors retain their behavior. The runtime supplies its installed
-  init binary; a missing init fails creation rather than selecting a fallback.
-- **Explicitly out of scope:** malicious replacement runtimes/images and VM
-  provisioning remain operator responsibilities; no weakened runtime isolation.
+- **Boundary inventory:** existing quoted setup/suite invocations, no new input.
+- **Actor model:** operator/runtime trusted; fixture network retains existing auth.
+- **Control per boundary:** explicit operation outcomes, checked stop result, current
+  version ownership; no silent teardown success or alternate runtime fallback.
+- **Out of scope:** malicious runtime/images and VM provisioning remain operator-owned.

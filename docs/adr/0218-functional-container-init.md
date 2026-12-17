@@ -1,35 +1,38 @@
-# 0218: Give functional containers a runtime init
+# 0218: Isolate functional version lifetimes
 
 ## Status
 
-Proposed; operator approved init-first measurement for #1387.
+Proposed; revised by operator Decision 57 for #1387.
 
 ## Context
 
-Apache2::SizeLimit 0.97 distinguishes workers using parent PID > 1. Functional
-entrypoints exec Apache as PID 1, so its workers are misclassified and retain
-large-request allocations. Concurrent large-attachment coverage exhausted an
-8 GiB no-swap guest (#1387).
+Apache2::SizeLimit 0.97 distinguishes workers using parent PID > 1. Runtime init
+corrects that classification, but the unchanged concurrent matrix at f0235077
+still produced 18 guest OOM kills and 8 transfer failures. Completed requests
+left substantial retained worker allocations below the existing size ceiling.
 
 ## Decision
 
-Request `--init` when the existing lifecycle script creates containers. Keep
-concurrency, pool sizes and SizeLimit thresholds unchanged during measurement.
-Require the unchanged full matrix and OOM/recycling evidence before concluding
-this fixes the issue; a residual failure returns to the operator for a decision.
+Keep runtime init and run the complete supported versions sequentially. Build
+once, and require the existing setup stop command to verify removal before
+starting the next version, even with inherited KEEP. Preserve aggregate failures;
+failed shutdown prevents subsequent starts and exposes incomplete coverage.
 
 ## Consequences
 
-The runtime provides PID 1 and signal forwarding/reaping. Apache workers have
-a parent above PID 1 and can use the existing request-cleanup recycling path.
-Previously created containers require reset to receive init. Podman requires
-its runtime init binary; creation failure remains fatal. Shared images need no
-modification; validation still builds current source under private tags.
+Only one matrix-owned server pool is live at a time. The existing inner runner
+still owns fixtures; the matrix owns inter-version teardown. A version's failure
+can coexist with later test results after verified cleanup. Overall duration may
+increase; isolated duration/memory must be measured, not inferred from the failed
+concurrent run. Signals wait for foreground work before cleanup. No new host
+requirements, runtime settings, worker limits or configuration knobs are added.
 
 ## Considered & rejected
 
-- **Do nothing.** verified: #1387 records guest OOM kills and interrupted large
-  transfers at 011532581400ef645208299b19da71875fb68ae6.
-- **Serialize versions or restrict workers now.** judgment: defer the runtime-cost
-  and concurrency-policy changes until measuring the existing recycling policy.
-- **Custom entrypoint supervisor.** judgment: duplicates the runtime's init behavior.
+- **Init-only concurrent execution.** verified: original make functional-test-all
+  at f0235077 exited 2 after 505 seconds, with guest OOM counter 30 to 48 and
+  eight large-transfer failures on the approved 8 GiB no-swap guest.
+- **Retire each worker after each request.** judgment: introduces additional server
+  lifecycle policy and replenishment cost before proving the simpler scheduler.
+- **Change host capacity, worker limits or fixtures.** judgment: outside the approved
+  design and unnecessary to measure whole-version isolation.
