@@ -835,6 +835,9 @@ def make_handler(backend_port):
                     self.send_header(key, value)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
+            self._write_response_body(body)
+
+        def _write_response_body(self, body):
             self.wfile.write(body)
 
         def log_message(self, format, *args):
@@ -1629,6 +1632,42 @@ class DrainTests(unittest.TestCase):
         self.start_server(self.server)
         self.assertEqual(self.drain_status(), 204)
 
+    @staticmethod
+    def disconnected_client_handler(backend_port):
+        class DisconnectedClientHandler(make_handler(backend_port)):
+            def _write_response_body(self, body):
+                # This fixture deliberately closes its client before the response.
+                with contextlib.suppress(BrokenPipeError):
+                    super()._write_response_body(body)
+
+        return DisconnectedClientHandler
+
+    def test_disconnected_client_response_write_quiets_broken_pipe(self):
+        handler = object.__new__(self.disconnected_client_handler(0))
+        handler.wfile = unittest.mock.Mock()
+        handler.wfile.write.side_effect = BrokenPipeError(errno.EPIPE, "fixture disconnect")
+        handler._write_response_body(b"")
+        handler.wfile.write.assert_called_once_with(b"")
+
+    def test_disconnected_client_response_write_preserves_unrelated_errors(self):
+        handler = object.__new__(self.disconnected_client_handler(0))
+        handler.wfile = unittest.mock.Mock()
+        for error in (OSError(errno.EIO, "fixture I/O error"), RuntimeError("fixture error")):
+            with self.subTest(error=error):
+                handler.wfile.write.side_effect = error
+                with self.assertRaises(type(error)) as caught:
+                    handler._write_response_body(b"")
+                self.assertIs(caught.exception, error)
+
+    def test_ordinary_response_write_preserves_broken_pipe(self):
+        handler = object.__new__(make_handler(0))
+        handler.wfile = unittest.mock.Mock()
+        error = BrokenPipeError(errno.EPIPE, "ordinary disconnect")
+        handler.wfile.write.side_effect = error
+        with self.assertRaises(BrokenPipeError) as caught:
+            handler._write_response_body(b"")
+        self.assertIs(caught.exception, error)
+
     def test_drain_waits_for_disconnected_clients_evidence(self):
         received = threading.Event()
         release = threading.Event()
@@ -1650,7 +1689,7 @@ class DrainTests(unittest.TestCase):
         self.start_server(backend)
         server = self.server
         with unittest.mock.patch.dict(os.environ, {"BZR_FUNC_REDHAT_MODE": "bearer-auth"}):
-            server.RequestHandlerClass = make_handler(backend.server_port)
+            server.RequestHandlerClass = self.disconnected_client_handler(backend.server_port)
         service_actions = server.service_actions
 
         def observe_control():
