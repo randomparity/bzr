@@ -2884,10 +2884,11 @@ On Linux, the installer verifies that its empty reservation is a directory owned
 effective user, with no group or other access, before writing payloads. If that check
 fails, it attempts to remove the empty reservation and reports any cleanup error.
 Select a destination that supports private, user-owned directories.
-On macOS, staging requires an ownership-enabled volume and a destination whose
-inheritable ACL grants access only to the installing user. If volume ownership cannot
-be verified, select an ownership-enabled volume. If another principal has an inheritable
-allow entry, use a private destination or adjust its inheritable grants before installing.
+On macOS, installation proceeds with one warning on stderr when the destination volume
+ignores ownership, another principal has an inheritable grant permitting modification,
+or the read-only permission check cannot run or parse its result. The warning says that
+other principals can modify skills installed at that destination. Read-only grants do not
+warn. These warnings leave successful installation output and exit status unchanged.
 
 For a machine without `bzr`, the standalone installers in
 [`agent-skills/`](../agent-skills/) fetch `main` by default. Set `BZR_SKILL_REF` to a

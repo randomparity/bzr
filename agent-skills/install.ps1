@@ -611,7 +611,7 @@ function run(argv) {
     ObjC.bindFunction("acl_to_text", ["void *", ["void *", "long *"]]);
     ObjC.bindFunction("acl_free", ["int", ["void *"]]);
 
-    if ($.chdir(argv[0]) !== 0) throw Error("cannot enter destination");
+    if ($.chdir(argv[0]) !== 0) throw new Error("cannot enter destination");
     const errno = $.__error();
     const nil = $.NSValue.valueWithPointer(null);
     checkVolumeOwnership(nil);
@@ -620,12 +620,12 @@ function run(argv) {
     if ($.NSValue.valueWithPointer(acl).isEqualToValue(nil)) {
         // Darwin returns ENOENT for an existing directory without an extended ACL.
         if (readError === 2) return;
-        throw Error("cannot read destination ACL (errno " + readError + ")");
+        throw new Error("cannot read destination ACL (errno " + readError + ")");
     }
     try {
         const length = Ref();
         const text = $.acl_to_text(acl, length);
-        if ($.NSValue.valueWithPointer(text).isEqualToValue(nil)) throw Error("cannot read ACL entries");
+        if ($.NSValue.valueWithPointer(text).isEqualToValue(nil)) throw new Error("cannot read ACL entries");
         try {
             const bytes = $.NSData.dataWithBytesLength(text, length[0]);
             const entries = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(bytes, 4)).trim().split("\n");
@@ -649,15 +649,15 @@ function checkVolumeOwnership(nil) {
     try {
         if ($.NSValue.valueWithPointer(request).isEqualToValue(nil)
             || $.NSValue.valueWithPointer(result).isEqualToValue(nil)) {
-            throw Error("cannot reserve memory for the volume ownership check");
+            throw new Error("cannot reserve memory for the volume ownership check");
         }
         request[0] = 5; // ATTR_BIT_MAP_COUNT, followed by a zero reserved field
         request[2] = 0x80004000; // ATTR_VOL_INFO | ATTR_VOL_MOUNTFLAGS
         if ($.getattrlist(".", request, result, 8, 0) !== 0 || result[0] !== 8) {
-            throw Error("cannot read destination volume ownership flags; select an ownership-enabled volume");
+            throw new Error("cannot read destination volume ownership flags; select an ownership-enabled volume");
         }
         if ((result[1] & 0x00200000) !== 0) { // MNT_IGNORE_OWNERSHIP
-            throw Error("destination volume ignores ownership; select an ownership-enabled volume");
+            throw new Error("destination volume ignores ownership; select an ownership-enabled volume");
         }
     } finally {
         $.free(result);
@@ -666,16 +666,28 @@ function checkVolumeOwnership(nil) {
 }
 
 function checkEntries(entries, owner) {
-    if (entries.shift() !== "!#acl 1") throw Error("unrecognized ACL format");
+    const header = /^!#acl 1(?: (?:defer_inherit|no_inherit)(?:,(?:defer_inherit|no_inherit))?)?$/;
+    if (!header.test(entries.shift())) throw new Error("unrecognized ACL format");
+    const modifying = new Set(["write", "append", "delete", "delete_child", "writeattr",
+        "writeextattr", "writesecurity", "chown", "add_file", "add_subdirectory"]);
+    const readonly = new Set(["read", "execute", "readattr", "readextattr", "readsecurity",
+        "list", "search", "synchronize"]);
     for (const line of entries) {
         const fields = line.split(":");
-        const rights = fields.pop();
+        // acl_to_text omits the final colon for a native ACE with no rights.
+        const emptyRights = fields.length === 5 && /^(?:user|group)$/.test(fields[0])
+            && /^\d+$/.test(fields[3]) && /^(?:allow|deny)(?:,|$)/.test(fields[4]);
+        const rights = emptyRights ? [] : fields.pop().split(",").filter(Boolean);
+        if (rights.some(right => !modifying.has(right) && !readonly.has(right))) {
+            throw new Error("unrecognized ACL right");
+        }
         const flags = fields.pop().split(",");
-        if (flags[0] !== "allow" && flags[0] !== "deny") throw Error("unrecognized ACL entry");
+        if (flags[0] !== "allow" && flags[0] !== "deny") throw new Error("unrecognized ACL entry");
         const inheritable = flags.includes("file_inherit") || flags.includes("directory_inherit");
         const own = fields[0] === "user" && fields[fields.length - 1] === owner;
-        if (rights && flags[0] === "allow" && inheritable && !own) {
-            throw Error("an inheritable ACL grants access to another principal; " +
+        const permitsModification = rights.some(right => modifying.has(right));
+        if (permitsModification && flags[0] === "allow" && inheritable && !own) {
+            throw new Error("an inheritable ACL grants access to another principal; " +
                 "use a private destination or adjust its inheritable ACL");
         }
     }
@@ -717,6 +729,24 @@ mount_boundary() {
 '@
 }
 # END GENERATED REPLACEMENT
+
+function Test-MacStagingPermissions {
+    param([string]$Path)
+    $saved = $env:BZR_MAC_STAGING_ROOT
+    try {
+        $env:BZR_MAC_STAGING_ROOT = $Path
+        $program = (Get-MacStagingAclProgram) + "`n" +
+            'const inspectDestination = run; run = function () { ' +
+            'ObjC.bindFunction("getenv", ["string", ["string"]]); ' +
+            'inspectDestination([$.getenv("BZR_MAC_STAGING_ROOT")]); };'
+        $program | & /usr/bin/osascript -l JavaScript - *> $null
+        return $LASTEXITCODE -eq 0
+    } catch {
+        return $false
+    } finally {
+        $env:BZR_MAC_STAGING_ROOT = $saved
+    }
+}
 
 function Install-Skill {
     param([string]$Skill, [string]$Dest)
@@ -849,11 +879,11 @@ function Invoke-Install {
         $destPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dest)
         [void][IO.Directory]::CreateDirectory($destPath)
         if ($PSVersionTable.PSEdition -eq 'Core' -and $IsMacOS) {
-            & /usr/bin/osascript -l JavaScript -e (Get-MacStagingAclProgram) -- $destPath
-            if ($LASTEXITCODE -ne 0) {
-                Write-InstallError "cannot stage privately in '$destPath'; select a private destination on an ownership-enabled volume"
-                $script:Failed = $true
-                continue
+            $permissionsVerified = Test-MacStagingPermissions $destPath
+            if (-not $permissionsVerified) {
+                [Console]::Error.WriteLine(
+                    "warning: other principals can modify skills installed at '$destPath'; " +
+                    'destination permissions are shared or could not be verified')
             }
         }
 

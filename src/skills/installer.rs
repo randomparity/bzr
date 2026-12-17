@@ -140,13 +140,16 @@ fn install_with_ops<O: FileOperations>(
     for destination in &destinations {
         preflight_destination(root, &destination.path, &skills)?;
     }
+    let mut warnings = Vec::new();
     for destination in &destinations {
         ensure_destination(root, &destination.path, ops)?;
         #[cfg(windows)]
         ops.require_persistent_acls(&destination.path)
             .map_err(|error| io_error("check destination ACL support", &destination.path, error))?;
         #[cfg(target_os = "macos")]
-        check_macos_staging_permissions(&destination.path)?;
+        if let Some(warning) = check_macos_staging_permissions(&destination.path) {
+            warnings.push(warning);
+        }
     }
 
     let mut locks = acquire_all_locks(&destinations, ops)?;
@@ -156,7 +159,6 @@ fn install_with_ops<O: FileOperations>(
 
     let mut installed_pairs = Vec::new();
     let mut installed_destinations = Vec::new();
-    let mut warnings = Vec::new();
     for destination in &destinations {
         let mut installed = Vec::new();
         for skill in &skills {
@@ -270,7 +272,7 @@ fn authoritative_preflight(
 }
 
 #[cfg(target_os = "macos")]
-fn check_macos_staging_permissions(destination: &Path) -> Result<()> {
+fn check_macos_staging_permissions(destination: &Path) -> Option<String> {
     let output = std::process::Command::new("/usr/bin/osascript")
         .args([
             "-l",
@@ -280,16 +282,23 @@ fn check_macos_staging_permissions(destination: &Path) -> Result<()> {
             "--",
         ])
         .arg(destination)
-        .output()
-        .map_err(|error| io_error("inspect macOS staging permissions", destination, error))?;
-    if !output.status.success() {
-        return Err(BzrError::DataIntegrity(format!(
-            "cannot stage privately in '{}'; select a private destination on an ownership-enabled volume ({})",
-            destination.display(),
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
+        .output();
+    macos_staging_warning(destination, output)
+}
+
+#[cfg(target_os = "macos")]
+fn macos_staging_warning(
+    destination: &Path,
+    output: std::io::Result<std::process::Output>,
+) -> Option<String> {
+    if output.is_ok_and(|output| output.status.success()) {
+        return None;
     }
-    Ok(())
+    Some(format!(
+        "warning: other principals can modify skills installed at '{}'; \
+         destination permissions are shared or could not be verified",
+        destination.display()
+    ))
 }
 
 fn validate_components(root: &Path, destination: &Path) -> Result<()> {
