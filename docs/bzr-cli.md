@@ -314,19 +314,22 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   │                 [--groups <G>...] [--flag <F>...] [--clear <FIELD>]
 │   └── delete <NAME>
 ├── query
-│   ├── save <NAME> (--from-url <URL> | [--product <P>...] [--component <C>...] [--status <S>...]
+│   ├── save <NAME> (--from-url <URL> | --search <Q> |
+│   │               [--product <P>...] [--component <C>...] [--status <S>...]
 │   │               [--assignee <A>...] [--creator <C>...] [--priority <P>...] [--severity <S>...]
 │   │               [--resolution <R>...] [--version <V>...] [--op-sys <OS>...] [--platform <P>...]
-│   │               [--whiteboard <W>] [--target-milestone <M>...] [--qa-contact <Q>...] [--url <U>] [--tag <TAG>...]
-│   │               [--search <Q>]) [--limit <N>] [--fields <F>] [--exclude-fields <F>]
+│   │               [--whiteboard <W>] [--target-milestone <M>...] [--qa-contact <Q>...]
+│   │               [--url <U>] [--tag <TAG>...])
+│   │               [--limit <N>] [--fields <F>] [--exclude-fields <F>]
 │   │               [--created-since <D>] [--changed-since <D>] [--sort <FIELD>] [--order asc|desc]
 │   ├── list
 │   ├── show <NAME>
-│   ├── update <NAME> (--from-url <URL> | [--search <Q>] [--product <P>...] [--component <C>...]
+│   ├── update <NAME> (--from-url <URL> |
+│   │                 (--search <Q> | [--product <P>...] [--component <C>...]
 │   │                 [--status <S>...] [--assignee <A>...] [--creator <C>...] [--priority <P>...]
 │   │                 [--severity <S>...] [--resolution <R>...] [--version <V>...] [--op-sys <OS>...]
 │   │                 [--platform <P>...] [--whiteboard <W>...] [--target-milestone <M>...]
-│   │                 [--qa-contact <Q>...] [--url <U>...] [--tag <TAG>...] [--clear <FIELD>])
+│   │                 [--qa-contact <Q>...] [--url <U>...] [--tag <TAG>...]) [--clear <FIELD>])
 │   │                 [--limit <N>] [--fields <F>] [--exclude-fields <F>] [--created-since <D>]
 │   │                 [--changed-since <D>] [--sort <FIELD>] [--order asc|desc]
 │   ├── delete <NAME>
