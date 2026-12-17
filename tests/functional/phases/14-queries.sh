@@ -149,17 +149,23 @@ run_bzr query delete weekly-status-fixture
 echo ""
 
 _parser_query_dates() {
-  local action mode value
+  local action mode value created changed
   for mode in --search --from-url; do
     value='Bug one'
     [[ $mode != --from-url ]] || value="$BZ_URL/buglist.cgi?product=FuncTestProd"
     for action in save update; do
+      created=2020-01-01
+      changed=2021-01-01
+      if [[ $action == update ]]; then
+        created=2022-01-01
+        changed=2023-01-01
+      fi
       run_bzr query "$action" parser-dates "$mode" "$value" \
-        --created-since 2020-01-01 --changed-since 2021-01-01
+        --created-since "$created" --changed-since "$changed"
       assert_success || return 1
       run_bzr query show parser-dates
-      assert_success && assert_json '.creation_time' '2020-01-01T00:00:00Z' &&
-        assert_json '.last_change_time' '2021-01-01T00:00:00Z' || return 1
+      assert_success && assert_json '.creation_time' "${created}T00:00:00Z" &&
+        assert_json '.last_change_time' "${changed}T00:00:00Z" || return 1
     done
   done
   run_bzr query delete parser-dates
