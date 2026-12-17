@@ -45,6 +45,10 @@ pub fn compare(current: &Run, history: &[Run]) -> Result<Summary> {
         messages: Vec::new(),
     };
     if let Some(failure) = &current.failure {
+        for target in &current.targets {
+            let (row, _) = analyze_target(target, &[], 0);
+            result.rows.push(row);
+        }
         result.note(
             Outcome::Error,
             format!("current measurement failed: {failure}"),
@@ -64,6 +68,11 @@ pub fn compare(current: &Run, history: &[Run]) -> Result<Summary> {
     if let Some(previous) = compatible.last() {
         coverage(current, previous, &mut result)?;
     }
+    replay_timings(current, compatible, &mut result)?;
+    Ok(result)
+}
+
+fn replay_timings(current: &Run, compatible: Vec<&Run>, result: &mut Summary) -> Result<()> {
     let mut states = BTreeMap::new();
     let mut seen: Vec<&Run> = Vec::new();
     for run in compatible.into_iter().chain(std::iter::once(current)) {
@@ -82,12 +91,12 @@ pub fn compare(current: &Run, history: &[Run]) -> Result<Summary> {
             }
             states.insert(target.id.clone(), next);
             if std::ptr::eq(run, current) {
-                record_current_row(row, values.len(), old, next, &mut result);
+                record_current_row(row, values.len(), old, next, result);
             }
         }
         seen.push(run);
     }
-    Ok(result)
+    Ok(())
 }
 
 fn preceding_count_drop(target: &Target, history: &[&Run]) -> Result<bool> {
