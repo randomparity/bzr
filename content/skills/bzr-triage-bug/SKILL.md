@@ -117,17 +117,17 @@ carrying `field`/`value` naming what to fix). `bzr-reference` has the full
 **A read that fails is not necessarily a missing bug.** A bug
 the server declines to return for another reason — most often a permission
 restriction — exits **4** (`api`) with the server's `api_code` and message,
-where it used to exit 2. Exit 2 now means the server returned an empty result
+where it used to exit 2. A `not_found` exit 2 means the server returned an empty result
 with no error. Triage code that treats 2 as "absent or restricted" will report a
 bug you simply cannot see as one that does not exist: handle **2 or 4** on a
 read, and read `error.message` to tell them apart before closing anything as
 invalid.
 
-Exit 2 has a third source: a malformed invocation — an unknown flag, a bad enum
-value, an out-of-range number — is rejected by the argument parser with plain
-text on stderr and **no `error` object at all**, even under `--json`. So check
-that stderr parses as JSON before branching on it; a typo that yields `null`
-from `jq` otherwise reads as a bug that does not exist.
+Exit 2 also covers a malformed invocation — an unknown flag, a bad enum value,
+or an out-of-range number. In JSON/NDJSON modes its error object has
+`type: "usage"`; a missing resource has `type: "not_found"`. Check that type
+before treating exit 2 as absence. Explicit progress and independent warnings/
+logs remain separate stderr diagnostics; filter them when reading the envelope.
 
 ### Attachment reads
 

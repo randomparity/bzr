@@ -517,3 +517,21 @@ fn aside_cleanup_warning_emits_complete_table_and_exact_recovery_stderr() {
     assert_eq!(output, complete_project_table());
     assert_eq!(String::from_utf8(err).unwrap(), format!("{warning}\n"));
 }
+
+#[test]
+fn missing_scope_in_machine_formats_has_no_guidance_or_installation() {
+    for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+        let ctx = crate::commands::runtime::invocation::CommandContext::new(None, format, None);
+        let mut io = crate::test_helpers::CapturedIo::new();
+        let installed = Cell::new(false);
+        let error = execute_install_with(&missing_scope_args(), &ctx, &mut io.writers(), |_| {
+            installed.set(true);
+            Err(BzrError::input("unexpected installer call".into()))
+        })
+        .unwrap_err();
+        assert_eq!(error.exit_code(), 7);
+        assert!(!installed.get());
+        assert!(io.err_str().is_empty());
+        assert!(io.out_str().is_empty());
+    }
+}

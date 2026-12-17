@@ -14,9 +14,18 @@ use bzr::types::OutputFormat;
 #[cfg_attr(test, mutants::skip)]
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let args: Vec<_> = std::env::args_os().collect();
+    let startup_format = startup_error_format(
+        &args[1..],
+        std::env::var("BZR_OUTPUT").ok().as_deref(),
+        std::io::stdout().is_terminal(),
+    );
+    let cli = match Cli::try_parse_from(&args) {
+        Ok(cli) => cli,
+        Err(error) => return handle_usage_error(&error, startup_format),
+    };
     if let Err(error) = validate_global_server_selection(&cli) {
-        error.exit();
+        return handle_usage_error(&error, startup_format);
     }
 
     let filter =
@@ -44,7 +53,13 @@ async fn main() -> ExitCode {
 
     let format = match resolve_format(&cli) {
         Ok(f) => f,
-        Err(e) => return handle_format_error(&e, &mut std::io::stderr()),
+        Err(e) => {
+            return handle_format_error(
+                &e,
+                automatic_format(std::io::stdout().is_terminal()),
+                &mut std::io::stderr(),
+            );
+        }
     };
 
     let quiet = cli.quiet && cfg!(any(unix, windows));
@@ -105,12 +120,26 @@ fn exit_code(code: i32) -> ExitCode {
 /// matching the success path); `ndjson` stays bare. Table output renders the
 /// conventional `error: …` prefix.
 fn format_dispatch_error(err: &DispatchError, format: OutputFormat) -> String {
-    // Seed with the variant-specific structured keys, then write the three
-    // universal keys LAST so a detail key can never clobber them.
-    let mut error_object = err.structured_detail();
-    error_object.insert("type".into(), err.error_type().into());
+    format_error(
+        err,
+        err.error_type(),
+        err.exit_code(),
+        err.structured_detail(),
+        format,
+    )
+}
+
+fn format_error(
+    err: &impl std::fmt::Display,
+    error_type: &str,
+    code: i32,
+    mut error_object: serde_json::Map<String, serde_json::Value>,
+    format: OutputFormat,
+) -> String {
+    // Universal keys win over variant detail keys.
+    error_object.insert("type".into(), error_type.into());
     error_object.insert("message".into(), err.to_string().into());
-    error_object.insert("exit_code".into(), err.exit_code().into());
+    error_object.insert("exit_code".into(), code.into());
     let error_body = serde_json::Value::Object(error_object);
     let fallback = || r#"{"error":{"message":"serialization failed"}}"#.to_string();
     let formatted = match format {
@@ -152,12 +181,64 @@ fn format_table_error(err: &impl std::fmt::Display) -> String {
     format!("error: {body}")
 }
 
-/// Handle a format-resolution failure: write the escaped `error: …` rendering to
-/// the given sink and return the process exit code. Split from `main` so the path is
-/// unit-testable without spawning the binary.
-fn handle_format_error(e: &BzrError, sink: &mut dyn Write) -> ExitCode {
-    let _ = writeln!(sink, "{}", format_table_error(e));
+fn handle_format_error(e: &BzrError, format: OutputFormat, sink: &mut dyn Write) -> ExitCode {
+    let message = format_error(
+        e,
+        e.error_type(),
+        e.exit_code(),
+        e.structured_detail(),
+        format,
+    );
+    let _ = writeln!(sink, "{message}");
     exit_code(e.exit_code())
+}
+
+fn handle_usage_error(error: &clap::Error, format: OutputFormat) -> ExitCode {
+    let code = error.exit_code();
+    if code == 0 || format == OutputFormat::Table {
+        let _ = error.print();
+    } else {
+        let message = format_error(error, "usage", code, serde_json::Map::new(), format);
+        let _ = writeln!(std::io::stderr(), "{message}");
+    }
+    exit_code(code)
+}
+
+/// Parsing can fail before clap provides a Cli; recover only the output selectors.
+fn startup_error_format(
+    args: &[std::ffi::OsString],
+    env: Option<&str>,
+    stdout_is_terminal: bool,
+) -> OutputFormat {
+    let mut json = false;
+    let mut output = None;
+    for (index, arg) in args.iter().enumerate() {
+        if arg == "--" {
+            break;
+        }
+        if arg == "--json" {
+            json = true;
+        } else if arg == "--output" {
+            output = Some(args.get(index + 1).and_then(|value| value.to_str()));
+        } else if let Some(value) = arg.to_str().and_then(|arg| arg.strip_prefix("--output=")) {
+            output = Some(Some(value));
+        }
+    }
+    if json {
+        return OutputFormat::Json;
+    }
+    output
+        .unwrap_or(env)
+        .and_then(|value| value.parse().ok())
+        .unwrap_or_else(|| automatic_format(stdout_is_terminal))
+}
+
+fn automatic_format(stdout_is_terminal: bool) -> OutputFormat {
+    if stdout_is_terminal {
+        OutputFormat::Table
+    } else {
+        OutputFormat::Json
+    }
 }
 
 /// Select the tracing filter directive based on CLI flags.
@@ -218,11 +299,7 @@ fn resolve_format(cli: &Cli) -> error::Result<OutputFormat> {
     if let Ok(val) = std::env::var("BZR_OUTPUT") {
         return val.parse().map_err(BzrError::input);
     }
-    if std::io::stdout().is_terminal() {
-        Ok(OutputFormat::Table)
-    } else {
-        Ok(OutputFormat::Json)
-    }
+    Ok(automatic_format(std::io::stdout().is_terminal()))
 }
 
 #[cfg(test)]

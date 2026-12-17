@@ -172,3 +172,91 @@ if assert_success &&
   assert_json '.ids[0]' "$BUG1"; then test_pass; fi
 
 echo ""
+
+run_bzr_startup_auto() {
+  local -x BZR_OUTPUT
+  unset BZR_OUTPUT
+  RUST_LOG=off run_bzr_raw "$@"
+}
+
+# Startup failures share the published error schema and keep stdout empty.
+test_begin "startup-error-schema-contract" "load startup error contract"
+run_bzr_startup_auto schema error
+_STARTUP_ERROR_SCHEMA="$FUNC_CONFIG_DIR/startup-error-schema.json"
+if assert_success && assert_json_valid; then
+  cp "$BZR_STDOUT" "$_STARTUP_ERROR_SCHEMA"
+  test_pass
+fi
+
+assert_startup_error_envelope() {
+  local kind="$1" code="$2" versioned="$3"
+  if ! assert_exit_code "$code"; then return 1; fi
+  if [[ -s "$BZR_STDOUT_RAW" ]]; then
+    test_fail "startup error wrote stdout"
+    return 1
+  fi
+  if ! jq -se --arg kind "$kind" --argjson code "$code" \
+    --argjson versioned "$versioned" --slurpfile schema "$_STARTUP_ERROR_SCHEMA" '
+      length == 1 and (.[0] as $body |
+          ($body | keys | sort) ==
+              (if $versioned then ["error", "schema_version"] else ["error"] end) and
+          ($body.error.type == $kind) and ($body.error.exit_code == $code) and
+          ($body.error.message | type == "string") and
+          ($body.error | keys | sort) == ($schema[0].properties.error.required | sort) and
+          all($body.error | keys[]; . as $key |
+              $schema[0].properties.error.properties | has($key)) and
+          (if $versioned then $body.schema_version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")
+           else true end))' "$BZR_STDERR" >/dev/null; then
+    test_fail "stderr is not one error document matching the published contract"
+    return 1
+  fi
+}
+
+test_begin "startup-usage-envelope-json" "startup usage JSON envelope"
+RUST_LOG=off run_bzr_raw --json --unknown
+if assert_startup_error_envelope usage 2 true; then test_pass; fi
+
+test_begin "startup-usage-envelope-ndjson" "startup usage NDJSON envelope"
+RUST_LOG=off run_bzr_raw schema --output=ndjson --unknown
+if assert_startup_error_envelope usage 2 false; then test_pass; fi
+
+test_begin "startup-usage-envelope-auto" "startup usage automatic piped JSON"
+run_bzr_startup_auto --unknown
+if assert_startup_error_envelope usage 2 true; then test_pass; fi
+
+test_begin "startup-invalid-output-environment" "invalid BZR_OUTPUT gets a structured input error"
+BZR_OUTPUT=invalid RUST_LOG=off run_bzr_raw schema
+if assert_startup_error_envelope input 7 true; then test_pass; fi
+
+test_begin "startup-json-precedes-output-and-env" "startup JSON flag precedence"
+BZR_OUTPUT=ndjson RUST_LOG=off run_bzr_raw --json --output table --unknown
+if assert_startup_error_envelope usage 2 true; then test_pass; fi
+
+test_begin "startup-cross-level-server-conflict" "global server conflict remains usage exit 2"
+RUST_LOG=off run_bzr_raw --server test schema --server-url https://example.test --json
+if assert_startup_error_envelope usage 2 true; then test_pass; fi
+
+test_begin "startup-skills-scope-envelope-json" "credentialless missing skills scope JSON"
+RUST_LOG=off run_bzr_raw --json skills install --agent codex
+if assert_startup_error_envelope input 7 true; then test_pass; fi
+
+test_begin "startup-skills-scope-envelope-ndjson" "credentialless missing skills scope NDJSON"
+BZR_OUTPUT=ndjson RUST_LOG=off run_bzr_raw skills install --agent codex
+if assert_startup_error_envelope input 7 false; then test_pass; fi
+
+test_begin "startup-skills-scope-envelope-auto" "credentialless missing skills scope automatic JSON"
+run_bzr_startup_auto --config "$FUNC_CONFIG_DIR/absent.toml" skills install --agent codex
+if assert_startup_error_envelope input 7 true; then test_pass; fi
+
+test_begin "startup-skills-progress-keeps-error-event" "explicit skills progress keeps event then one envelope"
+RUST_LOG=off run_bzr_raw --json --progress ndjson skills install --agent codex
+if assert_exit_code 7; then
+  if jq -se 'length == 2 and .[0].event == "error" and .[0].exit_code == 7
+      and .[1].error.type == "input" and .[1].error.exit_code == 7
+      and ([.[] | select(has("error"))] | length) == 1' "$BZR_STDERR" >/dev/null; then
+    test_pass
+  else
+    test_fail "explicit progress must precede exactly one error envelope"
+  fi
+fi
+unset _STARTUP_ERROR_SCHEMA

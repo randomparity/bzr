@@ -3037,3 +3037,175 @@ async fn whoami_bare_parses_and_show_subcommand_removed() {
     let show = bzr::cli::Cli::try_parse_from(["bzr", "whoami", "show"]);
     assert!(show.is_err(), "`whoami show` should no longer be accepted");
 }
+
+async fn startup_process(
+    args: &[&str],
+    output_env: Option<&str>,
+    extra_env: &[(&str, &str)],
+) -> std::process::Output {
+    let root = tempfile::tempdir().unwrap();
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"));
+    command
+        .args(args)
+        .current_dir(root.path())
+        .env("HOME", root.path())
+        .env("XDG_CONFIG_HOME", root.path())
+        .env_remove("BZR_OUTPUT")
+        .env_remove("BZR_TIMEOUT")
+        .env("RUST_LOG", "off");
+    if let Some(format) = output_env {
+        command.env("BZR_OUTPUT", format);
+    }
+    command.envs(extra_env.iter().copied());
+    let output = command.output().await.unwrap();
+    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+    output
+}
+
+fn assert_startup_envelope(
+    output: &std::process::Output,
+    error_type: &str,
+    code: i32,
+    versioned: bool,
+) {
+    assert_eq!(output.status.code(), Some(code));
+    assert!(output.stdout.is_empty(), "{:?}", output.stdout);
+    let value = serde_json::from_slice::<serde_json::Value>(&output.stderr);
+    assert!(value.is_ok(), "{}", String::from_utf8_lossy(&output.stderr));
+    let value = value.unwrap();
+    let expected_keys = if versioned { 2 } else { 1 };
+    assert_eq!(value.as_object().unwrap().len(), expected_keys);
+    assert_eq!(value.get("schema_version").is_some(), versioned);
+    if versioned {
+        assert_eq!(value["schema_version"], bzr::output::SCHEMA_VERSION);
+    }
+    let error = value["error"].as_object().unwrap();
+    assert_eq!(error["type"], error_type);
+    assert_eq!(error["exit_code"], code);
+    assert!(error["message"]
+        .as_str()
+        .is_some_and(|text| !text.is_empty()));
+    assert_eq!(error.len(), 3);
+}
+
+#[tokio::test]
+async fn structured_startup_errors_usage() {
+    let cases: &[(&[&str], Option<&str>, bool)] = &[
+        (&["--json", "--unknown"], None, true),
+        (&["--output", "ndjson", "--unknown"], None, false),
+        (&["schema", "--output=ndjson", "--unknown"], None, false),
+        (&["--unknown"], Some("ndjson"), false),
+        (&["--unknown"], None, true),
+        (
+            &["--json", "--output", "table", "--unknown"],
+            Some("ndjson"),
+            true,
+        ),
+        (&["--output", "invalid", "--unknown"], Some("ndjson"), true),
+        (&["--output"], None, true),
+        (&["--output", "json", "--retry", "99", "schema"], None, true),
+        (
+            &[
+                "--server",
+                "named",
+                "schema",
+                "--server-url",
+                "https://example.test",
+            ],
+            None,
+            true,
+        ),
+    ];
+    for (args, env, versioned) in cases {
+        let output = startup_process(args, *env, &[]).await;
+        assert_startup_envelope(&output, "usage", 2, *versioned);
+    }
+}
+
+#[tokio::test]
+async fn structured_startup_errors_invalid_environment_format() {
+    let output = startup_process(&["schema"], Some("invalid"), &[]).await;
+    assert_startup_envelope(&output, "input", 7, true);
+}
+
+#[tokio::test]
+async fn structured_startup_errors_missing_scope() {
+    for (args, env, versioned) in [
+        (
+            vec!["--json", "skills", "install", "--agent", "codex"],
+            None,
+            true,
+        ),
+        (
+            vec!["skills", "install", "--agent", "codex", "--output=ndjson"],
+            None,
+            false,
+        ),
+        (
+            vec!["skills", "install", "--agent", "codex"],
+            Some("json"),
+            true,
+        ),
+        (
+            vec!["skills", "install", "--agent", "codex"],
+            Some("ndjson"),
+            false,
+        ),
+        (vec!["skills", "install", "--agent", "codex"], None, true),
+    ] {
+        let output = startup_process(&args, env, &[]).await;
+        assert_startup_envelope(&output, "input", 7, versioned);
+    }
+}
+
+#[tokio::test]
+async fn structured_startup_errors_preserve_table_help_and_version() {
+    let output = startup_process(&["--output", "table", "--unknown"], Some("json"), &[]).await;
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Usage:"));
+    assert!(serde_json::from_slice::<serde_json::Value>(&output.stderr).is_err());
+    let output = startup_process(
+        &["--output", "table", "skills", "install", "--agent", "codex"],
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(output.status.code(), Some(7));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Examples:"));
+    for flag in ["--help", "--version"] {
+        let output = startup_process(&["--json", flag], Some("invalid"), &[]).await;
+        assert!(output.status.success());
+        assert!(!output.stdout.is_empty());
+        assert!(output.stderr.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn structured_startup_errors_preserve_explicit_diagnostics() {
+    let args = ["--json", "skills", "install", "--agent", "codex"];
+    let mut progress_args = args.to_vec();
+    progress_args.extend(["--progress", "ndjson"]);
+    let output = startup_process(&progress_args, None, &[]).await;
+    assert_eq!(output.status.code(), Some(7));
+    let values: Vec<serde_json::Value> = serde_json::Deserializer::from_slice(&output.stderr)
+        .into_iter()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(values.len(), 2);
+    assert_eq!(values[0]["event"], "error");
+    assert_eq!(values[1]["error"]["type"], "input");
+    let output = startup_process(
+        &args,
+        None,
+        &[("BZR_TIMEOUT", "invalid"), ("RUST_LOG", "bzr=warn")],
+    )
+    .await;
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("ignoring invalid BZR_TIMEOUT"));
+    let envelopes: Vec<serde_json::Value> = stderr
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    assert_eq!(envelopes.len(), 1);
+    assert_eq!(envelopes[0]["error"]["type"], "input");
+}

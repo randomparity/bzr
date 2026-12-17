@@ -100,7 +100,7 @@ Agent note: at an interactive TTY, `bzr` defaults to table output. For agent wor
 |------|---------|
 | 0 | Success |
 | 1 | General/unknown error |
-| 2 | Resource not found (from bzr), or invalid CLI arguments (from clap, before bzr runs)* |
+| 2 | Resource not found (`not_found`), or invalid CLI arguments (`usage`)* |
 | 3 | Config or TOML parse error |
 | 4 | Bugzilla API or XML-RPC error |
 | 5 | HTTP/network error |
@@ -116,9 +116,20 @@ Agent note: at an interactive TTY, `bzr` defaults to table output. For agent wor
 | 15 | Unsupported server capability (the server does not implement a Bugzilla extension the command requires, or bzr could not determine whether it does; the request is refused before dispatch) |
 | 16 | Response too large (the server's response body exceeds bzr's 64 MiB response-body limit; the read stops at the limit and the response is discarded unparsed). One seam differs: `server info` extension probing in Hybrid mode reports exit 4 when both the REST and XML-RPC legs are oversized. |
 
-*Exit code 2 is produced by clap for argument errors before bzr's error handling runs, in addition to resource-not-found errors from bzr itself.
+*Exit code 2 distinguishes argument errors (`error.type: "usage"`) from missing
+resources (`error.type: "not_found"`) in JSON/NDJSON output. Usage errors include
+unknown flags, invalid flag values, missing arguments and global server conflicts.
+They use the same error envelope as dispatch failures; help/version still exit 0
+with clap's normal output. Table mode keeps clap's usage diagnostics.
 
-bzr reports exit 2 only when the server itself returned an empty result with no
+On a parse failure, error format follows `--json` > `--output` > `BZR_OUTPUT` >
+stdout terminal detection. Both `--output FORMAT` and `--output=FORMAT` are
+recognized before a standalone `--`; an invalid selected format falls back to
+automatic selection (JSON when piped, table at a terminal). Invalid `--output`
+remains a usage error at exit 2. Invalid `BZR_OUTPUT` during ordinary format
+resolution is an input error at exit 7 with that same automatic fallback.
+
+For resource reads, `not_found` reports exit 2 only when the server returned an empty result with no
 error attached. When the server explains why it withheld a resource — for
 example `102 You are not authorized to access bug #N` for a group-restricted
 bug you cannot see — that answer is relayed as an API error (exit 4, with
@@ -742,11 +753,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.1` envelope contains a closed result object:
+Under `--json`, the usual `4.0.2` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.1",
+  "schema_version": "4.0.2",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -2860,7 +2871,8 @@ bzr skills install --agent all --project .
 Exactly one scope is required. `--global` installs under the current user's home;
 `--project <PATH>` requires an existing directory and uses its canonical absolute
 path. The command never guesses a repository root. Omitting both flags exits 7 with
-copyable examples; passing both is a clap usage error.
+copyable examples in table mode. JSON/NDJSON emits only the input error envelope,
+without an examples preamble; passing both is a clap usage error.
 
 | Option | Required | Description |
 |--------|----------|-------------|
@@ -3036,7 +3048,7 @@ Every pretty `--json` response is wrapped in a stable envelope:
 
 ```json
 {
-  "schema_version": "4.0.1",
+  "schema_version": "4.0.2",
   "data": <the command's payload>
 }
 ```
@@ -3051,7 +3063,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 ```
 
 `--json` error output carries the version too, beside an `error` object:
-`{"schema_version":"4.0.1","error":{"type":...,"message":...,"exit_code":...}}`.
+`{"schema_version":"4.0.2","error":{"type":...,"message":...,"exit_code":...}}`.
 
 Two outputs are deliberately **not** enveloped:
 
@@ -3066,13 +3078,18 @@ Two outputs are deliberately **not** enveloped:
 When a command fails under `--json` / `--output ndjson`, the structured `error`
 object is written to **stderr** (stdout carries success payloads only; detect
 failure via the exit code, then read `error` from stderr). Its schema is
-published as `bzr schema error`. Every error carries three universal keys plus
+published as `bzr schema error`. Ordinary machine output contains one error
+document. Explicit `--progress ndjson` retains its separate progress error event
+before the error envelope, including missing skills-install scope. Independent
+runtime warnings (such as invalid `BZR_TIMEOUT`) and requested verbose logs remain
+on stderr; filter those diagnostics/events when reading the error document.
+Every error carries three universal keys plus
 optional, variant-specific keys keyed by `type` — **branch on `type` first**,
 then read the keys relevant to that type:
 
 | Key | Type | Present for `type` | Meaning |
 |-----|------|--------------------|---------|
-| `type` | string | all | Error class (matches `BzrError::error_type()`). |
+| `type` | string | all | Error class (`usage` for CLI parsing; otherwise `BzrError::error_type()`). |
 | `message` | string | all | Human-readable message (same text as the stderr prose in table mode). |
 | `exit_code` | integer | all | Process exit code (matches the table below). |
 | `field` | string | `input` | The offending field or CLI flag (e.g. `--deadline`, `--fields`, `product`), when known. |

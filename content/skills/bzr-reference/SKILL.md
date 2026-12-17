@@ -151,6 +151,7 @@ message: it is server-supplied and changes between deployments.
 
 | `type` | exit | keys beyond `type`/`message`/`exit_code` |
 |---|---|---|
+| `usage` | 2 | — |
 | `not_found` | 2 | `resource`, `identifier` |
 | `config` | 3 | — |
 | `api` | 4 | `api_code` |
@@ -176,16 +177,17 @@ Three traps worth knowing:
 - **Exit 2 no longer means "absent or restricted".** A bug the
   server declines to return for another reason — most often *you are not
   authorized* — exits **4** (`api`) carrying the server's `api_code` and
-  message. Exit 2 now means the server returned an empty result with no error
+  message. A `not_found` exit 2 means the server returned an empty result with no error
   at all. Code branching on 2 alone to mean "no such bug" will misreport a
   permission failure as a missing bug; branch on **2 or 4**, and read
   `error.message` to tell them apart.
 - For a partial batch the error carries only `succeeded`/`failed` **counts**;
   the per-element `failed[]` rows are in the result body on **stdout**.
-- **A usage error is not in this table.** clap rejects a malformed invocation
-  (unknown flag, bad enum value, out-of-range number) with exit 2 and plain
-  text on stderr, with no `error` object at all — even under `--json`. So
-  before parsing stderr as JSON on exit 2, check that it parses.
+- **Exit 2 also covers usage errors.** A malformed invocation (unknown flag,
+  bad enum value, out-of-range number) emits `error.type: "usage"` under JSON/
+  NDJSON, distinct from `not_found`. Fix the invocation before inferring absence.
+  Explicit `--progress ndjson` adds its error event before a dispatch error;
+  independent warnings/logs also remain. Filter these when reading the envelope.
 
 `bzr schema error` is the full contract for the keys.
 
