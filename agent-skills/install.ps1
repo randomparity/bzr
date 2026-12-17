@@ -674,7 +674,10 @@ function checkEntries(entries, owner) {
         "list", "search", "synchronize"]);
     for (const line of entries) {
         const fields = line.split(":");
-        const rights = fields.pop().split(",").filter(Boolean);
+        // acl_to_text omits the final colon for a native ACE with no rights.
+        const emptyRights = fields.length === 5 && /^(?:user|group)$/.test(fields[0])
+            && /^\d+$/.test(fields[3]) && /^(?:allow|deny)(?:,|$)/.test(fields[4]);
+        const rights = emptyRights ? [] : fields.pop().split(",").filter(Boolean);
         if (rights.some(right => !modifying.has(right) && !readonly.has(right))) {
             throw new Error("unrecognized ACL right");
         }

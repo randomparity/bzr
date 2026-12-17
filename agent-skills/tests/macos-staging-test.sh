@@ -54,12 +54,64 @@ for right in write append delete delete_child writeattr writeextattr writesecuri
   check_entries "$right" warning
 done
 check_entries unknown_right warning
+check_entries allow warning
+check_entries deny warning
 for flags in no_inherit defer_inherit defer_inherit,no_inherit no_inherit,defer_inherit; do
   check_entries read,synchronize safe "!#acl 1 $flags"
   check_entries write,synchronize warning "!#acl 1 $flags"
 done
 check_entries read warning '!#acl 2'
 check_entries read warning '!#acl 1 unknown_flag'
+
+# libSystem omits the rights separator when serializing valid empty ACEs.
+cat "$HERE/../../src/skills/macos_staging.js" >"$ROOT/native-empty.js"
+cat >>"$ROOT/native-empty.js" <<'JAVASCRIPT'
+function run() {
+    ObjC.bindFunction("acl_from_text", ["void *", ["string"]]);
+    ObjC.bindFunction("acl_valid", ["int", ["void *"]]);
+    ObjC.bindFunction("acl_to_text", ["void *", ["void *", "long *"]]);
+    ObjC.bindFunction("acl_free", ["int", ["void *"]]);
+    const principal = "group:ABCDEFAB-CDEF-ABCD-EFAB-CDEF0000000C:everyone:12:";
+    for (const kind of ["allow", "deny", "allow,file_inherit", "deny,file_inherit"]) {
+        const empty = principal + kind + ":";
+        const source = "!#acl 1\n" + principal + "allow:read,synchronize\n" + empty + "\n";
+        const acl = $.acl_from_text(source);
+        if ($.acl_valid(acl) !== 0) throw new Error("invalid native empty-rights fixture");
+        try {
+            const length = Ref();
+            const text = $.acl_to_text(acl, length);
+            try {
+                const bytes = $.NSData.dataWithBytesLength(text, length[0]);
+                const entries = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(bytes, 4))
+                    .trim().split("\n");
+                const last = entries[entries.length - 1];
+                if (!last.endsWith(kind)) {
+                    throw new Error("native fixture did not omit empty-rights separator");
+                }
+                checkEntries(entries.slice(), "501");
+                checkEntries(["!#acl 1", empty], "501");
+                checkEntries(["!#acl 1", "user:fixture:other:502:" + kind], "501");
+                for (const malformed of [principal + "unknown", "group:fixture:20:" + kind]) {
+                    let rejected = false;
+                    try { checkEntries(["!#acl 1", malformed], "501"); }
+                    catch (error) { rejected = true; }
+                    if (!rejected) throw new Error("malformed ACL accepted as empty rights");
+                }
+                for (const right of ["unknown_right", "write"]) {
+                    const later = principal + "allow,file_inherit:" + right;
+                    let warning = "";
+                    try { checkEntries(entries.concat(later), "501"); }
+                    catch (error) { warning = error.message; }
+                    const expected = right === "write" ? "an inheritable ACL" : "unrecognized ACL right";
+                    if (!warning.startsWith(expected)) throw new Error("later ACL entry was not checked");
+                }
+            } finally { $.acl_free(text); }
+        } finally { $.acl_free(acl); }
+    }
+}
+JAVASCRIPT
+/usr/bin/osascript -l JavaScript "$ROOT/native-empty.js"
+echo "ok - native empty-rights ACLs preserve later-entry checks"
 
 # Writable disposable images prove successful installation with ownership ignored.
 mkdir -p "$ROOT/empty-project/.agents/skills"
