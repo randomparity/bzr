@@ -74,7 +74,7 @@ fn execute_checked(action: Action) -> Result<Outcome> {
             );
             let root = collection_root()?;
             let history = load_history(history.as_deref())?;
-            let mut record = new_run(context, usize::from(runs))?;
+            let mut record = new_run(&root, context, usize::from(runs))?;
             record::validate_history(&history, record.timestamp_ms)?;
             let mut json = fresh_output(&jsonl)?;
             let mut report = fresh_output(&markdown)?;
@@ -147,7 +147,7 @@ fn fresh_output(path: &Path) -> Result<File> {
         .context("create fresh runtime output; choose an absent path in an existing directory")
 }
 
-fn new_run(label: String, runs: usize) -> Result<Run> {
+fn new_run(root: &Path, label: String, runs: usize) -> Result<Run> {
     let context = Context {
         label,
         os: std::env::consts::OS.into(),
@@ -168,7 +168,7 @@ fn new_run(label: String, runs: usize) -> Result<Run> {
             .as_millis()
             .try_into()
             .context("timestamp overflow")?,
-        commit: tool_output("git", &["rev-parse", "HEAD"])?,
+        commit: checkout_commit(root)?,
         context,
         build_seconds: None,
         doctest_check_seconds: None,
@@ -176,6 +176,55 @@ fn new_run(label: String, runs: usize) -> Result<Run> {
         doctests: Vec::new(),
         failure: None,
     })
+}
+
+fn checkout_commit(root: &Path) -> Result<String> {
+    // Match build.rs: let Git discover this checkout and enforce its ownership policy.
+    let mut git = Command::new("git");
+    for key in [
+        "GIT_DIR",
+        "GIT_COMMON_DIR",
+        "GIT_WORK_TREE",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+        "GIT_NAMESPACE",
+        "GIT_REFERENCE_BACKEND",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_QUARANTINE_PATH",
+        "GIT_REPLACE_REF_BASE",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_SHALLOW_FILE",
+        "GIT_GRAFT_FILE",
+    ] {
+        git.env_remove(key);
+    }
+    let output = git
+        .current_dir(root)
+        .args([
+            "rev-parse",
+            "--is-inside-work-tree",
+            "--show-prefix",
+            "HEAD",
+        ])
+        .output()
+        .context("invoke Git checkout identity")?;
+    ensure!(
+        output.status.success(),
+        "Git checkout identity failed; check checkout access and ownership"
+    );
+    let text = String::from_utf8(output.stdout).context("Git identity is not UTF-8")?;
+    let commit = text
+        .strip_prefix("true\n\n")
+        .or_else(|| text.strip_prefix("true\r\n\r\n"))
+        .context("Git did not discover the workspace root; check checkout configuration")?
+        .trim();
+    ensure!(
+        !commit.is_empty() && commit.lines().count() == 1,
+        "invalid Git revision; check checkout configuration"
+    );
+    Ok(commit.into())
 }
 
 fn tool_output(program: &str, args: &[&str]) -> Result<String> {
