@@ -571,6 +571,8 @@ including for one ID. `--output ndjson` emits one record per line. IDs stay as t
 strings or aliases in input order. These formats return URLs without launching a browser,
 including at a terminal. `--quiet` suppresses these records and browser launching.
 The `bug-web-url` schema describes each record.
+Scripts spanning builds that report schema version `4.0.2` should check whether
+`bzr schema bug-web-url` succeeds before expecting these structured web records.
 
 **Output shapes:**
 
