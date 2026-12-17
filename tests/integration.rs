@@ -3039,7 +3039,7 @@ async fn whoami_bare_parses_and_show_subcommand_removed() {
 }
 
 async fn startup_process(
-    args: &[&str],
+    args: &[impl AsRef<std::ffi::OsStr>],
     output_env: Option<&str>,
     extra_env: &[(&str, &str)],
 ) -> std::process::Output {
@@ -3208,4 +3208,26 @@ async fn structured_startup_errors_preserve_explicit_diagnostics() {
         .collect();
     assert_eq!(envelopes.len(), 1);
     assert_eq!(envelopes[0]["error"]["type"], "input");
+}
+
+#[cfg(any(unix, windows))]
+#[tokio::test]
+async fn structured_startup_errors_non_unicode_joined_output() {
+    #[cfg(unix)]
+    let invalid = {
+        use std::os::unix::ffi::OsStringExt;
+        std::ffi::OsString::from_vec(vec![0xff])
+    };
+    #[cfg(windows)]
+    let invalid = {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0xd800])
+    };
+    let mut joined = std::ffi::OsString::from("--output=");
+    joined.push(invalid);
+    let args = [joined, "schema".into()];
+    for env in ["table", "ndjson"] {
+        let output = startup_process(&args, Some(env), &[]).await;
+        assert_startup_envelope(&output, "usage", 2, true);
+    }
 }

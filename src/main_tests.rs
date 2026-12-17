@@ -877,11 +877,21 @@ fn startup_format_recovers_selectors_and_automatic_fallback() {
     }
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn startup_format_non_unicode_arguments_fall_back_without_panicking() {
-    use std::os::unix::ffi::OsStringExt;
-    let invalid = std::ffi::OsString::from_vec(vec![0xff]);
+    #[cfg(unix)]
+    let invalid = {
+        use std::os::unix::ffi::OsStringExt;
+        std::ffi::OsString::from_vec(vec![0xff])
+    };
+    #[cfg(windows)]
+    let invalid = {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0xd800])
+    };
+    let mut joined = std::ffi::OsString::from("--output=");
+    joined.push(&invalid);
     assert_eq!(
         startup_error_format(std::slice::from_ref(&invalid), Some("ndjson"), true),
         OutputFormat::Ndjson
@@ -890,6 +900,12 @@ fn startup_format_non_unicode_arguments_fall_back_without_panicking() {
         startup_error_format(&["--output".into(), invalid], Some("ndjson"), false),
         OutputFormat::Json
     );
+    for env in ["table", "ndjson"] {
+        assert_eq!(
+            startup_error_format(std::slice::from_ref(&joined), Some(env), false),
+            OutputFormat::Json
+        );
+    }
 }
 
 #[tokio::test]

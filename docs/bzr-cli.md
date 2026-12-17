@@ -3079,8 +3079,9 @@ When a command fails under `--json` / `--output ndjson`, the structured `error`
 object is written to **stderr** (stdout carries success payloads only; detect
 failure via the exit code, then read `error` from stderr). Its schema is
 published as `bzr schema error`. Ordinary machine output contains one error
-document. Explicit `--progress ndjson` retains its separate progress error event
-before the error envelope, including missing skills-install scope. Independent
+document. On dispatch failures, explicit `--progress ndjson` retains its separate
+progress error event before the error envelope, including missing skills-install
+scope. Parsing and format resolution precede progress events. Independent
 runtime warnings (such as invalid `BZR_TIMEOUT`) and requested verbose logs remain
 on stderr; filter those diagnostics/events when reading the error document.
 Every error carries three universal keys plus

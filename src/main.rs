@@ -14,18 +14,12 @@ use bzr::types::OutputFormat;
 #[cfg_attr(test, mutants::skip)]
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    let args: Vec<_> = std::env::args_os().collect();
-    let startup_format = startup_error_format(
-        &args[1..],
-        std::env::var("BZR_OUTPUT").ok().as_deref(),
-        std::io::stdout().is_terminal(),
-    );
-    let cli = match Cli::try_parse_from(&args) {
+    let cli = match Cli::try_parse() {
         Ok(cli) => cli,
-        Err(error) => return handle_usage_error(&error, startup_format),
+        Err(error) => return handle_usage_error(&error),
     };
     if let Err(error) = validate_global_server_selection(&cli) {
-        return handle_usage_error(&error, startup_format);
+        return handle_usage_error(&error);
     }
 
     let filter =
@@ -193,9 +187,19 @@ fn handle_format_error(e: &BzrError, format: OutputFormat, sink: &mut dyn Write)
     exit_code(e.exit_code())
 }
 
-fn handle_usage_error(error: &clap::Error, format: OutputFormat) -> ExitCode {
+fn handle_usage_error(error: &clap::Error) -> ExitCode {
     let code = error.exit_code();
-    if code == 0 || format == OutputFormat::Table {
+    if code == 0 {
+        let _ = error.print();
+        return exit_code(code);
+    }
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let format = startup_error_format(
+        &args,
+        std::env::var("BZR_OUTPUT").ok().as_deref(),
+        std::io::stdout().is_terminal(),
+    );
+    if format == OutputFormat::Table {
         let _ = error.print();
     } else {
         let message = format_error(error, "usage", code, serde_json::Map::new(), format);
@@ -220,8 +224,8 @@ fn startup_error_format(
             json = true;
         } else if arg == "--output" {
             output = Some(args.get(index + 1).and_then(|value| value.to_str()));
-        } else if let Some(value) = arg.to_str().and_then(|arg| arg.strip_prefix("--output=")) {
-            output = Some(Some(value));
+        } else if let Some(value) = arg.as_encoded_bytes().strip_prefix(b"--output=") {
+            output = Some(std::str::from_utf8(value).ok());
         }
     }
     if json {

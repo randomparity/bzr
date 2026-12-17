@@ -259,4 +259,8 @@ if assert_exit_code 7; then
     test_fail "explicit progress must precede exactly one error envelope"
   fi
 fi
+
+test_begin "startup-non-unicode-joined-output" "invalid joined output uses automatic JSON"
+BZR_OUTPUT=table RUST_LOG=off run_bzr_raw --output=$'\xff' schema
+if assert_startup_error_envelope usage 2 true; then test_pass; fi
 unset _STARTUP_ERROR_SCHEMA
