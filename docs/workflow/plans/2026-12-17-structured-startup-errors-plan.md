@@ -1,11 +1,15 @@
 # Structured startup errors implementation plan
 
-Expected implementation size: 350–650 added/deleted lines, including tests,
+Expected implementation size: 350–750 added/deleted lines, including tests,
 functional coverage and required documentation; production changes about 100–180.
+The original 350–650 estimate omitted the full native-argument and default-logging
+regression coverage exposed by review. The required implementation reached 652
+lines after Decision 54; this forecast correction retains the same scope and
+fixed M denominator 250, without reducing coverage to meet the old estimate.
 
 ## Global constraints
 
-Authority: #1328 WORK:SCOPE comment 7811950111, token q1328-3fd281af.
+Authority: #1328 WORK:SCOPE comment 7815037180, token q1328-3fd281af.
 Spec: ../specs/2026-12-17-structured-startup-errors-design.md.
 BASE_BRANCH main, initial base 011532581400ef645208299b19da71875fb68ae6.
 Branch feat/structured-startup-errors-1328, external worktree. Full-spec;

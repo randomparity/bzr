@@ -2871,8 +2871,10 @@ bzr skills install --agent all --project .
 Exactly one scope is required. `--global` installs under the current user's home;
 `--project <PATH>` requires an existing directory and uses its canonical absolute
 path. The command never guesses a repository root. Omitting both flags exits 7 with
-copyable examples in table mode. JSON/NDJSON emits only the input error envelope,
-without an examples preamble; passing both is a clap usage error.
+copyable examples in table mode. JSON/NDJSON suppresses the examples preamble and
+emits the input error envelope. Independent diagnostics remain on stderr (see
+[Structured error body](#structured-error-body)), including the warning when both
+`--json` and `--output` are supplied. Passing both scope flags is a clap usage error.
 
 | Option | Required | Description |
 |--------|----------|-------------|
@@ -3082,8 +3084,9 @@ published as `bzr schema error`. Ordinary machine output contains one error
 document. On dispatch failures, explicit `--progress ndjson` retains its separate
 progress error event before the error envelope, including missing skills-install
 scope. Parsing and format resolution precede progress events. Independent
-runtime warnings (such as invalid `BZR_TIMEOUT`) and requested verbose logs remain
-on stderr; filter those diagnostics/events when reading the error document.
+runtime warnings (such as invalid `BZR_TIMEOUT` or combining `--json` with
+`--output`) and requested verbose logs remain on stderr; filter those
+diagnostics/events when reading the error document.
 Every error carries three universal keys plus
 optional, variant-specific keys keyed by `type` — **branch on `type` first**,
 then read the keys relevant to that type:

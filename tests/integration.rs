@@ -3041,7 +3041,7 @@ async fn whoami_bare_parses_and_show_subcommand_removed() {
 async fn startup_process(
     args: &[impl AsRef<std::ffi::OsStr>],
     output_env: Option<&str>,
-    extra_env: &[(&str, &str)],
+    extra_env: &[(&str, Option<&str>)],
 ) -> std::process::Output {
     let root = tempfile::tempdir().unwrap();
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"));
@@ -3056,7 +3056,13 @@ async fn startup_process(
     if let Some(format) = output_env {
         command.env("BZR_OUTPUT", format);
     }
-    command.envs(extra_env.iter().copied());
+    for (name, value) in extra_env {
+        if let Some(value) = value {
+            command.env(name, value);
+        } else {
+            command.env_remove(name);
+        }
+    }
     let output = command.output().await.unwrap();
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
     output
@@ -3197,7 +3203,10 @@ async fn structured_startup_errors_preserve_explicit_diagnostics() {
     let output = startup_process(
         &args,
         None,
-        &[("BZR_TIMEOUT", "invalid"), ("RUST_LOG", "bzr=warn")],
+        &[
+            ("BZR_TIMEOUT", Some("invalid")),
+            ("RUST_LOG", Some("bzr=warn")),
+        ],
     )
     .await;
     let stderr = String::from_utf8(output.stderr).unwrap();
@@ -3208,6 +3217,30 @@ async fn structured_startup_errors_preserve_explicit_diagnostics() {
         .collect();
     assert_eq!(envelopes.len(), 1);
     assert_eq!(envelopes[0]["error"]["type"], "input");
+}
+
+#[tokio::test]
+async fn structured_startup_errors_preserve_default_combined_selector_warning() {
+    let output = startup_process(
+        &[
+            "--json", "--output", "json", "skills", "install", "--agent", "codex",
+        ],
+        None,
+        &[("RUST_LOG", None)],
+    )
+    .await;
+    assert_eq!(output.status.code(), Some(7));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let lines: Vec<_> = stderr.lines().collect();
+    assert_eq!(lines.len(), 2, "{stderr}");
+    assert!(lines[0].contains("WARN"), "{stderr}");
+    assert!(lines[0].contains("--json"), "{stderr}");
+    assert!(lines[0].contains("--output"), "{stderr}");
+    let envelope: serde_json::Value = serde_json::from_str(lines[1]).unwrap();
+    assert_eq!(envelope["schema_version"], bzr::output::SCHEMA_VERSION);
+    assert_eq!(envelope["error"]["type"], "input");
+    assert_eq!(envelope["error"]["exit_code"], 7);
 }
 
 #[cfg(any(unix, windows))]

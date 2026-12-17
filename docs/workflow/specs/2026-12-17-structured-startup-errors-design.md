@@ -18,8 +18,8 @@ Usage errors in machine modes have type usage, exit 2, no stdout, and one compac
 stderr document. Dispatch not_found stays 2 and input stays 7.
 
 A pure scanner accepts raw argv excluding argv[0], optional BZR_OUTPUT text and
-stdout terminal state. Stop at standalone --; recognize --json and --output in
-both separate and equals forms, at command levels. Last --output wins when
+stdout terminal state. Stop at standalone --; recognize bare --json plus
+--output FORMAT and --output=FORMAT at command levels. Last --output wins when
 repeated malformed input prevents parsing. --json takes precedence. Otherwise
 use the selected output argument, then environment, then terminal detection.
 An invalid selected format falls back to automatic selection rather than
