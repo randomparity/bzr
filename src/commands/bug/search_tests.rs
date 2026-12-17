@@ -1089,10 +1089,9 @@ async fn saved_search_machine_output() {
             .await;
         for format in [OutputFormat::Json, OutputFormat::Ndjson] {
             for count in [false, true] {
-                let mut action = from_url_action(
-                    format!("{}/buglist.cgi?product=TestProduct", mock.uri()),
-                    Some("machine-output".into()),
-                );
+                let name = format!("machine-{format:?}-{count}-{empty}");
+                let url = format!("{}/buglist.cgi?product=TestProduct", mock.uri());
+                let mut action = from_url_action(url.clone(), Some(name.clone()));
                 if let BugAction::Search(args) = &mut action {
                     args.count = count;
                 }
@@ -1127,9 +1126,11 @@ async fn saved_search_machine_output() {
                         assert_eq!(record["id"], 42);
                     }
                 }
-                assert!(load_config_at(&config_path)
-                    .queries
-                    .contains_key("machine-output"));
+                let saved = load_config_at(&config_path);
+                assert_eq!(
+                    saved.queries[&name].source_url.as_deref(),
+                    Some(url.as_str())
+                );
             }
         }
     }

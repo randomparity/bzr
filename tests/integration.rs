@@ -3268,19 +3268,22 @@ async fn structured_startup_errors_non_unicode_joined_output() {
 #[tokio::test]
 async fn saved_search_machine_cli() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
-    Mock::given(method("GET"))
-        .and(path("/rest/bug"))
-        .respond_with(
-            ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs": [
-                {"id": 42, "summary": "CLI result", "status": "NEW"}
-            ]})),
-        )
-        .expect(4)
-        .mount(&mock)
-        .await;
-    let url = format!("{}/buglist.cgi?bug_id=42", mock.uri());
+    for id in [42, 43] {
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .and(query_param("bug_id", id.to_string()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "bugs": [{"id":id,"summary":"CLI result","status":"NEW"}]
+            })))
+            .expect(4)
+            .mount(&mock)
+            .await;
+    }
     for output in ["json", "ndjson"] {
+        let name = format!("cli-saved-{output}");
         for count in [false, true] {
+            let id = if count { 43 } else { 42 };
+            let url = format!("{}/buglist.cgi?bug_id={id}", mock.uri());
             let mut args = vec![
                 "bzr",
                 "--output",
@@ -3290,7 +3293,7 @@ async fn saved_search_machine_cli() {
                 "--from-url",
                 &url,
                 "--save-as",
-                "cli-saved",
+                &name,
             ];
             if count {
                 args.push("--count");
@@ -3307,13 +3310,25 @@ async fn saved_search_machine_cli() {
             if count {
                 assert_eq!(data, serde_json::json!({"count": 1}));
             } else if output == "json" {
-                assert_eq!(data[0]["id"], 42);
+                assert_eq!(data[0]["id"], id);
             } else {
-                assert_eq!(data["id"], 42);
+                assert_eq!(data["id"], id);
             }
-            assert!(bzr::test_helpers::load_config_at(&config_path)
-                .queries
-                .contains_key("cli-saved"));
+            let saved = bzr::test_helpers::load_config_at(&config_path);
+            assert_eq!(
+                saved.queries[&name].source_url.as_deref(),
+                Some(url.as_str())
+            );
+            let (result, replay) = dispatch_cli_with_output(
+                Some(&config_path),
+                &["bzr", "--json", "query", "run", &name, "--fields", "id"],
+            )
+            .await;
+            result.unwrap();
+            assert_eq!(
+                bzr::test_helpers::json_envelope_data(&replay),
+                serde_json::json!([{"id":id}])
+            );
         }
     }
 }

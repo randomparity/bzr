@@ -858,14 +858,18 @@ test_begin "bug-search-save-machine-output" "saved URL search machine output"
 _SAVE_MACHINE_OK=1
 for _SAVE_SERVER in test public; do
   for _SAVE_FORMAT in json ndjson; do
+    _SAVE_NAME="machine-${_SAVE_SERVER}-${_SAVE_FORMAT}"
     for _SAVE_COUNT in list count; do
-      _SAVE_ARGS=(--from-url "${BZ_URL}/buglist.cgi?bug_id=${BUG1}" --save-as machine-output)
+      _SAVE_ID="$BUG1"
+      [[ $_SAVE_COUNT != count ]] || _SAVE_ID="$BUG2"
+      _SAVE_URL="${BZ_URL}/buglist.cgi?bug_id=${_SAVE_ID}"
+      _SAVE_ARGS=(--from-url "$_SAVE_URL" --save-as "$_SAVE_NAME")
       [[ $_SAVE_COUNT != count ]] || _SAVE_ARGS+=(--count)
       run_bzr_raw --server "$_SAVE_SERVER" --output "$_SAVE_FORMAT" bug search "${_SAVE_ARGS[@]}"
       if ! assert_success; then
         _SAVE_MACHINE_OK=0
       elif ! jq -e -s --arg mode "$_SAVE_FORMAT" \
-        --arg kind "$_SAVE_COUNT" --argjson id "$BUG1" '
+        --arg kind "$_SAVE_COUNT" --argjson id "$_SAVE_ID" '
                 length == 1 and (.[0] | if $mode == "json" then .data else . end |
                     if $kind == "count" then . == {count:1}
                     elif $mode == "json" then length == 1 and .[0].id == $id
@@ -876,8 +880,11 @@ for _SAVE_SERVER in test public; do
       fi
       if ! assert_stderr_not_contains "Saved query" ||
         ! assert_stderr_not_contains "Updated query"; then _SAVE_MACHINE_OK=0; fi
-      run_bzr query show machine-output
-      if ! assert_success || ! assert_json_exists '.source_url'; then _SAVE_MACHINE_OK=0; fi
+      run_bzr query show "$_SAVE_NAME"
+      if ! assert_success || ! assert_json '.source_url' "$_SAVE_URL"; then _SAVE_MACHINE_OK=0; fi
+      run_bzr --server "$_SAVE_SERVER" query run "$_SAVE_NAME" --fields id
+      if ! assert_success || ! assert_json_array_length '.' 1 ||
+        ! assert_json '.[0].id' "$_SAVE_ID"; then _SAVE_MACHINE_OK=0; fi
     done
   done
 done
