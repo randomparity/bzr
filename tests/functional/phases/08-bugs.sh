@@ -864,13 +864,18 @@ for _SAVE_SERVER in test public; do
       run_bzr_raw --server "$_SAVE_SERVER" --output "$_SAVE_FORMAT" bug search \
         --from-url "${BZ_URL}/buglist.cgi?bug_id=${BUG1}" --save-as machine-output \
         "${_SAVE_ARGS[@]}"
-      if ! assert_success || ! jq -e -s --arg mode "$_SAVE_FORMAT" \
+      if ! assert_success; then
+        _SAVE_MACHINE_OK=0
+      elif ! jq -e -s --arg mode "$_SAVE_FORMAT" \
         --arg kind "$_SAVE_COUNT" --argjson id "$BUG1" '
                 length == 1 and (.[0] | if $mode == "json" then .data else . end |
                     if $kind == "count" then . == {count:1}
                     elif $mode == "json" then length == 1 and .[0].id == $id
                     else .id == $id and (has("action") | not) end)
-                ' "$BZR_STDOUT_RAW"; then _SAVE_MACHINE_OK=0; fi
+                ' "$BZR_STDOUT_RAW"; then
+        test_fail "invalid saved search machine output"
+        _SAVE_MACHINE_OK=0
+      fi
       if ! assert_stderr_not_contains "Saved query" ||
         ! assert_stderr_not_contains "Updated query"; then _SAVE_MACHINE_OK=0; fi
       run_bzr query show machine-output
