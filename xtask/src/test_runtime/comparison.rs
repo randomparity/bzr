@@ -132,7 +132,7 @@ fn analyze_target(target: &Target, values: &[f64], previous: i8) -> (Row, i8) {
     let deviations: Vec<_> = values.iter().map(|v| (v - baseline).abs()).collect();
     let mad = median(&deviations);
     let threshold = (baseline * 0.1).max(0.1).max(3.0 * 1.4826 * mad);
-    let next = direction(target.median_seconds - baseline, threshold, previous);
+    let next = direction(target.median_seconds, baseline, threshold, previous);
     row.baseline = Some(baseline);
     row.mad = Some(mad);
     row.threshold = Some(threshold);
@@ -158,10 +158,15 @@ fn record_current_row(row: Row, observations: usize, previous: i8, next: i8, res
     result.rows.push(row);
 }
 
-fn direction(delta: f64, threshold: f64, previous: i8) -> i8 {
-    if delta >= threshold || (previous > 0 && delta >= threshold / 2.0) {
+fn direction(seconds: f64, baseline: f64, threshold: f64, previous: i8) -> i8 {
+    let delta = seconds - baseline;
+    // Subtraction can round decimal equality below the entry or hold boundary.
+    let tolerance = 4.0 * f64::EPSILON * seconds.max(baseline);
+    if delta + tolerance >= threshold || (previous > 0 && delta + tolerance >= threshold / 2.0) {
         1
-    } else if -delta >= threshold || (previous < 0 && -delta >= threshold / 2.0) {
+    } else if -delta + tolerance >= threshold
+        || (previous < 0 && -delta + tolerance >= threshold / 2.0)
+    {
         -1
     } else {
         0

@@ -193,3 +193,40 @@ fn test_runtime_growth_then_drop_suppresses_speedup_and_its_hysteresis() {
         Outcome::Clean
     );
 }
+
+#[test]
+fn test_runtime_decimal_entry_and_hold_equalities_and_nanosecond_neighbors() {
+    for (baseline, current, prior, expected) in [
+        (0.2, 0.3, None, Outcome::Warning),
+        (1.0, 0.9, None, Outcome::Warning),
+        (0.2, 0.25, Some(0.4), Outcome::Error),
+        (0.3, 0.25, Some(0.1), Outcome::Warning),
+        (0.2, 0.3 - 1e-9, None, Outcome::Clean),
+        (1.0, 0.9 + 1e-9, None, Outcome::Clean),
+        (0.2, 0.25 - 1e-9, Some(0.4), Outcome::Clean),
+        (0.3, 0.25 + 1e-9, Some(0.1), Outcome::Clean),
+    ] {
+        let mut history: Vec<_> = (1..=5).map(|i| run(i, baseline)).collect();
+        if let Some(seconds) = prior {
+            history.push(run(6, seconds));
+        }
+        assert_eq!(
+            compare(&run(7, current), &history).unwrap().outcome,
+            expected,
+            "baseline={baseline} current={current} prior={prior:?}"
+        );
+    }
+}
+
+#[test]
+fn test_runtime_overflowing_noise_threshold_does_not_create_an_alert() {
+    let history: Vec<_> = [0.0, 4.1e307, 8.2e307, 1.23e308, 1.64e308]
+        .into_iter()
+        .enumerate()
+        .map(|(i, s)| run(i as u64 + 1, s))
+        .collect();
+    assert_eq!(
+        compare(&run(6, 8.2e307), &history).unwrap().outcome,
+        Outcome::Clean
+    );
+}
