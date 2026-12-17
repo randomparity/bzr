@@ -3281,8 +3281,7 @@ async fn saved_search_machine_cli() {
     }
     for output in ["json", "ndjson"] {
         let name = format!("cli-saved-{output}");
-        for count in [false, true] {
-            let id = if count { 43 } else { 42 };
+        for (count, id) in [(false, 42), (true, 43)] {
             let url = format!("{}/buglist.cgi?bug_id={id}", mock.uri());
             let mut args = vec![
                 "bzr",

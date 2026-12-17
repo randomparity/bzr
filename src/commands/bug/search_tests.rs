@@ -1072,13 +1072,11 @@ async fn handle_search_rejects_an_empty_saved_search_name() {
 async fn saved_search_machine_output() {
     for empty in [false, true] {
         let (mock, _tmp, config_path) = setup_isolated_env().await;
-        let bugs = if empty {
-            serde_json::json!([])
-        } else {
-            serde_json::json!([
-                {"id": 42, "summary": "Saved result", "status": "NEW"}
-            ])
-        };
+        let expected = usize::from(!empty);
+        let mut bugs = vec![serde_json::json!({
+            "id": 42, "summary": "Saved result", "status": "NEW"
+        })];
+        bugs.truncate(expected);
         Mock::given(method("GET"))
             .and(path("/rest/bug"))
             .respond_with(
@@ -1117,14 +1115,14 @@ async fn saved_search_machine_output() {
                         .map(|line| serde_json::from_str(line).unwrap())
                         .collect()
                 };
-                let expected = usize::from(!empty);
                 if count {
                     assert_eq!(records, vec![serde_json::json!({"count": expected})]);
                 } else {
                     assert_eq!(records.len(), expected);
-                    for record in records {
-                        assert_eq!(record["id"], 42);
-                    }
+                    assert!(
+                        records.iter().all(|record| record["id"] == 42),
+                        "{records:?}"
+                    );
                 }
                 let saved = load_config_at(&config_path);
                 assert_eq!(
