@@ -611,6 +611,10 @@ never retries quicksearch through XML-RPC. A working REST endpoint is required.
 
 `--from-url` and the positional `<QUERY>` argument are mutually exclusive.
 
+With `--save-as`, JSON and NDJSON stdout contains only the search result (including
+`--count`). Successful save confirmations are omitted in these formats; the query is
+still saved and save errors still fail the command. Table confirmations are unchanged.
+
 `--saved-search` is a third, mutually exclusive query source: it runs a saved search stored in your Bugzilla account, which is unrelated to bzr's local saved queries (see [`bzr query`](#bzr-query----saved-query-management)).
 
 > **Note:** Resolving a server-side saved search is a Red Hat Bugzilla extension. bzr checks the server's advertised extension list over the API mode in use before searching, and exits 15 when the server does not advertise it, rather than returning an unfiltered result — a stock Bugzilla accepts `savedsearch`/`sharer_id` and silently ignores them. Confirmed against Bugzilla 5.0.6, 5.2 and 5.3.3+: none implements the parameters. If the check itself cannot be completed, bzr says so distinctly instead of claiming the extension is absent; the structured error carries `capability_status` (`absent` or `undetermined`) so a script can tell the two apart. The check applies to `--saved-search`; parameters passed through `--from-url` (including a `buglist.cgi` saved-search URL) are forwarded verbatim and are **not** gated. `bzr server info` still reads the server version over REST, so it can fail on a REST-disabled deployment where this check now succeeds.

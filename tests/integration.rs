@@ -3264,3 +3264,56 @@ async fn structured_startup_errors_non_unicode_joined_output() {
         assert_startup_envelope(&output, "usage", 2, true);
     }
 }
+
+#[tokio::test]
+async fn saved_search_machine_cli() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs": [
+                {"id": 42, "summary": "CLI result", "status": "NEW"}
+            ]})),
+        )
+        .expect(4)
+        .mount(&mock)
+        .await;
+    let url = format!("{}/buglist.cgi?bug_id=42", mock.uri());
+    for output in ["json", "ndjson"] {
+        for count in [false, true] {
+            let mut args = vec![
+                "bzr",
+                "--output",
+                output,
+                "bug",
+                "search",
+                "--from-url",
+                &url,
+                "--save-as",
+                "cli-saved",
+            ];
+            if count {
+                args.push("--count");
+            }
+            let (result, out, err) = dispatch_cli_with_io(Some(&config_path), &args).await;
+            result.unwrap();
+            assert!(err.is_empty(), "{err}");
+            let data = if output == "json" {
+                assert_single_envelope(&out);
+                bzr::test_helpers::json_envelope_data(&out)
+            } else {
+                serde_json::from_str(&out).unwrap()
+            };
+            if count {
+                assert_eq!(data, serde_json::json!({"count": 1}));
+            } else if output == "json" {
+                assert_eq!(data[0]["id"], 42);
+            } else {
+                assert_eq!(data["id"], 42);
+            }
+            assert!(bzr::test_helpers::load_config_at(&config_path)
+                .queries
+                .contains_key("cli-saved"));
+        }
+    }
+}

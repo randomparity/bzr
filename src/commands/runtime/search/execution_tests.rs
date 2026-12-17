@@ -54,3 +54,45 @@ async fn saved_url_query_replays_with_the_destination_hostname_mapping() {
             .unwrap();
     }
 }
+
+#[tokio::test]
+async fn saved_query_confirmation_policy() {
+    let (_mock, tmp, config_path) = setup_isolated_env().await;
+    for format in [
+        OutputFormat::Table,
+        OutputFormat::Json,
+        OutputFormat::Ndjson,
+    ] {
+        for verb in ["Saved", "Updated"] {
+            let name = format!("policy-{format:?}");
+            let save = SearchSaveAction {
+                name: name.clone(),
+                source_hostname: "127.0.0.1".into(),
+                query: SavedQuery::default(),
+            };
+            let mut out = Vec::new();
+            persist_saved_query(Some(save), Some(&config_path), format, &mut out).unwrap();
+            if format == OutputFormat::Table {
+                assert_eq!(
+                    String::from_utf8(out).unwrap(),
+                    format!("{verb} query '{name}'\n")
+                );
+            } else {
+                assert!(out.is_empty());
+            }
+            assert!(load_config_at(&config_path).queries.contains_key(&name));
+        }
+        let mut out = Vec::new();
+        persist_saved_query(None, Some(&config_path), format, &mut out).unwrap();
+        assert!(out.is_empty());
+        let bad_path = tmp.path().join("directory");
+        std::fs::create_dir_all(&bad_path).unwrap();
+        let save = SearchSaveAction {
+            name: "failed".into(),
+            source_hostname: "127.0.0.1".into(),
+            query: SavedQuery::default(),
+        };
+        assert!(persist_saved_query(Some(save), Some(&bad_path), format, &mut out).is_err());
+        assert!(out.is_empty());
+    }
+}
