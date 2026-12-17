@@ -176,3 +176,20 @@ fn test_runtime_hysteresis_retains_half_threshold_then_clears() {
         Outcome::Clean
     );
 }
+
+#[test]
+fn test_runtime_growth_then_drop_suppresses_speedup_and_its_hysteresis() {
+    let mut history: Vec<_> = (1..=5).map(|i| run(i, 1.0)).collect();
+    let mut grown = run(6, 1.0);
+    grown.targets[0].counts.passed += 1;
+    history.push(grown);
+    let reduced = run(7, 0.5);
+    let result = compare(&reduced, &history).unwrap();
+    assert_eq!(result.outcome, Outcome::Error);
+    assert!(!result.messages.iter().any(|m| m.contains("speedup")));
+    history.push(reduced);
+    assert_eq!(
+        compare(&run(8, 0.93), &history).unwrap().outcome,
+        Outcome::Clean
+    );
+}

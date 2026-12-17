@@ -69,8 +69,16 @@ pub fn compare(current: &Run, history: &[Run]) -> Result<Summary> {
     for run in compatible.into_iter().chain(std::iter::once(current)) {
         for target in &run.targets {
             let values = prior_values(target, &seen)?;
-            let old = states.get(&target.id).copied().unwrap_or(0_i8);
-            let (row, next) = analyze_target(target, &values, old);
+            let dropped = preceding_count_drop(target, &seen)?;
+            let old = if dropped {
+                0
+            } else {
+                states.get(&target.id).copied().unwrap_or(0_i8)
+            };
+            let (row, mut next) = analyze_target(target, &values, old);
+            if dropped && next < 0 {
+                next = 0;
+            }
             states.insert(target.id.clone(), next);
             if std::ptr::eq(run, current) {
                 record_current_row(row, values.len(), old, next, &mut result);
@@ -79,6 +87,17 @@ pub fn compare(current: &Run, history: &[Run]) -> Result<Summary> {
         seen.push(run);
     }
     Ok(result)
+}
+
+fn preceding_count_drop(target: &Target, history: &[&Run]) -> Result<bool> {
+    let Some(previous) = history
+        .last()
+        .and_then(|run| run.targets.iter().find(|prior| prior.id == target.id))
+    else {
+        return Ok(false);
+    };
+    Ok(target.counts.passed < previous.counts.passed
+        || target.counts.total()? < previous.counts.total()?)
 }
 
 fn prior_values(target: &Target, history: &[&Run]) -> Result<Vec<f64>> {
