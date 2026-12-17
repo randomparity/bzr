@@ -18,6 +18,8 @@ cleanup() {
   exit "$rc"
 }
 trap cleanup EXIT
+PATH="$(dirname "$BZR_BIN"):$PATH"
+export PATH
 owner=$(id -un)
 installers='rust posix'
 if command -v pwsh >/dev/null; then installers="$installers powershell"; fi
