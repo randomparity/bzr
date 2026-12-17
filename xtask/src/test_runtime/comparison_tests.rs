@@ -230,3 +230,35 @@ fn test_runtime_overflowing_noise_threshold_does_not_create_an_alert() {
         Outcome::Clean
     );
 }
+
+#[test]
+fn test_runtime_returning_target_does_not_inherit_excluded_suite_direction() {
+    for (excursion, returning) in [(1.3, 1.06), (0.7, 0.94)] {
+        let mut history: Vec<_> = (1..=5)
+            .map(|i| {
+                let mut sample = run(i, 1.0);
+                let mut second = sample.targets[0].clone();
+                second.id = "bzr:bin:bzr".into();
+                sample.targets.push(second);
+                sample
+            })
+            .collect();
+        let mut larger = history[0].clone();
+        larger.timestamp_ms = 6;
+        larger.targets[0].counts.passed += 1;
+        larger.targets[0].seconds.fill(excursion);
+        larger.targets[0].median_seconds = excursion;
+        history.push(larger);
+        let mut absent = history[0].clone();
+        absent.timestamp_ms = 7;
+        absent.targets.remove(0);
+        history.push(absent);
+        let mut current = history[0].clone();
+        current.timestamp_ms = 8;
+        current.targets[0].seconds.fill(returning);
+        current.targets[0].median_seconds = returning;
+        let result = compare(&current, &history).unwrap();
+        assert_eq!(result.outcome, Outcome::Warning);
+        assert_eq!(result.messages, ["bzr:lib:bzr: new target"]);
+    }
+}

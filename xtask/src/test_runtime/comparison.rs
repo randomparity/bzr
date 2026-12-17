@@ -67,6 +67,7 @@ pub fn compare(current: &Run, history: &[Run]) -> Result<Summary> {
     let mut states = BTreeMap::new();
     let mut seen: Vec<&Run> = Vec::new();
     for run in compatible.into_iter().chain(std::iter::once(current)) {
+        states.retain(|id, _| run.targets.iter().any(|target| &target.id == id));
         for target in &run.targets {
             let values = prior_values(target, &seen)?;
             let dropped = preceding_count_drop(target, &seen)?;
