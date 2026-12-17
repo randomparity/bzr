@@ -4,7 +4,7 @@
 
 The concurrent matrix on an 8 GiB no-swap guest loses large transfers to global
 OOM kills. The existing entrypoints exec Apache as PID 1. Apache2::SizeLimit
-0.98 treats a worker whose parent is PID 1 as the main process and logs rather
+0.97 treats a worker whose parent is PID 1 as the main process and logs rather
 than recycling it. The observed workers retain large Perl allocations.
 
 ## Scope and design

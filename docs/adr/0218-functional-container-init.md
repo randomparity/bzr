@@ -6,7 +6,7 @@ Proposed; operator approved init-first measurement for #1387.
 
 ## Context
 
-Apache2::SizeLimit 0.98 distinguishes workers using parent PID > 1. Functional
+Apache2::SizeLimit 0.97 distinguishes workers using parent PID > 1. Functional
 entrypoints exec Apache as PID 1, so its workers are misclassified and retain
 large-request allocations. Concurrent large-attachment coverage exhausted an
 8 GiB no-swap guest (#1387).
