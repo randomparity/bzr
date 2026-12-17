@@ -73,9 +73,9 @@ Operate on bugs.
     one hop; `--relation <type>` restricts traversal and output to one type.
     Read-only; works without an API key.
   - An unknown `--relation`, or a `--depth` outside `1..=10` or without
-    `--recursive`, is a *usage* error: exit 2 with plain text on stderr and **no
-    JSON error object**, even under `--json`. That is clap rejecting the
-    invocation, not the `not_found` exit 2 in the error table.
+    `--recursive`, is a *usage* error: exit 2 with `error.type: "usage"` in
+    JSON/NDJSON modes. That is clap rejecting the invocation, distinct from
+    the `not_found` exit 2 in the error table.
 - `bzr bug adjacency 12345 release/2026 [--json]`
   - Read-only bounded dependency adjacency for 1–100 IDs or exact aliases;
     public bugs need no API key. It has no field-selection, recursion,
@@ -85,7 +85,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.1` envelope with `.data.requests` and
+    sections. JSON is the `4.0.2` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and

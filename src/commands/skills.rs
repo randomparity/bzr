@@ -123,11 +123,18 @@ where
     } else {
         supplied_home.and_then(|home| resolve_global_home(Some(home)).ok())
     };
+    // Scope guidance is prose; main supplies the machine-readable error envelope.
+    let mut guidance_sink = std::io::sink();
+    let guidance: &mut dyn Write = if ctx.format().is_json_family() {
+        &mut guidance_sink
+    } else {
+        w.err
+    };
     let scope = resolve_scope_with_current_dir(
         args,
         TerminalState::current(),
         resolved_home.as_deref(),
-        w.err,
+        guidance,
         current_dir,
     )?;
     let outcome = installer_fn(InstallRequest {
