@@ -9,8 +9,8 @@ use crate::commands::runtime::search::fields::{canonical_field_list, ColumnSpec}
 use crate::config::Config;
 use crate::error::{BzrError, Result};
 use crate::output::resources::bug::{
-    bug_to_json, write_bug_detail, write_multi_bug_view, BugViewFailure, MultiBugRow,
-    MultiBugViewResult,
+    bug_to_json, write_bug_detail, write_bug_web_urls, write_multi_bug_view, BugViewFailure,
+    BugWebUrl, MultiBugRow, MultiBugViewResult,
 };
 use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
@@ -112,13 +112,18 @@ pub(super) async fn handle(
 }
 
 /// Handle `bug view --web`: resolve each ID's web page URL from local config
-/// and open it in the browser, or print it when running headless / non-TTY.
-pub(super) fn handle_web(ids: &[String], ctx: &CommandContext, w: &mut Writers<'_>) -> Result<()> {
+/// and return machine-readable records, or open/print URLs in table mode.
+pub(super) fn handle_web(
+    ids: &[String],
+    ctx: &CommandContext,
+    format: OutputFormat,
+    w: &mut Writers<'_>,
+) -> Result<()> {
     let urls = resolve_bug_urls(ids, ctx)?;
     // Open a browser only with both a terminal stdout and a display; anything
     // else (pipe, redirect, headless) prints the URL instead.
     let interactive = std::io::stdout().is_terminal() && has_display();
-    emit_web(&urls, interactive, |url| open::that(url), w);
+    emit_web(&urls, format, interactive, |url| open::that(url), w);
     Ok(())
 }
 
@@ -126,10 +131,16 @@ pub(super) fn handle_web(ids: &[String], ctx: &CommandContext, w: &mut Writers<'
 /// base URL. Pure local config read — no network, no auth. Uses the
 /// unvalidated config so opening a bug page never depends on credentials being
 /// set (here or on any other server entry); only the server's URL is needed.
-fn resolve_bug_urls(ids: &[String], ctx: &CommandContext) -> Result<Vec<String>> {
+fn resolve_bug_urls(ids: &[String], ctx: &CommandContext) -> Result<Vec<BugWebUrl>> {
     let config = Config::read_unvalidated_at(ctx.config_path_override())?;
     let (_name, srv) = config.resolve_server(ctx.server())?;
-    Ok(ids.iter().map(|id| bug_web_url(&srv.url, id)).collect())
+    Ok(ids
+        .iter()
+        .map(|id| BugWebUrl {
+            id: id.clone(),
+            url: bug_web_url(&srv.url, id),
+        })
+        .collect())
 }
 
 /// Construct a bug's web page URL. Trailing slashes on `base` are trimmed so
@@ -155,17 +166,27 @@ fn has_display() -> bool {
     std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some()
 }
 
-/// Open each URL with `open_fn` when interactive, else print it. A failed open
+/// Serialize machine-mode targets; in table mode open each URL when interactive. A failed open
 /// falls back to printing (with a stderr warning) so the URL is never lost.
 /// `open_fn` is injected so the open path is testable without a real browser.
-fn emit_web<F>(urls: &[String], interactive: bool, open_fn: F, w: &mut Writers<'_>)
-where
+fn emit_web<F>(
+    urls: &[BugWebUrl],
+    format: OutputFormat,
+    interactive: bool,
+    open_fn: F,
+    w: &mut Writers<'_>,
+) where
     F: Fn(&str) -> std::io::Result<()>,
 {
     if w.stdout_suppressed() {
         return;
     }
-    for url in urls {
+    if format.is_json_family() {
+        write_bug_web_urls(urls, format, w.out);
+        return;
+    }
+    for target in urls {
+        let url = &target.url;
         if interactive {
             if let Err(e) = open_fn(url) {
                 let _ = writeln!(w.err, "warning: failed to open browser: {e}");

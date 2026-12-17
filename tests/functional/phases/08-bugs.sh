@@ -852,3 +852,66 @@ if [[ -n "$BUG1" && -n "$BUG2" ]]; then
     fi
   fi
 else test_skip "no BUG1/BUG2"; fi
+
+# Saved URL searches keep stdout homogeneous while still saving on both servers.
+test_begin "bug-search-save-machine-output" "saved URL search machine output"
+_SAVE_MACHINE_OK=1
+for _SAVE_SERVER in test public; do
+  for _SAVE_FORMAT in json ndjson; do
+    _SAVE_NAME="machine-${_SAVE_SERVER}-${_SAVE_FORMAT}"
+    for _SAVE_COUNT in list count; do
+      _SAVE_ID="$BUG1"
+      [[ $_SAVE_COUNT != count ]] || _SAVE_ID="$BUG2"
+      _SAVE_URL="${BZ_URL}/buglist.cgi?bug_id=${_SAVE_ID}"
+      _SAVE_ARGS=(--from-url "$_SAVE_URL" --save-as "$_SAVE_NAME")
+      [[ $_SAVE_COUNT != count ]] || _SAVE_ARGS+=(--count)
+      run_bzr_raw --server "$_SAVE_SERVER" --output "$_SAVE_FORMAT" bug search "${_SAVE_ARGS[@]}"
+      if ! assert_success; then
+        _SAVE_MACHINE_OK=0
+      elif ! jq -e -s --arg mode "$_SAVE_FORMAT" \
+        --arg kind "$_SAVE_COUNT" --argjson id "$_SAVE_ID" '
+                length == 1 and (.[0] | if $mode == "json" then .data else . end |
+                    if $kind == "count" then . == {count:1}
+                    elif $mode == "json" then length == 1 and .[0].id == $id
+                    else .id == $id and (has("action") | not) end)
+                ' "$BZR_STDOUT_RAW"; then
+        test_fail "invalid saved search machine output"
+        _SAVE_MACHINE_OK=0
+      fi
+      if ! assert_stderr_not_contains "Saved query" ||
+        ! assert_stderr_not_contains "Updated query"; then _SAVE_MACHINE_OK=0; fi
+      run_bzr query show "$_SAVE_NAME"
+      if ! assert_success || ! assert_json '.source_url' "$_SAVE_URL"; then _SAVE_MACHINE_OK=0; fi
+      run_bzr --server "$_SAVE_SERVER" query run "$_SAVE_NAME" --fields id
+      if ! assert_success || ! assert_json_array_length '.' 1 ||
+        ! assert_json '.[0].id' "$_SAVE_ID"; then _SAVE_MACHINE_OK=0; fi
+    done
+  done
+done
+if [[ $_SAVE_MACHINE_OK -eq 1 ]]; then test_pass; fi
+
+# Web records require no bug lookup or credentials, including aliases.
+test_begin "bug-web-machine-records" "web URLs are ordered machine records"
+_WEB_MACHINE_OK=1
+for _WEB_SERVER in test public; do
+  for _WEB_FORMAT in json ndjson; do
+    run_bzr_raw --server "$_WEB_SERVER" --output "$_WEB_FORMAT" bug view --web \
+      'alias&value' "$BUG1" 'alias&value'
+    if ! assert_success; then
+      _WEB_MACHINE_OK=0
+    elif ! jq -e -s --arg format "$_WEB_FORMAT" --arg base "$BZ_URL" --arg id "$BUG1" '
+      (if $format == "json" then
+        if length == 1 and .[0].schema_version == "4.0.2" then .[0].data else null end
+       else . end) == [
+        {id:"alias&value",url:($base+"/show_bug.cgi?id=alias%26value")},
+        {id:$id,url:($base+"/show_bug.cgi?id="+$id)},
+        {id:"alias&value",url:($base+"/show_bug.cgi?id=alias%26value")}
+       ]' "$BZR_STDOUT_RAW"; then
+      test_fail "web output did not preserve ordered URL records"
+      _WEB_MACHINE_OK=0
+    fi
+    run_bzr_raw --server "$_WEB_SERVER" --output "$_WEB_FORMAT" --quiet bug view --web "$BUG1"
+    if ! assert_success || ! assert_stdout_empty; then _WEB_MACHINE_OK=0; fi
+  done
+done
+if [[ $_WEB_MACHINE_OK -eq 1 ]]; then test_pass; fi

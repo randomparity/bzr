@@ -1691,3 +1691,31 @@ fn alias_see_also_schema() {
         assert_eq!(schema["properties"][field]["items"]["type"], "string");
     }
 }
+
+#[test]
+fn bug_web_url_schema() {
+    let urls = [crate::output::resources::bug::BugWebUrl {
+        id: "42".into(),
+        url: "https://bugs.example.test/show_bug.cgi?id=42".into(),
+    }];
+    let mut io = CapturedIo::new();
+    crate::output::resources::bug::write_bug_web_urls(
+        &urls,
+        crate::types::OutputFormat::Json,
+        io.writers().out,
+    );
+    let data = crate::test_helpers::json_envelope_data(io.out_str());
+    assert_conforms("bug-web-url", &data[0]);
+    for invalid in [
+        json!({"id":"42"}),
+        json!({"url":"https://bugs.example.test/"}),
+        json!({"id":42,"url":"url"}),
+        json!({"id":"42","url":false}),
+        json!({"id":"42","url":"url","extra":true}),
+    ] {
+        assert!(
+            !schema_accepts("bug-web-url", &invalid),
+            "accepted {invalid}"
+        );
+    }
+}

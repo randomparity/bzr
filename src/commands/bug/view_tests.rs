@@ -785,7 +785,13 @@ fn emit_web_non_interactive_prints_every_url() {
     let mut io = crate::test_helpers::CapturedIo::new();
     // Opener must never be called on the non-interactive path.
     let opener = |_: &str| -> std::io::Result<()> { panic!("opener called when non-interactive") };
-    super::emit_web(&urls, false, opener, &mut io.writers());
+    super::emit_web(
+        &web_records(&urls),
+        OutputFormat::Table,
+        false,
+        opener,
+        &mut io.writers(),
+    );
     let out = io.out_str();
     assert!(
         out.contains("show_bug.cgi?id=1"),
@@ -807,7 +813,8 @@ fn emit_web_quiet_skips_browser_on_interactive_stdout() {
     let mut err = Vec::new();
     let mut writers = Writers::quiet(&mut sink, &mut err, TableWidth::default());
     super::emit_web(
-        &["https://example.com/".into()],
+        &web_records(&["https://example.com/".into()]),
+        OutputFormat::Table,
         true,
         |_| panic!("quiet invocation launched the browser"),
         &mut writers,
@@ -820,7 +827,13 @@ fn emit_web_interactive_success_is_silent() {
     let urls = vec!["https://bz.example.com/show_bug.cgi?id=1".to_string()];
     let mut io = crate::test_helpers::CapturedIo::new();
     let opener = |_: &str| -> std::io::Result<()> { Ok(()) };
-    super::emit_web(&urls, true, opener, &mut io.writers());
+    super::emit_web(
+        &web_records(&urls),
+        OutputFormat::Table,
+        true,
+        opener,
+        &mut io.writers(),
+    );
     // A successful open prints nothing on either stream.
     assert!(io.out_str().is_empty(), "stdout:\n{}", io.out_str());
     assert!(io.err_str().is_empty(), "stderr:\n{}", io.err_str());
@@ -836,7 +849,13 @@ fn emit_web_interactive_failure_falls_back_to_print() {
             "no browser",
         ))
     };
-    super::emit_web(&urls, true, opener, &mut io.writers());
+    super::emit_web(
+        &web_records(&urls),
+        OutputFormat::Table,
+        true,
+        opener,
+        &mut io.writers(),
+    );
     // On open failure the URL is still printed (so it is never lost) and a
     // warning naming the cause goes to stderr.
     assert!(
@@ -860,9 +879,9 @@ async fn resolve_bug_urls_uses_configured_server() {
             .with_config_path_override(Some(config_path));
     let urls = super::resolve_bug_urls(&ids, &ctx).unwrap();
     assert_eq!(urls.len(), 2);
-    assert!(urls[0].starts_with(&mock.uri()));
-    assert!(urls[0].ends_with("/show_bug.cgi?id=42"));
-    assert!(urls[1].ends_with("/show_bug.cgi?id=99"));
+    assert!(urls[0].url.starts_with(&mock.uri()));
+    assert!(urls[0].url.ends_with("/show_bug.cgi?id=42"));
+    assert!(urls[1].url.ends_with("/show_bug.cgi?id=99"));
 }
 
 #[tokio::test]
@@ -880,7 +899,8 @@ async fn resolve_bug_urls_works_without_credentials() {
         crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Table, None)
             .with_config_path_override(Some(config_path));
     let urls = super::resolve_bug_urls(&ids, &ctx).unwrap();
-    assert_eq!(urls, vec!["https://bz.example.com/show_bug.cgi?id=7"]);
+    assert_eq!(urls[0].id, "7");
+    assert_eq!(urls[0].url, "https://bz.example.com/show_bug.cgi?id=7");
 }
 
 #[tokio::test]
@@ -1129,7 +1149,8 @@ fn linux_browser_child() {
     let url = "https://example.test/show_bug.cgi?id=alias%26value";
     let mut io = crate::test_helpers::CapturedIo::new();
     super::emit_web(
-        &[url.to_string()],
+        &web_records(&[url.to_string()]),
+        OutputFormat::Table,
         true,
         |url| open::that(url),
         &mut io.writers(),
@@ -1142,5 +1163,87 @@ fn linux_browser_child() {
         assert!(io
             .err_str()
             .starts_with("warning: failed to open browser: "));
+    }
+}
+
+#[tokio::test]
+async fn web_machine_output() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config = write_config_to(
+        &tmp,
+        "default_server = 'public'\n[servers.public]\nurl = 'https://bugs.example.test'\n",
+    );
+    for ids in [vec!["42"], vec!["my alias/v2", "42", "my alias/v2"]] {
+        for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+            let mut action = make_view_action(&ids, false);
+            if let BugAction::View(args) = &mut action {
+                args.web = true;
+            }
+            let ctx = crate::commands::runtime::invocation::CommandContext::new(None, format, None)
+                .with_config_path_override(Some(config.clone()));
+            let mut io = crate::test_helpers::CapturedIo::new();
+            crate::commands::bug::execute(&action, &ctx, &mut io.writers())
+                .await
+                .unwrap();
+            let expected: Vec<_> = ids
+                .iter()
+                .map(|id| {
+                    let encoded = if *id == "42" { "42" } else { "my%20alias%2Fv2" };
+                    serde_json::json!({"id": id,
+                    "url": format!("https://bugs.example.test/show_bug.cgi?id={encoded}")})
+                })
+                .collect();
+            let records: Vec<serde_json::Value> = if format == OutputFormat::Json {
+                let document: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
+                assert_eq!(document["schema_version"], crate::output::SCHEMA_VERSION);
+                document["data"].as_array().unwrap().clone()
+            } else {
+                io.out_str()
+                    .lines()
+                    .map(|s| serde_json::from_str(s).unwrap())
+                    .collect()
+            };
+            assert_eq!(records, expected);
+            assert!(io.err_str().is_empty());
+        }
+    }
+}
+
+fn web_records(urls: &[String]) -> Vec<crate::output::resources::bug::BugWebUrl> {
+    urls.iter()
+        .map(|url| crate::output::resources::bug::BugWebUrl {
+            id: "unused-table-id".into(),
+            url: url.clone(),
+        })
+        .collect()
+}
+
+#[test]
+fn web_machine_output_skips_opener() {
+    use crate::output::writers::{TableWidth, Writers};
+    let urls = web_records(&["https://example.test/show_bug.cgi?id=1".into()]);
+    for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+        for interactive in [false, true] {
+            let mut io = crate::test_helpers::CapturedIo::new();
+            super::emit_web(
+                &urls,
+                format,
+                interactive,
+                |_| panic!("machine output launched a browser"),
+                &mut io.writers(),
+            );
+            assert!(!io.out_str().is_empty());
+            assert!(io.err_str().is_empty());
+        }
+        let mut sink = std::io::sink();
+        let mut err = Vec::new();
+        super::emit_web(
+            &urls,
+            format,
+            true,
+            |_| panic!("quiet launched browser"),
+            &mut Writers::quiet(&mut sink, &mut err, TableWidth::default()),
+        );
+        assert!(err.is_empty());
     }
 }

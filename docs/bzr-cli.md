@@ -561,10 +561,18 @@ bzr bug view my-alias --fields id,summary,assigned_to
 | Option | Required | Description |
 |--------|----------|-------------|
 | `<IDS>...` | Yes | One or more bug IDs or aliases. Aliases and numeric IDs may be mixed. |
-| `--web` | No | Open each bug's web page (`show_bug.cgi?id=<ID>`) on the active server in the default browser instead of printing its record. Resolves the URL from local config — no network call or authentication, so it works before credentials are set. When stdout is not a terminal or no display is available (headless / SSH without X), the URL is printed to stdout and the command exits 0 instead of opening a browser. With `--quiet`, the URL is resolved silently and the browser stays closed. `--fields` and `--permissive` are ignored with `--web`. |
+| `--web` | No | In table mode, open each bug's web page (`show_bug.cgi?id=<ID>`) on the active server in the default browser instead of printing its record. Resolves the URL from local config — no network call or authentication, so it works before credentials are set. When stdout is not a terminal or no display is available (headless / SSH without X), the URL is printed to stdout and the command exits 0 instead of opening a browser. With `--quiet`, the URL is resolved silently and the browser stays closed. `--fields` and `--permissive` are ignored with `--web`. |
 | `--permissive` | No | Multi-ID only. Continue past per-bug failures, surfacing them as `Bug #N — UNAVAILABLE` placeholder rows (table) or entries in `failed` (JSON). Exit 0 even if some bugs fail. Has no effect on session-wide failures (transport, auth, security) — those still bail. Setting `--permissive` with a single ID returns input-validation error (exit 7). |
 | `--fields <F>` | No | Comma-separated built-in fields or Bugzilla custom fields named `cf_*` requested from the server; in table output, selects which detail rows to show. Under `--json`, the object contains only the selected fields (gh-style; `id` is included only when requested). |
 | `--exclude-fields <F>` | No | Comma-separated fields dropped from the server request; in table output, removes those detail rows. Under `--json`, the object omits the dropped fields (including custom `cf_*` fields and `id`, when excluded). |
+
+With `--web --json`, `data` is an array of `{"id": "12345", "url": "…"}` records,
+including for one ID. `--output ndjson` emits one record per line. IDs stay as the original
+strings or aliases in input order. These formats return URLs without launching a browser,
+including at a terminal. `--quiet` suppresses these records and browser launching.
+The `bug-web-url` schema describes each record.
+Scripts spanning builds that report schema version `4.0.2` should check whether
+`bzr schema bug-web-url` succeeds before expecting these structured web records.
 
 **Output shapes:**
 
@@ -610,6 +618,10 @@ REST-routing warning. Empty results and REST errors remain authoritative; bzr
 never retries quicksearch through XML-RPC. A working REST endpoint is required.
 
 `--from-url` and the positional `<QUERY>` argument are mutually exclusive.
+
+With `--save-as`, JSON and NDJSON stdout contains only the search result (including
+`--count`). Successful save confirmations are omitted in these formats; the query is
+still saved and save errors still fail the command. Table confirmations are unchanged.
 
 `--saved-search` is a third, mutually exclusive query source: it runs a saved search stored in your Bugzilla account, which is unrelated to bzr's local saved queries (see [`bzr query`](#bzr-query----saved-query-management)).
 
@@ -2987,7 +2999,7 @@ valid names.
 Available schemas: `bug`, `bug-adjacency`, `comment`, `attachment`, `product`, `component`,
 `classification`, `user`, `group`, `field-name`, `field-value`, `whoami` (read shapes); and the
 mutation/result envelopes `action-result`, `batch-result`,
-`batch-create-result`, `compound-create-result`, `multi-bug-view`, `tag-result`,
+`batch-create-result`, `compound-create-result`, `multi-bug-view`, `bug-web-url`, `tag-result`,
 `membership-result`, `count-result`, `download-result`, `upload-result`,
 `attachment-download-batch-result`, `attachment-upload-batch-result`,
 `config-result`, `search-result`, `dry-run-result`, `batch-bug-dry-run-result`,
