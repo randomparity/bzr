@@ -119,10 +119,7 @@ impl Run {
         }
         let mut ids = BTreeSet::new();
         for target in &self.targets {
-            ensure!(
-                !target.id.is_empty() && ids.insert(&target.id),
-                "duplicate/empty executable target"
-            );
+            validate_identity(&target.id, false, &mut ids)?;
             validate_counts(&target.counts)?;
             ensure!(
                 target.seconds.len() == self.context.runs,
@@ -142,16 +139,32 @@ impl Run {
                 "incorrect sample median"
             );
         }
-        let mut docs = BTreeSet::new();
         for target in &self.doctests {
-            ensure!(
-                !target.id.is_empty() && docs.insert(&target.id),
-                "duplicate/empty doctest target"
-            );
+            validate_identity(&target.id, true, &mut ids)?;
             validate_counts(&target.counts)?;
         }
         Ok(())
     }
+}
+
+fn validate_identity(id: &str, doctest: bool, ids: &mut BTreeSet<String>) -> Result<()> {
+    let parts: Vec<_> = id.splitn(3, ':').collect();
+    ensure!(
+        parts.len() == 3 && !parts[0].is_empty() && !parts[2].is_empty(),
+        "invalid target identity; recollect the run"
+    );
+    let valid_kind = if doctest {
+        parts[1] == "doc"
+    } else {
+        parts[1]
+            .split('+')
+            .any(|kind| ["lib", "bin", "test"].contains(&kind))
+    };
+    ensure!(
+        valid_kind && ids.insert(id.to_owned()),
+        "duplicate or wrong-category target identity; recollect the run"
+    );
+    Ok(())
 }
 
 fn validate_counts(counts: &Counts) -> Result<()> {

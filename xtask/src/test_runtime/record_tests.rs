@@ -90,3 +90,15 @@ fn test_runtime_record_rejects_bad_json_and_count_overflow() {
     };
     assert!(counts.total().is_err());
 }
+
+#[test]
+fn test_runtime_record_rejects_cross_category_duplicates_and_category_swaps() {
+    for id in ["bzr:lib:bzr", "bzr:lib:missing"] {
+        let mut invalid = run(1, 1.0);
+        invalid.doctests[0].id = id.into();
+        assert!(read_jsonl(&serde_json::to_string(&invalid).unwrap()).is_err());
+    }
+    let mut invalid = run(1, 1.0);
+    invalid.targets[0].id = "bzr:doc:other".into();
+    assert!(read_jsonl(&serde_json::to_string(&invalid).unwrap()).is_err());
+}
