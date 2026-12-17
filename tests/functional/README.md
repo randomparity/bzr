@@ -58,6 +58,11 @@ tests/functional/setup-bugzilla.sh logs
 tests/functional/setup-bugzilla.sh stop
 ```
 
+Newly created containers use the runtime's init process so Apache workers
+can recycle after large requests. Recreate an existing container with
+`tests/functional/setup-bugzilla.sh reset` to receive this behavior. Podman
+needs its container-init binary installed in the runtime host or VM.
+
 ## Environment Variables
 
 | Variable | Default | Description |
