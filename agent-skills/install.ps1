@@ -670,7 +670,7 @@ function checkEntries(entries, owner) {
     const modifying = new Set(["write", "append", "delete", "delete_child", "writeattr",
         "writeextattr", "writesecurity", "chown", "add_file", "add_subdirectory"]);
     const readonly = new Set(["read", "execute", "readattr", "readextattr", "readsecurity",
-        "list", "search"]);
+        "list", "search", "synchronize"]);
     for (const line of entries) {
         const fields = line.split(":");
         const rights = fields.pop().split(",").filter(Boolean);
@@ -859,7 +859,7 @@ function Invoke-Install {
         if ($PSVersionTable.PSEdition -eq 'Core' -and $IsMacOS) {
             $permissionsVerified = $false
             try {
-                & /usr/bin/osascript -l JavaScript -e (Get-MacStagingAclProgram) -- $destPath *> $null
+                Get-MacStagingAclProgram | & /usr/bin/osascript -l JavaScript - $destPath *> $null
                 $permissionsVerified = $LASTEXITCODE -eq 0
             } catch {
                 $permissionsVerified = $false

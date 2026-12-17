@@ -47,6 +47,8 @@ check_entries() {
 }
 check_entries "" safe
 check_entries read,readattr,readextattr,readsecurity safe
+check_entries read,synchronize safe
+check_entries write,synchronize warning
 for right in write append delete delete_child writeattr writeextattr writesecurity chown; do
   check_entries "$right" warning
 done
@@ -137,3 +139,23 @@ for fault in execution parse; do
     echo "ok - $installer macOS $fault failure warns"
   done
 done
+
+# JXA uses its own stdin stream without consuming the caller's input.
+if command -v pwsh >/dev/null; then
+  printf 'caller stdin remains available\n' >"$ROOT/caller-input"
+  cat >"$ROOT/native-mode.ps1" <<'POWERSHELL'
+$PSNativeCommandArgumentPassing = $env:BZR_TEST_NATIVE_MODE
+& $env:BZR_TEST_INSTALLER -Agent standard
+[IO.File]::WriteAllText($env:BZR_TEST_STDIN_OUT, [Console]::In.ReadToEnd())
+POWERSHELL
+  for mode in Standard Legacy; do
+    root="$ROOT/PowerShell Ω $mode"
+    BZR_TEST_NATIVE_MODE="$mode" BZR_TEST_INSTALLER="$HERE/../install.ps1" \
+      BZR_TEST_STDIN_OUT="$ROOT/caller-output" BZR_SKILL_DEST_ROOT="$root" \
+      pwsh -NoProfile -File "$ROOT/native-mode.ps1" \
+      <"$ROOT/caller-input" >"$ROOT/out" 2>"$ROOT/err"
+    check_install "$root/.agents/skills" on
+    cmp "$ROOT/caller-input" "$ROOT/caller-output"
+    echo "ok - PowerShell macOS $mode preserves caller stdin"
+  done
+fi
