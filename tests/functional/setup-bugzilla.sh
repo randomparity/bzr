@@ -147,7 +147,6 @@ cmd_start() {
     local port_publish="80"
     [[ -n "$BZR_FUNC_PORT" ]] && port_publish="${BZR_FUNC_PORT}:80"
     $CONTAINER_RT run -d \
-        --init \
         --name "$CONTAINER_NAME" \
         -p "$port_publish" \
         "$IMAGE_NAME"
