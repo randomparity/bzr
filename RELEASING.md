@@ -265,6 +265,12 @@ package.
    A validation failure stops the operation; inspect the error and version edits before retrying.
    Avoid `cargo update -p bzr` for a version-only bump: it can move compatible dependency edges.
 
+   Set `agent-skills/VERSION` to the exact same version, including any prerelease suffix.
+   Review and synchronize every authored-against version claim in `agent-skills/README.md`
+   and under `content/skills/` to that version. From the checkout root, run
+   `sh agent-skills/tests/version-check.sh` before staging. It must pass before committing.
+   If it reports a stale or missing claim, correct the claim and rerun the check.
+
 2. If `rust-version` changed, update the MSRV badge in `README.md` and the "Requires Rust X+" line in the "From source" install section.
 3. Verify installation docs still match the published crate name. The release workflow
    generates the dated `CHANGELOG.md` section and GitHub release notes from conventional
