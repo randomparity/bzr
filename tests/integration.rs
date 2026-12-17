@@ -3340,7 +3340,10 @@ fn web_machine_cli() {
         "default_server = 'public'\n[servers.public]\nurl = 'https://bugs.example.test'\n",
     );
     for format in ["json", "ndjson"] {
-        for ids in [vec!["042"], vec!["alias&value", "042", "alias&value"]] {
+        for ids in [
+            vec!["042"],
+            vec!["alias&value", "042", "alias&value", "042"],
+        ] {
             for quiet in [false, true] {
                 let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_bzr"));
                 command
