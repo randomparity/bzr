@@ -3345,6 +3345,8 @@ async fn web_machine_cli() {
             for quiet in [false, true] {
                 let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_bzr"));
                 command
+                    .env_remove("BZR_TIMEOUT")
+                    .env("RUST_LOG", "off")
                     .arg("--config")
                     .arg(&config)
                     .args(["--output", format]);
