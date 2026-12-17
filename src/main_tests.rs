@@ -225,12 +225,9 @@ fn exit_code_maps_highest_code() {
 
 #[test]
 fn handle_format_error_escapes_and_returns_exit_code() {
-    // A hostile format-resolution error (an invalid --output/BZR_OUTPUT value)
-    // writes the escaped `error: …` line to the sink and returns the error's
-    // exit code. This is the path `main` takes when resolve_format fails.
     let err = BzrError::Config("bad\u{1b}[2J".into());
     let mut buf = Vec::new();
-    let code = handle_format_error(&err, &mut buf);
+    let code = handle_format_error(&err, OutputFormat::Table, &mut buf);
 
     let rendered = String::from_utf8(buf).expect("sink output must be UTF-8");
     assert!(
@@ -840,5 +837,99 @@ fn global_server_selection_accepts_single_or_no_selector() {
         args.extend(flags);
         let cli = Cli::try_parse_from(args).expect("valid CLI");
         assert!(validate_global_server_selection(&cli).is_ok());
+    }
+}
+
+#[test]
+fn startup_format_recovers_selectors_and_automatic_fallback() {
+    use OutputFormat::{Json, Ndjson, Table};
+    let cases: &[(&[&str], Option<&str>, bool, OutputFormat)] = &[
+        (&[], None, true, Table),
+        (&[], None, false, Json),
+        (&[], Some("ndjson"), true, Ndjson),
+        (&[], Some("invalid"), true, Table),
+        (&[], Some("invalid"), false, Json),
+        (&["--output", "table"], Some("json"), false, Table),
+        (&["schema", "--output=ndjson"], Some("table"), true, Ndjson),
+        (&["--json", "--output", "table"], Some("ndjson"), true, Json),
+        (&["--output", "--json"], Some("table"), true, Json),
+        (&["--output", "invalid"], Some("ndjson"), false, Json),
+        (&["--output=invalid"], Some("json"), true, Table),
+        (&["--output"], Some("ndjson"), true, Table),
+        (&["--", "--json"], Some("table"), false, Table),
+        (
+            &["--output=ndjson", "--", "--output=table"],
+            None,
+            true,
+            Ndjson,
+        ),
+        (&["--output=json", "--output=table"], None, false, Table),
+        (&["--description=--json"], Some("table"), false, Table),
+        (&["--json=false"], Some("table"), false, Table),
+    ];
+    for (args, env, terminal, expected) in cases {
+        let args: Vec<_> = args.iter().map(std::ffi::OsString::from).collect();
+        assert_eq!(
+            startup_error_format(&args, *env, *terminal),
+            *expected,
+            "{args:?}"
+        );
+    }
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn startup_format_non_unicode_arguments_fall_back_without_panicking() {
+    #[cfg(unix)]
+    let invalid = {
+        use std::os::unix::ffi::OsStringExt;
+        std::ffi::OsString::from_vec(vec![0xff])
+    };
+    #[cfg(windows)]
+    let invalid = {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0xd800])
+    };
+    let mut joined = std::ffi::OsString::from("--output=");
+    joined.push(&invalid);
+    assert_eq!(
+        startup_error_format(std::slice::from_ref(&invalid), Some("ndjson"), true),
+        OutputFormat::Ndjson
+    );
+    assert_eq!(
+        startup_error_format(&["--output".into(), invalid], Some("ndjson"), false),
+        OutputFormat::Json
+    );
+    for env in ["table", "ndjson"] {
+        assert_eq!(
+            startup_error_format(std::slice::from_ref(&joined), Some(env), false),
+            OutputFormat::Json
+        );
+    }
+}
+
+#[tokio::test]
+async fn startup_errors_match_published_schema() {
+    let schema = schema_from_command("error").await;
+    let usage = Cli::try_parse_from(["bzr", "--unknown"])
+        .err()
+        .expect("invalid CLI");
+    for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+        let text = format_error(&usage, "usage", 2, serde_json::Map::new(), format);
+        let value: serde_json::Value = serde_json::from_str(&text).expect("JSON usage envelope");
+        assert_error_matches_schema(&schema, &value);
+        assert_eq!(value["error"]["type"], "usage");
+        assert_eq!(value["error"]["exit_code"], 2);
+        let mut sink = Vec::new();
+        let error = BzrError::input("invalid format".into());
+        handle_format_error(&error, format, &mut sink);
+        let value: serde_json::Value = serde_json::from_slice(&sink).expect("JSON input envelope");
+        assert_error_matches_schema(&schema, &value);
+        assert_eq!(value["error"]["type"], "input");
+        assert_eq!(value["error"]["exit_code"], 7);
+        assert_eq!(
+            value.get("schema_version").is_some(),
+            format == OutputFormat::Json
+        );
     }
 }
