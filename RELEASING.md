@@ -268,7 +268,7 @@ package.
    Set `agent-skills/VERSION` to the exact same version, including any prerelease suffix.
    Review and synchronize every authored-against version claim in `agent-skills/README.md`
    and under `content/skills/` to that version. From the checkout root, run
-   `sh agent-skills/tests/version-check.sh` before staging; it must pass before committing.
+   `sh agent-skills/tests/version-check.sh` before staging. It must pass before committing.
    If it reports a stale or missing claim, correct the claim and rerun the check.
 
 2. If `rust-version` changed, update the MSRV badge in `README.md` and the "Requires Rust X+" line in the "From source" install section.
