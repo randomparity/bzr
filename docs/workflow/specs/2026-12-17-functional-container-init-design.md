@@ -16,16 +16,27 @@ requirement. See [ADR 0218](../../adr/0218-functional-container-init.md).
 
 ## Design
 
-Leave setup and version images identical to main. Remove the discarded init
+Leave startup and version images identical to main. Decision 69 authorizes only
+the stop verification correction described below. Remove the discarded init
 regression and its gate invocation, and remove the README init instructions.
-Structural comparison against integrated main proves that startup is unchanged;
+Structural comparison of startup and version sources against integrated main proves
+that startup is unchanged;
 the end-to-end large-transfer coverage remains the behavior proof.
 
 Build once using the existing release override/fallback. Run bz50, bz52 and
 bz53 in their existing order, one foreground complete suite at a time. Stream
 output. After each start/suite outcome, call existing setup stop and require
 its verified-removal result before the next start, including inherited KEEP.
-That command already checks absence and runtime reachability.
+Decision 69 requires positive absence verification: after the existing force-removal
+attempt, capture one successful `ps -a --format '{{.Names}}'` listing. A failed
+listing returns nonzero with an unable-to-confirm diagnostic. Compare complete
+name lines exactly with the selected runtime-canonical container name
+(`${CONTAINER_NAME#/}` removes the optional leading slash only for comparison): a survivor returns nonzero
+with the existing refused-removal diagnostic; an absent exact name succeeds,
+including when only similarly named containers exist. This replaces the ambiguous
+negative inspect plus independent version probe in cmd_stop only. Start/status,
+operator-selected names and removal policy remain unchanged. ADR 0067 already
+requires honest removal status; no supersession or prefix confinement is needed.
 
 Startup or suite failure remains a failed version; after verified shutdown,
 continue remaining versions and retain aggregate failure. A shutdown failure
@@ -51,6 +62,10 @@ without starting another version. Existing inner fixture cleanup is unchanged.
   cases. Obtain the VM grant first. Capture guest OOM counters/kernel and
   container memory events/peaks before teardown. Require no new OOM kills.
   Failed measurements and diagnostic controls remain evidence, not acceptance.
+- Cover successful removal, already absent, surviving exact name, similar names,
+  failed listing after failed removal and failed listing after successful removal
+  using the actual stop command with a fake external runtime. The first run must
+  expose the prior false success; deliberate verification bypass must fail.
 - Pass canonical lint/check-commit and final review before PR delivery.
 - Update only the approved AGENTS runtime paragraph after successful validation:
   sequential scheduling and observed duration/build context; retain testing
@@ -74,5 +89,6 @@ without starting another version. Existing inner fixture cleanup is unchanged.
 - **Boundary inventory:** existing quoted setup/suite invocations, no new input.
 - **Actor model:** operator/runtime trusted; fixture network/auth unchanged.
 - **Control per boundary:** explicit outcomes, checked stop, current-version
-  ownership; no silent teardown success or fallback startup behavior.
+  ownership; successful exact-name inventory before accepting teardown, with no silent
+  teardown success or fallback startup behavior.
 - **Out of scope:** malicious runtime/images and VM provisioning operator-owned.

@@ -147,3 +147,5 @@ done
 printf 'Functional runtime environment checks passed (9 state pairs and unsnapshotted consumer).\n'
 
 bash "$ROOT/tools/functional-matrix-tests.sh"
+
+bash "$ROOT/tools/functional-stop-tests.sh"

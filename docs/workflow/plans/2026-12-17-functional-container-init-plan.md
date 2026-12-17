@@ -1,10 +1,10 @@
 # Final sequencing implementation (#1387)
 
-Expected implementation size: 250–350 changed lines (M frozen complexity).
+Expected implementation size: 330–450 changed lines (M frozen complexity).
 Branch feat/functional-memory-1387; BASE_BRANCH main; integrate405f1272 without rewriting.
 Fixed denominator250 from live #1387/run-all-versions45 assessment. Full-spec,
-one tightly coupled Cast unit; no deferrals. Decisions57/58/61 are authoritative.
-No VM or nested reviews before separate grants. No other container/host/pool changes.
+one tightly coupled Cast unit; no deferrals. Decisions57/58/61/69 are authoritative.
+No VM or nested reviews before separate grants. Only Decision 69 stop verification is additionally authorized; no startup/host/pool changes.
 Guardrails: make lint, make check-commit, make functional-test-all.
 
 ## Starting evidence
@@ -36,7 +36,7 @@ Temporarily restore that flag, observe exit1, then restore and expect exit0.
 This structural check proves withdrawal of an unmerged startup change; the
 full matrix remains the executable transfer proof.
 
-The resulting setup launch is exactly:
+The resulting setup launch remains exactly:
 
 ```bash
     $CONTAINER_RT run -d \
@@ -105,3 +105,35 @@ Reconcile contracts/evidence, retain the Forge result only after acceptance, the
 obtain final branch/security reviews and CI-green mergeable PR. No merge.
 Clean only owned observers/temporary artifacts; retain private images while further
 validation may be needed and leave shared images/other checkouts untouched.
+
+## Task 4: Decision 69 positive absence verification
+
+Supersedes Task 1’s whole-setup equivalence requirement only for cmd_stop.
+Startup region and version sources must remain equal to integrated main.
+Files: tests/functional/setup-bugzilla.sh; tools/functional-stop-tests.sh;
+tools/functional-runtime-env-tests.sh existing gate invocation.
+Current and intended owner: setup cmd_stop owns removal and its verification;
+all stop callers remain unchanged. Delete its inspect-negative/version-probe path.
+Keep the existing rm -f attempt, operator-selected name and refused-removal diagnostic.
+Require successful `ps -a --format '{{.Names}}'` captured into a local variable.
+Listing failure emits unable-to-confirm and returns 1. Compare complete names
+exactly with `${CONTAINER_NAME#/}` using a Bash read loop, no regex or substring
+matching. Preserve the original rm/start argument. Include slash-prefixed survivor
+and slash-prefixed similar-name-only cases because runtime listings omit that slash. Survivor returns 1;
+empty inventory or only similar names returns 0. No retries or new dependencies.
+
+Verification: Mode: focused-test. New tools/functional-stop-tests.sh copies real
+setup/container-env into a private fixture with fake podman external boundary.
+Six cases: successful removal; absent after failed removal; exact survivor after
+failed removal/inspection with responsive version; only similar names; failed listing
+after failed removal; failed listing after successful removal. Assert statuses and
+no successful-removal message on failure. Run bash tools/functional-stop-tests.sh:
+expect red on prior false success, implement, green. Deliberately bypass listing
+failure check and prove red, then restore and prove green. Add the test to the
+existing runtime-env entry point without Makefile edits. Retain seven matrix cases
+including failed stop blocking the next start and final cleanup retry.
+Run canonical lint/check-commit, rebuild release at revised commit, execute original
+full three-version matrix with the granted VM and unchanged private images, collect
+guest/kernel/container/deployment/shutdown evidence as before, then release VM.
+Earlier green matrix is retained evidence but does not substitute for this gate.
+No ADR 0067 edit or change to single-version warning-only cleanup semantics.

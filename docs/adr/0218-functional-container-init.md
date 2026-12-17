@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed; operator Decisions 57 and 61 approve verified sequencing without init.
+Proposed; operator Decisions 57, 61 and 69 approve verified sequencing without init.
 
 ## Context
 
@@ -18,6 +18,10 @@ Leave container startup unchanged from main and run complete versions
 sequentially. Build once and require the existing setup stop command to verify
 removal before the next version, even with inherited KEEP. Aggregate failures;
 failed shutdown prevents later starts and reports their coverage as not run.
+Stop must obtain a successful complete-name inventory and find the exact selected
+name absent. Listing failure is unverified removal; an exact survivor is refused
+removal. Similar names do not prevent success. This implements ADR 0067’s honest
+stop-status decision without changing startup, removal policy or name selection.
 No transfer retries, fixture changes, worker limits or host settings are added.
 
 ## Consequences
