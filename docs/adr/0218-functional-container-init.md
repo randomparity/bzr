@@ -2,37 +2,43 @@
 
 ## Status
 
-Proposed; revised by operator Decision 57 for #1387.
+Proposed; operator Decisions 57 and 61 approve verified sequencing without init.
 
 ## Context
 
-Apache2::SizeLimit 0.97 distinguishes workers using parent PID > 1. Runtime init
-corrects that classification, but the unchanged concurrent matrix at f0235077
-still produced 18 guest OOM kills and 8 transfer failures. Completed requests
-left substantial retained worker allocations below the existing size ceiling.
+Concurrent large-attachment coverage exhausted the 8 GiB no-swap guest.
+Init alone did not prevent OOM kills. Sequencing with init prevented OOM,
+but every version failed a large REST bug-batch transfer. Captured errors
+coincided with SizeLimit retirement after the first response. A matched
+5.2 control without init passed, supporting but not proving that relationship.
 
 ## Decision
 
-Keep runtime init and run the complete supported versions sequentially. Build
-once, and require the existing setup stop command to verify removal before
-starting the next version, even with inherited KEEP. Preserve aggregate failures;
-failed shutdown prevents subsequent starts and exposes incomplete coverage.
+Leave container startup unchanged from main and run complete versions
+sequentially. Build once and require the existing setup stop command to verify
+removal before the next version, even with inherited KEEP. Aggregate failures;
+failed shutdown prevents later starts and reports their coverage as not run.
+No transfer retries, fixture changes, worker limits or host settings are added.
 
 ## Consequences
 
-Only one matrix-owned server pool is live at a time. The existing inner runner
-still owns fixtures; the matrix owns inter-version teardown. A version's failure
-can coexist with later test results after verified cleanup. Overall duration may
-increase; isolated duration/memory must be measured, not inferred from the failed
-concurrent run. Signals wait for foreground work before cleanup. No new host
-requirements, runtime settings, worker limits or configuration knobs are added.
+Only one matrix-owned server pool is live at a time. The inner runner owns
+fixtures; the matrix owns inter-version teardown. Ordinary failures permit
+later results after verified shutdown. Overall duration may increase.
+Workers retain the original image policy; isolation bounds simultaneous server
+lifetimes rather than changing recycling. The full integrated three-version
+matrix must still pass with no OOM kills before this is a verified solution.
+Signals wait for foreground work before cleanup.
 
 ## Considered & rejected
 
-- **Init-only concurrent execution.** verified: original make functional-test-all
-  at f0235077 exited 2 after 505 seconds, with guest OOM counter 30 to 48 and
-  eight large-transfer failures on the approved 8 GiB no-swap guest.
-- **Retire each worker after each request.** judgment: introduces additional server
-  lifecycle policy and replenishment cost before proving the simpler scheduler.
+- **Init alone.** verified: original matrix at f0235077 exited 2 after 505 seconds
+  with 18 new guest OOM kills and eight large-transfer failures.
+- **Sequencing with init.** verified: original matrix at 684550b3 exited 2 after
+  1209.78 seconds with zero new OOM kills and three REST bug-batch failures.
+  Its matched no-init 5.2 control passed 757 tests after 465.38 seconds without
+  OOM; one green control is diagnostic evidence, not a final gate.
+- **Retire every worker after every request.** judgment: adds lifecycle policy and
+  replenishment cost beyond the approved lifetime isolation.
 - **Change host capacity, worker limits or fixtures.** judgment: outside the approved
   design and unnecessary to measure whole-version isolation.
