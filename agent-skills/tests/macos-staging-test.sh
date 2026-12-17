@@ -36,9 +36,10 @@ install() {
 check_entries() {
   rights=$1
   expected=$2
+  header=${3:-!#acl 1}
   cat "$HERE/../../src/skills/macos_staging.js" >"$ROOT/probe.js"
-  printf '\nfunction run() { checkEntries(["!#acl 1", "group:fixture:20:allow,file_inherit:%s"], "501"); }\n' \
-    "$rights" >>"$ROOT/probe.js"
+  printf '\nfunction run() { checkEntries(["%s", "group:fixture:20:allow,file_inherit:%s"], "501"); }\n' \
+    "$header" "$rights" >>"$ROOT/probe.js"
   if /usr/bin/osascript -l JavaScript "$ROOT/probe.js" >"$ROOT/out" 2>"$ROOT/err"; then
     [ "$expected" = safe ]
   else
@@ -53,6 +54,12 @@ for right in write append delete delete_child writeattr writeextattr writesecuri
   check_entries "$right" warning
 done
 check_entries unknown_right warning
+for flags in no_inherit defer_inherit defer_inherit,no_inherit no_inherit,defer_inherit; do
+  check_entries read,synchronize safe "!#acl 1 $flags"
+  check_entries write,synchronize warning "!#acl 1 $flags"
+done
+check_entries read warning '!#acl 2'
+check_entries read warning '!#acl 1 unknown_flag'
 
 # Writable disposable images prove successful installation with ownership ignored.
 mkdir -p "$ROOT/empty-project/.agents/skills"
@@ -158,4 +165,43 @@ POWERSHELL
     cmp "$ROOT/caller-input" "$ROOT/caller-output"
     echo "ok - PowerShell macOS $mode preserves caller stdin"
   done
+fi
+
+# Probe-only paths isolate native argument handling from replacement locks.
+if command -v pwsh >/dev/null; then
+  mkdir -p "$ROOT/probe \"Ω\"" "$ROOT/probe Ω"
+  cat >"$ROOT/quoted-path.ps1" <<'POWERSHELL'
+$tokens = $null
+$errors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile(
+    $env:BZR_TEST_INSTALLER, [ref]$tokens, [ref]$errors)
+if ($errors.Count) { throw 'cannot parse the PowerShell installer' }
+$functions = $ast.FindAll({ param($node)
+    $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -in 'Get-MacStagingAclProgram', 'Test-MacStagingPermissions'
+}, $true)
+if ($functions.Count -ne 2) { throw 'missing macOS probe functions' }
+foreach ($function in $functions) { . ([scriptblock]::Create($function.Extent.Text)) }
+$quoted = [IO.Path]::Combine($env:BZR_TEST_PROBE_ROOT, 'probe "Ω"')
+$missing = [IO.Path]::Combine($env:BZR_TEST_PROBE_ROOT, 'missing "Ω"')
+foreach ($mode in 'Standard', 'Legacy') {
+    $PSNativeCommandArgumentPassing = $mode
+    foreach ($saved in $null, 'existing probe value', '') {
+        $env:BZR_MAC_STAGING_ROOT = $saved
+        $expected = $env:BZR_TEST_PROBE_SHARED -ne '1'
+        if ((Test-MacStagingPermissions $quoted) -ne $expected) {
+            throw "$mode did not inspect the exact quoted path"
+        }
+        if ($env:BZR_MAC_STAGING_ROOT -cne $saved) { throw 'probe environment changed' }
+        if (Test-MacStagingPermissions $missing) { throw 'missing probe path accepted' }
+        if ($env:BZR_MAC_STAGING_ROOT -cne $saved) { throw 'failed probe environment changed' }
+    }
+}
+POWERSHELL
+  BZR_TEST_INSTALLER="$HERE/../install.ps1" BZR_TEST_PROBE_ROOT="$ROOT" \
+    BZR_TEST_PROBE_SHARED=0 pwsh -NoProfile -File "$ROOT/quoted-path.ps1"
+  chmod +a 'everyone allow write,file_inherit,directory_inherit' "$ROOT/probe \"Ω\""
+  BZR_TEST_INSTALLER="$HERE/../install.ps1" BZR_TEST_PROBE_ROOT="$ROOT" \
+    BZR_TEST_PROBE_SHARED=1 pwsh -NoProfile -File "$ROOT/quoted-path.ps1"
+  echo "ok - PowerShell macOS quoted paths and probe environment restoration"
 fi

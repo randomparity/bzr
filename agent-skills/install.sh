@@ -572,7 +572,8 @@ function checkVolumeOwnership(nil) {
 }
 
 function checkEntries(entries, owner) {
-    if (entries.shift() !== "!#acl 1") throw new Error("unrecognized ACL format");
+    const header = /^!#acl 1(?: (?:defer_inherit|no_inherit)(?:,(?:defer_inherit|no_inherit))?)?$/;
+    if (!header.test(entries.shift())) throw new Error("unrecognized ACL format");
     const modifying = new Set(["write", "append", "delete", "delete_child", "writeattr",
         "writeextattr", "writesecurity", "chown", "add_file", "add_subdirectory"]);
     const readonly = new Set(["read", "execute", "readattr", "readextattr", "readsecurity",

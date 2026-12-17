@@ -666,7 +666,8 @@ function checkVolumeOwnership(nil) {
 }
 
 function checkEntries(entries, owner) {
-    if (entries.shift() !== "!#acl 1") throw new Error("unrecognized ACL format");
+    const header = /^!#acl 1(?: (?:defer_inherit|no_inherit)(?:,(?:defer_inherit|no_inherit))?)?$/;
+    if (!header.test(entries.shift())) throw new Error("unrecognized ACL format");
     const modifying = new Set(["write", "append", "delete", "delete_child", "writeattr",
         "writeextattr", "writesecurity", "chown", "add_file", "add_subdirectory"]);
     const readonly = new Set(["read", "execute", "readattr", "readextattr", "readsecurity",
@@ -725,6 +726,24 @@ mount_boundary() {
 '@
 }
 # END GENERATED REPLACEMENT
+
+function Test-MacStagingPermissions {
+    param([string]$Path)
+    $saved = $env:BZR_MAC_STAGING_ROOT
+    try {
+        $env:BZR_MAC_STAGING_ROOT = $Path
+        $program = (Get-MacStagingAclProgram) + "`n" +
+            'const inspectDestination = run; run = function () { ' +
+            'ObjC.bindFunction("getenv", ["string", ["string"]]); ' +
+            'inspectDestination([$.getenv("BZR_MAC_STAGING_ROOT")]); };'
+        $program | & /usr/bin/osascript -l JavaScript - *> $null
+        return $LASTEXITCODE -eq 0
+    } catch {
+        return $false
+    } finally {
+        $env:BZR_MAC_STAGING_ROOT = $saved
+    }
+}
 
 function Install-Skill {
     param([string]$Skill, [string]$Dest)
@@ -857,13 +876,7 @@ function Invoke-Install {
         $destPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dest)
         [void][IO.Directory]::CreateDirectory($destPath)
         if ($PSVersionTable.PSEdition -eq 'Core' -and $IsMacOS) {
-            $permissionsVerified = $false
-            try {
-                Get-MacStagingAclProgram | & /usr/bin/osascript -l JavaScript - $destPath *> $null
-                $permissionsVerified = $LASTEXITCODE -eq 0
-            } catch {
-                $permissionsVerified = $false
-            }
+            $permissionsVerified = Test-MacStagingPermissions $destPath
             if (-not $permissionsVerified) {
                 [Console]::Error.WriteLine(
                     "warning: other principals can modify skills installed at '$destPath'; " +
