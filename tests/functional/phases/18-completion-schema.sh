@@ -40,6 +40,7 @@ test_begin "schema-list" "schema (list)"
 run_bzr schema
 if assert_success && assert_json_valid &&
     assert_schema_list_contains "bug" &&
+    assert_schema_list_contains "bug-web-url" &&
     assert_schema_list_contains "bug-create-input" &&
     assert_schema_list_contains "bug-update-input" &&
     assert_schema_list_contains "product-create-input" &&
@@ -264,3 +265,10 @@ test_begin "startup-non-unicode-joined-output" "invalid joined output uses autom
 BZR_OUTPUT=table RUST_LOG=off run_bzr_raw --output=$'\xff' schema
 if assert_startup_error_envelope usage 2 true; then test_pass; fi
 unset _STARTUP_ERROR_SCHEMA
+
+test_begin "schema-bug-web-url" "web URL record schema is closed"
+run_bzr schema bug-web-url
+if assert_success && assert_json '.type' object &&
+  assert_json '.required | sort | join(",")' "id,url" &&
+  assert_json '.properties.id.type' string && assert_json '.properties.url.type' string &&
+  assert_json '.additionalProperties' false; then test_pass; fi

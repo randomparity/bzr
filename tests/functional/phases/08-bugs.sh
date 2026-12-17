@@ -882,3 +882,29 @@ for _SAVE_SERVER in test public; do
   done
 done
 if [[ $_SAVE_MACHINE_OK -eq 1 ]]; then test_pass; fi
+
+# Web records require no bug lookup or credentials, including aliases.
+test_begin "bug-web-machine-records" "web URLs are ordered machine records"
+_WEB_MACHINE_OK=1
+for _WEB_SERVER in test public; do
+  for _WEB_FORMAT in json ndjson; do
+    run_bzr_raw --server "$_WEB_SERVER" --output "$_WEB_FORMAT" bug view --web \
+      'alias&value' "$BUG1" 'alias&value'
+    if ! assert_success; then
+      _WEB_MACHINE_OK=0
+    elif ! jq -e -s --arg format "$_WEB_FORMAT" --arg base "$BZ_URL" --arg id "$BUG1" '
+      (if $format == "json" then
+        if length == 1 and .[0].schema_version == "4.0.2" then .[0].data else null end
+       else . end) == [
+        {id:"alias&value",url:($base+"/show_bug.cgi?id=alias%26value")},
+        {id:$id,url:($base+"/show_bug.cgi?id="+$id)},
+        {id:"alias&value",url:($base+"/show_bug.cgi?id=alias%26value")}
+       ]' "$BZR_STDOUT_RAW"; then
+      test_fail "web output did not preserve ordered URL records"
+      _WEB_MACHINE_OK=0
+    fi
+    run_bzr_raw --server "$_WEB_SERVER" --output "$_WEB_FORMAT" --quiet bug view --web "$BUG1"
+    if ! assert_success || ! assert_stdout_empty; then _WEB_MACHINE_OK=0; fi
+  done
+done
+if [[ $_WEB_MACHINE_OK -eq 1 ]]; then test_pass; fi

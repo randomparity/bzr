@@ -3317,3 +3317,58 @@ async fn saved_search_machine_cli() {
         }
     }
 }
+
+#[tokio::test]
+async fn web_machine_cli() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config = write_config_to(
+        &tmp,
+        "default_server = 'public'\n[servers.public]\nurl = 'https://bugs.example.test'\n",
+    );
+    for format in ["json", "ndjson"] {
+        for ids in [vec!["042"], vec!["alias&value", "042", "alias&value"]] {
+            for quiet in [false, true] {
+                let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_bzr"));
+                command
+                    .arg("--config")
+                    .arg(&config)
+                    .args(["--output", format]);
+                if quiet {
+                    command.arg("--quiet");
+                }
+                let output = command
+                    .args(["bug", "view", "--web"])
+                    .args(&ids)
+                    .output()
+                    .unwrap();
+                assert!(output.status.success(), "{:?}", output.stderr);
+                assert!(output.stderr.is_empty());
+                if quiet {
+                    assert!(output.stdout.is_empty());
+                    continue;
+                }
+                let out = String::from_utf8(output.stdout).unwrap();
+                let records: Vec<serde_json::Value> = if format == "json" {
+                    assert_single_envelope(&out);
+                    bzr::test_helpers::json_envelope_data(&out)
+                        .as_array()
+                        .unwrap()
+                        .clone()
+                } else {
+                    out.lines()
+                        .map(|s| serde_json::from_str(s).unwrap())
+                        .collect()
+                };
+                let expected: Vec<_> = ids
+                    .iter()
+                    .map(|id| {
+                        let encoded = if *id == "042" { "042" } else { "alias%26value" };
+                        serde_json::json!({"id":id,
+                        "url":format!("https://bugs.example.test/show_bug.cgi?id={encoded}")})
+                    })
+                    .collect();
+                assert_eq!(records, expected);
+            }
+        }
+    }
+}

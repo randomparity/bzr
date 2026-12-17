@@ -19,6 +19,17 @@ use crate::types::bug::{
 };
 use crate::types::output::OutputFormat;
 
+/// A web-view target retaining the original string ID or alias.
+#[derive(Debug, Serialize)]
+pub(crate) struct BugWebUrl {
+    pub(crate) id: String,
+    pub(crate) url: String,
+}
+
+pub(crate) fn write_bug_web_urls(urls: &[BugWebUrl], format: OutputFormat, out: &mut dyn Write) {
+    write_json_family(urls, format, out);
+}
+
 /// Bugzilla's sentinel for "no target milestone set". Suppressed in detail
 /// output so a bug without a milestone does not print a noise row.
 const UNSET_MILESTONE: &str = "---";
