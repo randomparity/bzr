@@ -859,11 +859,9 @@ _SAVE_MACHINE_OK=1
 for _SAVE_SERVER in test public; do
   for _SAVE_FORMAT in json ndjson; do
     for _SAVE_COUNT in list count; do
-      _SAVE_ARGS=()
-      [[ $_SAVE_COUNT != count ]] || _SAVE_ARGS=(--count)
-      run_bzr_raw --server "$_SAVE_SERVER" --output "$_SAVE_FORMAT" bug search \
-        --from-url "${BZ_URL}/buglist.cgi?bug_id=${BUG1}" --save-as machine-output \
-        "${_SAVE_ARGS[@]}"
+      _SAVE_ARGS=(--from-url "${BZ_URL}/buglist.cgi?bug_id=${BUG1}" --save-as machine-output)
+      [[ $_SAVE_COUNT != count ]] || _SAVE_ARGS+=(--count)
+      run_bzr_raw --server "$_SAVE_SERVER" --output "$_SAVE_FORMAT" bug search "${_SAVE_ARGS[@]}"
       if ! assert_success; then
         _SAVE_MACHINE_OK=0
       elif ! jq -e -s --arg mode "$_SAVE_FORMAT" \
