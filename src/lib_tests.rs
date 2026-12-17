@@ -975,3 +975,30 @@ fn write_bugzilla_response(
     stream.write_all(response.as_bytes())?;
     stream.flush()
 }
+
+#[tokio::test]
+async fn global_server_selection_dispatch_rejects_constructed_conflicts() {
+    let (_tmp, config_path) = crate::test_helpers::setup_empty_isolated_env();
+    for command in [
+        vec!["config", "show"],
+        vec!["query", "list"],
+        vec!["bug", "list"],
+    ] {
+        let mut args = vec!["bzr"];
+        args.extend(command);
+        let mut cli = cli::Cli::try_parse_from(args).unwrap();
+        cli.config = Some(config_path.clone());
+        cli.server = Some("named".into());
+        cli.server_url = Some("not a URL".into());
+        let mut io = crate::test_helpers::CapturedIo::new();
+        let error = dispatch(&cli, OutputFormat::Json, &mut io.writers())
+            .await
+            .unwrap_err();
+        assert_eq!(error.error_type(), "input");
+        assert_eq!(error.exit_code(), 7);
+        assert!(error
+            .to_string()
+            .contains("--server cannot be used with --server-url"));
+        assert!(io.out_str().is_empty());
+    }
+}

@@ -31,14 +31,12 @@ fn ctx_at(config_path: &Path, format: OutputFormat) -> CommandContext {
 #[cfg(feature = "keyring")]
 const MIGRATE_ALREADY_KEYRING_SERVICE: &str = "bzr-834-migrate-already-keyring";
 
-/// Build a `MigrateToKeyring` action with default service/account and the
-/// given confirmation flag.
-fn migrate_action(name: &str, yes: bool) -> ConfigAction {
+/// Build a `MigrateToKeyring` action with the default service and account.
+fn migrate_action(name: &str) -> ConfigAction {
     ConfigAction::MigrateToKeyring {
         name: name.into(),
         service: None,
         account: None,
-        yes,
     }
 }
 
@@ -49,7 +47,7 @@ async fn migrate_to_keyring_without_yes_errors() {
 
     let mut io = CapturedIo::new();
     let result = execute(
-        &migrate_action("noyes", false),
+        &migrate_action("noyes"),
         &ctx_at(&config_path, OutputFormat::Json),
         &mut io.writers(),
     )
@@ -67,8 +65,8 @@ async fn migrate_to_keyring_missing_server_errors() {
 
     let mut io = CapturedIo::new();
     let result = execute(
-        &migrate_action("ghost", true),
-        &ctx_at(&config_path, OutputFormat::Json),
+        &migrate_action("ghost"),
+        &ctx_at(&config_path, OutputFormat::Json).with_assume_yes(true),
         &mut io.writers(),
     )
     .await;
@@ -96,8 +94,8 @@ async fn migrate_to_keyring_without_api_key_source_errors() {
 
     let mut io = CapturedIo::new();
     let result = execute(
-        &migrate_action("public", true),
-        &ctx_at(&config_path, OutputFormat::Json),
+        &migrate_action("public"),
+        &ctx_at(&config_path, OutputFormat::Json).with_assume_yes(true),
         &mut io.writers(),
     )
     .await;
@@ -126,8 +124,8 @@ async fn migrate_to_keyring_rejects_login_tokens() {
     .unwrap();
 
     let result = execute(
-        &migrate_action("token", true),
-        &ctx_at(&config_path, OutputFormat::Json),
+        &migrate_action("token"),
+        &ctx_at(&config_path, OutputFormat::Json).with_assume_yes(true),
         &mut CapturedIo::new().writers(),
     )
     .await;
@@ -154,8 +152,8 @@ async fn migrate_to_keyring_from_inline_rewrites_config() {
     .await;
 
     execute(
-        &migrate_action("migrate-inline", true),
-        &ctx_at(&config_path, OutputFormat::Json),
+        &migrate_action("migrate-inline"),
+        &ctx_at(&config_path, OutputFormat::Json).with_assume_yes(true),
         &mut CapturedIo::new().writers(),
     )
     .await
@@ -187,8 +185,8 @@ async fn migrate_to_keyring_inline_table_output_reports_human_summary() {
 
     let mut io = CapturedIo::new();
     execute(
-        &migrate_action("mig", true),
-        &ctx_at(&config_path, OutputFormat::Table),
+        &migrate_action("mig"),
+        &ctx_at(&config_path, OutputFormat::Table).with_assume_yes(true),
         &mut io.writers(),
     )
     .await
@@ -238,8 +236,8 @@ async fn migrate_to_keyring_from_env_preserves_config() {
     .unwrap();
 
     execute(
-        &migrate_action("migrate-env", true),
-        &ctx_at(&config_path, OutputFormat::Json),
+        &migrate_action("migrate-env"),
+        &ctx_at(&config_path, OutputFormat::Json).with_assume_yes(true),
         &mut CapturedIo::new().writers(),
     )
     .await
@@ -290,9 +288,8 @@ async fn migrate_to_keyring_from_keyring_errors_before_storing() {
             name: "migrate-already-kr".into(),
             service: Some("different-service".into()),
             account: None,
-            yes: true,
         },
-        &ctx_at(&config_path, OutputFormat::Json),
+        &ctx_at(&config_path, OutputFormat::Json).with_assume_yes(true),
         &mut CapturedIo::new().writers(),
     )
     .await;

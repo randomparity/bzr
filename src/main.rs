@@ -1,7 +1,7 @@
 use std::io::{IsTerminal, Write};
 use std::process::ExitCode;
 
-use clap::Parser;
+use clap::{CommandFactory as _, Parser};
 use tracing_subscriber::EnvFilter;
 
 use bzr::cli::Cli;
@@ -15,6 +15,9 @@ use bzr::types::OutputFormat;
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
+    if let Err(error) = validate_global_server_selection(&cli) {
+        error.exit();
+    }
 
     let filter =
         match tracing_filter_directive(cli.quiet, cli.verbose, std::env::var("RUST_LOG").is_ok()) {
@@ -225,3 +228,14 @@ fn resolve_format(cli: &Cli) -> error::Result<OutputFormat> {
 #[cfg(test)]
 #[path = "main_tests.rs"]
 mod tests;
+
+fn validate_global_server_selection(cli: &Cli) -> Result<(), clap::Error> {
+    // Clap checks conflicts before propagating globals across command levels.
+    if cli.server.is_some() && cli.server_url.is_some() {
+        return Err(Cli::command().error(
+            clap::error::ErrorKind::ArgumentConflict,
+            "--server cannot be used with --server-url",
+        ));
+    }
+    Ok(())
+}

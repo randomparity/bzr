@@ -19,11 +19,10 @@ pub(super) struct MigrateSpec<'a> {
 
 pub(super) fn handle(
     spec: MigrateSpec<'_>,
-    yes: bool,
     ctx: &CommandContext,
     w: &mut Writers<'_>,
 ) -> Result<()> {
-    if !yes {
+    if !ctx.assume_yes() {
         return Err(crate::error::BzrError::input(
             "migrate-to-keyring requires --yes to confirm non-interactive migration".into(),
         ));

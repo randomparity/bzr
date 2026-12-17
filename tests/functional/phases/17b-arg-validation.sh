@@ -257,3 +257,60 @@ run_bzr comment tag 1
 if assert_exit_code 7 && assert_stderr_contains "no comment tag changes"; then test_pass; fi
 
 echo ""
+
+_parser_migration_confirmation() {
+  local flag placement
+  for flag in --yes -y; do
+    for placement in before between after; do
+      case "$placement" in
+      before) run_bzr --config "$FUNC_CONFIG_DIR/parser-confirm.toml" "$flag" config migrate-to-keyring missing ;;
+      between) run_bzr --config "$FUNC_CONFIG_DIR/parser-confirm.toml" config "$flag" migrate-to-keyring missing ;;
+      after) run_bzr --config "$FUNC_CONFIG_DIR/parser-confirm.toml" config migrate-to-keyring missing "$flag" ;;
+      esac
+      assert_exit_code 3 && assert_stderr_contains "server 'missing' not found" || return 1
+    done
+  done
+  run_bzr --config "$FUNC_CONFIG_DIR/parser-confirm.toml" config migrate-to-keyring missing
+  assert_exit_code 7 && assert_stderr_contains 'requires --yes'
+}
+test_begin "parser-migration-global-confirmation" "migration consumes global long and short confirmation in each placement"
+if _parser_migration_confirmation; then test_pass; fi
+unset -f _parser_migration_confirmation
+
+_parser_query_modes() {
+  local action mode flag value
+  for action in save update; do
+    for mode in --search --from-url; do
+      value=crash
+      [[ $mode != --from-url ]] || value="$BZ_URL/buglist.cgi?product=FuncTestProd"
+      for flag in product component status assignee creator priority severity whiteboard \
+        target-milestone version op-sys platform resolution qa-contact url tag; do
+        run_bzr query "$action" parser-conflict "$mode" "$value" "--$flag" test
+        assert_exit_code 2 && assert_stderr_contains 'cannot be used with' || return 1
+      done
+    done
+    run_bzr query "$action" parser-conflict --search crash --from-url "$BZ_URL/buglist.cgi?product=FuncTestProd"
+    assert_exit_code 2 && assert_stderr_contains 'cannot be used with' || return 1
+  done
+}
+test_begin "parser-query-mode-conflicts" "save and update reject each conflicting manual filter including tags"
+if _parser_query_modes; then test_pass; fi
+unset -f _parser_query_modes
+
+_parser_global_server_conflicts() {
+  local command
+  for command in query config bug; do
+    case "$command" in
+      query) set -- query run prod-bugs ;;
+      config) set -- config show ;;
+      bug) set -- bug list ;;
+    esac
+    run_bzr --server test "$@" --server-url "$BZ_URL"
+    assert_exit_code 2 && assert_stderr_contains 'cannot be used with' || return 1
+    run_bzr --server-url "$BZ_URL" "$@" --server test
+    assert_exit_code 2 && assert_stderr_contains 'cannot be used with' || return 1
+  done
+}
+test_begin "parser-global-server-url-conflicts" "global server selectors conflict across commands and split placements"
+if _parser_global_server_conflicts; then test_pass; fi
+unset -f _parser_global_server_conflicts

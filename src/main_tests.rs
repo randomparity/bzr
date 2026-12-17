@@ -796,3 +796,49 @@ fn format_dispatch_error_bidi_preserves_structured_values() {
         }
     }
 }
+
+#[test]
+fn global_server_selection_rejects_split_placements() {
+    for command in [
+        vec!["config", "show"],
+        vec!["query", "run", "saved"],
+        vec!["bug", "list"],
+    ] {
+        for inline_first in [true, false] {
+            let (first, second) = if inline_first {
+                (
+                    ["--server-url", "https://example.com"],
+                    ["--server", "named"],
+                )
+            } else {
+                (
+                    ["--server", "named"],
+                    ["--server-url", "https://example.com"],
+                )
+            };
+            let mut args = vec!["bzr"];
+            args.extend(first);
+            args.extend(&command);
+            args.extend(second);
+            let cli = Cli::try_parse_from(args).expect("raw clap permits split-level globals");
+            let error = validate_global_server_selection(&cli).expect_err("conflicting selectors");
+            assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+            assert_eq!(error.exit_code(), 2);
+            assert!(error.to_string().contains("cannot be used with"));
+        }
+    }
+}
+
+#[test]
+fn global_server_selection_accepts_single_or_no_selector() {
+    for flags in [
+        vec![],
+        vec!["--server", "named"],
+        vec!["--server-url", "https://example.com"],
+    ] {
+        let mut args = vec!["bzr", "config", "show"];
+        args.extend(flags);
+        let cli = Cli::try_parse_from(args).expect("valid CLI");
+        assert!(validate_global_server_selection(&cli).is_ok());
+    }
+}

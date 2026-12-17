@@ -352,12 +352,6 @@ pub(crate) enum ConfigAction {
         /// Override the keyring account name (defaults to the server name).
         #[arg(long)]
         account: Option<String>,
-        /// Acknowledge and run the migration.
-        ///
-        /// The command exits before reading or writing keychain state unless
-        /// this flag is present.
-        #[arg(long)]
-        yes: bool,
     },
 
     /// Remove a named server from the local config.

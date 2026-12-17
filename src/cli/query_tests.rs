@@ -296,7 +296,6 @@ fn parse_query_run_minimal_defaults() {
             count,
             fields,
             exclude_fields,
-            server,
             url,
             page_args,
             ..
@@ -306,7 +305,6 @@ fn parse_query_run_minimal_defaults() {
             assert!(!count);
             assert!(fields.is_none());
             assert!(exclude_fields.is_none());
-            assert!(server.is_none());
             assert!(url.is_empty());
             assert!(page_args.offset.is_none());
             assert!(!page_args.paginate);
@@ -329,14 +327,8 @@ fn parse_query_run_overrides() {
         "--fields",
         "id,status",
     ]) {
-        QueryAction::Run(RunArgs {
-            limit,
-            server,
-            fields,
-            ..
-        }) => {
+        QueryAction::Run(RunArgs { limit, fields, .. }) => {
             assert_eq!(limit, Some(10));
-            assert_eq!(server.as_deref(), Some("staging"));
             assert_eq!(fields.as_deref(), Some("id,status"));
         }
         _ => panic!("expected Run"),

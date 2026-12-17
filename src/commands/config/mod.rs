@@ -75,14 +75,13 @@ pub(crate) async fn execute(
             name,
             service,
             account,
-            yes,
         } => {
             let spec = migrate::MigrateSpec {
                 name: name.as_str(),
                 service: service.as_deref(),
                 account: account.as_deref(),
             };
-            migrate::handle(spec, *yes, ctx, w)
+            migrate::handle(spec, ctx, w)
         }
         ConfigAction::RemoveServer { name } => remove::handle(name.as_str(), ctx, w),
         ConfigAction::RenameServer { old, new } => {
