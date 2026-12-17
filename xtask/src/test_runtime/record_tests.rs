@@ -102,3 +102,48 @@ fn test_runtime_record_rejects_cross_category_duplicates_and_category_swaps() {
     invalid.targets[0].id = "bzr:doc:other".into();
     assert!(read_jsonl(&serde_json::to_string(&invalid).unwrap()).is_err());
 }
+
+#[test]
+fn test_runtime_record_requires_objects_and_preserves_duplicate_key_rejection() {
+    let valid = serde_json::to_value(run(1, 1.0)).unwrap();
+    for pointer in [
+        "",
+        "/context",
+        "/targets/0",
+        "/targets/0/counts",
+        "/doctests/0",
+        "/doctests/0/counts",
+    ] {
+        let mut invalid = valid.clone();
+        let object = invalid.pointer_mut(pointer).unwrap();
+        *object = serde_json::Value::Array(object.as_object().unwrap().values().cloned().collect());
+        assert!(
+            read_jsonl(&serde_json::to_string(&invalid).unwrap()).is_err(),
+            "accepted positional structure at {pointer}"
+        );
+    }
+    let text = serde_json::to_string(&valid).unwrap();
+    for (field, replacement) in [
+        (
+            "\"schema_version\":1",
+            "\"schema_version\":1,\"schema_version\":1",
+        ),
+        ("\"passed\":10", "\"passed\":10,\"passed\":9"),
+    ] {
+        assert!(read_jsonl(&text.replacen(field, replacement, 1)).is_err());
+    }
+}
+
+#[test]
+fn test_runtime_record_rejects_each_blank_comparison_identity_field() {
+    for field in ["os", "arch", "rustc", "cargo", "policy", "steering_sha256"] {
+        for blank in ["", " \t"] {
+            let mut invalid = serde_json::to_value(run(1, 1.0)).unwrap();
+            invalid["context"][field] = blank.into();
+            assert!(
+                read_jsonl(&serde_json::to_string(&invalid).unwrap()).is_err(),
+                "accepted blank {field}"
+            );
+        }
+    }
+}

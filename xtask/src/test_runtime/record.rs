@@ -98,6 +98,19 @@ impl Run {
             !self.context.label.trim().is_empty(),
             "missing comparison context label"
         );
+        ensure!(
+            [
+                &self.context.os,
+                &self.context.arch,
+                &self.context.rustc,
+                &self.context.cargo,
+                &self.context.policy,
+                &self.context.steering_sha256,
+            ]
+            .iter()
+            .all(|value| !value.trim().is_empty()),
+            "missing comparison metadata; recollect the run"
+        );
         for seconds in [self.build_seconds, self.doctest_check_seconds]
             .into_iter()
             .flatten()
@@ -192,6 +205,18 @@ pub fn validate_history(history: &[Run], before: u64) -> Result<()> {
 pub fn read_jsonl(text: &str) -> Result<Vec<Run>> {
     let mut runs = Vec::new();
     for (index, line) in text.lines().enumerate() {
+        let shape: serde_json::Value = serde_json::from_str(line).map_err(|_| {
+            anyhow::anyhow!(
+                "invalid runtime JSONL at line {}; recollect input",
+                index + 1
+            )
+        })?;
+        ensure!(
+            object_shapes(&shape),
+            "runtime JSONL at line {} requires named objects; recollect input",
+            index + 1
+        );
+        // Decode the original text so duplicate fields remain errors after shape inspection.
         let run: Run = serde_json::from_str(line).map_err(|_| {
             anyhow::anyhow!(
                 "invalid runtime JSONL at line {}; recollect input",
@@ -212,6 +237,24 @@ pub fn read_jsonl(text: &str) -> Result<Vec<Run>> {
         bail!("empty runtime JSONL; supply a complete run");
     }
     Ok(runs)
+}
+
+fn object_shapes(value: &serde_json::Value) -> bool {
+    if !value.is_object() || !value["context"].is_object() {
+        return false;
+    }
+    for field in ["targets", "doctests"] {
+        let Some(targets) = value[field].as_array() else {
+            return false;
+        };
+        if targets
+            .iter()
+            .any(|target| !target.is_object() || !target["counts"].is_object())
+        {
+            return false;
+        }
+    }
+    true
 }
 
 #[cfg(test)]
