@@ -10,7 +10,8 @@ const METADATA: &str = r#"{"workspace_root":"/workspace","workspace_members":["p
  "packages":[{"id":"pkg","name":"sample","manifest_path":"/workspace/Cargo.toml",
  "targets":[{"name":"sample","kind":["lib"],"test":true,"doctest":true}]}]}"#;
 const BUILD: &str = concat!(
-    r#"{"reason":"compiler-artifact","package_id":"pkg","target":{"name":"sample","kind":["lib"]},"#,
+    r#"{"reason":"compiler-artifact","package_id":"pkg","#,
+    r#""target":{"name":"sample","kind":["lib"]},"#,
     r#""profile":{"test":true},"executable":"/workspace/test"}"#,
     "\n",
     r#"{"reason":"build-finished","success":true}"#,
