@@ -22,7 +22,7 @@ rejected.
 | [0013](0013-skills-installer-remote-fetch.md) | Agent-skills installer fetches its payload from a GitHub tarball, unverified | Superseded |
 | [0014](0014-structured-error-detail-keys.md) | Structured per-variant detail keys on the `--json` error object | Accepted |
 | [0015](0015-server-errors-are-never-masked.md) | A server error is never masked by an empty result | Accepted |
-| [0016](0016-thread-local-error-redaction-context.md) | Thread-local error-redaction context | Accepted |
+| [0016](0016-thread-local-error-redaction-context.md) | Thread-local error-redaction context | Accepted, partly superseded by [ADR-0180](0180-dispatch-error-snapshot.md) |
 | [0017](0017-post-release-skill-version-update-stays-inline.md) | Post-release skill version updates stay inline | Accepted |
 | [0018](0018-embed-canonical-skills-in-binary.md) | Embed canonical skills and retain standalone fetch | Accepted |
 | [0019](0019-quiet-by-default-unit-test-output.md) | `make test` runs quiet by default; `VERBOSE=1`/`test-verbose` restore full output | Accepted |
