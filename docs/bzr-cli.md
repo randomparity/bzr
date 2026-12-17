@@ -54,10 +54,14 @@ For installation and quick start, see [README.md](../README.md).
 | `--retry <N>` | For cloneable requests in the shared REST and XML-RPC retry loop, retry transient failures up to N times with exponential backoff honoring `Retry-After`. HTTP 429/5xx responses and read timeouts are retried only for safe reads — REST GET/HEAD and the XML-RPC read methods `Bug.get`, `Bug.search`, `Bug.comments`, `Bug.attachments`, `Group.get`, and `Bugzilla.extensions` — because a write may already have been applied. Connect failures may retry any request; a later redirect/auth hop failure does not prove the original write was never received. Default 0 (disabled); max 10. The final response keeps its usual error type and details. |
 | `--progress <FORMAT>` | Emit structured progress events on stderr for long operations. `ndjson` streams newline-delimited JSON (`page`/`batch`/`done`, and `error` on failure) during `bug list`/`search --paginate`, `query run --paginate`, and `bug create`/`update --from-json` array form. stdout is unaffected; absent the flag stderr stays silent (or `-v` logs). Only `ndjson` is supported. Intended for non-verbose runs, since `-v` log lines interleave on the same stream. |
 | `--dry-run` | Preview a supported mutation without writing. Resolves and validates the request without calling the write API. JSON output includes `"action":"dry-run"` and command-specific preview details. Exits 0 on a valid request. See `bzr --help` for the complete list of supported commands, including the `bug external-bug` subcommands. On any other command it exits 7. `bug clone` still reads the source bug to build the preview. |
-| `-y, --yes` | Skip the confirmation prompt for a large batch mutation. A `bug update`/`resolve`/`close`/`reopen` or `attachment upload` targeting more than 10 bugs prompts for confirmation at an interactive terminal; `--yes` bypasses it. Non-interactive runs (piped stdin, agents) never prompt, so this is only needed in an interactive session. |
+| `-y, --yes` | Skip the confirmation prompt for a large batch mutation. A `bug update`/`resolve`/`close`/`reopen` or `attachment upload` targeting more than 10 bugs prompts for confirmation at an interactive terminal; `--yes` bypasses it. Non-interactive batch runs (piped stdin, agents) never prompt. `config migrate-to-keyring` always requires `--yes` or `-y`, in any global-flag placement. |
 | `-v, --verbose` | Increase log verbosity (`-v`=info, `-vv`=debug, `-vvv`=trace; `RUST_LOG` overrides) |
 | `-h, --help` | Print help |
 | `-V, --version` | Print version |
+
+`--server` and `--server-url` conflict across commands even when supplied at different
+subcommand levels. The CLI reports a usage error (exit 2); direct library dispatch
+rejects a constructed conflicting invocation as input validation (exit 7).
 
 `--retry` controls the shared transient-retry loop for REST and XML-RPC calls
 in every API mode, including XML-RPC-only operations such as `bug tag` under
@@ -310,19 +314,22 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   │                 [--groups <G>...] [--flag <F>...] [--clear <FIELD>]
 │   └── delete <NAME>
 ├── query
-│   ├── save <NAME> (--from-url <URL> | [--product <P>...] [--component <C>...] [--status <S>...]
+│   ├── save <NAME> (--from-url <URL> | --search <Q> |
+│   │               [--product <P>...] [--component <C>...] [--status <S>...]
 │   │               [--assignee <A>...] [--creator <C>...] [--priority <P>...] [--severity <S>...]
 │   │               [--resolution <R>...] [--version <V>...] [--op-sys <OS>...] [--platform <P>...]
-│   │               [--whiteboard <W>] [--target-milestone <M>...] [--qa-contact <Q>...] [--url <U>] [--tag <TAG>...]
-│   │               [--search <Q>]) [--limit <N>] [--fields <F>] [--exclude-fields <F>]
+│   │               [--whiteboard <W>] [--target-milestone <M>...] [--qa-contact <Q>...]
+│   │               [--url <U>] [--tag <TAG>...])
+│   │               [--limit <N>] [--fields <F>] [--exclude-fields <F>]
 │   │               [--created-since <D>] [--changed-since <D>] [--sort <FIELD>] [--order asc|desc]
 │   ├── list
 │   ├── show <NAME>
-│   ├── update <NAME> (--from-url <URL> | [--search <Q>] [--product <P>...] [--component <C>...]
+│   ├── update <NAME> (--from-url <URL> |
+│   │                 (--search <Q> | [--product <P>...] [--component <C>...]
 │   │                 [--status <S>...] [--assignee <A>...] [--creator <C>...] [--priority <P>...]
 │   │                 [--severity <S>...] [--resolution <R>...] [--version <V>...] [--op-sys <OS>...]
 │   │                 [--platform <P>...] [--whiteboard <W>...] [--target-milestone <M>...]
-│   │                 [--qa-contact <Q>...] [--url <U>...] [--tag <TAG>...] [--clear <FIELD>])
+│   │                 [--qa-contact <Q>...] [--url <U>...] [--tag <TAG>...]) [--clear <FIELD>])
 │   │                 [--limit <N>] [--fields <F>] [--exclude-fields <F>] [--created-since <D>]
 │   │                 [--changed-since <D>] [--sort <FIELD>] [--order asc|desc]
 │   ├── delete <NAME>
@@ -383,7 +390,7 @@ Filter flags (`--product`, `--component`, `--status`, `--assignee`, `--creator`,
 | `--creator <C>` | No | | Filter by creator login substring (repeatable; `!` prefix excludes substring matches; bare `!` is invalid) |
 | `--priority <P>` | No | | Filter by priority (repeatable; `!` prefix to exclude) |
 | `--severity <S>` | No | | Filter by severity (repeatable; `!` prefix to exclude) |
-| `--id <ID>` | No | | Filter by bug ID (repeatable; `!` negation not supported) |
+| `--id <ID>` | No | | Filter by bug IDs (comma-separated or repeatable; `!` negation not supported) |
 | `--alias <A>` | No | | Filter by bug alias |
 | `--summary <S>` | No | | Substring match on the Summary field (matches all bug states) |
 | `--status-whiteboard-type <TYPE>` | No | | Boolean-chart operator for `--whiteboard`; cannot be combined with a `!`-prefixed value. |
@@ -2439,7 +2446,7 @@ Copy an existing inline or env-backed API key into the OS keychain.
   be shared with other tools. The secret is still stored in the
   keychain so you can later edit `config.toml` manually to switch over.
 
-`--yes` is required to confirm the migration.
+`--yes` (or `-y`) is required to confirm the migration. This global flag may appear before or after the subcommand.
 
 ---
 
@@ -2686,7 +2693,7 @@ bzr query save my-query --from-url "https://bugzilla.example.com/buglist.cgi?pro
 bzr query save recent-firefox --product Firefox --changed-since 2026-04-01
 ```
 
-`--from-url` and manual filter flags (`--search`, `--product`, `--component`, etc.) are mutually exclusive.
+`--from-url`, `--search`, and structured manual filter flags (including `--tag`) are mutually exclusive input modes. Multiple structured filters may be combined. Date overrides remain valid with URL and search modes.
 
 | Option | Required | Description |
 |--------|----------|-------------|
@@ -2768,7 +2775,7 @@ bzr query update firefox-web --from-url "https://bugzilla.example.com/buglist.cg
 |--------|----------|-------------|
 | `<NAME>` | Yes | Query name |
 | `--from-url <URL>` | No | Refresh query from a Bugzilla buglist.cgi URL. Mutually exclusive with `--search`, manual filter flags, and `--clear`. |
-| `--search <Q>` | No | Replace the saved free-text search |
+| `--search <Q>` | No | Replace the saved free-text search. Conflicts with `--from-url` and structured manual filters including `--tag`; date overrides remain valid. |
 | `--limit <N>` | No | Replace the saved limit; with `--from-url`, overrides the URL's `limit=` value |
 | `--fields <F>` | No | Replace the saved field selection; with `--from-url`, stores this selection on the refreshed query |
 | `--exclude-fields <F>` | No | Replace the saved field exclusion; with `--from-url`, stores this exclusion on the refreshed query |
@@ -2823,7 +2830,7 @@ bzr query run recent-firefox --changed-since 2026-05-01
 | `--count` | No | Print only the count of matching bugs — an integer (table) or `{"count": N}` (JSON). Fetches ids only and lifts the row limit, so the count reflects all matches (bounded by the server's max-results setting). Ignores saved and per-run `--fields` and `--limit`; sort settings do not affect the count output. |
 | `--fields <F>` | No | Comma-separated built-in fields or Bugzilla custom fields named `cf_*` requested from the server; in table output, selects which columns to show (in order). Under `--json`, the object contains only the selected fields (gh-style; `id` is included only when requested). |
 | `--exclude-fields <F>` | No | Comma-separated fields dropped from the server request; in table output, removes those columns. Under `--json`, the object omits the dropped fields (including custom `cf_*` fields and `id`, when excluded). |
-| `--server <NAME>` | No | Override the server to run the query against. Takes precedence over the server stored in the saved query. The global `--server` flag takes precedence over this flag. |
+| `--server <NAME>` | No | Use the global server selection to override the server stored in the saved query. May appear before or after the subcommand; omitted selection falls back to the saved server, then the configured default. |
 | `--created-since <DATE>` | No | Override the saved `creation_time` filter for this run. Same accepted forms as [`bzr bug list --created-since`](#date-format). |
 | `--changed-since <DATE>` | No | Override the saved `last_change_time` filter for this run. Same accepted forms as [`bzr bug list --changed-since`](#date-format). |
 

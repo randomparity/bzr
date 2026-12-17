@@ -428,12 +428,11 @@ async fn credential_command_set_show_and_migration_are_passive() {
     let show: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
     assert_eq!(show["data"]["servers"]["work"]["api_key_source"], "command");
     let migration = ConfigAction::MigrateToKeyring {
-        yes: true,
         name: "work".into(),
         service: None,
         account: None,
     };
-    let err = execute(&migration, &ctx, &mut io.writers())
+    let err = execute(&migration, &ctx.with_assume_yes(true), &mut io.writers())
         .await
         .unwrap_err();
     assert!(err.to_string().contains("dynamic api_key_command"));

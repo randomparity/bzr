@@ -21,7 +21,6 @@ pub(super) async fn handle(
         count,
         fields,
         exclude_fields,
-        server: server_override,
         created_since,
         changed_since,
         filters,
@@ -44,7 +43,7 @@ pub(super) async fn handle(
         .ok_or_else(|| crate::commands::runtime::saved::missing("query", name))?;
 
     let run_ctx = ctx.with_server_selection(
-        server_override.as_deref(),
+        None,
         saved.server.as_deref(),
         InferredServer::SavedQuery(name.clone()),
     );

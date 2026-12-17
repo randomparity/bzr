@@ -336,13 +336,13 @@ pub struct Cli {
     ))]
     pub dry_run: bool,
 
-    /// Skip confirmation prompts for large batch mutations.
+    /// Confirm keyring migration or skip large batch confirmation.
     ///
     /// A `bug update` (or `resolve`/`close`/`reopen`) or `attachment upload`
     /// targeting more than 10 bugs prompts for confirmation at an
     /// interactive terminal; `--yes` bypasses that prompt. Non-interactive
-    /// runs (piped stdin, agents) never prompt, so this flag is only needed
-    /// to override an interactive session.
+    /// batch runs (piped stdin, agents) never prompt. Keyring migration always
+    /// requires this flag, including non-interactive runs.
     #[arg(short = 'y', long, global = true)]
     pub yes: bool,
 

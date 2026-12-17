@@ -3047,3 +3047,156 @@ fn parse_bug_update_see_also_add_repeated_flag() {
         _ => panic!("expected Bug Update"),
     }
 }
+
+#[test]
+fn parser_precedence_confirmation() {
+    for flag in ["--yes", "-y"] {
+        for index in 1..=4 {
+            let mut args = vec!["bzr", "config", "migrate-to-keyring", "prod"];
+            args.insert(index, flag);
+            let cli = Cli::try_parse_from(&args).unwrap();
+            assert!(cli.yes, "{args:?}");
+        }
+    }
+}
+
+#[test]
+fn parser_precedence_server() {
+    for index in 1..=4 {
+        let mut args = vec!["bzr", "query", "run", "saved"];
+        args.splice(index..index, ["--server", "prod"]);
+        let cli = Cli::try_parse_from(&args).unwrap();
+        assert_eq!(cli.server.as_deref(), Some("prod"), "{args:?}");
+    }
+    for args in [
+        vec![
+            "bzr",
+            "--server",
+            "prod",
+            "--server-url",
+            "https://example.com",
+            "query",
+            "run",
+            "saved",
+        ],
+        vec![
+            "bzr",
+            "query",
+            "run",
+            "saved",
+            "--server",
+            "prod",
+            "--server-url",
+            "https://example.com",
+        ],
+    ] {
+        let error = Cli::try_parse_from(&args).err().unwrap();
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::ArgumentConflict,
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
+fn parser_precedence_ids() {
+    for ids in [
+        vec!["100,101,102"],
+        vec!["100", "101", "102"],
+        vec!["100,101", "102"],
+    ] {
+        let mut args = vec!["bzr", "bug", "list"];
+        for id in ids {
+            args.extend(["--id", id]);
+        }
+        let cli = Cli::try_parse_from(&args).unwrap();
+        let Commands::Bug {
+            action: BugAction::List(args),
+        } = cli.command
+        else {
+            panic!("expected bug list");
+        };
+        assert_eq!(args.id, [100, 101, 102]);
+    }
+    assert!(Cli::try_parse_from(["bzr", "bug", "list", "--id", "100,bad"]).is_err());
+}
+
+#[test]
+fn parser_precedence_modes() {
+    let flags = [
+        "product",
+        "component",
+        "status",
+        "assignee",
+        "creator",
+        "priority",
+        "severity",
+        "whiteboard",
+        "target-milestone",
+        "version",
+        "op-sys",
+        "platform",
+        "resolution",
+        "qa-contact",
+        "url",
+        "tag",
+    ];
+    for action in ["save", "update"] {
+        for mode in ["--search", "--from-url"] {
+            let value = if mode == "--search" {
+                "crash"
+            } else {
+                "https://example.com/buglist.cgi?product=Test"
+            };
+            for flag in flags {
+                let flag = format!("--{flag}");
+                let args = ["bzr", "query", action, "saved", mode, value, &flag, "test"];
+                let error = Cli::try_parse_from(args).err().unwrap();
+                assert_eq!(
+                    error.kind(),
+                    clap::error::ErrorKind::ArgumentConflict,
+                    "{args:?}"
+                );
+            }
+            assert!(Cli::try_parse_from([
+                "bzr",
+                "query",
+                action,
+                "saved",
+                mode,
+                value,
+                "--created-since",
+                "2026-01-01",
+                "--changed-since",
+                "2026-02-01",
+            ])
+            .is_ok());
+        }
+        let args = [
+            "bzr",
+            "query",
+            action,
+            "saved",
+            "--search",
+            "crash",
+            "--from-url",
+            "https://example.com/buglist.cgi?product=Test",
+        ];
+        assert_eq!(
+            Cli::try_parse_from(args).err().unwrap().kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+        assert!(Cli::try_parse_from([
+            "bzr",
+            "query",
+            action,
+            "saved",
+            "--product",
+            "Test",
+            "--tag",
+            "triage",
+        ])
+        .is_ok());
+    }
+}
