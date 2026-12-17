@@ -3,7 +3,11 @@
 Spec: docs/workflow/specs/2026-12-17-test-runtime-design.md
 ADR: docs/adr/0198-offline-test-runtime-records.md
 Branch: feat/rust-test-runtime-1366; BASE_BRANCH: main.
-Expected implementation size: 900–1500 changed lines, including tests/docs.
+Expected implementation size: 1700–2300 changed lines, including tests/docs.
+The original 900–1500 estimate missed formatted record/discovery/command
+handling and required deterministic failure fixtures. The revised estimate
+passed fresh design review and scope audit before implementation continued;
+scope and the L denominator remain unchanged.
 Fixed design denominator: 1000 changed lines (L), live #1366 scope assessment.
 No deferrals. Cast mode: contracts are tightly coupled, implement sequentially.
 
@@ -12,8 +16,8 @@ No deferrals. Cast mode: contracts are tightly coupled, implement sequentially.
 Add xtask/src/test_runtime/{mod.rs,record.rs,parse.rs} and sibling tests.
 First add Makefile test-runtime-test running `cargo test --locked -p xtask
 test_runtime --quiet`; existing test-one selects only the root package.
-Define serde records Run, Context, Target, Counts and Failure; durations use
-seconds. Add direct existing locked serde and serde_json versions to xtask.
+Define serde records Run, Context, Target and Counts, with nullable failure
+status; durations use seconds. Add existing locked serde/serde_json to xtask.
 Parse Cargo artifacts/metadata and libtest final summaries; identify targets
 by workspace package/kind/name. Validate schemas, samples, counts and ordering.
 
@@ -70,3 +74,15 @@ the reserved temporary environment, one full run at a time. Inspect diff for
 scope/complexity/naming before each logical commit. Independent design review,
 scope audit, branch review, security review and simplification precede delivery.
 Final review covers authored HEAD. No merge; publish green mergeable PR handoff.
+
+## Implementation verification
+
+All four implementation tasks are complete. Focused parser, record, comparison,
+collector, CLI and report tests passed after observed red tests; deliberate
+count-parser and repeated-slowdown mutations failed before restoration.
+A shortened native collection and offline replay exercised the user path.
+The writer/reader regression covers even sample medians at nanosecond precision.
+Canonical setup, lint and check-commit passed. Every complete Bugzilla version
+target passed sequentially after concurrent runs hit the independently
+reproduced VM memory issue tracked in #1387. The sequential run retained all
+cases and used the same binary, with no kernel OOM kills during its interval.
