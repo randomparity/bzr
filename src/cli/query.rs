@@ -6,7 +6,7 @@ use crate::types::bug::Overrides;
 /// Centralized so the mutual-exclusivity lists on `--from-url` / `--search`
 /// stay in sync when a filter flag is added or renamed (rather than
 /// hand-maintaining two literal lists).
-const FILTER_FLAG_ARGS: [&str; 15] = [
+const FILTER_FLAG_ARGS: [&str; 16] = [
     "product",
     "component",
     "status",
@@ -22,6 +22,7 @@ const FILTER_FLAG_ARGS: [&str; 15] = [
     "resolution",
     "qa_contact",
     "url",
+    "tag",
 ];
 
 /// Per-run overrides for the saved-query filters that `query run` supports.
@@ -153,7 +154,7 @@ pub(crate) struct UpdateArgs {
     #[arg(conflicts_with_all = FILTER_FLAG_ARGS)]
     pub from_url: Option<String>,
     /// Replace the free-text search
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = FILTER_FLAG_ARGS)]
     pub search: Option<String>,
     #[command(flatten)]
     pub filters: crate::cli::BugFilterArgs,
@@ -207,9 +208,6 @@ pub(crate) struct RunArgs {
     /// fields (including custom `cf_*` fields and id, if excluded).
     #[arg(long)]
     pub exclude_fields: Option<String>,
-    /// Override the server to run against
-    #[arg(long)]
-    pub server: Option<String>,
     /// Override the saved `creation_time` filter for this run.
     ///
     /// Same accepted forms as `bzr bug list --created-since`.

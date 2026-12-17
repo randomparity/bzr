@@ -151,8 +151,8 @@ async fn dispatch_command(
     w: &mut output::writers::Writers<'_>,
 ) -> error::Result<()> {
     let capabilities = command_capabilities(&cli.command);
-    let ctx = build_command_context(cli, format, capabilities);
     ensure_dispatch_allowed(cli, capabilities)?;
+    let ctx = build_command_context(cli, format, capabilities);
 
     let result = match &cli.command {
         cli::Commands::Auth { action } => commands::auth::execute(action, &ctx, w).await,
@@ -185,6 +185,11 @@ fn ensure_dispatch_allowed(
     cli: &cli::Cli,
     capabilities: commands::runtime::invocation::CommandCapabilities,
 ) -> error::Result<()> {
+    if cli.server.is_some() && cli.server_url.is_some() {
+        return Err(error::BzrError::input(
+            "--server cannot be used with --server-url".into(),
+        ));
+    }
     ensure_dry_run_supported(cli, capabilities)
 }
 

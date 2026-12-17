@@ -492,22 +492,16 @@ fn parse_config_unset_keyring_binds_name() {
 }
 
 #[test]
-fn parse_config_migrate_to_keyring_requires_yes_flag_mapping() {
-    match config_action(&["bzr", "config", "migrate-to-keyring", "prod", "--yes"]) {
-        ConfigAction::MigrateToKeyring { name, yes, .. } => {
-            assert_eq!(name, "prod");
-            assert!(yes);
-        }
-        _ => panic!("expected MigrateToKeyring"),
-    }
-}
-
-#[test]
 fn parse_config_migrate_to_keyring_defaults_yes_false() {
-    match config_action(&["bzr", "config", "migrate-to-keyring", "prod"]) {
-        ConfigAction::MigrateToKeyring { yes, .. } => assert!(!yes),
-        _ => panic!("expected MigrateToKeyring"),
-    }
+    let cli = Cli::try_parse_from(["bzr", "config", "migrate-to-keyring", "prod"]).unwrap();
+    assert!(!cli.yes);
+    let Commands::Config {
+        action: ConfigAction::MigrateToKeyring { name, .. },
+    } = cli.command
+    else {
+        panic!("expected migration");
+    };
+    assert_eq!(name, "prod");
 }
 
 #[test]

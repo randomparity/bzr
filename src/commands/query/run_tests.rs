@@ -91,7 +91,6 @@ fn run_action(name: &str) -> QueryAction {
         limit: None,
         fields: None,
         exclude_fields: None,
-        server: None,
         created_since: None,
         changed_since: None,
         filters: QueryRunFilterArgs {
@@ -318,7 +317,6 @@ async fn query_run_count_rejects_offset_and_paginate() {
             limit: None,
             fields: None,
             exclude_fields: None,
-            server: None,
             created_since: None,
             changed_since: None,
             filters: QueryRunFilterArgs::default(),
@@ -471,7 +469,6 @@ async fn query_run_with_limit_override() {
         limit: Some(5),
         fields: None,
         exclude_fields: None,
-        server: None,
         created_since: None,
         changed_since: None,
         filters: QueryRunFilterArgs {
@@ -561,7 +558,6 @@ async fn query_run_applies_field_overrides() {
         limit: None,
         fields: Some("id,summary".into()),
         exclude_fields: Some("comments".into()),
-        server: None,
         created_since: None,
         changed_since: None,
         filters: QueryRunFilterArgs {
@@ -650,7 +646,6 @@ async fn query_run_with_server_override() {
         limit: None,
         fields: None,
         exclude_fields: None,
-        server: Some("test".into()),
         created_since: None,
         changed_since: None,
         filters: QueryRunFilterArgs {
@@ -668,8 +663,12 @@ async fn query_run_with_server_override() {
     let mut __io_a16 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &run_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &crate::commands::runtime::invocation::CommandContext::new(
+            Some("test"),
+            OutputFormat::Json,
+            None,
+        )
+        .with_config_path_override(Some(config_path.clone())),
         &mut __io_a16.writers(),
     )
     .await;
@@ -708,7 +707,6 @@ async fn query_run_rejects_malformed_created_since_override() {
         limit: None,
         fields: None,
         exclude_fields: None,
-        server: None,
         created_since: Some("not-a-date".into()),
         changed_since: None,
         filters: QueryRunFilterArgs {
@@ -800,7 +798,6 @@ async fn query_run_overrides_replace_saved_field_filters() {
         limit: None,
         fields: None,
         exclude_fields: None,
-        server: None,
         created_since: None,
         changed_since: None,
         filters: QueryRunFilterArgs {
@@ -1036,6 +1033,39 @@ async fn query_run_applies_default_order_even_when_raw_params_present() {
         .await;
 
     run_q(&run_action("raw-param-test"), &config_path)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn query_run_saved_server_overrides_default() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    run_q(
+        &product_save_action("saved-server", "TestProduct", 1),
+        &config_path,
+    )
+    .await
+    .unwrap();
+    update_config_at(&config_path, |config| {
+        config.queries.get_mut("saved-server").unwrap().server = Some("test".into());
+        config.servers.insert(
+            "wrong".into(),
+            crate::config::ServerConfig {
+                url: "http://127.0.0.1:1".into(),
+                ..crate::config::ServerConfig::default()
+            },
+        );
+        config.default_server = Some("wrong".into());
+        Ok(())
+    })
+    .unwrap();
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs": []})))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    run_q(&run_action("saved-server"), &config_path)
         .await
         .unwrap();
 }

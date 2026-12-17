@@ -147,3 +147,53 @@ run_bzr query delete weekly-status-fixture
 [[ "$BZR_EXIT" -eq 0 ]] || test_fail "weekly-status fixture query cleanup failed"
 
 echo ""
+
+_parser_query_dates() {
+  local action mode value created changed
+  for mode in --search --from-url; do
+    value='Bug one'
+    [[ $mode != --from-url ]] || value="$BZ_URL/buglist.cgi?product=FuncTestProd"
+    for action in save update; do
+      created=2020-01-01
+      changed=2021-01-01
+      if [[ $action == update ]]; then
+        created=2022-01-01
+        changed=2023-01-01
+      fi
+      run_bzr query "$action" parser-dates "$mode" "$value" \
+        --created-since "$created" --changed-since "$changed"
+      assert_success || return 1
+      run_bzr query show parser-dates
+      assert_success && assert_json '.creation_time' "${created}T00:00:00Z" &&
+        assert_json '.last_change_time' "${changed}T00:00:00Z" || return 1
+    done
+  done
+  run_bzr query delete parser-dates
+  assert_success
+}
+test_begin "parser-query-dates-remain-modifiers" "search and URL modes retain date modifiers on save and update"
+if _parser_query_dates; then test_pass; fi
+unset -f _parser_query_dates
+
+_parser_query_server_selection() {
+  local config="$FUNC_CONFIG_DIR/parser-server.toml"
+  run_bzr --config "$config" config set-server selected --url "$BZ_URL"
+  assert_success || return 1
+  run_bzr --config "$config" query save parser-server --from-url "$BZ_URL/buglist.cgi?product=FuncTestProd" --limit 1
+  assert_success || return 1
+  run_bzr --config "$config" config set-server wrong --url http://127.0.0.1:1
+  assert_success || return 1
+  run_bzr --config "$config" config set-default wrong
+  assert_success || return 1
+  run_bzr --config "$config" query run parser-server
+  assert_success && assert_json_array_length '.' 1 || return 1
+  run_bzr --config "$config" --server missing query run parser-server
+  assert_exit_code 3 && assert_stderr_contains 'missing' || return 1
+  run_bzr --config "$config" query run parser-server --server missing
+  assert_exit_code 3 && assert_stderr_contains 'missing' || return 1
+  run_bzr --config "$config" query run parser-server --server selected
+  assert_success && assert_json_array_length '.' 1
+}
+test_begin "parser-query-global-server-and-fallback" "query run honors global selection over saved server and saved server over default"
+if _parser_query_server_selection; then test_pass; fi
+unset -f _parser_query_server_selection

@@ -840,3 +840,15 @@ if assert_exit_code 7; then test_pass; fi
 rm -f "$EDITOR_SCRIPT"
 
 echo ""
+
+test_begin "bug-list-id-comma-public" "comma and mixed ID syntax returns the requested public bugs without credentials"
+if [[ -n "$BUG1" && -n "$BUG2" ]]; then
+  run_bzr --server-url "$BZ_URL" bug list --id "$BUG1,$BUG2"
+  if assert_success && assert_json_array_length '.' 2; then
+    run_bzr --server-url "$BZ_URL" bug list --id "$BUG1" --id "$BUG2"
+    if assert_success && assert_json_array_length '.' 2; then
+      run_bzr --server-url "$BZ_URL" bug list --id "$BUG1,$BUG2" --id "$BUG1"
+      if assert_success && assert_json_array_length '.' 2; then test_pass; fi
+    fi
+  fi
+else test_skip "no BUG1/BUG2"; fi

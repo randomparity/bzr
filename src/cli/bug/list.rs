@@ -70,8 +70,8 @@ pub(crate) struct ListArgs {
     pub actor_filters: BugActorFilterArgs,
     #[command(flatten)]
     pub match_types: MatchTypeArgs,
-    /// Filter by bug IDs
-    #[arg(long)]
+    /// Filter by bug IDs (comma-separated or repeatable)
+    #[arg(long, value_delimiter = ',')]
     pub id: Vec<u64>,
     /// Filter by alias
     #[arg(long)]
