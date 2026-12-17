@@ -10,9 +10,9 @@ cp "$root/tests/functional/"{setup-bugzilla,container-env}.sh \
 cat >"$workspace/bin/podman" <<'STUB'
 #!/bin/bash
 set -euo pipefail
+printf '%s\n' "$@" >>"$STOP_TRACE"
 case "$1" in
 rm)
-  printf 'rm\n%s\n%s\n' "$2" "$3" >>"$STOP_TRACE"
   [[ $2 == -f && $3 == "$BZR_FUNC_CONTAINER" ]]
   [[ $CASE == removed || $CASE == removed-list-failure ]] && exit 0
   exit 125
@@ -20,7 +20,6 @@ rm)
 container) exit 125 ;;
 version) exit 0 ;;
 ps)
-  printf 'ps\n%s\n%s\n%s\n' "$2" "$3" "$4" >>"$STOP_TRACE"
   [[ $# == 4 && $2 == -a && $3 == --format && $4 == '{{.Names}}' ]]
   case "$CASE" in
   list-failure|removed-list-failure) exit 125 ;;
