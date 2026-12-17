@@ -71,16 +71,18 @@ pub(crate) struct ViewArgs {
     /// security) — those always bail.
     #[arg(long)]
     pub permissive: bool,
-    /// Open the bug's web page in the default browser instead of
-    /// printing its record.
+    /// Return web URLs, or open them in a browser in table mode.
     ///
-    /// Resolves the active server's base URL and opens
-    /// `show_bug.cgi?id=<ID>` for each ID given. No network call
-    /// or authentication is needed. When stdout is not a terminal,
-    /// or there is no display (headless / SSH without X), the URL is
-    /// printed to stdout and the command exits 0 instead of opening
-    /// a browser — which keeps it safe for scripts and pipes.
-    /// With `--quiet`, the URL is resolved silently and the browser stays closed.
+    /// Resolves `show_bug.cgi?id=<ID>` from local config for each ID;
+    /// no network call or authentication is needed. JSON returns a
+    /// versioned data array of {id,url} records, even for one ID.
+    /// NDJSON returns one record per line. These formats never open
+    /// a browser, including when stdout is a terminal.
+    /// In table mode, URLs open in the default browser when stdout is
+    /// a terminal and a display is available; otherwise plain URL lines
+    /// are printed. Piped stdout defaults to JSON; use `--output table`
+    /// for plain lines. Read URLs with `.data[].url` (JSON) or `.url` (NDJSON).
+    /// With `--quiet`, output is suppressed and the browser stays closed.
     /// `--fields` and `--permissive` are ignored with `--web`.
     #[arg(long)]
     pub web: bool,
