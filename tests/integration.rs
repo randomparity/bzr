@@ -3332,8 +3332,8 @@ async fn saved_search_machine_cli() {
     }
 }
 
-#[tokio::test]
-async fn web_machine_cli() {
+#[test]
+fn web_machine_cli() {
     let tmp = tempfile::TempDir::new().unwrap();
     let config = write_config_to(
         &tmp,
