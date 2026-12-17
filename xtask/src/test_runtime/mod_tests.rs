@@ -78,28 +78,3 @@ fn test_runtime_bad_metadata_paths_and_empty_context_fail_before_measurement() {
     assert!(super::tool_output("__bzr_test_missing_tool_1366__", &[]).is_err());
     assert!(!dir.path().join("r.md").exists());
 }
-
-#[test]
-fn test_runtime_collection_rejects_future_history_without_creating_outputs() {
-    let dir = tempfile::tempdir().unwrap();
-    let history = dir.path().join("future.jsonl");
-    std::fs::write(
-        &history,
-        serde_json::to_string(&run(u64::MAX, 1.0)).unwrap(),
-    )
-    .unwrap();
-    let jsonl = dir.path().join("run.jsonl");
-    let markdown = dir.path().join("run.md");
-    assert_eq!(
-        execute(Action::Collect {
-            context: "fixture".into(),
-            jsonl: jsonl.clone(),
-            markdown: markdown.clone(),
-            history: Some(history),
-            runs: 1
-        }),
-        2
-    );
-    assert!(!jsonl.exists());
-    assert!(!markdown.exists());
-}

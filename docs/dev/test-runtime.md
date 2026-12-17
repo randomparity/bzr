@@ -5,6 +5,9 @@ test-executable execution. It requires the repository's Rust 1.89 toolchain,
 cached Cargo dependencies, and the normal `make setup` prerequisites. It does
 not fetch dependencies during collection or schedule/publish measurements.
 
+A prebuilt collector belongs to the checkout that compiled it. Collection rejects
+another checkout before creating outputs; rebuild xtask in the desired checkout.
+
 From the workspace root, select fresh output files in an existing directory:
 
 ```sh

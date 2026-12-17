@@ -72,15 +72,13 @@ fn execute_checked(action: Action) -> Result<Outcome> {
                 !context.trim().is_empty(),
                 "empty context; supply a stable runner label"
             );
+            let root = collection_root()?;
             let history = load_history(history.as_deref())?;
             let mut record = new_run(context, usize::from(runs))?;
             record::validate_history(&history, record.timestamp_ms)?;
             let mut json = fresh_output(&jsonl)?;
             let mut report = fresh_output(&markdown)?;
-            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .context("missing workspace root")?;
-            if let Err(error) = collect::measure(&mut collect::NativeRunner, &mut record, root) {
+            if let Err(error) = collect::measure(&mut collect::NativeRunner, &mut record, &root) {
                 record.failure = Some(format!("{error:#}"));
             }
             record.validate()?;
@@ -110,6 +108,23 @@ fn execute_checked(action: Action) -> Result<Outcome> {
             Ok(summary.outcome)
         }
     }
+}
+
+fn collection_root() -> Result<PathBuf> {
+    let compiled = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .context("missing workspace root; rebuild xtask")?
+        .canonicalize()
+        .context("locate the workspace that built xtask; rebuild xtask")?;
+    let invocation = std::env::current_dir()
+        .context("read invocation directory")?
+        .canonicalize()
+        .context("resolve invocation directory")?;
+    ensure!(
+        invocation == compiled,
+        "run collect from the workspace that built this xtask; rebuild xtask for another checkout"
+    );
+    Ok(compiled)
 }
 
 fn load_records(path: &Path) -> Result<Vec<Run>> {
