@@ -11,8 +11,10 @@ Exclusions/owners: Empty; narrowed from issue: none. Complexity M; fixed denomin
 
 ## Architecture and scope
 Command orchestration keeps ownership of writes; resource output types keep serialization.
-No ownership transition or caller migration is needed. Reuse `SubStepFailure` and
-`CompoundCreateResult` for clone. Introduce sibling `CompoundUpdateResult` with
+No ownership transition or internal Rust caller migration is needed. Strict clone readers
+select `compound-create-result` on exit 11 and `action-result` on full success.
+Reuse `SubStepFailure` and `CompoundCreateResult` for clone.
+Introduce sibling `CompoundUpdateResult` with
 `resource`, `action`, `id`, and `failed`; its constructor fixes bug/updated values.
 Single update first performs its existing update. A subsequent tag lookup or tag PUT failure
 warns on stderr, emits the ID and `SubStepFailure::comment_tags(error)` on stdout through

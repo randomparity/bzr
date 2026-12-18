@@ -135,8 +135,9 @@ Ok(())
    pass a unique --summary marker; assert11, ID/step/error and warning, then query that exact
    summary and assert the matching ID list equals the one reported ID. Read bug and comments
    to prove the created bug persists,
-   copied description and absent back-reference. Drop the trigger through an EXIT cleanup trap
-   and explicitly after the probe, propagating cleanup failures. Run full-success controls after
+   explicit description persisted once and absent back-reference. Drop the trigger through an
+   EXIT cleanup trap and explicitly after the probe, propagating cleanup failures.
+   Run full-success controls after
    cleanup. Preserve harness-owned cleanup and remove only owned temporary fixture files.
 4. Update the two harness skip totals7→11 and their comment; run the focused harness guard
    and make lint, requiring green before commit. Update CLI clone recovery text; run focused
