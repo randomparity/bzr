@@ -117,6 +117,7 @@ cat >"$workspace/scan-test.sh" <<'STUB'
 #!/bin/bash
 set -euo pipefail
 source "$1"
+err() { builtin printf '%s\n' "$*"; }
 podman() {
   case "$1" in
   rm) return 125 ;;
@@ -141,7 +142,7 @@ for operation in cmd_stop cmd_reset; do
     echo "$operation: scan setup exhaustion reported success or restarted" >&2
     exit 1
   fi
-  grep -Fq 'survived removal' "$workspace/scan-err"
+  grep -Fq 'survived removal' "$workspace/scan-out"
 done
 mkdir "$workspace/unsafe:path"
 if /usr/bin/env -i PATH=/usr/bin:/bin TMPDIR="$workspace/unsafe:path" \
