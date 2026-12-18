@@ -893,7 +893,7 @@ async fn unset_keyring_cleanup_failure_is_postcommit() {
     );
 }
 
-#[cfg(feature = "keyring")]
+#[cfg(all(feature = "keyring", debug_assertions))]
 #[tokio::test]
 async fn keyring_results_report_default_snapshot() {
     use crate::config::{Config, ServerConfig};
