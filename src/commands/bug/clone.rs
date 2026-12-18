@@ -4,6 +4,7 @@ use crate::commands::runtime::input::flags::parse_flags;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::error::Result;
 use crate::output::escape_terminal_controls;
+use crate::output::resources::bug::{CompoundCreateResult, SubStepFailure};
 use crate::output::result_types::{write_result, ActionResult, DryRunResult, ResourceKind};
 use crate::output::writers::Writers;
 use crate::types::bug::CreateBugParams;
@@ -95,13 +96,9 @@ pub(super) async fn handle(
 
     let new_id = client.create_bug(&params).await?;
 
-    // The bug was created successfully — that is the clone operation. The
-    // "Cloned from" back-reference comment is supplementary, so a failure
-    // posting it must not hide the new bug ID (otherwise the user can't tell
-    // the clone succeeded and may re-clone, creating a duplicate). Warn and
-    // surface the partial failure via the shared exit-11 path (TD-006) rather
-    // than rolling back or silently exiting 0.
-    let mut comment_failed = false;
+    // Preserve the recovery ID if the supplementary comment fails, so a caller
+    // can finish that step without cloning again and creating a duplicate.
+    let mut failures = Vec::new();
     if !*no_comment {
         let params = AddCommentParams {
             text: format!("Cloned from bug #{}", source.id),
@@ -115,17 +112,38 @@ pub(super) async fn handle(
                 source.id,
                 escape_terminal_controls(&e.to_string())
             );
-            comment_failed = true;
+            failures.push(SubStepFailure::comment(e.to_string()));
         }
     }
 
+    write_clone_result(source.id, new_id, failures, format, w)
+}
+
+fn write_clone_result(
+    source_id: u64,
+    new_id: u64,
+    failures: Vec<SubStepFailure>,
+    format: OutputFormat,
+    w: &mut Writers<'_>,
+) -> Result<()> {
+    let message = format!("Cloned bug #{source_id} → #{new_id}");
+    if !failures.is_empty() {
+        let failed_count = failures.len();
+        write_result(
+            &CompoundCreateResult::new(new_id, failures),
+            &message,
+            format,
+            w.out,
+        );
+        return crate::commands::runtime::mutation::ensure_batch_complete(1, failed_count);
+    }
     write_result(
         &ActionResult::created(new_id, ResourceKind::Bug),
-        &format!("Cloned bug #{} → #{new_id}", source.id),
+        &message,
         format,
         w.out,
     );
-    crate::commands::runtime::mutation::ensure_batch_complete(1, usize::from(comment_failed))
+    Ok(())
 }
 
 async fn resolve_source_description(

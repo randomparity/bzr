@@ -83,6 +83,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../schemas/compound-create-result.json"),
     ),
     (
+        "compound-update-result",
+        include_str!("../../schemas/compound-update-result.json"),
+    ),
+    (
         "config-result",
         include_str!("../../schemas/config-result.json"),
     ),

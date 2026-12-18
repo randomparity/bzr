@@ -29,7 +29,7 @@ use crate::output::resources::attachment::{
 };
 use crate::output::resources::bug::{
     BatchCreateResult, BatchFailure, BatchResult, BugViewFailure, CompoundCreateResult,
-    CreateFailure, MultiBugViewResult, SubStepFailure,
+    CompoundUpdateResult, CreateFailure, MultiBugViewResult, SubStepFailure,
 };
 use crate::output::resources::comment::{SearchResult, TagResult};
 use crate::output::resources::config::ConfigResult;
@@ -1111,7 +1111,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.2");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.3");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -1717,5 +1717,29 @@ fn bug_web_url_schema() {
             !schema_accepts("bug-web-url", &invalid),
             "accepted {invalid}"
         );
+    }
+}
+
+#[test]
+fn compound_update_result_schema_rejects_invalid_recovery() {
+    let valid = json!({"resource":"bug","action":"updated","id":42,
+        "failed":[{"step":"comment_tags","error":"tag rejected"}]});
+    assert_conforms("compound-update-result", &valid);
+    assert_conforms(
+        "compound-update-result",
+        &to_value(&CompoundUpdateResult::new(
+            42,
+            vec![SubStepFailure::comment_tags("tag rejected")],
+        )),
+    );
+    let schema = schema_for("compound-update-result");
+    for invalid in [
+        json!({"resource":"bug","action":"updated","failed":[{"step":"comment_tags","error":"x"}]}),
+        json!({"resource":"bug","action":"updated","id":42,"failed":[]}),
+        json!({"resource":"bug","action":"updated","id":"42","failed":[{"step":"comment_tags","error":"x"}]}),
+        json!({"resource":"bug","action":"updated","id":42,"failed":[{"step":"comment","error":"x"}]}),
+        json!({"resource":"bug","action":"updated","id":42,"failed":[{"step":"comment_tags"}]}),
+    ] {
+        assert!(!accepts(&schema, &invalid), "accepted {invalid}");
     }
 }
