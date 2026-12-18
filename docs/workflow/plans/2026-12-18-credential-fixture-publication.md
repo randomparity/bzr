@@ -1,6 +1,6 @@
 # Credential fixture publication implementation
 
-Expected implementation size: 230–290 changed lines (M).
+Expected implementation size: 320–350 changed lines (M).
 Fixed denominator: 250 from live #1395 assessment in scope q1395-e00a87c3.
 BASE_BRANCH: main. One Cast unit; no parallel implementation.
 
@@ -169,8 +169,12 @@ publish_helper(destination, bytes, after_open);
 ```
 
 Keep `fs::set_permissions(destination, permissions.clone()).unwrap()` afterward.
-The size estimate increased because responsive privacy, release-status and diagnostic tests add
-bounded fixture code; the assessment and fixed M250 denominator stay unchanged.
+The implemented file map is unchanged: only `tests/credential_command.rs`, with 322 added and
+6 deleted lines (328 changed). Rustfmt expansion of the plan’s compact code and required lint
+corrections to error handling explain the earlier 230–290 underestimate. Every changed contract
+still maps to this task’s reviewed verification inventory. No component or criterion was added;
+the assessment and fixed M250 denominator stay unchanged. Forge’s discrepancy route requires
+reviewing this corrected estimate with the same complete design set before task completion.
 Add this complete publication implementation (`helper_name` appears only once):
 
 ```rust

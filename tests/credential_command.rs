@@ -25,14 +25,11 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = tempfile::tempdir().unwrap();
+        let root = fixture_root();
         let standard = root.path().join("bzr/config.toml");
         std::fs::create_dir(standard.parent().unwrap()).unwrap();
         let marker = root.path().join("calls");
-        let helper = root.path().join(format!(
-            "bzr-credential-fixture{}",
-            std::env::consts::EXE_SUFFIX
-        ));
+        let helper = root.path().join(helper_name());
         write_helper(&helper);
         Self {
             root,
@@ -79,6 +76,10 @@ impl Fixture {
 }
 
 fn write_helper(destination: &Path) {
+    write_helper_after_open(destination, || {});
+}
+
+fn write_helper_after_open(destination: &Path, after_open: impl FnOnce()) {
     static BINARY: OnceLock<(Vec<u8>, fs::Permissions)> = OnceLock::new();
 
     let (bytes, permissions) = BINARY.get_or_init(|| {
@@ -106,8 +107,323 @@ fn write_helper(destination: &Path) {
         (bytes, permissions)
     });
 
-    fs::write(destination, bytes).unwrap();
+    publish_helper(destination, bytes, after_open);
     fs::set_permissions(destination, permissions.clone()).unwrap();
+}
+
+fn fixture_root() -> tempfile::TempDir {
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    builder.tempdir().unwrap()
+}
+
+const COPY_DIRECTORY_ENV: &str = "BZR_TEST_CREDENTIAL_COPY_DIRECTORY";
+const COPY_READY: &str = "BZR_CREDENTIAL_COPY_WRITER_READY";
+
+fn helper_name() -> String {
+    format!("bzr-credential-fixture{}", std::env::consts::EXE_SUFFIX)
+}
+
+struct CopyWorker(std::process::Child);
+
+impl Drop for CopyWorker {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn publish_helper(destination: &Path, bytes: &[u8], after_open: impl FnOnce()) {
+    use std::io::{BufRead as _, Write as _};
+    use std::process::Stdio;
+
+    assert_eq!(destination.file_name().unwrap(), helper_name().as_str());
+    let mut worker = CopyWorker(
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "credential_fixture_copy_worker",
+                "--quiet",
+                "--nocapture",
+            ])
+            .env(COPY_DIRECTORY_ENV, destination.parent().unwrap())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    worker
+        .0
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(&u64::try_from(bytes.len()).unwrap().to_le_bytes())
+        .unwrap();
+    let mut output = std::io::BufReader::new(worker.0.stdout.take().unwrap());
+    loop {
+        let mut line = String::new();
+        assert_ne!(
+            output.read_line(&mut line).unwrap(),
+            0,
+            "publish helper {}: copy worker exited before ready; inspect worker error",
+            destination.display()
+        );
+        if line.trim_end() == COPY_READY {
+            break;
+        }
+    }
+    after_open();
+    worker.0.stdin.take().unwrap().write_all(bytes).unwrap();
+    let status = worker.0.wait().unwrap();
+    assert!(
+        status.success(),
+        "publish helper {}: {status}",
+        destination.display()
+    );
+}
+
+fn fixture_copy_error(
+    operation: &str,
+    destination: &Path,
+    error: &std::io::Error,
+) -> std::io::Error {
+    std::io::Error::new(
+        error.kind(),
+        format!(
+            "{operation} fixture executable {}: {error}; use a fresh private fixture directory",
+            destination.display()
+        ),
+    )
+}
+
+#[test]
+fn credential_fixture_copy_worker() -> std::io::Result<()> {
+    use std::io::{Read as _, Write as _};
+
+    let Some(directory) = std::env::var_os(COPY_DIRECTORY_ENV) else {
+        return Ok(());
+    };
+    let directory = Path::new(&directory);
+    let destination = directory.join(helper_name());
+    let context =
+        |operation, error: std::io::Error| fixture_copy_error(operation, &destination, &error);
+    let metadata = fs::symlink_metadata(directory).map_err(|e| context("inspect directory", e))?;
+    if !metadata.is_dir() {
+        return Err(context(
+            "inspect directory for",
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "fixture copy directory must be a directory",
+            ),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        if metadata.permissions().mode() & 0o077 != 0 {
+            return Err(context(
+                "inspect directory for",
+                std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "fixture directory must be private",
+                ),
+            ));
+        }
+    }
+    let mut input = std::io::stdin().lock();
+    let mut length = [0; 8];
+    input
+        .read_exact(&mut length)
+        .map_err(|e| context("read payload length for", e))?;
+    let length = u64::from_le_bytes(length);
+    let mut writer = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&destination)
+        .map_err(|e| context("create", e))?;
+    {
+        let mut output = std::io::stdout().lock();
+        writeln!(output, "\n{COPY_READY}").map_err(|e| context("signal ready for", e))?;
+        output
+            .flush()
+            .map_err(|e| context("flush readiness for", e))?;
+    }
+    let copied =
+        std::io::copy(&mut input.take(length), &mut writer).map_err(|e| context("copy", e))?;
+    if copied != length {
+        return Err(context(
+            "copy",
+            std::io::Error::from(std::io::ErrorKind::UnexpectedEof),
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn credential_fixture_copy_worker_refuses_existing_destination() {
+    use std::io::{Read as _, Write as _};
+    use std::process::Stdio;
+
+    let root = fixture_root();
+    let destination = root.path().join(helper_name());
+    fs::write(&destination, b"sentinel").unwrap();
+    let mut worker = CopyWorker(
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "credential_fixture_copy_worker",
+                "--quiet",
+                "--nocapture",
+            ])
+            .env(COPY_DIRECTORY_ENV, root.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    worker
+        .0
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(&0_u64.to_le_bytes())
+        .unwrap();
+    assert!(!worker.0.wait().unwrap().success());
+    let mut diagnostic = String::new();
+    worker
+        .0
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut diagnostic)
+        .unwrap();
+    worker
+        .0
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut diagnostic)
+        .unwrap();
+    assert!(
+        diagnostic.contains("create fixture executable"),
+        "{diagnostic}"
+    );
+    assert!(
+        diagnostic.contains(&destination.display().to_string().escape_debug().to_string()),
+        "{diagnostic}"
+    );
+    assert_eq!(fs::read(&destination).unwrap(), b"sentinel");
+}
+
+#[cfg(target_os = "linux")]
+struct HeldFork {
+    pid: libc::pid_t,
+    release: Option<std::os::unix::net::UnixStream>,
+}
+
+#[cfg(target_os = "linux")]
+impl HeldFork {
+    fn new(timeout_ms: i32) -> Self {
+        use std::os::fd::AsRawFd as _;
+        let (reader, writer) = std::os::unix::net::UnixStream::pair().unwrap();
+        let reader_fd = reader.as_raw_fd();
+        let writer_fd = writer.as_raw_fd();
+        // SAFETY: the child uses only close, poll and _exit; it runs no Rust cleanup.
+        let pid = unsafe { libc::fork() };
+        assert!(
+            pid >= 0,
+            "fork held sibling: {}",
+            std::io::Error::last_os_error()
+        );
+        if pid == 0 {
+            // SAFETY: these descriptors are live across fork; poll is bounded and writable.
+            unsafe {
+                libc::close(writer_fd);
+                let mut descriptor = libc::pollfd {
+                    fd: reader_fd,
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                let ready = libc::poll(&raw mut descriptor, 1, timeout_ms);
+                let released = ready > 0 && descriptor.revents & libc::POLLHUP != 0;
+                libc::_exit(i32::from(!released));
+            }
+        }
+        drop(reader);
+        Self {
+            pid,
+            release: Some(writer),
+        }
+    }
+
+    fn reap(&mut self) -> std::io::Result<i32> {
+        loop {
+            let mut status = 0;
+            // SAFETY: pid is our unreaped child; status is writable.
+            if unsafe { libc::waitpid(self.pid, &raw mut status, 0) } == self.pid {
+                self.pid = 0;
+                return Ok(status);
+            }
+            let error = std::io::Error::last_os_error();
+            if error.kind() != std::io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+    }
+
+    fn release(mut self) -> i32 {
+        drop(self.release.take());
+        self.reap().unwrap()
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for HeldFork {
+    fn drop(&mut self) {
+        drop(self.release.take());
+        if self.pid != 0 {
+            let _ = self.reap();
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn credential_fixture_held_fork_timeout_is_failure() {
+    let mut sibling = HeldFork::new(0);
+    assert_ne!(sibling.reap().unwrap(), 0);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn credential_fixture_publication_survives_overlapping_fork() {
+    let root = fixture_root();
+    let helper = root.path().join(helper_name());
+    let marker = root.path().join("calls");
+    let mut sibling = None;
+    write_helper_after_open(&helper, || sibling = Some(HeldFork::new(30_000)));
+    let output = Command::new(&helper)
+        .arg("ok")
+        .arg(&marker)
+        .args(["two words", "--flag", "", "$literal"])
+        .output();
+    assert_eq!(
+        sibling.take().unwrap().release(),
+        0,
+        "held fork did not observe EOF release"
+    );
+    let output = output.unwrap();
+    assert!(output.status.success());
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "run\n");
+    assert_eq!(SUCCESSFUL_HELPER_BUILDS.load(Ordering::Relaxed), 1);
+    let root_path = root.path().to_owned();
+    root.close().unwrap();
+    assert!(!root_path.try_exists().unwrap());
 }
 
 #[test]
