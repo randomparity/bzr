@@ -40,7 +40,9 @@ json-recipes references. Preserve the historical 4.0.2 --web compatibility note.
 4. Primary failures produce no successful result; full successes have no failed field.
 5. Unit, dispatch integration and real functional tests prove payloads, streams, exit status,
    schema validity and exactly one primary write. Real readback proves the primary mutation
-   and existing comment persist despite follow-up failure; failed follow-ups are absent.
+   and existing comment persist despite follow-up failure. The rejected clone back-reference
+   is absent. Tag presence may reflect the primary update's hint and does not prove that
+   the separate tagging follow-up succeeded (Decision 86).
 
 ## Global Constraints
 Rust 1.89.0 MSRV. No new dependencies, flags, persistence formats, or runtime threading.
@@ -66,10 +68,20 @@ Schema tests serialize the actual new type and reject missing/wrong fields, unkn
 and an empty failed array; the new array requires minItems 1.
 Dispatch tests parse CLI arguments and capture separate streams; the functional phase drives
 the real binary against supported containers and reads back the committed writes.
-For update, an overlength tag triggers the real server rejection after update. For clone,
+For update, use a valid tag and the unchanged retry-status-proxy.py configured for
+GET /rest/bug/<id>/comment. It forwards the real primary update and injects one HTTP429
+after a successful comment lookup. With --retry 0, the lookup error reaches the recovery
+branch without a second lookup. Require the helper's counts file to contain exactly [200],
+the stdout failed entry to identify comment_tags/429, and the primary field and one marked
+comment to persist when read directly from Bugzilla after stopping the proxy. Do not assert
+tag absence: Bugzilla5.3 can apply the primary tag hint. The old overlength-tag fixture
+fails during the primary update there and cannot establish this follow-up contract.
+For clone,
 a temporary database fixture trigger rejects only its exact back-reference text, allowing
 normal bug creation and source reads. Give the clone a unique summary and require its query
 results to contain exactly the reported ID, independent of per-ID readback.
-Drop the trigger on normal and early exits. This uses
-the existing container SQL helper rather than a new proxy or production interface.
+Drop the trigger on normal and early exits. Reuse the existing container SQL and HTTP
+fixture helpers without editing them or adding a product interface. The temporary proxy
+uses a loopback ephemeral port, bounded readiness and owned-process reaping on normal and
+early exits, following phase17c and stop_fixture_process; preserve phase_cleanup.
 VM and independent review start only with campaign capacity grants. No PR before green live tests.

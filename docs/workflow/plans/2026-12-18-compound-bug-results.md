@@ -29,6 +29,8 @@ Use Writers, sibling tests, existing client policy and JSON envelope version 4.0
   src/commands/schema.rs and schema_tests.rs: own publication, description and drift assertions.
 - tests/integration.rs: exercise CLI dispatch across the two recovery contracts.
 - tests/functional/phases/10-bug-clone.sh: real partial-write fixtures and readback of both paths.
+  Decision 86 reuses unchanged tests/functional/retry-status-proxy.py and existing
+  stop_fixture_process for update's controlled failed lookup; no helper file changes.
 - tools/functional-phase-tests.sh: two skip-total assertions and their comment only, approved
   by Decision 80. Its no-BUG3 fixture must account for four added phase10 skip results.
 - docs/bzr-cli.md: describe recovery payload, exit 11 and published update schema.
@@ -127,9 +129,22 @@ write_result(&ActionResult::created(new_id, ResourceKind::Bug),
 Ok(())
 ```
 3. Update compound-create schema/type documentation to include clone. Keep its serialized shape.
-   Extend phase10: update a fixture bug with unique whiteboard/comment and a >24-character tag;
-   assert11, ID/step/error, warning stderr, then read fields/comments and show mutation occurred
-   once with no rejected tag. For clone, use run_bugzilla_sql_file to create a named temporary
+   Extend phase10: give the update a unique whiteboard/comment and valid tag q1368. Launch
+   unchanged retry-status-proxy.py with upstream BZ_URL, method GET, exact path
+   /rest/bug/<BUG3>/comment and owned port/count files under FUNC_CONFIG_DIR. Follow phase17c's
+   bounded plain-port readiness loop (50 checks,0.1s, stop if child dies). Use an inline REST
+   server URL at that loopback port, fixture-key environment source and --retry 0. The helper
+   forwards the primary PUT, then returns429 after the successful targeted lookup. Assert11,
+   ID/step/error containing429, stderr warning and counts-file exact [200]. Stop and reap the
+   owned proxy through stop_fixture_process before direct-server readback; chain phase_cleanup
+   in the early-exit trap and restore the phase trap afterward. Read the field and exactly one
+   marked comment from the real server; do not assert absent tags, since5.3 may honor the
+   primary tag hint. Keep the existing test IDs, four-check count and live schema proof.
+   First real bz53 red (exit4/API127 on old invalid-tag fixture) supplies the failure evidence;
+   rerun bz53 first, then bz50 and bz52 sequentially using explicit rebuilt BZR_BIN and the
+   approved image IDs, verifying deployed identities and removal before the next version.
+   This is validation-only under Decision 86; do not change production tag serialization.
+   For clone, use run_bugzilla_sql_file to create a named temporary
    BEFORE INSERT trigger on longdescs rejecting only NEW.thetext equal to the exact expected
    Cloned from bug #<source ID> text using SIGNAL SQLSTATE '45000'. Clone still creates normally;
    pass a unique --summary marker; assert11, ID/step/error and warning, then query that exact
