@@ -23,8 +23,8 @@ make functional-build
 # The run reclaims its container on exit; BZR_FUNC_KEEP=1 keeps it warm.
 make functional-test
 
-# Run the same suite across all supported Bugzilla versions, concurrently.
-# Each version's output is buffered and printed when that version finishes.
+# Run complete suites sequentially across the supported Bugzilla versions.
+# Each container is removed and shutdown verified before the next starts.
 make functional-test-all
 
 # Run the isolated RHBZ catalogue and core-behavior comparison.
@@ -34,6 +34,13 @@ make functional-compare-rhbz
 # BZR_FUNC_KEEP, or one left by make functional-compare
 make functional-stop
 ```
+
+The full matrix builds once and streams each version's output. A failed startup
+or suite still permits later versions after verified shutdown. If shutdown cannot
+be verified, the matrix fails and reports later versions as not run. This applies
+even when `BZR_FUNC_KEEP` is inherited. The matrix keeps the inner suite’s
+container for its own first checked teardown; inner file cleanup and single-version
+KEEP and warning-only cleanup behavior are unchanged.
 
 ## Manual Steps
 
@@ -66,7 +73,7 @@ tests/functional/setup-bugzilla.sh stop
 | `BZR_FUNC_CONTAINER` | `bzr-func-test-<version>-<checkout-id>` | Container name. The runner force-removes this container when it exits, unless `BZR_FUNC_KEEP` is set |
 | `BZR_FUNC_IMAGE` | `localhost/bzr-func-<version>:latest` | Image name |
 | `BZR_FUNC_TIMEOUT` | `90` (`240` for bz52/bz53) | Health check timeout in seconds |
-| `BZR_FUNC_KEEP` | `(unset)` | Any non-empty value keeps the container after `run-tests.sh` exits instead of reclaiming it |
+| `BZR_FUNC_KEEP` | `(unset)` | Any non-empty value keeps the container after `run-tests.sh` exits; the full version matrix requires verified teardown |
 | `BZR_BIN` | `target/release/bzr` | Pre-built checkout release binary; see path requirement below (skips cargo build) |
 | `BZR_FUNC_TLS_PORT` | (listener-assigned) | Host port for the ad-hoc TLS proxy |
 | `BZR_FUNC_REDHAT_PORT` | (listener-assigned) | Host port for the Red Hat response-shape profile |

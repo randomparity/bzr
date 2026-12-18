@@ -48,8 +48,8 @@ expect() {
 expect success "$PAYLOAD" 0 3
 expected_root=$(cd "$FIXTURES/invocation tree" && pwd -P)
 printf '%s\n' "$expected_root|fmt -- --check" \
-  "$expected_root|clippy --all-targets --features test-helpers -- -D warnings" \
-  "$expected_root|test --quiet" >"$FIXTURES/expected"
+  "$expected_root|clippy --workspace --all-targets --features test-helpers -- -D warnings" \
+  "$expected_root|test --workspace --quiet" >"$FIXTURES/expected"
 diff -u "$FIXTURES/expected" "$HOOK_TEST_LOG"
 for check in fmt clippy test; do
   HOOK_TEST_FAIL=$check
