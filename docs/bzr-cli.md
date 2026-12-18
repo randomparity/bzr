@@ -765,11 +765,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.2` envelope contains a closed result object:
+Under `--json`, the usual `4.0.3` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.2",
+  "schema_version": "4.0.3",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -1143,11 +1143,26 @@ which may be broader than an agent intends. For predictable automation, use
 explicit overrides such as `--summary`, `--component`, `--description`,
 `--url`, `--whiteboard`, `--cc`, `--keywords`, `--no-cc`, or `--no-keywords`.
 
+If creation succeeds but the "Cloned from" comment fails, clone exits 11 and warns on stderr.
+JSON/NDJSON stdout carries the new `id` and `failed: [{"step":"comment","error":"..."}]`
+in `compound-create-result` (`bzr schema compound-create-result`). Inspect `bzr comment list
+<new-id>` first: a lost response can hide a comment that was saved. Add the back-reference
+only if absent instead of repeating clone. Full success retains `action-result`; creation
+errors emit no successful result.
+
 ### `bzr bug update`
 
 Modify fields on an existing bug. Supports multiple IDs for batch updates.
 
 A comment may be posted atomically with the update via `--comment` or `--comment-file`; this avoids the need for a separate `bzr comment add` call. A value of `-` for either flag reads the comment from stdin.
+
+If a single-ID update commits but its `--comment-tag` follow-up fails, the command exits 11.
+JSON/NDJSON stdout includes `resource: "bug"`, `action: "updated"`, the committed `id`, and
+`failed: [{"step":"comment_tags","error":"..."}]` (`bzr schema compound-update-result`).
+Warnings go to stderr. The fields and comment already exist: inspect the existing comment's
+tags before using `bzr comment tag` to apply missing tags, rather than repeating the update
+and posting a duplicate comment.
+Full success retains `action-result`; a primary update error emits no successful result.
 
 ```bash
 bzr bug update 12345 --status ASSIGNED --assignee dev@example.com
@@ -2999,7 +3014,8 @@ valid names.
 Available schemas: `bug`, `bug-adjacency`, `comment`, `attachment`, `product`, `component`,
 `classification`, `user`, `group`, `field-name`, `field-value`, `whoami` (read shapes); and the
 mutation/result envelopes `action-result`, `batch-result`,
-`batch-create-result`, `compound-create-result`, `multi-bug-view`, `bug-web-url`, `tag-result`,
+`batch-create-result`, `compound-create-result`, `compound-update-result`,
+`multi-bug-view`, `bug-web-url`, `tag-result`,
 `membership-result`, `count-result`, `download-result`, `upload-result`,
 `attachment-download-batch-result`, `attachment-upload-batch-result`,
 `config-result`, `search-result`, `dry-run-result`, `batch-bug-dry-run-result`,
@@ -3062,7 +3078,7 @@ Every pretty `--json` response is wrapped in a stable envelope:
 
 ```json
 {
-  "schema_version": "4.0.2",
+  "schema_version": "4.0.3",
   "data": <the command's payload>
 }
 ```
@@ -3077,7 +3093,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 ```
 
 `--json` error output carries the version too, beside an `error` object:
-`{"schema_version":"4.0.2","error":{"type":...,"message":...,"exit_code":...}}`.
+`{"schema_version":"4.0.3","error":{"type":...,"message":...,"exit_code":...}}`.
 
 Two outputs are deliberately **not** enveloped:
 
@@ -3131,12 +3147,16 @@ bzr --json bug update 123 --deadline bogus 2>err.json; jq -r '.error.field, .err
 tok=$(jq -r '.error.last_change_time' err.json)
 ```
 
-For a **partial batch failure** (`type: "batch_partial_failure"`, exit 11) the
-`error` object carries only the `succeeded`/`failed` counts. The per-element
-`failed[]` array (each with `index` / `error`, and `step` for a compound
-sub-step) is part of the command's **stdout** result body
-(`batch-create-result` / `batch-result` schemas), printed before the error — read
-per-element detail there, not from the stderr `error` object.
+For a **partial failure** (`type: "batch_partial_failure"`, exit 11) the stderr
+`error` object carries only the `succeeded`/`failed` counts. Read the successful
+IDs and `failed[]` detail from the command's **stdout** result body, printed before
+the error. For bug create, clone and update, select the schema by command and input mode:
+clone and single create use
+`compound-create-result`, and single update uses `compound-update-result`. These
+compound results carry a top-level `id` and `failed[]` entries with `step` / `error`.
+Batch create uses `batch-create-result`, whose failures identify the input `index`;
+batch update uses `batch-result`, whose failures identify the bug `id`. This includes
+array input containing one element. Both carry `error` and a `step` for a compound sub-step.
 
 ### JSON Output Stability
 

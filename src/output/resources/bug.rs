@@ -816,9 +816,9 @@ impl SubStepFailure {
     }
 }
 
-/// Result of a single compound `bug create` (flag form or single-object
-/// `--from-json`) that filed the bug but had at least one sub-step fail. The
-/// created bug `id` is always present (it is the recovery handle); `failed`
+/// Result of a single compound `bug create` or `bug clone` that filed the bug
+/// but had at least one sub-step fail. The created bug `id` is always present
+/// (it is the recovery handle); `failed`
 /// lists each sub-step failure. Full-success creates emit the plain
 /// [`crate::output::result_types::ActionResult`] instead, so this type only appears on partial failure.
 #[derive(Debug, Serialize)]
@@ -836,6 +836,27 @@ impl CompoundCreateResult {
         Self {
             resource: ResourceKind::Bug,
             action: ActionKind::Created,
+            id,
+            failed,
+        }
+    }
+}
+
+/// A single bug update committed, but a supplementary comment-tag step failed.
+#[derive(Debug, Serialize)]
+#[non_exhaustive]
+pub(crate) struct CompoundUpdateResult {
+    pub resource: ResourceKind,
+    pub action: ActionKind,
+    pub id: u64,
+    pub failed: Vec<SubStepFailure>,
+}
+
+impl CompoundUpdateResult {
+    pub fn new(id: u64, failed: Vec<SubStepFailure>) -> Self {
+        Self {
+            resource: ResourceKind::Bug,
+            action: ActionKind::Updated,
             id,
             failed,
         }

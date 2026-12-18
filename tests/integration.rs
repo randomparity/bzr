@@ -3391,3 +3391,176 @@ fn web_machine_cli() {
         }
     }
 }
+
+#[tokio::test]
+async fn compound_update_recovery_distinguishes_primary_partial_and_success() {
+    for format in ["json", "ndjson"] {
+        for outcome in ["primary", "partial", "success"] {
+            let (mock, _tmp, config_path) = setup_isolated_env().await;
+            let rejected = serde_json::json!({"error":true,"code":999,"message":"write rejected"});
+            let update = if outcome == "primary" {
+                rejected.clone()
+            } else {
+                serde_json::json!({"bugs":[{"id":42,"changes":{}}]})
+            };
+            Mock::given(method("PUT"))
+                .and(path("/rest/bug/42"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(update))
+                .expect(1)
+                .mount(&mock)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/rest/bug/42/comment"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "bugs":{"42":{"comments":[{"id":900,"count":1,"text":"posted once"}]}}
+                })))
+                .expect(u64::from(outcome != "primary"))
+                .mount(&mock)
+                .await;
+            let tags = if outcome == "partial" {
+                rejected
+            } else {
+                serde_json::json!(["triaged"])
+            };
+            Mock::given(method("PUT"))
+                .and(path("/rest/bug/comment/900/tags"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(tags))
+                .expect(u64::from(outcome != "primary"))
+                .mount(&mock)
+                .await;
+            let (result, out, err) = dispatch_cli_with_io(
+                Some(&config_path),
+                &[
+                    "bzr",
+                    "--output",
+                    format,
+                    "bug",
+                    "update",
+                    "42",
+                    "--comment",
+                    "posted once",
+                    "--comment-tag",
+                    "triaged",
+                ],
+            )
+            .await;
+            if outcome == "primary" {
+                assert_eq!(result.unwrap_err().exit_code(), 4);
+                assert!(out.is_empty());
+                assert!(err.is_empty());
+                continue;
+            }
+            let data: serde_json::Value = if format == "json" {
+                bzr::test_helpers::json_envelope_data(&out)
+            } else {
+                serde_json::from_str(&out).unwrap()
+            };
+            assert_eq!(data["id"], 42);
+            assert_eq!(data["action"], "updated");
+            if outcome == "success" {
+                assert!(result.is_ok());
+                assert!(data.get("failed").is_none());
+                assert!(err.is_empty());
+            } else {
+                assert_eq!(result.unwrap_err().exit_code(), 11);
+                assert_eq!(data["failed"][0]["step"], "comment_tags");
+                assert!(data["failed"][0]["error"]
+                    .as_str()
+                    .unwrap()
+                    .contains("write rejected"));
+                assert!(err.contains("warning:"));
+                assert!(!out.contains("warning:"));
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn compound_clone_recovery_distinguishes_primary_partial_and_success() {
+    for format in ["json", "ndjson", "table"] {
+        for outcome in ["primary", "partial", "success"] {
+            let (mock, _tmp, config_path) = setup_isolated_env().await;
+            let rejected = serde_json::json!({"error":true,"code":999,"message":"write rejected"});
+            Mock::given(method("GET"))
+                .and(path("/rest/bug/42"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "bugs":[{"id":42,"product":"TestProduct","component":"General",
+                        "version":"1.0","summary":"source"}]
+                })))
+                .expect(1)
+                .mount(&mock)
+                .await;
+            let created = if outcome == "primary" {
+                rejected.clone()
+            } else {
+                serde_json::json!({"id":43})
+            };
+            Mock::given(method("POST"))
+                .and(path("/rest/bug"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(created))
+                .expect(1)
+                .mount(&mock)
+                .await;
+            let comment = if outcome == "partial" {
+                rejected
+            } else {
+                serde_json::json!({"id":900})
+            };
+            Mock::given(method("POST"))
+                .and(path("/rest/bug/43/comment"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(comment))
+                .expect(u64::from(outcome != "primary"))
+                .mount(&mock)
+                .await;
+            let (result, out, err) = dispatch_cli_with_io(
+                Some(&config_path),
+                &[
+                    "bzr",
+                    "--output",
+                    format,
+                    "bug",
+                    "clone",
+                    "42",
+                    "--description",
+                    "source description",
+                ],
+            )
+            .await;
+            if outcome == "primary" {
+                assert_eq!(result.unwrap_err().exit_code(), 4);
+                assert!(out.is_empty());
+                assert!(err.is_empty());
+                continue;
+            }
+            if outcome == "success" {
+                assert!(result.is_ok());
+                assert!(err.is_empty());
+            } else {
+                assert_eq!(result.unwrap_err().exit_code(), 11);
+                assert!(err.contains("warning:") && err.contains("43"));
+                assert!(err.contains("write rejected"));
+            }
+            assert!(!out.contains("warning:"));
+            if format == "table" {
+                assert!(out.contains("Cloned bug #42 → #43"));
+                continue;
+            }
+            let data: serde_json::Value = if format == "json" {
+                bzr::test_helpers::json_envelope_data(&out)
+            } else {
+                serde_json::from_str(&out).unwrap()
+            };
+            assert_eq!(data["id"], 43);
+            assert_eq!(data["action"], "created");
+            if outcome == "success" {
+                assert!(data.get("failed").is_none());
+            } else {
+                assert_eq!(data["failed"][0]["step"], "comment");
+                assert!(data["failed"][0]["error"]
+                    .as_str()
+                    .unwrap()
+                    .contains("write rejected"));
+            }
+        }
+    }
+}
