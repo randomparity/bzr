@@ -467,6 +467,8 @@ printf 'Server fixture removal results passed.\n'
 (
   # shellcheck source=/dev/null
   source "$root/tests/functional/lib.sh"
+  # shellcheck source=/dev/null
+  source "$root/tests/functional/compare-lib.sh"
   export BATCH_CAPTURE="$workspace/batch.json"
   BZR_BIN="$workspace/batch-bzr"
   cat >"$BZR_BIN" <<'SH'
@@ -508,6 +510,33 @@ SH
     [{attachment_id:777,bug_id:99,status:"error",error:"request timed out SENSITIVE"}])}}' \
     >"$BATCH_CAPTURE"
   batch_case late 'attachment 777: timeout' attachment download 1 777
+  for assertion_mode in ordinary compare; do
+    TEST_ID_PREFIX=''
+    if [[ $assertion_mode == compare ]]; then TEST_ID_PREFIX=compare; fi
+    test_begin "captured-reason-$assertion_mode" "captured assertion reason" \
+      >"$workspace/batch.report"
+    failures=$FAIL_COUNT
+    if assert_json '.attachment_results[-1].error' unexpected >>"$workspace/batch.report"; then
+      exit 1
+    fi
+    [[ $LAST_TEST_REASON == *SENSITIVE* && $BZR_EXIT == 11 &&
+      $FAIL_COUNT == $((failures + 1)) ]] || exit 1
+    if [[ $TEST_ID_PREFIX == compare ]]; then
+      _render_test_result >>"$workspace/batch.report"
+    fi
+    if grep -Eq 'SENSITIVE|fixture-secret|PAYLOAD' "$workspace/batch.report"; then
+      printf 'batch assertion reason disclosed captured data\n' >&2
+      exit 1
+    fi
+    grep -Fq 'attachment 777: timeout' "$workspace/batch.report"
+    [[ $(wc -c <"$workspace/batch.report") -lt 700 ]] || exit 1
+  done
+  # An unexpected comparison gap has no capture preview and retains its fixed reason.
+  test_begin resolved-gap "resolved gap" >"$workspace/batch.report"
+  test_pass >>"$workspace/batch.report"
+  expect_gap 123 >>"$workspace/batch.report"
+  grep -Fq 'expected gap issue #123 appears resolved' "$workspace/batch.report"
+  TEST_ID_PREFIX=''
   batch_case flags 'attachment 777: timeout' attachment -vv --api rest download 1 777 --timeout 10
   jq -n '{bug_results:[{bug_id:888,status:"error",error:"not found SENSITIVE"}],
     attachment_results:[]}' >"$BATCH_CAPTURE"

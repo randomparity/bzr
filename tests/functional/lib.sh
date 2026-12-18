@@ -131,7 +131,8 @@ _render_test_result() {
         ;;
     FAIL)
         printf '%bFAIL%b' "$RED" "$RESET"
-        if [[ -n "$LAST_TEST_REASON" ]]; then
+        if [[ -n "$LAST_TEST_REASON" &&
+            ( $BZR_ATTACHMENT_BATCH -eq 0 || $LAST_TEST_SHOW_CAPTURE -eq 0 ) ]]; then
             printf '  (%s)' "$LAST_TEST_REASON"
         fi
         printf '\n'

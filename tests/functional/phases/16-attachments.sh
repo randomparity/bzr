@@ -211,7 +211,7 @@ _assert_attachment_batch_preview() {
     fi
 }
 
-test_begin "attachment-download-positional-failure-preview" "attachment batch positional failure preview"
+test_begin "attachment-download-positional-failure-preview" "attachment positional failure preview"
 if [[ -n "${ATTACH_ID:-}" && "$ATTACH_ID" != null ]]; then
     _PREVIEW_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/batch-preview.XXXXXX")
     run_bzr attachment download "$ATTACH_ID" 999999 --out-dir "$_PREVIEW_DIR"
@@ -227,7 +227,7 @@ if [[ -n "$BUG1" ]]; then
     rm -r "$_PREVIEW_DIR"
 else test_skip "no BUG1"; fi
 
-test_begin "attachment-download-public-failure-preview" "credentialless attachment batch failure preview"
+test_begin "attachment-download-public-failure-preview" "credentialless batch failure preview"
 if [[ -n "${ATTACH_ID:-}" && "$ATTACH_ID" != null ]]; then
     _PREVIEW_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/batch-preview.XXXXXX")
     run_bzr --server public attachment download "$ATTACH_ID" 999999 --out-dir "$_PREVIEW_DIR"
