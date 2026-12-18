@@ -12,7 +12,7 @@ Rust 1.89.0 MSRV. No new dependencies, flags, persistence formats, or runtime th
 Preserve declared release targets: x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu,
 powerpc64le-unknown-linux-gnu, s390x-unknown-linux-gnu, aarch64-apple-darwin,
 x86_64-pc-windows-msvc, aarch64-pc-windows-msvc.
-Use Writers, sibling tests, existing client policy and JSON envelope version 4.0.2.
+Use Writers, sibling tests, existing client policy and JSON envelope version 4.0.3.
 
 ## File map
 - src/commands/bug/clone.rs and clone_tests.rs: capture supplementary comment failure and emit
@@ -25,6 +25,11 @@ Use Writers, sibling tests, existing client policy and JSON envelope version 4.0
 - tests/integration.rs: exercise CLI dispatch across the two recovery contracts.
 - tests/functional/phases/10-bug-clone.sh: real partial-write fixtures and readback of both paths.
 - docs/bzr-cli.md: describe recovery payload, exit 11 and published update schema.
+- src/output/mod.rs: SCHEMA_VERSION=4.0.3 per operator Decision 77; direct pinned reference
+  updates in src/commands/schema_tests.rs, functional phases 08-bugs.sh,
+  08e-bugs-restricted-access.sh, 18a-json-envelope.sh, 18d-dependency-analysis.sh,
+  README.md, docs/bzr-cli.md, content/skills/bzr-reference/reference/commands.md and
+  content/skills/bzr-reference/reference/json-recipes.md. Preserve the historical 4.0.2 --web note.
 No move, obsolete path or compatibility shim is required; extend the current owners directly.
 
 ## Task 1 — Structured single-update recovery
@@ -37,7 +42,7 @@ Verification:
   rather than BatchPartialFailure and no successful ID/failed body. Confirm exactly one
   primary PUT; no tag call after empty lookup. Command: make test-one T=single_update_tag.
 - Mode: focused-test. schema_tests.rs compound_update_result_schema validates serialized type
-  and rejects missing id/error, wrong types and unknown step. Red: absent type/schema or
+  and rejects missing id/error, wrong types, unknown step and empty failed. Red: absent type/schema or
   malformed schema accepts a negative sample. Command: make test-one T=compound_update_result.
 - Mode: focused-test. tests/integration.rs compound_update_recovery dispatches JSON and NDJSON,
   captures stdout/stderr, asserts exit_code()==11 and one primary PUT; separate primary failure
@@ -65,9 +70,13 @@ return ensure_batch_complete(1, 1);
 ```
 4. Publish compound-update-result using the existing schema body conventions: object, closed,
    required resource/action/id/failed; resource enum [bug], action enum [updated], id integer
-   minimum0; failed array of closed objects with required step/error, step enum [comment_tags],
+   minimum0; failed array with minItems1 of closed objects with required step/error, step enum [comment_tags],
    error string. Register sorted after compound-create-result with include_str. Add schema
-   samples and negative mutations. Document the partial update body and exit11 in CLI guide.
+   samples and negative mutations. Set SCHEMA_VERSION to "4.0.3" in src/output/mod.rs and
+   update directly pinned assertions/examples in the approved file map. Preserve historical
+   4.0.2 --web compatibility wording. Document partial update body and exit11 in CLI guide.
+   Run make test-one T=schema and make skills-test; the schema constant assertion first
+   expects4.0.3 against unchanged4.0.2 to prove red, then passes after implementation.
 5. Run focused green commands and existing single_update tests, cargo fmt -- --check and
    make clippy. Commit fix(bug): report committed updates when comment tagging fails.
 
@@ -107,7 +116,9 @@ crate::commands::runtime::mutation::ensure_batch_complete(1, failed_count)
    once with no rejected tag. For clone, use run_bugzilla_sql_file to create a named temporary
    BEFORE INSERT trigger on longdescs rejecting only NEW.thetext equal to the exact expected
    Cloned from bug #<source ID> text using SIGNAL SQLSTATE '45000'. Clone still creates normally;
-   assert11, ID/step/error and warning, then read bug and comments to prove one created bug,
+   pass a unique --summary marker; assert11, ID/step/error and warning, then query that exact
+   summary and assert the matching ID list equals the one reported ID. Read bug and comments
+   to prove the created bug persists,
    copied description and absent back-reference. Drop the trigger through an EXIT cleanup trap
    and explicitly after the probe, propagating cleanup failures. Run full-success controls after
    cleanup. Preserve harness-owned cleanup and remove only owned temporary fixture files.

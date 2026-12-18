@@ -18,7 +18,8 @@ write to recover a failed follow-up. Publish the corresponding update body schem
 ## Consequences
 Consumers can recover using the emitted ID and failed step instead of repeating the mutation.
 Update tag errors now return exit 11 rather than the inner lookup/API error's exit status.
-There is one additional published body schema; the JSON envelope version remains unchanged.
+There is one additional published body schema. Under ADR0007 and operator Decision 77,
+advance the JSON contract version to 4.0.3, including its direct pinned references.
 
 ## Considered & rejected
 - Generic compound result replacing create: judgment: renames an existing coherent type and

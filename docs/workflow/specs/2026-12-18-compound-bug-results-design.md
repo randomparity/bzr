@@ -25,6 +25,9 @@ Publish `compound-update-result` as a closed body schema and register it with `b
 resource enum admits bug, action enum updated, failed step enum comment_tags, required error.
 The schema describes the body under the existing JSON envelope or a single NDJSON record.
 The existing compound-create schema also documents clone partial failures.
+Decision 77 assigns SCHEMA_VERSION=4.0.3 in src/output/mod.rs, with its direct pinned
+schema test, functional assertions (08,08e,18a,18d), README, CLI and embedded commands/
+json-recipes references. Preserve the historical 4.0.2 --web compatibility note.
 
 ## Success
 1. These single-update follow-up failures emit bug/updated, the successful ID, and a nonempty
@@ -42,7 +45,7 @@ Rust 1.89.0 MSRV. No new dependencies, flags, persistence formats, or runtime th
 Preserve declared release targets: x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu,
 powerpc64le-unknown-linux-gnu, s390x-unknown-linux-gnu, aarch64-apple-darwin,
 x86_64-pc-windows-msvc, aarch64-pc-windows-msvc.
-Use Writers, sibling tests, existing client policy and JSON envelope version 4.0.2.
+Use Writers, sibling tests, existing client policy and JSON envelope version 4.0.3.
 
 ## Failure model
 - Actors and deployments: local CLI operators, headless CI and redirected output;
@@ -57,11 +60,14 @@ Use Writers, sibling tests, existing client policy and JSON envelope version 4.0
 ## Validation
 Use focused red/green tests before implementation, including lookup and tag-write failures,
 clone comment failure, primary errors and full success. Exercise JSON, NDJSON and table output.
-Schema tests serialize the actual new type and reject missing/wrong fields and unknown steps.
+Schema tests serialize the actual new type and reject missing/wrong fields, unknown steps
+and an empty failed array; the new array requires minItems 1.
 Dispatch tests parse CLI arguments and capture separate streams; the functional phase drives
 the real binary against supported containers and reads back the committed writes.
 For update, an overlength tag triggers the real server rejection after update. For clone,
 a temporary database fixture trigger rejects only its exact back-reference text, allowing
-normal bug creation and source reads. Drop the trigger on normal and early exits. This uses
+normal bug creation and source reads. Give the clone a unique summary and require its query
+results to contain exactly the reported ID, independent of per-ID readback.
+Drop the trigger on normal and early exits. This uses
 the existing container SQL helper rather than a new proxy or production interface.
 VM and independent review start only with campaign capacity grants. No PR before green live tests.
