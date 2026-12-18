@@ -1,6 +1,6 @@
 # Credential fixture publication implementation
 
-Expected implementation size: 180–230 changed lines (M).
+Expected implementation size: 230–290 changed lines (M).
 Fixed denominator: 250 from live #1395 assessment in scope q1395-e00a87c3.
 BASE_BRANCH: main. One Cast unit; no parallel implementation.
 
@@ -22,7 +22,9 @@ Interfaces: `write_helper(destination: &Path)` remains unchanged for existing ca
 Add `write_helper_after_open(destination: &Path, after_open: impl FnOnce())` with the
 existing complete cache initializer retained verbatim; call callback after actual writer opens.
 Add `publish_helper(destination: &Path, bytes: &[u8], after_open: impl FnOnce())` and helpers below.
-`Fixture::new` uses `root.path().join(helper_name())` instead of duplicating the basename format.
+`Fixture::new` uses `fixture_root()` and `root.path().join(helper_name())`. The regression and
+negative worker test use the same constructor, establishing Unix privacy at creation.
+The existing compile-cache temporary directory is unchanged.
 
 Verification inventory:
 - Mode: focused-test. Controlled overlap: Linux `credential_fixture_publication_survives_overlapping_fork`;
@@ -32,9 +34,17 @@ Verification inventory:
   `credential_fixtures_own_independent_executable_copies`; mutation shares or corrupts copies,
   expected failure launching second; green `make test-one T=credential_fixtures_own_independent_executable_copies`.
 - Mode: focused-test. Native behavior and framed subprocess completion: all fixture callers under
-  Linux parallel `cargo test --locked --test credential_command --features test-helpers -- --quiet`;
+  Linux parallel `cargo test --locked --test credential_command --features test-helpers -- --quiet --test-threads=4`;
   worker EOF framing mutation must hang/fail the controlled test under a bounded external timeout,
   so do not use that mutation as the primary red proof. Native Windows/macOS CI exercises worker.
+
+- Mode: focused-test. Private roots and no overwrite: `credential_fixture_copy_worker_refuses_existing_destination`;
+  run `umask 022; make test-one T=credential_fixture` and the existing independent-copy case.
+  Require worker failure with operation/path diagnostic and unchanged sentinel bytes; removing
+  create_new or context must make this fail. Normal fixture creation must succeed under umask022.
+- Mode: focused-test. Fail-safe cannot impersonate release: `credential_fixture_held_fork_timeout_is_failure`;
+  `make test-one T=credential_fixture_held_fork_timeout_is_failure` on Linux must pass; mutating
+  timeout status to success must fail it. The regression asserts successful EOF release after exec.
 
 ### 1.1 Add callback and regression before repair
 
@@ -63,7 +73,7 @@ struct HeldFork {
 
 #[cfg(target_os = "linux")]
 impl HeldFork {
-    fn new() -> Self {
+    fn new(timeout_ms: i32) -> Self {
         use std::os::fd::AsRawFd as _;
         let (reader, writer) = std::os::unix::net::UnixStream::pair().unwrap();
         let reader_fd = reader.as_raw_fd();
@@ -80,19 +90,33 @@ impl HeldFork {
                     events: libc::POLLIN,
                     revents: 0,
                 };
-                libc::poll(&raw mut descriptor, 1, 30_000);
-                libc::_exit(0);
+                let ready = libc::poll(&raw mut descriptor, 1, timeout_ms);
+                let released = ready > 0 && descriptor.revents & libc::POLLHUP != 0;
+                libc::_exit(if released { 0 } else { 1 });
             }
         }
         drop(reader);
         Self { pid, release: Some(writer) }
     }
 
-    fn assert_held(&self) {
-        let mut status = 0;
-        // SAFETY: pid is our child; status is writable. WNOHANG never blocks.
-        assert_eq!(unsafe { libc::waitpid(self.pid, &raw mut status, libc::WNOHANG) }, 0,
-            "held sibling exited before publication assertion");
+    fn reap(&mut self) -> std::io::Result<i32> {
+        loop {
+            let mut status = 0;
+            // SAFETY: pid is our unreaped child; status is writable.
+            if unsafe { libc::waitpid(self.pid, &raw mut status, 0) } == self.pid {
+                self.pid = 0;
+                return Ok(status);
+            }
+            let error = std::io::Error::last_os_error();
+            if error.kind() != std::io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+    }
+
+    fn release(mut self) -> i32 {
+        drop(self.release.take());
+        self.reap().unwrap()
     }
 }
 
@@ -100,30 +124,32 @@ impl HeldFork {
 impl Drop for HeldFork {
     fn drop(&mut self) {
         drop(self.release.take());
-        let mut status = 0;
-        // SAFETY: pid is our unreaped child; status is writable. EOF releases its poll.
-        while unsafe { libc::waitpid(self.pid, &raw mut status, 0) } == -1 {
-            if std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
-                break;
-            }
+        if self.pid != 0 {
+            let _ = self.reap();
         }
     }
 }
 
 #[cfg(target_os = "linux")]
 #[test]
+fn credential_fixture_held_fork_timeout_is_failure() {
+    let mut sibling = HeldFork::new(0);
+    assert_ne!(sibling.reap().unwrap(), 0);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn credential_fixture_publication_survives_overlapping_fork() {
-    let root = tempfile::tempdir().unwrap();
+    let root = fixture_root();
     let helper = root.path().join(helper_name());
     let marker = root.path().join("calls");
     let mut sibling = None;
-    write_helper_after_open(&helper, || sibling = Some(HeldFork::new()));
+    write_helper_after_open(&helper, || sibling = Some(HeldFork::new(30_000)));
     let output = Command::new(&helper)
         .arg("ok").arg(&marker)
         .args(["two words", "--flag", "", "$literal"])
         .output();
-    sibling.as_ref().unwrap().assert_held();
-    drop(sibling);
+    assert_eq!(sibling.take().unwrap().release(), 0, "held fork did not observe EOF release");
     let output = output.unwrap();
     assert!(output.status.success());
     assert_eq!(fs::read_to_string(&marker).unwrap(), "run\n");
@@ -143,9 +169,21 @@ publish_helper(destination, bytes, after_open);
 ```
 
 Keep `fs::set_permissions(destination, permissions.clone()).unwrap()` afterward.
+The size estimate increased because responsive privacy, release-status and diagnostic tests add
+bounded fixture code; the assessment and fixed M250 denominator stay unchanged.
 Add this complete publication implementation (`helper_name` appears only once):
 
 ```rust
+fn fixture_root() -> tempfile::TempDir {
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    builder.tempdir().unwrap()
+}
+
 const COPY_DIRECTORY_ENV: &str = "BZR_TEST_CREDENTIAL_COPY_DIRECTORY";
 const COPY_READY: &str = "BZR_CREDENTIAL_COPY_WRITER_READY";
 
@@ -181,7 +219,9 @@ fn publish_helper(destination: &Path, bytes: &[u8], after_open: impl FnOnce()) {
     let mut output = std::io::BufReader::new(worker.0.stdout.take().unwrap());
     loop {
         let mut line = String::new();
-        assert_ne!(output.read_line(&mut line).unwrap(), 0, "copy worker exited before ready");
+        assert_ne!(output.read_line(&mut line).unwrap(), 0,
+            "publish helper {}: copy worker exited before ready; inspect worker error",
+            destination.display());
         if line.trim_end() == COPY_READY {
             break;
         }
@@ -192,15 +232,25 @@ fn publish_helper(destination: &Path, bytes: &[u8], after_open: impl FnOnce()) {
     assert!(status.success(), "publish helper {}: {status}", destination.display());
 }
 
+fn fixture_copy_error(operation: &str, destination: &Path, error: std::io::Error)
+    -> std::io::Error
+{
+    std::io::Error::new(error.kind(), format!(
+        "{operation} fixture executable {}: {error}; use a fresh private fixture directory",
+        destination.display()))
+}
+
 #[test]
-fn credential_fixture_copy_worker() {
+fn credential_fixture_copy_worker() -> std::io::Result<()> {
     use std::io::{Read as _, Write as _};
 
     let Some(directory) = std::env::var_os(COPY_DIRECTORY_ENV) else {
-        return;
+        return Ok(());
     };
     let directory = Path::new(&directory);
-    let metadata = fs::symlink_metadata(directory).unwrap();
+    let destination = directory.join(helper_name());
+    let context = |operation, error| fixture_copy_error(operation, &destination, error);
+    let metadata = fs::symlink_metadata(directory).map_err(|e| context("inspect directory", e))?;
     assert!(metadata.is_dir(), "fixture copy directory must be a directory");
     #[cfg(unix)]
     {
@@ -209,17 +259,44 @@ fn credential_fixture_copy_worker() {
     }
     let mut input = std::io::stdin().lock();
     let mut length = [0; 8];
-    input.read_exact(&mut length).unwrap();
+    input.read_exact(&mut length).map_err(|e| context("read payload length for", e))?;
     let length = u64::from_le_bytes(length);
-    let destination = directory.join(helper_name());
     let mut writer = fs::OpenOptions::new().write(true).create_new(true)
-        .open(&destination).unwrap();
+        .open(&destination).map_err(|e| context("create", e))?;
     {
         let mut output = std::io::stdout().lock();
-        writeln!(output, "\n{COPY_READY}").unwrap();
-        output.flush().unwrap();
+        writeln!(output, "\n{COPY_READY}").map_err(|e| context("signal ready for", e))?;
+        output.flush().map_err(|e| context("flush readiness for", e))?;
     }
-    assert_eq!(std::io::copy(&mut input.take(length), &mut writer).unwrap(), length);
+    let copied = std::io::copy(&mut input.take(length), &mut writer)
+        .map_err(|e| context("copy", e))?;
+    if copied != length {
+        return Err(context("copy", std::io::Error::from(std::io::ErrorKind::UnexpectedEof)));
+    }
+    Ok(())
+}
+
+#[test]
+fn credential_fixture_copy_worker_refuses_existing_destination() {
+    use std::io::{Read as _, Write as _};
+    use std::process::Stdio;
+
+    let root = fixture_root();
+    let destination = root.path().join(helper_name());
+    fs::write(&destination, b"sentinel").unwrap();
+    let mut worker = CopyWorker(Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "credential_fixture_copy_worker", "--quiet", "--nocapture"])
+        .env(COPY_DIRECTORY_ENV, root.path())
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().unwrap());
+    worker.0.stdin.take().unwrap().write_all(&0_u64.to_le_bytes()).unwrap();
+    assert!(!worker.0.wait().unwrap().success());
+    let mut diagnostic = String::new();
+    worker.0.stderr.take().unwrap().read_to_string(&mut diagnostic).unwrap();
+    worker.0.stdout.take().unwrap().read_to_string(&mut diagnostic).unwrap();
+    assert!(diagnostic.contains("create fixture executable"), "{diagnostic}");
+    assert!(diagnostic.contains(&destination.display().to_string()), "{diagnostic}");
+    assert_eq!(fs::read(&destination).unwrap(), b"sentinel");
 }
 ```
 
@@ -233,8 +310,8 @@ CopyWorker reaps on unwind. HeldFork closes the release writer and reaps, bounde
 
 Run focused green tests above on granted Linux. Deliberately restore parent writing, observe
 error26 again, restore repair and rerun green (or use forge verify-red against the separated repair).
-The regression checks the held child is still alive after helper execution; a fail-safe timeout
-cannot silently release its inherited writer and turn the regression green.
+The regression releases/reaps after helper execution and requires successful EOF status;
+a fail-safe timeout or poll error must fail it even if it released inherited descriptors earlier.
 Inspect actual diff against the inventory and source conventions; run native focused cases,
 `make check-commit`, `make lint`, and granted real-container functional suite.
 Expected: all exit0; no warnings; no production changes; native permissions unchanged.

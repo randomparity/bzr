@@ -24,7 +24,8 @@ Preserve `OnceLock<(Vec<u8>, fs::Permissions)>`, the existing compiler flags, bu
 and explicit build-directory cleanup. Replace parent writes with a synchronous child writer.
 The current integration-test executable runs exactly one worker test, selected with `--exact`.
 Without the private dispatch environment the worker test returns without side effects.
-The dispatch value names the fixture's private directory, never an arbitrary filename.
+A shared `fixture_root()` creates Unix roots with Builder permissions0700 before dispatch,
+retaining Windows native defaults. The dispatch value names that directory, never an arbitrary filename.
 The worker checks the directory and uses `create_new` with a fixed helper basename.
 
 Parent sends an eight-byte little-endian payload length on piped stdin. Worker opens the
@@ -39,7 +40,9 @@ A child guard kills and reaps on failure. No launch retry, sleep, thread or glob
 The Linux regression's callback forks while the actual executable writer is open. The child
 closes its release writer and polls its release reader for EOF with a bounded fail-safe, then
 calls `_exit`. Only async-signal-safe operations run after fork. A parent guard closes the release
-writer and reaps the child. Execute the fixture before releasing this guard. Run the regression
+writer and reaps the child. Normal completion checks successful EOF release; timeout or poll
+error exits nonzero. Drop reaps without panicking during unwind; a shortened-timeout test rejects
+false success. Execute the fixture before releasing this guard. Run the regression
 first with the existing parent writer plus the same callback: execution must fail with error 26.
 After repair it must succeed, produce the synthetic marker and preserve one compilation.
 
@@ -47,9 +50,11 @@ After repair it must succeed, produce the synthetic marker and preserve one comp
 
 - Controlled Linux overlap is red before repair and green afterward, without timing assumptions.
 - Existing independent-copy test still proves separate executables, one compilation and cleanup.
-- Native Linux parallel credential-command tests and native Windows/macOS jobs retain behavior.
+- Native Linux credential-command tests with explicit `--test-threads=4` and native Windows/macOS jobs retain behavior.
 - `make setup`, `make check-commit`, `make lint`, functional tests and push/CI gates pass.
 - Mutation back to parent writing fails the controlled test; retain that red proof.
+- Under umask022 both root callers work; existing-destination worker failure names operation/path
+  and preserves sentinel bytes.
 
 ## Failure model
 
