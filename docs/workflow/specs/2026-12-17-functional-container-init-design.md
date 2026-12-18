@@ -86,9 +86,16 @@ without starting another version. Existing inner fixture cleanup is unchanged.
 
 ## Threat model
 
-- **Boundary inventory:** existing quoted setup/suite invocations, no new input.
+- **Boundary inventory:** existing quoted setup/suite invocations; regression
+  fixture subprocesses cross inherited environment and executable lookup boundaries.
 - **Actor model:** operator/runtime trusted; fixture network/auth unchanged.
+  A developer may export a runtime wrapper or use a temporary path containing a colon.
 - **Control per boundary:** explicit outcomes, checked stop, current-version
   ownership; successful exact-name inventory before accepting teardown, with no silent
   teardown success or fallback startup behavior.
+- **Fixture control (Decision 74):** copied setup runs via absolute Bash and a
+  clean environment, with only fake podman and dirname in its executable PATH.
+  Reject non-absolute or colon-containing fixture paths before setup invocation.
+  Harmless exported runtime sentinels must remain uncalled; reject an unsafe TMPDIR
+  through the actual fixture entry point. Never probe a real runtime to prove isolation.
 - **Out of scope:** malicious runtime/images and VM provisioning operator-owned.

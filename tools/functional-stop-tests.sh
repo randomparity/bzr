@@ -1,10 +1,24 @@
 #!/usr/bin/env bash
 # Exercise the real stop command with a fake external container runtime.
 set -euo pipefail
+if [[ ${TMPDIR:-/tmp} == *:* ]]; then
+  echo 'Unsafe fixture path: TMPDIR contains a PATH separator. Use a colon-free directory.' >&2
+  exit 1
+fi
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 workspace=$(mktemp -d)
 trap 'rm -r "$workspace"' EXIT
+if [[ $workspace != /* || $workspace == *:* ]]; then
+  echo 'Unsafe fixture path: use an absolute, colon-free temporary directory.' >&2
+  exit 1
+fi
 mkdir -p "$workspace/bin" "$workspace/checkout/tests/functional"
+dirname_bin=$(type -P dirname)
+if [[ $dirname_bin != /* || $dirname_bin == *:* ]]; then
+  echo 'Unsafe fixture lookup: dirname must resolve to an absolute, colon-free executable.' >&2
+  exit 1
+fi
+ln -s "$dirname_bin" "$workspace/bin/dirname"
 cp "$root/tests/functional/"{setup-bugzilla,container-env}.sh \
   "$workspace/checkout/tests/functional/"
 cat >"$workspace/bin/podman" <<'STUB'
@@ -33,8 +47,15 @@ ps)
 esac
 STUB
 chmod +x "$workspace/bin/podman"
-export PATH="$workspace/bin:$PATH" CASE BZR_FUNC_CONTAINER=fixture.name
-export STOP_TRACE="$workspace/trace"
+STOP_TRACE="$workspace/trace"
+SENTINEL="$workspace/runtime-sentinel"
+podman() {
+  printf 'unexpected runtime function\n' >>"$SENTINEL"
+  return 93
+}
+docker() { podman; }
+export -f podman docker
+export SENTINEL
 
 run_case() {
   CASE=$1
@@ -42,8 +63,14 @@ run_case() {
   BZR_FUNC_CONTAINER=fixture.name
   [[ $CASE != slash-* ]] || BZR_FUNC_CONTAINER=/fixture.name
   : >"$STOP_TRACE"
-  bash "$workspace/checkout/tests/functional/setup-bugzilla.sh" stop \
+  /usr/bin/env -i PATH="$workspace/bin" CASE="$CASE" STOP_TRACE="$STOP_TRACE" \
+    BZR_BZ_VERSION=bz50 BZR_FUNC_CONTAINER="$BZR_FUNC_CONTAINER" \
+    /bin/bash --noprofile --norc "$workspace/checkout/tests/functional/setup-bugzilla.sh" stop \
     >"$workspace/out" 2>"$workspace/err" || actual=$?
+  [[ ! -e $SENTINEL ]] || {
+    echo 'Inherited runtime function escaped isolation.' >&2
+    exit 1
+  }
   printf '%s\n' rm -f "$BZR_FUNC_CONTAINER" ps -a --format '{{.Names}}' \
     >"$workspace/expected-trace"
   diff -u "$workspace/expected-trace" "$STOP_TRACE"
@@ -75,4 +102,12 @@ run_case removed 0
 run_case removed-list-failure 1
 run_case slash-survivor 1
 run_case slash-similar 0
+mkdir "$workspace/unsafe:path"
+if /usr/bin/env -i PATH=/usr/bin:/bin TMPDIR="$workspace/unsafe:path" \
+  /bin/bash --noprofile --norc "$root/tools/functional-stop-tests.sh" \
+  >"$workspace/unsafe-out" 2>"$workspace/unsafe-err"; then
+  echo 'Unsafe temporary path was accepted.' >&2
+  exit 1
+fi
+grep -Fq 'Unsafe fixture path:' "$workspace/unsafe-err"
 printf 'Functional stop verification checks passed (eight cases).\n'
