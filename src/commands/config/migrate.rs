@@ -40,7 +40,8 @@ pub(super) fn handle(
         .get(name)
         .ok_or_else(|| crate::error::BzrError::config(format!("server '{name}' not found")))?;
     let source_kind = server.credential_source_kind()?;
-    let server_url = server.url.clone();
+    let mut server_url = server.url.clone();
+    let mut is_default = config.default_server.as_deref() == Some(name);
 
     // Refuse migration from an already-keyring source BEFORE writing
     // to the keychain — otherwise we would silently store to an
@@ -78,10 +79,12 @@ pub(super) fn handle(
     let human = if source_kind == crate::config::CredentialSourceKind::Inline {
         let service_persist = service.map(str::to_owned);
         let account_persist = account.map(str::to_owned);
-        Config::update_locked_at(ctx.config_path_override(), move |config| {
+        Config::update_locked_at(ctx.config_path_override(), |config| {
+            is_default = config.default_server.as_deref() == Some(name);
             let server = config.servers.get_mut(name).ok_or_else(|| {
                 crate::error::BzrError::config(format!("server '{name}' disappeared"))
             })?;
+            server_url.clone_from(&server.url);
             server.api_key = None;
             server.api_key_keyring = Some(crate::config::KeyringRef {
                 service: service_persist,
@@ -95,7 +98,7 @@ pub(super) fn handle(
             path.display()
         )
     } else {
-        // Env source: store the secret but leave config.toml unchanged.
+        // Env source: retain the existing loaded snapshot and leave config.toml unchanged.
         format!(
             "Stored API key for server '{name}' in OS keychain \
              (service={service_name}, account={account_name}).\n\
@@ -107,7 +110,7 @@ pub(super) fn handle(
     };
 
     write_result(
-        &ConfigResult::configured(name, &server_url, false, path.to_string_lossy(), true),
+        &ConfigResult::configured(name, &server_url, is_default, path.to_string_lossy(), true),
         &human,
         ctx.format(),
         w.out,
