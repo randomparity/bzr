@@ -1,0 +1,39 @@
+#![expect(clippy::unwrap_used)]
+
+use super::markdown;
+use crate::test_runtime::{comparison::compare, test_helpers::run};
+
+#[test]
+fn test_runtime_report_escapes_table_content_and_separates_phases() {
+    let mut record = run(6, 1.0);
+    record.context.label = "machine|<script>\nrow".into();
+    let summary = compare(&record, &[]).unwrap();
+    let report = markdown(&record, &summary);
+    assert!(report.contains("&lt;script&gt;"));
+    assert!(!report.contains("machine|"));
+    assert!(report.contains("Build"));
+    assert!(report.contains("Delta"));
+    assert!(report.contains("Doctest compilation + execution"));
+    assert!(report.contains("10 / 1 / 0"));
+}
+
+#[test]
+fn test_runtime_failed_late_phase_retains_completed_rows_without_baselines() {
+    let mut record = run(6, 1.0);
+    record.failure = Some("doctest coverage failed".into());
+    let summary = compare(&record, &[]).unwrap();
+    assert_eq!(
+        summary.outcome,
+        crate::test_runtime::comparison::Outcome::Error
+    );
+    let report = markdown(&record, &summary);
+    assert!(report.contains("bzr:lib:bzr"));
+    assert!(report.contains("1.000000s"));
+    assert!(report.contains("10 / 1 / 0"));
+    assert!(report.contains("doctest coverage failed"));
+    assert_eq!(summary.rows.len(), 1);
+    assert!(summary.rows[0].baseline.is_none());
+    assert!(summary.rows[0].mad.is_none());
+    assert!(summary.rows[0].threshold.is_none());
+    assert!(!report.contains("warmup"));
+}
