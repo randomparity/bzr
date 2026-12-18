@@ -244,10 +244,11 @@ output.
   with the narrow exemption below:
 
   - **Runtime estimate** — `make functional-test-all` runs every supported
-    Bugzilla version concurrently and took about 3.5 minutes on a warm local
-    Podman setup (observed 2026-12-03); `make functional-test` runs one of
-    those versions. Allow additional time for container image builds or
-    slower hosts. The images serve Bugzilla through mod_perl; an image built
+    Bugzilla version sequentially and took about 20 minutes with warm current-source
+    Podman images and a prebuilt release binary in an 8 GiB no-swap guest
+    (observed 2026-12-18); `make functional-test` runs one of those versions.
+    Allow additional time for container image builds or slower hosts.
+    The images serve Bugzilla through mod_perl; an image built
     before that change still serves plain CGI and runs several times slower
     until rebuilt (`BZR_BZ_VERSION=<version> make functional-build`).
   - **Any user-facing change** — a new or changed command, subcommand, flag,
