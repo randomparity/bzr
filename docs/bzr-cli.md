@@ -1143,6 +1143,12 @@ which may be broader than an agent intends. For predictable automation, use
 explicit overrides such as `--summary`, `--component`, `--description`,
 `--url`, `--whiteboard`, `--cc`, `--keywords`, `--no-cc`, or `--no-keywords`.
 
+If creation succeeds but the "Cloned from" comment fails, clone exits 11 and warns on stderr.
+JSON/NDJSON stdout carries the new `id` and `failed: [{"step":"comment","error":"..."}]`
+in `compound-create-result` (`bzr schema compound-create-result`). Add the missing comment
+to that ID instead of repeating clone. Full success retains `action-result`; creation errors
+emit no successful result.
+
 ### `bzr bug update`
 
 Modify fields on an existing bug. Supports multiple IDs for batch updates.
