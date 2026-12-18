@@ -304,3 +304,65 @@ async fn migrate_to_keyring_from_keyring_errors_before_storing() {
     crate::credentials::keyring::delete(MIGRATE_ALREADY_KEYRING_SERVICE, "migrate-already-kr")
         .unwrap();
 }
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn migrate_results_report_default_snapshot() {
+    use crate::config::Config;
+
+    let _lock = crate::ENV_LOCK.lock().await;
+    crate::credentials::keyring::install_test_store();
+    for from_env in [false, true] {
+        for default in [Some("target"), Some("other"), None] {
+            let (_tmp, config_path) = setup_empty_isolated_env();
+            Config::update_locked_at(Some(&config_path), |config| {
+                for name in ["target", "other"] {
+                    config.servers.insert(
+                        name.into(),
+                        ServerConfig {
+                            url: format!("https://{name}.example.com"),
+                            api_key: if from_env {
+                                None
+                            } else {
+                                Some("synthetic-inline".into())
+                            },
+                            api_key_env: from_env.then(|| "BZR_1369_MIGRATE_KEY".into()),
+                            ..ServerConfig::default()
+                        },
+                    );
+                }
+                config.default_server = default.map(str::to_owned);
+                Ok(())
+            })
+            .unwrap();
+            let before = std::fs::read(&config_path).unwrap();
+            // SAFETY: ENV_LOCK serializes the environment credential fixture.
+            unsafe { std::env::set_var("BZR_1369_MIGRATE_KEY", "synthetic-env") };
+            let mut io = CapturedIo::new();
+            let result = execute(
+                &ConfigAction::MigrateToKeyring {
+                    name: "target".into(),
+                    service: Some("bzr-1369-migrate-results".into()),
+                    account: None,
+                },
+                &ctx_at(&config_path, OutputFormat::Json).with_assume_yes(true),
+                &mut io.writers(),
+            )
+            .await;
+            // SAFETY: ENV_LOCK is still held.
+            unsafe { std::env::remove_var("BZR_1369_MIGRATE_KEY") };
+            crate::credentials::keyring::delete("bzr-1369-migrate-results", "target").unwrap();
+            result.unwrap();
+            let result: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
+            assert_eq!(
+                result["data"]["is_default"],
+                default == Some("target"),
+                "{from_env}/{default:?}"
+            );
+            assert_eq!(result["data"]["url"], "https://target.example.com");
+            if from_env {
+                assert_eq!(std::fs::read(&config_path).unwrap(), before);
+            }
+        }
+    }
+}
