@@ -54,6 +54,6 @@ resolution and the workspace/fuzz locked builds pass with their existing toolcha
   and compare original/candidate lock package records: reject mismatched pins, disabled derive
   or changes outside serde/core/derive version/checksum fields; base fails expected1.0.230.
   Validate real artifacts with cargo +1.89.0 build --locked --workspace and
-  cargo +nightly build --locked --manifest-path fuzz/Cargo.toml --bins.
+  RUSTFLAGS='--cfg fuzzing' cargo +nightly build --locked --manifest-path fuzz/Cargo.toml --bins.
 - Integration: make check-commit, make lint and default make functional-test; existing
   mandatory hooks remain enabled. No new executable application behavior requires a phase.
