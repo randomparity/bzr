@@ -253,7 +253,16 @@ async fn single_update_tag_lookup_failure_fails_the_update_and_warns_against_ret
         .await
         .unwrap_err();
 
-    assert!(matches!(err, crate::error::BzrError::NotFound { .. }));
+    assert_eq!(err.exit_code(), 11);
+    let data = crate::test_helpers::json_envelope_data(io.out_str());
+    assert_eq!(data["id"], 42);
+    assert_eq!(data["action"], "updated");
+    assert_eq!(data["failed"][0]["step"], "comment_tags");
+    assert!(data["failed"][0]["error"]
+        .as_str()
+        .unwrap()
+        .contains("comment"));
+    assert_eq!(received_put_count(&mock).await, 1);
     assert!(
         io.err_str().contains("do not retry") || io.err_str().contains("Do not retry"),
         "stderr should warn against retrying with the same comment: {}",
@@ -646,4 +655,56 @@ fn discovery_review_minor_update_warning_escapes_version_controls() {
 
     assert_eq!(io.err_str().lines().count(), 1);
     assert!(io.err_str().contains(r"5.0.6\nfixture"));
+}
+
+#[tokio::test]
+async fn single_update_tag_write_failure_preserves_success_in_each_format() {
+    for format in [
+        OutputFormat::Json,
+        OutputFormat::Ndjson,
+        OutputFormat::Table,
+    ] {
+        let (mock, _tmp, _config_path) = setup_isolated_env().await;
+        mock_put_bug_ok(&mock, 42).await;
+        mock_bug_comment(&mock, 42, 900, "posted once").await;
+        Mock::given(method("PUT"))
+            .and(path("/rest/bug/comment/900/tags"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "error": true, "code": 999, "message": "tag rejected"
+            })))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let client = crate::client::test_helpers::test_client(&mock.uri());
+        let mut io = CapturedIo::new();
+        let err = super::update_single(
+            &client,
+            42,
+            &params_with_comment_tags("posted once", &["triaged"]),
+            format,
+            &mut io.writers(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.exit_code(), 11);
+        assert_eq!(received_put_count(&mock).await, 2);
+        assert!(io.err_str().contains("tag rejected"));
+        assert!(!io.out_str().contains("warning:"));
+        match format {
+            OutputFormat::Table => assert!(io.out_str().contains("Updated bug #42")),
+            OutputFormat::Json | OutputFormat::Ndjson => {
+                let data = if format == OutputFormat::Json {
+                    crate::test_helpers::json_envelope_data(io.out_str())
+                } else {
+                    serde_json::from_str(io.out_str()).unwrap()
+                };
+                assert_eq!(data["id"], 42);
+                assert_eq!(data["failed"][0]["step"], "comment_tags");
+                assert!(data["failed"][0]["error"]
+                    .as_str()
+                    .unwrap()
+                    .contains("tag rejected"));
+            }
+        }
+    }
 }

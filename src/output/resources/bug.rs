@@ -842,6 +842,27 @@ impl CompoundCreateResult {
     }
 }
 
+/// A single bug update committed, but a supplementary comment-tag step failed.
+#[derive(Debug, Serialize)]
+#[non_exhaustive]
+pub(crate) struct CompoundUpdateResult {
+    pub resource: ResourceKind,
+    pub action: ActionKind,
+    pub id: u64,
+    pub failed: Vec<SubStepFailure>,
+}
+
+impl CompoundUpdateResult {
+    pub fn new(id: u64, failed: Vec<SubStepFailure>) -> Self {
+        Self {
+            resource: ResourceKind::Bug,
+            action: ActionKind::Updated,
+            id,
+            failed,
+        }
+    }
+}
+
 /// Typed result payload for multi-ID `bzr bug view` JSON output.
 ///
 /// Successful multi-ID output includes both arrays, even when `failed` is

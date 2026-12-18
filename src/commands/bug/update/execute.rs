@@ -9,7 +9,9 @@ use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::mutation::ensure_batch_complete;
 use crate::error::{BzrError, Result};
 use crate::output::escape_terminal_controls;
-use crate::output::resources::bug::{BatchFailure, BatchResult};
+use crate::output::resources::bug::{
+    BatchFailure, BatchResult, CompoundUpdateResult, SubStepFailure,
+};
 use crate::output::result_types::{write_result, ActionResult, ResourceKind};
 use crate::output::writers::Writers;
 use crate::types::bug::UpdateBugParams;
@@ -136,7 +138,16 @@ async fn update_single(
     if !params.comment_tags.is_empty() {
         if let Err(e) = apply_comment_tags(client, id, params).await {
             warn_comment_tags_failed(w, id, &e);
-            return Err(e);
+            write_result(
+                &CompoundUpdateResult::new(id, vec![SubStepFailure::comment_tags(e.to_string())]),
+                &format!(
+                    "Updated bug #{id}{}",
+                    comment_suffix(params.comment.is_some())
+                ),
+                format,
+                w.out,
+            );
+            return ensure_batch_complete(1, 1);
         }
     }
     match format {

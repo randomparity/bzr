@@ -765,11 +765,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.2` envelope contains a closed result object:
+Under `--json`, the usual `4.0.3` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.2",
+  "schema_version": "4.0.3",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -1148,6 +1148,13 @@ explicit overrides such as `--summary`, `--component`, `--description`,
 Modify fields on an existing bug. Supports multiple IDs for batch updates.
 
 A comment may be posted atomically with the update via `--comment` or `--comment-file`; this avoids the need for a separate `bzr comment add` call. A value of `-` for either flag reads the comment from stdin.
+
+If a single-ID update commits but its `--comment-tag` follow-up fails, the command exits 11.
+JSON/NDJSON stdout includes `resource: "bug"`, `action: "updated"`, the committed `id`, and
+`failed: [{"step":"comment_tags","error":"..."}]` (`bzr schema compound-update-result`).
+Warnings go to stderr. The fields and comment already exist: use `bzr comment tag` on the
+existing comment rather than repeating the update and posting a duplicate comment.
+Full success retains `action-result`; a primary update error emits no successful result.
 
 ```bash
 bzr bug update 12345 --status ASSIGNED --assignee dev@example.com
@@ -2999,7 +3006,8 @@ valid names.
 Available schemas: `bug`, `bug-adjacency`, `comment`, `attachment`, `product`, `component`,
 `classification`, `user`, `group`, `field-name`, `field-value`, `whoami` (read shapes); and the
 mutation/result envelopes `action-result`, `batch-result`,
-`batch-create-result`, `compound-create-result`, `multi-bug-view`, `bug-web-url`, `tag-result`,
+`batch-create-result`, `compound-create-result`, `compound-update-result`,
+`multi-bug-view`, `bug-web-url`, `tag-result`,
 `membership-result`, `count-result`, `download-result`, `upload-result`,
 `attachment-download-batch-result`, `attachment-upload-batch-result`,
 `config-result`, `search-result`, `dry-run-result`, `batch-bug-dry-run-result`,
@@ -3062,7 +3070,7 @@ Every pretty `--json` response is wrapped in a stable envelope:
 
 ```json
 {
-  "schema_version": "4.0.2",
+  "schema_version": "4.0.3",
   "data": <the command's payload>
 }
 ```
@@ -3077,7 +3085,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 ```
 
 `--json` error output carries the version too, beside an `error` object:
-`{"schema_version":"4.0.2","error":{"type":...,"message":...,"exit_code":...}}`.
+`{"schema_version":"4.0.3","error":{"type":...,"message":...,"exit_code":...}}`.
 
 Two outputs are deliberately **not** enveloped:
 

@@ -2130,3 +2130,15 @@ fn bug_web_urls_writer_array_and_record_shapes() {
         );
     }
 }
+
+#[test]
+fn compound_update_result_json_shape() {
+    let result = CompoundUpdateResult::new(7, vec![SubStepFailure::comment_tags("x")]);
+    let json: serde_json::Value = serde_json::to_value(&result).unwrap();
+    assert_eq!(json["resource"], "bug");
+    assert_eq!(json["action"], "updated");
+    assert_eq!(json["id"], 7);
+    assert_eq!(json["failed"][0]["step"], "comment_tags");
+    assert_eq!(json["failed"][0]["error"], "x");
+    assert!(json["failed"][0].get("file").is_none());
+}
