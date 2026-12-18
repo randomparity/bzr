@@ -233,6 +233,8 @@ async fn bug_clone_reports_id_when_comment_post_fails() {
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(__io.out_str());
     assert_eq!(parsed["id"], 202);
     assert_eq!(parsed["action"], "created");
+    assert_eq!(parsed["failed"][0]["step"], "comment");
+    assert!(!parsed["failed"][0]["error"].as_str().unwrap().is_empty());
     // The comment failure is surfaced as a stderr warning naming the new ID.
     let stderr = __io.err_str();
     assert!(
