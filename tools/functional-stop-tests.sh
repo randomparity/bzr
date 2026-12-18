@@ -105,6 +105,43 @@ run_case removed-list-failure 1
 run_case slash-survivor 1
 run_case slash-similar 0
 run_case case-neighbor 0
+# Exhaust scan setup only after the captured listing, using the actual functions.
+awk '
+  $0 == "case \"${1:-}\" in" { exit }
+  /^    while / { print "    ulimit -n 3" }
+  { print }
+' "$workspace/checkout/tests/functional/setup-bugzilla.sh" >"$workspace/checkout/tests/functional/scan-functions.sh"
+[[ $(grep -c 'ulimit -n 3' "$workspace/checkout/tests/functional/scan-functions.sh") == 1 ]] || exit 1
+cat >"$workspace/scan-test.sh" <<'STUB'
+#!/bin/bash
+set -euo pipefail
+source "$1"
+podman() {
+  case "$1" in
+  rm) return 125 ;;
+  ps) printf 'unrelated\nfixture.name\n' ;;
+  *) return 92 ;;
+  esac
+}
+cmd_start() { printf 'UNEXPECTED_START\n'; }
+if "$2"; then exit 0; else exit $?; fi
+STUB
+for operation in cmd_stop cmd_reset; do
+  actual=0
+  /usr/bin/env -i PATH="$workspace/bin" BZR_BZ_VERSION=bz50 \
+    BZR_FUNC_CONTAINER=fixture.name /bin/bash --noprofile --norc -O nocasematch \
+    "$workspace/scan-test.sh" "$workspace/checkout/tests/functional/scan-functions.sh" "$operation" \
+    >"$workspace/scan-out" 2>"$workspace/scan-err" || actual=$?
+  [[ $actual == 1 ]] || {
+    echo "$operation: scan setup exhaustion accepted a surviving container" >&2
+    exit 1
+  }
+  if grep -Eq 'Container removed\.|UNEXPECTED_START' "$workspace/scan-out"; then
+    echo "$operation: scan setup exhaustion reported success or restarted" >&2
+    exit 1
+  fi
+  grep -Fq 'survived removal' "$workspace/scan-err"
+done
 mkdir "$workspace/unsafe:path"
 if /usr/bin/env -i PATH=/usr/bin:/bin TMPDIR="$workspace/unsafe:path" \
   /bin/bash --noprofile --norc "$root/tools/functional-stop-tests.sh" \
@@ -113,4 +150,4 @@ if /usr/bin/env -i PATH=/usr/bin:/bin TMPDIR="$workspace/unsafe:path" \
   exit 1
 fi
 grep -Fq 'Unsafe fixture path:' "$workspace/unsafe-err"
-printf 'Functional stop verification checks passed (nine cases).\n'
+printf 'Functional stop verification checks passed (eleven cases).\n'

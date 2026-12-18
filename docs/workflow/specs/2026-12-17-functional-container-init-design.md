@@ -41,6 +41,9 @@ literal case-sensitive comparison, independent of inherited nocasematch. This re
 negative inspect plus independent version probe in cmd_stop only. Start/status,
 operator-selected names and removal policy remain unchanged. ADR 0067 already
 requires honest removal status; no supersession or prefix confinement is needed.
+Decision 100 scans the captured names in memory with a newline delimiter and
+literal comparison. No input redirection or temporary input file is needed, so
+resource exhaustion cannot skip the comparison and turn a survivor into success.
 
 Startup or suite failure remains a failed version; after verified shutdown,
 continue remaining versions and retain aggregate failure. A shutdown failure
@@ -73,6 +76,10 @@ without starting another version. Existing inner file cleanup is unchanged.
   using the actual stop command with a fake external runtime under nocasematch,
   including a case-only neighbor. The first run must
   expose the prior false success; deliberate verification bypass must fail.
+- After a successful survivor listing, exhaust scan setup descriptors in an
+  isolated shell-only fixture. Both stop and reset must fail without reporting
+  removal or invoking the harmless start sentinel. The actual copied stop/reset
+  functions remain the test subject; no real runtime is called.
 - Pass canonical lint/check-commit and final review before PR delivery.
 - Update only the approved AGENTS runtime paragraph after successful validation:
   sequential scheduling and observed duration/build context; retain testing

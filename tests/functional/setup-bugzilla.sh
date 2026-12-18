@@ -165,7 +165,11 @@ cmd_stop() {
             "could not list containers. Check the runtime and retry."
         return 1
     fi
-    while IFS= read -r name; do
+    # Scan captured names without temporary input storage or another redirection.
+    names+=$'\n'
+    while [[ -n $names ]]; do
+        name=${names%%$'\n'*}
+        names=${names#*$'\n'}
         if [ "$name" = "${CONTAINER_NAME#/}" ]; then
             err "Container ${CONTAINER_NAME} survived removal. A dependent container" \
                 "is probably holding it -- most likely a leftover python-bugzilla" \
@@ -173,7 +177,7 @@ cmd_stop() {
                 "(\`${CONTAINER_RT} rm -f <sidecar>\`) and retry."
             return 1
         fi
-    done <<<"$names"
+    done
     log "Container removed."
     return 0
 }

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed; operator Decisions 57, 61, 69, 81 and 82 approve verified sequencing without init.
+Proposed; operator Decisions 57, 61, 69, 81, 82 and 100 approve verified sequencing without init.
 
 ## Context
 
@@ -25,6 +25,8 @@ name absent. Listing failure is unverified removal; an exact survivor is refused
 removal. Similar names, including case-only neighbors under nocasematch, do not
 prevent success. Literal case-sensitive equality governs the comparison. This implements ADR 0067’s honest
 stop-status decision without changing startup, removal policy or name selection.
+The captured listing is scanned in memory, without a here-string or temporary
+input file whose setup failure could bypass survivor detection.
 No transfer retries, fixture changes, worker limits or host settings are added.
 
 ## Consequences

@@ -159,3 +159,22 @@ guard, observing red then restored green. No real build/runtime security probes.
 After canonical local gates, obtain VM capacity for the authorized one integrated
 full matrix, record deployment/kernel/container/shutdown evidence and release VM.
 Request reviewer capacity for the authorized correctness/security pair. No merge.
+
+
+## Decision 100 correction
+
+Replace the here-string name scan with an in-memory complete-line scan after the
+successful runtime listing. Preserve literal case-sensitive identity under
+nocasematch, optional leading-slash handling, startup and removal policy.
+The isolated regression copies the actual stop/reset functions, injects a
+three-descriptor soft limit only after listing succeeds, and uses shell-only
+runtime/start stand-ins. Prove both operations refuse a surviving target without
+success output or restart. The former here-string implementation must fail each
+regression; no real runtime probe is allowed.
+
+Retain existing successful matrix evidence and all consumed review history.
+Run local lint/check-commit, build and verify the revised deployed candidate,
+then one authorized full three-version matrix after explicit VM transfer. Follow
+with the expressly approved independent correctness and defensive-control pair
+when review capacity transfers. No further main integration or runtime estimate
+edit. Keep both ADR 0067 accepted-policy disclosures.
