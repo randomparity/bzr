@@ -112,7 +112,7 @@ fn write_helper_after_open(destination: &Path, after_open: impl FnOnce()) {
 }
 
 fn fixture_root() -> tempfile::TempDir {
-    let mut builder = tempfile::Builder::new();
+    let builder = &mut tempfile::Builder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -269,7 +269,14 @@ fn credential_fixture_copy_worker_refuses_existing_destination() {
     use std::process::Stdio;
 
     let root = fixture_root();
-    let destination = root.path().join(helper_name());
+    let directory = root.path().join("O'Brien");
+    fs::create_dir(&directory).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let destination = directory.join(helper_name());
     fs::write(&destination, b"sentinel").unwrap();
     let mut worker = CopyWorker(
         Command::new(std::env::current_exe().unwrap())
@@ -279,7 +286,7 @@ fn credential_fixture_copy_worker_refuses_existing_destination() {
                 "--quiet",
                 "--nocapture",
             ])
-            .env(COPY_DIRECTORY_ENV, root.path())
+            .env(COPY_DIRECTORY_ENV, &directory)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -313,10 +320,13 @@ fn credential_fixture_copy_worker_refuses_existing_destination() {
         diagnostic.contains("create fixture executable"),
         "{diagnostic}"
     );
-    assert!(
-        diagnostic.contains(&destination.display().to_string().escape_debug().to_string()),
-        "{diagnostic}"
-    );
+    let path_literal = format!("{:?}", destination.display().to_string());
+    let path_literal = path_literal
+        .strip_prefix('"')
+        .unwrap()
+        .strip_suffix('"')
+        .unwrap();
+    assert!(diagnostic.contains(path_literal), "{diagnostic}");
     assert_eq!(fs::read(&destination).unwrap(), b"sentinel");
 }
 

@@ -60,7 +60,8 @@ drop(writer);
 fs::set_permissions(destination, permissions.clone()).unwrap();
 ```
 
-Add `helper_name` from the later publication fragment and the regression code below.
+Add both `fixture_root` and `helper_name` from the later publication fragment before the
+regression code below; retain their definitions once during repair.
 On granted Linux environment run the controlled test. Require error26 before repair; a skipped
 cfg or unrelated failure is not red proof. Keep logs outside the repository; do not commit red code.
 
@@ -92,7 +93,7 @@ impl HeldFork {
                 };
                 let ready = libc::poll(&raw mut descriptor, 1, timeout_ms);
                 let released = ready > 0 && descriptor.revents & libc::POLLHUP != 0;
-                libc::_exit(if released { 0 } else { 1 });
+                libc::_exit(i32::from(!released));
             }
         }
         drop(reader);
@@ -169,8 +170,8 @@ publish_helper(destination, bytes, after_open);
 ```
 
 Keep `fs::set_permissions(destination, permissions.clone()).unwrap()` afterward.
-The implemented file map is unchanged: only `tests/credential_command.rs`, with 322 added and
-6 deleted lines (328 changed). Rustfmt expansion of the plan’s compact code and required lint
+The implemented file map is unchanged: only `tests/credential_command.rs`, with 332 added and
+6 deleted lines (338 changed). Rustfmt expansion of the plan’s compact code and required lint
 corrections to error handling explain the earlier 230–290 underestimate. Every changed contract
 still maps to this task’s reviewed verification inventory. No component or criterion was added;
 the assessment and fixed M250 denominator stay unchanged. Forge’s discrepancy route requires
@@ -179,7 +180,7 @@ Add this complete publication implementation (`helper_name` appears only once):
 
 ```rust
 fn fixture_root() -> tempfile::TempDir {
-    let mut builder = tempfile::Builder::new();
+    let builder = &mut tempfile::Builder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -236,7 +237,7 @@ fn publish_helper(destination: &Path, bytes: &[u8], after_open: impl FnOnce()) {
     assert!(status.success(), "publish helper {}: {status}", destination.display());
 }
 
-fn fixture_copy_error(operation: &str, destination: &Path, error: std::io::Error)
+fn fixture_copy_error(operation: &str, destination: &Path, error: &std::io::Error)
     -> std::io::Error
 {
     std::io::Error::new(error.kind(), format!(
@@ -253,13 +254,21 @@ fn credential_fixture_copy_worker() -> std::io::Result<()> {
     };
     let directory = Path::new(&directory);
     let destination = directory.join(helper_name());
-    let context = |operation, error| fixture_copy_error(operation, &destination, error);
+    let context = |operation, error: std::io::Error| {
+        fixture_copy_error(operation, &destination, &error)
+    };
     let metadata = fs::symlink_metadata(directory).map_err(|e| context("inspect directory", e))?;
-    assert!(metadata.is_dir(), "fixture copy directory must be a directory");
+    if !metadata.is_dir() {
+        return Err(context("inspect directory for", std::io::Error::new(
+            std::io::ErrorKind::InvalidInput, "fixture copy directory must be a directory")));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        assert_eq!(metadata.permissions().mode() & 0o077, 0, "fixture directory must be private");
+        if metadata.permissions().mode() & 0o077 != 0 {
+            return Err(context("inspect directory for", std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied, "fixture directory must be private")));
+        }
     }
     let mut input = std::io::stdin().lock();
     let mut length = [0; 8];
@@ -286,11 +295,18 @@ fn credential_fixture_copy_worker_refuses_existing_destination() {
     use std::process::Stdio;
 
     let root = fixture_root();
-    let destination = root.path().join(helper_name());
+    let directory = root.path().join("O'Brien");
+    fs::create_dir(&directory).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let destination = directory.join(helper_name());
     fs::write(&destination, b"sentinel").unwrap();
     let mut worker = CopyWorker(Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "credential_fixture_copy_worker", "--quiet", "--nocapture"])
-        .env(COPY_DIRECTORY_ENV, root.path())
+        .env(COPY_DIRECTORY_ENV, &directory)
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().unwrap());
     worker.0.stdin.take().unwrap().write_all(&0_u64.to_le_bytes()).unwrap();
@@ -299,7 +315,9 @@ fn credential_fixture_copy_worker_refuses_existing_destination() {
     worker.0.stderr.take().unwrap().read_to_string(&mut diagnostic).unwrap();
     worker.0.stdout.take().unwrap().read_to_string(&mut diagnostic).unwrap();
     assert!(diagnostic.contains("create fixture executable"), "{diagnostic}");
-    assert!(diagnostic.contains(&destination.display().to_string()), "{diagnostic}");
+    let path_literal = format!("{:?}", destination.display().to_string());
+    let path_literal = path_literal.strip_prefix('"').unwrap().strip_suffix('"').unwrap();
+    assert!(diagnostic.contains(path_literal), "{diagnostic}");
     assert_eq!(fs::read(&destination).unwrap(), b"sentinel");
 }
 ```
