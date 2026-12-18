@@ -2106,3 +2106,27 @@ fn multi_bug_view_result_serializes_with_failure_id_as_string() {
     assert_eq!(failed["id"], "my-alias");
     assert_eq!(failed["error"], "bug not found: my-alias");
 }
+
+#[test]
+fn bug_web_urls_writer_array_and_record_shapes() {
+    let urls = [super::BugWebUrl {
+        id: "alias".into(),
+        url: "https://example.test/".into(),
+    }];
+    for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+        let mut out = Vec::new();
+        super::write_bug_web_urls(&urls, format, &mut out);
+        let value: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        let record = if format == OutputFormat::Json {
+            assert_eq!(value["schema_version"], crate::output::SCHEMA_VERSION);
+            assert_eq!(value["data"].as_array().unwrap().len(), 1);
+            &value["data"][0]
+        } else {
+            &value
+        };
+        assert_eq!(
+            record,
+            &serde_json::json!({"id":"alias", "url":"https://example.test/"})
+        );
+    }
+}

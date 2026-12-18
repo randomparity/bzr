@@ -3264,3 +3264,130 @@ async fn structured_startup_errors_non_unicode_joined_output() {
         assert_startup_envelope(&output, "usage", 2, true);
     }
 }
+
+#[tokio::test]
+async fn saved_search_machine_cli() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    for id in [42, 43] {
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .and(query_param("bug_id", id.to_string()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "bugs": [{"id":id,"summary":"CLI result","status":"NEW"}]
+            })))
+            .expect(4)
+            .mount(&mock)
+            .await;
+    }
+    for output in ["json", "ndjson"] {
+        let name = format!("cli-saved-{output}");
+        for (count, id) in [(false, 42), (true, 43)] {
+            let url = format!("{}/buglist.cgi?bug_id={id}", mock.uri());
+            let mut args = vec![
+                "bzr",
+                "--output",
+                output,
+                "bug",
+                "search",
+                "--from-url",
+                &url,
+                "--save-as",
+                &name,
+            ];
+            if count {
+                args.push("--count");
+            }
+            let (result, out, err) = dispatch_cli_with_io(Some(&config_path), &args).await;
+            result.unwrap();
+            assert!(err.is_empty(), "{err}");
+            let data = if output == "json" {
+                assert_single_envelope(&out);
+                bzr::test_helpers::json_envelope_data(&out)
+            } else {
+                serde_json::from_str(&out).unwrap()
+            };
+            if count {
+                assert_eq!(data, serde_json::json!({"count": 1}));
+            } else if output == "json" {
+                assert_eq!(data[0]["id"], id);
+            } else {
+                assert_eq!(data["id"], id);
+            }
+            let saved = bzr::test_helpers::load_config_at(&config_path);
+            assert_eq!(
+                saved.queries[&name].source_url.as_deref(),
+                Some(url.as_str())
+            );
+            let (result, replay) = dispatch_cli_with_output(
+                Some(&config_path),
+                &["bzr", "--json", "query", "run", &name, "--fields", "id"],
+            )
+            .await;
+            result.unwrap();
+            assert_eq!(
+                bzr::test_helpers::json_envelope_data(&replay),
+                serde_json::json!([{"id":id}])
+            );
+        }
+    }
+}
+
+#[test]
+fn web_machine_cli() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config = write_config_to(
+        &tmp,
+        "default_server = 'public'\n[servers.public]\nurl = 'https://bugs.example.test'\n",
+    );
+    for format in ["json", "ndjson"] {
+        for ids in [
+            vec!["042"],
+            vec!["alias&value", "042", "alias&value", "042"],
+        ] {
+            for quiet in [false, true] {
+                let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_bzr"));
+                command
+                    .env_remove("BZR_TIMEOUT")
+                    .env("RUST_LOG", "off")
+                    .arg("--config")
+                    .arg(&config)
+                    .args(["--output", format]);
+                if quiet {
+                    command.arg("--quiet");
+                }
+                let output = command
+                    .args(["bug", "view", "--web"])
+                    .args(&ids)
+                    .output()
+                    .unwrap();
+                assert!(output.status.success(), "{:?}", output.stderr);
+                assert!(output.stderr.is_empty());
+                if quiet {
+                    assert!(output.stdout.is_empty());
+                    continue;
+                }
+                let out = String::from_utf8(output.stdout).unwrap();
+                let records: Vec<serde_json::Value> = if format == "json" {
+                    assert_single_envelope(&out);
+                    bzr::test_helpers::json_envelope_data(&out)
+                        .as_array()
+                        .unwrap()
+                        .clone()
+                } else {
+                    out.lines()
+                        .map(|s| serde_json::from_str(s).unwrap())
+                        .collect()
+                };
+                let expected: Vec<_> = ids
+                    .iter()
+                    .map(|id| {
+                        let encoded = if *id == "042" { "042" } else { "alias%26value" };
+                        serde_json::json!({"id":id,
+                        "url":format!("https://bugs.example.test/show_bug.cgi?id={encoded}")})
+                    })
+                    .collect();
+                assert_eq!(records, expected);
+            }
+        }
+    }
+}

@@ -144,8 +144,10 @@ fn persist_saved_query(
         config.queries.insert(name.clone(), query);
         Ok(())
     })?;
-    let verb = if is_update { "Updated" } else { "Saved" };
-    write_query_saved(&name, verb, format, out);
+    if format == OutputFormat::Table {
+        let verb = if is_update { "Updated" } else { "Saved" };
+        write_query_saved(&name, verb, format, out);
+    }
     Ok(())
 }
 

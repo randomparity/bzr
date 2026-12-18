@@ -1067,3 +1067,69 @@ async fn handle_search_rejects_an_empty_saved_search_name() {
         assert!(err.to_string().contains("non-empty"), "{err}");
     }
 }
+
+#[tokio::test]
+async fn saved_search_machine_output() {
+    for empty in [false, true] {
+        let (mock, _tmp, config_path) = setup_isolated_env().await;
+        let expected = usize::from(!empty);
+        let mut bugs = vec![serde_json::json!({
+            "id": 42, "summary": "Saved result", "status": "NEW"
+        })];
+        bugs.truncate(expected);
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs": bugs})),
+            )
+            .expect(4)
+            .mount(&mock)
+            .await;
+        for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+            for count in [false, true] {
+                let name = format!("machine-{format:?}-{count}-{empty}");
+                let url = format!("{}/buglist.cgi?product=TestProduct", mock.uri());
+                let mut action = from_url_action(url.clone(), Some(name.clone()));
+                if let BugAction::Search(args) = &mut action {
+                    args.count = count;
+                }
+                let mut io = crate::test_helpers::CapturedIo::new();
+                let ctx =
+                    crate::commands::runtime::invocation::CommandContext::new(None, format, None)
+                        .with_config_path_override(Some(config_path.clone()));
+                crate::commands::bug::execute(&action, &ctx, &mut io.writers())
+                    .await
+                    .unwrap();
+                assert!(io.err_str().is_empty(), "{}", io.err_str());
+                let records: Vec<serde_json::Value> = if format == OutputFormat::Json {
+                    let document: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
+                    assert_eq!(document["schema_version"], crate::output::SCHEMA_VERSION);
+                    if count {
+                        vec![document["data"].clone()]
+                    } else {
+                        document["data"].as_array().unwrap().clone()
+                    }
+                } else {
+                    io.out_str()
+                        .lines()
+                        .map(|line| serde_json::from_str(line).unwrap())
+                        .collect()
+                };
+                if count {
+                    assert_eq!(records, vec![serde_json::json!({"count": expected})]);
+                } else {
+                    assert_eq!(records.len(), expected);
+                    assert!(
+                        records.iter().all(|record| record["id"] == 42),
+                        "{records:?}"
+                    );
+                }
+                let saved = load_config_at(&config_path);
+                assert_eq!(
+                    saved.queries[&name].source_url.as_deref(),
+                    Some(url.as_str())
+                );
+            }
+        }
+    }
+}

@@ -82,7 +82,7 @@ pub(crate) async fn execute(
     // of the connect/validate machinery below.
     if let BugAction::View(args) = action {
         if args.web {
-            return view::handle_web(&args.ids, ctx, w);
+            return view::handle_web(&args.ids, ctx, format, w);
         }
     }
 

@@ -21,7 +21,12 @@ Operate on bugs.
   - Match-type modifiers: `--status-whiteboard-type`, `--url-type`, and
     `--email-type` select the boolean-chart operator for whiteboard, URL, and
     role filters respectively; use a negating operator instead of `!value`.
-- `bzr bug view 12345 [--json] [--web]`   # `--web` opens the bug in a browser
+- `bzr bug view 12345 [--json] [--web]`
+  - `--web` in table mode opens the browser on a terminal with a display, or prints
+    plain URL lines otherwise. Piped stdout defaults to JSON; use `--output table`
+    for plain lines. JSON returns a versioned `.data` array of `{id,url}` records
+    (even for one ID); NDJSON emits one record per line. Read `.data[].url` or `.url`.
+    JSON/NDJSON never launch a browser; `--quiet` suppresses output and launching.
   - Comments are not included — use `bzr comment list <id>` for those.
 - `bzr bug tag 12345 --add triage [--remove stale]`
   - Mutates personal tags through XML-RPC `Bug.update_tags`; requires credentials.
