@@ -1145,9 +1145,10 @@ explicit overrides such as `--summary`, `--component`, `--description`,
 
 If creation succeeds but the "Cloned from" comment fails, clone exits 11 and warns on stderr.
 JSON/NDJSON stdout carries the new `id` and `failed: [{"step":"comment","error":"..."}]`
-in `compound-create-result` (`bzr schema compound-create-result`). Add the missing comment
-to that ID instead of repeating clone. Full success retains `action-result`; creation errors
-emit no successful result.
+in `compound-create-result` (`bzr schema compound-create-result`). Inspect `bzr comment list
+<new-id>` first: a lost response can hide a comment that was saved. Add the back-reference
+only if absent instead of repeating clone. Full success retains `action-result`; creation
+errors emit no successful result.
 
 ### `bzr bug update`
 
@@ -1158,8 +1159,9 @@ A comment may be posted atomically with the update via `--comment` or `--comment
 If a single-ID update commits but its `--comment-tag` follow-up fails, the command exits 11.
 JSON/NDJSON stdout includes `resource: "bug"`, `action: "updated"`, the committed `id`, and
 `failed: [{"step":"comment_tags","error":"..."}]` (`bzr schema compound-update-result`).
-Warnings go to stderr. The fields and comment already exist: use `bzr comment tag` on the
-existing comment rather than repeating the update and posting a duplicate comment.
+Warnings go to stderr. The fields and comment already exist: inspect the existing comment's
+tags before using `bzr comment tag` to apply missing tags, rather than repeating the update
+and posting a duplicate comment.
 Full success retains `action-result`; a primary update error emits no successful result.
 
 ```bash
@@ -3145,12 +3147,14 @@ bzr --json bug update 123 --deadline bogus 2>err.json; jq -r '.error.field, .err
 tok=$(jq -r '.error.last_change_time' err.json)
 ```
 
-For a **partial batch failure** (`type: "batch_partial_failure"`, exit 11) the
-`error` object carries only the `succeeded`/`failed` counts. The per-element
-`failed[]` array (each with `index` / `error`, and `step` for a compound
-sub-step) is part of the command's **stdout** result body
-(`batch-create-result` / `batch-result` schemas), printed before the error — read
-per-element detail there, not from the stderr `error` object.
+For a **partial failure** (`type: "batch_partial_failure"`, exit 11) the stderr
+`error` object carries only the `succeeded`/`failed` counts. Read the successful
+IDs and `failed[]` detail from the command's **stdout** result body, printed before
+the error. Select its schema by command and input mode: clone and single create use
+`compound-create-result`, and single update uses `compound-update-result`. These
+compound results carry a top-level `id` and `failed[]` entries with `step` / `error`.
+Actual batches use `batch-create-result` / `batch-result`, with indexed failure
+entries (`index` / `error`, plus `step` for a compound sub-step).
 
 ### JSON Output Stability
 
