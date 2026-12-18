@@ -61,26 +61,27 @@ fi
 
 # Batch context survives malformed captures; projection resets it for every producer.
 _attachment_batch_requested() {
-    local argument previous='' downloading=0 positional=0 skip=0
-    for argument in "$@"; do
-        if [[ $skip -eq 1 ]]; then skip=0; continue; fi
-        case "$argument" in
-        --server|--server-url|--server-api-key-env|--server-email|--server-tls-ca-cert|\
-        --server-tls-pin-sha256|--output|--config|--api|--timeout|--retry|--progress|\
-        --out-dir|--out|-o) skip=1; continue ;;
-        --bug|--bug=*)
-            if [[ $downloading -eq 1 ]]; then return 0; fi
-            continue ;;
-        -*) continue ;;
+    local argument command='' positional=0
+    while [[ $# -gt 0 ]]; do
+        argument=$1
+        shift
+        case "$command:$argument" in
+        download:--bug|download:--bug=*) return 0 ;;
+        *:--server|*:--server-url|*:--server-api-key-env|*:--server-email|\
+        *:--server-tls-ca-cert|*:--server-tls-pin-sha256|*:--output|*:--config|\
+        *:--api|*:--timeout|*:--retry|*:--progress|*:--out-dir|*:--out|*:-o)
+            # A failed CLI invocation can end with a valued option but no value.
+            shift "$(( $# > 0 ))"
+            ;;
+        *:-*) ;;
+        :attachment|attachment:download) command=$argument ;;
+        download:*)
+            if [[ $argument =~ ^[+]?[0-9]+$ ]]; then positional=$((positional + 1)); fi
+            ;;
+        *) return 1 ;;
         esac
-        if [[ $previous == attachment && $argument == download ]]; then
-            downloading=1
-        elif [[ $downloading -eq 1 && $argument =~ ^[0-9]+$ ]]; then
-            positional=$((positional + 1))
-        fi
-        previous=$argument
     done
-    [[ $downloading -eq 1 && $positional -gt 1 ]]
+    [[ $command == download && $positional -gt 1 ]]
 }
 
 _render_attachment_batch_failure() {

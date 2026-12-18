@@ -510,9 +510,14 @@ SH
     [{attachment_id:777,bug_id:99,status:"error",error:"request timed out SENSITIVE"}])}}' \
     >"$BATCH_CAPTURE"
   batch_case late 'attachment 777: timeout' attachment download 1 777
-  for assertion_mode in ordinary compare; do
+  for assertion_mode in ordinary compare signed; do
     TEST_ID_PREFIX=''
     if [[ $assertion_mode == compare ]]; then TEST_ID_PREFIX=compare; fi
+    if [[ $assertion_mode == signed ]]; then
+      run_bzr attachment download +1 777
+    else
+      run_bzr attachment download 1 777
+    fi
     test_begin "captured-reason-$assertion_mode" "captured assertion reason" \
       >"$workspace/batch.report"
     failures=$FAIL_COUNT
@@ -532,6 +537,7 @@ SH
     [[ $(wc -c <"$workspace/batch.report") -lt 700 ]] || exit 1
   done
   # An unexpected comparison gap has no capture preview and retains its fixed reason.
+  TEST_ID_PREFIX=compare
   test_begin resolved-gap "resolved gap" >"$workspace/batch.report"
   test_pass >>"$workspace/batch.report"
   expect_gap 123 >>"$workspace/batch.report"
@@ -582,13 +588,18 @@ SH
   test_begin ordinary ordinary >"$workspace/batch.report"
   test_fail ordinary >>"$workspace/batch.report"
   grep -Fq 'stdout: ordinary' "$workspace/batch.report"
-  for single_args in implicit explicit numeric-option raw; do
+  for single_args in implicit explicit signed-single numeric-option raw unrelated; do
     printf ordinary >"$BATCH_CAPTURE"
     case "$single_args" in
     implicit) run_bzr attachment download 777 ;;
     explicit) run_bzr attachment download 777 --out result ;;
+    signed-single) run_bzr attachment download +777 ;;
     numeric-option) run_bzr attachment download 777 --timeout 10 ;;
     raw) run_bzr_raw attachment download 1 2 ;;
+    unrelated)
+      run_bzr bug create --product FuncTestProd --component Backend \
+        --summary attachment --description download --blocks 1 --depends-on 2
+      ;;
     esac
     test_begin "single-$single_args" single >"$workspace/batch.report"
     test_fail single >>"$workspace/batch.report"
