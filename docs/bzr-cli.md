@@ -3150,11 +3150,13 @@ tok=$(jq -r '.error.last_change_time' err.json)
 For a **partial failure** (`type: "batch_partial_failure"`, exit 11) the stderr
 `error` object carries only the `succeeded`/`failed` counts. Read the successful
 IDs and `failed[]` detail from the command's **stdout** result body, printed before
-the error. Select its schema by command and input mode: clone and single create use
+the error. For bug create, clone and update, select the schema by command and input mode:
+clone and single create use
 `compound-create-result`, and single update uses `compound-update-result`. These
 compound results carry a top-level `id` and `failed[]` entries with `step` / `error`.
-Actual batches use `batch-create-result` / `batch-result`, with indexed failure
-entries (`index` / `error`, plus `step` for a compound sub-step).
+Batch create uses `batch-create-result`, whose failures identify the input `index`;
+batch update uses `batch-result`, whose failures identify the bug `id`. This includes
+array input containing one element. Both carry `error` and a `step` for a compound sub-step.
 
 ### JSON Output Stability
 
