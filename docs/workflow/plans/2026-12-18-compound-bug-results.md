@@ -3,9 +3,14 @@ Goal: publish successful bug IDs and failed follow-ups with exit 11 for issue #1
 Architecture: commands retain write ownership; output/resource types serialize recovery bodies.
 Reuse compound create for clone; add corresponding update result without changing success paths.
 Tech stack: existing Rust, serde, wiremock, Bash functional harness and MariaDB fixtures.
-Expected implementation size: 180–350 changed lines (M) — two command branches, one output type,
-a schema/registry entry, regression/dispatch tests and one functional phase extension.
-Design artifacts are excluded; tests dominate this estimate. The fixed design denominator stays 250.
+Expected implementation size: 550–750 changed lines (M) — two command branches, output/schema,
+cross-format dispatch tests, real-write fixtures, pinned references and their harness assertions.
+The initial 180–350 estimate undercounted required tests and version references. The implemented
+diff is 616 added/deleted lines excluding design: dispatch tests contribute 173, the functional
+phase contributes 179 including its required formatting, and the remaining 264 cover the two
+branches, serializer/schema, unit/drift tests, documentation and direct references/harness checks.
+This is an estimate correction within the approved criteria, including Decision 80's three-line
+harness repair. No new behavior or ownership is proposed. The fixed design denominator stays 250.
 
 ## Global Constraints
 Rust 1.89.0 MSRV. No new dependencies, flags, persistence formats, or runtime threading.
@@ -24,6 +29,8 @@ Use Writers, sibling tests, existing client policy and JSON envelope version 4.0
   src/commands/schema.rs and schema_tests.rs: own publication, description and drift assertions.
 - tests/integration.rs: exercise CLI dispatch across the two recovery contracts.
 - tests/functional/phases/10-bug-clone.sh: real partial-write fixtures and readback of both paths.
+- tools/functional-phase-tests.sh: two skip-total assertions and their comment only, approved
+  by Decision 80. Its no-BUG3 fixture must account for four added phase10 skip results.
 - docs/bzr-cli.md: describe recovery payload, exit 11 and published update schema.
 - src/output/mod.rs: SCHEMA_VERSION=4.0.3 per operator Decision 77; direct pinned reference
   updates in src/commands/schema_tests.rs, functional phases 08-bugs.sh,
@@ -84,6 +91,9 @@ return ensure_batch_complete(1, 1);
 Interfaces: existing clone handle(args: &CloneArgs, ctx: &CommandContext, w: &mut Writers<'_>)
 -> Result<()> remains async. Reuse confirmed CompoundCreateResult::new(id, Vec<SubStepFailure>),
 SubStepFailure::comment(error), write_result and ensure_batch_complete; no new public API.
+Private write_clone_result(source_id: u64, new_id: u64, failures: Vec<SubStepFailure>,
+format: OutputFormat, w: &mut Writers<'_>) -> Result<()> owns the final output branches,
+keeping the existing handle within the project's 100-line limit.
 Verification:
 - Mode: focused-test. clone_tests.rs existing comment-failure test gains failed step/error and
   stream assertions, plus JSON/NDJSON/table and primary/full-success cases. Red: failed field
@@ -94,21 +104,27 @@ Verification:
 - Mode: focused-test. phase10 new semantic IDs compound-update-tag-failure-preserves-write and
   compound-clone-comment-failure-preserves-write run on real containers. Red: failed body
   missing/update inner exit. Command after VM grant: make functional-test-all.
+- Mode: focused-test. tools/functional-phase-tests.sh checks phase isolation and absent-fixture
+  accounting. Red observed at the old SKIPPED:7 assertion after four added checks; expected total
+  is now11. Command: bash tools/functional-phase-tests.sh. Preserve two PASS and the existing
+  failure-count assertions; only the two skip totals and comment change under Decision 80.
 Steps:
 1. Add/extend clone regression and dispatch cases, record expected red from absent failed body.
 2. Import CompoundCreateResult and SubStepFailure into clone.rs. Replace comment_failed bool
    with Vec<SubStepFailure>; in existing comment error branch push comment(e.to_string()) after
-   the unchanged warning. Finish with the two explicit branches:
+   the unchanged warning. Finish handle with
+   write_clone_result(source.id, new_id, failures, format, w). In that private helper:
 ```rust
-if failures.is_empty() {
-    write_result(&ActionResult::created(new_id, ResourceKind::Bug),
-        &format!("Cloned bug #{} → #{new_id}", source.id), format, w.out);
-    return Ok(());
+let message = format!("Cloned bug #{source_id} → #{new_id}");
+if !failures.is_empty() {
+    let failed_count = failures.len();
+    write_result(&CompoundCreateResult::new(new_id, failures),
+        &message, format, w.out);
+    return crate::commands::runtime::mutation::ensure_batch_complete(1, failed_count);
 }
-let failed_count = failures.len();
-write_result(&CompoundCreateResult::new(new_id, failures),
-    &format!("Cloned bug #{} → #{new_id}", source.id), format, w.out);
-crate::commands::runtime::mutation::ensure_batch_complete(1, failed_count)
+write_result(&ActionResult::created(new_id, ResourceKind::Bug),
+    &message, format, w.out);
+Ok(())
 ```
 3. Update compound-create schema/type documentation to include clone. Keep its serialized shape.
    Extend phase10: update a fixture bug with unique whiteboard/comment and a >24-character tag;
@@ -122,7 +138,9 @@ crate::commands::runtime::mutation::ensure_batch_complete(1, failed_count)
    copied description and absent back-reference. Drop the trigger through an EXIT cleanup trap
    and explicitly after the probe, propagating cleanup failures. Run full-success controls after
    cleanup. Preserve harness-owned cleanup and remove only owned temporary fixture files.
-4. Update CLI clone recovery text; run focused tests green and cargo fmt -- --check, make clippy;
+4. Update the two harness skip totals7→11 and their comment; run the focused harness guard
+   and make lint, requiring green before commit. Update CLI clone recovery text; run focused
+   tests green and cargo fmt -- --check, make clippy;
    commit fix(bug): publish failed clone back-reference steps.
 
 ## Integration and delivery
