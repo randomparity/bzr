@@ -462,3 +462,108 @@ if grep -Fq prior-cli-output "$workspace/out"; then
   exit 1
 fi
 printf 'Server fixture removal results passed.\n'
+
+# Drive captured batch failures through the real invocation and assertion boundary.
+(
+  # shellcheck source=/dev/null
+  source "$root/tests/functional/lib.sh"
+  export BATCH_CAPTURE="$workspace/batch.json"
+  BZR_BIN="$workspace/batch-bzr"
+  cat >"$BZR_BIN" <<'SH'
+#!/bin/bash
+set -euo pipefail
+cat "$BATCH_CAPTURE"
+printf 'SENSITIVE_STDERR authorization=fixture-secret\n' >&2
+exit 11
+SH
+  chmod +x "$BZR_BIN"
+  # shellcheck disable=SC2034 # Read by sourced test_begin.
+  CURRENT_TEST_GROUP=16-attachments
+  batch_case() {
+    local label=$1 expected=$2
+    shift 2
+    run_bzr "$@"
+    cp "$BZR_STDOUT_RAW" "$workspace/raw.before"
+    cp "$BZR_STDOUT" "$workspace/projected.before"
+    cp "$BZR_STDERR" "$workspace/stderr.before"
+    local failures=$FAIL_COUNT
+    test_begin "$label" "$label" >"$workspace/batch.report"
+    if assert_success >>"$workspace/batch.report"; then exit 1; fi
+    [[ $BZR_EXIT == 11 && $FAIL_COUNT == $((failures + 1)) ]] || exit 1
+    cmp "$BZR_STDOUT_RAW" "$workspace/raw.before"
+    cmp "$BZR_STDOUT" "$workspace/projected.before"
+    cmp "$BZR_STDERR" "$workspace/stderr.before"
+    if ! grep -Fq "$expected" "$workspace/batch.report"; then
+      printf 'batch fixture %s did not report %s\n' "$label" "$expected" >&2
+      exit 1
+    fi
+    if grep -Eq 'SENSITIVE|fixture-secret|PAYLOAD' "$workspace/batch.report"; then
+      printf 'batch fixture %s disclosed captured data\n' "$label" >&2
+      exit 1
+    fi
+    [[ $(wc -c <"$workspace/batch.report") -lt 700 ]] || exit 1
+  }
+  jq -n '{schema_version:1,data:{bug_results:[],attachment_results:
+    ([range(100)|{attachment_id:.,status:"ok",path:"PAYLOAD"}] +
+    [{attachment_id:777,bug_id:99,status:"error",error:"request timed out SENSITIVE"}])}}' \
+    >"$BATCH_CAPTURE"
+  batch_case late 'attachment 777: timeout' attachment download 1 777
+  batch_case flags 'attachment 777: timeout' attachment -vv --api rest download 1 777 --timeout 10
+  jq -n '{bug_results:[{bug_id:888,status:"error",error:"not found SENSITIVE"}],
+    attachment_results:[]}' >"$BATCH_CAPTURE"
+  batch_case bug 'bug 888: not found' --server public attachment download --bug 888
+  category_index=0
+  for category in 'access denied' 'I/O failure' 'transfer failed'; do
+    case "$category" in
+    'access denied') error='Permission denied SENSITIVE' ;;
+    'I/O failure') error='failed to write SENSITIVE' ;;
+    *) error='SENSITIVE opaque message' ;;
+    esac
+    jq -n --arg error "$error" '{bug_results:[],attachment_results:
+      [{attachment_id:777,status:"error",error:$error}]}' >"$BATCH_CAPTURE"
+    category_index=$((category_index + 1))
+    batch_case "category-$category_index" "$category" attachment download 1 777
+  done
+  jq -n '{bug_results:[range(7)|{bug_id:.,status:"error",error:("SENSITIVE"*100000)}],
+    attachment_results:[]}' >"$BATCH_CAPTURE"
+  batch_case bounded '2 additional failures omitted' attachment download --bug 1
+  [[ $(grep -c '^    bug [0-9]' "$workspace/batch.report") == 5 ]] || exit 1
+  malformed_index=0
+  for malformed in 'SENSITIVE invalid JSON' '{}' 'null' '{}{}' \
+    '{"bug_results":{},"attachment_results":[]}' \
+    '{"bug_results":[],"attachment_results":[]}' \
+    '{"bug_results":[null,1,"SENSITIVE"],"attachment_results":[]}'; do
+    printf '%s' "$malformed" >"$BATCH_CAPTURE"
+    malformed_index=$((malformed_index + 1))
+    batch_case "fallback-$malformed_index" 'attachment batch: details unavailable' \
+      attachment download --bug 1
+  done
+  jq -n '{bug_results:[],attachment_results:
+    [{status:"error",attachment_id:"SENSITIVE",error:42}]}' \
+    >"$BATCH_CAPTURE"
+  batch_case invalid-id 'attachment unknown: transfer failed' attachment download 1 2
+  unlink "$BZR_STDOUT"
+  test_begin missing missing >"$workspace/batch.report"
+  test_fail missing >>"$workspace/batch.report"
+  grep -Fq 'attachment batch: details unavailable' "$workspace/batch.report"
+  # All capture producers share projection; an ordinary next projection resets context.
+  printf ordinary >"$BZR_STDOUT_RAW"
+  printf ordinary-stderr >"$BZR_STDERR"
+  _project_envelope
+  test_begin ordinary ordinary >"$workspace/batch.report"
+  test_fail ordinary >>"$workspace/batch.report"
+  grep -Fq 'stdout: ordinary' "$workspace/batch.report"
+  for single_args in implicit explicit numeric-option raw; do
+    printf ordinary >"$BATCH_CAPTURE"
+    case "$single_args" in
+    implicit) run_bzr attachment download 777 ;;
+    explicit) run_bzr attachment download 777 --out result ;;
+    numeric-option) run_bzr attachment download 777 --timeout 10 ;;
+    raw) run_bzr_raw attachment download 1 2 ;;
+    esac
+    test_begin "single-$single_args" single >"$workspace/batch.report"
+    test_fail single >>"$workspace/batch.report"
+    grep -Fq 'stdout: ordinary' "$workspace/batch.report"
+  done
+)
+printf 'Attachment batch safe failure preview checks passed.\n'
