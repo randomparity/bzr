@@ -1,6 +1,6 @@
 # Final sequencing implementation (#1387)
 
-Expected implementation size: 330–450 changed lines (M frozen complexity).
+Expected implementation size: 450–600 changed lines (M frozen complexity).
 Branch feat/functional-memory-1387; BASE_BRANCH main; integrate405f1272 without rewriting.
 Fixed denominator250 from live #1387/run-all-versions45 assessment. Full-spec,
 one tightly coupled Cast unit; no deferrals. Decisions57/58/61/69 are authoritative.
@@ -137,3 +137,25 @@ full three-version matrix with the granted VM and unchanged private images, coll
 guest/kernel/container/deployment/shutdown evidence as before, then release VM.
 Earlier green matrix is retained evidence but does not substitute for this gate.
 No ADR 0067 edit or change to single-version warning-only cleanup semantics.
+
+## Decisions 81/82: close first-check and fixture boundaries
+
+The extra size is authorized fixture coverage and isolation, not a production
+abstraction. Keep M250 denominator and prior review consumption unchanged.
+Set KEEP=1 only on run_version’s inner run-tests invocation; setup start/stop
+retain the caller environment. Standalone run-tests warning semantics stay intact.
+Use case-sensitive [ equality in cmd_stop, preserving canonical slash handling.
+
+Verification: focused-test. Matrix fixture uses absolute Bash/env-i and a PATH
+containing fake Cargo plus explicitly staged dirname/chmod/cat/unlink/sleep.
+Export harmless Cargo/dirname sentinels, reject unsafe temporary paths, and
+check normal and TERM subprocess isolation. Explicit assertion exits are required
+under Bash 3.2. Cover success with caller KEEP unset and inherited, plus first
+stop failure with successful EXIT retry for both states: aggregate1, no later
+starts and two NOT RUN results. Stop fixture runs under nocasematch and includes
+a case-only neighbor. Prior production behavior must fail these checks.
+Deliberately bypass KEEP, restore [[ comparison and each subprocess’s env-i
+guard, observing red then restored green. No real build/runtime security probes.
+After canonical local gates, obtain VM capacity for the authorized one integrated
+full matrix, record deployment/kernel/container/shutdown evidence and release VM.
+Request reviewer capacity for the authorized correctness/security pair. No merge.

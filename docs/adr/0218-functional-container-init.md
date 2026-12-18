@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed; operator Decisions 57, 61 and 69 approve verified sequencing without init.
+Proposed; operator Decisions 57, 61, 69, 81 and 82 approve verified sequencing without init.
 
 ## Context
 
@@ -16,11 +16,14 @@ coincided with SizeLimit retirement after the first response. A matched
 
 Leave container startup unchanged from main and run complete versions
 sequentially. Build once and require the existing setup stop command to verify
-removal before the next version, even with inherited KEEP. Aggregate failures;
+removal before the next version, even with inherited KEEP. Set KEEP only for
+the inner suite invocation so the matrix owns the first shutdown check.
+Standalone warning-only cleanup and inner file cleanup remain unchanged. Aggregate failures;
 failed shutdown prevents later starts and reports their coverage as not run.
 Stop must obtain a successful complete-name inventory and find the exact selected
 name absent. Listing failure is unverified removal; an exact survivor is refused
-removal. Similar names do not prevent success. This implements ADR 0067’s honest
+removal. Similar names, including case-only neighbors under nocasematch, do not
+prevent success. Literal case-sensitive equality governs the comparison. This implements ADR 0067’s honest
 stop-status decision without changing startup, removal policy or name selection.
 No transfer retries, fixture changes, worker limits or host settings are added.
 

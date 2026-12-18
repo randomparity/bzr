@@ -25,7 +25,10 @@ the end-to-end large-transfer coverage remains the behavior proof.
 
 Build once using the existing release override/fallback. Run bz50, bz52 and
 bz53 in their existing order, one foreground complete suite at a time. Stream
-output. After each start/suite outcome, call existing setup stop and require
+output. Decision 81 sets KEEP=1 only for each inner suite invocation: the
+matrix owns the first container shutdown check, while the inner runner still
+cleans its files and standalone warning-only cleanup is unchanged.
+After each start/suite outcome, call existing setup stop and require
 its verified-removal result before the next start, including inherited KEEP.
 Decision 69 requires positive absence verification: after the existing force-removal
 attempt, capture one successful `ps -a --format '{{.Names}}'` listing. A failed
@@ -33,7 +36,8 @@ listing returns nonzero with an unable-to-confirm diagnostic. Compare complete
 name lines exactly with the selected runtime-canonical container name
 (`${CONTAINER_NAME#/}` removes the optional leading slash only for comparison): a survivor returns nonzero
 with the existing refused-removal diagnostic; an absent exact name succeeds,
-including when only similarly named containers exist. This replaces the ambiguous
+including when only similarly named containers exist. Decision 82 requires
+literal case-sensitive comparison, independent of inherited nocasematch. This replaces the ambiguous
 negative inspect plus independent version probe in cmd_stop only. Start/status,
 operator-selected names and removal policy remain unchanged. ADR 0067 already
 requires honest removal status; no supersession or prefix confinement is needed.
@@ -45,15 +49,17 @@ Retain ownership for a final EXIT cleanup attempt. No transfer retry.
 Only the current started/partially-started version is owned for teardown.
 Remove obsolete parallel PIDs, temporary logs and buffered output. TERM and
 INT exit 143/130. TERM waits for the foreground suite before cleanup and exit,
-without starting another version. Existing inner fixture cleanup is unchanged.
+without starting another version. Existing inner file cleanup is unchanged.
 
 ## Success and validation
 
 - Execute the actual scheduler against mocked setup/suite/build boundaries:
-  exact start/run/end/stop order with KEEP, build-once/prebuilt reuse,
+  exact start/run/end/stop order with caller-unset and inherited KEEP, build-once/prebuilt reuse,
   startup/suite failures, failed shutdown halting progression, build failure
   before startup, and TERM waiting for foreground completion. Bypass shutdown
-  deliberately to prove the sequencing regression fails.
+  deliberately to prove the sequencing regression fails. A first matrix stop
+  failure must keep the aggregate failed and later versions NOT RUN even if
+  the final EXIT cleanup succeeds.
 - Structural startup equivalence to main must fail while init remains and
   pass after its withdrawal; restore the flag temporarily to prove it bites.
 - Integrate 405f1272 without rewriting history. Original make functional-test-all
@@ -64,7 +70,8 @@ without starting another version. Existing inner fixture cleanup is unchanged.
   Failed measurements and diagnostic controls remain evidence, not acceptance.
 - Cover successful removal, already absent, surviving exact name, similar names,
   failed listing after failed removal and failed listing after successful removal
-  using the actual stop command with a fake external runtime. The first run must
+  using the actual stop command with a fake external runtime under nocasematch,
+  including a case-only neighbor. The first run must
   expose the prior false success; deliberate verification bypass must fail.
 - Pass canonical lint/check-commit and final review before PR delivery.
 - Update only the approved AGENTS runtime paragraph after successful validation:
@@ -93,9 +100,11 @@ without starting another version. Existing inner fixture cleanup is unchanged.
 - **Control per boundary:** explicit outcomes, checked stop, current-version
   ownership; successful exact-name inventory before accepting teardown, with no silent
   teardown success or fallback startup behavior.
-- **Fixture control (Decision 74):** copied setup runs via absolute Bash and a
-  clean environment, with only fake podman and dirname in its executable PATH.
+- **Fixture control (Decisions 74/82):** copied setup and scheduler run via absolute Bash and a
+  clean environment. Their PATH contains only the fake runtime/build boundary
+  and the explicitly staged existing helper executables required by each fixture.
   Reject non-absolute or colon-containing fixture paths before setup invocation.
-  Harmless exported runtime sentinels must remain uncalled; reject an unsafe TMPDIR
+  Harmless exported runtime/build/lookup sentinels must remain uncalled in normal
+  and TERM launches; reject an unsafe TMPDIR
   through the actual fixture entry point. Never probe a real runtime to prove isolation.
 - **Out of scope:** malicious runtime/images and VM provisioning operator-owned.

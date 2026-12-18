@@ -39,6 +39,7 @@ ps)
   list-failure|removed-list-failure) exit 125 ;;
   survivor|slash-survivor) printf 'unrelated\nfixture.name\n' ;;
   similar|slash-similar) printf 'fixture.name-other\nother-fixture.name\nfixtureXname\n' ;;
+  case-neighbor) printf 'FIXTURE.name\n' ;;
   absent|removed) : ;;
   *) exit 91 ;;
   esac
@@ -65,7 +66,8 @@ run_case() {
   : >"$STOP_TRACE"
   /usr/bin/env -i PATH="$workspace/bin" CASE="$CASE" STOP_TRACE="$STOP_TRACE" \
     BZR_BZ_VERSION=bz50 BZR_FUNC_CONTAINER="$BZR_FUNC_CONTAINER" \
-    /bin/bash --noprofile --norc "$workspace/checkout/tests/functional/setup-bugzilla.sh" stop \
+    /bin/bash --noprofile --norc -O nocasematch \
+    "$workspace/checkout/tests/functional/setup-bugzilla.sh" stop \
     >"$workspace/out" 2>"$workspace/err" || actual=$?
   [[ ! -e $SENTINEL ]] || {
     echo 'Inherited runtime function escaped isolation.' >&2
@@ -102,6 +104,7 @@ run_case removed 0
 run_case removed-list-failure 1
 run_case slash-survivor 1
 run_case slash-similar 0
+run_case case-neighbor 0
 mkdir "$workspace/unsafe:path"
 if /usr/bin/env -i PATH=/usr/bin:/bin TMPDIR="$workspace/unsafe:path" \
   /bin/bash --noprofile --norc "$root/tools/functional-stop-tests.sh" \
@@ -110,4 +113,4 @@ if /usr/bin/env -i PATH=/usr/bin:/bin TMPDIR="$workspace/unsafe:path" \
   exit 1
 fi
 grep -Fq 'Unsafe fixture path:' "$workspace/unsafe-err"
-printf 'Functional stop verification checks passed (eight cases).\n'
+printf 'Functional stop verification checks passed (nine cases).\n'

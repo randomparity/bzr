@@ -38,7 +38,9 @@ make functional-stop
 The full matrix builds once and streams each version's output. A failed startup
 or suite still permits later versions after verified shutdown. If shutdown cannot
 be verified, the matrix fails and reports later versions as not run. This applies
-even when `BZR_FUNC_KEEP` is inherited; single-version KEEP behavior is unchanged.
+even when `BZR_FUNC_KEEP` is inherited. The matrix keeps the inner suite’s
+container for its own first checked teardown; inner file cleanup and single-version
+KEEP and warning-only cleanup behavior are unchanged.
 
 ## Manual Steps
 

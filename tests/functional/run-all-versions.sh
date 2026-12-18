@@ -41,7 +41,7 @@ fi
 run_version() {
   export BZR_BZ_VERSION="$1"
   "$SCRIPT_DIR/setup-bugzilla.sh" start || return "$START_FAILED"
-  "$SCRIPT_DIR/run-tests.sh"
+  BZR_FUNC_KEEP=1 "$SCRIPT_DIR/run-tests.sh"
 }
 
 record_version() {

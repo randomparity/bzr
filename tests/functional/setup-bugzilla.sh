@@ -166,7 +166,7 @@ cmd_stop() {
         return 1
     fi
     while IFS= read -r name; do
-        if [[ "$name" == "${CONTAINER_NAME#/}" ]]; then
+        if [ "$name" = "${CONTAINER_NAME#/}" ]; then
             err "Container ${CONTAINER_NAME} survived removal. A dependent container" \
                 "is probably holding it -- most likely a leftover python-bugzilla" \
                 "sidecar from a comparison run whose cleanup did not fire. Remove it" \
