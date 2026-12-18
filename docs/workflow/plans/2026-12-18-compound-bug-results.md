@@ -105,7 +105,9 @@ Verification:
   primary create. Command: make test-one T=compound_clone_recovery.
 - Mode: focused-test. phase10 new semantic IDs compound-update-tag-failure-preserves-write and
   compound-clone-comment-failure-preserves-write run on real containers. Red: failed body
-  missing/update inner exit. Command after VM grant: make functional-test-all.
+  missing/update inner exit. After VM grant use make functional-test-bz53, then
+  make functional-test-bz50, then make functional-test-bz52, one at a time with step 3's
+  matching candidate/image verification and confirmed removal between versions.
 - Mode: focused-test. tools/functional-phase-tests.sh checks phase isolation and absent-fixture
   accounting. Red observed at the old SKIPPED:7 assertion after four added checks; expected total
   is now11. Command: bash tools/functional-phase-tests.sh. Preserve two PASS and the existing
