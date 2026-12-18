@@ -892,3 +892,66 @@ async fn unset_keyring_cleanup_failure_is_postcommit() {
             .is_none()
     );
 }
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn keyring_results_report_default_snapshot() {
+    use crate::config::{Config, ServerConfig};
+
+    let _lock = crate::ENV_LOCK.lock().await;
+    crate::credentials::keyring::install_test_store();
+    for default in [Some("target"), Some("other"), None] {
+        let (_tmp, config_path) = setup_empty_isolated_env();
+        Config::update_locked_at(Some(&config_path), |config| {
+            for name in ["target", "other"] {
+                config.servers.insert(
+                    name.into(),
+                    ServerConfig {
+                        url: format!("https://{name}.example.com"),
+                        api_key: Some("synthetic-inline".into()),
+                        ..ServerConfig::default()
+                    },
+                );
+            }
+            config.default_server = default.map(str::to_owned);
+            Ok(())
+        })
+        .unwrap();
+        let mut io = CapturedIo::new();
+        // SAFETY: ENV_LOCK serializes this test-only prompt input.
+        unsafe { std::env::set_var("BZR_KEYRING_TEST_SECRET", "synthetic-replacement") };
+        let result = execute(
+            &ConfigAction::SetKeyring {
+                name: "target".into(),
+                service: Some("bzr-1369-default-results".into()),
+                account: None,
+            },
+            &ctx_at(&config_path, OutputFormat::Json),
+            &mut io.writers(),
+        )
+        .await;
+        // SAFETY: ENV_LOCK is still held.
+        unsafe { std::env::remove_var("BZR_KEYRING_TEST_SECRET") };
+        result.unwrap();
+        let set: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
+        let mut io = CapturedIo::new();
+        execute(
+            &ConfigAction::UnsetKeyring {
+                name: "target".into(),
+            },
+            &ctx_at(&config_path, OutputFormat::Json),
+            &mut io.writers(),
+        )
+        .await
+        .unwrap();
+        let unset: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
+        for result in [set, unset] {
+            assert_eq!(
+                result["data"]["is_default"],
+                default == Some("target"),
+                "{default:?}"
+            );
+            assert_eq!(result["data"]["url"], "https://target.example.com");
+        }
+    }
+}

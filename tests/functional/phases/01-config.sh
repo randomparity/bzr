@@ -215,6 +215,34 @@ if assert_success &&
         assert_json '.servers.kept.api_key_source' "keyring"; then test_pass; fi
 fi
 
+# Each fixture retains a second reference so unset never opens the native keyring.
+test_begin "config-unset-keyring-reports-default-snapshot" "report default status on unset"
+_CFG_DEFAULT_OK=true
+for _CFG_DEFAULT in clear keep none; do
+    _CFG_DEFAULT_FILE="$_CFG_SBX/default-$_CFG_DEFAULT.toml"
+    if [[ "$_CFG_DEFAULT" == none ]]; then
+        : >"$_CFG_DEFAULT_FILE"
+    else
+        printf 'default_server = "%s"\n' "$_CFG_DEFAULT" >"$_CFG_DEFAULT_FILE"
+    fi
+    cat >>"$_CFG_DEFAULT_FILE" <<EOF
+[servers.clear]
+url = "$BZ_URL"
+api_key_keyring = { service = "bzr-functional-${_CFG_SBX##*/}", account = "inert" }
+[servers.keep]
+url = "$BZ_URL"
+api_key_keyring = { service = "bzr-functional-${_CFG_SBX##*/}", account = "inert" }
+EOF
+    _CFG_EXPECT_DEFAULT=false
+    if [[ "$_CFG_DEFAULT" == clear ]]; then _CFG_EXPECT_DEFAULT=true; fi
+    run_bzr --config "$_CFG_DEFAULT_FILE" config unset-keyring clear
+    if ! { assert_success && assert_json '.is_default' "$_CFG_EXPECT_DEFAULT" &&
+        assert_json '.url' "$BZ_URL"; }; then
+        _CFG_DEFAULT_OK=false
+    fi
+done
+if [[ "$_CFG_DEFAULT_OK" == true ]]; then test_pass; fi
+
 # Missing source and destination: the configured reference must refuse before OS access.
 cat >>"$_CFG_SHARED_FILE" <<EOF
 [servers.source]

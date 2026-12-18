@@ -36,7 +36,9 @@ pub(super) fn set(
     // Capture raw optional args before the closure (preserve None=default).
     let service_persist = service.map(str::to_owned);
     let account_persist = account.map(str::to_owned);
-    let updated = Config::update_locked_at(ctx.config_path_override(), move |config| {
+    let mut is_default = false;
+    let updated = Config::update_locked_at(ctx.config_path_override(), |config| {
+        is_default = config.default_server.as_deref() == Some(name);
         let server = config.servers.get_mut(name).ok_or_else(|| {
             crate::error::BzrError::config(format!("server '{name}' disappeared"))
         })?;
@@ -63,7 +65,7 @@ pub(super) fn set(
         path.display()
     );
     write_result(
-        &ConfigResult::configured(name, &server_url, false, path.to_string_lossy(), true),
+        &ConfigResult::configured(name, &server_url, is_default, path.to_string_lossy(), true),
         &human,
         ctx.format(),
         w.out,
@@ -85,8 +87,10 @@ pub(super) fn unset(name: &str, ctx: &CommandContext, w: &mut Writers<'_>) -> Re
     // one (#278). An error raised here aborts the write.
     let mut keyring_entry = None;
     let mut shared = false;
+    let mut is_default = false;
     let updated =
         Config::update_locked_without_validation_at(ctx.config_path_override(), |config| {
+            is_default = config.default_server.as_deref() == Some(name);
             let server = config.servers.get_mut(name).ok_or_else(|| {
                 crate::error::BzrError::config(format!("server '{name}' not found"))
             })?;
@@ -155,7 +159,7 @@ pub(super) fn unset(name: &str, ctx: &CommandContext, w: &mut Writers<'_>) -> Re
         path.display()
     );
     write_result(
-        &ConfigResult::configured(name, &server_url, false, path.to_string_lossy(), true),
+        &ConfigResult::configured(name, &server_url, is_default, path.to_string_lossy(), true),
         &human,
         ctx.format(),
         w.out,
