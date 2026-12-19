@@ -147,7 +147,14 @@ async fn recovery_tls_cause_does_not_use_request_url_text() {
         .connect_timeout(std::time::Duration::from_secs(1))
         .build()
         .unwrap();
-    for path in ["/cert", "/ssl", "/tls", "/bugzilla"] {
+    for path in [
+        "/cert",
+        "/ssl",
+        "/tls",
+        "/bugzilla",
+        "/PIN_MISMATCH",
+        "/ISSUER_CHANGED",
+    ] {
         let error = client
             .get(format!("http://{}{path}", socket.local_addr().unwrap()))
             .send()
@@ -168,8 +175,18 @@ async fn recovery_tls_cause_does_not_use_request_url_text() {
 
 #[test]
 fn recovery_tls_cause_keeps_certificate_failures_fixed() {
-    let error = rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer);
-    assert!(is_fixed_tls_failure(true, Some(&error)));
-    assert!(!is_fixed_tls_failure(false, Some(&error)));
+    for error in [
+        rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer),
+        rustls::Error::General(
+            "PIN_MISMATCH for test: expected sha256//old==, got sha256//new==, issuer CN=Test CA"
+                .into(),
+        ),
+        rustls::Error::General(
+            "ISSUER_CHANGED for test: issuer DER mismatch (expected 64 bytes, got 65 bytes)".into(),
+        ),
+    ] {
+        assert!(is_fixed_tls_failure(true, Some(&error)), "{error}");
+        assert!(!is_fixed_tls_failure(false, Some(&error)));
+    }
     assert!(!is_fixed_tls_failure(true, None));
 }

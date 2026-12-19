@@ -270,21 +270,31 @@ fn http_error_debug_body_redacts_api_key() {
 
 #[tokio::test]
 async fn http_error_body_read_failure_preserves_context() {
-    let (url, _release, handle) = spawn_http_error_server(500, HttpBodyFailure::Truncated);
-    let client = XmlRpcClient::new(test_http_client(), &url, Some("test-key"));
+    for status in [400, 500] {
+        let (url, _release, handle) = spawn_http_error_server(status, HttpBodyFailure::Truncated);
+        let client = XmlRpcClient::new(test_http_client(), &url, Some("test-key"));
 
-    let err = client.call("Bug.get", BTreeMap::new()).await.unwrap_err();
-    handle.join().unwrap();
+        let err = client.call("Bug.get", BTreeMap::new()).await.unwrap_err();
+        handle.join().unwrap();
 
-    match err.underlying() {
-        BzrError::HttpStatus { status, body } => {
-            assert_eq!(*status, 500);
-            assert!(
-                body.contains("failed to read response body"),
-                "body should preserve read failure context, got: {body}"
-            );
+        match err.underlying() {
+            BzrError::HttpStatus {
+                status: actual,
+                body,
+            } => {
+                assert_eq!(*actual, status);
+                assert!(
+                    body.contains("failed to read response body"),
+                    "body should preserve read failure context, got: {body}"
+                );
+            }
+            other => assert!(matches!(other.underlying(), BzrError::HttpStatus { .. })),
         }
-        other => assert!(matches!(other.underlying(), BzrError::HttpStatus { .. })),
+        let detail = err.structured_detail();
+        assert_eq!(detail["kind"], "request");
+        assert_eq!(detail["status"], status);
+        assert_eq!(detail["transient"], status == 500);
+        assert_eq!(detail["retryable"], false);
     }
 }
 

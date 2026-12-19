@@ -119,10 +119,16 @@ fn is_fixed_tls_failure(
     is_connect: bool,
     cause: Option<&(dyn std::error::Error + 'static)>,
 ) -> bool {
+    if !is_connect {
+        return false;
+    }
     let Some(cause) = cause else {
         return false;
     };
-    crate::tls::is_connect_tls_error(is_connect, &super::format_error_chain(cause))
+    let chain = super::format_error_chain(cause);
+    crate::tls::error::looks_like_tls_error(&chain)
+        || chain.contains("PIN_MISMATCH")
+        || chain.contains("ISSUER_CHANGED")
 }
 
 fn has_known_inline_route(cli: &Cli) -> bool {

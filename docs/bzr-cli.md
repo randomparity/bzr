@@ -3093,7 +3093,19 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 ```
 
 `--json` error output carries the version too, beside an `error` object:
-`{"schema_version":"4.0.4","error":{"type":...,"message":...,"exit_code":...}}`.
+
+```json
+{
+  "schema_version": "4.0.4",
+  "error": {
+    "type": "input",
+    "message": "EDITOR must be valid UTF-8",
+    "exit_code": 7,
+    "transient": false,
+    "retryable": false
+  }
+}
+```
 
 Two outputs are deliberately **not** enveloped:
 
@@ -3115,9 +3127,11 @@ scope. Parsing and format resolution precede progress events. Independent
 runtime warnings (such as invalid `BZR_TIMEOUT` or combining `--json` with
 `--output`) and requested verbose logs remain on stderr; filter those
 diagnostics/events when reading the error document.
-Every error carries three universal keys plus
-optional, variant-specific keys keyed by `type` — **branch on `type` first**,
-then read the keys relevant to that type:
+Every current error emits five universal fields: `type`, `message`, `exit_code`,
+`transient` and `retryable`. The schema requires the original three fields; the two
+booleans remain optional so older records still validate under ADR 0014.
+Other details depend on `type` — **branch on `type` first**, then read the keys
+relevant to that type:
 
 | Key | Type | Present for `type` | Meaning |
 |-----|------|--------------------|---------|

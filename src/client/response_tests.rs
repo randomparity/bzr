@@ -633,26 +633,36 @@ async fn http_error_preview_keeps_marker_after_marked_key_redaction() {
 
 #[tokio::test]
 async fn http_error_body_read_failure_preserves_bounded_context() {
-    let (url, _release, handle) = spawn_http_error_server(500, HttpBodyFailure::Truncated);
-    let client = test_client(&url);
-    let resp = client.http.get(&url).send().await.unwrap();
+    for status in [400, 500] {
+        let (url, _release, handle) = spawn_http_error_server(status, HttpBodyFailure::Truncated);
+        let client = test_client(&url);
+        let resp = client.http.get(&url).send().await.unwrap();
 
-    let err = client.check_response_status(resp).await.unwrap_err();
-    handle.join().unwrap();
+        let err = client.check_response_status(resp).await.unwrap_err();
+        handle.join().unwrap();
 
-    match err.underlying() {
-        crate::error::BzrError::HttpStatus { status, body } => {
-            assert_eq!(*status, 500);
-            assert!(
-                body.contains("failed to read response body"),
-                "missing context: {body}"
-            );
-            assert!(body.len() <= BODY_PREVIEW_MAX_BYTES + '…'.len_utf8());
+        match err.underlying() {
+            crate::error::BzrError::HttpStatus {
+                status: actual,
+                body,
+            } => {
+                assert_eq!(*actual, status);
+                assert!(
+                    body.contains("failed to read response body"),
+                    "missing context: {body}"
+                );
+                assert!(body.len() <= BODY_PREVIEW_MAX_BYTES + '…'.len_utf8());
+            }
+            other => assert!(matches!(
+                other.underlying(),
+                crate::error::BzrError::HttpStatus { .. }
+            )),
         }
-        other => assert!(matches!(
-            other.underlying(),
-            crate::error::BzrError::HttpStatus { .. }
-        )),
+        let detail = err.structured_detail();
+        assert_eq!(detail["kind"], "request");
+        assert_eq!(detail["status"], status);
+        assert_eq!(detail["transient"], status == 500);
+        assert_eq!(detail["retryable"], false);
     }
 }
 
