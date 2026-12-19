@@ -542,3 +542,39 @@ async fn recovery_response_whoami_preserves_exact_fallback_predicate_and_no_emai
         assert_eq!(error.structured_detail()["transient"], false);
     }
 }
+
+#[tokio::test]
+async fn recovery_response_whoami_uses_email_lookup_failure_context() {
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/whoami"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
+            "error": true, "code": 32614, "message": "missing endpoint"
+        })))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/rest/user"))
+        .respond_with(
+            ResponseTemplate::new(503)
+                .insert_header("Retry-After", "12")
+                .set_body_string("temporary lookup refusal"),
+        )
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let mut client = test_client(&mock.uri());
+    client.email_hint = Some("reader@example.test".into());
+    let error = client.whoami().await.unwrap_err();
+    assert_eq!(error.exit_code(), 5);
+    assert_eq!(error.error_type(), "http");
+    assert_eq!(error.http_status(), Some(503));
+    assert_eq!(error.api_code(), None);
+    let detail = error.structured_detail();
+    assert_eq!(detail["status"], 503);
+    assert_eq!(detail["kind"], "request");
+    assert_eq!(detail["transient"], true);
+    assert_eq!(detail["retry_after_secs"], 12);
+    assert!(!detail.contains_key("api_code"));
+}
