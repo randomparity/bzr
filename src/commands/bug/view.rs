@@ -76,8 +76,10 @@ pub(super) async fn handle(
     } = args;
 
     if *permissive && ids.len() == 1 {
-        return Err(BzrError::input(
+        return Err(BzrError::input_field(
             "--permissive only meaningful with multiple IDs".into(),
+            "permissive",
+            None,
         ));
     }
 

@@ -68,7 +68,11 @@ fn preview(action: &ExternalBugAction) -> (u64, ExternalBugChanges<'_>) {
 
 fn require_text(value: &str, flag: &str) -> Result<()> {
     if value.trim().is_empty() {
-        return Err(BzrError::input(format!("{flag} must not be empty")));
+        return Err(BzrError::input_field(
+            format!("{flag} must not be empty"),
+            flag,
+            None,
+        ));
     }
     Ok(())
 }

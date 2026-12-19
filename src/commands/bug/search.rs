@@ -196,6 +196,21 @@ pub(super) async fn handle(
         w,
     )
     .await
+    .map_err(|mut error| {
+        if let crate::error::BzrError::InputValidation { field, .. } = &mut error {
+            for (flag, explicit) in [
+                ("--limit", args.limit.is_some()),
+                ("--fields", args.field_args.fields.is_some()),
+                ("--exclude-fields", args.field_args.exclude_fields.is_some()),
+            ] {
+                if field.as_deref() == Some(flag) && !explicit {
+                    *field = args.from_url.as_ref().map(|_| "--from-url".to_string());
+                    break;
+                }
+            }
+        }
+        error
+    })
 }
 
 #[cfg(test)]

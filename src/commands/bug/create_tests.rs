@@ -1818,3 +1818,17 @@ async fn compound_attachment_500_exits_11_with_id_on_stderr() {
         io.err_str()
     );
 }
+
+#[test]
+fn validation_field_compound_comment_sources() {
+    let mut args = compound_args(vec![], vec![], Some(" "));
+    let error = super::resolve_compound_comment(&args).unwrap_err();
+    assert_eq!(error.structured_detail()["field"], "--with-comment");
+    let mut body = tempfile::NamedTempFile::new().unwrap();
+    body.write_all(b" \n").unwrap();
+    args.with_comment = None;
+    args.with_comment_file = Some(body.path().to_path_buf());
+    let error = super::resolve_compound_comment(&args).unwrap_err();
+    assert_eq!(error.structured_detail()["field"], "--with-comment-file");
+    assert!(!error.structured_detail().contains_key("value"));
+}

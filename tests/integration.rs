@@ -3708,3 +3708,474 @@ async fn recovery_dispatch_keeps_url_and_saved_queries_non_retryable() {
         }
     }
 }
+
+async fn validation_field_output(
+    config: &std::path::Path,
+    format: &str,
+    args: &[&str],
+) -> std::process::Output {
+    tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"))
+        .env_remove("BZR_TIMEOUT")
+        .env_remove("BZR_OUTPUT")
+        .env("RUST_LOG", "off")
+        .env_remove("no_proxy")
+        .env("NO_PROXY", "127.0.0.1,localhost")
+        .arg("--config")
+        .arg(config)
+        .args(["--output", format])
+        .args(args)
+        .output()
+        .await
+        .unwrap()
+}
+
+fn validation_field_mismatch(
+    output: &std::process::Output,
+    field: Option<&str>,
+    format: &str,
+) -> Option<String> {
+    let text = String::from_utf8_lossy(&output.stderr);
+    let value: serde_json::Value = match serde_json::from_slice(&output.stderr) {
+        Ok(value) => value,
+        Err(error) => return Some(format!("invalid envelope: {error}: {text}")),
+    };
+    let error = &value["error"];
+    if output.status.code() != Some(7)
+        || error["type"] != "input"
+        || error["exit_code"] != 7
+        || error["field"].as_str() != field
+        || error.get("value").is_some()
+        || !output.stdout.is_empty()
+        || value.get("schema_version").is_some() != (format == "json")
+    {
+        return Some(format!(
+            "expected {field:?}, got {value}; exit {:?}",
+            output.status.code()
+        ));
+    }
+    None
+}
+
+const VALIDATION_CLI_CASES: &[(&[&str], Option<&str>)] = &[
+    (&["--dry-run", "server", "info"], Some("--dry-run")),
+    (&["bug", "view", "1", "--permissive"], Some("permissive")),
+    (
+        &["comment", "list", "1", "--permissive"],
+        Some("permissive"),
+    ),
+    (
+        &[
+            "bug",
+            "create",
+            "--description",
+            "body",
+            "--component",
+            "C",
+            "--summary",
+            "S",
+        ],
+        Some("product"),
+    ),
+    (
+        &[
+            "bug",
+            "create",
+            "--description",
+            "body",
+            "--product",
+            "P",
+            "--summary",
+            "S",
+        ],
+        Some("component"),
+    ),
+    (
+        &[
+            "bug",
+            "create",
+            "--description",
+            "body",
+            "--product",
+            "P",
+            "--component",
+            "C",
+        ],
+        Some("summary"),
+    ),
+    (&["bug", "resolve", "1", "--status", " "], Some("--status")),
+    (&["bug", "close", "1", "--status", " "], Some("--status")),
+    (&["bug", "reopen", "1", "--status", " "], Some("--status")),
+    (
+        &[
+            "component",
+            "update",
+            "--product",
+            " ",
+            "--component",
+            "C",
+            "--description",
+            "x",
+        ],
+        Some("--product"),
+    ),
+    (
+        &[
+            "component",
+            "update",
+            "--product",
+            "P",
+            "--component",
+            " ",
+            "--description",
+            "x",
+        ],
+        Some("--component"),
+    ),
+    (
+        &[
+            "bug",
+            "external-bug",
+            "remove",
+            "1",
+            "--tracker",
+            "7",
+            "--external-id",
+            " ",
+        ],
+        Some("--external-id"),
+    ),
+    (&["bug", "update", "1", "--cc-add", " "], Some("--cc-add")),
+    (
+        &[
+            "bug",
+            "update",
+            "1",
+            "2",
+            "--alias",
+            "synthetic-sensitive-alias",
+        ],
+        Some("--alias"),
+    ),
+    (
+        &[
+            "attachment",
+            "download",
+            "1",
+            "2",
+            "--out",
+            "synthetic-file",
+        ],
+        Some("--out"),
+    ),
+    (&["bug", "tag", "1"], None),
+    (&["comment", "tag", "1"], None),
+];
+
+#[tokio::test]
+async fn validation_field_cli_machine_formats() {
+    let (_mock, _root, config) = setup_isolated_env().await;
+    let mut failures = Vec::new();
+    for format in ["json", "ndjson"] {
+        for (args, field) in VALIDATION_CLI_CASES {
+            let output = validation_field_output(&config, format, args).await;
+            if let Some(error) = validation_field_mismatch(&output, *field, format) {
+                failures.push(format!("{args:?} {format}: {error}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[tokio::test]
+async fn validation_field_json_machine_formats() {
+    let (_mock, root, config) = setup_isolated_env().await;
+    let input = root.path().join("validation.json");
+    let cases: &[(&[&str], &str, Option<&str>)] = &[
+        (&["bug", "create"], "[]", Some("--from-json")),
+        (&["bug", "update"], "[]", Some("--from-json")),
+        (&["bug", "update"], "[{\"summary\":\"x\"}]", Some("id")),
+        (
+            &["bug", "update"],
+            "{\"id\":1,\"cc_add\":[\" \"]}",
+            Some("cc_add"),
+        ),
+        (
+            &["bug", "update"],
+            "{\"id\":1,\"comment\":\" \"}",
+            Some("comment"),
+        ),
+        (
+            &["bug", "update", "1", "2"],
+            "{\"alias\":\"synthetic-secret\"}",
+            Some("alias"),
+        ),
+        (
+            &["bug", "update"],
+            "{\"id\":1,\"comment_file\":\"-\"}",
+            Some("comment_file"),
+        ),
+        (&["bug", "update"], "false", Some("--from-json")),
+        (&["bug", "update"], "{", Some("--from-json")),
+        (
+            &["bug", "update", "1"],
+            "{\"id\":2,\"summary\":\"x\"}",
+            None,
+        ),
+    ];
+    let mut failures = Vec::new();
+    for format in ["json", "ndjson"] {
+        for (args, body, field) in cases {
+            std::fs::write(&input, body).unwrap();
+            let mut args = args.to_vec();
+            args.extend(["--from-json", input.to_str().unwrap()]);
+            let output = validation_field_output(&config, format, &args).await;
+            if let Some(error) = validation_field_mismatch(&output, *field, format) {
+                failures.push(format!("{args:?} {body} {format}: {error}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[tokio::test]
+async fn validation_field_explicit_bodies_and_credentialless() {
+    let root = tempfile::tempdir().unwrap();
+    let config = write_config_to(&root, "");
+    let body = root.path().join("empty-body");
+    std::fs::write(&body, " \n\t").unwrap();
+    let cases: &[(&[&str], Option<&str>)] = &[
+        (&["--dry-run", "server", "info"], Some("--dry-run")),
+        (
+            &["comment", "list", "1", "--permissive"],
+            Some("permissive"),
+        ),
+        (&["comment", "add", "1", "--body", " "], Some("--body")),
+        (
+            &["comment", "add", "1", "--body-file", body.to_str().unwrap()],
+            Some("--body-file"),
+        ),
+        (&["comment", "tag", "1"], None),
+        (&["bug", "tag", "1"], None),
+    ];
+    let mut failures = Vec::new();
+    for format in ["json", "ndjson"] {
+        for (args, field) in cases {
+            let output = validation_field_output(&config, format, args).await;
+            if let Some(error) = validation_field_mismatch(&output, *field, format) {
+                failures.push(format!("{args:?} {format}: {error}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[tokio::test]
+async fn validation_field_search_sources_and_overrides() {
+    let (mock, _root, config) = setup_isolated_env().await;
+    let url = format!("{}/buglist.cgi?limit=4294967295", mock.uri());
+    let save = validation_field_output(
+        &config,
+        "json",
+        &[
+            "query",
+            "save",
+            "huge",
+            "--product",
+            "P",
+            "--limit",
+            "4294967295",
+        ],
+    )
+    .await;
+    assert!(
+        save.status.success(),
+        "{}",
+        String::from_utf8_lossy(&save.stderr)
+    );
+    let cases: &[(&[&str], Option<&str>)] = &[
+        (&["bug", "list", "--limit", "4294967295"], Some("--limit")),
+        (&["bug", "search", "--from-url", &url], Some("--from-url")),
+        (
+            &["bug", "search", "--from-url", &url, "--limit", "4294967295"],
+            Some("--limit"),
+        ),
+        (&["query", "run", "huge"], None),
+        (
+            &["query", "run", "huge", "--limit", "4294967295"],
+            Some("--limit"),
+        ),
+        (
+            &["bug", "search", "--from-url", "not-a-url"],
+            Some("--from-url"),
+        ),
+        (
+            &["bug", "list", "--fields", "synthetic-unknown-field"],
+            Some("--fields"),
+        ),
+        (
+            &["bug", "list", "--fields", "id", "--exclude-fields", "id"],
+            None,
+        ),
+    ];
+    let mut failures = Vec::new();
+    for format in ["json", "ndjson"] {
+        for (args, field) in cases {
+            let output = validation_field_output(&config, format, args).await;
+            if let Some(error) = validation_field_mismatch(&output, *field, format) {
+                failures.push(format!("{args:?} {format}: {error}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[tokio::test]
+async fn validation_field_local_settings_and_sensitive_input() {
+    let (_mock, root, config) = setup_isolated_env().await;
+    let project = root.path().join("missing-project");
+    let setup = [
+        &["template", "save", "t", "--product", "P"][..],
+        &["query", "save", "q", "--product", "P"][..],
+    ];
+    for args in setup {
+        let output = validation_field_output(&config, "json", args).await;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let cases: &[(&[&str], Option<&str>)] = &[
+        (
+            &["template", "update", "t", "--clear", "invalid"],
+            Some("--clear"),
+        ),
+        (
+            &["query", "update", "q", "--clear", "invalid"],
+            Some("--clear"),
+        ),
+        (&["config", "migrate-to-keyring", "test"], Some("--yes")),
+        (
+            &[
+                "config",
+                "set-server",
+                "s",
+                "--url",
+                "https://example.invalid",
+                "--api-key-command",
+                "synthetic-private-key",
+            ],
+            Some("--api-key-command"),
+        ),
+        (
+            &[
+                "skills",
+                "install",
+                "--agent",
+                "codex",
+                "--project",
+                project.to_str().unwrap(),
+            ],
+            Some("--project"),
+        ),
+    ];
+    let mut failures = Vec::new();
+    for format in ["json", "ndjson"] {
+        for (args, field) in cases {
+            let output = validation_field_output(&config, format, args).await;
+            if let Some(error) = validation_field_mismatch(&output, *field, format) {
+                failures.push(format!("{args:?} {format}: {error}"));
+            }
+            if args.contains(&"synthetic-private-key") {
+                assert!(!String::from_utf8_lossy(&output.stderr).contains("synthetic-private-key"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[tokio::test]
+async fn validation_field_merged_lists_and_scalar_origins() {
+    let (_mock, root, config) = setup_isolated_env().await;
+    let input = root.path().join("validation.json");
+    let fields = [
+        ("comment_tags", "--comment-tag"),
+        ("keywords_add", "--keywords-add"),
+        ("keywords_remove", "--keywords-remove"),
+        ("cc_add", "--cc-add"),
+        ("cc_remove", "--cc-remove"),
+        ("groups_add", "--groups-add"),
+        ("groups_remove", "--groups-remove"),
+        ("see_also_add", "--see-also-add"),
+        ("see_also_remove", "--see-also-remove"),
+    ];
+    let mut failures = Vec::new();
+    for format in ["json", "ndjson"] {
+        for (member, flag) in fields {
+            let body = serde_json::json!({"id":1,"comment":"synthetic-body",member:[" "]});
+            std::fs::write(&input, body.to_string()).unwrap();
+            for overridden in [false, true] {
+                let mut args = vec!["bug", "update", "--from-json", input.to_str().unwrap()];
+                if overridden {
+                    args.extend([flag, " "]);
+                }
+                let field = if overridden { flag } else { member };
+                let output = validation_field_output(&config, format, &args).await;
+                if let Some(error) = validation_field_mismatch(&output, Some(field), format) {
+                    failures.push(format!("{member} override={overridden} {format}: {error}"));
+                }
+            }
+        }
+        std::fs::write(
+            &input,
+            r#"{"id":1,"summary":"x","expect_unchanged_since":"bad"}"#,
+        )
+        .unwrap();
+        let output = validation_field_output(
+            &config,
+            format,
+            &["bug", "update", "--from-json", input.to_str().unwrap()],
+        )
+        .await;
+        if let Some(error) =
+            validation_field_mismatch(&output, Some("expect_unchanged_since"), format)
+        {
+            failures.push(error);
+        }
+        std::fs::write(
+            &input,
+            serde_json::json!({"product":"P","component":"C","summary":"S",
+                "description":"body","comment_tags":[" "]})
+            .to_string(),
+        )
+        .unwrap();
+        let output = validation_field_output(
+            &config,
+            format,
+            &["bug", "create", "--from-json", input.to_str().unwrap()],
+        )
+        .await;
+        if let Some(error) = validation_field_mismatch(&output, Some("comment_tags"), format) {
+            failures.push(error);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[tokio::test]
+async fn validation_field_inline_auth_requires_named_server() {
+    let root = tempfile::tempdir().unwrap();
+    let config = write_config_to(&root, "");
+    for format in ["json", "ndjson"] {
+        let output = validation_field_output(
+            &config,
+            format,
+            &["--server-url", "https://example.invalid", "auth", "logout"],
+        )
+        .await;
+        assert_eq!(
+            validation_field_mismatch(&output, Some("--server-url"), format),
+            None
+        );
+    }
+}

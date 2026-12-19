@@ -314,3 +314,39 @@ _parser_global_server_conflicts() {
 test_begin "parser-global-server-url-conflicts" "global server selectors conflict across commands and split placements"
 if _parser_global_server_conflicts; then test_pass; fi
 unset -f _parser_global_server_conflicts
+_assert_validation_metadata() {
+  local format=$1
+  run_bzr_raw --output "$format" bug view "$BUG1" --permissive
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' permissive &&
+    assert_stderr_json '.error | has("value")' false; }; then return 1; fi
+
+  run_bzr_raw --output "$format" --server-url "$BZ_URL" comment list "$BUG1" --permissive
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' permissive; }; then return 1; fi
+
+  run_bzr_raw --output "$format" --server-url "$BZ_URL" --dry-run server info
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' --dry-run; }; then return 1; fi
+
+  run_bzr_raw --output "$format" bug resolve "$BUG1" --status SYNTHETIC_NOT_CONFIGURED
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' --status &&
+    assert_stderr_json '.error | has("value")' false; }; then return 1; fi
+
+  run_bzr_raw --output "$format" bug update --from-json - <<<'{"id":1,"cc_add":[" "]}'
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' cc_add &&
+    assert_stderr_json '.error | has("value")' false; }; then return 1; fi
+
+  run_bzr_raw --output "$format" config set-server invalid-input --url "$BZ_URL" \
+    --api-key-command synthetic-sensitive-argument
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' --api-key-command &&
+    assert_stderr_json '.error | has("value")' false &&
+    assert_stderr_not_contains synthetic-sensitive-argument; }; then return 1; fi
+
+  run_bzr_raw --output "$format" bug tag "$BUG1"
+  assert_exit_code 7 && assert_stderr_json '.error | has("field")' false
+}
+
+test_begin "validation-field-attribution-json" "JSON validation identifies CLI and JSON sources"
+if _assert_validation_metadata json; then test_pass; fi
+
+test_begin "validation-field-attribution-ndjson" "NDJSON validation preserves source and privacy"
+if _assert_validation_metadata ndjson; then test_pass; fi
+unset -f _assert_validation_metadata

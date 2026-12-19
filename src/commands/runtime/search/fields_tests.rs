@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used)]
+
 use super::*;
 
 #[test]
@@ -40,4 +42,15 @@ fn warn_unknown_fields_reports_only_unknown_include_tokens() {
         !warning.contains("also_ignored"),
         "exclude-only unknowns should be inert: {warning}"
     );
+}
+
+#[test]
+fn validation_field_unknown_include_is_independent_of_exclusion() {
+    let error = super::validate_json_field_selection(super::ColumnSpec {
+        include: Some("synthetic_unknown"),
+        exclude: Some("id"),
+    })
+    .unwrap_err();
+    assert_eq!(error.structured_detail()["field"], "--fields");
+    assert!(!error.structured_detail().contains_key("value"));
 }

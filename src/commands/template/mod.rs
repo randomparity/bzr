@@ -62,10 +62,14 @@ fn clear_template_field(template: &mut BugTemplate, field: &str) -> Result<()> {
     if template.clear_field(field) {
         return Ok(());
     }
-    Err(BzrError::input(format!(
-        "unknown --clear field '{field}'; valid fields: {}",
-        BugTemplate::clearable_fields().join(", ")
-    )))
+    Err(BzrError::input_field(
+        format!(
+            "unknown --clear field '{field}'; valid fields: {}",
+            BugTemplate::clearable_fields().join(", ")
+        ),
+        "--clear",
+        None,
+    ))
 }
 
 #[cfg(test)]

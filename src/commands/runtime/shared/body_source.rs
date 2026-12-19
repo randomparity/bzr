@@ -112,6 +112,13 @@ pub(crate) fn materialize_comment_body(
     file_flag: &str,
     requirement: CommentBodyRequirement<'_>,
 ) -> Result<Option<String>> {
+    let field = match &source {
+        BodySource::Literal(_) => file_flag.strip_suffix("-file"),
+        BodySource::Stdin { flag } => Some(flag.as_str()),
+        BodySource::File(_) => Some(file_flag),
+        BodySource::None => None,
+    }
+    .map(str::to_owned);
     let Some(text) = materialize_body_source(source, file_flag)? else {
         return match requirement {
             CommentBodyRequirement::Optional => Ok(None),
@@ -123,7 +130,16 @@ pub(crate) fn materialize_comment_body(
             )),
         };
     };
-    Ok(Some(require_non_empty_comment_body(text)?))
+    let text = require_non_empty_comment_body(text).map_err(|mut error| {
+        if let BzrError::InputValidation {
+            field: attributed, ..
+        } = &mut error
+        {
+            *attributed = field;
+        }
+        error
+    })?;
+    Ok(Some(text))
 }
 
 /// Materialize optional `--comment` / `--comment-file` input.
@@ -152,9 +168,10 @@ fn require_non_empty_comment_body(text: String) -> Result<String> {
 /// option name (e.g. `--description-file`) used to prefix the message.
 pub(crate) fn read_file_with_context(path: &std::path::Path, flag: &str) -> Result<String> {
     std::fs::read_to_string(path).map_err(|e| {
-        BzrError::input(format!(
-            "{flag} could not be read ({}): {e}",
-            path.display()
-        ))
+        BzrError::input_field(
+            format!("{flag} could not be read ({}): {e}", path.display()),
+            flag,
+            None,
+        )
     })
 }

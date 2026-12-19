@@ -208,3 +208,19 @@ fn materialize_comment_body_rejects_whitespace() {
         BzrError::InputValidation { message: ref msg, .. } if msg.contains("empty comment")
     ));
 }
+
+#[test]
+fn validation_field_file_read_error_and_implicit_body() {
+    let root = tempfile::tempdir().unwrap();
+    let missing = root.path().join("missing");
+    let error = super::read_file_with_context(&missing, "--body-file").unwrap_err();
+    assert_eq!(error.structured_detail()["field"], "--body-file");
+    assert!(!error.structured_detail().contains_key("value"));
+    let error = materialize_comment_body(
+        BodySource::None,
+        "--body-file",
+        CommentBodyRequirement::RequiredWithFallback(&|| Ok(" ".into())),
+    )
+    .unwrap_err();
+    assert!(!error.structured_detail().contains_key("field"));
+}

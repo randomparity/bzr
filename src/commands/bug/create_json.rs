@@ -133,8 +133,10 @@ impl JsonCreateBug {
         let comment = match self.comment.take() {
             Some(c) => {
                 if c.body.trim().is_empty() {
-                    return Err(crate::error::BzrError::input(
+                    return Err(crate::error::BzrError::input_field(
                         "--from-json: 'comment.body' must not be empty".into(),
+                        "comment.body",
+                        None,
                     ));
                 }
                 Some(AddCommentParams {
@@ -426,7 +428,16 @@ pub(super) async fn handle(
     match crate::commands::runtime::input::from_json::read_one_or_many::<JsonCreateBug>(arg)? {
         JsonOneOrMany::One(entry) => {
             let mut merged = overlay_cli(*entry, args, &extra)?;
-            let plan = merged.take_plan()?;
+            let plan = merged.take_plan().map_err(|mut error| {
+                if args.comment_tag.is_empty() {
+                    if let crate::error::BzrError::InputValidation { field, .. } = &mut error {
+                        if field.as_deref() == Some("--comment-tag") {
+                            *field = Some("comment_tags".to_string());
+                        }
+                    }
+                }
+                error
+            })?;
             let params = merged.into_params()?;
             if plan.is_empty() {
                 super::create::create_and_report(&params, ctx, w).await
@@ -436,8 +447,10 @@ pub(super) async fn handle(
         }
         JsonOneOrMany::Many(entries) => {
             if entries.is_empty() {
-                return Err(crate::error::BzrError::input(
+                return Err(crate::error::BzrError::input_field(
                     "--from-json: empty array, nothing to create".into(),
+                    "--from-json",
+                    None,
                 ));
             }
             // Phase 1: validate and build every element's params + plan before
@@ -446,7 +459,16 @@ pub(super) async fn handle(
             let mut prepared = Vec::with_capacity(entries.len());
             for entry in entries {
                 let mut merged = overlay_cli(entry, args, &extra)?;
-                let plan = merged.take_plan()?;
+                let plan = merged.take_plan().map_err(|mut error| {
+                    if args.comment_tag.is_empty() {
+                        if let crate::error::BzrError::InputValidation { field, .. } = &mut error {
+                            if field.as_deref() == Some("--comment-tag") {
+                                *field = Some("comment_tags".to_string());
+                            }
+                        }
+                    }
+                    error
+                })?;
                 let params = merged.into_params()?;
                 prepared.push((params, plan));
             }

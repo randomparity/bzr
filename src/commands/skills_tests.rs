@@ -535,3 +535,14 @@ fn missing_scope_in_machine_formats_has_no_guidance_or_installation() {
         assert!(io.out_str().is_empty());
     }
 }
+
+#[test]
+fn validation_field_global_home_is_not_a_cli_project() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("home-is-a-file");
+    std::fs::write(&file, "").unwrap();
+    let error = resolve_global_home(Some(file)).unwrap_err();
+    assert!(!error.structured_detail().contains_key("field"));
+    assert!(!error.structured_detail().contains_key("value"));
+    assert_eq!(error.exit_code(), 7);
+}

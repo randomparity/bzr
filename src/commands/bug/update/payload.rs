@@ -25,9 +25,11 @@ fn clean_string_list(field: &str, values: &[String]) -> Result<Vec<String>> {
     for raw in values {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
-            return Err(crate::error::BzrError::input(format!(
-                "{field}: list value cannot be empty or whitespace-only"
-            )));
+            return Err(crate::error::BzrError::input_field(
+                format!("{field}: list value cannot be empty or whitespace-only"),
+                field,
+                None,
+            ));
         }
         out.push(trimmed.to_string());
     }

@@ -276,10 +276,14 @@ pub(crate) async fn ensure_unchanged_since(
     expected: &str,
 ) -> Result<()> {
     let expected_key = crate::validation::timestamp_compare_key(expected).ok_or_else(|| {
-        crate::error::BzrError::input(format!(
-            "--expect-unchanged-since: '{expected}' is not a recognized UTC timestamp; \
+        crate::error::BzrError::input_field(
+            format!(
+                "--expect-unchanged-since: '{expected}' is not a recognized UTC timestamp; \
              pass the last_change_time value from a preceding `bug view`"
-        ))
+            ),
+            "--expect-unchanged-since",
+            None,
+        )
     })?;
     for &id in ids {
         let bug = client

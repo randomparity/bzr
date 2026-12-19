@@ -44,8 +44,10 @@ impl SetServerArgs<'_> {
             .map(serde_json::from_str)
             .transpose()
             .map_err(|_| {
-                crate::error::BzrError::input(
+                crate::error::BzrError::input_field(
                     "--api-key-command requires a JSON array of strings".into(),
+                    "--api-key-command",
+                    None,
                 )
             })
     }
