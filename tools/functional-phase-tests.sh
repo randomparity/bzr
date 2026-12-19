@@ -463,6 +463,122 @@ if grep -Fq prior-cli-output "$workspace/out"; then
 fi
 printf 'Server fixture removal results passed.\n'
 
+# Generic previews remove NULs only from the displayed first five lines.
+(
+  # shellcheck source=/dev/null
+  source "$root/tests/functional/lib.sh"
+  # shellcheck disable=SC2034 # Read by sourced test_begin.
+  CURRENT_TEST_GROUP=16-attachments
+  BZR_BIN=/bin/bash
+  run_bzr_raw -c 'exit 11'
+  printf 'out-one\000continued\nout-two\nout-three\nout-four\nout-five\nhidden\000stdout\n' \
+    >"$BZR_STDOUT"
+  printf 'err-one\000continued\nerr-two\nerr-three\nerr-four\nerr-five\nhidden\000stderr\n' \
+    >"$BZR_STDERR"
+  cp "$BZR_STDOUT" "$workspace/preview.stdout.before"
+  cp "$BZR_STDERR" "$workspace/preview.stderr.before"
+  passes=$PASS_COUNT failures=$FAIL_COUNT
+  test_begin binary-preview "binary preview" >"$workspace/preview.report"
+  if assert_success >>"$workspace/preview.report" 2>"$workspace/preview.diagnostics"; then
+    exit 1
+  fi
+  [[ ! -s "$workspace/preview.diagnostics" ]] || {
+    echo 'generic binary previews emitted shell diagnostics' >&2
+    exit 1
+  }
+  [[ $BZR_EXIT == 11 && $PASS_COUNT == "$passes" && $FAIL_COUNT == $((failures + 1)) ]]
+  cmp "$BZR_STDOUT" "$workspace/preview.stdout.before"
+  cmp "$BZR_STDERR" "$workspace/preview.stderr.before"
+  cat >"$workspace/preview.expected" <<'TEXT'
+    stdout: out-onecontinued
+out-two
+out-three
+out-four
+out-five
+    stderr: err-onecontinued
+err-two
+err-three
+err-four
+err-five
+TEXT
+  sed -n '/^    stdout:/,$p' "$workspace/preview.report" >"$workspace/preview.actual"
+  cmp "$workspace/preview.actual" "$workspace/preview.expected"
+)
+printf 'Generic binary preview format and capture preservation checks passed.\n'
+
+# Both invocation wrappers must preserve arbitrary captures without jq diagnostics.
+(
+  # shellcheck source=/dev/null
+  source "$root/tests/functional/lib.sh"
+  # shellcheck disable=SC2034 # Read by sourced test_begin.
+  CURRENT_TEST_GROUP=16-attachments
+  export PROJECTION_CAPTURE="$workspace/projection.input" PROJECTION_EXIT=0
+  BZR_BIN="$workspace/projection-bzr"
+  cat >"$BZR_BIN" <<'SH'
+#!/bin/bash
+set -euo pipefail
+cat "$PROJECTION_CAPTURE"
+printf 'fixture stderr\n' >&2
+exit "$PROJECTION_EXIT"
+SH
+  chmod +x "$BZR_BIN"
+  projection_index=0
+  projection_case() {
+    local label=$1 wrapper=$2
+    local passes=$PASS_COUNT failures=$FAIL_COUNT
+    "$wrapper" bug view 1 >"$workspace/projection.out" 2>"$workspace/projection.err"
+    [[ ! -s "$workspace/projection.out" && ! -s "$workspace/projection.err" ]] || {
+      printf 'projection %s/%s emitted wrapper diagnostics\n' "$wrapper" "$label" >&2
+      exit 1
+    }
+    cmp "$BZR_STDOUT_RAW" "$PROJECTION_CAPTURE"
+    cmp "$BZR_STDOUT" "$workspace/projection.expected"
+    [[ $(<"$BZR_STDERR") == 'fixture stderr' && $BZR_EXIT == "$PROJECTION_EXIT" ]]
+    [[ $PASS_COUNT == "$passes" && $FAIL_COUNT == "$failures" ]]
+    projection_index=$((projection_index + 1))
+    test_begin "projection-$projection_index" projection >"$workspace/projection.report"
+    if [[ $PROJECTION_EXIT == 0 ]]; then
+      assert_success >>"$workspace/projection.report"
+      test_pass >>"$workspace/projection.report"
+      [[ $PASS_COUNT == $((passes + 1)) && $FAIL_COUNT == "$failures" ]]
+    else
+      if assert_success >>"$workspace/projection.report"; then exit 1; fi
+      [[ $PASS_COUNT == "$passes" && $FAIL_COUNT == $((failures + 1)) ]]
+    fi
+    cmp "$BZR_STDOUT_RAW" "$PROJECTION_CAPTURE"
+    cmp "$BZR_STDOUT" "$workspace/projection.expected"
+    if grep -Fq "$BZR_STDOUT_RAW" "$workspace/projection.report"; then exit 1; fi
+  }
+  envelope='{"schema_version":1,"data":{"id":7}}'
+  for wrapper in run_bzr run_bzr_raw; do
+    for PROJECTION_EXIT in 0 11; do
+      printf '%s' "$envelope" >"$PROJECTION_CAPTURE"
+      printf '{\n  "id": 7\n}\n' >"$workspace/projection.expected"
+      projection_case envelope "$wrapper"
+      for value in null false; do
+        printf '{"schema_version":1,"data":%s}' "$value" >"$PROJECTION_CAPTURE"
+        printf '%s\n' "$value" >"$workspace/projection.expected"
+        projection_case "$value-data" "$wrapper"
+      done
+      for capture in '' $' \n\t' 'raw table output' '{"id":7}' 'null' '42' \
+        $'{"id":1}\n{"id":2}\n' \
+        "42 $envelope" "$envelope 42" "$envelope $envelope" \
+        "{} $envelope" "$envelope {}" \
+        '{' "$envelope {" "$envelope trailing"; do
+        printf '%s' "$capture" >"$PROJECTION_CAPTURE"
+        cp "$PROJECTION_CAPTURE" "$workspace/projection.expected"
+        projection_case fallback "$wrapper"
+      done
+      for suffix in junk "$envelope"; do
+        printf '%s\000%s' "$envelope" "$suffix" >"$PROJECTION_CAPTURE"
+        cp "$PROJECTION_CAPTURE" "$workspace/projection.expected"
+        projection_case binary "$wrapper"
+      done
+    done
+  done
+)
+printf 'Whole-capture projection and wrapper outcome checks passed.\n'
+
 # Drive captured batch failures through the real invocation and assertion boundary.
 (
   # shellcheck source=/dev/null
