@@ -4414,3 +4414,38 @@ async fn validation_field_review_scalar_and_create_overrides() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[tokio::test]
+async fn validation_field_review_real_comment_file_sources() {
+    let root = tempfile::tempdir().unwrap();
+    let config = write_config_to(&root, "");
+    let input = root.path().join("comment.json");
+    let comment_file = root.path().join("blank-comment.txt");
+    std::fs::write(&comment_file, " \t\n").unwrap();
+    for format in ["json", "ndjson"] {
+        for overridden in [false, true] {
+            let body = if overridden {
+                serde_json::json!({"id":1,"comment":"synthetic valid comment"})
+            } else {
+                serde_json::json!({"id":1,"comment_file":comment_file})
+            };
+            std::fs::write(&input, body.to_string()).unwrap();
+            let mut args = vec!["bug", "update", "--from-json", input.to_str().unwrap()];
+            if overridden {
+                args.extend(["--comment-file", comment_file.to_str().unwrap()]);
+            }
+            let expected = if overridden {
+                "--comment-file"
+            } else {
+                "comment_file"
+            };
+            let output = validation_field_output(&config, format, &args).await;
+            assert_eq!(
+                validation_field_mismatch(&output, Some(expected), format),
+                None
+            );
+        }
+    }
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), "");
+    assert_eq!(std::fs::read_to_string(&comment_file).unwrap(), " \t\n");
+}
