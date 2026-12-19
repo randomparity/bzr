@@ -120,9 +120,11 @@ pub(in crate::client) async fn prove_valid_login_current_method(
     let response = request.send().await?;
     let status = response.status();
     if !status.is_success() {
+        let delay = crate::http::retry_after_secs(&response);
         return Err(BzrError::Auth(format!(
             "current credentials received unexpected HTTP status {status} from rest/valid_login"
-        )));
+        ))
+        .with_http_response(status.as_u16(), delay, None));
     }
 
     let body = crate::http::read_body_bounded(response, "rest/valid_login").await?;

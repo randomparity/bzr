@@ -515,3 +515,30 @@ async fn update_user_forbidden() {
         .unwrap_err();
     assert!(err.to_string().contains("not authorized"));
 }
+
+#[tokio::test]
+async fn recovery_response_whoami_preserves_exact_fallback_predicate_and_no_email_context() {
+    for (code, expected) in [(Some(102), 102), (Some(32614), 32614), (None, 32614)] {
+        let mock = MockServer::start().await;
+        let mut response = ResponseTemplate::new(404);
+        if let Some(code) = code {
+            response = response.set_body_json(
+                serde_json::json!({"error": true, "code": code, "message": "fault"}),
+            );
+        }
+        Mock::given(method("GET"))
+            .and(path("/rest/whoami"))
+            .respond_with(response)
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let error = crate::client::test_helpers::test_client(&mock.uri())
+            .whoami()
+            .await
+            .unwrap_err();
+        assert_eq!(error.api_code(), Some(expected));
+        assert_eq!(error.structured_detail()["status"], 404);
+        assert_eq!(error.structured_detail()["kind"], "request");
+        assert_eq!(error.structured_detail()["transient"], false);
+    }
+}

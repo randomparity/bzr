@@ -765,11 +765,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.3` envelope contains a closed result object:
+Under `--json`, the usual `4.0.4` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.3",
+  "schema_version": "4.0.4",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -3078,7 +3078,7 @@ Every pretty `--json` response is wrapped in a stable envelope:
 
 ```json
 {
-  "schema_version": "4.0.3",
+  "schema_version": "4.0.4",
   "data": <the command's payload>
 }
 ```
@@ -3093,7 +3093,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 ```
 
 `--json` error output carries the version too, beside an `error` object:
-`{"schema_version":"4.0.3","error":{"type":...,"message":...,"exit_code":...}}`.
+`{"schema_version":"4.0.4","error":{"type":...,"message":...,"exit_code":...}}`.
 
 Two outputs are deliberately **not** enveloped:
 
@@ -3124,6 +3124,11 @@ then read the keys relevant to that type:
 | `type` | string | all | Error class (`usage` for CLI parsing; otherwise `BzrError::error_type()`). |
 | `message` | string | all | Human-readable message (same text as the stderr prose in table mode). |
 | `exit_code` | integer | all | Process exit code (matches the table below). |
+| `transient` | boolean | all | Temporary transport evidence; independent of replay safety. |
+| `retryable` | boolean | all | A transient failure with proved safe whole-command replay; false when uncertain. |
+| `kind` | string | HTTP context | `timeout`, `connect`, or `request`, with timeout precedence. |
+| `retry_after_secs` | integer | HTTP 429/503 | Supported numeric seconds; unsupported/missing values are omitted. |
+| `api_code_status` | string | decoded XML-RPC missing/malformed code | `missing` or `malformed` disambiguates the compatibility -1 sentinel. |
 | `field` | string | `input` | The offending field or CLI flag (e.g. `--deadline`, `--fields`, `product`), when known. |
 | `value` | string | `input` | The rejected value, when known. |
 | `bug_id` | integer | `collision` | The bug whose write was rejected. |
@@ -3131,14 +3136,14 @@ then read the keys relevant to that type:
 | `if_match_token` | string | `collision` | The now-stale token the client sent. |
 | `resource` | string | `not_found` | The resource kind (e.g. `bug`). |
 | `identifier` | string | `not_found` | The identifier that was not found. |
-| `status` | integer | `http`, `response_too_large` | The HTTP status code. Present on `response_too_large` only when the refused response carried an error status. |
-| `api_code` | integer | `api` | Bugzilla fault code for API errors, including XML-RPC faults. REST errors without a code and XML-RPC fault structs without an integer faultCode use -1. XML-RPC protocol errors omit this field. |
+| `status` | integer | HTTP context, including `api` | Received status, including contextual refusals and known error statuses on oversized responses. |
+| `api_code` | integer | `api` | Bugzilla fault code for API errors, including XML-RPC faults. REST errors without a code and XML-RPC fault structs without an integer faultCode use -1. The latter add `api_code_status` (`missing`/`malformed`); real numeric -1 omits that status. XML-RPC protocol errors omit this field. |
 | `operation` | string | `response_too_large` | The operation whose response was refused. |
 | `limit_bytes` | integer | `response_too_large` | The response-body byte limit that was exceeded. |
 | `succeeded` / `failed` | integer | `batch_partial_failure` | Counts of elements that succeeded / failed. |
 | `server` / `expected` / `actual` | string | `tls` | The server whose TLS trust changed and the expected vs. presented pin/issuer. |
 | `capability` | string | `unsupported_server_capability` | The server capability (Bugzilla extension) the command required. |
-| `capability_status` | string | `unsupported_server_capability` | `absent` when the server answered and does not advertise the capability; `undetermined` when the capability probe itself failed (retryable). |
+| `capability_status` | string | `unsupported_server_capability` | `absent` when the server answered and does not advertise the capability; `undetermined` when the capability probe was inconclusive; consult `retryable` for whole-command safety. |
 
 ```bash
 # Recover the field an agent must fix after a rejected mutation:
@@ -3157,6 +3162,33 @@ compound results carry a top-level `id` and `failed[]` entries with `step` / `er
 Batch create uses `batch-create-result`, whose failures identify the input `index`;
 batch update uses `batch-result`, whose failures identify the bug `id`. This includes
 array input containing one element. Both carry `error` and a `step` for a compound sub-step.
+
+Recovery guidance is separate from automatic retries. `error.transient` means the failure has
+temporary evidence (timeout, connection failure, or HTTP 429/500–599). `error.retryable` is true
+only when that failure occurred in a known-safe whole command. Discard any partial output before
+replaying. Writes, browser/file/save actions, startup errors and unproved workflows are false.
+Named profiles conservatively remain false because they may run credential helpers or persist
+discovery. Eligible inline reads require an HTTP(S) `--server-url` without query/fragment or
+`--server-tls-pin-now`; ordinary base subpaths are supported. The read set is bug view (without
+`--web`), list, search (without `--save-as`), my, history, links and adjacency; comment list/search-tags;
+attachment list/view; product/component list/view; user search; group view/list-users; field
+aliases/list; classification list/view; server info/capabilities; whoami; and query run.
+
+HTTP `kind` is `timeout`, `connect`, or `request`, with timeout precedence. Ordinary HTTP refusals
+use `request`; failed refusal-body reads preserve their kind. Optional `retry_after_secs` carries
+original numeric seconds only for HTTP 429/503. Unsupported dates, absent or malformed values are
+omitted. A decoded XML-RPC fault with missing/malformed code retains `api_code: -1` for compatibility
+and adds `api_code_status: "missing"` or `"malformed"`; an actual numeric -1 omits that status.
+Protocol parse failures remain distinct. Fixed TLS and response-size refusals are non-transient.
+
+When upgrading bzr, rerun `bzr skills install` for your existing agent and scope before using the
+dependency collector: the previously installed strict reader rejects new error fields. For example,
+repeat `bzr skills install --agent codex --global` for an existing global Codex installation,
+or repeat your original agent/project invocation. The updated
+collector accepts older records. For Rust callers, existing `BzrError` constructors remain valid,
+but direct matches may encounter `HttpResponse`, `XmlRpcFault` or `XmlRpcFallback`. Use
+`underlying()`, `api_code()` and `http_status()` when inspecting classified causes; Hybrid failure
+retains its original category and combines diagnostics while recovery details follow the final leg.
 
 ### JSON Output Stability
 

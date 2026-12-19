@@ -221,7 +221,7 @@ fn bug_adjacency_xmlrpc_still_rejects_unrelated_unknown_bug_key() {
 fn bug_adjacency_xmlrpc_rejects_mismatched_numeric_success_identity() {
     let result = parse_strict_response(&strict_value_bug(minimal_value_bug(43)), "42");
     assert!(matches!(
-        result,
+        result.as_ref().map_err(crate::error::BzrError::underlying),
         Err(crate::error::BzrError::DataIntegrity(_))
     ));
 }
@@ -266,7 +266,7 @@ fn bug_adjacency_xmlrpc_requires_both_adjacency_arrays() {
         bug.remove(missing);
         let result = parse_strict_response(&strict_value_bug(bug), "42");
         assert!(matches!(
-            result,
+            result.as_ref().map_err(crate::error::BzrError::underlying),
             Err(crate::error::BzrError::DataIntegrity(_))
         ));
     }
@@ -299,7 +299,7 @@ fn bug_adjacency_xmlrpc_rejects_nonexclusive_or_open_success_envelopes() {
     ] {
         let result = parse_strict_response(&Value::Struct(top), "42");
         assert!(matches!(
-            result,
+            result.as_ref().map_err(crate::error::BzrError::underlying),
             Err(crate::error::BzrError::DataIntegrity(_))
         ));
     }
@@ -390,7 +390,7 @@ async fn bug_adjacency_xmlrpc_rejects_mismatched_fault_identities() {
             .get_bug_adjacency(requested)
             .await;
         assert!(matches!(
-            result,
+            result.as_ref().map_err(crate::error::BzrError::underlying),
             Err(crate::error::BzrError::DataIntegrity(_))
         ));
     }
@@ -414,7 +414,7 @@ async fn bug_adjacency_xmlrpc_non_success_is_fatal_before_body_parsing() {
         .get_bug_adjacency("42")
         .await;
     assert!(matches!(
-        result,
+        result.as_ref().map_err(crate::error::BzrError::underlying),
         Err(crate::error::BzrError::HttpStatus { status: 500, .. })
     ));
 }

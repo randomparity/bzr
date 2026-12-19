@@ -193,7 +193,10 @@ async fn rest_alternate_eligibility_header_read_keeps_the_original_error() {
         .search_users("alice", UserDetailLevel::Basic)
         .await
         .unwrap_err();
-    assert!(matches!(error, BzrError::Api { code: 410, .. }));
+    assert!(matches!(
+        error.underlying(),
+        BzrError::Api { code: 410, .. }
+    ));
     let requests = mock.received_requests().await.unwrap();
     assert_eq!(requests.len(), 1);
     assert!(requests[0].headers.contains_key(AUTH_HEADER_NAME));
@@ -215,7 +218,10 @@ async fn rest_alternate_eligibility_requires_client_opt_in() {
         .search_users("user", UserDetailLevel::Basic)
         .await
         .unwrap_err();
-    assert!(matches!(error, BzrError::Api { code: 410, .. }));
+    assert!(matches!(
+        error.underlying(),
+        BzrError::Api { code: 410, .. }
+    ));
     assert_eq!(mock.received_requests().await.unwrap().len(), 1);
 }
 
@@ -267,8 +273,10 @@ async fn rest_alternate_eligibility_keeps_a_non_replayable_request_single_send()
     assert!(request.try_clone().is_none());
     let error = client.send_read(request).await.unwrap_err();
 
-    assert!(matches!(error, BzrError::Api { code: 410, message }
-        if message == "You must log in"));
+    assert!(
+        matches!(error.underlying(), BzrError::Api { code: 410, message }
+        if message == "You must log in")
+    );
     assert_eq!(mock.received_requests().await.unwrap().len(), 1);
 }
 
@@ -286,9 +294,15 @@ async fn rest_alternate_eligibility_session_operations_use_configured_auth() {
     let login = client
         .login("user@example.com", "fixture-password", false)
         .await;
-    assert!(matches!(login, Err(BzrError::Api { code: 410, .. })));
+    assert!(matches!(
+        login.as_ref().map_err(BzrError::underlying),
+        Err(BzrError::Api { code: 410, .. })
+    ));
     let logout = client.logout("fixture-token").await;
-    assert!(matches!(logout, Err(BzrError::Api { code: 410, .. })));
+    assert!(matches!(
+        logout.as_ref().map_err(BzrError::underlying),
+        Err(BzrError::Api { code: 410, .. })
+    ));
     assert_eq!(mock.received_requests().await.unwrap().len(), 2);
 }
 
@@ -421,7 +435,10 @@ async fn assert_rest_alternate_spent(alternate: ResponseTemplate) {
         .await
         .unwrap_err();
 
-    assert!(matches!(error, BzrError::Api { code: 410, .. }));
+    assert!(matches!(
+        error.underlying(),
+        BzrError::Api { code: 410, .. }
+    ));
     let requests = mock.received_requests().await.unwrap();
     assert_eq!(requests.len(), 3);
     assert!(has_no_auth_header(&requests[0]));
@@ -651,17 +668,20 @@ async fn no_retry_on_post_and_put_429_preserves_error_details() {
                     .await
                     .unwrap_err();
             assert_eq!(error.exit_code(), exit_code);
+            assert_eq!(error.structured_detail()["transient"], true);
+            assert_eq!(error.structured_detail()["retryable"], false);
+            assert_eq!(error.structured_detail()["retry_after_secs"], 0);
             if exit_code == 5 {
-                let BzrError::HttpStatus { status, body } = error else {
+                let BzrError::HttpStatus { status, body } = error.underlying() else {
                     panic!("expected the original HTTP refusal");
                 };
-                assert_eq!(status, 429);
+                assert_eq!(*status, 429);
                 assert_eq!(body, response_body);
             } else {
-                let BzrError::Api { code, message } = error else {
+                let BzrError::Api { code, message } = error.underlying() else {
                     panic!("expected the original Bugzilla refusal");
                 };
-                assert_eq!(code, 123);
+                assert_eq!(*code, 123);
                 assert_eq!(message, "quota reached after mutation");
             }
         }
@@ -841,9 +861,11 @@ async fn auth_fallback_relays_a_policy_refusal_from_the_retried_body() {
 
     let client = test_client_with_rest_alternate(&mock.uri());
     let err = client.get_json_value("bug/1").await.unwrap_err();
-    match err {
+    assert_eq!(err.structured_detail()["status"], 401);
+    assert_eq!(err.structured_detail()["kind"], "request");
+    match err.underlying() {
         BzrError::Api { code, message } => {
-            assert_eq!(code, 120, "the retried body's code must win");
+            assert_eq!(*code, 120, "the retried body's code must win");
             assert!(
                 message.contains("not allowed to restrict bugs"),
                 "the retried body's message must win: {message}"
@@ -871,9 +893,11 @@ async fn auth_fallback_keeps_the_original_401_when_the_retry_also_fails_to_log_i
 
     let client = test_client_with_rest_alternate(&mock.uri());
     let err = client.get_json_value("bug/1").await.unwrap_err();
-    match err {
+    assert_eq!(err.structured_detail()["status"], 401);
+    assert_eq!(err.structured_detail()["kind"], "request");
+    match err.underlying() {
         BzrError::Api { code, message } => {
-            assert_eq!(code, 410, "an authentication code must not be relayed");
+            assert_eq!(*code, 410, "an authentication code must not be relayed");
             assert!(
                 message.contains("must log in"),
                 "the original's message must stand: {message}"
@@ -895,8 +919,8 @@ async fn auth_fallback_keeps_the_original_401_when_the_retry_carries_no_envelope
 
     let client = test_client_with_rest_alternate(&mock.uri());
     let err = client.get_json_value("bug/1").await.unwrap_err();
-    match err {
-        BzrError::Api { code, .. } => assert_eq!(code, 410),
+    match err.underlying() {
+        BzrError::Api { code, .. } => assert_eq!(*code, 410),
         other => panic!("expected the original Api 410, got {other:?}"),
     }
 }
@@ -914,8 +938,8 @@ async fn auth_fallback_keeps_the_original_401_when_the_retried_envelope_has_no_c
 
     let client = test_client_with_rest_alternate(&mock.uri());
     let err = client.get_json_value("bug/1").await.unwrap_err();
-    match err {
-        BzrError::Api { code, .. } => assert_eq!(code, 410),
+    match err.underlying() {
+        BzrError::Api { code, .. } => assert_eq!(*code, 410),
         other => panic!("expected the original Api 410, got {other:?}"),
     }
 }
@@ -932,8 +956,10 @@ async fn auth_fallback_relays_a_403_policy_refusal() {
 
     let client = test_client_with_rest_alternate(&mock.uri());
     let err = client.get_json_value("bug/1").await.unwrap_err();
-    match err {
-        BzrError::Api { code, .. } => assert_eq!(code, 120),
+    assert_eq!(err.structured_detail()["status"], 403);
+    assert_eq!(err.structured_detail()["kind"], "request");
+    match err.underlying() {
+        BzrError::Api { code, .. } => assert_eq!(*code, 120),
         other => panic!("expected the relayed Api 120, got {other:?}"),
     }
 }
@@ -958,8 +984,8 @@ async fn auth_fallback_keeps_the_original_when_a_403_retry_carries_an_auth_code(
 
     let client = test_client_with_rest_alternate(&mock.uri());
     let err = client.get_json_value("bug/1").await.unwrap_err();
-    match err {
-        BzrError::Api { code, .. } => assert_eq!(code, 410, "the original 401 must stand"),
+    match err.underlying() {
+        BzrError::Api { code, .. } => assert_eq!(*code, 410, "the original 401 must stand"),
         other => panic!("expected the original Api 410, got {other:?}"),
     }
 }
@@ -985,8 +1011,8 @@ async fn auth_fallback_treats_a_retried_410_as_an_authentication_failure() {
 
     let client = test_client_with_rest_alternate(&mock.uri());
     let err = client.get_json_value("bug/1").await.unwrap_err();
-    match err {
-        BzrError::Api { code, .. } => assert_eq!(code, 300, "410 is an authentication code"),
+    match err.underlying() {
+        BzrError::Api { code, .. } => assert_eq!(*code, 300, "410 is an authentication code"),
         other => panic!("expected the original Api 300, got {other:?}"),
     }
 }
@@ -1015,8 +1041,8 @@ async fn auth_fallback_relays_a_refusal_when_the_original_401_carried_no_envelop
         "an envelope-carrying retry reports as Api"
     );
     assert_eq!(err.error_type(), "api");
-    match err {
-        BzrError::Api { code, .. } => assert_eq!(code, 120),
+    match err.underlying() {
+        BzrError::Api { code, .. } => assert_eq!(*code, 120),
         other => panic!("expected the relayed Api 120, got {other:?}"),
     }
 }
@@ -1038,9 +1064,9 @@ async fn auth_fallback_band_edges_separate_login_failure_from_refusal() {
 
         let client = test_client_with_rest_alternate(&mock.uri());
         let err = client.get_json_value("bug/1").await.unwrap_err();
-        match err {
+        match err.underlying() {
             BzrError::Api { code, .. } => {
-                assert_eq!(code, expected, "retried code {retried_code}");
+                assert_eq!(*code, expected, "retried code {retried_code}");
             }
             other => panic!("retried code {retried_code}: expected Api, got {other:?}"),
         }
@@ -1202,8 +1228,8 @@ async fn initial_auth_code_selects_alternate_only_for_authentication_errors() {
             assert_eq!(result.unwrap()["ok"], true);
         } else {
             assert!(
-                matches!(result, Err(BzrError::Api { code: actual, message })
-                if actual == code && message == "first")
+                matches!(result.as_ref().map_err(BzrError::underlying), Err(BzrError::Api { code: actual, message })
+                if *actual == code && message == "first")
             );
         }
     }
@@ -1222,7 +1248,9 @@ async fn initial_positional_array_remains_eligible_and_keeps_original_error() {
         .get_json_value("bug/1")
         .await
         .unwrap_err();
-    assert!(matches!(err, BzrError::Api { code: 102, message } if message == "original"));
+    assert!(
+        matches!(err.underlying(), BzrError::Api { code: 102, message } if message == "original")
+    );
 }
 
 #[tokio::test]
@@ -1243,7 +1271,7 @@ async fn initial_auth_refusal_is_reclassified_after_a_transient_retry() {
     let mut client = test_client_with_rest_alternate(&mock.uri());
     client.set_retry_max(1);
     let err = client.get_json_value("bug/1").await.unwrap_err();
-    assert!(matches!(err, BzrError::Api { code: 102, message } if message == "last"));
+    assert!(matches!(err.underlying(), BzrError::Api { code: 102, message } if message == "last"));
     assert_eq!(mock.received_requests().await.unwrap().len(), 3);
 }
 
@@ -1329,19 +1357,20 @@ async fn auth_read_error(responses: &'static [FixtureBody]) -> BzrError {
 #[tokio::test]
 async fn initial_oversized_auth_refusal_preserves_status() {
     let err = auth_read_error(&[FixtureBody::Oversized]).await;
-    assert!(matches!(err,
-        BzrError::ResponseTooLarge { operation, limit_bytes, status: Some(401) }
-        if operation == "error response" && limit_bytes == crate::http::MAX_RESPONSE_BODY_BYTES));
+    assert!(
+        matches!(err.underlying(), BzrError::ResponseTooLarge { operation, limit_bytes, status: Some(401) }
+        if operation == "error response" && *limit_bytes == crate::http::MAX_RESPONSE_BODY_BYTES)
+    );
 }
 
 #[tokio::test]
 async fn initial_or_alternate_interrupted_body_returns_the_initial_error() {
     let err = auth_read_error(&[FixtureBody::Interrupted]).await;
     assert!(
-        matches!(err, BzrError::HttpStatus { status: 401, body } if body.contains("failed to read"))
+        matches!(err.underlying(), BzrError::HttpStatus { status: 401, body } if body.contains("failed to read"))
     );
     let err = auth_read_error(&[FixtureBody::LoginRequired, FixtureBody::Interrupted]).await;
-    assert!(matches!(err, BzrError::Api { code: 410, message } if message == "first"));
+    assert!(matches!(err.underlying(), BzrError::Api { code: 410, message } if message == "first"));
 }
 
 fn auth_variant_clients(uri: &str) -> Vec<(&'static str, BugzillaClient)> {

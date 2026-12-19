@@ -30,22 +30,19 @@ const PROBE_CONTEXT: &str = "could not validate --field keys: the server's bug f
 /// `Http` carries an opaque `reqwest::Error` that cannot be rebuilt with a new
 /// message. It already names the connection failure and the write is still
 /// refused, so it passes through unchanged.
-fn annotate_probe_failure(original: BzrError) -> BzrError {
-    match original {
-        BzrError::Api { code, message } => BzrError::Api {
-            code,
-            message: format!("{message} ({PROBE_CONTEXT})"),
-        },
-        BzrError::HttpStatus { status, body } => BzrError::HttpStatus {
-            status,
-            body: format!("{body} ({PROBE_CONTEXT})"),
-        },
-        BzrError::Auth(message) => BzrError::Auth(format!("{message} ({PROBE_CONTEXT})")),
-        BzrError::Deserialize(message) => {
-            BzrError::Deserialize(format!("{message} ({PROBE_CONTEXT})"))
+fn annotate_probe_failure(mut original: BzrError) -> BzrError {
+    match original.underlying_mut() {
+        BzrError::Api { message, .. }
+        | BzrError::Auth(message)
+        | BzrError::Deserialize(message)
+        | BzrError::HttpStatus { body: message, .. } => {
+            message.push_str(" (");
+            message.push_str(PROBE_CONTEXT);
+            message.push(')');
         }
-        other => other,
+        _ => {}
     }
+    original
 }
 
 /// Point at the command that answers "what can I set here".

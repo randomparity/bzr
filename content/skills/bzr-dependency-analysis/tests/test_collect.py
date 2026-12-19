@@ -975,6 +975,7 @@ class CollectorTestCase(unittest.TestCase):
             )
         self.assertEqual(analysis_result.returncode, 0, analysis_result.stderr)
         self.assertIsNotNone(analysis)
+        assert analysis is not None
         self.assertFalse(analysis["nodes"][0]["stale"])
 
     def test_max_nodes_rejects_10000_before_runner(self):
@@ -1015,6 +1016,7 @@ class CollectorTestCase(unittest.TestCase):
             )
             analysis = json.loads(analysis_path.read_bytes()) if analysis_path.exists() else None
         self.assertEqual(analysis_result.returncode, 0, analysis_result.stderr)
+        assert analysis is not None
         self.assertEqual(analysis["bounds"]["max_relationships"], 7)
 
     def test_max_relationships_accepts_9999_and_rejects_other_invalid_values(self):
@@ -1412,6 +1414,21 @@ class CollectorTestCase(unittest.TestCase):
             b"policy error: policy must be readable valid JSON\n",
         )
 
+    def test_recovery_api_101_remains_nonfatal_not_found(self):
+        response = failed(
+            view_argv("primary", 1),
+            "api",
+            api_code=101,
+            transient=False,
+            retryable=False,
+            status=404,
+            kind="request",
+        )
+        result, output, log = self.run_collector(policy([bug_scope("primary", 1)]), [response])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.parse(output)["nodes"][0]["error_type"], "not_found")
+        self.assertEqual(log, [view_argv("primary", 1)])
+
 
 class ErrorEnvelopeTests(unittest.TestCase):
     """The validator mirrors bzr's error contract; it must not lag it."""
@@ -1444,9 +1461,48 @@ class ErrorEnvelopeTests(unittest.TestCase):
 
     def test_exit_code_above_the_published_maximum_is_rejected(self):
         with self.assertRaises(COLLECTOR.FatalCollection):
-            COLLECTOR.validate_error_envelope(
-                {"type": "api", "message": "x", "exit_code": 17}, 17
-            )
+            COLLECTOR.validate_error_envelope({"type": "api", "message": "x", "exit_code": 17}, 17)
+
+    def test_recovery_error_fields_accept_old_and_current_records(self):
+        original = {"type": "api", "message": "fault", "exit_code": 4, "api_code": -1}
+        for additions in [
+            {"transient": True, "retryable": True, "kind": "connect", "retry_after_secs": 70},
+            {},
+            {
+                "transient": True,
+                "retryable": False,
+                "retry_after_secs": 0,
+                "kind": "timeout",
+                "api_code_status": "missing",
+            },
+            {
+                "transient": False,
+                "retryable": False,
+                "kind": "request",
+                "api_code_status": "malformed",
+            },
+        ]:
+            envelope = original | additions
+            self.assertEqual(COLLECTOR.validate_error_envelope(envelope, 4), envelope)
+
+    def test_recovery_error_fields_reject_undocumented_types_and_values(self):
+        for key, value in [
+            ("transient", 1),
+            ("transient", "false"),
+            ("retryable", None),
+            ("retry_after_secs", True),
+            ("retry_after_secs", 1.5),
+            ("retry_after_secs", "7"),
+            ("retry_after_secs", -1),
+            ("kind", "body"),
+            ("api_code_status", "valid"),
+            ("unknown", False),
+        ]:
+            with self.subTest(key=key, value=value):
+                with self.assertRaises(COLLECTOR.FatalCollection):
+                    COLLECTOR.validate_error_envelope(
+                        {"type": "api", "message": "fault", "exit_code": 4, key: value}, 4
+                    )
 
 
 if __name__ == "__main__":

@@ -140,9 +140,9 @@ pub async fn dispatch(
     w: &mut output::writers::Writers<'_>,
 ) -> std::result::Result<(), error::DispatchError> {
     let _redaction = bugzilla_auth::DispatchRedactionGuard::new();
-    dispatch_command(cli, format, w)
-        .await
-        .map_err(error::DispatchError::from)
+    dispatch_command(cli, format, w).await.map_err(|error| {
+        error::DispatchError::from_operation(error, error::recovery::is_replay_safe(cli))
+    })
 }
 
 async fn dispatch_command(

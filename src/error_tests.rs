@@ -204,6 +204,10 @@ async fn format_http_error_includes_source_chain() {
         formatted.contains("connect") || formatted.contains("refused") || formatted.contains("tcp"),
         "expected connection-level detail in: {formatted}"
     );
+    let detail = BzrError::Http(err).structured_detail();
+    assert_eq!(detail["kind"], "connect");
+    assert_eq!(detail["transient"], true);
+    assert_eq!(detail["retryable"], false);
 }
 
 #[test]
@@ -756,4 +760,35 @@ fn response_too_large_message_omits_a_sub_mib_limit_clause() {
         !message.contains("MiB"),
         "no MiB clause under 1 MiB: {message}"
     );
+}
+
+#[test]
+fn recovery_metadata_separates_transience_from_unknown_replay_safety() {
+    for status in [400, 404, 429, 500, 503, 599, 600] {
+        let error = BzrError::HttpStatus {
+            status,
+            body: "unavailable".into(),
+        };
+        let detail = error.structured_detail();
+        assert_eq!(
+            detail.get("transient"),
+            Some(&serde_json::json!(
+                status == 429 || (500..600).contains(&status)
+            ))
+        );
+        assert_eq!(detail.get("retryable"), Some(&serde_json::json!(false)));
+        assert_eq!(detail.get("kind"), Some(&serde_json::json!("request")));
+    }
+    for error in [
+        BzrError::input("invalid".into()),
+        BzrError::XmlRpc("protocol".into()),
+        BzrError::Api {
+            code: 100_500,
+            message: "fault".into(),
+        },
+    ] {
+        let detail = error.structured_detail();
+        assert_eq!(detail.get("transient"), Some(&serde_json::json!(false)));
+        assert_eq!(detail.get("retryable"), Some(&serde_json::json!(false)));
+    }
 }

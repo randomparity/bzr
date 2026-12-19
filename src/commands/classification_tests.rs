@@ -137,7 +137,7 @@ async fn classification_view_http_500_returns_error() {
     )
     .await;
     assert!(
-        matches!(&result, Err(BzrError::HttpStatus { status: 500, .. })),
+        matches!(result.as_ref().map_err(BzrError::underlying), Err(BzrError::HttpStatus { status: 500, .. })),
         "expected the mounted plain-text HTTP 500 to surface as BzrError::HttpStatus, got: {result:?}"
     );
 }
@@ -301,7 +301,7 @@ async fn classification_list_propagates_unrelated_api_error() {
     .await;
 
     assert!(matches!(
-        result,
+        result.as_ref().map_err(crate::error::BzrError::underlying),
         Err(crate::error::BzrError::Api { code: 901, .. })
     ));
     assert!(io.out_str().is_empty());

@@ -130,6 +130,8 @@ fn format_error(
     mut error_object: serde_json::Map<String, serde_json::Value>,
     format: OutputFormat,
 ) -> String {
+    error_object.entry("transient").or_insert(false.into());
+    error_object.entry("retryable").or_insert(false.into());
     // Universal keys win over variant detail keys.
     error_object.insert("type".into(), error_type.into());
     error_object.insert("message".into(), err.to_string().into());

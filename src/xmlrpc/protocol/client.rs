@@ -105,6 +105,7 @@ impl XmlRpcClient {
         };
 
         let status = resp.status();
+        let delay = crate::http::retry_after_secs(&resp);
         if crate::http::is_error_status(status) || (require_success && !status.is_success()) {
             // An over-limit refusal stays `ResponseTooLarge` (with the status):
             // reported as `HttpStatus` it would read as a transport failure, and
@@ -115,7 +116,8 @@ impl XmlRpcClient {
             return Err(BzrError::HttpStatus {
                 status: status.as_u16(),
                 body: crate::http::diagnostic_body_preview(&body),
-            });
+            }
+            .with_http_response(status.as_u16(), delay, None));
         }
 
         Ok(resp)

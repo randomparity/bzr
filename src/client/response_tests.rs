@@ -22,19 +22,38 @@ fn multibyte_body_crossing_preview_boundary() -> String {
     body
 }
 
-fn spawn_truncated_http_error_server() -> (String, std::thread::JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let handle = std::thread::spawn(move || {
-        let Ok((mut stream, _addr)) = listener.accept() else {
-            return;
-        };
-        let _ = stream.read(&mut [0_u8; 1024]);
-        let _ = stream
-            .write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 32\r\n\r\noops");
-    });
+enum HttpBodyFailure {
+    Truncated,
+    Timeout,
+}
 
-    (format!("http://127.0.0.1:{port}"), handle)
+fn spawn_http_error_server(
+    status: u16,
+    failure: HttpBodyFailure,
+) -> (
+    String,
+    std::sync::mpsc::Sender<()>,
+    std::thread::JoinHandle<()>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (release, wait) = std::sync::mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+            .unwrap();
+        let _ = stream.read(&mut [0_u8; 4096]);
+        stream
+            .write_all(
+                format!("HTTP/1.1 {status} Fixture\r\nContent-Length: 32\r\n\r\noops").as_bytes(),
+            )
+            .unwrap();
+        if let HttpBodyFailure::Timeout = failure {
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(10));
+        }
+    });
+    (format!("http://{address}"), release, handle)
 }
 
 fn assert_log_redacted(log: &str, secret: &str) {
@@ -108,13 +127,13 @@ async fn bug_adjacency_rest_requires_objects_at_each_record_boundary() {
     ] {
         let error = parse_strict_rest_bug(body).await.unwrap_err();
         assert!(
-            matches!(error, BzrError::DataIntegrity(ref message) if message.contains("a JSON object"))
+            matches!(error.underlying(), BzrError::DataIntegrity(ref message) if message.contains("a JSON object"))
         );
     }
 
     let error = parse_strict_adjacency_resource_error("false", "42").unwrap_err();
     assert!(
-        matches!(error, BzrError::DataIntegrity(ref message) if message.contains("a JSON object"))
+        matches!(error.underlying(), BzrError::DataIntegrity(ref message) if message.contains("a JSON object"))
     );
 }
 
@@ -465,7 +484,10 @@ async fn api_error_with_string_code_parsed_correctly() {
         .unwrap();
     let err = client.check_response_status(resp).await.unwrap_err();
     assert!(
-        matches!(&err, crate::error::BzrError::Api { code: 32610, .. }),
+        matches!(
+            err.underlying(),
+            crate::error::BzrError::Api { code: 32610, .. }
+        ),
         "expected Api error with code 32610, got: {err}"
     );
 }
@@ -479,7 +501,7 @@ fn parse_body_to_value_handles_multibyte_debug_preview_boundary() {
         .unwrap_err();
 
     assert!(
-        matches!(err, crate::error::BzrError::Deserialize(_)),
+        matches!(err.underlying(), crate::error::BzrError::Deserialize(_)),
         "invalid JSON should return a deserialize error, got: {err}"
     );
 }
@@ -506,9 +528,7 @@ async fn http_error_preview_handles_multibyte_debug_preview_boundary() {
 
     let expected = format!("{}…", "a".repeat(super::BODY_PREVIEW_MAX_BYTES - 1));
     assert!(
-        matches!(
-            &err,
-            crate::error::BzrError::HttpStatus { status: 500, body: returned }
+        matches!(err.underlying(), crate::error::BzrError::HttpStatus { status: 500, body: returned }
                 if returned == &expected
         ),
         "expected HTTP 500 with a UTF-8-safe bounded body, got: {err}"
@@ -541,7 +561,7 @@ async fn http_error_preview_redacts_bare_key_crossing_boundary() {
         .unwrap();
     let err = client.check_response_status(resp).await.unwrap_err();
 
-    match &err {
+    match err.underlying() {
         crate::error::BzrError::HttpStatus { body, .. } => {
             assert!(!body.contains("conf"), "stored key prefix leaked: {body}");
             assert!(body.ends_with('…'), "truncation marker missing: {body}");
@@ -551,7 +571,10 @@ async fn http_error_preview_redacts_bare_key_crossing_boundary() {
             );
             assert!(body.len() <= BODY_PREVIEW_MAX_BYTES + '…'.len_utf8());
         }
-        other => assert!(matches!(other, crate::error::BzrError::HttpStatus { .. })),
+        other => assert!(matches!(
+            other.underlying(),
+            crate::error::BzrError::HttpStatus { .. }
+        )),
     }
     assert!(
         !err.to_string().contains("conf"),
@@ -579,7 +602,7 @@ async fn http_error_preview_keeps_marker_after_marked_key_redaction() {
             .unwrap();
         let err = client.check_response_status(resp).await.unwrap_err();
 
-        match &err {
+        match err.underlying() {
             crate::error::BzrError::HttpStatus { body, .. } => {
                 assert!(!body.contains("ssss"), "stored marked key leaked: {body}");
                 assert!(
@@ -591,7 +614,10 @@ async fn http_error_preview_keeps_marker_after_marked_key_redaction() {
                     "stored truncation marker missing: {body}"
                 );
             }
-            other => assert!(matches!(other, crate::error::BzrError::HttpStatus { .. })),
+            other => assert!(matches!(
+                other.underlying(),
+                crate::error::BzrError::HttpStatus { .. }
+            )),
         }
         let displayed = err.to_string();
         assert!(
@@ -607,14 +633,14 @@ async fn http_error_preview_keeps_marker_after_marked_key_redaction() {
 
 #[tokio::test]
 async fn http_error_body_read_failure_preserves_bounded_context() {
-    let (url, handle) = spawn_truncated_http_error_server();
+    let (url, _release, handle) = spawn_http_error_server(500, HttpBodyFailure::Truncated);
     let client = test_client(&url);
     let resp = client.http.get(&url).send().await.unwrap();
 
     let err = client.check_response_status(resp).await.unwrap_err();
     handle.join().unwrap();
 
-    match &err {
+    match err.underlying() {
         crate::error::BzrError::HttpStatus { status, body } => {
             assert_eq!(*status, 500);
             assert!(
@@ -623,7 +649,10 @@ async fn http_error_body_read_failure_preserves_bounded_context() {
             );
             assert!(body.len() <= BODY_PREVIEW_MAX_BYTES + '…'.len_utf8());
         }
-        other => assert!(matches!(other, crate::error::BzrError::HttpStatus { .. })),
+        other => assert!(matches!(
+            other.underlying(),
+            crate::error::BzrError::HttpStatus { .. }
+        )),
     }
 }
 
@@ -659,7 +688,10 @@ async fn api_200_error_without_code_field_uses_minus_one() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&err, crate::error::BzrError::Api { code: -1, .. }),
+        matches!(
+            err.underlying(),
+            crate::error::BzrError::Api { code: -1, .. }
+        ),
         "expected Api error with code -1, got: {err}"
     );
 }
@@ -683,7 +715,10 @@ async fn api_200_error_with_string_code_parsed_correctly() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&err, crate::error::BzrError::Api { code: 32610, .. }),
+        matches!(
+            err.underlying(),
+            crate::error::BzrError::Api { code: 32610, .. }
+        ),
         "expected Api error with code 32610, got: {err}"
     );
 }
@@ -709,9 +744,7 @@ async fn api_200_error_with_out_of_range_unsigned_code_is_malformed() {
         .unwrap_err();
 
     assert!(
-        matches!(
-            &err,
-            crate::error::BzrError::Deserialize(message)
+        matches!(err.underlying(), crate::error::BzrError::Deserialize(message)
                 if message.contains("Bugzilla error response")
         ),
         "expected malformed Bugzilla error response, got: {err}"
@@ -966,7 +999,7 @@ async fn parse_json_invalid_json_handles_multibyte_debug_preview_boundary() {
     let client = test_client(&mock.uri());
     let err = client.get_attachments(42).await.unwrap_err();
     assert!(
-        matches!(&err, crate::error::BzrError::Deserialize(_)),
+        matches!(err.underlying(), crate::error::BzrError::Deserialize(_)),
         "invalid JSON should return a deserialize error, got: {err}"
     );
 
@@ -1073,7 +1106,7 @@ async fn assert_restricted_bug_is_fatal(bugs: &serde_json::Value, case: &str) {
     let err = client.get_bug("216593", None, None).await.unwrap_err();
 
     assert!(
-        matches!(err, BzrError::Api { code: 102, .. }),
+        matches!(err.underlying(), BzrError::Api { code: 102, .. }),
         "{case}: expected Api{{102}}, got {err:?}"
     );
     let msg = err.to_string();
@@ -1172,7 +1205,7 @@ async fn rejected_mutation_with_empty_data_key_is_not_success() {
         .await
         .unwrap_err();
     assert!(
-        matches!(err, BzrError::Api { code: 115, .. }),
+        matches!(err.underlying(), BzrError::Api { code: 115, .. }),
         "a rejected mutation must not be reported as success, got {err:?}"
     );
 }
@@ -1205,7 +1238,10 @@ async fn api_error_from_4xx_body_redacts_echoed_api_key() {
     let err = client.check_response_status(resp).await.unwrap_err();
     let msg = err.to_string();
     assert!(
-        matches!(&err, crate::error::BzrError::Api { code: 32000, .. }),
+        matches!(
+            err.underlying(),
+            crate::error::BzrError::Api { code: 32000, .. }
+        ),
         "expected Api error from the 4xx body, got: {msg}"
     );
     assert!(!msg.contains("test-key"), "key leaked: {msg}");
@@ -1257,7 +1293,7 @@ async fn http_status_from_non_json_body_redacts_echoed_api_key() {
         .await
         .unwrap_err();
     let msg = err.to_string();
-    match &err {
+    match err.underlying() {
         crate::error::BzrError::HttpStatus { body, .. } => {
             assert_eq!(
                 body.matches("test-key").count(),
@@ -1265,10 +1301,16 @@ async fn http_status_from_non_json_body_redacts_echoed_api_key() {
                 "raw body changed: {body}"
             );
         }
-        other => assert!(matches!(other, crate::error::BzrError::HttpStatus { .. })),
+        other => assert!(matches!(
+            other.underlying(),
+            crate::error::BzrError::HttpStatus { .. }
+        )),
     }
     assert!(
-        matches!(&err, crate::error::BzrError::HttpStatus { status: 500, .. }),
+        matches!(
+            err.underlying(),
+            crate::error::BzrError::HttpStatus { status: 500, .. }
+        ),
         "expected HttpStatus from the non-JSON body, got: {msg}"
     );
     assert!(!msg.contains("test-key"), "key leaked: {msg}");
@@ -1307,9 +1349,9 @@ async fn error_body_without_a_code_reports_the_unknown_code_sentinel() {
         .await
         .unwrap();
     let err = client.check_response_status(resp).await.unwrap_err();
-    match err {
+    match err.underlying() {
         BzrError::Api { code, message } => {
-            assert_eq!(code, -1);
+            assert_eq!(*code, -1);
             assert_eq!(message, "boom");
         }
         other => panic!("expected Api -1, got {other:?}"),
@@ -1449,5 +1491,83 @@ proptest::proptest! {
         }
         let value = serde_json::json!({ "unknown": text });
         proptest::prop_assert_eq!(bounded_preview(&value), unbounded_preview(&value));
+    }
+}
+
+#[tokio::test]
+async fn recovery_response_rest_keeps_api_identity_with_status_and_delay() {
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(503)
+                .insert_header("Retry-After", "70")
+                .set_body_json(
+                    serde_json::json!({"error": true, "code": 100_500, "message": "fault"}),
+                ),
+        )
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let client = test_client(&mock.uri());
+    let response = client.http.get(mock.uri()).send().await.unwrap();
+    let error = client.check_response_status(response).await.unwrap_err();
+    assert_eq!(error.exit_code(), 4);
+    assert!(!error.is_transport_failure());
+    assert_eq!(error.api_code(), Some(100_500));
+    let detail = error.structured_detail();
+    assert_eq!(detail["status"], 503);
+    assert_eq!(detail["retry_after_secs"], 70);
+    assert_eq!(detail["kind"], "request");
+    assert_eq!(detail["transient"], true);
+}
+
+#[tokio::test]
+async fn recovery_response_strict_429_decorates_outer_resource_parse_failure() {
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(429)
+                .insert_header("Retry-After", "7")
+                .set_body_string("limited"),
+        )
+        .mount(&mock)
+        .await;
+    let client = test_client(&mock.uri());
+    let response = client.http.get(mock.uri()).send().await.unwrap();
+    let error = client
+        .parse_strict_bug_adjacency_response(response, "42")
+        .await
+        .unwrap_err();
+    assert_eq!(error.error_type(), "data_integrity");
+    assert_eq!(error.structured_detail()["transient"], true);
+    assert_eq!(error.structured_detail()["retry_after_secs"], 7);
+}
+
+#[tokio::test]
+async fn recovery_response_body_timeout_retains_kind_even_with_nontransient_status() {
+    for status in [400, 404] {
+        let (url, release, handle) = spawn_http_error_server(status, HttpBodyFailure::Timeout);
+        let mut client = test_client(&url);
+        client.http = reqwest::Client::builder()
+            .read_timeout(std::time::Duration::from_millis(500))
+            .timeout(std::time::Duration::from_secs(3))
+            .build()
+            .unwrap();
+        let result = if status == 404 {
+            client.whoami().await.map(|_| ())
+        } else {
+            let response = client.http.get(&url).send().await.unwrap();
+            client.check_response_status(response).await.map(|_| ())
+        };
+        release.send(()).unwrap();
+        handle.join().unwrap();
+        let error = result.unwrap_err();
+        assert_eq!(error.structured_detail()["status"], status);
+        assert_eq!(error.structured_detail()["kind"], "timeout");
+        assert_eq!(error.structured_detail()["transient"], true);
+        assert_eq!(
+            error.api_code(),
+            if status == 404 { Some(32614) } else { None }
+        );
     }
 }

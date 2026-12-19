@@ -457,10 +457,10 @@ async fn refused_body_transport_failure_still_reports_http_status() {
         BodyReadError::Transport(transport),
     );
 
-    let crate::error::BzrError::HttpStatus { status, body } = error else {
+    let crate::error::BzrError::HttpStatus { status, body } = error.underlying() else {
         panic!("expected HttpStatus, got {error:?}");
     };
-    assert_eq!(status, 502);
+    assert_eq!(*status, 502);
     assert!(
         body.contains("failed to read response body"),
         "preview must carry the read error: {body}",
@@ -537,7 +537,9 @@ async fn retry_budget_retries_connect_errors_for_unsafe_methods() {
         .body("x");
     let (attempts, result) = count_attempts(builder, false, 1).await;
     assert_eq!(attempts, 2);
-    assert!(matches!(result, Err(crate::error::BzrError::Http(ref e)) if e.is_connect()));
+    assert!(
+        matches!(result.as_ref().map_err(crate::error::BzrError::underlying), Err(crate::error::BzrError::Http(ref e)) if e.is_connect())
+    );
 }
 
 /// The builder's URL buffer address — kept by a move, fresh in a `try_clone` — and the
@@ -603,4 +605,47 @@ async fn retry_budget_sends_an_uncloneable_request_once() {
     let (attempts, result) = count_attempts(builder, true, 2).await;
     assert_eq!(attempts, 1);
     assert_eq!(result.unwrap().status(), 503);
+}
+
+#[tokio::test]
+async fn recovery_retry_after_reports_only_supported_uncapped_numeric_guidance() {
+    let mock = wiremock::MockServer::start().await;
+    let cases = [
+        (429, Some("0"), Some(0)),
+        (503, Some("70"), Some(70)),
+        (503, Some("18446744073709551615"), Some(u64::MAX)),
+        (500, Some("7"), None),
+        (200, Some("7"), None),
+        (503, Some("Wed, 21 Oct 2015 07:28:00 GMT"), None),
+        (503, Some("bad"), None),
+        (503, Some("18446744073709551616"), None),
+        (503, None, None),
+    ];
+    for (index, (status, value, expected)) in cases.into_iter().enumerate() {
+        let endpoint = format!("/case/{index}");
+        let mut response = wiremock::ResponseTemplate::new(status);
+        if let Some(value) = value {
+            response = response.insert_header("Retry-After", value);
+        }
+        wiremock::Mock::given(wiremock::matchers::path(endpoint.clone()))
+            .respond_with(response)
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let response = reqwest::get(format!("{}{endpoint}", mock.uri()))
+            .await
+            .unwrap();
+        assert_eq!(retry_after_secs(&response), expected, "{status} {value:?}");
+    }
+    wiremock::Mock::given(wiremock::matchers::path("/non-text"))
+        .respond_with(wiremock::ResponseTemplate::new(503).insert_header(
+            "Retry-After",
+            reqwest::header::HeaderValue::from_bytes(&[0xff]).unwrap(),
+        ))
+        .mount(&mock)
+        .await;
+    let response = reqwest::get(format!("{}/non-text", mock.uri()))
+        .await
+        .unwrap();
+    assert_eq!(retry_after_secs(&response), None);
 }

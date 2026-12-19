@@ -46,8 +46,11 @@
         },
         "capability_status": {
           "type": "string",
-          "enum": ["absent", "undetermined"],
-          "description": "UnsupportedServerCapability: `absent` when the server answered and does not advertise the capability, `undetermined` when the capability probe itself failed (retryable)."
+          "enum": [
+            "absent",
+            "undetermined"
+          ],
+          "description": "UnsupportedServerCapability: absent when the server answered and lacks the capability; undetermined when the capability probe was inconclusive. This does not establish safe replay; consult retryable."
         },
         "capability": {
           "type": "string",
@@ -63,7 +66,7 @@
         },
         "status": {
           "type": "integer",
-          "description": "HttpStatus, and ResponseTooLarge when the refused response carried an error status: the HTTP status code."
+          "description": "Received HTTP response status, including API-classified refusals and contextual errors. ResponseTooLarge carries it when the refused response status is known."
         },
         "operation": {
           "type": "string",
@@ -75,7 +78,7 @@
         },
         "api_code": {
           "type": "integer",
-          "description": "Bugzilla fault code for API errors, including XML-RPC faults. REST errors without a code and XML-RPC fault structs without an integer faultCode use -1. XML-RPC protocol errors omit this field."
+          "description": "Bugzilla fault code for API errors, including XML-RPC faults. REST errors without a code and XML-RPC fault structs without an integer faultCode use -1. Decoded XML-RPC missing/malformed codes additionally carry api_code_status; a real numeric -1 omits that status. XML-RPC protocol errors omit this field."
         },
         "succeeded": {
           "type": "integer",
@@ -96,6 +99,36 @@
         "actual": {
           "type": "string",
           "description": "PinMismatch/IssuerChanged: the actual pin or issuer presented."
+        },
+        "transient": {
+          "type": "boolean",
+          "description": "Temporary failure evidence: timeout/connect or HTTP 429/500–599; fixed TLS and oversized-body refusals are false. This does not establish safe replay."
+        },
+        "retryable": {
+          "type": "boolean",
+          "description": "True only for a transient failure and a known-safe whole-command replay. Writes, side effects, startup errors and uncertain safety are false. Does not change automatic retries."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "timeout",
+            "connect",
+            "request"
+          ],
+          "description": "HTTP failure kind; timeout takes precedence over connect. Ordinary status refusals use request. Refused-body read failures retain their typed kind."
+        },
+        "retry_after_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Original numeric Retry-After seconds on HTTP 429 or 503, without the automatic backoff cap. Missing, malformed, overflowing and HTTP-date values are omitted."
+        },
+        "api_code_status": {
+          "type": "string",
+          "enum": [
+            "missing",
+            "malformed"
+          ],
+          "description": "Decoded XML-RPC fault structs only: why api_code is the compatibility sentinel -1. Real numeric codes, including -1, omit this field. Protocol parse errors omit both fields."
         }
       },
       "required": [

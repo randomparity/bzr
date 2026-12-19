@@ -70,6 +70,8 @@ ERROR_STRING_KEYS = {
     "capability",
     "capability_status",
     "operation",
+    "kind",
+    "api_code_status",
 }
 ERROR_INTEGER_KEYS = {
     "exit_code",
@@ -79,8 +81,14 @@ ERROR_INTEGER_KEYS = {
     "succeeded",
     "failed",
     "limit_bytes",
+    "retry_after_secs",
 }
-ERROR_KEYS = ERROR_STRING_KEYS | ERROR_INTEGER_KEYS
+ERROR_BOOLEAN_KEYS = {"transient", "retryable"}
+ERROR_ENUM_VALUES = {
+    "kind": {"timeout", "connect", "request"},
+    "api_code_status": {"missing", "malformed"},
+}
+ERROR_KEYS = ERROR_STRING_KEYS | ERROR_INTEGER_KEYS | ERROR_BOOLEAN_KEYS
 FATAL_LIMITATIONS = {
     "api": "collection-api",
     "http": "collection-http",
@@ -435,15 +443,21 @@ def validate_envelope_version(envelope):
         raise FatalCollection("collection-schema-version", "schema-version")
 
 
+def _valid_error_detail(key, item):
+    if key in ERROR_STRING_KEYS:
+        return isinstance(item, str) and item in ERROR_ENUM_VALUES.get(key, {item})
+    if key in ERROR_INTEGER_KEYS:
+        return type(item) is int and (key != "retry_after_secs" or item >= 0)
+    return type(item) is bool
+
+
 def validate_error_envelope(value, returncode):
     if not isinstance(value, dict) or not {"type", "message", "exit_code"}.issubset(value):
         raise FatalCollection("collection-malformed-output", "malformed-output")
     if not set(value).issubset(ERROR_KEYS):
         raise FatalCollection("collection-malformed-output", "malformed-output")
     for key, item in value.items():
-        if key in ERROR_STRING_KEYS and not isinstance(item, str):
-            raise FatalCollection("collection-malformed-output", "malformed-output")
-        if key in ERROR_INTEGER_KEYS and type(item) is not int:
+        if not _valid_error_detail(key, item):
             raise FatalCollection("collection-malformed-output", "malformed-output")
     if not 1 <= value["exit_code"] <= 16 or value["exit_code"] != returncode:
         raise FatalCollection("collection-malformed-output", "malformed-output")

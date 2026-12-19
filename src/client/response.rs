@@ -260,15 +260,27 @@ impl BugzillaClient {
         requested: &str,
     ) -> Result<std::result::Result<BugAdjacencyBug, BugAdjacencyError>> {
         let status = response.status();
-        let body = crate::http::read_body_bounded(response, "strict Bug.get").await?;
+        let delay = crate::http::retry_after_secs(&response);
+        let body = crate::http::read_body_bounded(response, "strict Bug.get")
+            .await
+            .map_err(|error| {
+                let error = BzrError::from(error);
+                if status.is_success() {
+                    error
+                } else {
+                    error.with_http_response(status.as_u16(), delay, None)
+                }
+            })?;
         if !status.is_success() {
             if status.is_client_error() {
-                return parse_strict_adjacency_resource_error(&body, requested);
+                return parse_strict_adjacency_resource_error(&body, requested)
+                    .map_err(|error| error.with_http_response(status.as_u16(), delay, None));
             }
             return Err(BzrError::HttpStatus {
                 status: status.as_u16(),
                 body: crate::http::diagnostic_body_preview(&body),
-            });
+            }
+            .with_http_response(status.as_u16(), delay, None));
         }
 
         let JsonObject(envelope): JsonObject<StrictAdjacencyEnvelope> = serde_json::from_str(&body)
@@ -476,6 +488,7 @@ impl BugzillaClient {
         response: reqwest::Response,
     ) -> Result<reqwest::Response> {
         let status = response.status();
+        let delay = crate::http::retry_after_secs(&response);
         if crate::http::is_error_status(status) {
             let body = crate::http::read_refused_body(response, "error response").await?;
             let mut error = Self::error_from_status_body(status, &body);
@@ -494,7 +507,7 @@ impl BugzillaClient {
                     );
                 }
             }
-            return Err(error);
+            return Err(error.with_http_response(status.as_u16(), delay, None));
         }
         Ok(response)
     }

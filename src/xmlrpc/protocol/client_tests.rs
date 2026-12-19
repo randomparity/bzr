@@ -20,19 +20,38 @@ fn multibyte_body_crossing_preview_boundary() -> String {
     body
 }
 
-fn spawn_truncated_http_error_server() -> (String, std::thread::JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let handle = std::thread::spawn(move || {
-        let Ok((mut stream, _addr)) = listener.accept() else {
-            return;
-        };
-        let _ = stream.read(&mut [0_u8; 1024]);
-        let _ = stream
-            .write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 32\r\n\r\noops");
-    });
+enum HttpBodyFailure {
+    Truncated,
+    Timeout,
+}
 
-    (format!("http://127.0.0.1:{port}"), handle)
+fn spawn_http_error_server(
+    status: u16,
+    failure: HttpBodyFailure,
+) -> (
+    String,
+    std::sync::mpsc::Sender<()>,
+    std::thread::JoinHandle<()>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (release, wait) = std::sync::mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+            .unwrap();
+        let _ = stream.read(&mut [0_u8; 4096]);
+        stream
+            .write_all(
+                format!("HTTP/1.1 {status} Fixture\r\nContent-Length: 32\r\n\r\noops").as_bytes(),
+            )
+            .unwrap();
+        if let HttpBodyFailure::Timeout = failure {
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(10));
+        }
+    });
+    (format!("http://{address}"), release, handle)
 }
 
 fn xmlrpc_fault_response(code: i64, message: &str) -> String {
@@ -112,9 +131,7 @@ async fn http_error_preview_handles_multibyte_debug_preview_boundary() {
         "a".repeat(crate::http::DIAGNOSTIC_BODY_PREVIEW_MAX_BYTES - 1)
     );
     assert!(
-        matches!(
-            &err,
-            BzrError::HttpStatus { status: 500, body: returned } if returned == &expected
+        matches!(err.underlying(), BzrError::HttpStatus { status: 500, body: returned } if returned == &expected
         ),
         "expected HTTP 500 with a UTF-8-safe bounded body, got: {err}"
     );
@@ -138,7 +155,7 @@ async fn http_error_preview_redacts_bare_key_crossing_boundary() {
     let client = XmlRpcClient::new(test_http_client(), &mock.uri(), Some("test-key"));
     let err = client.call("Bug.get", BTreeMap::new()).await.unwrap_err();
 
-    match &err {
+    match err.underlying() {
         BzrError::HttpStatus { body, .. } => {
             assert!(!body.contains("conf"), "stored key prefix leaked: {body}");
             assert!(body.ends_with('…'), "truncation marker missing: {body}");
@@ -148,7 +165,7 @@ async fn http_error_preview_redacts_bare_key_crossing_boundary() {
             );
             assert!(body.len() <= crate::http::DIAGNOSTIC_BODY_PREVIEW_MAX_BYTES + '…'.len_utf8());
         }
-        other => assert!(matches!(other, BzrError::HttpStatus { .. })),
+        other => assert!(matches!(other.underlying(), BzrError::HttpStatus { .. })),
     }
     assert!(
         !err.to_string().contains("conf"),
@@ -170,7 +187,7 @@ async fn http_error_preview_keeps_marker_after_marked_key_redaction() {
         let client = XmlRpcClient::new(test_http_client(), &mock.uri(), Some("test-key"));
         let err = client.call("Bug.get", BTreeMap::new()).await.unwrap_err();
 
-        match &err {
+        match err.underlying() {
             BzrError::HttpStatus { body, .. } => {
                 assert!(!body.contains("ssss"), "stored marked key leaked: {body}");
                 assert!(
@@ -182,7 +199,7 @@ async fn http_error_preview_keeps_marker_after_marked_key_redaction() {
                     "stored truncation marker missing: {body}"
                 );
             }
-            other => assert!(matches!(other, BzrError::HttpStatus { .. })),
+            other => assert!(matches!(other.underlying(), BzrError::HttpStatus { .. })),
         }
         let displayed = err.to_string();
         assert!(
@@ -210,9 +227,9 @@ async fn short_http_error_keeps_raw_body_until_display() {
     let client = XmlRpcClient::new(test_http_client(), &mock.uri(), Some("test-key"));
     let err = client.call("Bug.get", BTreeMap::new()).await.unwrap_err();
 
-    match &err {
+    match err.underlying() {
         BzrError::HttpStatus { body, .. } => assert_eq!(body, "denied configured-secret"),
-        other => assert!(matches!(other, BzrError::HttpStatus { .. })),
+        other => assert!(matches!(other.underlying(), BzrError::HttpStatus { .. })),
     }
     assert_eq!(err.to_string(), "HTTP 500: denied [REDACTED]");
 }
@@ -253,21 +270,21 @@ fn http_error_debug_body_redacts_api_key() {
 
 #[tokio::test]
 async fn http_error_body_read_failure_preserves_context() {
-    let (url, handle) = spawn_truncated_http_error_server();
+    let (url, _release, handle) = spawn_http_error_server(500, HttpBodyFailure::Truncated);
     let client = XmlRpcClient::new(test_http_client(), &url, Some("test-key"));
 
     let err = client.call("Bug.get", BTreeMap::new()).await.unwrap_err();
     handle.join().unwrap();
 
-    match err {
+    match err.underlying() {
         BzrError::HttpStatus { status, body } => {
-            assert_eq!(status, 500);
+            assert_eq!(*status, 500);
             assert!(
                 body.contains("failed to read response body"),
                 "body should preserve read failure context, got: {body}"
             );
         }
-        other => assert!(matches!(other, BzrError::HttpStatus { .. })),
+        other => assert!(matches!(other.underlying(), BzrError::HttpStatus { .. })),
     }
 }
 
@@ -323,7 +340,10 @@ async fn strict_xmlrpc_non_success_never_parses_valid_looking_body() {
         .call_strict("Bug.get", BTreeMap::new())
         .await
         .unwrap_err();
-    assert!(matches!(error, BzrError::HttpStatus { status: 302, .. }));
+    assert!(matches!(
+        error.underlying(),
+        BzrError::HttpStatus { status: 302, .. }
+    ));
 }
 
 /// Folding a refusal into `HttpStatus` would classify it as a transport
@@ -368,7 +388,7 @@ async fn xmlrpc_connect_failure_without_budget_is_single_attempt() {
             client.call("Bug.get", BTreeMap::new()).await
         };
         assert!(
-            matches!(result, Err(BzrError::Http(ref e)) if e.is_connect()),
+            matches!(result.as_ref().map_err(BzrError::underlying), Err(BzrError::Http(ref e)) if e.is_connect()),
             "strict={strict}: expected a connect error, got {result:?}"
         );
     }
@@ -472,7 +492,10 @@ async fn xmlrpc_write_methods_are_not_replayed_after_a_status() {
         let client = budgeted_client(&mock.uri(), 1);
         let result = client.call(name, BTreeMap::new()).await;
         assert!(
-            matches!(result, Err(BzrError::HttpStatus { status: 503, .. })),
+            matches!(
+                result.as_ref().map_err(BzrError::underlying),
+                Err(BzrError::HttpStatus { status: 503, .. })
+            ),
             "{name}: {result:?}"
         );
         assert_eq!(request_count(&mock).await, 1, "{name}");
@@ -485,7 +508,10 @@ async fn xmlrpc_strict_call_ignores_the_retry_budget() {
     let client = budgeted_client(&mock.uri(), 1);
     let result = client.call_strict("Bug.get", BTreeMap::new()).await;
     assert!(
-        matches!(result, Err(BzrError::HttpStatus { status: 503, .. })),
+        matches!(
+            result.as_ref().map_err(BzrError::underlying),
+            Err(BzrError::HttpStatus { status: 503, .. })
+        ),
         "{result:?}"
     );
     assert_eq!(request_count(&mock).await, 1);
@@ -497,7 +523,10 @@ async fn xmlrpc_read_without_budget_sends_once() {
     let client = budgeted_client(&mock.uri(), 0);
     let result = client.call("Bug.get", BTreeMap::new()).await;
     assert!(
-        matches!(result, Err(BzrError::HttpStatus { status: 503, .. })),
+        matches!(
+            result.as_ref().map_err(BzrError::underlying),
+            Err(BzrError::HttpStatus { status: 503, .. })
+        ),
         "{result:?}"
     );
     assert_eq!(request_count(&mock).await, 1);
@@ -526,7 +555,7 @@ async fn xmlrpc_connect_failure_retries_writes_but_not_strict_calls() {
             client.call("Bug.update_tags", BTreeMap::new()).await
         };
         assert!(
-            matches!(result, Err(BzrError::Http(ref e)) if e.is_connect()),
+            matches!(result.as_ref().map_err(BzrError::underlying), Err(BzrError::Http(ref e)) if e.is_connect()),
             "strict={strict}: {result:?}"
         );
         assert_eq!(
@@ -535,4 +564,45 @@ async fn xmlrpc_connect_failure_retries_writes_but_not_strict_calls() {
             "strict={strict}"
         );
     }
+}
+
+#[tokio::test]
+async fn recovery_response_xmlrpc_preserves_status_guidance_for_both_policies() {
+    let mock = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(ResponseTemplate::new(503).insert_header("Retry-After", "70"))
+        .expect(2)
+        .mount(&mock)
+        .await;
+    let client = XmlRpcClient::new(test_http_client(), &mock.uri(), None);
+    for strict in [false, true] {
+        let error = client
+            .call_with_status_policy("Bug.get", BTreeMap::new(), strict)
+            .await
+            .unwrap_err();
+        assert_eq!(error.exit_code(), 5);
+        assert_eq!(error.structured_detail()["transient"], true);
+        assert_eq!(error.structured_detail()["retry_after_secs"], 70);
+        assert_eq!(error.structured_detail()["kind"], "request");
+    }
+}
+
+#[tokio::test]
+async fn recovery_response_xmlrpc_body_timeout_keeps_http_disposition_and_kind() {
+    let (url, release, handle) = spawn_http_error_server(400, HttpBodyFailure::Timeout);
+    let http = reqwest::Client::builder()
+        .read_timeout(std::time::Duration::from_millis(500))
+        .timeout(std::time::Duration::from_secs(3))
+        .build()
+        .unwrap();
+    let client = XmlRpcClient::new(http, &url, None);
+    let result = client.call("Bug.get", BTreeMap::new()).await;
+    release.send(()).unwrap();
+    handle.join().unwrap();
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 5);
+    assert_eq!(error.structured_detail()["status"], 400);
+    assert_eq!(error.structured_detail()["kind"], "timeout");
+    assert_eq!(error.structured_detail()["transient"], true);
 }

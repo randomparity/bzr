@@ -159,7 +159,7 @@ for _RESTRICTED_MODE in rest xmlrpc; do
         run_bzr_raw --json --server "restricted-$_RESTRICTED_MODE" \
             bug adjacency "$RESTRICTED_BUG"
         if assert_exit_code 0 &&
-            assert_raw_json '.schema_version' '4.0.3' &&
+            assert_raw_json '.schema_version' '4.0.4' &&
             assert_json '. == {
                 requests: [{
                     requested: "'"$RESTRICTED_BUG"'",
@@ -336,7 +336,7 @@ else
             assert_stderr_contains "ignore the API-key header on REST" &&
             assert_stderr_json '.error.message | contains("auth_method = \"query_param\"")' "true" &&
             assert_stderr_json '.error.message | contains("auth_method_source = \"pinned\"")' "true" &&
-            assert_stderr_json '.error | keys | join(",")' "api_code,exit_code,message,type"; then
+            assert_stderr_json '.error | keys | join(",")' "api_code,exit_code,kind,message,retryable,status,transient,type"; then
             test_pass
         fi
     fi

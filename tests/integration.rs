@@ -3091,7 +3091,9 @@ fn assert_startup_envelope(
     assert!(error["message"]
         .as_str()
         .is_some_and(|text| !text.is_empty()));
-    assert_eq!(error.len(), 3);
+    assert_eq!(error["transient"], false);
+    assert_eq!(error["retryable"], false);
+    assert_eq!(error.len(), 5);
 }
 
 #[tokio::test]
@@ -3561,6 +3563,78 @@ async fn compound_clone_recovery_distinguishes_primary_partial_and_success() {
                     .unwrap()
                     .contains("write rejected"));
             }
+        }
+    }
+}
+
+#[tokio::test]
+async fn recovery_dispatch_distinguishes_inline_reads_from_writes_in_both_formats() {
+    for output in ["json", "ndjson"] {
+        let (mock, _tmp, config) = setup_isolated_env().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/version"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"version": "5.2.0"})),
+            )
+            .mount(&mock)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug/42"))
+            .respond_with(
+                ResponseTemplate::new(503)
+                    .insert_header("Retry-After", "70")
+                    .set_body_json(
+                        serde_json::json!({"error": true, "code": 12345, "message": "temporary"}),
+                    ),
+            )
+            .expect(1)
+            .mount(&mock)
+            .await;
+        Mock::given(method("PUT")).and(path("/rest/bug/42"))
+            .respond_with(ResponseTemplate::new(503).insert_header("Retry-After", "70")
+                .set_body_json(serde_json::json!({"error": true, "code": 12345, "message": "temporary test-key"})))
+            .expect(1).mount(&mock).await;
+        let uri = mock.uri();
+        let read = dispatch_cli(
+            Some(&config),
+            &[
+                "bzr",
+                "--output",
+                output,
+                "--api",
+                "rest",
+                "--server-url",
+                &uri,
+                "bug",
+                "view",
+                "42",
+            ],
+        )
+        .await
+        .unwrap_err();
+        let write = dispatch_cli(
+            Some(&config),
+            &[
+                "bzr",
+                "--output",
+                output,
+                "bug",
+                "update",
+                "42",
+                "--summary",
+                "fixture",
+            ],
+        )
+        .await
+        .unwrap_err();
+        for (error, safe) in [(read, true), (write, false)] {
+            let detail = error.structured_detail();
+            assert_eq!(error.exit_code(), 4, "safe={safe}: {error}");
+            assert_eq!(detail["transient"], true);
+            assert_eq!(detail["retryable"], safe);
+            assert_eq!(detail["retry_after_secs"], 70);
+            assert_eq!(detail["status"], 503);
+            assert!(!error.to_string().contains("test-key"));
         }
     }
 }
