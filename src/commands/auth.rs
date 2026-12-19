@@ -13,8 +13,10 @@ pub(crate) async fn execute(
     w: &mut Writers<'_>,
 ) -> Result<()> {
     if ctx.inline_server().is_some() {
-        return Err(BzrError::input(
+        return Err(BzrError::input_field(
             "auth commands require a named server so the login token can be stored".into(),
+            "--server-url",
+            None,
         ));
     }
     let config = Config::load_at(ctx.config_path_override())?;

@@ -214,16 +214,24 @@ where
             cwd.join(project)
         };
         let project = project.canonicalize().map_err(|error| {
-            BzrError::input(format!(
-                "could not resolve skill-install project '{}': {error}",
-                project.display()
-            ))
+            BzrError::input_field(
+                format!(
+                    "could not resolve skill-install project '{}': {error}",
+                    project.display()
+                ),
+                "--project",
+                None,
+            )
         })?;
         if !project.is_dir() {
-            return Err(BzrError::input(format!(
-                "skill-install project '{}' is not a directory",
-                project.display()
-            )));
+            return Err(BzrError::input_field(
+                format!(
+                    "skill-install project '{}' is not a directory",
+                    project.display()
+                ),
+                "--project",
+                None,
+            ));
         }
         return Ok(InstallScope::Project(project));
     }

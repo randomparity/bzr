@@ -79,7 +79,11 @@ pub(super) async fn handle(
 fn validate(args: &UpdateArgs<'_>) -> Result<()> {
     for (name, value) in [("--product", args.product), ("--component", args.component)] {
         if value.trim().is_empty() {
-            return Err(BzrError::input(format!("{name} must not be empty")));
+            return Err(BzrError::input_field(
+                format!("{name} must not be empty"),
+                name,
+                None,
+            ));
         }
     }
     if args.description.is_none() && args.default_assignee.is_none() && args.is_active.is_none() {

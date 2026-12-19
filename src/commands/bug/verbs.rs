@@ -24,7 +24,11 @@ fn comment_update(args: &CommentArgs) -> Result<Option<CommentUpdate>> {
 /// lookup path.
 fn validate_target_status_value(status: &str) -> Result<()> {
     if status.trim().is_empty() {
-        return Err(BzrError::input("--status cannot be empty".into()));
+        return Err(BzrError::input_field(
+            "--status cannot be empty".into(),
+            "--status",
+            None,
+        ));
     }
     Ok(())
 }
@@ -49,10 +53,14 @@ async fn validate_target_status(client: &BugzillaClient, status: &str) -> Result
         .filter_map(|v| v.name.as_deref())
         .filter(|n| !n.is_empty())
         .collect();
-    Err(BzrError::input(format!(
-        "no status named '{status}' on this server; valid statuses: {}",
-        valid.join(", ")
-    )))
+    Err(BzrError::input_field(
+        format!(
+            "no status named '{status}' on this server; valid statuses: {}",
+            valid.join(", ")
+        ),
+        "--status",
+        None,
+    ))
 }
 
 pub(super) async fn resolve(

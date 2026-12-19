@@ -26,9 +26,11 @@ fn reject_json_comment_file_stdin(
 ) -> Result<()> {
     let cli_comment_file_stdin = args.comment_file.as_deref() == Some(std::path::Path::new("-"));
     if entry.comment_file.as_deref() == Some(std::path::Path::new("-")) && !cli_comment_file_stdin {
-        return Err(crate::error::BzrError::input(
+        return Err(crate::error::BzrError::input_field(
             "--from-json comment_file cannot read from stdin; use comment text in JSON instead"
                 .into(),
+            "comment_file",
+            None,
         ));
     }
     Ok(())
@@ -100,6 +102,72 @@ fn object_ids(entry: &super::update::BugUpdateDraft, args: &UpdateArgs) -> Resul
     })
 }
 
+fn attribute_json_error(
+    mut error: crate::error::BzrError,
+    args: &UpdateArgs,
+) -> crate::error::BzrError {
+    let crate::error::BzrError::InputValidation {
+        field: Some(field), ..
+    } = &mut error
+    else {
+        return error;
+    };
+    let fields = [
+        ("--alias", "alias", args.alias.is_some()),
+        ("--comment", "comment", args.comment.is_some()),
+        (
+            "--comment-file",
+            "comment_file",
+            args.comment_file.is_some(),
+        ),
+        (
+            "--expect-unchanged-since",
+            "expect_unchanged_since",
+            args.expect_unchanged_since.is_some(),
+        ),
+        (
+            "--comment-tag",
+            "comment_tags",
+            !args.comment_tag.is_empty(),
+        ),
+        (
+            "--keywords-add",
+            "keywords_add",
+            !args.keywords_add.is_empty(),
+        ),
+        (
+            "--keywords-remove",
+            "keywords_remove",
+            !args.keywords_remove.is_empty(),
+        ),
+        ("--cc-add", "cc_add", !args.cc_add.is_empty()),
+        ("--cc-remove", "cc_remove", !args.cc_remove.is_empty()),
+        ("--groups-add", "groups_add", !args.groups_add.is_empty()),
+        (
+            "--groups-remove",
+            "groups_remove",
+            !args.groups_remove.is_empty(),
+        ),
+        (
+            "--see-also-add",
+            "see_also_add",
+            !args.see_also_add.is_empty(),
+        ),
+        (
+            "--see-also-remove",
+            "see_also_remove",
+            !args.see_also_remove.is_empty(),
+        ),
+    ];
+    for (flag, member, overridden) in fields {
+        if field == flag && !overridden {
+            *field = member.to_string();
+            break;
+        }
+    }
+    error
+}
+
 fn build_from_json(
     mut entry: super::update::BugUpdateDraft,
     args: &UpdateArgs,
@@ -110,7 +178,8 @@ fn build_from_json(
     entry.extra_fields.clone_from(extra);
     reject_json_comment_file_stdin(&entry, args)?;
     let expected = entry.expect_unchanged_since.clone();
-    let (ids, params) = super::update::build_update_params_from_draft(ids, &entry)?;
+    let (ids, params) = super::update::build_update_params_from_draft(ids, &entry)
+        .map_err(|error| attribute_json_error(error, args))?;
     Ok((ids, params, expected))
 }
 
@@ -121,7 +190,11 @@ fn build_array_request(
     extra: &crate::types::bug::ExtraBugFields,
 ) -> Result<JsonUpdateRequest> {
     let id = entry.id.ok_or_else(|| {
-        crate::error::BzrError::input(format!("--from-json item {index}: id is required"))
+        crate::error::BzrError::input_field(
+            format!("--from-json item {index}: id is required"),
+            "id",
+            None,
+        )
     })?;
     let (_ids, params, expect_unchanged_since) = build_from_json(entry, args, vec![id], extra)?;
     Ok(JsonUpdateRequest {
@@ -267,6 +340,7 @@ pub(super) async fn handle(
                 w,
             )
             .await
+            .map_err(|error| attribute_json_error(error, args))
         }
         JsonOneOrMany::Many(entries) => {
             if !args.ids.is_empty() {
@@ -275,8 +349,10 @@ pub(super) async fn handle(
                 ));
             }
             if entries.is_empty() {
-                return Err(crate::error::BzrError::input(
+                return Err(crate::error::BzrError::input_field(
                     "--from-json: empty array, nothing to update".into(),
+                    "--from-json",
+                    None,
                 ));
             }
             super::update::validate_unique_ids(entries.iter().filter_map(|entry| entry.id))?;

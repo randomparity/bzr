@@ -211,8 +211,10 @@ pub(super) fn resolve_comment_tags(
     for raw in tags {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
-            return Err(crate::error::BzrError::input(
+            return Err(crate::error::BzrError::input_field(
                 "--comment-tag: list value cannot be empty or whitespace-only".into(),
+                "--comment-tag",
+                None,
             ));
         }
         out.push(trimmed.to_string());
@@ -265,16 +267,20 @@ fn merge_fields(args: &CreateArgs, tmpl: Option<&BugTemplate>) -> Result<MergedF
         .clone()
         .or_else(|| tmpl.and_then(|t| t.product.clone()))
         .ok_or_else(|| {
-            crate::error::BzrError::input(
+            crate::error::BzrError::input_field(
                 "--product is required (provide it directly or via a template)".into(),
+                "product",
+                None,
             )
         })?;
     let resolved_component = component
         .clone()
         .or_else(|| tmpl.and_then(|t| t.component.clone()))
         .ok_or_else(|| {
-            crate::error::BzrError::input(
+            crate::error::BzrError::input_field(
                 "--component is required (provide it directly or via a template)".into(),
+                "component",
+                None,
             )
         })?;
     Ok(MergedFields {
@@ -427,8 +433,13 @@ pub(super) async fn handle(
         product: merged.product,
         component: merged.component,
         summary: resolved_summary.ok_or_else(|| {
-            crate::error::BzrError::input("--summary is required (or run interactively without --description, --description-file, or piped stdin to compose in $EDITOR)"
-                .into())
+            crate::error::BzrError::input_field(
+                "--summary is required (or run interactively without --description, \
+                 --description-file, or piped stdin to compose in $EDITOR)"
+                    .into(),
+                "summary",
+                None,
+            )
         })?,
         version: merged.version.unwrap_or_else(|| "unspecified".to_string()),
         description: final_description,
@@ -497,8 +508,15 @@ fn resolve_compound_comment(
         (None, None) => return Ok(None),
     };
     if text.trim().is_empty() {
-        return Err(crate::error::BzrError::input(
+        let field = if args.with_comment.is_some() {
+            "--with-comment"
+        } else {
+            "--with-comment-file"
+        };
+        return Err(crate::error::BzrError::input_field(
             "--with-comment: empty comment body".into(),
+            field,
+            None,
         ));
     }
     Ok(Some(crate::types::comment::AddCommentParams {

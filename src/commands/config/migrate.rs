@@ -23,8 +23,10 @@ pub(super) fn handle(
     w: &mut Writers<'_>,
 ) -> Result<()> {
     if !ctx.assume_yes() {
-        return Err(crate::error::BzrError::input(
+        return Err(crate::error::BzrError::input_field(
             "migrate-to-keyring requires --yes to confirm non-interactive migration".into(),
+            "--yes",
+            None,
         ));
     }
 

@@ -15,8 +15,10 @@ pub(super) fn validate_draft(draft: &BugUpdateDraft, ids: &[u64]) -> Result<()> 
         ));
     }
     if draft.alias.is_some() && ids.len() > 1 {
-        return Err(BzrError::input(
+        return Err(BzrError::input_field(
             "--alias can only be used when updating one bug".into(),
+            "--alias",
+            None,
         ));
     }
     Ok(())

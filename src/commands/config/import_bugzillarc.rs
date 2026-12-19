@@ -21,13 +21,7 @@ struct ImportResult<'a> {
 }
 
 pub(super) fn handle(path: Option<&Path>, ctx: &CommandContext, w: &mut Writers<'_>) -> Result<()> {
-    let imported = resolved_servers(&read_sections(path)?)?;
-    if imported.is_empty() {
-        return Err(BzrError::input(
-            "bugzillarc defines no URL to import; add DEFAULT.url or an explicit HTTP(S) URL section"
-                .into(),
-        ));
-    }
+    let imported = resolve_selected_sections(&read_sections(path)?, path)?;
     let unsupported_password_credentials = imported
         .iter()
         .filter(|server| server.has_password_credentials)
@@ -77,6 +71,30 @@ pub(super) fn handle(path: Option<&Path>, ctx: &CommandContext, w: &mut Writers<
         w.out,
     );
     Ok(())
+}
+
+fn resolve_selected_sections(
+    sections: &Sections,
+    path: Option<&Path>,
+) -> Result<Vec<ImportedServer>> {
+    let result = resolved_servers(sections).and_then(|imported| {
+        if imported.is_empty() {
+            return Err(BzrError::input(
+                "bugzillarc defines no URL to import; \
+                 add DEFAULT.url or an explicit HTTP(S) URL section"
+                    .into(),
+            ));
+        }
+        Ok(imported)
+    });
+    result.map_err(|mut error| {
+        if path.is_some() {
+            if let BzrError::InputValidation { field, .. } = &mut error {
+                field.get_or_insert_with(|| "--path".to_string());
+            }
+        }
+        error
+    })
 }
 
 #[derive(Debug)]

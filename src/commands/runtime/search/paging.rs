@@ -51,7 +51,11 @@ pub(crate) struct Page {
 
 fn overfetch_limit(limit: u32) -> Result<u32> {
     limit.checked_add(1).ok_or_else(|| {
-        BzrError::input("--limit is too large to detect additional search results".into())
+        BzrError::input_field(
+            "--limit is too large to detect additional search results".into(),
+            "--limit",
+            None,
+        )
     })
 }
 

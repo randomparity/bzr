@@ -2,12 +2,13 @@
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
 # orchestrator preamble (constants, shared globals, cleanup trap).
 # Reads: BUG1, BUG3 (flag-requestee checks, which still reject before any
-# request); otherwise only the configured default server. Creates: none. CLI-parse invariants — these fail before any network,
-# so they are grouped here rather than scattered across server-dependent phases.
+# request); otherwise the configured default server and status catalog. Creates a local
+# invalid import document in FUNC_CONFIG_DIR; no server resources. Most checks reject
+# before network; status validation reads the real server catalog.
 # shellcheck shell=bash
 
 # ══════════════════════════════════════════════════════════════════════
-# Phase 17b: Argument validation (parse-level, no network)
+# Phase 17b: Argument validation
 # ══════════════════════════════════════════════════════════════════════
 echo "── Phase 17b: Argument validation ──────────────────────────"
 
@@ -314,3 +315,55 @@ _parser_global_server_conflicts() {
 test_begin "parser-global-server-url-conflicts" "global server selectors conflict across commands and split placements"
 if _parser_global_server_conflicts; then test_pass; fi
 unset -f _parser_global_server_conflicts
+_assert_validation_metadata() {
+  local format=$1
+  run_bzr_raw --output "$format" bug view "$BUG1" --permissive
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' permissive &&
+    assert_stderr_json '.error | has("value")' false; }; then return 1; fi
+
+  run_bzr_raw --output "$format" --server-url "$BZ_URL" comment list "$BUG1" --permissive
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' permissive; }; then return 1; fi
+
+  run_bzr_raw --output "$format" --server-url "$BZ_URL" --dry-run server info
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' --dry-run; }; then return 1; fi
+
+  run_bzr_raw --output "$format" bug resolve "$BUG1" --status SYNTHETIC_NOT_CONFIGURED
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' --status &&
+    assert_stderr_json '.error | has("value")' false; }; then return 1; fi
+
+  run_bzr_raw --output "$format" bug update --from-json - <<<'{"id":1,"cc_add":[" "]}'
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' cc_add &&
+    assert_stderr_json '.error | has("value")' false; }; then return 1; fi
+
+  run_bzr_raw --output "$format" config set-server invalid-input --url "$BZ_URL" \
+    --api-key-command synthetic-sensitive-argument
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' --api-key-command &&
+    assert_stderr_json '.error | has("value")' false &&
+    assert_stderr_not_contains synthetic-sensitive-argument; }; then return 1; fi
+
+  run_bzr_raw --output "$format" --server-url "$BZ_URL" field list \
+    --fields ',' --exclude-fields name,source
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' --exclude-fields &&
+    assert_stderr_json '.error | has("value")' false; }; then return 1; fi
+
+  run_bzr_raw --output "$format" --server-url "$BZ_URL" bug search \
+    --from-url "$BZ_URL/buglist.cgi?fields=synthetic_unknown" --fields ','
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' --from-url &&
+    assert_stderr_json '.error | has("value")' false; }; then return 1; fi
+
+  local import_fixture="$FUNC_CONFIG_DIR/validation-invalid-bugzillarc"
+  printf '%s\n' '[DEFAULT]' 'url=invalid' >"$import_fixture"
+  run_bzr_raw --output "$format" config import-bugzillarc --path "$import_fixture"
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' --path &&
+    assert_stderr_json '.error | has("value")' false; }; then return 1; fi
+
+  run_bzr_raw --output "$format" bug tag "$BUG1"
+  assert_exit_code 7 && assert_stderr_json '.error | has("field")' false
+}
+
+test_begin "validation-field-attribution-json" "JSON validation identifies CLI and JSON sources"
+if _assert_validation_metadata json; then test_pass; fi
+
+test_begin "validation-field-attribution-ndjson" "NDJSON validation preserves source and privacy"
+if _assert_validation_metadata ndjson; then test_pass; fi
+unset -f _assert_validation_metadata

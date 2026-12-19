@@ -62,12 +62,20 @@ pub(crate) struct ParsedUrl {
 /// Strip credentials from a URL, returning the sanitized string.
 fn sanitize_url(url: &Url) -> Result<String> {
     let mut sanitized = url.clone();
-    sanitized
-        .set_username("")
-        .map_err(|()| BzrError::input("URL username could not be removed".into()))?;
-    sanitized
-        .set_password(None)
-        .map_err(|()| BzrError::input("URL password could not be removed".into()))?;
+    sanitized.set_username("").map_err(|()| {
+        BzrError::input_field(
+            "URL username could not be removed".into(),
+            "--from-url",
+            None,
+        )
+    })?;
+    sanitized.set_password(None).map_err(|()| {
+        BzrError::input_field(
+            "URL password could not be removed".into(),
+            "--from-url",
+            None,
+        )
+    })?;
     let pairs: Vec<(String, String)> = sanitized
         .query_pairs()
         .filter(|(k, _)| !CREDENTIAL_PARAMS.contains(&k.to_ascii_lowercase().as_str()))
@@ -108,6 +116,22 @@ fn strip_shell_backslashes(url: &str) -> String {
     out
 }
 
+fn parse_buglist_url(url_str: &str) -> Result<Url> {
+    let cleaned = strip_shell_backslashes(url_str);
+    let url = Url::parse(&cleaned)
+        .map_err(|e| BzrError::input_field(format!("invalid URL: {e}"), "--from-url", None))?;
+
+    if !url.path().contains("buglist.cgi") {
+        return Err(BzrError::input_field(
+            "URL must be a Bugzilla buglist.cgi URL".into(),
+            "--from-url",
+            None,
+        ));
+    }
+
+    Ok(url)
+}
+
 /// Parse a Bugzilla `buglist.cgi` URL into a `SavedQuery`.
 ///
 /// Recognized parameters are mapped to structured `SavedQuery` fields.
@@ -119,18 +143,11 @@ pub(crate) fn parse_bugzilla_url(
     config: &Config,
     active_server_url: Option<&str>,
 ) -> Result<ParsedUrl> {
-    let cleaned = strip_shell_backslashes(url_str);
-    let url = Url::parse(&cleaned).map_err(|e| BzrError::input(format!("invalid URL: {e}")))?;
-
-    if !url.path().contains("buglist.cgi") {
-        return Err(BzrError::input(
-            "URL must be a Bugzilla buglist.cgi URL".into(),
-        ));
-    }
+    let url = parse_buglist_url(url_str)?;
 
     let url_host = url
         .host_str()
-        .ok_or_else(|| BzrError::input("URL has no hostname".into()))?;
+        .ok_or_else(|| BzrError::input_field("URL has no hostname".into(), "--from-url", None))?;
 
     let server = config.server_name_for_hostname(url_host);
     let active_server_host = active_server_url
@@ -195,10 +212,14 @@ pub(crate) fn parse_bugzilla_url(
                     // out-of-range values (e.g. `abc`, `99999999999`) are
                     // rejected here rather than silently dropped.
                     let n = trimmed.parse::<u32>().map_err(|_| {
-                        BzrError::input(format!(
-                            "URL limit '{trimmed}' is not a valid integer in 0..={}",
-                            u32::MAX
-                        ))
+                        BzrError::input_field(
+                            format!(
+                                "URL limit '{trimmed}' is not a valid integer in 0..={}",
+                                u32::MAX
+                            ),
+                            "--from-url",
+                            None,
+                        )
                     })?;
                     query.limit = Some(n);
                 }

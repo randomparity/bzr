@@ -31,9 +31,11 @@ pub(crate) fn overlay<T>(cli: Option<impl Into<T>>, json: Option<T>) -> Option<T
 pub(crate) fn required_string(value: Option<String>, field: &str) -> Result<String> {
     let flag = field.replace('_', "-");
     value.ok_or_else(|| {
-        BzrError::input(format!(
-            "--from-json: '{field}' is required (set it in the JSON or via --{flag})"
-        ))
+        BzrError::input_field(
+            format!("--from-json: '{field}' is required (set it in the JSON or via --{flag})"),
+            field,
+            None,
+        )
     })
 }
 
@@ -63,23 +65,37 @@ fn read_raw(arg: &str) -> Result<String> {
 }
 
 fn parse_object<T: DeserializeOwned>(raw: &str) -> Result<T> {
-    let value: serde_json::Value = serde_json::from_str(raw)
-        .map_err(|e| BzrError::input(format!("--from-json: invalid JSON: {e}")))?;
+    let value: serde_json::Value = serde_json::from_str(raw).map_err(|e| {
+        BzrError::input_field(
+            format!("--from-json: invalid JSON: {e}"),
+            "--from-json",
+            None,
+        )
+    })?;
     match value {
-        serde_json::Value::Object(_) => {
-            serde_json::from_value(value).map_err(|e| BzrError::input(format!("--from-json: {e}")))
-        }
-        _ => Err(BzrError::input("--from-json expects a JSON object".into())),
+        serde_json::Value::Object(_) => serde_json::from_value(value)
+            .map_err(|e| BzrError::input_field(format!("--from-json: {e}"), "--from-json", None)),
+        _ => Err(BzrError::input_field(
+            "--from-json expects a JSON object".into(),
+            "--from-json",
+            None,
+        )),
     }
 }
 
 pub(crate) fn parse_one_or_many<T: DeserializeOwned>(raw: &str) -> Result<JsonOneOrMany<T>> {
-    let value: serde_json::Value = serde_json::from_str(raw)
-        .map_err(|e| BzrError::input(format!("--from-json: invalid JSON: {e}")))?;
+    let value: serde_json::Value = serde_json::from_str(raw).map_err(|e| {
+        BzrError::input_field(
+            format!("--from-json: invalid JSON: {e}"),
+            "--from-json",
+            None,
+        )
+    })?;
     match value {
         serde_json::Value::Object(_) => {
-            let one = serde_json::from_value(value)
-                .map_err(|e| BzrError::input(format!("--from-json: {e}")))?;
+            let one = serde_json::from_value(value).map_err(|e| {
+                BzrError::input_field(format!("--from-json: {e}"), "--from-json", None)
+            })?;
             Ok(JsonOneOrMany::One(Box::new(one)))
         }
         serde_json::Value::Array(items) => {
@@ -87,14 +103,21 @@ pub(crate) fn parse_one_or_many<T: DeserializeOwned>(raw: &str) -> Result<JsonOn
                 .into_iter()
                 .enumerate()
                 .map(|(i, v)| {
-                    serde_json::from_value(v)
-                        .map_err(|e| BzrError::input(format!("--from-json item {i}: {e}")))
+                    serde_json::from_value(v).map_err(|e| {
+                        BzrError::input_field(
+                            format!("--from-json item {i}: {e}"),
+                            "--from-json",
+                            None,
+                        )
+                    })
                 })
                 .collect::<Result<Vec<_>>>()?;
             Ok(JsonOneOrMany::Many(entries))
         }
-        _ => Err(BzrError::input(
+        _ => Err(BzrError::input_field(
             "--from-json expects a JSON object or an array of objects".into(),
+            "--from-json",
+            None,
         )),
     }
 }

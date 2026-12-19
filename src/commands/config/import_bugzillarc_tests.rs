@@ -53,7 +53,7 @@ async fn import_command_persists_api_key_and_reports_unsupported_credentials() {
 }
 
 #[tokio::test]
-async fn import_command_rejects_a_file_without_a_url() {
+async fn import_command_rejects_a_file_without_a_url_validation_field() {
     let (temp, config_path) = setup_empty_isolated_env();
     let path = temp.path().join("bugzillarc");
     fs::write(&path, "[DEFAULT]\napi_key=key\n").unwrap();
@@ -66,7 +66,10 @@ async fn import_command_rejects_a_file_without_a_url() {
     )
     .await;
 
-    assert!(result.unwrap_err().to_string().contains("defines no URL"));
+    let error = result.unwrap_err();
+    assert!(error.to_string().contains("defines no URL"));
+    assert_eq!(error.structured_detail()["field"], "--path");
+    assert!(!error.structured_detail().contains_key("value"));
 }
 
 #[test]
@@ -445,4 +448,30 @@ fn colon_delimited_ini_settings_are_accepted() {
     let servers = resolved_servers(&sections).unwrap();
 
     assert_eq!(servers[0].api_key.as_deref(), Some("key"));
+}
+
+#[test]
+fn validation_field_review_import_source_guard() {
+    let path = Path::new("fixture.ini");
+    for body in [
+        "[DEFAULT]\nurl=invalid\n",
+        "[DEFAULT]\napi_key=synthetic-key\n",
+        "[file:///synthetic]\n",
+        "[https://synthetic:synthetic@bugs.example.test]\n",
+    ] {
+        let sections = parse_sections(body, path).unwrap();
+        for source in [None, Some(path)] {
+            let error = super::resolve_selected_sections(&sections, source).unwrap_err();
+            assert_eq!(error.error_type(), "input");
+            assert_eq!(error.exit_code(), 7);
+            assert_eq!(
+                error
+                    .structured_detail()
+                    .get("field")
+                    .and_then(|v| v.as_str()),
+                source.map(|_| "--path")
+            );
+            assert!(!error.structured_detail().contains_key("value"));
+        }
+    }
 }

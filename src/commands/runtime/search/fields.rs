@@ -21,10 +21,14 @@ pub(crate) fn validate_table_columns(spec: ColumnSpec<'_>) -> crate::error::Resu
                 if partition.unknown.is_empty() {
                     default_selected_fields()
                 } else {
-                    return Err(crate::error::BzrError::input(format!(
-                        "none of the requested fields are known bug fields: {}",
-                        partition.unknown.join(", ")
-                    )));
+                    return Err(crate::error::BzrError::input_field(
+                        format!(
+                            "none of the requested fields are known bug fields: {}",
+                            partition.unknown.join(", ")
+                        ),
+                        "--fields",
+                        None,
+                    ));
                 }
             } else {
                 partition.ordered
@@ -33,9 +37,13 @@ pub(crate) fn validate_table_columns(spec: ColumnSpec<'_>) -> crate::error::Resu
     };
     apply_exclude(&mut columns, spec.exclude);
     if columns.is_empty() {
-        return Err(crate::error::BzrError::input(
-            "--exclude-fields removed every table column; nothing left to display".into(),
-        ));
+        let message =
+            "--exclude-fields removed every table column; nothing left to display".to_string();
+        return Err(if canonical_field_list(spec.include).is_none() {
+            crate::error::BzrError::input_field(message, "--exclude-fields", None)
+        } else {
+            crate::error::BzrError::input(message)
+        });
     }
     Ok(())
 }
@@ -55,15 +63,26 @@ pub(crate) fn validate_json_field_selection(spec: ColumnSpec<'_>) -> crate::erro
         }
         None => BUG_FIELDS.iter().map(|field| field.canonical()).collect(),
     };
+    let exclusion_can_remove_fields = !keys.is_empty();
     for canonical in canonical_excludes(spec.exclude) {
         keys.remove(canonical);
     }
     if keys.is_empty() {
-        return Err(crate::error::BzrError::input(
-            "the field selection leaves no fields to emit; \
+        let message = "the field selection leaves no fields to emit; \
          adjust --fields / --exclude-fields"
-                .into(),
-        ));
+            .to_string();
+        let field = match (
+            canonical_field_list(spec.include),
+            spec.exclude.filter(|_| exclusion_can_remove_fields),
+        ) {
+            (Some(_), None) => Some("--fields"),
+            (None, Some(_)) => Some("--exclude-fields"),
+            (Some(_), Some(_)) | (None, None) => None,
+        };
+        return Err(match field {
+            Some(field) => crate::error::BzrError::input_field(message, field, None),
+            None => crate::error::BzrError::input(message),
+        });
     }
     Ok(())
 }

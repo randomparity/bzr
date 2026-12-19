@@ -36,9 +36,13 @@ fn clear_query_field(saved_query: &mut SavedQuery, field: &str) -> Result<()> {
         "changed-since" => saved_query.last_change_time = None,
         "sort" | "order" => saved_query.order = None,
         other => {
-            return Err(BzrError::input(format!(
+            return Err(BzrError::input_field(
+                format!(
                 "unknown --clear field '{other}'; see `bzr query update --help` for valid names"
-            )))
+            ),
+                "--clear",
+                None,
+            ))
         }
     }
     Ok(())

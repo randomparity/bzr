@@ -257,10 +257,14 @@ fn ensure_dry_run_supported(
     if capabilities.supports_dry_run() {
         return Ok(());
     }
-    Err(error::BzrError::input(format!(
-        "--dry-run is only supported for {}",
-        commands::runtime::invocation::capabilities::DRY_RUN_COMMANDS
-    )))
+    Err(error::BzrError::input_field(
+        format!(
+            "--dry-run is only supported for {}",
+            commands::runtime::invocation::capabilities::DRY_RUN_COMMANDS
+        ),
+        "--dry-run",
+        None,
+    ))
 }
 
 fn command_capabilities(

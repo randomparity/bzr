@@ -117,8 +117,10 @@ fn validate_action(action: &AttachmentAction) -> Result<()> {
         )),
         AttachmentAction::Download {
             ids, out: Some(_), ..
-        } if ids.len() != 1 => Err(crate::error::BzrError::input(
+        } if ids.len() != 1 => Err(crate::error::BzrError::input_field(
             "--out requires exactly one attachment ID".into(),
+            "--out",
+            None,
         )),
         AttachmentAction::Update(args) if !update_has_changes(args) => {
             Err(crate::error::BzrError::input(
