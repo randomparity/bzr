@@ -4,7 +4,7 @@ Goal: emit existing structured field metadata for uniquely attributable command 
 Architecture: retain each command/shared validator as validation owner and use existing
 `BzrError::input_field`; existing dispatch serialization publishes the metadata. No new layer.
 Stack: Rust, Tokio, serde_json, existing test_helpers and wiremock; Bash functional harness.
-Expected implementation size: 500–1100 changed lines (L) — local conversions plus validator, envelope and functional regression coverage
+Expected implementation size: 1000–1450 changed lines (L) — existing 1051-line implementation plus effective-source, explicit-import and shared-projection corrections and proof
 
 ## Global Constraints
 
@@ -53,6 +53,9 @@ No files move or change ownership. These existing validators retain their respon
 Read the mapped files and direct callers before each conversion; non-converted errors retain
 their existing contract. Record the full classified command-validation inventory in private
 progress notes for final review; it is evidence, not a new runtime registry.
+
+- src/validation/fields.rs and src/validation/fields_tests.rs: existing shared non-bug
+  projection owner; D126 authorizes sole effective exclusion attribution and mixed negatives.
 
 ## Task 1: attribute command validators and verify local contracts
 
@@ -157,3 +160,63 @@ Steps:
 Acceptance: both machine formats expose matching metadata; sensitive inputs add no values;
 credentialless validation paths work; actual container functional tier passes before PR.
 Rollback: revert logical commits; remove only temporary files created by these tests.
+
+
+## Task 3: effective-source and shared-owner corrections (D126)
+
+D126 "Include the shared validator and tests" adds the shared validation owner to
+[scope](https://github.com/randomparity/bzr/issues/1371#issuecomment-7869984340).
+Keep the original ordinary review budget: one pass already spent, one remaining.
+No separate issue or deferral. No interface, schema, message, exit or request changes.
+
+Interfaces remain canonical_field_list(Option<&str>) -> Option<String>,
+FieldProjection::resolve(Option<&str>, Option<&str>, &[&str]) -> Result<Self> and
+import_bugzillarc::handle(Option<&Path>, &CommandContext, &mut Writers) -> Result<()>.
+
+Verification inventory (Mode: focused-test for each):
+
+- Effective projection sources: paired URL/CLI blank overrides in both machine formats in
+  tests/integration.rs, plus blank include/default exclusion in
+  src/commands/runtime/search/fields_tests.rs. Red: wrong or absent field. Green:
+  make test-one T=validation_field passes with the existing mixed-selection controls.
+- Explicit import errors: src/commands/config/import_bugzillarc_tests.rs and real-binary
+  tests/integration.rs cover missing URL, invalid DEFAULT URL and invalid/credential URL
+  sections; Config parse/read failures and default-source validators retain no field.
+  Red: missing --path. Green: make test-one T=validation_field and existing import tests.
+- Generic shared projection: src/validation/fields_tests.rs and credentialless real-binary
+  field-list invocations cover absent/all-blank include plus full exclusions, mixed effective
+  selections, unknown tokens and empty known-key lists. Red: sole exclusion has no field.
+  Green: make test-one T=validation_field and make test-one T=validation::fields.
+
+Steps:
+
+1. Write these regressions before production edits; run make test-one T=validation_field,
+   retaining each intended wrong/missing-field failure. Default discovery is tested through
+   a private resolve_selected_sections(&Sections, Option<&Path>) -> Result<Vec<ImportedServer>>
+   pre-persistence boundary. Feed the same invalid in-memory sections with None and Some(path),
+   assert only the explicit input gets --path, and prove removing that guard fails the None
+   case. No filesystem discovery, process HOME change or public interface is needed.
+2. For bug-search error mapping use
+   canonical_field_list(args.field_args.fields.as_deref()).is_some() and the equivalent
+   exclude expression instead of raw Option presence. In the bug projection error owner use
+   canonical_field_list(spec.include) to decide whether an include effectively exists.
+   Existing request construction and validation order remain intact.
+3. Resolve the explicit import and its empty-result validation before the persistence block,
+   in that pure boundary, then map only unassigned InputValidation metadata when path.is_some(). The correction
+   keeps field.get_or_insert_with(|| "--path".to_string()) inside that guarded variant;
+   Config and other variants pass through unchanged, as do pre-existing field/value details.
+   Do not annotate later persistence/config failures as input-path errors.
+4. In FieldProjection::resolve, retain the original empty-selection message. On that
+   existing error path use BzrError::input_field(message, "--exclude-fields", None) only
+   when include_set.is_none() && !exclude_set.is_empty(). Otherwise use the existing generic
+   input error. parse_tokens already makes all-blank includes None; preserve that policy.
+5. Run each finding's focused regression and affected siblings, format and clippy; commit
+   each logical correction after green checks. Extend existing functional phase17b with
+   credentialless shared projection proof and both output formats. Run the corrected exact-SHA
+   release binary through default make functional-test with the regranted private image,
+   verify owned-container teardown and explicitly release VM. One remaining independent
+   ordinary confirmation and the specified static conformance check cover the final head.
+
+Rollback reverts correction commits without rewriting published history. All temporary fixtures
+are test-owned and cleaned up. The fixed design denominator remains L = 1000; the revised
+estimate records the added direct shared dependency and regressions rather than changing it.

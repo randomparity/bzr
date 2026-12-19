@@ -6,7 +6,8 @@ Command validators identify invalid inputs in prose while omitting the existing 
 `field`. Bug view rejects single-ID `--permissive` generically; comment list already emits
 `permissive`. Missing bug-create fields, lifecycle status and empty component fields show
 similar gaps. The frozen scope is [WORK:SCOPE](https://github.com/randomparity/bzr/issues/1371#issuecomment-7869050334).
-D123: "Approve the #1371 design". Issue #1330 supplies context; #1372 owns batch error metadata.
+D123: "Approve the #1371 design". D126: "Include the shared validator and tests" in
+[updated scope](https://github.com/randomparity/bzr/issues/1371#issuecomment-7869984340). Issue #1330 supplies context; #1372 owns batch error metadata.
 
 ## Success
 
@@ -71,6 +72,19 @@ retain the generic error. Required logical product/component/summary is unambigu
 it may be supplied by a template; follow the existing JSON-create product/component/summary logical-field precedent.
 Positional-only failures retain their existing metadata. No new rejected values are necessary for this outcome. Preserve existing human messages;
 pre-existing message interpolation or existing value policies are not broadened here.
+
+## Effective source corrections (D126)
+
+Projection attribution uses the same nonblank-token normalization as request construction.
+A blank --fields or --exclude-fields override contributes no effective source. When an
+imported URL still supplies the rejected selection, identify --from-url. In the shared
+FieldProjection::resolve owner under src/validation/fields.rs, an empty result caused by
+a nonempty exclusion with no effective include identifies --exclude-fields; mixed effective
+selections stay generic. Keep the existing unknown-token taxonomy and previously set values.
+Explicit config import-bugzillarc --path identifies that flag for unassigned input failures
+from loading/resolving the selected document, including a document with no importable URL.
+Default discovery stays unassigned and Config errors retain their category and details.
+These are extensions of existing owners, without signature changes or a new error model.
 
 ## Global constraints
 
