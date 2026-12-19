@@ -53,4 +53,4 @@ Do not advance a red gate without current cause evidence or detect-curse diagnos
 Stop on scope drift, claim loss or unavailable required lease/reviewer capability.
 Never modify shared tags, prune others' allocations, or change VM resources.
 On interruption, record current named container and stop only that allocation.
-Baseline original session47322 owns its run; await it rather than duplicate it.
+Wait for the existing baseline run to finish before starting another.

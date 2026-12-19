@@ -339,12 +339,13 @@ then build the current bz50 recipe under a separate local tag. For example,
 choose an unused container name and tag before running:
 
 ```bash
-unset BZR_FUNC_KEEP
-export BZR_BZ_VERSION=bz50
-export BZR_FUNC_CONTAINER=bzr-hybrid-check-bz50
-export BZR_FUNC_IMAGE=localhost/bzr-hybrid-check-bz50:current
-make functional-build
-make functional-test
+(
+    unset BZR_FUNC_KEEP
+    export BZR_BZ_VERSION=bz50
+    export BZR_FUNC_CONTAINER=bzr-hybrid-check-bz50
+    export BZR_FUNC_IMAGE=localhost/bzr-hybrid-check-bz50:current
+    make functional-build && make functional-test
+)
 ```
 
 `make functional-test` reclaims that named container on exit. When comparing
