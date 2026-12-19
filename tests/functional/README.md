@@ -348,8 +348,17 @@ choose an unused container name and tag before running:
 )
 ```
 
-`make functional-test` reclaims that named container on exit. When comparing
-images, retain one exact prebuilt `target/release/bzr` across both runs and
+The runner attempts to remove its container on exit, but startup can fail before
+the runner starts and cleanup can warn without failing the suite. Verify exact
+removal before switching images. After startup failure or a cleanup warning,
+stop the same allocation explicitly, substituting the name chosen above:
+
+```bash
+BZR_FUNC_CONTAINER=bzr-hybrid-check-bz50 BZR_BZ_VERSION=bz50 make functional-stop
+```
+
+Require successful verified removal before proceeding. When comparing images,
+retain one exact prebuilt `target/release/bzr` across both runs and
 record its digest and each image ID. Rebuilding an image checks the current
 recipe; a passing rebuilt image alone does not diagnose a historical failure.
 Do not add retries or relax either actor's fallback and sort assertions.
