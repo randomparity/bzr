@@ -315,7 +315,8 @@ if [[ -n "$BUG1" ]] && [[ -n "${_FANOUT_FILE:-}" ]]; then
         # still satisfy them, and the pairing is what the published schema
         # exists to carry.
         if jq -e '(.uploaded | length == 1) and (.failed | length == 1)
-            and (.uploaded[0].bug_id != 999999) and (.failed[0].bug_id == 999999)' \
+            and (.uploaded[0].bug_id != 999999) and (.failed[0].bug_id == 999999)
+            and (.failed[0].error_type == "api") and (.failed[0].exit_code == 4)' \
             "$BZR_STDOUT" >/dev/null; then
             test_pass
         else

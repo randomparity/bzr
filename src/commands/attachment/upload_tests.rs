@@ -822,7 +822,7 @@ async fn upload_fans_out_to_every_bug() {
 }
 
 #[tokio::test]
-async fn upload_partial_failure_records_both_outcomes() {
+async fn batch_error_details_upload_partial_failure_records_both_outcomes() {
     let mut __io = crate::test_helpers::CapturedIo::new();
     let (mock, tmp, config_path) = setup_isolated_env().await;
 
@@ -882,10 +882,12 @@ async fn upload_partial_failure_records_both_outcomes() {
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0]["bug_id"], 2);
     assert!(failed[0].get("step").is_none());
+    assert_eq!(failed[0]["error_type"], "api");
+    assert_eq!(failed[0]["exit_code"], 4);
 }
 
 #[tokio::test]
-async fn upload_comment_private_failure_is_a_sub_step() {
+async fn batch_error_details_upload_comment_private_failure_is_a_sub_step() {
     let mut __io = crate::test_helpers::CapturedIo::new();
     let (mock, tmp, config_path) = setup_isolated_env().await;
 
@@ -972,6 +974,8 @@ async fn upload_comment_private_failure_is_a_sub_step() {
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0]["bug_id"], 2);
     assert_eq!(failed[0]["step"], "comment_private");
+    assert_eq!(data["failed"][0]["error_type"], "http");
+    assert_eq!(data["failed"][0]["exit_code"], 5);
 }
 
 /// The first `comment_private` failure stops the fan-out: a flip failure is
@@ -984,7 +988,8 @@ async fn upload_comment_private_failure_is_a_sub_step() {
 /// which the assertions below would catch. Also a direct check of the
 /// invariant `succeeded + failed == bug_ids.len()` for this shape.
 #[tokio::test]
-async fn upload_batch_stops_after_first_flip_failure_and_marks_the_rest_not_attempted() {
+async fn batch_error_details_upload_batch_stops_after_first_flip_failure_and_marks_the_rest_not_attempted(
+) {
     let mut __io = crate::test_helpers::CapturedIo::new();
     let (mock, tmp, config_path) = setup_isolated_env().await;
 
@@ -1052,6 +1057,12 @@ async fn upload_batch_stops_after_first_flip_failure_and_marks_the_rest_not_atte
             entry["error"].as_str().unwrap().contains("bug #1"),
             "not_attempted error should name the blocking bug, got: {entry:?}"
         );
+    }
+    assert!(data["failed"][0].get("error_type").is_some());
+    assert!(data["failed"][0].get("exit_code").is_some());
+    for entry in data["failed"].as_array().unwrap().iter().skip(1) {
+        assert!(entry.get("error_type").is_none());
+        assert!(entry.get("exit_code").is_none());
     }
 }
 

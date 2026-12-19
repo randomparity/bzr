@@ -765,11 +765,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.4` envelope contains a closed result object:
+Under `--json`, the usual `4.0.5` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.4",
+  "schema_version": "4.0.5",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -3078,7 +3078,7 @@ Every pretty `--json` response is wrapped in a stable envelope:
 
 ```json
 {
-  "schema_version": "4.0.4",
+  "schema_version": "4.0.5",
   "data": <the command's payload>
 }
 ```
@@ -3096,7 +3096,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.4",
+  "schema_version": "4.0.5",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",
@@ -3173,6 +3173,11 @@ the error. For bug create, clone and update, select the schema by command and in
 clone and single create use
 `compound-create-result`, and single update uses `compound-update-result`. These
 compound results carry a top-level `id` and `failed[]` entries with `step` / `error`.
+Batch update, permissive view, upload and JSON create failure items also carry paired optional
+`error_type` and `exit_code` fields when the original typed error is available. Unattempted upload
+items omit both. These describe the item error; the command's existing exit and step markers
+still govern partial results. Read item failures from stdout, and summary errors from stderr.
+The fields do not establish that retrying a write is safe.
 Batch create uses `batch-create-result`, whose failures identify the input `index`;
 batch update uses `batch-result`, whose failures identify the bug `id`. This includes
 array input containing one element. Both carry `error` and a `step` for a compound sub-step.

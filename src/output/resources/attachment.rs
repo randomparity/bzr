@@ -7,6 +7,7 @@ use crate::output::formatting::{
     disable_color_for_tests, escape_terminal_controls, render_flags_inline, write_field,
     write_formatted, write_formatted_projected, write_optional_field,
 };
+use crate::output::resources::batch_error::BatchErrorDetails;
 use crate::output::result_types::{ActionKind, ResourceKind};
 use crate::types::attachment::Attachment;
 use crate::types::output::OutputFormat;
@@ -391,13 +392,21 @@ pub(crate) struct UploadFailure {
     pub error: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
+    #[serde(flatten)]
+    pub details: Option<BatchErrorDetails>,
 }
 
 impl UploadFailure {
+    pub fn with_error_details(mut self, error: &crate::error::BzrError) -> Self {
+        self.details = Some(BatchErrorDetails::from(error));
+        self
+    }
+
     pub fn new(bug_id: u64, error: impl Into<String>) -> Self {
         Self {
             bug_id,
             error: error.into(),
+            details: None,
             step: None,
         }
     }
@@ -406,6 +415,7 @@ impl UploadFailure {
         Self {
             bug_id,
             error: error.into(),
+            details: None,
             step: Some("comment_private".into()),
         }
     }
@@ -423,6 +433,7 @@ impl UploadFailure {
                  on additional bugs"
             ),
             step: Some("not_attempted".into()),
+            details: None,
         }
     }
 }

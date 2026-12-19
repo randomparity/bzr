@@ -38,7 +38,9 @@ write_json_fixture "$_UJ_DIR/array.json" \
 run_bzr bug update --from-json "$_UJ_DIR/array.json"
 if assert_exit_code 11 &&
     assert_json '.succeeded[0]' "$_UJ_THREE" &&
-    assert_json '.failed[0].id' "999999"; then
+    assert_json '.failed[0].id' "999999" &&
+    assert_json '.failed[0].error_type' "api" &&
+    assert_json '.failed[0].exit_code' "4"; then
     run_bzr bug view "$_UJ_THREE"
     if assert_json '.priority' "Low"; then test_pass; fi
 fi

@@ -52,7 +52,7 @@ async fn batch_update_emits_batch_then_done() {
 }
 
 #[tokio::test]
-async fn batch_update_partial_failure_emits_no_done() {
+async fn batch_error_details_batch_update_partial_failure_emits_no_done() {
     let (mock, _tmp, config_path) = crate::test_helpers::setup_isolated_env().await;
     Mock::given(method("PUT"))
         .and(path("/rest/bug/1"))
@@ -83,6 +83,9 @@ async fn batch_update_partial_failure_emits_no_done() {
         !err.contains("\"event\":\"done\""),
         "no done on partial failure"
     );
+    let data = crate::test_helpers::json_envelope_data(io.out_str());
+    assert_eq!(data["failed"][0]["error_type"], "http");
+    assert_eq!(data["failed"][0]["exit_code"], 5);
 }
 
 fn sample_update_request_with_comment_tags(id: u64, tags: &[&str]) -> JsonUpdateRequest {
@@ -144,7 +147,7 @@ async fn batch_update_array_form_applies_comment_tags() {
 }
 
 #[tokio::test]
-async fn batch_update_array_form_tag_failure_marks_the_comment_tags_step() {
+async fn batch_error_details_batch_update_array_form_tag_failure_marks_the_comment_tags_step() {
     let (mock, _tmp, config_path) = crate::test_helpers::setup_isolated_env().await;
     Mock::given(method("PUT"))
         .and(path("/rest/bug/1"))
@@ -173,6 +176,9 @@ async fn batch_update_array_form_tag_failure_marks_the_comment_tags_step() {
     let data = crate::test_helpers::json_envelope_data(io.out_str());
     assert_eq!(data["failed"][0]["id"], 1);
     assert_eq!(data["failed"][0]["step"], "comment_tags");
+    let data = crate::test_helpers::json_envelope_data(io.out_str());
+    assert_eq!(data["failed"][0]["error_type"], "not_found");
+    assert_eq!(data["failed"][0]["exit_code"], 2);
 }
 
 fn schema_value(name: &str) -> serde_json::Value {
@@ -408,4 +414,39 @@ fn reject_cli_stdin_comment_source_allows_no_stdin_comment() {
         super::reject_cli_stdin_comment_source(&args, super::JsonUpdateInputSource::FileArray)
             .is_ok()
     );
+}
+
+#[tokio::test]
+async fn batch_error_details_json_preflight_collision_prevents_writes() {
+    let (mock, _tmp, config_path) = crate::test_helpers::setup_isolated_env().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug/1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "bugs": [{"id": 1, "last_change_time": "2026-06-19T12:00:00Z"}]
+        })))
+        .mount(&mock)
+        .await;
+    Mock::given(method("PUT"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&mock)
+        .await;
+    let mut guarded = sample_update_request(1);
+    guarded.expect_unchanged_since = Some("2026-06-19T10:00:00Z".into());
+    let ctx = CommandContext::new(None, OutputFormat::Json, None)
+        .with_config_path_override(Some(config_path));
+    let mut io = crate::test_helpers::CapturedIo::new();
+    let error = super::update_many_from_json(
+        &[guarded, sample_update_request(2)],
+        &ctx,
+        &mut io.writers(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.exit_code(), 11);
+    let data = crate::test_helpers::json_envelope_data(io.out_str());
+    assert_eq!(data["succeeded"], serde_json::json!([]));
+    assert_eq!(data["failed"][0]["id"], 1);
+    assert_eq!(data["failed"][0]["error_type"], "collision");
+    assert_eq!(data["failed"][0]["exit_code"], 14);
 }

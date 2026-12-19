@@ -2099,6 +2099,7 @@ fn multi_bug_view_result_serializes_with_failure_id_as_string() {
         failed: vec![BugViewFailure {
             id: "my-alias".into(),
             error: "bug not found: my-alias".into(),
+            details: None,
         }],
     };
     let v = serde_json::to_value(&result).unwrap();
@@ -2141,4 +2142,51 @@ fn compound_update_result_json_shape() {
     assert_eq!(json["failed"][0]["step"], "comment_tags");
     assert_eq!(json["failed"][0]["error"], "x");
     assert!(json["failed"][0].get("file").is_none());
+}
+
+#[test]
+fn batch_error_details_unavailable_metadata_is_absent() {
+    use crate::output::resources::attachment::UploadFailure;
+    let failures = [
+        serde_json::to_value(BatchFailure::new(1, "unknown")).unwrap(),
+        serde_json::to_value(CreateFailure::create(0, "unknown")).unwrap(),
+        serde_json::to_value(UploadFailure::not_attempted(2, 1)).unwrap(),
+        serde_json::to_value(BugViewFailure {
+            id: "alias".into(),
+            error: "unknown".into(),
+            details: None,
+        })
+        .unwrap(),
+    ];
+    for failure in failures {
+        assert!(failure.get("error_type").is_none());
+        assert!(failure.get("exit_code").is_none());
+    }
+}
+
+#[test]
+fn batch_error_details_carrier_preserves_single_item_and_redaction() {
+    let error = crate::error::BzrError::Api {
+        code: 101,
+        message: "Bugzilla_api_key=synthetic_batch_fixture&detail=missing".into(),
+    };
+    let message = error.to_string();
+    assert!(!message.contains("synthetic_batch_fixture"));
+    let failure = SubStepFailure::comment(message.clone()).with_error_details(&error);
+    let serialized = serde_json::to_value(&failure).unwrap();
+    assert_eq!(
+        serialized,
+        serde_json::json!({"step":"comment", "error":message})
+    );
+    assert!(!serde_json::to_string(&failure)
+        .unwrap()
+        .contains("synthetic_batch_fixture"));
+    let mut batch = CreateFailure::sub_step(0, 7, failure.step, failure.file, failure.error);
+    batch.details = failure.details;
+    let serialized = serde_json::to_value(&batch).unwrap();
+    assert_eq!(serialized["error"], message);
+    assert_eq!(serialized["error_type"], "api");
+    assert_eq!(serialized["exit_code"], 4);
+    assert_eq!(serialized["bug_id"], 7);
+    assert!(serialized.get("api_code").is_none());
 }

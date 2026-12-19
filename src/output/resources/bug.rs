@@ -10,6 +10,7 @@ use crate::output::formatting::{
     truncate, write_divider, write_field, write_formatted, write_json_family, write_status_field,
     write_table_records, SUMMARY_TRUNCATE_WIDTH,
 };
+use crate::output::resources::batch_error::BatchErrorDetails;
 use crate::output::result_types::{ActionKind, ResourceKind};
 use crate::types::bug::{
     apply_exclude, canonical_excludes, canonical_field_list, default_selected_fields,
@@ -666,13 +667,21 @@ pub(crate) struct BatchFailure {
     /// would duplicate it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
+    #[serde(flatten)]
+    pub details: Option<BatchErrorDetails>,
 }
 
 impl BatchFailure {
+    pub fn with_error_details(mut self, error: &crate::error::BzrError) -> Self {
+        self.details = Some(BatchErrorDetails::from(error));
+        self
+    }
+
     pub fn new(id: u64, error: impl Into<String>) -> Self {
         Self {
             id,
             error: error.into(),
+            details: None,
             step: None,
         }
     }
@@ -681,6 +690,7 @@ impl BatchFailure {
         Self {
             id,
             error: error.into(),
+            details: None,
             step: Some("comment_tags".to_string()),
         }
     }
@@ -714,8 +724,8 @@ pub(crate) struct BatchCreateResult {
 /// A single failure in a batch create, identified by its 0-based position in
 /// the input array.
 ///
-/// A plain **create** failure (the bug was never filed) serializes as just
-/// `{index, error}` — byte-for-byte the original shape. A **sub-step** failure
+/// A plain **create** failure (the bug was never filed) serializes as
+/// `{index, error}` plus optional typed identity. A **sub-step** failure
 /// (the bug was filed but its comment POST, an attachment POST, or tagging its
 /// initial comment failed) additionally carries `bug_id` (the filed bug, which
 /// also appears in [`BatchCreateResult::created`]), `step`
@@ -733,9 +743,16 @@ pub(crate) struct CreateFailure {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     pub error: String,
+    #[serde(flatten)]
+    pub details: Option<BatchErrorDetails>,
 }
 
 impl CreateFailure {
+    pub fn with_error_details(mut self, error: &crate::error::BzrError) -> Self {
+        self.details = Some(BatchErrorDetails::from(error));
+        self
+    }
+
     /// A create failure: the bug was never filed.
     pub fn create(index: usize, error: impl Into<String>) -> Self {
         Self {
@@ -744,6 +761,7 @@ impl CreateFailure {
             step: None,
             file: None,
             error: error.into(),
+            details: None,
         }
     }
 
@@ -763,6 +781,7 @@ impl CreateFailure {
             step: Some(step.into()),
             file,
             error: error.into(),
+            details: None,
         }
     }
 }
@@ -788,14 +807,22 @@ pub(crate) struct SubStepFailure {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     pub error: String,
+    #[serde(skip)]
+    pub details: Option<BatchErrorDetails>,
 }
 
 impl SubStepFailure {
+    pub fn with_error_details(mut self, error: &crate::error::BzrError) -> Self {
+        self.details = Some(BatchErrorDetails::from(error));
+        self
+    }
+
     pub fn comment(error: impl Into<String>) -> Self {
         Self {
             step: "comment".to_string(),
             file: None,
             error: error.into(),
+            details: None,
         }
     }
 
@@ -804,6 +831,7 @@ impl SubStepFailure {
             step: "attachment".to_string(),
             file: Some(file.into()),
             error: error.into(),
+            details: None,
         }
     }
 
@@ -812,6 +840,7 @@ impl SubStepFailure {
             step: "comment_tags".to_string(),
             file: None,
             error: error.into(),
+            details: None,
         }
     }
 }
@@ -886,6 +915,8 @@ pub(crate) struct MultiBugViewResult {
 pub(crate) struct BugViewFailure {
     pub id: String,
     pub error: String,
+    #[serde(flatten)]
+    pub details: Option<BatchErrorDetails>,
 }
 
 #[cfg(test)]

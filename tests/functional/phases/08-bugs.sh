@@ -742,11 +742,33 @@ if [[ -n "$BUG1" ]] && [[ -n "$BUG2" ]]; then
     if assert_success &&
         assert_json_array_length '.bugs' 2 &&
         assert_json_array_length '.failed' 1 &&
-        assert_json '.failed[0].id' "999999"; then
+        assert_json '.failed[0].id' "999999" &&
+        assert_json '.failed[0].error_type' "api" &&
+        assert_json '.failed[0].exit_code' "4"; then
         test_pass
     fi
 else test_skip "no BUG1/BUG2"; fi
 
+test_begin "batch-view-public-typed-json" "credentialless projected batch view keeps typed errors"
+if [[ -n "$BUG1" ]]; then
+  run_bzr_raw --json --server-url "$BZ_URL" --api rest \
+    bug view "$BUG1" 999999 --permissive --fields id
+  if assert_success &&
+    assert_raw_json '.data.failed[0].id' "999999" &&
+    assert_raw_json '.data.failed[0].error_type' "api" &&
+    assert_raw_json '.data.failed[0].exit_code' "4" &&
+    assert_raw_json '.data.bugs[0] | keys == ["id"]' "true"; then test_pass; fi
+else test_skip "no BUG1"; fi
+
+test_begin "batch-view-public-typed-ndjson" "credentialless NDJSON batch view keeps typed errors"
+if [[ -n "$BUG1" ]]; then
+  run_bzr_raw --output ndjson --server-url "$BZ_URL" --api rest \
+    bug view "$BUG1" 999999 --permissive
+  if assert_success &&
+    assert_raw_json '.failed[0].error_type' "api" &&
+    assert_raw_json '.failed[0].exit_code' "4" &&
+    assert_raw_json 'has("schema_version")' "false"; then test_pass; fi
+else test_skip "no BUG1"; fi
 test_begin "bug-create-bug-three-clone-source" "bug create (bug three — clone source)"
 run_bzr bug create --product FuncTestProd --component Backend --summary "Clone source bug" --description "Description for cloning" --priority Highest --severity critical --op-sys Linux --platform PC
 if assert_success && assert_json_exists '.id'; then
@@ -901,7 +923,7 @@ for _WEB_SERVER in test public; do
       _WEB_MACHINE_OK=0
     elif ! jq -e -s --arg format "$_WEB_FORMAT" --arg base "$BZ_URL" --arg id "$BUG1" '
       (if $format == "json" then
-        if length == 1 and .[0].schema_version == "4.0.4" then .[0].data else null end
+        if length == 1 and .[0].schema_version == "4.0.5" then .[0].data else null end
        else . end) == [
         {id:"alias&value",url:($base+"/show_bug.cgi?id=alias%26value")},
         {id:$id,url:($base+"/show_bug.cgi?id="+$id)},
