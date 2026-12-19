@@ -204,10 +204,12 @@ _assert_attachment_batch_preview() {
     (
         test_fail "expected batch failure preview"
     ) >"$report"
-    if grep -Fq "$expected" "$report" && [[ $(wc -c <"$report") -lt 700 ]]; then
+    if jq -e '[.bug_results[], .attachment_results[]] | map(.status) | sort == ["error", "ok"]' \
+        "$BZR_STDOUT" >/dev/null 2>&1 &&
+        grep -Fq "$expected" "$report" && [[ $(wc -c <"$report") -lt 700 ]]; then
         test_pass
     else
-        test_fail "attachment batch failure preview omitted the failed target"
+        test_fail "expected a partial attachment batch and failed-target preview"
     fi
 }
 

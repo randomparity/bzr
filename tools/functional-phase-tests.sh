@@ -605,5 +605,59 @@ SH
     test_fail single >>"$workspace/batch.report"
     grep -Fq 'stdout: ordinary' "$workspace/batch.report"
   done
+
+  # Load the real phase assertion without running its live setup commands.
+  sed -n '/^_assert_attachment_batch_preview()/,/^}/p' \
+    "$root/tests/functional/phases/16-attachments.sh" >"$workspace/phase-preview-helper.sh"
+  # shellcheck source=/dev/null
+  source "$workspace/phase-preview-helper.sh"
+  declare -F _assert_attachment_batch_preview >/dev/null
+  FUNC_CONFIG_DIR=$workspace
+  [[ -d $FUNC_CONFIG_DIR ]]
+  phase_proof_case() {
+    local label=$1 expected=$2 target=$3
+    local passes=$PASS_COUNT failures=$FAIL_COUNT
+    if [[ $target == bug ]]; then
+      run_bzr attachment download --bug 5 --bug 999999
+    else
+      run_bzr attachment download 5 999999
+    fi
+    test_begin "target-proof-$label" "target proof" >"$workspace/batch.report"
+    _assert_attachment_batch_preview "$target 999999: not found" >>"$workspace/batch.report"
+    case "$expected" in
+    pass) [[ $PASS_COUNT == $((passes + 1)) && $FAIL_COUNT == "$failures" ]] ;;
+    fail) [[ $PASS_COUNT == "$passes" && $FAIL_COUNT == $((failures + 1)) ]] ;;
+    esac || {
+      printf 'phase target proof %s produced the wrong outcome\n' "$label" >&2
+      exit 1
+    }
+    [[ $BZR_EXIT == 11 ]] || exit 1
+  }
+  printf '%s' '{"bug_results":[],"attachment_results":[
+    {"attachment_id":5,"status":"error","error":"access denied"},
+    {"attachment_id":999999,"status":"error","error":"not found"}],
+    "summary":{"succeeded":0,"failed":2}}' >"$BATCH_CAPTURE"
+  phase_proof_case positional-failed fail attachment
+  printf '%s' '{"bug_results":[
+    {"bug_id":5,"status":"error","files":[
+      {"attachment_id":51,"path":"fixture-a","bytes":1},
+      {"attachment_id":52,"path":"fixture-b","bytes":1},
+      {"attachment_id":53,"path":"fixture-c","bytes":1}],"error":"write failed"},
+    {"bug_id":999999,"status":"error","error":"not found"}],
+    "attachment_results":[],"summary":{"succeeded":3,"failed":2}}' >"$BATCH_CAPTURE"
+  phase_proof_case bug-failed fail bug
+  printf '%s' '{"bug_results":[
+    {"bug_id":5,"status":"ok","files":[
+      {"attachment_id":51,"path":"fixture-a","bytes":1},
+      {"attachment_id":52,"path":"fixture-b","bytes":1},
+      {"attachment_id":53,"path":"fixture-c","bytes":1}]},
+    {"bug_id":999999,"status":"error","error":"not found"}],
+    "attachment_results":[],"summary":{"succeeded":3,"failed":1}}' >"$BATCH_CAPTURE"
+  phase_proof_case bug-partial pass bug
+  printf '%s' '{"bug_results":[],"attachment_results":[
+    {"attachment_id":5,"status":"ok"},
+    {"attachment_id":999999,"status":"error","error":"not found"}],
+    "summary":{"succeeded":1,"failed":1}}' >"$BATCH_CAPTURE"
+  phase_proof_case positional-partial pass attachment
 )
 printf 'Attachment batch safe failure preview checks passed.\n'
