@@ -358,12 +358,15 @@ trap '_cleanup_tmpfiles || echo "WARNING: could not release functional capture f
 _project_envelope() {
     # Validate every document before projection without retaining the stream:
     # state 0 is empty, 1 is one envelope, 2 rejects all other captures.
+    # Some jq builds stop at NUL; compare bytes before trusting their parse.
     BZR_ATTACHMENT_BATCH=0
+    # shellcheck disable=SC2094 # Both tr and cmp only read the capture file.
     if [[ -f $BZR_STDOUT_RAW && -r $BZR_STDOUT_RAW && ! -s $BZR_STDOUT_RAW ]]; then
         : >"$BZR_STDOUT"
     elif jq -ne 'reduce inputs as $record (0;
         if . == 0 and ($record | type=="object" and has("schema_version") and has("data"))
-        then 1 else 2 end) == 1' "$BZR_STDOUT_RAW" >/dev/null 2>&1; then
+        then 1 else 2 end) == 1' "$BZR_STDOUT_RAW" >/dev/null 2>&1 &&
+        LC_ALL=C tr -d '\000' <"$BZR_STDOUT_RAW" | cmp -s "$BZR_STDOUT_RAW" -; then
         jq '.data' "$BZR_STDOUT_RAW" >"$BZR_STDOUT"
     else
         cp "$BZR_STDOUT_RAW" "$BZR_STDOUT"

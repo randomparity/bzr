@@ -481,10 +481,8 @@ SH
   chmod +x "$BZR_BIN"
   projection_index=0
   projection_case() {
-    local label=$1 input=$2 expected=$3 wrapper=$4
+    local label=$1 wrapper=$2
     local passes=$PASS_COUNT failures=$FAIL_COUNT
-    printf '%s' "$input" >"$PROJECTION_CAPTURE"
-    printf '%s' "$expected" >"$workspace/projection.expected"
     "$wrapper" bug view 1 >"$workspace/projection.out" 2>"$workspace/projection.err"
     [[ ! -s "$workspace/projection.out" && ! -s "$workspace/projection.err" ]] || {
       printf 'projection %s/%s emitted wrapper diagnostics\n' "$wrapper" "$label" >&2
@@ -511,15 +509,27 @@ SH
   envelope='{"schema_version":1,"data":{"id":7}}'
   for wrapper in run_bzr run_bzr_raw; do
     for PROJECTION_EXIT in 0 11; do
-      projection_case envelope "$envelope" $'{\n  "id": 7\n}\n' "$wrapper"
-      projection_case null-data '{"schema_version":1,"data":null}' $'null\n' "$wrapper"
-      projection_case false-data '{"schema_version":1,"data":false}' $'false\n' "$wrapper"
+      printf '%s' "$envelope" >"$PROJECTION_CAPTURE"
+      printf '{\n  "id": 7\n}\n' >"$workspace/projection.expected"
+      projection_case envelope "$wrapper"
+      for value in null false; do
+        printf '{"schema_version":1,"data":%s}' "$value" >"$PROJECTION_CAPTURE"
+        printf '%s\n' "$value" >"$workspace/projection.expected"
+        projection_case "$value-data" "$wrapper"
+      done
       for capture in '' $' \n\t' 'raw table output' '{"id":7}' 'null' '42' \
         $'{"id":1}\n{"id":2}\n' \
         "42 $envelope" "$envelope 42" "$envelope $envelope" \
         "{} $envelope" "$envelope {}" \
         '{' "$envelope {" "$envelope trailing"; do
-        projection_case fallback "$capture" "$capture" "$wrapper"
+        printf '%s' "$capture" >"$PROJECTION_CAPTURE"
+        cp "$PROJECTION_CAPTURE" "$workspace/projection.expected"
+        projection_case fallback "$wrapper"
+      done
+      for suffix in junk "$envelope"; do
+        printf '%s\000%s' "$envelope" "$suffix" >"$PROJECTION_CAPTURE"
+        cp "$PROJECTION_CAPTURE" "$workspace/projection.expected"
+        projection_case binary "$wrapper"
       done
     done
   done
