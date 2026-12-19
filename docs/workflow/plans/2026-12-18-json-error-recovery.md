@@ -4,9 +4,13 @@ Goal: expose temporary failure separately from safe whole-command replay.
 Architecture: error.rs owns classification and additive HTTP/XML-RPC context; dispatch supplies
 whole-command safety; the existing formatter publishes owned redacted metadata.
 Stack: Rust/reqwest/serde/Tokio, wiremock tests, Bash functional phases.
-Expected implementation size: 950–1500 changed lines (L) — error context/accessors, transport
+Expected implementation size: 1850–2300 changed lines (L) — error context/accessors, transport
 capture and caller migrations, dispatch proof, direct/integration/functional tests, docs/version
-pins.
+pins. The original 950–1500 estimate undercounted direct runtime pattern readers and transport
+boundary fixtures. At the estimate-correction checkpoint the implementation had 1,867 changed lines,
+including 325 in the new recovery module and its tests. These changes implement the existing file map and
+verification inventory; behavior and scope are unchanged. Keep the original 1000-line denominator.
+This revises the estimate, not the frozen completion criteria or the four-times overrun rule.
 
 ## Global Constraints
 
@@ -16,7 +20,7 @@ Keep secrets behind existing bounded-body and dispatch redaction controls; add n
 fields.
 Do not implement #1371 field attribution or #1372 per-item batch metadata.
 
-Authority: [scope q1370-d99a2cf6](https://github.com/randomparity/bzr/issues/1370#issuecomment-7857177209).
+Authority: [scope q1370-d99a2cf6](https://github.com/randomparity/bzr/issues/1370#issuecomment-7859044781).
 Use the reviewed [spec](../specs/2026-12-18-json-error-recovery-design.md) and ADR 0222 together.
 Base main at 3f5bb784; denominator 1000; iterating review. One task because transport context,
 classification, and dispatch proof form one externally testable recovery contract.
@@ -44,17 +48,22 @@ classification, and dispatch proof form one externally testable recovery contrac
 - src/lib.rs/lib_tests.rs: dispatch gates retryable with whole-command proof while redaction is
   alive.
 - src/main.rs/main_tests.rs: default startup booleans and schema-aware format assertions.
-- schemas/error.json, src/output/mod.rs, tests/integration.rs: published metadata and4.0.4 proof.
+- schemas/error.json, src/output/mod.rs, tests/integration.rs: published metadata and 4.0.4 proof.
 - src/commands/{whoami_tests.rs,bug/links_tests.rs,field_tests.rs,classification_tests.rs,
   component/create_tests.rs,runtime/shared/connection/mod_tests.rs}: runtime-only bare-variant
   assertions migrate to underlying()/status/code while retaining category and policy checks.
 - src/commands/schema_tests.rs: update the exact schema version assertion.
 - tests/functional/phases/18-completion-schema.sh: decoded-fault sentinel text and startup
   optional-key checks.
+- tests/functional/phases/17-global-options.sh: only the exact EDITOR encoding error-object
+  assertion gains transient=false and retryable=false, preserving message, exit, exact-key and
+  no-editor checks (Decision 117).
 - tests/functional/phases/18a-json-envelope.sh: real REST/XML-RPC/credentialless recovery
   assertions.
 - tests/functional/phases/{08-bugs,08e-bugs-restricted-access,18d-dependency-analysis}.sh: version
-  pins.
+  pins. The phase 08e pinned-header error reader also migrates its exact key set to include
+  status, kind, transient and retryable. Its HTTP 401 refusal has kind=request and both false
+  flags; preserve the hint, exit, no-replay and redaction checks.
 - content/skills/bzr-dependency-analysis/scripts/collect.py and tests/test_collect.py: migrate the
   shipped strict error reader with old/current records, API 101 and incorrect-type fixtures.
 - content/skills/bzr-reference/SKILL.md: metadata inventory and inconclusive capability wording.
@@ -116,9 +125,10 @@ underlying recursively descends only HttpResponse. API code reads underlying Api
 outer HttpResponse or underlying HttpStatus. Context constructor updates an existing wrapper
 rather than nesting it, retaining previously captured kind when the supplied kind is None. Existing
 exit/type/fallback/permissive functions
-read underlying; XmlRpcFault exit/type are4/api and non-transport, because malformed fault data
+read underlying; XmlRpcFault exit/type are 4/api and non-transport, because malformed fault data
 must not become an accidental protocol retry. is_transient excludes response-size refusal and TLS
-certificate failures, otherwise typed timeout/connect or received 429/500–599. Refused-body kind
+certificate failures identified from underlying failure causes rather than URL text, otherwise
+typed timeout/connect or received 429/500–599. Refused-body kind
 overrides the
 default request kind for HttpStatus; normal HTTP refusals also expose kind=request.
 structured_detail builds
@@ -160,6 +170,9 @@ parse_retry_after and retry-budget code remain unchanged.
   each proven inline read true, query/fragment (including empty) and invalid/non-HTTP base false,
   normal /bugzilla subpath true; named profiles, web/save/download/write/dry-run/unknown and
   pin-now false. Green: make test-one T=replay_safe. Before implementation positives fail.
+  A recovery regression compares failed connections on /cert and /bugzilla and keeps actual
+  certificate-cause evidence non-transient, without changing
+  existing display hints or TLS trust behavior. Green: make test-one T=recovery_tls_cause.
 - Header handling: Mode: focused-test. src/http_tests.rs named recovery_retry_after tests 429/503
   numeric including 0 and u64 max, noneligible 500/200, date/malformed/overflow/absent values
   omitted.
@@ -192,7 +205,7 @@ parse_retry_after and retry-budget code remain unchanged.
   Green commands:
   make test-one T=recovery_dispatch; make test-one T=recovery_startup. Fields absent is red.
 - Published schema: Mode: focused-test. Extend main_tests.rs schema drift set with new variants
-  and boolean type check; schema validates HTTP kind/status/delay/code-state and version4.0.4.
+  and boolean type check; schema validates HTTP kind/status/delay/code-state and version 4.0.4.
   Green: make test-one T=format_dispatch_error_json_family_matches_published_schema.
   Negative mutation remove a declared key or change boolean type; observe failure then restore.
 - Embedded collector compatibility: Mode: focused-test. test_collect.py cases named recovery
@@ -207,7 +220,12 @@ parse_retry_after and retry-budget code remain unchanged.
   changed lines. Baseline collector tests pass (49); ruff check passes. Add assert analysis is
   not None before the optional subscripts at test_collect.py:978/1018 to close the two exact ty
   diagnostics; unittest assertions do not narrow types. No new dependencies/floor changes.
-- Live path: Mode: focused-test. Extend18a functional tests for credentialless REST/XML-RPC
+- EDITOR direct reader: Mode: focused-test. Execute the editor-encoding Python block from
+  tests/functional/phases/17-global-options.sh against the built binary. Red: the old exact
+  three-key equality rejects both new false flags. Green: extend that object only and rerun
+  the same block; bash -n and shellcheck check the changed phase. The required full real-container
+  run also executes editor-encoding for bug create and comment add.
+- Live path: Mode: focused-test. Extend 18a functional tests for credentialless REST/XML-RPC
   not-found errors (false/false, numeric 101), invalid input and startup usage in both formats.
   Green: make functional-test-all. Remove transient field on a test build to demonstrate assertion
   failure through focused functional phase test when available; otherwise direct red dispatch
@@ -260,7 +278,7 @@ parse_retry_after and retry-budget code remain unchanged.
   Require fault/response/full-dispatch tests green only after these steps.
 6. Add schema boolean/kind/delay/code-state properties, retain decoded XML-RPC sentinel description
 and document status distinction,
-   bump4.0.3→4.0.4 in source and exact current pin/example consumers, extend 18a live assertions,
+   bump 4.0.3→4.0.4 in source and exact current pin/example consumers, extend 18a live assertions,
    document conservative eligibility and runtime variant change. Update all strict functional
    readers and the installed reference, including capability_status undetermined as inconclusive
    rather than whole-command retryable. Explain the installed-collector upgrade order: rerun bzr

@@ -2,9 +2,10 @@
 
 ## Authority and success
 
-Frozen charter: [q1370-d99a2cf6](https://github.com/randomparity/bzr/issues/1370#issuecomment-7857177209).
+Frozen charter: [q1370-d99a2cf6](https://github.com/randomparity/bzr/issues/1370#issuecomment-7859044781).
 Operator Decisions 105–111 approve additive variants, constructors, typed classifications, the
-compatibility sentinel and direct-reader migration in this scope. [ADR
+compatibility sentinel and direct-reader migration in this scope. Decision 117 adds only the
+phase 17 EDITOR exact error-reader migration. [ADR
 0222](../../adr/0222-json-error-recovery-metadata.md) records the contract.
 JSON and NDJSON error objects expose distinct boolean `transient` and `retryable`.
 Only a transient failure of a known safe whole command can be retryable; uncertainty is false.
@@ -97,7 +98,10 @@ promise of transactional output; callers must discard prior output before replay
 Transient: reqwest timeout/connect, or HTTP 429/500–599 on HttpStatus/HttpResponse. A raw Api,
 XML-RPC fault, TLS/config/input/auth/IO/not-found/deserialization/oversize/capability refusal is
 not transient without qualifying transport evidence. ResponseTooLarge and TLS failures remain
-false even when enclosed in HTTP context. Request-kind errors are non-transient unless qualifying
+false even when enclosed in HTTP context. A reqwest TLS exception uses underlying failure-cause
+evidence only, excluding its URL-bearing top-level display; a plain HTTP path such as /cert must
+not change ordinary connection-failure classification. Existing TLS hints and trust policy stay
+unchanged. Request-kind errors are non-transient unless qualifying
 HTTP status was actually received. Refused-body timeout/connect is transient even when its HTTP
 status is not; truncated/body
 request failure is non-transient on 4xx but transient on qualifying status. Guidance reports parsed
