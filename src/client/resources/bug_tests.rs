@@ -286,7 +286,9 @@ async fn get_bug_alias_transport_error_omits_request_url() {
             .get_bug("diagnosticMarker", None, None)
             .await
             .unwrap_err();
-        assert!(matches!(&error, BzrError::Http(e) if e.is_timeout() && e.url().is_none()));
+        assert!(
+            matches!(error.underlying(), BzrError::Http(e) if e.is_timeout() && e.url().is_none())
+        );
         assert!(!error.to_string().contains("diagnosticMarker"));
     }
 }
@@ -768,7 +770,7 @@ async fn search_bugs_rejects_negation_with_explicit_match_type_before_request() 
     };
 
     let err = client.search_bugs(&params).await.unwrap_err();
-    assert!(matches!(err, BzrError::InputValidation { .. }));
+    assert!(matches!(err.underlying(), BzrError::InputValidation { .. }));
     assert!(err.to_string().contains("--status-whiteboard-type"));
     assert!(mock.received_requests().await.unwrap().is_empty());
 }
@@ -1249,7 +1251,7 @@ async fn search_bugs_rejects_invalid_filters_before_any_request_in_every_api_mod
             let mock = MockServer::start().await;
             let client = make_client(&mock.uri());
             let err = client.search_bugs(&params).await.unwrap_err();
-            assert!(matches!(err, BzrError::InputValidation { .. }));
+            assert!(matches!(err.underlying(), BzrError::InputValidation { .. }));
             assert!(mock.received_requests().await.unwrap().is_empty());
         }
     }
@@ -1463,7 +1465,10 @@ async fn update_bug_surfaces_200_error_envelope() {
     let params = crate::types::UpdateBugParams::default();
     let err = client.update_bug(42, &params).await.unwrap_err();
     assert!(
-        matches!(err, crate::error::BzrError::Api { code: 115, .. }),
+        matches!(
+            err.underlying(),
+            crate::error::BzrError::Api { code: 115, .. }
+        ),
         "expected Api error code 115, got {err:?}"
     );
 }
@@ -1560,7 +1565,10 @@ async fn get_bug_links_root_node_surfaces_the_servers_access_error() {
 
     let client = test_client(&mock.uri());
     let err = client.get_bug_links_root_node(1).await.unwrap_err();
-    assert!(matches!(err, BzrError::Api { code: 102, .. }), "{err:?}");
+    assert!(
+        matches!(err.underlying(), BzrError::Api { code: 102, .. }),
+        "{err:?}"
+    );
 }
 
 // The direct path is the one some Bugzilla extensions crash on with 100500,
@@ -1641,7 +1649,7 @@ async fn get_bug_links_root_node_empty_search_fallback_keeps_the_original_error(
         let err = client.get_bug_links_root_node(1).await.unwrap_err();
         assert!(
             matches!(
-                err,
+                err.underlying(),
                 BzrError::Api {
                     code: BUGZILLA_INTERNAL_ERROR,
                     ..
@@ -1665,7 +1673,10 @@ async fn get_bug_links_root_node_empty_direct_result_is_not_found() {
 
     let client = test_client(&mock.uri());
     let err = client.get_bug_links_root_node(1).await.unwrap_err();
-    assert!(matches!(err, BzrError::NotFound { .. }), "{err:?}");
+    assert!(
+        matches!(err.underlying(), BzrError::NotFound { .. }),
+        "{err:?}"
+    );
 }
 
 #[tokio::test]
@@ -1714,7 +1725,7 @@ async fn search_fallback_empty_preserves_original_100500() {
 
         assert!(
             matches!(
-                err,
+                err.underlying(),
                 BzrError::Api {
                     code: BUGZILLA_INTERNAL_ERROR,
                     ..
@@ -1749,7 +1760,7 @@ async fn direct_empty_result_without_error_is_still_not_found() {
     let err = client.get_bug("404404", None, None).await.unwrap_err();
     assert!(
         matches!(
-            err,
+            err.underlying(),
             BzrError::NotFound {
                 resource: "bug",
                 ..
@@ -1892,7 +1903,7 @@ async fn rest_alternate_route_identity_distinguishes_known_and_opaque_searches()
             .await;
         if opaque {
             assert!(matches!(
-                result,
+                result.as_ref().map_err(BzrError::underlying),
                 Err(BzrError::HttpStatus { status: 401, .. })
             ));
         } else {

@@ -641,7 +641,10 @@ async fn current_proof_rejects_false_malformed_and_redirected_responses() {
         )
         .await;
 
-        assert!(matches!(result, Err(BzrError::Auth(_))));
+        assert!(matches!(
+            result.as_ref().map_err(BzrError::underlying),
+            Err(BzrError::Auth(_))
+        ));
         assert!(result.unwrap_err().to_string().contains(expected));
     }
 }
@@ -667,7 +670,10 @@ async fn current_proof_rejects_top_level_error_even_with_true_result() {
     )
     .await;
 
-    assert!(matches!(result, Err(BzrError::Auth(_))));
+    assert!(matches!(
+        result.as_ref().map_err(BzrError::underlying),
+        Err(BzrError::Auth(_))
+    ));
 }
 
 #[tokio::test]
@@ -724,4 +730,21 @@ async fn a_refused_verification_leg_stays_inconclusive() {
     let leg = super::read_probe_leg(reqwest::Client::new().get(server.uri()), "header", 16).await;
 
     assert!(leg.is_none(), "an over-limit leg must be inconclusive");
+}
+
+#[tokio::test]
+async fn recovery_response_credential_proof_retains_auth_identity_and_guidance() {
+    let mock = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::path("/rest/valid_login"))
+        .respond_with(wiremock::ResponseTemplate::new(503).insert_header("Retry-After", "12"))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let mut client = crate::client::test_helpers::test_client(&mock.uri());
+    client.email_hint = Some("fixture@example.test".into());
+    let error = client.prove_current_credentials().await.unwrap_err();
+    assert_eq!(error.exit_code(), 9);
+    assert_eq!(error.error_type(), "auth");
+    assert_eq!(error.structured_detail()["transient"], true);
+    assert_eq!(error.structured_detail()["retry_after_secs"], 12);
 }

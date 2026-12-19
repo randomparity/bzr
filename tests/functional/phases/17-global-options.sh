@@ -100,7 +100,13 @@ with tempfile.TemporaryDirectory() as directory:
             if marker.exists() or result.returncode != 7 or result.stdout:
                 sys.exit(f"invalid EDITOR ran vi or gave unexpected status/output for {command}")
             error = json.loads(result.stderr)["error"]
-            if error != {"type": "input", "exit_code": 7, "message": "EDITOR must be valid UTF-8"}:
+            if error != {
+                "type": "input",
+                "exit_code": 7,
+                "message": "EDITOR must be valid UTF-8",
+                "transient": False,
+                "retryable": False,
+            }:
                 sys.exit(f"unexpected EDITOR error for {command}")
     finally:
         os.close(slave)

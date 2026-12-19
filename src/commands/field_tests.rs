@@ -176,7 +176,7 @@ async fn field_list_http_500_returns_error() {
     )
     .await;
     assert!(
-        matches!(&result, Err(BzrError::HttpStatus { status: 500, .. })),
+        matches!(result.as_ref().map_err(BzrError::underlying), Err(BzrError::HttpStatus { status: 500, .. })),
         "expected the mounted plain-text HTTP 500 to surface as BzrError::HttpStatus, got: {result:?}"
     );
 }

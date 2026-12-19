@@ -181,13 +181,20 @@ impl BugzillaClient {
         if Self::initial_bugzilla_error_code(&body)
             .is_some_and(|code| !code_proves_auth_failure(code))
         {
-            return Err(Self::error_from_status_body(status, &body));
+            return Err(
+                Self::error_from_status_body(status, &body).with_http_response(
+                    status.as_u16(),
+                    None,
+                    None,
+                ),
+            );
         }
         *alternate_key = None;
         match self.retry_with_alternate_auth(clone, key, label).await? {
             AlternateAuth::Replace(retried) => Ok(retried),
             AlternateAuth::Refused(err) => Err(err),
-            AlternateAuth::Original => Err(Self::error_from_status_body(status, &body)),
+            AlternateAuth::Original => Err(Self::error_from_status_body(status, &body)
+                .with_http_response(status.as_u16(), None, None)),
         }
     }
 
@@ -242,9 +249,13 @@ impl BugzillaClient {
                     code,
                     "auth fallback authenticated; server refused the request"
                 );
-                Ok(AlternateAuth::Refused(Self::error_from_status_body(
-                    status, &body,
-                )))
+                Ok(AlternateAuth::Refused(
+                    Self::error_from_status_body(status, &body).with_http_response(
+                        status.as_u16(),
+                        None,
+                        None,
+                    ),
+                ))
             }
             None => {
                 tracing::debug!("auth fallback carried no Bugzilla error code");

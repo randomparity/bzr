@@ -1,6 +1,6 @@
 use crate::cli::ClassificationAction;
 use crate::commands::runtime::invocation::CommandContext;
-use crate::error::{BzrError, Result};
+use crate::error::Result;
 use crate::output::resources::classification::{write_classification, write_classifications};
 use crate::output::writers::Writers;
 
@@ -39,7 +39,7 @@ pub(crate) async fn execute(
             let client = super::runtime::shared::connect_and_configure(ctx).await?;
             let classifications = match client.list_classifications().await {
                 Ok(classifications) => classifications,
-                Err(BzrError::Api { code: 900, .. }) => {
+                Err(error) if error.api_code() == Some(900) => {
                     write_disabled_classifications(format, &projection, w);
                     return Ok(());
                 }

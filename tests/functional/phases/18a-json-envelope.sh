@@ -12,7 +12,7 @@
 echo "── Phase 18a: JSON schema_version envelope ─────────────────"
 
 # Keep in lockstep with output::SCHEMA_VERSION.
-SCHEMA_VERSION="4.0.3"
+SCHEMA_VERSION="4.0.4"
 
 # bzr schema --json reports the contract version and wraps the names in `data`.
 test_begin "schema-json-reports-schema-version" "schema --json reports schema_version"
@@ -52,7 +52,9 @@ if assert_exit_code 7 &&
     assert_stdout_empty &&
     assert_stderr_json '.schema_version' "$SCHEMA_VERSION" &&
     assert_stderr_json '.error.type' "input" &&
-    assert_stderr_json '.error.exit_code' "7"; then test_pass; fi
+    assert_stderr_json '.error.exit_code' "7" &&
+    assert_stderr_json '.error.transient' "false" &&
+    assert_stderr_json '.error.retryable' "false"; then test_pass; fi
 
 # Input-validation errors carry field/value attribution.
 test_begin "input-error-names-field-and-value" "input error names field and value"
@@ -72,19 +74,27 @@ test_begin "server-api-error-carries-api-code" "server API error carries api_cod
 run_bzr_raw --json --server-url "$BZ_URL" --api rest bug view 999999999
 if assert_exit_code 4 &&
     assert_stderr_json '.error.type' "api" &&
-    assert_stderr_json '.error.api_code == 101' "true"; then test_pass; fi
+    assert_stderr_json '.error.api_code == 101' "true" &&
+    assert_stderr_json '.error.transient' "false" &&
+    assert_stderr_json '.error.retryable' "false" &&
+    assert_stderr_json '.error | has("api_code_status")' "false"; then test_pass; fi
 
 test_begin "xmlrpc-fault-carries-api-code" "XML-RPC fault carries api_code"
 run_bzr_raw --json --server-url "$BZ_URL" --api xmlrpc bug view 999999999
 if assert_exit_code 4 &&
     assert_stderr_json '.error.type' "api" &&
-    assert_stderr_json '.error.api_code == 101' "true"; then test_pass; fi
+    assert_stderr_json '.error.api_code == 101' "true" &&
+    assert_stderr_json '.error.transient' "false" &&
+    assert_stderr_json '.error.retryable' "false" &&
+    assert_stderr_json '.error | has("api_code_status")' "false"; then test_pass; fi
 
 # --output ndjson failure: error stays a bare structured object (no envelope).
 test_begin "ndjson-error-is-bare-structured-object-on-stderr" "ndjson error is bare structured object on stderr"
 run_bzr_raw --output ndjson bug list --created-since notadate
 if assert_exit_code 7 &&
     assert_stderr_json '.error.type' "input" &&
-    assert_stderr_json 'has("schema_version")' "false"; then test_pass; fi
+    assert_stderr_json 'has("schema_version")' "false" &&
+    assert_stderr_json '.error.transient' "false" &&
+    assert_stderr_json '.error.retryable' "false"; then test_pass; fi
 
 echo ""

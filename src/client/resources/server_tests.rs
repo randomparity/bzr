@@ -453,3 +453,66 @@ async fn server_extensions_hybrid_both_transports_failing_is_an_error() {
     assert!(message.contains("REST"), "{message}");
     assert!(message.contains("XML-RPC"), "{message}");
 }
+
+#[tokio::test]
+async fn recovery_response_hybrid_server_info_retains_final_leg_without_identity_change() {
+    for fault in [
+        None,
+        Some("<member><name>faultCode</name><value><int>-1</int></value></member>"),
+        Some(""),
+    ] {
+        let mock = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/version"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"version": "5.0.6"})),
+            )
+            .mount(&mock)
+            .await;
+        mount_rest_extensions(
+            &mock,
+            ResponseTemplate::new(404).set_body_json(bugzilla_error_envelope()),
+            1,
+        )
+        .await;
+        let response = if let Some(code_member) = fault {
+            ResponseTemplate::new(200).set_body_string(format!(
+                "<methodResponse><fault><value><struct>{code_member}</struct></value></fault></methodResponse>"))
+        } else {
+            ResponseTemplate::new(503).insert_header("Retry-After", "70")
+        };
+        mount_xmlrpc_extensions(&mock, response, 1).await;
+        let error = crate::client::test_helpers::test_client_hybrid(&mock.uri())
+            .server_info()
+            .await
+            .unwrap_err();
+        assert_eq!(error.exit_code(), 4);
+        assert_eq!(error.error_type(), "api");
+        assert!(error.is_transport_failure());
+        assert!(!error.is_permissive_bug_view_error());
+        assert!(error.to_string().contains("REST probe failed"));
+        assert!(error.to_string().contains("XML-RPC probe also failed"));
+        let detail = error.structured_detail();
+        if let Some(code_member) = fault {
+            assert_eq!(error.http_status(), None);
+            assert!(!detail.contains_key("status"));
+            assert!(!detail.contains_key("retry_after_secs"));
+            assert_eq!(detail["api_code"], -1);
+            assert_eq!(
+                detail
+                    .get("api_code_status")
+                    .and_then(serde_json::Value::as_str),
+                if code_member.is_empty() {
+                    Some("missing")
+                } else {
+                    None
+                }
+            );
+        } else {
+            assert_eq!(error.http_status(), Some(503));
+            assert_eq!(detail["status"], 503);
+            assert_eq!(detail["transient"], true);
+            assert_eq!(detail["retry_after_secs"], 70);
+        }
+    }
+}

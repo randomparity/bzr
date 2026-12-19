@@ -132,9 +132,10 @@ run_bzr schema error
 if assert_success && assert_json_valid &&
     assert_json '.["$schema"]' "https://json-schema.org/draft/2020-12/schema" &&
     assert_json '.properties.error.type' "object" &&
-    assert_json_exists '.properties.error.required | index("type")' &&
-    assert_json_exists '.properties.error.required | index("message")' &&
-    assert_json_exists '.properties.error.required | index("exit_code")' &&
+    assert_json '.properties.error.properties.transient.type' "boolean" &&
+    assert_json '.properties.error.properties.retryable.type' "boolean" &&
+    assert_json '.properties.error.properties.api_code_status.enum | join(",")' "missing,malformed" &&
+    assert_json '.properties.error.required | sort | join(",")' "exit_code,message,type" &&
     assert_json '.properties.error.properties.api_code.description |
         contains("including XML-RPC faults") and
         contains("REST errors without a code and XML-RPC fault structs " +
@@ -203,7 +204,9 @@ assert_startup_error_envelope() {
               (if $versioned then ["error", "schema_version"] else ["error"] end) and
           ($body.error.type == $kind) and ($body.error.exit_code == $code) and
           ($body.error.message | type == "string") and
-          ($body.error | keys | sort) == ($schema[0].properties.error.required | sort) and
+          ($body.error.transient == false) and ($body.error.retryable == false) and
+          ($schema[0].properties.error.required | sort) == ["exit_code", "message", "type"] and
+          ($body.error | keys | sort) == ["exit_code", "message", "retryable", "transient", "type"] and
           all($body.error | keys[]; . as $key |
               $schema[0].properties.error.properties | has($key)) and
           (if $versioned then $body.schema_version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")

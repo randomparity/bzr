@@ -35,17 +35,13 @@ struct BugListResponse {
 /// Only `Api` reaches the caller today (the sole call site matches on
 /// `Api { code: BUGZILLA_INTERNAL_ERROR }`); the other arm keeps the function
 /// total so a future caller cannot silently lose its error.
-fn annotate_search_fallback(original: BzrError, id: &str) -> BzrError {
-    match original {
-        BzrError::Api { code, message } => BzrError::Api {
-            code,
-            message: format!(
-                "{message} (direct lookup failed; the search fallback returned \
-                 no row for bug {id} accessible to this account)"
-            ),
-        },
-        other => other,
+fn annotate_search_fallback(mut original: BzrError, id: &str) -> BzrError {
+    if let BzrError::Api { message, .. } = original.underlying_mut() {
+        message.push_str(" (direct lookup failed; the search fallback returned no row for bug ");
+        message.push_str(id);
+        message.push_str(" accessible to this account)");
     }
+    original
 }
 
 #[derive(Deserialize)]
@@ -300,10 +296,7 @@ impl BugzillaClient {
                             .get_bug(id, include_fields, exclude_fields)
                             .await
                     }
-                    Err(BzrError::Api {
-                        code: BUGZILLA_INTERNAL_ERROR,
-                        ..
-                    }) => {
+                    Err(error) if error.api_code() == Some(BUGZILLA_INTERNAL_ERROR) => {
                         // get_bug_rest() already retries 100500 via the search
                         // endpoint; this arm catches the case where the search
                         // endpoint also fails with 100500.
@@ -368,12 +361,7 @@ impl BugzillaClient {
         // rows the caller cannot see into an empty result rather than
         // faulting, so an empty retry must not be reported as "not found".
         let data = match result {
-            Err(
-                original @ BzrError::Api {
-                    code: BUGZILLA_INTERNAL_ERROR,
-                    ..
-                },
-            ) => {
+            Err(original) if original.api_code() == Some(BUGZILLA_INTERNAL_ERROR) => {
                 tracing::debug!("direct bug lookup returned 100500, retrying via search endpoint");
                 return self
                     .get_bug_via_search(id, fields, exclude_fields, original)
@@ -479,12 +467,7 @@ impl BugzillaClient {
         // retry is "the fallback could not answer", never `NotFound`
         // (issue #504, ADR 0015).
         let data = match result {
-            Err(
-                original @ BzrError::Api {
-                    code: BUGZILLA_INTERNAL_ERROR,
-                    ..
-                },
-            ) => {
+            Err(original) if original.api_code() == Some(BUGZILLA_INTERNAL_ERROR) => {
                 tracing::debug!(
                     "direct links root lookup returned 100500, retrying via search endpoint"
                 );
