@@ -4348,3 +4348,63 @@ async fn validation_field_review_shared_projection_cli() {
         }
     }
 }
+
+#[tokio::test]
+async fn validation_field_review_scalar_and_create_overrides() {
+    let (_mock, root, config) = setup_isolated_env().await;
+    let input = root.path().join("overlay.json");
+    let mut failures = Vec::new();
+    for format in ["json", "ndjson"] {
+        std::fs::write(
+            &input,
+            serde_json::json!({"id":1,"summary":"x",
+                "expect_unchanged_since":"2026-01-01T00:00:00Z"})
+            .to_string(),
+        )
+        .unwrap();
+        let output = validation_field_output(
+            &config,
+            format,
+            &[
+                "bug",
+                "update",
+                "--from-json",
+                input.to_str().unwrap(),
+                "--expect-unchanged-since",
+                "bad",
+            ],
+        )
+        .await;
+        if let Some(error) =
+            validation_field_mismatch(&output, Some("--expect-unchanged-since"), format)
+        {
+            failures.push(format!("CLI timestamp {format}: {error}"));
+        }
+        let cases = [
+            (true, false, " ", "comment_tags"),
+            (false, true, "synthetic-tag", "--comment-tag"),
+            (true, true, "synthetic-tag", "--comment-tag"),
+        ];
+        for (array, overridden, tag, field) in cases {
+            let body = serde_json::json!({"product":"P","component":"C","summary":"S",
+                "description":"body","comment_tags":[tag]});
+            let body = if array {
+                serde_json::json!([body])
+            } else {
+                body
+            };
+            std::fs::write(&input, body.to_string()).unwrap();
+            let mut args = vec!["bug", "create", "--from-json", input.to_str().unwrap()];
+            if overridden {
+                args.extend(["--comment-tag", " "]);
+            }
+            let output = validation_field_output(&config, format, &args).await;
+            if let Some(error) = validation_field_mismatch(&output, Some(field), format) {
+                failures.push(format!(
+                    "array={array} override={overridden} {format}: {error}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
