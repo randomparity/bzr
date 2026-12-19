@@ -515,3 +515,66 @@ async fn update_user_forbidden() {
         .unwrap_err();
     assert!(err.to_string().contains("not authorized"));
 }
+
+#[tokio::test]
+async fn recovery_response_whoami_preserves_exact_fallback_predicate_and_no_email_context() {
+    for (code, expected) in [(Some(102), 102), (Some(32614), 32614), (None, 32614)] {
+        let mock = MockServer::start().await;
+        let mut response = ResponseTemplate::new(404);
+        if let Some(code) = code {
+            response = response.set_body_json(
+                serde_json::json!({"error": true, "code": code, "message": "fault"}),
+            );
+        }
+        Mock::given(method("GET"))
+            .and(path("/rest/whoami"))
+            .respond_with(response)
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let error = crate::client::test_helpers::test_client(&mock.uri())
+            .whoami()
+            .await
+            .unwrap_err();
+        assert_eq!(error.api_code(), Some(expected));
+        assert_eq!(error.structured_detail()["status"], 404);
+        assert_eq!(error.structured_detail()["kind"], "request");
+        assert_eq!(error.structured_detail()["transient"], false);
+    }
+}
+
+#[tokio::test]
+async fn recovery_response_whoami_uses_email_lookup_failure_context() {
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/whoami"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
+            "error": true, "code": 32614, "message": "missing endpoint"
+        })))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/rest/user"))
+        .respond_with(
+            ResponseTemplate::new(503)
+                .insert_header("Retry-After", "12")
+                .set_body_string("temporary lookup refusal"),
+        )
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let mut client = test_client(&mock.uri());
+    client.email_hint = Some("reader@example.test".into());
+    let error = client.whoami().await.unwrap_err();
+    assert_eq!(error.exit_code(), 5);
+    assert_eq!(error.error_type(), "http");
+    assert_eq!(error.http_status(), Some(503));
+    assert_eq!(error.api_code(), None);
+    let detail = error.structured_detail();
+    assert_eq!(detail["status"], 503);
+    assert_eq!(detail["kind"], "request");
+    assert_eq!(detail["transient"], true);
+    assert_eq!(detail["retry_after_secs"], 12);
+    assert!(!detail.contains_key("api_code"));
+}

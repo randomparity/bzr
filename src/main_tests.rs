@@ -415,6 +415,12 @@ fn assert_error_matches_schema(schema: &serde_json::Value, value: &serde_json::V
         .get("required")
         .and_then(serde_json::Value::as_array)
         .expect("error property must declare required fields");
+    let mut required_names: Vec<_> = required
+        .iter()
+        .map(|field| field.as_str().expect("required field must be a string"))
+        .collect();
+    required_names.sort_unstable();
+    assert_eq!(required_names, ["exit_code", "message", "type"]);
     let error = value
         .get("error")
         .and_then(serde_json::Value::as_object)
@@ -462,11 +468,25 @@ fn assert_error_matches_schema(schema: &serde_json::Value, value: &serde_json::V
     // Enforce additionalProperties:false ourselves (the checks above do not):
     // every key the formatter emits must be declared in the schema, so a typo'd
     // or undeclared structured-detail key fails the test.
-    for key in error.keys() {
+    for (key, value) in error {
         assert!(
             properties.contains_key(key),
-            "emitted error.{key} is not declared in schemas/error.json error.properties"
+            "error.{key} is not declared in schema"
         );
+        let property = &properties[key];
+        let valid = match property["type"].as_str().expect("scalar schema type") {
+            "string" => value.is_string(),
+            "integer" => value.is_i64() || value.is_u64(),
+            "boolean" => value.is_boolean(),
+            _ => false,
+        };
+        assert!(valid, "error.{key} has wrong type: {value}");
+        if let Some(values) = property.get("enum").and_then(serde_json::Value::as_array) {
+            assert!(
+                values.contains(value),
+                "error.{key} has undocumented enum value {value}"
+            );
+        }
     }
 }
 
@@ -474,6 +494,26 @@ fn assert_error_matches_schema(schema: &serde_json::Value, value: &serde_json::V
 async fn format_dispatch_error_json_family_matches_published_schema() {
     let schema = schema_from_command("error").await;
     let errors = [
+        BzrError::HttpResponse {
+            source: Box::new(BzrError::Api {
+                code: 100_500,
+                message: "fault".into(),
+            }),
+            status: 503,
+            retry_after_secs: Some(70),
+            kind: Some(bzr::error::HttpErrorKind::Timeout),
+        },
+        BzrError::XmlRpcFault {
+            message: "fault".into(),
+            code_status: bzr::error::FaultCodeStatus::Missing,
+        },
+        BzrError::XmlRpcFallback {
+            message: "both failed".into(),
+            source: Box::new(BzrError::HttpStatus {
+                status: 503,
+                body: "fault".into(),
+            }),
+        },
         BzrError::input("bad input".into()),
         BzrError::input_field("bad date".into(), "--deadline", Some("nope".into())),
         BzrError::NotFound {
@@ -931,5 +971,29 @@ async fn startup_errors_match_published_schema() {
             value.get("schema_version").is_some(),
             format == OutputFormat::Json
         );
+    }
+}
+
+#[test]
+fn recovery_startup_errors_have_false_guidance_in_both_formats() {
+    for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+        let output = format_error(&"invalid usage", "usage", 2, serde_json::Map::new(), format);
+        let value: serde_json::Value = serde_json::from_str(&output).expect("formatted JSON");
+        assert_eq!(value["error"]["transient"], false);
+        assert_eq!(value["error"]["retryable"], false);
+    }
+}
+
+#[test]
+fn recovery_startup_defaults_do_not_overwrite_proven_replay_in_either_format() {
+    for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+        let detail = serde_json::json!({"transient": true, "retryable": true})
+            .as_object()
+            .expect("detail object")
+            .clone();
+        let output = format_error(&"temporary", "http", 5, detail, format);
+        let value: serde_json::Value = serde_json::from_str(&output).expect("formatted JSON");
+        assert_eq!(value["error"]["transient"], true);
+        assert_eq!(value["error"]["retryable"], true);
     }
 }

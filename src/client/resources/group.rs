@@ -79,7 +79,7 @@ impl BugzillaClient {
         // endpoint regardless of the configured API mode.
         match self.get_group_rest(group).await {
             Ok(info) => Ok(info),
-            Err(BzrError::Api { code: 32610, .. }) if self.api_key.is_some() => {
+            Err(error) if error.api_code() == Some(32610) && self.api_key.is_some() => {
                 tracing::info!(
                     "REST Group.get blocked (32610), \
                      falling back to XML-RPC"

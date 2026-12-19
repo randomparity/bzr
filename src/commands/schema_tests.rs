@@ -1111,7 +1111,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.3");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.4");
 }
 
 // ── Resource object types ────────────────────────────────────────────

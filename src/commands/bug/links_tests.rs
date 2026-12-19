@@ -154,7 +154,10 @@ async fn links_root_not_found_is_notfound_exit_2() {
     )
     .await;
     let err = result.unwrap_err();
-    assert!(matches!(err, BzrError::NotFound { .. }), "{err:?}");
+    assert!(
+        matches!(err.underlying(), BzrError::NotFound { .. }),
+        "{err:?}"
+    );
     assert_eq!(err.exit_code(), 2);
 }
 
@@ -196,7 +199,7 @@ async fn links_root_permission_denied_is_api_error_not_notfound() {
     .await;
     let err = result.unwrap_err();
     assert!(
-        matches!(err, BzrError::Api { code: 102, .. }),
+        matches!(err.underlying(), BzrError::Api { code: 102, .. }),
         "a permission denial must reach the caller as the server's own error: {err:?}"
     );
     assert_eq!(err.exit_code(), 4);

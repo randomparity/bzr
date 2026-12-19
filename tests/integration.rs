@@ -3091,7 +3091,9 @@ fn assert_startup_envelope(
     assert!(error["message"]
         .as_str()
         .is_some_and(|text| !text.is_empty()));
-    assert_eq!(error.len(), 3);
+    assert_eq!(error["transient"], false);
+    assert_eq!(error["retryable"], false);
+    assert_eq!(error.len(), 5);
 }
 
 #[tokio::test]
@@ -3561,6 +3563,148 @@ async fn compound_clone_recovery_distinguishes_primary_partial_and_success() {
                     .unwrap()
                     .contains("write rejected"));
             }
+        }
+    }
+}
+
+#[tokio::test]
+async fn recovery_dispatch_distinguishes_inline_reads_from_writes_in_both_formats() {
+    for output in ["json", "ndjson"] {
+        let (mock, _tmp, config) = setup_isolated_env().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/version"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"version": "5.2.0"})),
+            )
+            .mount(&mock)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug/42"))
+            .respond_with(
+                ResponseTemplate::new(503)
+                    .insert_header("Retry-After", "70")
+                    .set_body_json(
+                        serde_json::json!({"error": true, "code": 12345, "message": "temporary"}),
+                    ),
+            )
+            .expect(1)
+            .mount(&mock)
+            .await;
+        Mock::given(method("PUT")).and(path("/rest/bug/42"))
+            .respond_with(ResponseTemplate::new(503).insert_header("Retry-After", "70")
+                .set_body_json(serde_json::json!({"error": true, "code": 12345, "message": "temporary test-key"})))
+            .expect(1).mount(&mock).await;
+        let uri = mock.uri();
+        let read = dispatch_cli(
+            Some(&config),
+            &[
+                "bzr",
+                "--output",
+                output,
+                "--api",
+                "rest",
+                "--server-url",
+                &uri,
+                "bug",
+                "view",
+                "42",
+            ],
+        )
+        .await
+        .unwrap_err();
+        let write = dispatch_cli(
+            Some(&config),
+            &[
+                "bzr",
+                "--output",
+                output,
+                "bug",
+                "update",
+                "42",
+                "--summary",
+                "fixture",
+            ],
+        )
+        .await
+        .unwrap_err();
+        for (error, safe) in [(read, true), (write, false)] {
+            let detail = error.structured_detail();
+            assert_eq!(error.exit_code(), 4, "safe={safe}: {error}");
+            assert_eq!(detail["transient"], true);
+            assert_eq!(detail["retryable"], safe);
+            assert_eq!(detail["retry_after_secs"], 70);
+            assert_eq!(detail["status"], 503);
+            assert!(!error.to_string().contains("test-key"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn recovery_dispatch_keeps_url_and_saved_queries_non_retryable() {
+    for output in ["json", "ndjson"] {
+        let (mock, _tmp, config) = setup_isolated_env().await;
+        let mut saved = bzr::test_helpers::load_config_at(&config);
+        let mut simple = bzr::types::SavedQuery::default();
+        simple.product.push("Widget".into());
+        let mut opaque = simple.clone();
+        opaque
+            .raw_params
+            .push(("extension_filter".into(), "fixture".into()));
+        saved.queries.insert("simple".into(), simple);
+        saved.queries.insert("opaque".into(), opaque);
+        std::fs::write(&config, toml::to_string(&saved).unwrap()).unwrap();
+        Mock::given(method("GET"))
+            .and(path("/rest/version"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"version": "5.2.0"})),
+            )
+            .mount(&mock)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .respond_with(ResponseTemplate::new(503).set_body_string("temporary refusal"))
+            .expect(5)
+            .mount(&mock)
+            .await;
+        let uri = mock.uri();
+        let opaque_url = format!("{uri}/buglist.cgi?extension_filter=fixture");
+        let simple_url = format!("{uri}/buglist.cgi?product=Widget");
+        let cases: &[(&str, &[&str], bool)] = &[
+            (
+                "opaque URL",
+                &["bug", "search", "--from-url", &opaque_url],
+                false,
+            ),
+            (
+                "simple URL",
+                &["bug", "search", "--from-url", &simple_url],
+                false,
+            ),
+            ("opaque saved query", &["query", "run", "opaque"], false),
+            ("simple saved query", &["query", "run", "simple"], false),
+            ("direct search", &["bug", "search", "term"], true),
+        ];
+        let mut failures = Vec::new();
+        for (label, command, safe) in cases {
+            let mut args = vec![
+                "bzr",
+                "--output",
+                output,
+                "--api",
+                "rest",
+                "--server-url",
+                &uri,
+            ];
+            args.extend_from_slice(command);
+            let error = dispatch_cli(Some(&config), &args).await.unwrap_err();
+            failures.push((label, safe, error));
+        }
+        for (label, safe, error) in failures {
+            assert_eq!(error.exit_code(), 5, "{label}: {error}");
+            let detail = error.structured_detail();
+            assert_eq!(detail["status"], 503, "{label}");
+            assert_eq!(detail["transient"], true, "{label}");
+            assert_eq!(detail["retryable"], *safe, "{label}");
         }
     }
 }

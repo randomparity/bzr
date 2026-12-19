@@ -102,9 +102,12 @@ pub(crate) async fn read_refused_body(
     operation: &str,
 ) -> crate::error::Result<String> {
     let status = response.status();
+    let delay = retry_after_secs(&response);
     read_body_bounded(response, operation)
         .await
-        .map_err(|error| refused_body_read_error(status, error))
+        .map_err(|error| {
+            refused_body_read_error(status, error).with_http_response(status.as_u16(), delay, None)
+        })
 }
 
 /// Classify a failed body read on a response that already carried a refusal
@@ -130,11 +133,13 @@ fn refused_body_read_error(
             status: Some(status.as_u16()),
         },
         BodyReadError::Transport(e) => {
+            let kind = crate::error::HttpErrorKind::from_error(&e);
             let body = format!("<failed to read response body: {e}>");
             crate::error::BzrError::HttpStatus {
                 status: status.as_u16(),
                 body: diagnostic_body_preview(&body),
             }
+            .with_http_response(status.as_u16(), None, Some(kind))
         }
     }
 }
@@ -192,6 +197,19 @@ pub(crate) fn should_retry_transport(err: &reqwest::Error, safe: bool) -> bool {
 /// than pulling in a date-parsing dependency for it.
 pub(crate) fn parse_retry_after(value: &str) -> Option<Duration> {
     value.trim().parse::<u64>().ok().map(Duration::from_secs)
+}
+
+/// Supported Retry-After guidance, independent of the automatic backoff cap.
+pub(crate) fn retry_after_secs(response: &reqwest::Response) -> Option<u64> {
+    if response.status().as_u16() != 429 && response.status().as_u16() != 503 {
+        return None;
+    }
+    response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(parse_retry_after)
+        .map(|delay| delay.as_secs())
 }
 
 /// Return the longest prefix at or below `max_bytes` without splitting UTF-8.

@@ -185,8 +185,14 @@ const TLS_FIXTURE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 
 /// Build a loopback TLS server config and the SHA-256 pin of its certificate.
 fn self_signed_tls_server_config() -> (std::sync::Arc<rustls::ServerConfig>, String) {
-    let rcgen::CertifiedKey { cert, signing_key } =
-        rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
+    let mut params = rcgen::CertificateParams::new(vec!["127.0.0.1".to_owned()]).unwrap();
+    // Avoid TLS keywords in the issuer so pin tests cannot pass by keyword matching.
+    params.distinguished_name = rcgen::DistinguishedName::new();
+    params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, "Test CA");
+    let signing_key = rcgen::KeyPair::generate().unwrap();
+    let cert = params.self_signed(&signing_key).unwrap();
     let pin = crate::tls::fingerprint::compute_fingerprint(cert.der().as_ref());
     let key = rustls::pki_types::PrivatePkcs8KeyDer::from(signing_key.serialize_der());
     let config = rustls::ServerConfig::builder_with_provider(crate::tls::default_provider())
@@ -441,4 +447,60 @@ async fn rest_identifier_rejection_happens_before_any_resource_request() {
     }
 
     assert!(mock.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn recovery_tls_pin_and_issuer_refusals_keep_false_flags() {
+    use crate::error::DispatchError;
+    use base64::Engine as _;
+
+    let (server_config, _) = self_signed_tls_server_config();
+    let fixture = TlsFixture::spawn(server_config, 4);
+    let mut failures = Vec::new();
+    for (marker, issuer) in [
+        ("PIN_MISMATCH", None),
+        (
+            "ISSUER_CHANGED",
+            Some(base64::engine::general_purpose::STANDARD.encode(b"pinned issuer DER")),
+        ),
+    ] {
+        let client = BugzillaClient::new(BugzillaClientConfig {
+            base_url: &fixture.url,
+            credential: None,
+            token: None,
+            auth_method: None,
+            api_mode: ApiMode::Rest,
+            email_hint: None,
+            server_name: "pin fixture",
+            tls_config: &crate::tls::TlsConfig {
+                pin_sha256: Some(crate::tls::fingerprint::compute_fingerprint(
+                    b"different pin",
+                )),
+                pin_issuer_der: issuer,
+                ..Default::default()
+            },
+            request_timeout: TLS_FIXTURE_TIMEOUT,
+            retry_max: 0,
+        })
+        .unwrap();
+        for http in [&client.http, &client.strict_http] {
+            failures.push((marker, http.get(&fixture.url).send().await));
+        }
+    }
+    let server_results = fixture.finish();
+    assert_eq!(server_results.len(), 4);
+    assert!(server_results.iter().all(std::result::Result::is_err));
+    for (marker, result) in failures {
+        let error = result.unwrap_err();
+        assert!(error.is_connect());
+        assert!(crate::error::format_error_chain(&error).contains(marker));
+        let error = BzrError::Http(error);
+        assert_eq!(error.exit_code(), 5);
+        assert_eq!(error.error_type(), "http");
+        assert!(error.is_transport_failure());
+        let detail = DispatchError::from_operation(error, true).structured_detail();
+        assert_eq!(detail["kind"], "connect");
+        assert_eq!(detail["transient"], false, "{marker}");
+        assert_eq!(detail["retryable"], false, "{marker}");
+    }
 }

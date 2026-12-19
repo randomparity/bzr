@@ -251,10 +251,10 @@ async fn token_server_rejects_xmlrpc_override_before_network() {
     let result =
         super::connect_and_configure(&ctx_at(&config_path, Some(crate::types::ApiMode::XmlRpc)))
             .await;
-    assert!(matches!(
-        result,
-        Err(BzrError::Config(ref message)) if message.contains("REST only")
-    ));
+    assert!(
+        matches!(result.as_ref().map_err(BzrError::underlying), Err(BzrError::Config(ref message)) if message.contains("REST only")
+        )
+    );
 }
 
 #[tokio::test]
@@ -1035,7 +1035,7 @@ async fn rest_alternate_connection_policy_respects_pins_and_base_routes() {
             assert!(result.unwrap().is_empty());
         } else {
             assert!(matches!(
-                result,
+                result.as_ref().map_err(BzrError::underlying),
                 Err(BzrError::HttpStatus { status: 401, .. })
             ));
         }

@@ -568,7 +568,7 @@ async fn get_comments_since_rejects_a_mismatched_bugs_key() {
     let client = test_client(&mock.uri());
     let err = client.get_comments_since(44, None).await.unwrap_err();
     assert!(
-        matches!(&err, crate::error::BzrError::NotFound { resource, id }
+        matches!(err.underlying(), crate::error::BzrError::NotFound { resource, id }
             if *resource == "bug" && id == "44"),
         "expected NotFound for bug 44, got: {err:?}"
     );
@@ -608,7 +608,7 @@ async fn get_comments_since_unknown_envelope_stays_a_parse_error() {
     let client = test_client(&mock.uri());
     let err = client.get_comments_since(42, None).await.unwrap_err();
     assert!(
-        matches!(&err, crate::error::BzrError::Deserialize(_)),
+        matches!(err.underlying(), crate::error::BzrError::Deserialize(_)),
         "an unrecognised envelope must not be masked as NotFound, got: {err:?}"
     );
 }
@@ -645,7 +645,7 @@ async fn get_comments_since_non_object_bugs_stays_a_parse_error() {
         let client = test_client(&mock.uri());
         let err = client.get_comments_since(42, None).await.unwrap_err();
         assert!(
-            matches!(&err, crate::error::BzrError::Deserialize(_)),
+            matches!(err.underlying(), crate::error::BzrError::Deserialize(_)),
             "a malformed `bugs` value must not be masked as NotFound ({body}): {err:?}"
         );
     }
@@ -678,7 +678,7 @@ async fn get_comments_since_other_keyed_bugs_map_does_not_fall_back_to_flat() {
     let client = test_client(&mock.uri());
     let err = client.get_comments_since(42, None).await.unwrap_err();
     assert!(
-        matches!(&err, crate::error::BzrError::NotFound { resource, id }
+        matches!(err.underlying(), crate::error::BzrError::NotFound { resource, id }
             if *resource == "bug" && id == "42"),
         "expected NotFound rather than another bug's or the flat array's records: {err:?}"
     );
@@ -710,7 +710,7 @@ async fn rest_alternate_route_identity_requires_a_comment_tag_selector() {
             assert_eq!(result.unwrap(), ["reviewed"]);
         } else {
             assert!(matches!(
-                result,
+                result.as_ref().map_err(crate::error::BzrError::underlying),
                 Err(crate::error::BzrError::HttpStatus { status: 401, .. })
             ));
         }
@@ -726,12 +726,12 @@ async fn search_comment_tags_rejects_dot_segments_without_a_request() {
             crate::client::test_helpers::test_client_with_rest_alternate(&mock.uri()),
         ] {
             let result = client.search_comment_tags(query).await;
-            assert!(matches!(
-                result,
-                Err(crate::error::BzrError::InputValidation {
-                    field: Some(ref field), value: Some(ref value), ..
-                }) if field == "comment tag" && value == query
-            ));
+            assert!(
+                matches!(result.as_ref().map_err(crate::error::BzrError::underlying), Err(crate::error::BzrError::InputValidation {
+                        field: Some(ref field), value: Some(ref value), ..
+                    }) if field == "comment tag" && value == query
+                )
+            );
             assert!(mock.received_requests().await.unwrap().is_empty());
         }
     }

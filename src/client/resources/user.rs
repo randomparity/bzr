@@ -101,7 +101,12 @@ impl BugzillaClient {
         let resp = self.send_read(req).await;
         match resp {
             Ok(r) => self.parse_json(r).await,
-            Err(BzrError::Api { code: 32614, .. } | BzrError::HttpStatus { status: 404, .. }) => {
+            Err(mut error) => {
+                let (BzrError::Api { code: 32614, .. } | BzrError::HttpStatus { status: 404, .. }) =
+                    error.underlying()
+                else {
+                    return Err(error);
+                };
                 // /rest/whoami is absent on Bugzilla 5.0/5.2. It may surface as
                 // API error 32614 (JSON response) or raw HTTP 404 (non-JSON server).
                 // Fall back to looking up the user by email if available.
@@ -109,13 +114,13 @@ impl BugzillaClient {
                 if let Some(email) = &self.email_hint {
                     self.whoami_via_user_lookup(email).await
                 } else {
-                    Err(BzrError::Api {
+                    *error.underlying_mut() = BzrError::Api {
                         code: 32614,
                         message: "Bugzilla 5.3+/BMO-derived servers use native whoami; this Bugzilla 5.0/5.2 server needs an email-backed fallback. Configure a named server by rerunning its complete `bzr config set-server <name> --url <url> --email <email> ...` command, preserving its existing options; or add `--server-email` to an inline `--server-url` invocation".into(),
-                    })
+                    };
+                    Err(error)
                 }
             }
-            Err(e) => Err(e),
         }
     }
 

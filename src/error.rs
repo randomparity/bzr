@@ -1,10 +1,79 @@
 use std::fmt;
 
+pub(crate) mod recovery;
+
+/// Typed HTTP failure evidence, independent of replay safety.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HttpErrorKind {
+    Timeout,
+    Connect,
+    Request,
+}
+
+impl HttpErrorKind {
+    pub(crate) fn from_error(error: &reqwest::Error) -> Self {
+        if error.is_timeout() {
+            Self::Timeout
+        } else if error.is_connect() {
+            Self::Connect
+        } else {
+            Self::Request
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Timeout => "timeout",
+            Self::Connect => "connect",
+            Self::Request => "request",
+        }
+    }
+}
+
+/// Why a decoded XML-RPC fault has no actual integer code.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FaultCodeStatus {
+    Missing,
+    Malformed,
+}
+
+impl FaultCodeStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Missing => "missing",
+            Self::Malformed => "malformed",
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum BzrError {
     #[error("HTTP request failed: {}", format_http_error(.0))]
     Http(#[from] reqwest::Error),
+
+    /// HTTP evidence around the existing classified failure.
+    #[error("{source}")]
+    HttpResponse {
+        source: Box<BzrError>,
+        status: u16,
+        retry_after_secs: Option<u64>,
+        kind: Option<HttpErrorKind>,
+    },
+
+    /// A decoded fault retains the historical serialized code -1, with explicit state.
+    #[error("Bugzilla API error: {} (code -1)", crate::bugzilla_auth::redact_api_key(.message))]
+    XmlRpcFault {
+        message: String,
+        code_status: FaultCodeStatus,
+    },
+
+    /// Preserve the Hybrid diagnostic and policy identity, with final-leg recovery evidence.
+    #[error("XML-RPC error: {}", crate::bugzilla_auth::redact_api_key(.message))]
+    XmlRpcFallback {
+        message: String,
+        source: Box<BzrError>,
+    },
 
     #[error("Config error: {0}")]
     Config(String),
@@ -43,8 +112,8 @@ pub enum BzrError {
     /// on [`Self::is_transport_failure`] do not answer a refusal by re-fetching
     /// the same oversized body over the other protocol. `server_extensions`
     /// falls back on a bare `Err` by ADR-0052's design and is unaffected by
-    /// that classification; if both its legs oversize, the refusal is remapped
-    /// to [`Self::XmlRpc`] and only the message survives.
+    /// that classification. If both legs oversize, [`Self::XmlRpcFallback`]
+    /// keeps its existing API category while retaining the final refusal's detail.
     ///
     /// The message names the limit, the operation, and the HTTP status when one
     /// is known, and carries no body bytes and no URL, so nothing the server
@@ -142,16 +211,27 @@ pub struct DispatchError {
 
 impl From<BzrError> for DispatchError {
     fn from(error: BzrError) -> Self {
-        Self {
-            message: error.to_string(),
-            exit_code: error.exit_code(),
-            error_type: error.error_type(),
-            detail: error.structured_detail(),
-        }
+        Self::from_operation(error, false)
     }
 }
 
 impl DispatchError {
+    pub(crate) fn from_operation(error: BzrError, replay_safe: bool) -> Self {
+        let mut detail = error.structured_detail();
+        detail.insert(
+            "retryable".into(),
+            (error.is_transient() && replay_safe).into(),
+        );
+        let captured = Self {
+            message: error.to_string(),
+            exit_code: error.exit_code(),
+            error_type: error.error_type(),
+            detail,
+        };
+        drop(error);
+        captured
+    }
+
     /// The process exit code associated with this failure.
     pub fn exit_code(&self) -> i32 {
         self.exit_code
@@ -309,13 +389,16 @@ impl BzrError {
         }
     }
 
-    /// Returns `true` for transport-level failures that may succeed on retry
-    /// via a different protocol (e.g. XML-RPC fallback in Hybrid mode).
-    /// Domain errors like `Auth`, `NotFound`, and `Config` are not retriable.
+    /// Whether existing Hybrid policy permits a fallback to another protocol.
+    /// Domain causes such as `Auth`, `NotFound` and `Config` stay false even when
+    /// HTTP context supplies transient evidence for whole-command recovery.
     pub fn is_transport_failure(&self) -> bool {
         matches!(
-            self,
-            BzrError::Http(_) | BzrError::HttpStatus { .. } | BzrError::XmlRpc(_)
+            self.underlying(),
+            BzrError::Http(_)
+                | BzrError::HttpStatus { .. }
+                | BzrError::XmlRpc(_)
+                | BzrError::XmlRpcFallback { .. }
         )
     }
 
@@ -324,7 +407,7 @@ impl BzrError {
     /// many). Session-level failures (transport, auth, security,
     /// uncategorized server faults) always bail.
     pub fn is_permissive_bug_view_error(&self) -> bool {
-        match self {
+        match self.underlying() {
             BzrError::NotFound { .. } => true,
             BzrError::Api { code, .. } => BUG_GET_PER_RESOURCE_CODES.contains(code),
             _ => false,
@@ -332,11 +415,15 @@ impl BzrError {
     }
 
     pub fn exit_code(&self) -> i32 {
-        match self {
+        match self.underlying() {
             BzrError::Config(_) | BzrError::TomlParse(_) | BzrError::TomlSerialize(_) => {
                 EXIT_CODE_CONFIG
             }
-            BzrError::Api { .. } | BzrError::XmlRpc(_) => EXIT_CODE_API,
+            BzrError::Api { .. }
+            | BzrError::XmlRpc(_)
+            | BzrError::XmlRpcFault { .. }
+            | BzrError::XmlRpcFallback { .. } => EXIT_CODE_API,
+            BzrError::HttpResponse { source, .. } => source.exit_code(),
             BzrError::Http(_) | BzrError::HttpStatus { .. } => EXIT_CODE_HTTP,
             BzrError::Io(_) => EXIT_CODE_IO,
             BzrError::NotFound { .. } => EXIT_CODE_NOT_FOUND,
@@ -354,11 +441,15 @@ impl BzrError {
     }
 
     pub fn error_type(&self) -> &'static str {
-        match self {
+        match self.underlying() {
             BzrError::Config(_) | BzrError::TomlParse(_) | BzrError::TomlSerialize(_) => {
                 ERROR_TYPE_CONFIG
             }
-            BzrError::Api { .. } | BzrError::XmlRpc(_) => ERROR_TYPE_API,
+            BzrError::Api { .. }
+            | BzrError::XmlRpc(_)
+            | BzrError::XmlRpcFault { .. }
+            | BzrError::XmlRpcFallback { .. } => ERROR_TYPE_API,
+            BzrError::HttpResponse { source, .. } => source.error_type(),
             BzrError::Http(_) | BzrError::HttpStatus { .. } => ERROR_TYPE_HTTP,
             BzrError::Io(_) => ERROR_TYPE_IO,
             BzrError::NotFound { .. } => ERROR_TYPE_NOT_FOUND,
@@ -380,13 +471,40 @@ impl BzrError {
     ///
     /// Lets an agent branch on the offending field, the not-found identifier, or
     /// the mid-air-collision retry tokens instead of pattern-matching `message`.
-    /// Returns an empty map for variants with no machine-useful detail. Every key
-    /// is additive and OPTIONAL in `schemas/error.json`; this method must never
+    /// Includes `transient` and conservative `retryable: false` guidance. Dispatch
+    /// alone can supply whole-command replay proof. These additive detail keys
+    /// are OPTIONAL in `schemas/error.json`; this method must never
     /// emit the reserved `type` / `message` / `exit_code` keys (the formatter
     /// writes those last). `BatchPartialFailure` reports only summary counts — the
     /// per-element `failed[]` array is published on stdout in the command's result
     /// body (see ADR-0014), not duplicated here.
     pub fn structured_detail(&self) -> serde_json::Map<String, serde_json::Value> {
+        let mut map =
+            if let Self::HttpResponse { source, .. } | Self::XmlRpcFallback { source, .. } = self {
+                source.structured_detail()
+            } else {
+                self.variant_detail()
+            };
+        if let Self::HttpResponse {
+            status,
+            retry_after_secs,
+            ..
+        } = self
+        {
+            map.insert("status".into(), (*status).into());
+            if let Some(seconds) = retry_after_secs.filter(|_| *status == 429 || *status == 503) {
+                map.insert("retry_after_secs".into(), seconds.into());
+            }
+        }
+        if let Some(kind) = self.http_kind() {
+            map.insert("kind".into(), kind.as_str().into());
+        }
+        map.insert("transient".into(), self.is_transient().into());
+        map.insert("retryable".into(), false.into());
+        map
+    }
+
+    fn variant_detail(&self) -> serde_json::Map<String, serde_json::Value> {
         use serde_json::Value;
         let mut map = serde_json::Map::new();
         match self {
@@ -442,19 +560,22 @@ impl BzrError {
                 server,
                 expected,
                 actual,
+            }
+            | BzrError::IssuerChanged {
+                server,
+                expected_issuer: expected,
+                actual_issuer: actual,
             } => {
                 map.insert("server".into(), Value::from(server.clone()));
                 map.insert("expected".into(), Value::from(expected.clone()));
                 map.insert("actual".into(), Value::from(actual.clone()));
             }
-            BzrError::IssuerChanged {
-                server,
-                expected_issuer,
-                actual_issuer,
-            } => {
-                map.insert("server".into(), Value::from(server.clone()));
-                map.insert("expected".into(), Value::from(expected_issuer.clone()));
-                map.insert("actual".into(), Value::from(actual_issuer.clone()));
+            BzrError::XmlRpcFault { code_status, .. } => {
+                map.insert("api_code".into(), (-1).into());
+                map.insert("api_code_status".into(), code_status.as_str().into());
+            }
+            BzrError::HttpResponse { source, .. } | BzrError::XmlRpcFallback { source, .. } => {
+                return source.variant_detail();
             }
             BzrError::Config(_)
             | BzrError::Http(_)

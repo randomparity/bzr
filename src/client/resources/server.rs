@@ -73,16 +73,17 @@ impl BugzillaClient {
                     // trace event; a `--json` consumer reads the error body and
                     // never the trace, so without this it would see only an
                     // XML-RPC failure on a REST-first connection and reasonably
-                    // conclude bzr never tried REST. The variant reflects the
-                    // final attempt; the message carries both.
+                    // conclude bzr never tried REST. Keep the API category and
+                    // both diagnostics; recovery detail follows the final attempt.
                     self.xmlrpc_client()
                         .server_extensions()
                         .await
-                        .map_err(|xmlrpc_err| {
-                            BzrError::XmlRpc(format!(
+                        .map_err(|xmlrpc_err| BzrError::XmlRpcFallback {
+                            message: format!(
                                 "REST probe failed ({rest_err}); \
                                  XML-RPC probe also failed ({xmlrpc_err})"
-                            ))
+                            ),
+                            source: Box::new(xmlrpc_err),
                         })
                 }
                 ok => ok,
