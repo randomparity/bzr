@@ -59,6 +59,78 @@ fi
 
 # ── Test lifecycle ───────────────────────────────────────────────────
 
+# Batch context survives malformed captures; projection resets it for every producer.
+_attachment_batch_requested() {
+    local argument command='' positional=0
+    while [[ $# -gt 0 ]]; do
+        argument=$1
+        shift
+        case "$argument" in
+        --bug|--bug=*)
+            if [[ $command == download ]]; then return 0; fi
+            continue
+            ;;
+        --server|--server-url|--server-api-key-env|--server-email|\
+        --server-tls-ca-cert|--server-tls-pin-sha256|--output|--config|\
+        --api|--timeout|--retry|--progress|--out-dir|--out|-o)
+            # A failed CLI invocation can end with a valued option but no value.
+            shift "$(( $# > 0 ))"
+            continue
+            ;;
+        -*)
+            # Only -v and -y can precede the value-taking -o in a short cluster.
+            if [[ $argument =~ ^-[vy]*o$ ]]; then shift "$(( $# > 0 ))"; fi
+            continue
+            ;;
+        esac
+        case "$command:$argument" in
+        :attachment|attachment:download) command=$argument ;;
+        download:*)
+            if [[ $argument =~ ^[+]?[0-9]+$ ]]; then positional=$((positional + 1)); fi
+            ;;
+        *) return 1 ;;
+        esac
+    done
+    [[ $command == download && $positional -gt 1 ]]
+}
+
+_render_attachment_batch_failure() {
+    local summary line
+    # Emit only literal categories and bounded decimal IDs, never source error text.
+    if summary=$(jq -ers '
+        def identifier:
+            if type == "number" and (tostring | test("^[0-9]{1,20}$"))
+            then tostring else "unknown" end;
+        def category:
+            if type != "string" then "transfer failed"
+            else ascii_downcase |
+                if test("timed out|timeout") then "timeout"
+                elif test("not found|does not exist") then "not found"
+                elif test("permission denied|access denied|unauthorized|forbidden")
+                    then "access denied"
+                elif test("failed to write|failed to create|i/o error|no space left")
+                    then "I/O failure"
+                else "transfer failed" end
+            end;
+        if length != 1 then error("capture") else .[0] end |
+        if type != "object" then error("capture") else . end |
+        if (.bug_results | type) != "array" or (.attachment_results | type) != "array"
+            then error("capture") else . end |
+        [(.bug_results[] | select(type == "object") | select(.status == "error") |
+            "bug " + (.bug_id | identifier) + ": " + (.error | category)),
+         (.attachment_results[] | select(type == "object") | select(.status == "error") |
+            "attachment " + (.attachment_id | identifier) + ": " + (.error | category))] |
+        if length == 0 then error("capture") else . end |
+        .[:5][] , (if length > 5 then
+            "\(length - 5) additional failures omitted" else empty end)
+    ' "$BZR_STDOUT" 2>/dev/null); then
+        while IFS= read -r line; do printf '    %s\n' "$line"; done <<<"$summary"
+    else
+        printf '    attachment batch: details unavailable\n'
+    fi
+    return 0
+}
+
 _render_test_result() {
     if [[ $TEST_RESULT_PENDING -eq 0 ]]; then
         return 0
@@ -70,15 +142,18 @@ _render_test_result() {
         ;;
     FAIL)
         printf '%bFAIL%b' "$RED" "$RESET"
-        if [[ -n "$LAST_TEST_REASON" ]]; then
+        if [[ -n "$LAST_TEST_REASON" &&
+            ( $BZR_ATTACHMENT_BATCH -eq 0 || $LAST_TEST_SHOW_CAPTURE -eq 0 ) ]]; then
             printf '  (%s)' "$LAST_TEST_REASON"
         fi
         printf '\n'
         if [[ $LAST_TEST_SHOW_CAPTURE -eq 1 ]]; then
-            if [[ -f "$BZR_STDOUT" ]]; then
+            if [[ $BZR_ATTACHMENT_BATCH -eq 1 ]]; then
+                _render_attachment_batch_failure
+            elif [[ -f "$BZR_STDOUT" ]]; then
                 echo "    stdout: $(head -5 "$BZR_STDOUT")"
             fi
-            if [[ -f "$BZR_STDERR" ]]; then
+            if [[ $BZR_ATTACHMENT_BATCH -eq 0 && -f "$BZR_STDERR" ]]; then
                 echo "    stderr: $(head -5 "$BZR_STDERR")"
             fi
         fi
@@ -220,6 +295,7 @@ BZR_STDERR=$(mktemp /tmp/bzr-func-stderr.XXXXXX)
 # Lazily create this host-only sibling when a host proxy actually starts.
 PROXY_LOG_DIR="$BZR_STDERR.proxy"
 BZR_EXIT=0
+BZR_ATTACHMENT_BATCH=0
 # Read by comparison phases after observe_bzr_transport returns.
 # shellcheck disable=SC2034
 BZR_TRANSPORT=""
@@ -280,6 +356,7 @@ trap '_cleanup_tmpfiles || echo "WARNING: could not release functional capture f
 # completion scripts, NDJSON, raw download bytes, table text) is copied through
 # verbatim. $BZR_STDOUT_RAW always keeps the literal bytes for envelope checks.
 _project_envelope() {
+    BZR_ATTACHMENT_BATCH=0
     if [[ -f $BZR_STDOUT_RAW && -r $BZR_STDOUT_RAW && ! -s $BZR_STDOUT_RAW ]]; then
         : >"$BZR_STDOUT"
     elif jq -e 'type=="object" and has("schema_version") and has("data")' \
@@ -296,6 +373,7 @@ run_bzr() {
     BZR_EXIT=$?
     set -e
     _project_envelope
+    if _attachment_batch_requested "$@"; then BZR_ATTACHMENT_BATCH=1; fi
     return 0
 }
 
