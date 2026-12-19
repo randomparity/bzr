@@ -92,6 +92,25 @@ Do not edit tests/functional/phases/08b-bugs-paging.sh or #1390 transport, fixtu
 - Covered elsewhere: #1372 batch per-item recovery; #1370 retry/HTTP/XML-RPC metadata;
   #1390 transport/paging integration and fixtures; existing schema drift guardrails.
 
+## Threat model
+
+1. **Boundary inventory.** No entry point is added. Existing CLI arguments, JSON/stdin
+   and file content cross into validators; newly attributed failures enrich the existing
+   machine-error output boundary with its optional field name.
+2. **Actor model.** Local operators and script callers control arguments and input documents;
+   those values are untrusted data. Bugzilla controls server-returned status names. Trust the
+   command's static flag/member identifiers and existing caller overlay rules, not input text.
+3. **Control per boundary.** Retain existing validation, authorization and ordering. At the
+   input/output boundary, use known identifiers with new value metadata omitted. Shared
+   callers retain explicit source context before consuming it; JSON/URL/saved callers correct
+   new attribution using existing arguments, leaving ambiguous and implicit sources generic.
+   Preserve existing structured fields and error categories. Existing serde JSON serialization,
+   schema checks, sibling tests, source/override matrices and negative-control mutation checks
+   verify the specified output controls. Existing message interpolation follows D123.
+4. **Explicitly out of scope.** The Failure model's existing accepted classes and owned
+   coverage apply: pre-existing message/value rendering, #1372 batch recovery and #1370/#1390
+   transport policy. This metadata change supplies no new authorization or transport policy.
+
 ## Validation and delivery
 
 Use sibling tests for direct validators and dispatch/integration cases for serialized envelopes.
