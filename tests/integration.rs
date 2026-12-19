@@ -3891,6 +3891,12 @@ async fn validation_field_json_machine_formats() {
     let (_mock, root, config) = setup_isolated_env().await;
     let input = root.path().join("validation.json");
     let cases: &[(&[&str], &str, Option<&str>)] = &[
+        (&["component", "create"], "[]", Some("--from-json")),
+        (
+            &["component", "create"],
+            r#"{"product":"P","name":"C","description":"D"}"#,
+            Some("default_assignee"),
+        ),
         (&["bug", "create"], "[]", Some("--from-json")),
         (&["bug", "update"], "[]", Some("--from-json")),
         (&["bug", "update"], "[{\"summary\":\"x\"}]", Some("id")),
