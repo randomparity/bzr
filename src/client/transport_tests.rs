@@ -1227,8 +1227,12 @@ async fn initial_auth_code_selects_alternate_only_for_authentication_errors() {
         if alternate {
             assert_eq!(result.unwrap()["ok"], true);
         } else {
+            let error = result.unwrap_err();
+            let detail = error.structured_detail();
+            assert_eq!(detail["status"], 401);
+            assert_eq!(detail["kind"], "request");
             assert!(
-                matches!(result.as_ref().map_err(BzrError::underlying), Err(BzrError::Api { code: actual, message })
+                matches!(error.underlying(), BzrError::Api { code: actual, message }
                 if *actual == code && message == "first")
             );
         }

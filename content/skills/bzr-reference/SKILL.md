@@ -146,15 +146,20 @@ rather than any list written in prose.
 
 Under `--json` / `--output ndjson` a failure writes an `error` object to
 **stderr** (stdout stays clean) and exits non-zero. Detect failure by exit code,
-then read `error.type`, then read the keys that type carries. Never grep the
+then read `error.type` for the category-specific details below. Never grep the
 message: it is server-supplied and changes between deployments.
 
-| `type` | exit | keys beyond `type`/`message`/`exit_code` |
+Optional HTTP context is independent of category: a received response may add `status`, `kind`
+and `retry_after_secs`, including on `auth`, `data_integrity` and `response_too_large` errors.
+`retry_after_secs` carries numeric seconds only on HTTP 429/503. Read this context alongside the
+universal recovery booleans, regardless of the category-specific details.
+
+| `type` | exit | category-specific details |
 |---|---|---|
 | `usage` | 2 | — |
 | `not_found` | 2 | `resource`, `identifier` |
 | `config` | 3 | — |
-| `api` | 4 | `api_code`, decoded `api_code_status`; HTTP context may add `status`, `kind`, `retry_after_secs` |
+| `api` | 4 | `api_code`, decoded `api_code_status` |
 | `http` | 5 | `status`, `kind`, optional `retry_after_secs` |
 | `io` | 6 | — |
 | `input` | 7 | `field`, `value` |
@@ -166,7 +171,7 @@ message: it is server-supplied and changes between deployments.
 | `tls` | 13 | `server`, `expected`, `actual` (pin mismatch or issuer change) |
 | `collision` | 14 | `bug_id`, `last_change_time`, `if_match_token` |
 | `unsupported_server_capability` | 15 | `capability`, `capability_status` (`absent` = the server answered and lacks it; `undetermined` = the probe was inconclusive; consult `retryable`) |
-| `response_too_large` | 16 | `operation`, `limit_bytes`, and `status` when the refused response carried an error status |
+| `response_too_large` | 16 | `operation`, `limit_bytes` |
 
 Errors also carry `transient` and `retryable` booleans. A temporary failure is not proof of safe
 whole-command replay. `retryable` requires both; unknowns, writes, saves, downloads, browser
