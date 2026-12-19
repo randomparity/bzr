@@ -510,6 +510,10 @@ SH
     [{attachment_id:777,bug_id:99,status:"error",error:"request timed out SENSITIVE"}])}}' \
     >"$BATCH_CAPTURE"
   batch_case late 'attachment 777: timeout' attachment download 1 777
+  batch_case joined-value 'attachment 777: timeout' \
+    attachment download --out-dir=MARKER:--out 1 777
+  batch_case separate-value 'attachment 777: timeout' \
+    attachment download --out-dir MARKER:--out 1 777
   for assertion_mode in ordinary compare signed; do
     TEST_ID_PREFIX=''
     if [[ $assertion_mode == compare ]]; then TEST_ID_PREFIX=compare; fi
@@ -588,13 +592,16 @@ SH
   test_begin ordinary ordinary >"$workspace/batch.report"
   test_fail ordinary >>"$workspace/batch.report"
   grep -Fq 'stdout: ordinary' "$workspace/batch.report"
-  for single_args in implicit explicit signed-single numeric-option raw unrelated; do
+  for single_args in implicit explicit signed-single numeric-option \
+    short-attached short-separate raw unrelated; do
     printf ordinary >"$BATCH_CAPTURE"
     case "$single_args" in
     implicit) run_bzr attachment download 777 ;;
     explicit) run_bzr attachment download 777 --out result ;;
     signed-single) run_bzr attachment download +777 ;;
     numeric-option) run_bzr attachment download 777 --timeout 10 ;;
+    short-attached) run_bzr attachment download 777 -vo123 ;;
+    short-separate) run_bzr attachment download 777 -vo 123 ;;
     raw) run_bzr_raw attachment download 1 2 ;;
     unrelated)
       run_bzr bug create --product FuncTestProd --component Backend \

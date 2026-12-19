@@ -65,15 +65,25 @@ _attachment_batch_requested() {
     while [[ $# -gt 0 ]]; do
         argument=$1
         shift
-        case "$command:$argument" in
-        download:--bug|download:--bug=*) return 0 ;;
-        *:--server|*:--server-url|*:--server-api-key-env|*:--server-email|\
-        *:--server-tls-ca-cert|*:--server-tls-pin-sha256|*:--output|*:--config|\
-        *:--api|*:--timeout|*:--retry|*:--progress|*:--out-dir|*:--out|*:-o)
+        case "$argument" in
+        --bug|--bug=*)
+            if [[ $command == download ]]; then return 0; fi
+            continue
+            ;;
+        --server|--server-url|--server-api-key-env|--server-email|\
+        --server-tls-ca-cert|--server-tls-pin-sha256|--output|--config|\
+        --api|--timeout|--retry|--progress|--out-dir|--out|-o)
             # A failed CLI invocation can end with a valued option but no value.
             shift "$(( $# > 0 ))"
+            continue
             ;;
-        *:-*) ;;
+        -*)
+            # Only -v and -y can precede the value-taking -o in a short cluster.
+            if [[ $argument =~ ^-[vy]*o$ ]]; then shift "$(( $# > 0 ))"; fi
+            continue
+            ;;
+        esac
+        case "$command:$argument" in
         :attachment|attachment:download) command=$argument ;;
         download:*)
             if [[ $argument =~ ^[+]?[0-9]+$ ]]; then positional=$((positional + 1)); fi
