@@ -2,12 +2,13 @@
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
 # orchestrator preamble (constants, shared globals, cleanup trap).
 # Reads: BUG1, BUG3 (flag-requestee checks, which still reject before any
-# request); otherwise only the configured default server. Creates: none. CLI-parse invariants — these fail before any network,
-# so they are grouped here rather than scattered across server-dependent phases.
+# request); otherwise the configured default server and status catalog. Creates a local
+# invalid import document in FUNC_CONFIG_DIR; no server resources. Most checks reject
+# before network; status validation reads the real server catalog.
 # shellcheck shell=bash
 
 # ══════════════════════════════════════════════════════════════════════
-# Phase 17b: Argument validation (parse-level, no network)
+# Phase 17b: Argument validation
 # ══════════════════════════════════════════════════════════════════════
 echo "── Phase 17b: Argument validation ──────────────────────────"
 
@@ -339,6 +340,22 @@ _assert_validation_metadata() {
   if ! { assert_exit_code 7 && assert_stderr_json '.error.field' --api-key-command &&
     assert_stderr_json '.error | has("value")' false &&
     assert_stderr_not_contains synthetic-sensitive-argument; }; then return 1; fi
+
+  run_bzr_raw --output "$format" --server-url "$BZ_URL" field list \
+    --fields ',' --exclude-fields name,source
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' --exclude-fields &&
+    assert_stderr_json '.error | has("value")' false; }; then return 1; fi
+
+  run_bzr_raw --output "$format" --server-url "$BZ_URL" bug search \
+    --from-url "$BZ_URL/buglist.cgi?fields=synthetic_unknown" --fields ','
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' --from-url &&
+    assert_stderr_json '.error | has("value")' false; }; then return 1; fi
+
+  local import_fixture="$FUNC_CONFIG_DIR/validation-invalid-bugzillarc"
+  printf '%s\n' '[DEFAULT]' 'url=invalid' >"$import_fixture"
+  run_bzr_raw --output "$format" config import-bugzillarc --path "$import_fixture"
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' --path &&
+    assert_stderr_json '.error | has("value")' false; }; then return 1; fi
 
   run_bzr_raw --output "$format" bug tag "$BUG1"
   assert_exit_code 7 && assert_stderr_json '.error | has("field")' false

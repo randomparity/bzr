@@ -4308,3 +4308,43 @@ async fn validation_field_review_selected_document() {
         assert_eq!(std::fs::read_to_string(&config).unwrap(), "");
     }
 }
+
+#[tokio::test]
+async fn validation_field_review_shared_projection_cli() {
+    let root = tempfile::tempdir().unwrap();
+    let config = write_config_to(&root, "");
+    let cases: &[(&[&str], Option<&str>)] = &[
+        (
+            &["field", "list", "--exclude-fields", "name,source"],
+            Some("--exclude-fields"),
+        ),
+        (
+            &[
+                "field",
+                "list",
+                "--fields",
+                ",",
+                "--exclude-fields",
+                "name,source",
+            ],
+            Some("--exclude-fields"),
+        ),
+        (
+            &[
+                "field",
+                "list",
+                "--fields",
+                "name",
+                "--exclude-fields",
+                "name",
+            ],
+            None,
+        ),
+    ];
+    for format in ["json", "ndjson"] {
+        for (args, expected) in cases {
+            let output = validation_field_output(&config, format, args).await;
+            assert_eq!(validation_field_mismatch(&output, *expected, format), None);
+        }
+    }
+}

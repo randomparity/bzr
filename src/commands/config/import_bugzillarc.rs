@@ -80,7 +80,8 @@ fn resolve_selected_sections(
     let result = resolved_servers(sections).and_then(|imported| {
         if imported.is_empty() {
             return Err(BzrError::input(
-                "bugzillarc defines no URL to import; add DEFAULT.url or an explicit HTTP(S) URL section"
+                "bugzillarc defines no URL to import; \
+                 add DEFAULT.url or an explicit HTTP(S) URL section"
                     .into(),
             ));
         }

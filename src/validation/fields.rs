@@ -40,11 +40,13 @@ impl FieldProjection {
                 .collect(),
         };
         if effective.is_empty() {
-            return Err(BzrError::input(
-                "the field selection leaves no fields to emit; \
-             adjust --fields / --exclude-fields"
-                    .into(),
-            ));
+            let message = "the field selection leaves no fields to emit; \
+                           adjust --fields / --exclude-fields";
+            return Err(if include_set.is_none() && !exclude_set.is_empty() {
+                BzrError::input_field(message.into(), "--exclude-fields", None)
+            } else {
+                BzrError::input(message.into())
+            });
         }
         Ok(Self {
             include: include_set,

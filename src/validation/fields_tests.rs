@@ -198,3 +198,38 @@ fn would_drop_is_false_for_the_identity_projection() {
     let projection = FieldProjection::none();
     assert!(!projection.would_drop("bug_id"));
 }
+
+#[test]
+fn validation_field_review_shared_projection() {
+    let cases = [
+        (
+            None,
+            Some("id,name,description,is_active"),
+            KNOWN,
+            Some("--exclude-fields"),
+        ),
+        (
+            Some(" ,\t,"),
+            Some("id,name,description,is_active"),
+            KNOWN,
+            Some("--exclude-fields"),
+        ),
+        (Some("id"), Some("id"), KNOWN, None),
+        (None, None, &[][..], None),
+        (Some(","), Some(" ,"), &[][..], None),
+    ];
+    for (include, exclude, known, expected) in cases {
+        let error = FieldProjection::resolve(include, exclude, known).unwrap_err();
+        assert_eq!(error.exit_code(), 7);
+        assert_eq!(
+            error.to_string(),
+            "the field selection leaves no fields to emit; adjust --fields / --exclude-fields"
+        );
+        let detail = error.structured_detail();
+        assert_eq!(
+            detail.get("field").and_then(serde_json::Value::as_str),
+            expected
+        );
+        assert!(detail.get("value").is_none());
+    }
+}
