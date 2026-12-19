@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Operator Decisions 105–111; issue #1370, 2026-12-18.
+Accepted. Operator Decisions 105–111 and 119; issue #1370, 2026-12-18.
 
 ## Context
 
@@ -25,7 +25,9 @@ HttpStatus disposition and keep these types out of automatic retry decisions. No
 rule changes. XmlRpcFallback preserves the Hybrid combined diagnostic, API/exit 4/transport
 identity and non-permissive behavior; only recovery detail follows the owned final leg. Dispatch
 returns a redacted snapshot and drops the source. Replay proof requires a parsed HTTP(S) base
-without query or fragment, while preserving normal subpaths.
+without query or fragment, while preserving normal subpaths. All bug search --from-url and query
+run commands stay non-retryable, including simple queries: these forms can carry opaque parameters
+with unknown server semantics. Other proven reads remain eligible (Decision 119).
 Advance schema 4.0.3→4.0.4 under ADR 0007.
 
 ## Consequences
@@ -36,7 +38,8 @@ The embedded dependency collector accepts the documented optional typed fields w
 loosening its closed vocabulary; older records remain valid. Upgrading only bzr leaves an old
 installed collector rejecting new fields: rerun bzr skills install for the existing agent/scope
 before using the collector with the new binary. Conservative false negatives remain for
-workflows without replay proof. Retryable is guidance,
+named profiles, URL-import searches and saved-query runs, even simple queries, and other workflows
+without replay proof. Retryable is guidance,
 not an instruction to retry automatically; consumers discard partial output before replaying.
 
 ## Considered & rejected

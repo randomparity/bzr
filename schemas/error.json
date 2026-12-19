@@ -106,7 +106,7 @@
         },
         "retryable": {
           "type": "boolean",
-          "description": "True only for a transient failure and a known-safe whole-command replay. Writes, side effects, startup errors and uncertain safety are false. Does not change automatic retries."
+          "description": "True only for a transient failure and a known-safe whole-command replay. Writes, side effects, startup errors, all bug search --from-url and query run invocations (including simple queries), and uncertain safety are false. Does not change automatic retries."
         },
         "kind": {
           "type": "string",

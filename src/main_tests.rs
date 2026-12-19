@@ -415,6 +415,12 @@ fn assert_error_matches_schema(schema: &serde_json::Value, value: &serde_json::V
         .get("required")
         .and_then(serde_json::Value::as_array)
         .expect("error property must declare required fields");
+    let mut required_names: Vec<_> = required
+        .iter()
+        .map(|field| field.as_str().expect("required field must be a string"))
+        .collect();
+    required_names.sort_unstable();
+    assert_eq!(required_names, ["exit_code", "message", "type"]);
     let error = value
         .get("error")
         .and_then(serde_json::Value::as_object)

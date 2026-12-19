@@ -170,7 +170,9 @@ message: it is server-supplied and changes between deployments.
 
 Errors also carry `transient` and `retryable` booleans. A temporary failure is not proof of safe
 whole-command replay. `retryable` requires both; unknowns, writes, saves, downloads, browser
-launches, startup errors and named profiles are false. Only proved inline read commands with a
+launches, startup errors and named profiles are false. All `bug search --from-url` and `query run`
+invocations are false, including simple queries, because these forms can carry opaque parameters
+with unknown server semantics. Only proved inline read commands with a
 query/fragment-free HTTP(S) base qualify. Discard partial output before replaying. These fields
 do not change automatic retries. HTTP `kind` is timeout/connect/request; numeric Retry-After is
 optional on 429/503 only. Decoded missing/malformed XML-RPC codes keep the -1 sentinel and add

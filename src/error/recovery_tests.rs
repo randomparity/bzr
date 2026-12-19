@@ -32,7 +32,6 @@ fn replay_safe_requires_a_proven_inline_read_and_route() {
         &["server", "info"],
         &["server", "capabilities"],
         &["whoami"],
-        &["query", "run", "q"],
     ];
     for args in reads {
         let mut argv = vec!["bzr", "--server-url", "https://example.test/bugzilla"];
@@ -73,6 +72,19 @@ fn replay_safe_rejects_side_effects_and_unproved_commands() {
             "--save-as",
             "q",
         ],
+        &[
+            "bug",
+            "search",
+            "--from-url",
+            "https://example.test/buglist.cgi?product=p",
+        ],
+        &[
+            "bug",
+            "search",
+            "--from-url",
+            "https://example.test/buglist.cgi?extension_filter=fixture",
+        ],
+        &["query", "run", "q"],
         &["attachment", "download", "42"],
         &["attachment", "download", "42", "--out", "-"],
         &["query", "save", "q", "--product", "p"],
@@ -100,6 +112,8 @@ fn recovery_metadata_context_preserves_identity_and_bounds_safe_replay() {
         }
         .with_http_response(503, Some(70), None);
         assert_eq!(error.api_code(), Some(100_500));
+        assert_eq!(error.http_status(), Some(503));
+        assert_eq!(error.underlying().http_status(), None);
         assert_eq!(error.exit_code(), 4);
         assert!(!error.is_transport_failure());
         let detail = DispatchError::from_operation(error, safe).structured_detail();
@@ -113,6 +127,8 @@ fn recovery_metadata_context_preserves_identity_and_bounds_safe_replay() {
     }
     .with_http_response(400, Some(5), Some(HttpErrorKind::Timeout));
     assert!(error.is_transient());
+    assert_eq!(error.http_status(), Some(400));
+    assert_eq!(error.underlying().http_status(), Some(400));
     assert_eq!(error.structured_detail()["kind"], "timeout");
     assert!(!error.structured_detail().contains_key("retry_after_secs"));
     let error = BzrError::ResponseTooLarge {
@@ -123,6 +139,8 @@ fn recovery_metadata_context_preserves_identity_and_bounds_safe_replay() {
     .with_http_response(503, Some(4), None);
     assert!(!error.is_transient());
     assert!(!error.is_transport_failure());
+    assert_eq!(error.http_status(), Some(503));
+    assert_eq!(error.underlying().http_status(), Some(503));
     let fault = BzrError::XmlRpcFault {
         message: "fault".into(),
         code_status: FaultCodeStatus::Missing,

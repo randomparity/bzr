@@ -20,7 +20,8 @@ Keep secrets behind existing bounded-body and dispatch redaction controls; add n
 fields.
 Do not implement #1371 field attribution or #1372 per-item batch metadata.
 
-Authority: [scope q1370-d99a2cf6](https://github.com/randomparity/bzr/issues/1370#issuecomment-7859044781).
+Authority:
+[scope q1370-d99a2cf6](https://github.com/randomparity/bzr/issues/1370#issuecomment-7860071724).
 Use the reviewed [spec](../specs/2026-12-18-json-error-recovery-design.md) and ADR 0222 together.
 Base main at 3f5bb784; denominator 1000; iterating review. One task because transport context,
 classification, and dispatch proof form one externally testable recovery contract.
@@ -145,15 +146,18 @@ Add crate-private error::recovery::is_replay_safe(cli: &crate::cli::Cli) -> bool
 Implementation: parse inline URL with reqwest::Url::parse; require HTTP(S), no query and no
 fragment, and reject pin-now before matching command/action variants. Unknown routes stay false;
 normal /bugzilla subpath remains eligible. No transport URL behavior changes.
-Allow bug View only !web, Search only save_as.is_none(), List/My/History/Links/Adjacency;
+Allow bug View only !web, Search only save_as.is_none() && from_url.is_none(),
+List/My/History/Links/Adjacency;
 Comment List/SearchTags; Attachment List/View; Product List/View; Component List/View;
 User Search; Group View/ListUsers; Field Aliases/List; Classification List/View;
-Server Info/Capabilities; Whoami; Query Run. Default every other/new variant to false.
+Server Info/Capabilities; Whoami. Default every other/new variant to false.
 Source evidence: connection/target.rs resolve_inline_target sets persist=false and resolves only
-inline/env credentials; context.rs with_server_selection preserves inline_server, so URL imports
-and saved query reads stay inline. Query run explicitly passes save=None. Read resource handlers
-only issue reads and write normal output, not files or browsers. Document named profiles as
-conservative false because helpers/discovery persistence are not proved side-effect free.
+inline/env credentials. Read resource handlers only issue reads and write normal output, not files
+or browsers. Document named profiles as conservative false because helpers/discovery persistence
+are not proved side-effect free. URL-import searches and saved-query runs can retain opaque raw
+parameters (input/url_parser.rs, client/resources/bug.rs and commands/query/run.rs). Decision 119
+keeps every invocation of these two forms false, including simple queries; no resolved-query state
+or new public type is needed. Preserve their transient distinction and automatic retry behavior.
 Dispatch's existing map_err calls from_operation with this proof before releasing its guard.
 
 Add http::retry_after_secs(response: &reqwest::Response) -> Option<u64> using status 429/503,
@@ -161,6 +165,13 @@ headers().get(RETRY_AFTER), to_str().ok(), parse_retry_after, then Duration::as_
 parse_retry_after and retry-budget code remain unchanged.
 
 ### Verification inventory
+
+Decision 119 adds dispatch regressions for simple/opaque URL imports and saved queries in JSON and
+NDJSON, retaining a direct-search positive. Add exact sorted schema-required keys
+[exit_code, message, type] separately from the five current emitted keys in main and phase 18. Add
+http_status() assertions for direct context/bare causes and final Hybrid HTTP/fault legs, with no
+status or delay on decoded fault legs. Deliberately break each seam, observe failure and restore.
+
 
 - Error semantics and metadata: Mode: focused-test. src/error_tests.rs named recovery_metadata
   matrix verifies raw/config/API/XML-RPC/HttpStatus/wrapped API/oversize/TLS/error-code delegation,

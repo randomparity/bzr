@@ -3184,9 +3184,12 @@ replaying. Writes, browser/file/save actions, startup errors and unproved workfl
 Named profiles conservatively remain false because they may run credential helpers or persist
 discovery. Eligible inline reads require an HTTP(S) `--server-url` without query/fragment or
 `--server-tls-pin-now`; ordinary base subpaths are supported. The read set is bug view (without
-`--web`), list, search (without `--save-as`), my, history, links and adjacency; comment list/search-tags;
+`--web`), list, search (without `--save-as` or `--from-url`), my, history, links and adjacency;
+comment list/search-tags;
 attachment list/view; product/component list/view; user search; group view/list-users; field
-aliases/list; classification list/view; server info/capabilities; whoami; and query run.
+aliases/list; classification list/view; server info/capabilities; and whoami. All `bug search
+--from-url` and `query run` invocations stay non-retryable, including simple queries, because these
+forms can carry opaque parameters with unknown server semantics.
 
 HTTP `kind` is `timeout`, `connect`, or `request`, with timeout precedence. Ordinary HTTP refusals
 use `request`; failed refusal-body reads preserve their kind. Optional `retry_after_secs` carries

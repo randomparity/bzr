@@ -5,8 +5,7 @@ use std::error::Error as _;
 use super::{BzrError, HttpErrorKind};
 use crate::cli::{
     AttachmentAction, BugAction, ClassificationAction, Cli, Commands, CommentAction,
-    ComponentAction, FieldAction, GroupAction, ProductAction, QueryAction, ServerAction,
-    UserAction,
+    ComponentAction, FieldAction, GroupAction, ProductAction, ServerAction, UserAction,
 };
 
 impl BzrError {
@@ -155,7 +154,7 @@ pub(crate) fn is_replay_safe(cli: &Cli) -> bool {
         } => !args.web,
         Commands::Bug {
             action: BugAction::Search(args),
-        } => args.save_as.is_none(),
+        } => args.save_as.is_none() && args.from_url.is_none(),
         Commands::Bug {
             action:
                 BugAction::List(_)
@@ -191,10 +190,7 @@ pub(crate) fn is_replay_safe(cli: &Cli) -> bool {
         | Commands::Server {
             action: ServerAction::Info | ServerAction::Capabilities,
         }
-        | Commands::Whoami
-        | Commands::Query {
-            action: QueryAction::Run(_),
-        } => true,
+        | Commands::Whoami => true,
         _ => false,
     }
 }

@@ -494,6 +494,9 @@ async fn recovery_response_hybrid_server_info_retains_final_leg_without_identity
         assert!(error.to_string().contains("XML-RPC probe also failed"));
         let detail = error.structured_detail();
         if let Some(code_member) = fault {
+            assert_eq!(error.http_status(), None);
+            assert!(!detail.contains_key("status"));
+            assert!(!detail.contains_key("retry_after_secs"));
             assert_eq!(detail["api_code"], -1);
             assert_eq!(
                 detail
@@ -506,6 +509,8 @@ async fn recovery_response_hybrid_server_info_retains_final_leg_without_identity
                 }
             );
         } else {
+            assert_eq!(error.http_status(), Some(503));
+            assert_eq!(detail["status"], 503);
             assert_eq!(detail["transient"], true);
             assert_eq!(detail["retry_after_secs"], 70);
         }

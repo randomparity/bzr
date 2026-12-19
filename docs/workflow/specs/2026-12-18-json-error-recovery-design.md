@@ -2,10 +2,14 @@
 
 ## Authority and success
 
-Frozen charter: [q1370-d99a2cf6](https://github.com/randomparity/bzr/issues/1370#issuecomment-7859044781).
+Frozen charter:
+[q1370-d99a2cf6](https://github.com/randomparity/bzr/issues/1370#issuecomment-7860071724).
 Operator Decisions 105–111 approve additive variants, constructors, typed classifications, the
 compatibility sentinel and direct-reader migration in this scope. Decision 117 adds only the
-phase 17 EDITOR exact error-reader migration. [ADR
+phase 17 EDITOR exact error-reader migration. Decision 119 keeps every URL-import search and
+saved-query run non-retryable, including simple queries, and requires exact schema-required keys
+and direct/Hybrid
+HTTP-status accessor coverage. [ADR
 0222](../../adr/0222-json-error-recovery-metadata.md) records the contract.
 JSON and NDJSON error objects expose distinct boolean `transient` and `retryable`.
 Only a transient failure of a known safe whole command can be retryable; uncertainty is false.
@@ -81,13 +85,15 @@ inline --server-url that parses as HTTP(S), with neither query nor fragment, and
 a query/fragment rather than the intended read route, so those bases are unproved and false.
 Named profiles remain conservative because they may run credential helpers and persist
 discovery state. Inline profiles cannot invoke credential commands or persist discovery.
-The proven allowlist comprises bug view without --web, list, search without --save-as, my,
+The proven allowlist comprises bug view without --web, list, search without --save-as or
+--from-url, my,
 history, links and adjacency; comment list/search-tags; attachment list/view; product and
 component list/view; user search; group view/list-users; field aliases/list; classification
-list/view; server info/capabilities; whoami; and query run. Source handlers call read resource
-methods and output writers. Search and query server-selection clones retain the inline target,
-which takes precedence in resolve_connect_target; query run passes save=None. URL imports only
-read configuration unless --save-as is selected. accepted_bug_fields does not persist its result.
+list/view; server info/capabilities; and whoami. Source handlers call read resource methods and
+output writers. accepted_bug_fields does not persist its result. URL-import searches and saved-query
+runs can carry opaque raw parameters whose server semantics are unknown. All bug search --from-url
+and query run invocations remain false, including simple queries without raw parameters (Decision
+119). This conservative false negative avoids inferring safety from GET or current query contents.
 All unlisted commands and new
 actions default false, including dry-run mutations, downloads to stdout or files, auth operations,
 query saves, browser launches and local changes. Progress/stdout are normal result streams, not a
@@ -116,7 +122,8 @@ triggered by these fields.
   on supported Bugzilla containers; public reads and configured authenticated mutations.
 - Invariants/assets: safe replay must not duplicate mutations or local side effects; error identity,
   fallback behavior, published JSON contract, credentials and bounded-body behavior are preserved.
-- Accepted failure classes: conservative false negatives for unproved read workflows; stdout may
+- Accepted failure classes: conservative false negatives for named profiles, all URL-import searches
+  and all saved-query runs, even simple queries, plus other unproved read workflows; stdout may
   contain partial progress or NDJSON rows before failure, so consumers must discard before replay.
 - Covered elsewhere: automatic retry policy belongs to transport maintainers; field attribution
   #1371; per-item batch structured metadata #1372; no new network security discovery or probing.
