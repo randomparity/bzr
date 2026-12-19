@@ -4,7 +4,7 @@ BASE_BRANCH: main at e15c47cf35f1cce4a9c8fa4a10c62437a493f460.
 Branch: feat/hybrid-redirect-boundary-1390.
 Expected implementation size: 40–180 changed lines across fixture/phase/docs,
 conditional on reproduced evidence; estimate does not replace M denominator250.
-Authority: frozen scope q1390-75960fa6; D65 and D124. No deferred work.
+Authority: frozen scope in issue comment 7869060388; D65 and D124. No deferred work.
 
 ## 1. Establish controlled evidence
 

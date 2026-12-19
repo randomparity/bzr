@@ -260,3 +260,95 @@ The container starts fresh each time. If tests fail, check `tests/functional/set
 holding the container, and also when the container runtime is not answering at
 all — a stopped Docker Desktop, say — because removal cannot be confirmed then.
 Start the runtime and retry.
+
+## Hybrid redirect investigation (#1390)
+
+On 2026-12-19, a controlled comparison did **not** reproduce the historical
+missing redirected XML-RPC request. Both authenticated and anonymous Hybrid sort
+cases passed on both retained Bugzilla 5.0.6 images, with the exact existing sort
+assertions and `--retry 0`. This is one completed invocation per actor and image,
+not evidence that an intermittent failure cannot recur.
+
+The comparison used one server at a time, synthetic functional-test credentials,
+and one unchanged Apple arm64 release binary built from
+`b4d602f7ffbcb7572f71125c45deb5017d000c90` (product source from `e15c47cf`).
+Its SHA-256 was:
+
+```text
+1a4faa8cc1174b55d5eb4de91a23dba61f15c91361d669e2bb453b9b9c1756a1
+```
+
+The unchanged `fixtures/rest-empty-search.cgi` SHA-256 was:
+
+```text
+f012efc777228296645d0aa738b9a04e791f2e34ef67b97d2d5851c8aaec4c70
+```
+
+The retained image inputs were:
+
+```text
+CGI: localhost/bzr-func-bz50:latest
+afe4c5aac621774762b43f39416d8efe786b313ec4af8a37c22d5761e3ec3622
+mod_perl image ID:
+fddd014590305da794a021d6fbd5f5748d24922600691797c7e7b55263aea083
+```
+
+Both reported Apache 2.4.62. The CGI container used `mpm_event`/`cgid` without
+`PerlConfigRequire`; the other loaded Bugzilla's `mod_perl.pl` under prefork.
+Tags were preserved and each container was removed before switching images.
+The focused comparison reused the setup and exact cases at
+`phases/08b-bugs-paging.sh:88–159`, with a private configuration and a temporary
+query-free Apache `CustomLog` using `%m %U %>s`. Observations were collected
+inside each actor's window, before the next command overwrote client captures.
+For each actor on each image, exit status was 0, fallback was reported, exact
+ordered IDs matched, and the safe server sequence was:
+
+```text
+GET /rest-empty-search.cgi/rest/version 307
+GET /rest/version 200
+GET /rest-empty-search.cgi/rest/bug 200
+POST /rest-empty-search.cgi/xmlrpc.cgi 307
+POST /xmlrpc.cgi 200
+```
+
+A separate credentialless boundary control POSTed the harmless string
+`fixture-boundary` to `/rest-empty-search.cgi/xmlrpc.cgi` without following the
+redirect. Both images returned 307 with relative `Location: /xmlrpc.cgi`,
+preserving the origin. Curl exited 18 (incomplete transfer) on CGI and 0 on
+mod_perl. That response-completion difference does not establish the cause of
+the historical missing hop: the actual Hybrid cases completed on both images.
+The full default-version functional suite also passed on the mod_perl image
+with that binary: 784 passed, 0 failed, 5 skipped. Other Bugzilla versions were
+not run for this comparison.
+No request bodies, credentials, auth headers or raw query logs were collected
+as diagnostics. An initial private-harness attempt stopped before either Hybrid
+actor because config isolation hid Podman's socket; it was corrected using the
+existing runtime-environment helper and the named CGI container was recreated.
+A subsequent diagnostic attempt stopped on curl's exit 18 before either actor;
+that exit was then retained as an observation while the original actor assertions
+ran unchanged. These setup/control failures are not failed Hybrid invocations.
+
+The original failure used source `0436b854`, whereas this comparison used the
+current binary above. It did not replay the original executable, full preceding
+suite history or connection state. The historical cause remains unestablished;
+there is no evidence here for a client transport or sort correction.
+
+To check a stale local image, first inspect its immutable ID and Apache handler
+configuration. Preserve it for comparison, stop only your own named container,
+then build the current bz50 recipe under a separate local tag. For example,
+choose an unused container name and tag before running:
+
+```bash
+unset BZR_FUNC_KEEP
+export BZR_BZ_VERSION=bz50
+export BZR_FUNC_CONTAINER=bzr-hybrid-check-bz50
+export BZR_FUNC_IMAGE=localhost/bzr-hybrid-check-bz50:current
+make functional-build
+make functional-test
+```
+
+`make functional-test` reclaims that named container on exit. When comparing
+images, retain one exact prebuilt `target/release/bzr` across both runs and
+record its digest and each image ID. Rebuilding an image checks the current
+recipe; a passing rebuilt image alone does not diagnose a historical failure.
+Do not add retries or relax either actor's fallback and sort assertions.

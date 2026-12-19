@@ -6,7 +6,7 @@ Issue #1390 records one anonymous Hybrid sort failure on an older Bugzilla 5.0
 CGI image: a fixture emitted 307 but no redirected XML-RPC request was logged.
 An authenticated case completed despite a similar Apache read error. A newer
 mod_perl run passed with the same binary, which does not establish historical cause.
-The frozen charter q1390-75960fa6 and operator decisions D65 and D124 authorize
+The frozen charter in issue comment 7869060388 and decisions D65 and D124 authorize
 this investigation; D124: “Approve the #1390 investigation design”.
 
 ## Scope and ownership
