@@ -463,6 +463,69 @@ if grep -Fq prior-cli-output "$workspace/out"; then
 fi
 printf 'Server fixture removal results passed.\n'
 
+# Both invocation wrappers must preserve arbitrary captures without jq diagnostics.
+(
+  # shellcheck source=/dev/null
+  source "$root/tests/functional/lib.sh"
+  # shellcheck disable=SC2034 # Read by sourced test_begin.
+  CURRENT_TEST_GROUP=16-attachments
+  export PROJECTION_CAPTURE="$workspace/projection.input" PROJECTION_EXIT=0
+  BZR_BIN="$workspace/projection-bzr"
+  cat >"$BZR_BIN" <<'SH'
+#!/bin/bash
+set -euo pipefail
+cat "$PROJECTION_CAPTURE"
+printf 'fixture stderr\n' >&2
+exit "$PROJECTION_EXIT"
+SH
+  chmod +x "$BZR_BIN"
+  projection_index=0
+  projection_case() {
+    local label=$1 input=$2 expected=$3 wrapper=$4
+    local passes=$PASS_COUNT failures=$FAIL_COUNT
+    printf '%s' "$input" >"$PROJECTION_CAPTURE"
+    printf '%s' "$expected" >"$workspace/projection.expected"
+    "$wrapper" bug view 1 >"$workspace/projection.out" 2>"$workspace/projection.err"
+    [[ ! -s "$workspace/projection.out" && ! -s "$workspace/projection.err" ]] || {
+      printf 'projection %s/%s emitted wrapper diagnostics\n' "$wrapper" "$label" >&2
+      exit 1
+    }
+    cmp "$BZR_STDOUT_RAW" "$PROJECTION_CAPTURE"
+    cmp "$BZR_STDOUT" "$workspace/projection.expected"
+    [[ $(<"$BZR_STDERR") == 'fixture stderr' && $BZR_EXIT == "$PROJECTION_EXIT" ]]
+    [[ $PASS_COUNT == "$passes" && $FAIL_COUNT == "$failures" ]]
+    projection_index=$((projection_index + 1))
+    test_begin "projection-$projection_index" projection >"$workspace/projection.report"
+    if [[ $PROJECTION_EXIT == 0 ]]; then
+      assert_success >>"$workspace/projection.report"
+      test_pass >>"$workspace/projection.report"
+      [[ $PASS_COUNT == $((passes + 1)) && $FAIL_COUNT == "$failures" ]]
+    else
+      if assert_success >>"$workspace/projection.report"; then exit 1; fi
+      [[ $PASS_COUNT == "$passes" && $FAIL_COUNT == $((failures + 1)) ]]
+    fi
+    cmp "$BZR_STDOUT_RAW" "$PROJECTION_CAPTURE"
+    cmp "$BZR_STDOUT" "$workspace/projection.expected"
+    if grep -Fq "$BZR_STDOUT_RAW" "$workspace/projection.report"; then exit 1; fi
+  }
+  envelope='{"schema_version":1,"data":{"id":7}}'
+  for wrapper in run_bzr run_bzr_raw; do
+    for PROJECTION_EXIT in 0 11; do
+      projection_case envelope "$envelope" $'{\n  "id": 7\n}\n' "$wrapper"
+      projection_case null-data '{"schema_version":1,"data":null}' $'null\n' "$wrapper"
+      projection_case false-data '{"schema_version":1,"data":false}' $'false\n' "$wrapper"
+      for capture in '' $' \n\t' 'raw table output' '{"id":7}' 'null' '42' \
+        $'{"id":1}\n{"id":2}\n' \
+        "42 $envelope" "$envelope 42" "$envelope $envelope" \
+        "{} $envelope" "$envelope {}" \
+        '{' "$envelope {" "$envelope trailing"; do
+        projection_case fallback "$capture" "$capture" "$wrapper"
+      done
+    done
+  done
+)
+printf 'Whole-capture projection and wrapper outcome checks passed.\n'
+
 # Drive captured batch failures through the real invocation and assertion boundary.
 (
   # shellcheck source=/dev/null
