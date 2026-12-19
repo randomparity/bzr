@@ -196,6 +196,49 @@ if [[ -n "$BUG1" ]]; then
     rm -rf "$BULK_DIR"
 else test_skip "no BUG1"; fi
 
+# Render an expected failure in a subshell so the live report checks cannot alter
+# the actual phase counters or the preserved CLI captures.
+_assert_attachment_batch_preview() {
+    local expected="$1" report="$FUNC_CONFIG_DIR/attachment-batch-preview"
+    if ! assert_exit_code 11; then return; fi
+    (
+        test_fail "expected batch failure preview"
+    ) >"$report"
+    if jq -e '[.bug_results[], .attachment_results[]] | map(.status) | sort == ["error", "ok"]' \
+        "$BZR_STDOUT" >/dev/null 2>&1 &&
+        grep -Fq "$expected" "$report" && [[ $(wc -c <"$report") -lt 700 ]]; then
+        test_pass
+    else
+        test_fail "expected a partial attachment batch and failed-target preview"
+    fi
+}
+
+test_begin "attachment-download-positional-failure-preview" "attachment positional failure preview"
+if [[ -n "${ATTACH_ID:-}" && "$ATTACH_ID" != null ]]; then
+    _PREVIEW_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/batch-preview.XXXXXX")
+    run_bzr attachment download "$ATTACH_ID" 999999 --out-dir "$_PREVIEW_DIR"
+    _assert_attachment_batch_preview "attachment 999999: not found"
+    rm -r "$_PREVIEW_DIR"
+else test_skip "no attachment ID"; fi
+
+test_begin "attachment-download-bug-failure-preview" "attachment batch bug failure preview"
+if [[ -n "$BUG1" ]]; then
+    _PREVIEW_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/batch-preview.XXXXXX")
+    run_bzr attachment download --bug "$BUG1" --bug 999999 --out-dir "$_PREVIEW_DIR"
+    _assert_attachment_batch_preview "bug 999999: not found"
+    rm -r "$_PREVIEW_DIR"
+else test_skip "no BUG1"; fi
+
+test_begin "attachment-download-public-failure-preview" "credentialless batch failure preview"
+if [[ -n "${ATTACH_ID:-}" && "$ATTACH_ID" != null ]]; then
+    _PREVIEW_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/batch-preview.XXXXXX")
+    run_bzr --server public attachment download "$ATTACH_ID" 999999 --out-dir "$_PREVIEW_DIR"
+    _assert_attachment_batch_preview "attachment 999999: not found"
+    rm -r "$_PREVIEW_DIR"
+else test_skip "no attachment ID"; fi
+unset _PREVIEW_DIR
+unset -f _assert_attachment_batch_preview
+
 test_begin "attachment-download-mixes-bug-and-positional-ids" "attachment download mixes --bug and positional IDs"
 if [[ -n "$BUG1" ]] && [[ -n "${ATTACH_ID:-}" ]] && [[ "$ATTACH_ID" != "null" ]]; then
     MIX_DIR="$(mktemp -d /tmp/bzr-func-mix.XXXXXX)"

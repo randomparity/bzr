@@ -462,3 +462,209 @@ if grep -Fq prior-cli-output "$workspace/out"; then
   exit 1
 fi
 printf 'Server fixture removal results passed.\n'
+
+# Drive captured batch failures through the real invocation and assertion boundary.
+(
+  # shellcheck source=/dev/null
+  source "$root/tests/functional/lib.sh"
+  # shellcheck source=/dev/null
+  source "$root/tests/functional/compare-lib.sh"
+  export BATCH_CAPTURE="$workspace/batch.json"
+  BZR_BIN="$workspace/batch-bzr"
+  cat >"$BZR_BIN" <<'SH'
+#!/bin/bash
+set -euo pipefail
+cat "$BATCH_CAPTURE"
+printf 'SENSITIVE_STDERR authorization=fixture-secret\n' >&2
+exit 11
+SH
+  chmod +x "$BZR_BIN"
+  # shellcheck disable=SC2034 # Read by sourced test_begin.
+  CURRENT_TEST_GROUP=16-attachments
+  batch_case() {
+    local label=$1 expected=$2
+    shift 2
+    run_bzr "$@"
+    cp "$BZR_STDOUT_RAW" "$workspace/raw.before"
+    cp "$BZR_STDOUT" "$workspace/projected.before"
+    cp "$BZR_STDERR" "$workspace/stderr.before"
+    local failures=$FAIL_COUNT
+    test_begin "$label" "$label" >"$workspace/batch.report"
+    if assert_success >>"$workspace/batch.report"; then exit 1; fi
+    [[ $BZR_EXIT == 11 && $FAIL_COUNT == $((failures + 1)) ]] || exit 1
+    cmp "$BZR_STDOUT_RAW" "$workspace/raw.before"
+    cmp "$BZR_STDOUT" "$workspace/projected.before"
+    cmp "$BZR_STDERR" "$workspace/stderr.before"
+    if ! grep -Fq "$expected" "$workspace/batch.report"; then
+      printf 'batch fixture %s did not report %s\n' "$label" "$expected" >&2
+      exit 1
+    fi
+    if grep -Eq 'SENSITIVE|fixture-secret|PAYLOAD' "$workspace/batch.report"; then
+      printf 'batch fixture %s disclosed captured data\n' "$label" >&2
+      exit 1
+    fi
+    [[ $(wc -c <"$workspace/batch.report") -lt 700 ]] || exit 1
+  }
+  jq -n '{schema_version:1,data:{bug_results:[],attachment_results:
+    ([range(100)|{attachment_id:.,status:"ok",path:"PAYLOAD"}] +
+    [{attachment_id:777,bug_id:99,status:"error",error:"request timed out SENSITIVE"}])}}' \
+    >"$BATCH_CAPTURE"
+  batch_case late 'attachment 777: timeout' attachment download 1 777
+  batch_case joined-value 'attachment 777: timeout' \
+    attachment download --out-dir=MARKER:--out 1 777
+  batch_case separate-value 'attachment 777: timeout' \
+    attachment download --out-dir MARKER:--out 1 777
+  for assertion_mode in ordinary compare signed; do
+    TEST_ID_PREFIX=''
+    if [[ $assertion_mode == compare ]]; then TEST_ID_PREFIX=compare; fi
+    if [[ $assertion_mode == signed ]]; then
+      run_bzr attachment download +1 777
+    else
+      run_bzr attachment download 1 777
+    fi
+    test_begin "captured-reason-$assertion_mode" "captured assertion reason" \
+      >"$workspace/batch.report"
+    failures=$FAIL_COUNT
+    if assert_json '.attachment_results[-1].error' unexpected >>"$workspace/batch.report"; then
+      exit 1
+    fi
+    [[ $LAST_TEST_REASON == *SENSITIVE* && $BZR_EXIT == 11 &&
+      $FAIL_COUNT == $((failures + 1)) ]] || exit 1
+    if [[ $TEST_ID_PREFIX == compare ]]; then
+      _render_test_result >>"$workspace/batch.report"
+    fi
+    if grep -Eq 'SENSITIVE|fixture-secret|PAYLOAD' "$workspace/batch.report"; then
+      printf 'batch assertion reason disclosed captured data\n' >&2
+      exit 1
+    fi
+    grep -Fq 'attachment 777: timeout' "$workspace/batch.report"
+    [[ $(wc -c <"$workspace/batch.report") -lt 700 ]] || exit 1
+  done
+  # An unexpected comparison gap has no capture preview and retains its fixed reason.
+  TEST_ID_PREFIX=compare
+  test_begin resolved-gap "resolved gap" >"$workspace/batch.report"
+  test_pass >>"$workspace/batch.report"
+  expect_gap 123 >>"$workspace/batch.report"
+  grep -Fq 'expected gap issue #123 appears resolved' "$workspace/batch.report"
+  TEST_ID_PREFIX=''
+  batch_case flags 'attachment 777: timeout' attachment -vv --api rest download 1 777 --timeout 10
+  jq -n '{bug_results:[{bug_id:888,status:"error",error:"not found SENSITIVE"}],
+    attachment_results:[]}' >"$BATCH_CAPTURE"
+  batch_case bug 'bug 888: not found' --server public attachment download --bug 888
+  category_index=0
+  for category in 'access denied' 'I/O failure' 'transfer failed'; do
+    case "$category" in
+    'access denied') error='Permission denied SENSITIVE' ;;
+    'I/O failure') error='failed to write SENSITIVE' ;;
+    *) error='SENSITIVE opaque message' ;;
+    esac
+    jq -n --arg error "$error" '{bug_results:[],attachment_results:
+      [{attachment_id:777,status:"error",error:$error}]}' >"$BATCH_CAPTURE"
+    category_index=$((category_index + 1))
+    batch_case "category-$category_index" "$category" attachment download 1 777
+  done
+  jq -n '{bug_results:[range(7)|{bug_id:.,status:"error",error:("SENSITIVE"*100000)}],
+    attachment_results:[]}' >"$BATCH_CAPTURE"
+  batch_case bounded '2 additional failures omitted' attachment download --bug 1
+  [[ $(grep -c '^    bug [0-9]' "$workspace/batch.report") == 5 ]] || exit 1
+  malformed_index=0
+  for malformed in 'SENSITIVE invalid JSON' '{}' 'null' '{}{}' \
+    '{"bug_results":{},"attachment_results":[]}' \
+    '{"bug_results":[],"attachment_results":[]}' \
+    '{"bug_results":[null,1,"SENSITIVE"],"attachment_results":[]}'; do
+    printf '%s' "$malformed" >"$BATCH_CAPTURE"
+    malformed_index=$((malformed_index + 1))
+    batch_case "fallback-$malformed_index" 'attachment batch: details unavailable' \
+      attachment download --bug 1
+  done
+  jq -n '{bug_results:[],attachment_results:
+    [{status:"error",attachment_id:"SENSITIVE",error:42}]}' \
+    >"$BATCH_CAPTURE"
+  batch_case invalid-id 'attachment unknown: transfer failed' attachment download 1 2
+  unlink "$BZR_STDOUT"
+  test_begin missing missing >"$workspace/batch.report"
+  test_fail missing >>"$workspace/batch.report"
+  grep -Fq 'attachment batch: details unavailable' "$workspace/batch.report"
+  # All capture producers share projection; an ordinary next projection resets context.
+  printf ordinary >"$BZR_STDOUT_RAW"
+  printf ordinary-stderr >"$BZR_STDERR"
+  _project_envelope
+  test_begin ordinary ordinary >"$workspace/batch.report"
+  test_fail ordinary >>"$workspace/batch.report"
+  grep -Fq 'stdout: ordinary' "$workspace/batch.report"
+  for single_args in implicit explicit signed-single numeric-option \
+    short-attached short-separate raw unrelated; do
+    printf ordinary >"$BATCH_CAPTURE"
+    case "$single_args" in
+    implicit) run_bzr attachment download 777 ;;
+    explicit) run_bzr attachment download 777 --out result ;;
+    signed-single) run_bzr attachment download +777 ;;
+    numeric-option) run_bzr attachment download 777 --timeout 10 ;;
+    short-attached) run_bzr attachment download 777 -vo123 ;;
+    short-separate) run_bzr attachment download 777 -vo 123 ;;
+    raw) run_bzr_raw attachment download 1 2 ;;
+    unrelated)
+      run_bzr bug create --product FuncTestProd --component Backend \
+        --summary attachment --description download --blocks 1 --depends-on 2
+      ;;
+    esac
+    test_begin "single-$single_args" single >"$workspace/batch.report"
+    test_fail single >>"$workspace/batch.report"
+    grep -Fq 'stdout: ordinary' "$workspace/batch.report"
+  done
+
+  # Load the real phase assertion without running its live setup commands.
+  sed -n '/^_assert_attachment_batch_preview()/,/^}/p' \
+    "$root/tests/functional/phases/16-attachments.sh" >"$workspace/phase-preview-helper.sh"
+  # shellcheck source=/dev/null
+  source "$workspace/phase-preview-helper.sh"
+  declare -F _assert_attachment_batch_preview >/dev/null
+  FUNC_CONFIG_DIR=$workspace
+  [[ -d $FUNC_CONFIG_DIR ]]
+  phase_proof_case() {
+    local label=$1 expected=$2 target=$3
+    local passes=$PASS_COUNT failures=$FAIL_COUNT
+    if [[ $target == bug ]]; then
+      run_bzr attachment download --bug 5 --bug 999999
+    else
+      run_bzr attachment download 5 999999
+    fi
+    test_begin "target-proof-$label" "target proof" >"$workspace/batch.report"
+    _assert_attachment_batch_preview "$target 999999: not found" >>"$workspace/batch.report"
+    case "$expected" in
+    pass) [[ $PASS_COUNT == $((passes + 1)) && $FAIL_COUNT == "$failures" ]] ;;
+    fail) [[ $PASS_COUNT == "$passes" && $FAIL_COUNT == $((failures + 1)) ]] ;;
+    esac || {
+      printf 'phase target proof %s produced the wrong outcome\n' "$label" >&2
+      exit 1
+    }
+    [[ $BZR_EXIT == 11 ]] || exit 1
+  }
+  printf '%s' '{"bug_results":[],"attachment_results":[
+    {"attachment_id":5,"status":"error","error":"access denied"},
+    {"attachment_id":999999,"status":"error","error":"not found"}],
+    "summary":{"succeeded":0,"failed":2}}' >"$BATCH_CAPTURE"
+  phase_proof_case positional-failed fail attachment
+  printf '%s' '{"bug_results":[
+    {"bug_id":5,"status":"error","files":[
+      {"attachment_id":51,"path":"fixture-a","bytes":1},
+      {"attachment_id":52,"path":"fixture-b","bytes":1},
+      {"attachment_id":53,"path":"fixture-c","bytes":1}],"error":"write failed"},
+    {"bug_id":999999,"status":"error","error":"not found"}],
+    "attachment_results":[],"summary":{"succeeded":3,"failed":2}}' >"$BATCH_CAPTURE"
+  phase_proof_case bug-failed fail bug
+  printf '%s' '{"bug_results":[
+    {"bug_id":5,"status":"ok","files":[
+      {"attachment_id":51,"path":"fixture-a","bytes":1},
+      {"attachment_id":52,"path":"fixture-b","bytes":1},
+      {"attachment_id":53,"path":"fixture-c","bytes":1}]},
+    {"bug_id":999999,"status":"error","error":"not found"}],
+    "attachment_results":[],"summary":{"succeeded":3,"failed":1}}' >"$BATCH_CAPTURE"
+  phase_proof_case bug-partial pass bug
+  printf '%s' '{"bug_results":[],"attachment_results":[
+    {"attachment_id":5,"status":"ok"},
+    {"attachment_id":999999,"status":"error","error":"not found"}],
+    "summary":{"succeeded":1,"failed":1}}' >"$BATCH_CAPTURE"
+  phase_proof_case positional-partial pass attachment
+)
+printf 'Attachment batch safe failure preview checks passed.\n'
