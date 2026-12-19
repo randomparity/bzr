@@ -54,3 +54,26 @@ fn validation_field_unknown_include_is_independent_of_exclusion() {
     assert_eq!(error.structured_detail()["field"], "--fields");
     assert!(!error.structured_detail().contains_key("value"));
 }
+
+#[test]
+fn validation_field_review_projection_blank_include() {
+    let excluded = super::BUG_FIELDS
+        .iter()
+        .map(|field| field.canonical())
+        .collect::<Vec<_>>()
+        .join(",");
+    for include in [None, Some(" ,\t,")] {
+        let spec = || super::ColumnSpec {
+            include,
+            exclude: Some(&excluded),
+        };
+        for error in [
+            super::validate_table_columns(spec()).unwrap_err(),
+            super::validate_json_field_selection(spec()).unwrap_err(),
+        ] {
+            assert_eq!(error.structured_detail()["field"], "--exclude-fields");
+            assert!(!error.structured_detail().contains_key("value"));
+            assert_eq!(error.exit_code(), 7);
+        }
+    }
+}

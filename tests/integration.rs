@@ -4179,3 +4179,80 @@ async fn validation_field_inline_auth_requires_named_server() {
         );
     }
 }
+
+#[tokio::test]
+async fn validation_field_review_projection_sources() {
+    let (mock, _root, config) = setup_isolated_env().await;
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../schemas/bug.json")).unwrap();
+    let mut projection_fields: Vec<_> = schema["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
+    projection_fields.push("tags".to_string());
+    let excluded = projection_fields.join(",");
+    let include_url = format!("{}/buglist.cgi?fields=synthetic_unknown", mock.uri());
+    let exclude_url = format!("{}/buglist.cgi?exclude_fields={excluded}", mock.uri());
+    let cases: &[(&[&str], Option<&str>)] = &[
+        (
+            &[
+                "bug",
+                "search",
+                "--from-url",
+                &include_url,
+                "--fields",
+                " ,\t,",
+            ],
+            Some("--from-url"),
+        ),
+        (
+            &[
+                "bug",
+                "search",
+                "--from-url",
+                &exclude_url,
+                "--exclude-fields",
+                ",",
+            ],
+            Some("--from-url"),
+        ),
+        (
+            &[
+                "bug",
+                "list",
+                "--fields",
+                ",",
+                "--exclude-fields",
+                &excluded,
+            ],
+            Some("--exclude-fields"),
+        ),
+        (
+            &["bug", "list", "--fields", "id", "--exclude-fields", "id"],
+            None,
+        ),
+        (
+            &[
+                "bug",
+                "search",
+                "--from-url",
+                &include_url,
+                "--fields",
+                "other_unknown",
+            ],
+            Some("--fields"),
+        ),
+    ];
+    let mut failures = Vec::new();
+    for format in ["json", "ndjson"] {
+        for (args, field) in cases {
+            let output = validation_field_output(&config, format, args).await;
+            if let Some(error) = validation_field_mismatch(&output, *field, format) {
+                failures.push(format!("{args:?} {format}: {error}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

@@ -200,8 +200,14 @@ pub(super) async fn handle(
         if let crate::error::BzrError::InputValidation { field, .. } = &mut error {
             for (flag, explicit) in [
                 ("--limit", args.limit.is_some()),
-                ("--fields", args.field_args.fields.is_some()),
-                ("--exclude-fields", args.field_args.exclude_fields.is_some()),
+                (
+                    "--fields",
+                    canonical_field_list(args.field_args.fields.as_deref()).is_some(),
+                ),
+                (
+                    "--exclude-fields",
+                    canonical_field_list(args.field_args.exclude_fields.as_deref()).is_some(),
+                ),
             ] {
                 if field.as_deref() == Some(flag) && !explicit {
                     *field = args.from_url.as_ref().map(|_| "--from-url".to_string());

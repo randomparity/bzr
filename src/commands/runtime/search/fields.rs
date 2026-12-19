@@ -39,7 +39,7 @@ pub(crate) fn validate_table_columns(spec: ColumnSpec<'_>) -> crate::error::Resu
     if columns.is_empty() {
         let message =
             "--exclude-fields removed every table column; nothing left to display".to_string();
-        return Err(if spec.include.is_none() {
+        return Err(if canonical_field_list(spec.include).is_none() {
             crate::error::BzrError::input_field(message, "--exclude-fields", None)
         } else {
             crate::error::BzrError::input(message)
@@ -72,7 +72,7 @@ pub(crate) fn validate_json_field_selection(spec: ColumnSpec<'_>) -> crate::erro
          adjust --fields / --exclude-fields"
             .to_string();
         let field = match (
-            spec.include,
+            canonical_field_list(spec.include),
             spec.exclude.filter(|_| exclusion_can_remove_fields),
         ) {
             (Some(_), None) => Some("--fields"),
