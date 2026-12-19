@@ -151,10 +151,10 @@ _render_test_result() {
             if [[ $BZR_ATTACHMENT_BATCH -eq 1 ]]; then
                 _render_attachment_batch_failure
             elif [[ -f "$BZR_STDOUT" ]]; then
-                echo "    stdout: $(head -5 "$BZR_STDOUT")"
+                echo "    stdout: $(head -5 "$BZR_STDOUT" | LC_ALL=C tr -d '\000')"
             fi
             if [[ $BZR_ATTACHMENT_BATCH -eq 0 && -f "$BZR_STDERR" ]]; then
-                echo "    stderr: $(head -5 "$BZR_STDERR")"
+                echo "    stderr: $(head -5 "$BZR_STDERR" | LC_ALL=C tr -d '\000')"
             fi
         fi
         ;;

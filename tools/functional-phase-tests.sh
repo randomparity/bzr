@@ -463,6 +463,49 @@ if grep -Fq prior-cli-output "$workspace/out"; then
 fi
 printf 'Server fixture removal results passed.\n'
 
+# Generic previews remove NULs only from the displayed first five lines.
+(
+  # shellcheck source=/dev/null
+  source "$root/tests/functional/lib.sh"
+  # shellcheck disable=SC2034 # Read by sourced test_begin.
+  CURRENT_TEST_GROUP=16-attachments
+  BZR_BIN=/bin/bash
+  run_bzr_raw -c 'exit 11'
+  printf 'out-one\000continued\nout-two\nout-three\nout-four\nout-five\nhidden\000stdout\n' \
+    >"$BZR_STDOUT"
+  printf 'err-one\000continued\nerr-two\nerr-three\nerr-four\nerr-five\nhidden\000stderr\n' \
+    >"$BZR_STDERR"
+  cp "$BZR_STDOUT" "$workspace/preview.stdout.before"
+  cp "$BZR_STDERR" "$workspace/preview.stderr.before"
+  passes=$PASS_COUNT failures=$FAIL_COUNT
+  test_begin binary-preview "binary preview" >"$workspace/preview.report"
+  if assert_success >>"$workspace/preview.report" 2>"$workspace/preview.diagnostics"; then
+    exit 1
+  fi
+  [[ ! -s "$workspace/preview.diagnostics" ]] || {
+    echo 'generic binary previews emitted shell diagnostics' >&2
+    exit 1
+  }
+  [[ $BZR_EXIT == 11 && $PASS_COUNT == "$passes" && $FAIL_COUNT == $((failures + 1)) ]]
+  cmp "$BZR_STDOUT" "$workspace/preview.stdout.before"
+  cmp "$BZR_STDERR" "$workspace/preview.stderr.before"
+  cat >"$workspace/preview.expected" <<'TEXT'
+    stdout: out-onecontinued
+out-two
+out-three
+out-four
+out-five
+    stderr: err-onecontinued
+err-two
+err-three
+err-four
+err-five
+TEXT
+  sed -n '/^    stdout:/,$p' "$workspace/preview.report" >"$workspace/preview.actual"
+  cmp "$workspace/preview.actual" "$workspace/preview.expected"
+)
+printf 'Generic binary preview format and capture preservation checks passed.\n'
+
 # Both invocation wrappers must preserve arbitrary captures without jq diagnostics.
 (
   # shellcheck source=/dev/null
