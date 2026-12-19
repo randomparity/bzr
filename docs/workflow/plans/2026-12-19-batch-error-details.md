@@ -36,10 +36,12 @@ Review depth iterating; design bounded independent. No deferrals.
 - Identity serialization/omission. Mode: focused-test. Add tests named `batch_error_details_` in
   output sibling tests and producer siblings. Expected red: typed failures omit expected keys.
   Green command `make test-one T=batch_error_details_`.
-- Compound-to-batch transfer and unchanged single output. Mode: focused-test. Include cases for
-  comment, attachment, comment_tags and direct create failures, with landed IDs retained.
-  Expected red: JSON batch substeps lose the pair; single-output comparisons remain unchanged.
-  Green command `make test-one T=batch_error_details_`.
+- Compound-to-batch transfer and unchanged single output. Mode: focused-test. The focused
+  create_json cases cover direct create and comment failures; the output carrier case guards
+  unchanged single output. Phase 08c-bugs-create-fields covers attachment and initial-comment
+  tagging failures against a real server, retaining landed IDs.
+  Expected red: typed substeps lose the pair; a controlled exposed carrier changes single output.
+  Green commands: `make test-one T=batch_error_details_` and coordinated functional arms below.
 - Mixed producer outcomes, aliases/projection, privacy stop and original exits. Mode: focused-test.
   Extend existing producer tests; add prefixed assertions for all four families and not_attempted.
   Include update_json direct/tag errors and a stale expect_unchanged_since collision: item exit14,
@@ -49,12 +51,17 @@ Review depth iterating; design bounded independent. No deferrals.
 - Schema compatibility and malformed-pair rejection. Mode: focused-test. Add `batch_error_details_`
   cases to schema_tests using schema_accepts/assert_conforms already defined there. Old shapes
   accepted; pair accepted; missing partner, null/wrong types/out-of-range exits/unknown keys
-  rejected. Expected red: new valid pair rejected by closed old schema.
+  rejected. An untyped not_attempted upload item stays valid; adding the pair must be rejected.
+  Expected red: new valid pair rejected by the old schema, or a skipped target accepts identity.
   Green command `make test-one T=batch_error_details_`.
-- Live four-family JSON/NDJSON output and credentialless view. Mode: focused-test. Extend existing
-  semantic functional cases to assert item identity and unchanged exit/step/correlation; add cases
-  where existing phases lack coverage. Expected red: current binary lacks item metadata.
-  Green command coordinated `make functional-test` (or `make functional-test-all`).
+- Live JSON for four families and credentialless JSON/NDJSON view. Mode: focused-test. Phases 08,
+  08c, 08d, 08i and 16 assert item identity and unchanged exit/step/correlation. Only phase 08
+  checks the new pair on bare NDJSON stdout; progress NDJSON is a separate stderr stream.
+  The shared-serialization contract goes red in focused tests before implementation; live arms
+  establish real-server conformance.
+  Green commands: coordinated `make functional-test-bz50`, `make functional-test-bz52` and
+  `make functional-test-bz53`. A schema-only review correction gets a fresh exact-head default
+  arm; earlier transport results remain attributed to their original commit.
 - Embedded reference/current-version packaging. Mode: focused-test. Existing version assertion
   and `make skills-test` validate the changed installed payload. Expected red: version assertion
   requests4.0.5 while source reports4.0.4; green after version and reader updates.
@@ -84,8 +91,9 @@ Review depth iterating; design bounded independent. No deferrals.
    upload targets. Do not alter loop order, progress, confirmation, counts, output writers or exit.
 6. Extend each named schema failure item's properties with string error_type and integer exit_code
    bounded1..16. Require mutual presence with two reciprocal allOf/if/then rules using required on both
-   sides (the existing checker supports these keywords); leave legacy required fields and
-   additionalProperties unchanged. Validate old, typed, unavailable and invalid forms; run
+   sides (the existing checker supports these keywords). When upload identity is present, step
+   may be absent or comment_private; not_attempted must omit identity. Leave legacy required
+   fields and additionalProperties unchanged. Validate old, typed, unavailable and invalid forms; run
    `make test-one T=every_schema_is_wellformed_and_named_draft_2020_12`.
 7. Change current version constant and exact readers to4.0.5; extend functional phases and current
    user/reference docs within the file map. Regenerate embedded skills through cargo build via
