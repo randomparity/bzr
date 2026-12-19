@@ -52,7 +52,13 @@
           }
         },
         "allOf": [
-          { "if": { "required": ["error_type"] }, "then": { "required": ["exit_code"] } },
+          {
+            "if": { "required": ["error_type"] },
+            "then": {
+              "required": ["exit_code"],
+              "properties": { "step": { "enum": ["comment_private"] } }
+            }
+          },
           { "if": { "required": ["exit_code"] }, "then": { "required": ["error_type"] } }
         ],
         "required": ["bug_id", "error"],

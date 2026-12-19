@@ -1793,3 +1793,26 @@ fn batch_error_details_schema_compatibility() {
         }
     }
 }
+
+#[test]
+fn batch_error_details_upload_schema_rejects_unattempted_identity() {
+    let mut value = json!({
+        "resource":"attachment", "action":"created", "size":1, "uploaded":[],
+        "failed":[{"bug_id":3,"step":"not_attempted","error":"skipped"}]
+    });
+    let schema = "attachment-upload-batch-result";
+    assert!(schema_accepts(schema, &value), "legacy skipped item");
+    value["failed"][0]["error_type"] = json!("api");
+    value["failed"][0]["exit_code"] = json!(4);
+    assert!(
+        !schema_accepts(schema, &value),
+        "unattempted item has no typed cause"
+    );
+    value["failed"][0]["step"] = json!("comment_private");
+    assert!(
+        schema_accepts(schema, &value),
+        "attempted follow-up failure"
+    );
+    value["failed"][0].as_object_mut().unwrap().remove("step");
+    assert!(schema_accepts(schema, &value), "direct attempted failure");
+}
