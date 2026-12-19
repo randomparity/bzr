@@ -4256,3 +4256,55 @@ async fn validation_field_review_projection_sources() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[tokio::test]
+async fn validation_field_review_selected_document() {
+    let root = tempfile::tempdir().unwrap();
+    let config = write_config_to(&root, "");
+    let selected = root.path().join("selected-bugzillarc");
+    let cases = [
+        "[DEFAULT]\napi_key=synthetic-key\n",
+        "[DEFAULT]\nurl=invalid\n",
+        "[http:///]\napi_key=synthetic-key\n",
+        "[https://synthetic:synthetic@bugs.example.test]\napi_key=synthetic-key\n",
+    ];
+    for format in ["json", "ndjson"] {
+        for body in cases {
+            std::fs::write(&selected, body).unwrap();
+            let output = validation_field_output(
+                &config,
+                format,
+                &[
+                    "config",
+                    "import-bugzillarc",
+                    "--path",
+                    selected.to_str().unwrap(),
+                ],
+            )
+            .await;
+            assert_eq!(
+                validation_field_mismatch(&output, Some("--path"), format),
+                None
+            );
+            assert_eq!(std::fs::read_to_string(&config).unwrap(), "");
+        }
+        std::fs::write(&selected, "[unclosed\n").unwrap();
+        let output = validation_field_output(
+            &config,
+            format,
+            &[
+                "config",
+                "import-bugzillarc",
+                "--path",
+                selected.to_str().unwrap(),
+            ],
+        )
+        .await;
+        let value: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(value["error"]["type"], "config");
+        assert!(value["error"].get("field").is_none());
+        assert!(value["error"].get("value").is_none());
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), "");
+    }
+}
