@@ -1,0 +1,283 @@
+use super::rejected;
+
+#[test]
+fn unfamiliar_key_at_indirect_producer_is_rejected() {
+    assert!(rejected(
+        "fn request() { let query = vec![(\"login\", value)]; http.query(query); }",
+        "fn request() { let query = vec![(\"opaque_value\", value)]; http.query(query); }",
+    ));
+}
+
+#[test]
+fn serde_password_rename_is_rejected() {
+    assert!(rejected(
+        "#[derive(Serialize)] struct CreateUserParams { password: Option<String> }",
+        "#[derive(Serialize)] struct CreateUserParams { #[serde(rename=\"opaque\")] password: Option<String> }",
+    ));
+}
+
+#[test]
+fn raw_rest_diagnostic_is_rejected() {
+    assert!(rejected(
+        "fn rest() {}",
+        "fn rest() { tracing::debug!(body = body, \"reply\"); }"
+    ));
+}
+
+#[test]
+fn raw_xmlrpc_diagnostic_is_rejected() {
+    assert!(rejected(
+        "fn rpc() {}",
+        "fn rpc() { tracing::trace!(\"{body}\"); }"
+    ));
+}
+
+#[test]
+fn safe_formatter_addition_passes() {
+    assert!(!rejected("fn request() {}", "fn request() { tracing::debug!(body = crate::http::diagnostic_text(body).as_str(), \"reply\"); }"));
+}
+
+#[test]
+fn formatting_and_comments_pass() {
+    assert!(!rejected(
+        "fn request(){http.query(&[(\"login\",value)]);}",
+        "// harmless\nfn request() {\n http.query( &[(\"login\", value)] );\n}"
+    ));
+}
+
+#[test]
+fn dynamic_request_key_is_rejected() {
+    assert!(rejected(
+        "fn request() { http.query(&[(known_key, value)]); }",
+        "fn request() { http.query(&[(unknown_key, value)]); }"
+    ));
+}
+
+#[test]
+fn copied_exception_needs_classification_at_new_site() {
+    assert!(rejected(
+        "fn first() { tracing::debug!(\"{raw}\"); }",
+        "fn first() { tracing::debug!(\"{raw}\"); } fn second() { tracing::debug!(\"{raw}\"); }"
+    ));
+}
+
+#[test]
+fn routine_path_changes_do_not_need_exceptions() {
+    assert!(!rejected(
+        "fn request() { let path = format!(\"{base}/old\"); }",
+        "fn request() { let path = format!(\"{base}/new\"); }"
+    ));
+}
+
+#[test]
+fn indirect_push_key_is_rejected() {
+    assert!(rejected(
+        "fn request(){ query.push((\"known\".into(), value)); }",
+        "fn request(){ query.push((\"opaque_value\".into(), value)); }"
+    ));
+}
+
+#[test]
+fn safe_positional_formatting_is_routine() {
+    assert!(!rejected(
+        "fn request() {}",
+        "fn request(){tracing::debug!(\"{}\", crate::http::diagnostic_text(raw));}"
+    ));
+}
+
+#[test]
+fn serde_container_and_new_fields_need_classification() {
+    let before = "#[derive(Serialize)] struct CreateUserParams{password:Option<String>}";
+    for after in [
+        "#[derive(Serialize)] #[serde(rename_all=\"UPPERCASE\")] struct CreateUserParams{password:Option<String>}",
+        "#[derive(Serialize)] struct CreateUserParams{password:Option<String>,opaque_value:Option<String>}",
+    ] { assert!(rejected(before, after)); }
+}
+
+#[test]
+fn http_status_display_boundary_is_preserved() {
+    assert!(rejected("enum Error { #[error(\"{}\",crate::http::diagnostic_text(.body))] HttpStatus{body:String}}", "enum Error { #[error(\"{body}\")] HttpStatus{body:String}}"));
+}
+
+#[test]
+fn key_location_identifies_original_vec_producer() {
+    let facts = super::collect(
+        "fixture.rs",
+        "fn request(){\n let query=vec![\n (\"opaque_value\", value)];\n http.query(query);\n}",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    let key = facts
+        .iter()
+        .find(|fact| fact.kind == "key")
+        .unwrap_or_else(|| panic!("no producer key"));
+    assert_eq!(key.line, 3);
+    assert!(key.tokens.contains("opaque_value"));
+}
+
+#[test]
+fn parse_errors_name_location_and_remedy() {
+    let error = super::collect("fixture.rs", "fn broken( {")
+        .err()
+        .unwrap_or_default();
+    assert!(error.contains("fixture.rs:1:"));
+    assert!(error.contains("repair source"));
+}
+
+#[test]
+fn nested_new_module_and_duplicate_occurrences_need_classification() {
+    let before = "fn request(){tracing::debug!(\"{raw}\");}";
+    assert!(rejected(
+        before,
+        "mod nested{fn request(){tracing::debug!(\"{raw}\");}}"
+    ));
+    assert!(rejected(
+        before,
+        "fn request(){tracing::debug!(\"{raw}\");tracing::debug!(\"{raw}\");}"
+    ));
+}
+
+#[test]
+fn unfamiliar_header_map_and_json_keys_need_classification() {
+    for source in [
+        "fn request(){http.header(\"opaque_value\",value);}",
+        "fn request(){params.insert(\"opaque_value\".into(),value);}",
+        "fn request(){let body=json!({\"opaque_value\":value});}",
+    ] {
+        assert!(rejected("fn request(){}", source));
+    }
+}
+
+#[test]
+fn mapped_tuple_key_needs_classification() {
+    assert!(rejected(
+        "fn request(){let q=ids.map(|id|(\"ids\",id)).collect();http.query(&q);}",
+        "fn request(){let q=ids.map(|id|(\"opaque_value\",id)).collect();http.query(&q);}"
+    ));
+}
+
+struct Fixture(std::path::PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "http-diagnostic-fixture-{}-{id}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&root).unwrap_or_else(|error| panic!("{error}"));
+        let fixture = Self(root);
+        for path in [
+            "src/client",
+            "src/xmlrpc",
+            "src/types",
+            "tools/http-diagnostics",
+        ] {
+            std::fs::create_dir_all(fixture.0.join(path)).unwrap_or_else(|error| panic!("{error}"));
+        }
+        for path in [
+            "src/bugzilla_auth.rs",
+            "src/http.rs",
+            "src/types/user.rs",
+            "src/error.rs",
+        ] {
+            fixture.write(path, "");
+        }
+        fixture.write("tools/http-diagnostics/policy.tsv", "");
+        fixture
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        std::fs::write(self.0.join(path), text).unwrap_or_else(|error| panic!("{error}"));
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).unwrap_or_else(|error| panic!("fixture cleanup: {error}"));
+    }
+}
+
+#[test]
+fn live_check_enforces_recursive_location_and_classification() {
+    let fixture = Fixture::new();
+    std::fs::create_dir(fixture.0.join("src/client/nested"))
+        .unwrap_or_else(|error| panic!("{error}"));
+    let path = "src/client/nested/request.rs";
+    fixture.write(
+        path,
+        "fn request(){\n http.query(&[(\"opaque_value\", value)]);\n}",
+    );
+    let error = super::run(&fixture.0, false).err().unwrap_or_default();
+    assert!(error.contains("src/client/nested/request.rs:2: unclassified key"));
+    assert!(error.contains("shared credential constants/safe formatters"));
+    let facts = super::collect(
+        path,
+        "fn request(){\n http.query(&[(\"opaque_value\", value)]);\n}",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    let fact = &facts[0];
+    fixture.write(
+        "tools/http-diagnostics/policy.tsv",
+        &format!("1\t{}\tpublic: synthetic fixture key\n", fact.key(path)),
+    );
+    assert!(super::run(&fixture.0, false).is_ok());
+    fixture.write(path, "fn request(){}\n");
+    assert!(super::run(&fixture.0, false)
+        .err()
+        .unwrap_or_default()
+        .contains("stale key classification"));
+}
+
+#[test]
+fn parser_and_inventory_errors_fail_closed() {
+    let fixture = Fixture::new();
+    for policy in [
+        "invalid",
+        "0\tkey\tfile\tsite\ttokens\tpublic: empty count",
+        "1\tkey\tfile\tsite\ttokens\tREVIEW REQUIRED",
+        "bad\tkey\tfile\tsite\ttokens\tpublic: bad count",
+        "1\tkey\tfile\tsite\ttokens\tpublic: duplicate\n1\tkey\tfile\tsite\ttokens\tpublic: duplicate",
+    ] {
+        fixture.write("tools/http-diagnostics/policy.tsv", policy);
+        assert!(super::run(&fixture.0, false).is_err());
+    }
+    fixture.write("tools/http-diagnostics/policy.tsv", "");
+    fixture.write("src/http.rs", "broken rust {");
+    assert!(super::run(&fixture.0, false)
+        .err()
+        .unwrap_or_default()
+        .contains("cannot parse Rust"));
+}
+
+#[test]
+fn fixture_tests_are_excluded_and_missing_sources_are_errors() {
+    let fixture = Fixture::new();
+    fixture.write("src/client/request_tests.rs", "not Rust");
+    fixture.write("src/client/test_helpers.rs", "not Rust");
+    assert!(super::run(&fixture.0, false).is_ok());
+    std::fs::remove_file(fixture.0.join("src/http.rs")).unwrap_or_else(|error| panic!("{error}"));
+    assert!(super::run(&fixture.0, false)
+        .err()
+        .unwrap_or_default()
+        .contains("restore covered source"));
+    std::fs::remove_dir(fixture.0.join("src/xmlrpc")).unwrap_or_else(|error| panic!("{error}"));
+    assert!(super::run(&fixture.0, false)
+        .err()
+        .unwrap_or_default()
+        .contains("restore covered directory"));
+}
+
+#[test]
+fn canonical_guard_is_wired_to_local_lint_and_ci() {
+    let makefile = include_str!("../../../Makefile");
+    let lint = makefile
+        .lines()
+        .find(|line| line.starts_with("lint:"))
+        .unwrap_or_default();
+    assert!(lint
+        .split_whitespace()
+        .any(|word| word == "check-http-diagnostics"));
+    assert!(include_str!("../../../.github/workflows/ci.yml")
+        .contains("- run: make check-http-diagnostics"));
+}

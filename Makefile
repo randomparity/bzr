@@ -131,7 +131,14 @@ check-commit: ## Check formatting, lint and tests before committing
 	$(MAKE) clippy
 	$(MAKE) test
 
-lint: fmt clippy check-build-script check-test-layout check-functional-test-ids check-no-spawn check-release-security-notes check-release-workflow check-shell ## Run all linters
+lint: fmt clippy check-http-diagnostics check-build-script check-test-layout check-functional-test-ids check-no-spawn check-release-security-notes check-release-workflow check-shell ## Run all linters
+
+.PHONY: check-http-diagnostics
+check-http-diagnostics: ## Check credential classification and HTTP diagnostics
+	$(CARGO) fmt --manifest-path tools/http-diagnostics/Cargo.toml -- --check
+	$(CARGO) clippy --locked --manifest-path tools/http-diagnostics/Cargo.toml --all-targets -- -D warnings
+	$(CARGO) test --locked --manifest-path tools/http-diagnostics/Cargo.toml --quiet
+	$(CARGO) run --locked --quiet --manifest-path tools/http-diagnostics/Cargo.toml
 
 check-build-script: ## Run dependency-free build-script validation tests
 	@mkdir -p target
