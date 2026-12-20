@@ -106,7 +106,7 @@ pub enum BzrError {
     #[error("HTTP {status}: {}", crate::http::diagnostic_text(.body))]
     HttpStatus { status: u16, body: String },
 
-    /// A server response exceeded [`crate::http::MAX_RESPONSE_BODY_BYTES`].
+    /// A server response exceeded `crate::http::MAX_RESPONSE_BODY_BYTES`.
     ///
     /// Deliberately **not** a transport failure, so the four Hybrid arms gated
     /// on [`Self::is_transport_failure`] do not answer a refusal by re-fetching
