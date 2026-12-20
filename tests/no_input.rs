@@ -66,7 +66,7 @@ api_key_command = ["never-launch-q1332"]
     config
 }
 
-fn missing_inputs() -> Vec<(Vec<&'static str>, &'static str)> {
+fn missing_inputs() -> Vec<(Vec<&'static str>, i32, &'static str)> {
     vec![
         (
             vec![
@@ -79,9 +79,10 @@ fn missing_inputs() -> Vec<(Vec<&'static str>, &'static str)> {
                 "--summary",
                 "S",
             ],
+            7,
             "--description",
         ),
-        (vec!["comment", "add", "1"], "--body"),
+        (vec!["comment", "add", "1"], 7, "--body"),
         (
             vec![
                 "--server",
@@ -91,9 +92,18 @@ fn missing_inputs() -> Vec<(Vec<&'static str>, &'static str)> {
                 "--email",
                 "a@example.test",
             ],
+            7,
             "--password-env",
         ),
-        (vec!["config", "set-keyring", "test"], "--api-key-env"),
+        (
+            vec!["config", "set-keyring", "test"],
+            if cfg!(feature = "keyring") { 7 } else { 12 },
+            if cfg!(feature = "keyring") {
+                "--api-key-env"
+            } else {
+                "--features keyring"
+            },
+        ),
         (
             vec![
                 "--yes",
@@ -104,10 +114,12 @@ fn missing_inputs() -> Vec<(Vec<&'static str>, &'static str)> {
                 "https://127.0.0.1:1",
                 "--tls-pin-now",
             ],
+            7,
             "--tls-pin-sha256",
         ),
         (
             vec!["--server", "helper", "bug", "view", "1"],
+            7,
             "--api-key-env",
         ),
         (
@@ -115,14 +127,15 @@ fn missing_inputs() -> Vec<(Vec<&'static str>, &'static str)> {
                 "bug", "update", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11",
                 "--status", "NEW",
             ],
+            7,
             "--yes",
         ),
     ]
 }
 
-fn assert_input_error(output: &Output, hint: &str) {
+fn assert_error(output: &Output, code: i32, hint: &str) {
     let error = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(7), "{error}");
+    assert_eq!(output.status.code(), Some(code), "{error}");
     assert!(error.contains(hint), "missing {hint}: {error}");
     assert!(!error.contains("synthetic-never-print"), "{error}");
 }
@@ -132,14 +145,14 @@ async fn no_input_open_pipe_exits_without_eof_or_network() {
     let root = tempfile::tempdir().unwrap();
     let config = config_fixture(root.path());
     let before = std::fs::read(&config).unwrap();
-    for (args, hint) in missing_inputs() {
+    for (args, code, hint) in missing_inputs() {
         let mut command = command(&config, &args);
         command.arg("--no-input").stdin(Stdio::piped());
         let mut child = command.spawn().unwrap();
         let open_pipe = child.stdin.take().unwrap();
         let output = finish(child).await;
         drop(open_pipe);
-        assert_input_error(&output, hint);
+        assert_error(&output, code, hint);
         assert_eq!(std::fs::read(&config).unwrap(), before);
     }
 }
@@ -180,13 +193,13 @@ async fn no_input_pty_exits_without_prompts_or_editor() {
     std::fs::write(&editor, "#!/bin/sh\nprintf called > \"$0.called\"\n").unwrap();
     std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o700)).unwrap();
     let (master, slave) = terminal();
-    for (args, hint) in missing_inputs() {
+    for (args, code, hint) in missing_inputs() {
         let mut command = command(&config, &args);
         command
             .arg("--no-input")
             .env("EDITOR", &editor)
             .stdin(slave.try_clone().unwrap());
-        assert_input_error(&finish(command.spawn().unwrap()).await, hint);
+        assert_error(&finish(command.spawn().unwrap()).await, code, hint);
         assert!(!editor.with_extension("called").exists());
     }
     drop(master);
@@ -206,14 +219,14 @@ async fn no_input_environment_values_and_flag_precedence_reach_dispatch() {
     }
     let mut invalid = command(&config, &["schema", "bug"]);
     invalid.env("BZR_NO_INPUT", "invalid").stdin(Stdio::null());
-    assert_input_error(&finish(invalid.spawn().unwrap()).await, "BZR_NO_INPUT");
+    assert_error(&finish(invalid.spawn().unwrap()).await, 7, "BZR_NO_INPUT");
     invalid.arg("--no-input");
     assert!(finish(invalid.spawn().unwrap()).await.status.success());
     let mut env = command(&config, &["comment", "add", "1"]);
     env.env("BZR_NO_INPUT", "YES").stdin(Stdio::piped());
     let mut child = env.spawn().unwrap();
     let pipe = child.stdin.take().unwrap();
-    assert_input_error(&finish(child).await, "--body");
+    assert_error(&finish(child).await, 7, "--body");
     drop(pipe);
 }
 
@@ -308,7 +321,7 @@ async fn no_input_non_unicode_environment_reaches_dispatch() {
     command
         .env("BZR_NO_INPUT", std::ffi::OsString::from_vec(vec![0xff]))
         .stdin(Stdio::null());
-    assert_input_error(&finish(command.spawn().unwrap()).await, "BZR_NO_INPUT");
+    assert_error(&finish(command.spawn().unwrap()).await, 7, "BZR_NO_INPUT");
     command.arg("--no-input");
     assert!(finish(command.spawn().unwrap()).await.status.success());
 }
