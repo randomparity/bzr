@@ -29,14 +29,17 @@ pub(crate) const TOKEN_QUERY_PARAM: &str = "Bugzilla_token";
 const MIN_BARE_KEY_LEN: usize = 8;
 
 /// Every spelling of a credential query parameter joined to its echoed value:
-/// each of `AUTH_QUERY_PARAM` and `TOKEN_QUERY_PARAM` followed by `=`, `%3D`, or `%3d`.
-const CREDENTIAL_MARKERS: [&str; 6] = [
+/// API keys, login tokens and REST login passwords followed by `=`, `%3D`, or `%3d`.
+const CREDENTIAL_MARKERS: [&str; 9] = [
     "Bugzilla_api_key=",
     "Bugzilla_api_key%3D",
     "Bugzilla_api_key%3d",
     "Bugzilla_token=",
     "Bugzilla_token%3D",
     "Bugzilla_token%3d",
+    "password=",
+    "password%3D",
+    "password%3d",
 ];
 
 /// Bytes past a preview cut needed to finish a credential marker crossing it,
@@ -213,7 +216,7 @@ fn redact_credentials(msg: &str) -> Cow<'_, str> {
     })
 }
 
-/// Redact every Bugzilla API key and login token out of a string for safe display.
+/// Redact marked API keys, login tokens and login passwords for safe display.
 ///
 /// Values after each marker in [`CREDENTIAL_MARKERS`] become `[REDACTED]`, as does
 /// every occurrence of the active bare key of at least `MIN_BARE_KEY_LEN` bytes.
@@ -224,7 +227,7 @@ pub(crate) fn redact_api_key(msg: &str) -> String {
     redact_credentials(msg).into_owned()
 }
 
-/// Move a response-preview boundary before any API key it would split.
+/// Move a response-preview boundary before any credential it would split.
 ///
 /// Keys wholly before the boundary remain raw for the final error-display
 /// redaction seam. Only an active bare key or marked value intersected by the

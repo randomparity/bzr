@@ -792,3 +792,57 @@ fn recovery_metadata_separates_transience_from_unknown_replay_safety() {
         assert_eq!(detail.get("retryable"), Some(&serde_json::json!(false)));
     }
 }
+
+#[test]
+fn password_query_display_and_snapshot_preserve_redaction_after_cleanup() {
+    let _guard = crate::bugzilla_auth::active_api_key_test_guard(None);
+    for marker in ["password=", "password%3D", "password%3d"] {
+        for value in ["x", "p%20q%2B%C3%A9"] {
+            let message = format!("request (?login=fixture&{marker}{value}&id=1) failed");
+            let safe_message = format!("request (?login=fixture&{marker}[REDACTED]&id=1) failed");
+            let cases = [
+                (
+                    BzrError::HttpStatus {
+                        status: 503,
+                        body: message.clone(),
+                    },
+                    format!("HTTP 503: {safe_message}"),
+                    5,
+                    "http",
+                    "status",
+                    503,
+                ),
+                (
+                    BzrError::Api {
+                        code: 32000,
+                        message,
+                    },
+                    format!("Bugzilla API error: {safe_message} (code 32000)"),
+                    4,
+                    "api",
+                    "api_code",
+                    32000,
+                ),
+            ];
+            for (error, expected, exit, category, detail_key, detail_value) in cases {
+                assert_eq!(error.to_string(), expected);
+                assert_eq!(
+                    format!("diagnostic: {error}"),
+                    format!("diagnostic: {expected}")
+                );
+                let snapshot = DispatchError::from(error);
+                crate::bugzilla_auth::clear_active_api_key();
+                assert_eq!(snapshot.to_string(), expected);
+                assert_eq!(snapshot.exit_code(), exit);
+                assert_eq!(snapshot.error_type(), category);
+                assert_eq!(snapshot.structured_detail()[detail_key], detail_value);
+                let structured = serde_json::json!({
+                    "message": snapshot.to_string(),
+                    "detail": snapshot.structured_detail(),
+                });
+                assert_eq!(structured["message"], expected);
+                assert_eq!(structured["detail"][detail_key], detail_value);
+            }
+        }
+    }
+}
