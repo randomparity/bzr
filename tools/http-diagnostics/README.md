@@ -19,9 +19,9 @@ version, authentication context or download results; their explicit `non-key` re
 make this conservative tradeoff visible. Editing such a tuple requires reviewing its
 entry. Ordinary path construction, comments, whitespace and line movement do not.
 
-Tracing/error sinks require either direct shared safe formatters or a reviewed
-site-specific exception. Plain literal diagnostics and ordinary positional formatting
-of explicit safe values are routine; implicit captures require classification.
+Tracing/error sinks require direct shared safe formatters or a reviewed site-specific exception.
+Plain literals and `{}`, `{:?}`, `{:#?}` formatting of explicit safe values are routine.
+Indexed `{0}`, other format syntax and implicit captures remain subject to review.
 This is syntax conformance: changing the meaning of a producer without changing its
 reviewed sink still requires human review. It is not a data-flow or secrecy inference tool.
 
