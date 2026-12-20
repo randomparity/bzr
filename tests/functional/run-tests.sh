@@ -62,6 +62,8 @@ export XDG_CONFIG_HOME="$FUNC_CONFIG_DIR"
 unset BZR_CONFIG
 # An inherited RUST_LOG overrides the verbosity flags used by tracing assertions.
 unset RUST_LOG
+# Ordinary interaction controls must not inherit an agent's input policy.
+unset BZR_NO_INPUT
 FUNC_ATTACH_FILE="$FUNC_CONFIG_DIR/attach.txt"
 FUNC_DOWNLOAD_FILE="$FUNC_CONFIG_DIR/downloaded.txt"
 FUNC_PRIVATE_HYBRID_FILE="$FUNC_CONFIG_DIR/private-hybrid.txt"
