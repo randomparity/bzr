@@ -1,7 +1,8 @@
 #![expect(clippy::unwrap_used, clippy::panic)]
 
-use super::*;
-use std::io::Cursor;
+use super::{hidden_input_error, require_prompt_allowed, resolve_explicit, SecretInput};
+use crate::error::BzrError;
+use std::io::{Cursor, Read};
 
 struct Failed;
 impl Read for Failed {

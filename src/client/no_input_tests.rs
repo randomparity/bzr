@@ -1,8 +1,9 @@
 #![expect(clippy::unwrap_used, clippy::panic)]
 
-use super::test_helpers::{TlsRefusal, TlsSequence};
-use super::*;
+use super::test_helpers::{self, TlsRefusal, TlsSequence};
+use crate::error::BzrError;
 use crate::tls::TlsErrorPolicy;
+use crate::types::ApiMode;
 
 fn assert_refusal(error: &BzrError, refusal: TlsRefusal) {
     match refusal {
