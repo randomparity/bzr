@@ -717,8 +717,8 @@ fn preview_capture_limit() -> usize {
 
 /// Serialize `value` only as far as [`preview_capture_limit`] bytes.
 ///
-/// [`format_body_preview`] and [`preview_char_count`] give the same result on
-/// this source as on the full serialization, without materializing a payload
+/// [`crate::http::single_line_body_preview`] and [`preview_char_count`] give
+/// the same result on this source as on the full serialization, without materializing a payload
 /// that may be tens of MiB.
 fn serialized_preview_source(value: &serde_json::Value) -> String {
     let mut capture = PreviewCapture::new(preview_capture_limit());
