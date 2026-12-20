@@ -71,12 +71,10 @@ if ! "$BZR" config show --json | grep '"api_key_source": *"keyring"' >/dev/null;
 fi
 
 echo "4. Overwriting the stored secret via set-keyring..."
-# BZR_KEYRING_TEST_SECRET is a debug-build-only hook (guarded by
-# #[cfg(debug_assertions)]); it bypasses the stdin prompt so the
-# functional test does not need an interactive TTY. It has no effect
-# in release builds.
+# Explicit environment selection keeps this synthetic input usable with --no-input
+# and avoids an interactive password prompt.
 BZR_KEYRING_TEST_SECRET="$SECRET" "$BZR" config set-keyring "$SERVER_NAME" \
-    --service "$SERVICE_NAME"
+    --service "$SERVICE_NAME" --api-key-env BZR_KEYRING_TEST_SECRET
 
 echo "5. Removing keychain entry via unset-keyring..."
 "$BZR" config unset-keyring "$SERVER_NAME"
@@ -87,7 +85,7 @@ echo "6. Verifying config stays editable after unset-keyring (#278)..."
 # entry is hand-removed.
 "$BZR" config set-default "$SERVER_NAME"
 BZR_KEYRING_TEST_SECRET="$SECRET" "$BZR" config set-keyring "$SERVER_NAME" \
-    --service "$SERVICE_NAME"
+    --service "$SERVICE_NAME" --api-key-env BZR_KEYRING_TEST_SECRET
 if ! "$BZR" config show --json | grep '"api_key_source": *"keyring"' >/dev/null; then
     echo "FAIL: expected re-credentialing after unset-keyring to restore keyring source"
     "$BZR" config show --json

@@ -15,7 +15,9 @@ For login use `auth login --password-env ENV` or `--password-stdin`; for keychai
 import use `config set-keyring NAME --api-key-env ENV` or `--api-key-stdin`.
 Those source pairs are mutually exclusive (login also conflicts with `--password`).
 Explicit secret stdin reads to EOF and removes one final LF or CRLF. Missing or
-unusable selected input exits 7 without printing the secret. Interactive pinning
+unusable selected input exits 7 without printing the secret for login and for
+keyring imports when support is enabled. Builds without keyring support return
+exit 12 from `config set-keyring` before reading input. Interactive pinning
 with `config set-server --tls-pin-now` requires interaction; use an explicit CA or
 pin when interaction is disabled. Inline `--server-tls-pin-now` remains an
 explicit session capture without confirmation.
