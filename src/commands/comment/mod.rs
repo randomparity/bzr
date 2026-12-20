@@ -67,7 +67,12 @@ pub(crate) async fn execute(
 }
 
 /// Read comment body from stdin (pipe) or $EDITOR (TTY).
-fn read_comment_body(quiet: bool) -> Result<String> {
+fn read_comment_body(quiet: bool, no_input: bool) -> Result<String> {
+    if no_input {
+        return Err(crate::error::BzrError::input(
+            "no comment body supplied; provide --body or --body-file with --no-input".into(),
+        ));
+    }
     if !std::io::stdin().is_terminal() {
         return crate::commands::runtime::shared::read_stdin_to_string(
             "read comment body from stdin",

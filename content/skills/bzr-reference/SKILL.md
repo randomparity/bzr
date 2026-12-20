@@ -5,6 +5,14 @@ description: Use when working with Bugzilla via the bzr CLI — viewing, searchi
 
 # Using bzr (Bugzilla CLI)
 
+
+For agent or CI commands, use global `--no-input` (or `BZR_NO_INPUT=1`). It
+prohibits prompts, editor launches and implicit stdin reads; select `-` explicitly
+for stdin bodies. More than 10 mutation targets require `--yes` under this policy;
+supported `--dry-run` previews need no acknowledgement. `--yes` never grants TLS
+trust. Command-backed credentials are refused; choose an environment-backed key.
+
+
 `bzr` is a command-line client for Bugzilla. Use it to view, search, file, and
 update bugs and their comments, attachments, flags, and saved queries against a
 configured Bugzilla server. It shells out to a real server — there is no local

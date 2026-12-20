@@ -46,6 +46,7 @@ pub(super) fn connect_context(
         retry_max: 0,
         config_path_override: config_path,
         persist: true,
+        no_input: false,
     }
 }
 

@@ -181,11 +181,36 @@ pub async fn detect_server_settings(
     tls_config: &crate::tls::TlsConfig,
     request_timeout: std::time::Duration,
 ) -> Result<DetectedServerSettings> {
+    detect_settings_inner((url, api_key, email), tls_config, request_timeout, false).await
+}
+
+pub(crate) async fn detect_server_settings_checked(
+    url: &str,
+    api_key: &str,
+    email: Option<&str>,
+    tls_config: &crate::tls::TlsConfig,
+    request_timeout: std::time::Duration,
+) -> Result<DetectedServerSettings> {
+    detect_settings_inner((url, api_key, email), tls_config, request_timeout, true).await
+}
+
+async fn detect_settings_inner(
+    target: (&str, &str, Option<&str>),
+    tls_config: &crate::tls::TlsConfig,
+    request_timeout: std::time::Duration,
+    no_input: bool,
+) -> Result<DetectedServerSettings> {
+    let (url, api_key, email) = target;
     let http = crate::tls::build_tls_client(tls_config, request_timeout)?;
 
-    let detected = detect_auth_method(&http, url, api_key, email).await?;
+    let detected = detect_auth_method_inner(&http, url, api_key, email, no_input).await?;
     let method = detected.method;
-    let (version, api_mode) = detect_version_and_mode(&http, url, api_key, method).await?;
+    let (version, api_mode) = if no_input {
+        super::version::detect_version_and_mode_no_input(&http, url, Some((api_key, method)))
+            .await?
+    } else {
+        detect_version_and_mode(&http, url, api_key, method).await?
+    };
 
     tracing::info!(
         %method,
@@ -224,6 +249,42 @@ pub(crate) async fn detect_version_with_auth_method(
     let (server_version, api_mode) =
         super::version::detect_version_and_mode_checked(&http, url, Some((api_key, method)))
             .await?;
+    Ok(DetectedServerSettings {
+        auth_method: None,
+        api_mode,
+        server_version,
+        auth_method_probed: false,
+    })
+}
+
+pub(crate) async fn detect_version_with_auth_method_no_input(
+    url: &str,
+    api_key: &str,
+    method: AuthMethod,
+    tls_config: &crate::tls::TlsConfig,
+    request_timeout: std::time::Duration,
+) -> Result<DetectedServerSettings> {
+    warn_plaintext_auth(url.trim_end_matches('/'));
+    let http = crate::tls::build_tls_client(tls_config, request_timeout)?;
+    let (server_version, api_mode) =
+        super::version::detect_version_and_mode_no_input(&http, url, Some((api_key, method)))
+            .await?;
+    Ok(DetectedServerSettings {
+        auth_method: None,
+        api_mode,
+        server_version,
+        auth_method_probed: false,
+    })
+}
+
+pub(crate) async fn detect_server_settings_without_auth_no_input(
+    url: &str,
+    tls_config: &crate::tls::TlsConfig,
+    request_timeout: std::time::Duration,
+) -> Result<DetectedServerSettings> {
+    let http = crate::tls::build_tls_client(tls_config, request_timeout)?;
+    let (server_version, api_mode) =
+        super::version::detect_version_and_mode_no_input(&http, url, None).await?;
     Ok(DetectedServerSettings {
         auth_method: None,
         api_mode,
@@ -309,8 +370,10 @@ fn log_probe_send_error(probe: &str, method: AuthMethod, e: &reqwest::Error) {
 /// the safest default — rather than aborting: auth detection is not retried, and
 /// the real request (which has the transient-retry budget) may still succeed, so
 /// a single detection-time blip must not fail the whole invocation.
-fn network_error_outcome(e: reqwest::Error) -> Result<DetectedAuthMethod> {
-    if crate::tls::is_tls_cert_error(&e) {
+fn network_error_outcome(e: reqwest::Error, no_input: bool) -> Result<DetectedAuthMethod> {
+    if crate::tls::is_tls_cert_error(&e)
+        || (no_input && crate::tls::pin_failure::classify_http(&e).is_some())
+    {
         return Err(BzrError::Http(e));
     }
     // Not `{e:#}`: the query-param probes carry the API key in the URL reqwest
@@ -344,11 +407,12 @@ struct DetectedAuthMethod {
     probed: bool,
 }
 
-async fn detect_auth_method(
+async fn detect_auth_method_inner(
     http: &reqwest::Client,
     base_url: &str,
     api_key: &str,
     email: Option<&str>,
+    no_input: bool,
 ) -> Result<DetectedAuthMethod> {
     let base = base_url.trim_end_matches('/');
 
@@ -388,7 +452,7 @@ async fn detect_auth_method(
                 probed: true,
             });
         }
-        WhoamiOutcome::NetworkError(e) => return network_error_outcome(e),
+        WhoamiOutcome::NetworkError(e) => return network_error_outcome(e, no_input),
         WhoamiOutcome::ProbeRefused(error) => return Err(error),
         WhoamiOutcome::NotFound => {
             tracing::info!("falling back to rest/valid_login for older Bugzilla");
@@ -426,7 +490,7 @@ async fn detect_auth_method(
                     probed: true,
                 });
             }
-            ValidLoginOutcome::NetworkError(e) => return network_error_outcome(e),
+            ValidLoginOutcome::NetworkError(e) => return network_error_outcome(e, no_input),
             ValidLoginOutcome::ProbeRefused(error) => return Err(error),
             ValidLoginOutcome::AuthRejected => {}
             ValidLoginOutcome::MalformedResponse(error) => {

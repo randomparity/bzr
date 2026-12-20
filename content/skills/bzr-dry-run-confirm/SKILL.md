@@ -5,6 +5,14 @@ description: Use when mutating Bugzilla data with bzr — preview every write wi
 
 # Dry-run, verify, then commit
 
+
+For agent or CI commands, use global `--no-input` (or `BZR_NO_INPUT=1`). It
+prohibits prompts, editor launches and implicit stdin reads; select `-` explicitly
+for stdin bodies. More than 10 mutation targets require `--yes` under this policy;
+supported `--dry-run` previews need no acknowledgement. `--yes` never grants TLS
+trust. Command-backed credentials are refused; choose an environment-backed key.
+
+
 `bzr` mutations are agent-native "tool call with preview": run any supported
 mutation with the **global** `--dry-run` flag, parse and verify the printed
 payload, then re-run the *same command without* `--dry-run` to apply it.

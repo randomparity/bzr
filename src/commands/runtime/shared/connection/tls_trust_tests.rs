@@ -440,3 +440,42 @@ async fn probe_tls_does_not_follow_redirects() {
 
     assert!(result.is_ok(), "a 301 completes the probe: {result:?}");
 }
+
+#[tokio::test]
+async fn no_input_cached_pin_refusals_keep_config_unchanged() {
+    for issuer_change in [false, true] {
+        let (url, tls, thread) =
+            crate::client::test_helpers::pin_refusal_server(false, issuer_change);
+        let tmp = tempfile::tempdir().unwrap();
+        let config = write_config(&tmp, &url, "");
+        let before = std::fs::read(&config).unwrap();
+        let mut ctx = connect_context("test", &url, None, Some(config.clone()));
+        ctx.no_input = true;
+        let error = super::probe_cached_connection(&ctx, &tls)
+            .await
+            .err()
+            .unwrap();
+        thread.join().unwrap();
+        assert_eq!(error.exit_code(), 13);
+        assert_eq!(std::fs::read(config).unwrap(), before);
+    }
+}
+
+#[tokio::test]
+async fn no_input_cached_certificate_failure_stays_original() {
+    let (url, _pin, thread) = crate::client::test_helpers::pin_refusal_server(false, false);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = write_config(&tmp, &url, "");
+    let before = std::fs::read(&path).unwrap();
+    let mut ctx = connect_context("test", &url, None, Some(path.clone()));
+    ctx.no_input = true;
+    let result = super::probe_cached_connection(&ctx, &TlsConfig::default()).await;
+    thread.join().unwrap();
+    let error = result.err().unwrap();
+    assert_eq!(error.exit_code(), 5);
+    let BzrError::Http(error) = error else {
+        panic!("original HTTP error was replaced");
+    };
+    assert!(crate::tls::is_tls_cert_error(&error));
+    assert_eq!(std::fs::read(path).unwrap(), before);
+}

@@ -470,6 +470,9 @@ pub async fn seed_keyring_secret_at(
     unsafe { std::env::set_var("BZR_KEYRING_TEST_SECRET", secret) };
     let result = crate::commands::config::execute(
         &crate::cli::ConfigAction::SetKeyring {
+            api_key_env: Some("BZR_KEYRING_TEST_SECRET".into()),
+            api_key_stdin: false,
+
             name: server.into(),
             service: Some(service.to_owned()),
             account: None,
@@ -479,7 +482,7 @@ pub async fn seed_keyring_secret_at(
     )
     .await;
     // SAFETY: as above. Unset before unwrapping, so a failing command cannot
-    // leak the hook into whichever test next acquires ENV_LOCK.
+    // leak the synthetic input variable into whichever test next acquires ENV_LOCK.
     unsafe { std::env::remove_var("BZR_KEYRING_TEST_SECRET") };
     result.unwrap();
 }

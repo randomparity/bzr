@@ -2,3 +2,5 @@
 
 pub mod confirm;
 pub(crate) mod editor;
+
+pub(crate) mod secret;

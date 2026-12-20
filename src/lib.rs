@@ -152,7 +152,7 @@ async fn dispatch_command(
 ) -> error::Result<()> {
     let capabilities = command_capabilities(&cli.command);
     ensure_dispatch_allowed(cli, capabilities)?;
-    let ctx = build_command_context(cli, format, capabilities);
+    let ctx = build_command_context(cli, format, capabilities)?;
 
     let result = match &cli.command {
         cli::Commands::Auth { action } => commands::auth::execute(action, &ctx, w).await,
@@ -178,7 +178,13 @@ async fn dispatch_command(
         cli::Commands::Schema { name } => commands::schema::execute(name.as_deref(), &ctx, w).await,
         cli::Commands::Skills { action } => commands::skills::execute(action, &ctx, w).await,
     };
-    result
+    if ctx.no_input() {
+        result.map_err(|error| {
+            tls::pin_failure::map_error(error, ctx.server().unwrap_or("selected server"))
+        })
+    } else {
+        result
+    }
 }
 
 fn ensure_dispatch_allowed(
@@ -198,7 +204,7 @@ fn build_command_context(
     cli: &cli::Cli,
     format: types::OutputFormat,
     capabilities: commands::runtime::invocation::CommandCapabilities,
-) -> commands::runtime::invocation::CommandContext {
+) -> error::Result<commands::runtime::invocation::CommandContext> {
     let env_timeout = std::env::var("BZR_TIMEOUT").ok();
     if cli.timeout.is_none() {
         if let Some(raw) = &env_timeout {
@@ -211,15 +217,22 @@ fn build_command_context(
     }
     let request_timeout = http::resolve_timeout_secs(cli.timeout, env_timeout.as_deref())
         .map_or(http::REQUEST_TIMEOUT, std::time::Duration::from_secs);
-    commands::runtime::invocation::CommandContext::new(cli.server.as_deref(), format, cli.api)
-        .with_dry_run(cli.dry_run)
-        .with_assume_yes(cli.yes)
-        .with_inline_server(resolve_inline_server(cli))
-        .with_config_path_override(cli.config.clone())
-        .with_request_timeout(request_timeout)
-        .with_retry_max(cli.retry.unwrap_or(0))
-        .with_progress(cli.progress)
-        .with_credential_requirement(capabilities.credential_requirement())
+    let no_input = commands::runtime::invocation::context::resolve_no_input(
+        cli.no_input,
+        std::env::var_os("BZR_NO_INPUT").as_deref(),
+    )?;
+    Ok(
+        commands::runtime::invocation::CommandContext::new(cli.server.as_deref(), format, cli.api)
+            .with_dry_run(cli.dry_run)
+            .with_assume_yes(cli.yes)
+            .with_no_input(no_input)
+            .with_inline_server(resolve_inline_server(cli))
+            .with_config_path_override(cli.config.clone())
+            .with_request_timeout(request_timeout)
+            .with_retry_max(cli.retry.unwrap_or(0))
+            .with_progress(cli.progress)
+            .with_credential_requirement(capabilities.credential_requirement()),
+    )
 }
 
 /// Build the inline server definition from the global `--server-url` flags, or

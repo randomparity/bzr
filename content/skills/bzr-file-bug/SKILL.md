@@ -5,6 +5,14 @@ description: Use when filing a new Bugzilla bug with bzr — discovers the right
 
 # File a well-formed bug with bzr
 
+
+For agent or CI commands, use global `--no-input` (or `BZR_NO_INPUT=1`). It
+prohibits prompts, editor launches and implicit stdin reads; select `-` explicitly
+for stdin bodies. More than 10 mutation targets require `--yes` under this policy;
+supported `--dry-run` previews need no acknowledgement. `--yes` never grants TLS
+trust. Command-backed credentials are refused; choose an environment-backed key.
+
+
 ## 1. Find the right product and component
 
 ```

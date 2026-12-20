@@ -147,9 +147,10 @@ async fn header_auth_succeeds() {
         .mount(&server)
         .await;
 
-    let result = detect_auth_method(&test_http_client(), &server.uri(), "test-key", None)
-        .await
-        .unwrap();
+    let result =
+        detect_auth_method_inner(&test_http_client(), &server.uri(), "test-key", None, false)
+            .await
+            .unwrap();
     assert_eq!(result.method, AuthMethod::Header);
 }
 
@@ -174,9 +175,10 @@ async fn falls_back_to_query_param() {
         .mount(&server)
         .await;
 
-    let result = detect_auth_method(&test_http_client(), &server.uri(), "test-key", None)
-        .await
-        .unwrap();
+    let result =
+        detect_auth_method_inner(&test_http_client(), &server.uri(), "test-key", None, false)
+            .await
+            .unwrap();
     assert_eq!(result.method, AuthMethod::QueryParam);
 }
 
@@ -198,11 +200,12 @@ async fn whoami_404_falls_back_to_valid_login_header() {
         .mount(&server)
         .await;
 
-    let result = detect_auth_method(
+    let result = detect_auth_method_inner(
         &test_http_client(),
         &server.uri(),
         "test-key",
         Some("user@example.com"),
+        false,
     )
     .await
     .unwrap();
@@ -272,11 +275,12 @@ async fn valid_login_query_param_but_header_works_on_api() {
         .mount(&server)
         .await;
 
-    let result = detect_auth_method(
+    let result = detect_auth_method_inner(
         &test_http_client(),
         &server.uri(),
         "test-key",
         Some("user@example.com"),
+        false,
     )
     .await
     .unwrap();
@@ -348,11 +352,12 @@ async fn valid_login_query_param_and_header_fails_on_api() {
         .mount(&server)
         .await;
 
-    let result = detect_auth_method(
+    let result = detect_auth_method_inner(
         &test_http_client(),
         &server.uri(),
         "test-key",
         Some("user@example.com"),
+        false,
     )
     .await
     .unwrap();
@@ -403,11 +408,12 @@ async fn valid_login_query_param_survives_anonymously_readable_endpoint() {
         .mount(&server)
         .await;
 
-    let result = detect_auth_method(
+    let result = detect_auth_method_inner(
         &test_http_client(),
         &server.uri(),
         "test-key",
         Some("user@example.com"),
+        false,
     )
     .await
     .unwrap();
@@ -424,7 +430,8 @@ async fn whoami_401_no_email_gives_api_key_error() {
         .mount(&server)
         .await;
 
-    let result = detect_auth_method(&test_http_client(), &server.uri(), "test-key", None).await;
+    let result =
+        detect_auth_method_inner(&test_http_client(), &server.uri(), "test-key", None, false).await;
     assert!(result.is_err());
     let err = result.unwrap_err().to_string();
     assert!(
@@ -454,7 +461,8 @@ async fn whoami_malformed_200_adds_parse_context_to_auth_error() {
         .mount(&server)
         .await;
 
-    let result = detect_auth_method(&test_http_client(), &server.uri(), "test-key", None).await;
+    let result =
+        detect_auth_method_inner(&test_http_client(), &server.uri(), "test-key", None, false).await;
     assert!(matches!(result, Err(BzrError::Auth(_))));
     let err = result.unwrap_err().to_string();
     assert!(
@@ -483,8 +491,14 @@ async fn non_tls_network_error_defaults_to_header() {
     // detection-time blip must not fail the whole invocation. TLS-certificate
     // failures take the opposite path (propagated so TOFU can fire) — exercised
     // via the connection layer's TLS classification tests.
-    let result =
-        detect_auth_method(&test_http_client(), "https://127.0.0.1:1", "test-key", None).await;
+    let result = detect_auth_method_inner(
+        &test_http_client(),
+        "https://127.0.0.1:1",
+        "test-key",
+        None,
+        false,
+    )
+    .await;
     assert!(
         matches!(
             result,
@@ -584,11 +598,12 @@ async fn malformed_whoami_preserved_over_later_valid_login_malformed() {
         .mount(&server)
         .await;
 
-    let result = detect_auth_method(
+    let result = detect_auth_method_inner(
         &test_http_client(),
         &server.uri(),
         "test-key",
         Some("user@example.com"),
+        false,
     )
     .await;
     assert!(matches!(result, Err(BzrError::Auth(_))));
@@ -613,7 +628,8 @@ async fn whoami_404_no_email_suggests_email_flag() {
         .mount(&server)
         .await;
 
-    let result = detect_auth_method(&test_http_client(), &server.uri(), "test-key", None).await;
+    let result =
+        detect_auth_method_inner(&test_http_client(), &server.uri(), "test-key", None, false).await;
     assert!(result.is_err());
     let err = result.unwrap_err().to_string();
     assert!(
@@ -653,11 +669,12 @@ async fn valid_login_accepts_integer_result() {
         .mount(&server)
         .await;
 
-    let result = detect_auth_method(
+    let result = detect_auth_method_inner(
         &test_http_client(),
         &server.uri(),
         "test-key",
         Some("user@example.com"),
+        false,
     )
     .await
     .unwrap();
@@ -693,11 +710,12 @@ async fn valid_login_malformed_200_adds_parse_context_to_auth_error() {
         .mount(&server)
         .await;
 
-    let result = detect_auth_method(
+    let result = detect_auth_method_inner(
         &test_http_client(),
         &server.uri(),
         "test-key",
         Some("user@example.com"),
+        false,
     )
     .await;
     assert!(matches!(result, Err(BzrError::Auth(_))));
@@ -738,11 +756,12 @@ async fn both_methods_fail_with_email() {
         .mount(&server)
         .await;
 
-    let result = detect_auth_method(
+    let result = detect_auth_method_inner(
         &test_http_client(),
         &server.uri(),
         "test-key",
         Some("bad@example.com"),
+        false,
     )
     .await;
     assert!(result.is_err());
@@ -770,7 +789,8 @@ async fn whoami_id_zero_is_auth_rejected() {
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": 0})))
         .mount(&server)
         .await;
-    let result = detect_auth_method(&test_http_client(), &server.uri(), "test-key", None).await;
+    let result =
+        detect_auth_method_inner(&test_http_client(), &server.uri(), "test-key", None, false).await;
     assert!(result.is_err(), "id=0 must not authenticate");
 }
 
@@ -812,11 +832,12 @@ async fn detect_server_settings_returns_all_fields() {
 #[tokio::test]
 async fn invalid_api_key_characters_are_rejected() {
     let server = MockServer::start().await;
-    let result = detect_auth_method(
+    let result = detect_auth_method_inner(
         &test_http_client(),
         &server.uri(),
         "bad\nkey",
         Some("user@test"),
+        false,
     )
     .await;
     assert!(result.is_err());
@@ -909,4 +930,107 @@ async fn transport_fallback_clears_probed_flag() {
         !detected.auth_method_probed,
         "a transport fallback must not be marked probed, or it would be stamped and permanently trusted"
     );
+}
+
+#[tokio::test]
+async fn no_input_checked_version_keeps_pin_refusals_after_successful_auth() {
+    for issuer_change in [false, true] {
+        for no_input in [false, true] {
+            let (url, tls, thread) =
+                crate::client::test_helpers::pin_refusal_server(true, issuer_change);
+            let result = if no_input {
+                detect_server_settings_checked(
+                    &url,
+                    "synthetic-key",
+                    None,
+                    &tls,
+                    crate::http::REQUEST_TIMEOUT,
+                )
+                .await
+            } else {
+                detect_server_settings(
+                    &url,
+                    "synthetic-key",
+                    None,
+                    &tls,
+                    crate::http::REQUEST_TIMEOUT,
+                )
+                .await
+            };
+            thread.join().unwrap();
+            if no_input {
+                let error = result.unwrap_err();
+                assert!(
+                    crate::tls::pin_failure::classify(&error).is_some(),
+                    "{error}"
+                );
+                assert_eq!(
+                    crate::tls::pin_failure::map_error(error, "synthetic").exit_code(),
+                    13
+                );
+            } else {
+                let settings = result.unwrap();
+                assert!(settings.server_version.is_none());
+                assert_eq!(settings.api_mode, crate::types::ApiMode::XmlRpc);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn no_input_checked_version_keeps_refusals_in_other_lookups() {
+    for issuer_change in [false, true] {
+        for mode in ["anonymous", "pinned", "auth"] {
+            let (url, tls, thread) =
+                crate::client::test_helpers::pin_refusal_server(false, issuer_change);
+            let result = if mode == "anonymous" {
+                detect_server_settings_without_auth_no_input(
+                    &url,
+                    &tls,
+                    crate::http::REQUEST_TIMEOUT,
+                )
+                .await
+            } else if mode == "pinned" {
+                detect_version_with_auth_method_no_input(
+                    &url,
+                    "synthetic",
+                    crate::types::AuthMethod::Header,
+                    &tls,
+                    crate::http::REQUEST_TIMEOUT,
+                )
+                .await
+            } else {
+                detect_server_settings_checked(
+                    &url,
+                    "synthetic",
+                    None,
+                    &tls,
+                    crate::http::REQUEST_TIMEOUT,
+                )
+                .await
+            };
+            thread.join().unwrap();
+            let error = result.unwrap_err();
+            assert_eq!(
+                crate::tls::pin_failure::map_error(error, "synthetic").exit_code(),
+                13
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn no_input_checked_version_retains_unrelated_transport_fallback() {
+    let settings = detect_server_settings_checked(
+        "http://127.0.0.1:1",
+        "synthetic",
+        None,
+        &crate::tls::TlsConfig::default(),
+        std::time::Duration::from_secs(2),
+    )
+    .await
+    .unwrap();
+    assert_eq!(settings.api_mode, crate::types::ApiMode::XmlRpc);
+    assert_eq!(settings.auth_method, Some(crate::types::AuthMethod::Header));
+    assert!(!settings.auth_method_probed);
 }

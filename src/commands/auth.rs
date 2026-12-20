@@ -25,10 +25,21 @@ pub(crate) async fn execute(
         AuthAction::Login {
             email,
             password,
+            password_env,
+            password_stdin,
             restrict_login,
         } => {
             ensure_token_slot(server, name)?;
-            let password = password.clone().map_or_else(read_password, Ok)?;
+            let password = crate::commands::runtime::interaction::secret::read_secret(
+                crate::commands::runtime::interaction::secret::SecretInput {
+                    value: password.as_deref(),
+                    env: password_env.as_deref(),
+                    stdin: *password_stdin,
+                },
+                ctx.no_input(),
+                "Bugzilla password (input hidden): ",
+                "--password, --password-env or --password-stdin",
+            )?;
             let client = unauthenticated_client(server, name, ctx).await?;
             let token = client.login(email, &password, *restrict_login).await?;
             Config::update_locked_at(ctx.config_path_override(), |config| {
@@ -102,14 +113,6 @@ fn clear_token_if_matches(server: &mut ServerConfig, revoked_token: &str) -> Con
     }
 }
 
-fn read_password() -> Result<String> {
-    rpassword::prompt_password("Bugzilla password (input hidden): ").map_err(|error| {
-        BzrError::Io(std::io::Error::other(format!(
-            "failed to read Bugzilla password from stdin: {error}"
-        )))
-    })
-}
-
 async fn unauthenticated_client(
     server: &ServerConfig,
     name: &str,
@@ -127,12 +130,21 @@ async fn unauthenticated_client(
         None => match server.api_mode.or_else(|| server.discovered_mode()) {
             Some(mode) => mode,
             None => {
-                crate::client::detect_server_settings_without_auth(
-                    &server.url,
-                    &tls,
-                    ctx.request_timeout(),
-                )
-                .await?
+                (if ctx.no_input() {
+                    crate::client::auth::detect_server_settings_without_auth_no_input(
+                        &server.url,
+                        &tls,
+                        ctx.request_timeout(),
+                    )
+                    .await
+                } else {
+                    crate::client::detect_server_settings_without_auth(
+                        &server.url,
+                        &tls,
+                        ctx.request_timeout(),
+                    )
+                    .await
+                })?
                 .api_mode
             }
         },

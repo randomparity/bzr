@@ -187,13 +187,15 @@ Operate on bugs.
   No global or inline-server acknowledgment exists.
 - `bzr config show`
 - `bzr config set-default my-bz`
-- `bzr config set-keyring my-bz` / `bzr config unset-keyring my-bz`
+- `bzr config set-keyring my-bz [--api-key-env <ENV> | --api-key-stdin]`
+  / `bzr config unset-keyring my-bz`
 - `bzr config migrate-to-keyring my-bz --yes`
 - `bzr config remove-server my-bz` / `bzr config rename-server old new`
 
 ## auth
-- `bzr --server my-bz auth login --email alice@example.com [--password <password>] [--restrict-login]`
-  - Without `--password`, prompts with hidden input and saves the issued token
+- `bzr --server my-bz auth login --email alice@example.com [--password <password> | --password-env <ENV> | --password-stdin] [--restrict-login]`
+  - Without an explicit source, prompts only at an interactive terminal when
+    `--no-input` is absent. Saves the issued token
     in the named server configuration. Inline servers cannot retain login tokens.
 - `bzr --server my-bz auth logout`
   - Invalidates the remote token before removing the local credential.

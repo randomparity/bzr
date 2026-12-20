@@ -118,19 +118,48 @@ pub(super) async fn detect_settings(
 ) -> Result<DetectedServerSettings> {
     if let Some(api_key) = ctx.api_key.as_deref() {
         if let Some(method) = ctx.initial_auth_pin {
-            return crate::client::detect_version_with_auth_method(
+            return if ctx.no_input {
+                crate::client::auth::detect_version_with_auth_method_no_input(
+                    &ctx.url,
+                    api_key,
+                    method,
+                    tls_config,
+                    ctx.request_timeout,
+                )
+                .await
+            } else {
+                crate::client::detect_version_with_auth_method(
+                    &ctx.url,
+                    api_key,
+                    method,
+                    tls_config,
+                    ctx.request_timeout,
+                )
+                .await
+            };
+        }
+        if ctx.no_input {
+            crate::client::auth::detect_server_settings_checked(
                 &ctx.url,
                 api_key,
-                method,
+                ctx.email_hint(),
                 tls_config,
                 ctx.request_timeout,
             )
-            .await;
+            .await
+        } else {
+            crate::client::detect_server_settings(
+                &ctx.url,
+                api_key,
+                ctx.email_hint(),
+                tls_config,
+                ctx.request_timeout,
+            )
+            .await
         }
-        crate::client::detect_server_settings(
+    } else if ctx.no_input {
+        crate::client::auth::detect_server_settings_without_auth_no_input(
             &ctx.url,
-            api_key,
-            ctx.email_hint(),
             tls_config,
             ctx.request_timeout,
         )

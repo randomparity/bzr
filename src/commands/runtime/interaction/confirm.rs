@@ -2,14 +2,15 @@
 //!
 //! A mistyped ID list or wrong filter can mass-mutate bugs irreversibly, so a
 //! batch larger than [`BATCH_THRESHOLD`] prompts for confirmation at an
-//! interactive TTY. `--yes`/`-y` bypasses the prompt, and non-interactive runs
-//! (piped stdin, agents) auto-bypass so they are never blocked.
+//! interactive TTY. `--yes`/`-y` bypasses the prompt. With `--no-input`, large
+//! batches require explicit acknowledgement regardless of terminal status.
+//! Without that policy, non-terminal runs retain their automatic bypass.
 //!
 //! The parsed `--yes` value is carried on
 //! [`crate::commands::runtime::invocation::CommandContext`], so command handlers
 //! can make prompt decisions without consulting process-global state.
 
-use std::io::{BufRead, Write};
+use std::io::{BufRead, IsTerminal, Write};
 
 use crate::error::Result;
 use crate::output::writers::Writers;
@@ -64,8 +65,13 @@ pub fn read_yes_no<R: BufRead, W: Write + ?Sized>(
 /// shown. Returns whether to proceed. Shared by every command that fans a
 /// single mutation across a user-supplied ID list (`bug update` and its
 /// convenience verbs, `attachment upload`).
-pub fn confirm_batch(count: usize, assume_yes: bool, w: &mut Writers<'_>) -> Result<bool> {
-    use std::io::IsTerminal;
+pub fn confirm_batch(
+    count: usize,
+    assume_yes: bool,
+    no_input: bool,
+    w: &mut Writers<'_>,
+) -> Result<bool> {
+    require_batch_acknowledgement(count, assume_yes, no_input)?;
     let is_tty = std::io::stdin().is_terminal();
     if !should_prompt(count, assume_yes, is_tty) {
         return Ok(true);
@@ -77,3 +83,17 @@ pub fn confirm_batch(count: usize, assume_yes: bool, w: &mut Writers<'_>) -> Res
 #[cfg(test)]
 #[path = "confirm_tests.rs"]
 mod tests;
+
+/// Require explicit acknowledgement for large noninteractive mutations.
+pub(crate) fn require_batch_acknowledgement(
+    count: usize,
+    assume_yes: bool,
+    no_input: bool,
+) -> Result<()> {
+    if no_input && count > BATCH_THRESHOLD && !assume_yes {
+        return Err(crate::error::BzrError::input(format!(
+            "modifying {count} targets with --no-input requires --yes"
+        )));
+    }
+    Ok(())
+}

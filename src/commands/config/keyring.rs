@@ -5,13 +5,29 @@ use crate::output::resources::config::ConfigResult;
 use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
 
-pub(super) fn set(
-    name: &str,
-    service: Option<&str>,
-    account: Option<&str>,
-    ctx: &CommandContext,
-    w: &mut Writers<'_>,
-) -> Result<()> {
+#[derive(Clone, Copy)]
+#[cfg_attr(
+    not(feature = "keyring"),
+    expect(
+        dead_code,
+        reason = "secret selectors are not read when keyring support is unavailable"
+    )
+)]
+pub(super) struct SetSpec<'a> {
+    pub(super) name: &'a str,
+    pub(super) service: Option<&'a str>,
+    pub(super) account: Option<&'a str>,
+    pub(super) api_key_env: Option<&'a str>,
+    pub(super) api_key_stdin: bool,
+}
+
+pub(super) fn set(spec: SetSpec<'_>, ctx: &CommandContext, w: &mut Writers<'_>) -> Result<()> {
+    let SetSpec {
+        name,
+        service,
+        account,
+        ..
+    } = spec;
     // Advisory existence check FIRST — lockless, so a nonexistent server is
     // rejected before prompting / writing to the keychain.
     //
@@ -30,7 +46,7 @@ pub(super) fn set(
     let service_name = service.unwrap_or("bzr").to_string();
     let account_name = account.unwrap_or(name).to_string();
 
-    let secret = read_secret_from_prompt_or_env(&service_name, &account_name)?;
+    let secret = read_keyring_secret(&spec, ctx, &service_name, &account_name)?;
     crate::credentials::keyring::store(&service_name, &account_name, &secret)?;
 
     // Capture raw optional args before the closure (preserve None=default).
@@ -176,33 +192,44 @@ pub(super) fn references_entry(config: &Config, service: &str, account: &str) ->
 }
 
 #[cfg(feature = "keyring")]
-fn read_secret_from_prompt_or_env(service: &str, account: &str) -> crate::error::Result<String> {
+fn read_keyring_secret(
+    spec: &SetSpec<'_>,
+    ctx: &CommandContext,
+    service: &str,
+    account: &str,
+) -> crate::error::Result<String> {
     // Test hook: integration/unit tests and the functional-test shell
     // script inject the secret via env var so they don't need an
-    // interactive TTY. Gated on debug_assertions so release binaries
-    // always go through the stdin prompt — the env var cannot be used
-    // to bypass prompts in production.
+    // interactive TTY. The legacy hook remains debug-only; explicit sources
+    // take precedence, and --no-input requires an explicit source.
     #[cfg(debug_assertions)]
     {
-        if let Ok(val) = std::env::var("BZR_KEYRING_TEST_SECRET") {
-            if !val.is_empty() {
-                tracing::warn!(
-                    "BZR_KEYRING_TEST_SECRET env var is set; using its value \
+        if !ctx.no_input() && spec.api_key_env.is_none() && !spec.api_key_stdin {
+            if let Ok(val) = std::env::var("BZR_KEYRING_TEST_SECRET") {
+                if !val.is_empty() {
+                    tracing::warn!(
+                        "BZR_KEYRING_TEST_SECRET env var is set; using its value \
                      instead of prompting. This hook is only available in \
                      debug builds."
-                );
-                return Ok(val);
+                    );
+                    return Ok(val);
+                }
             }
         }
     }
 
     let prompt =
         format!("Enter API key for service='{service}' account='{account}' (input hidden): ");
-    rpassword::prompt_password(&prompt).map_err(|e| {
-        crate::error::BzrError::Io(std::io::Error::other(format!(
-            "failed to read API key from stdin: {e}"
-        )))
-    })
+    crate::commands::runtime::interaction::secret::read_secret(
+        crate::commands::runtime::interaction::secret::SecretInput {
+            value: None,
+            env: spec.api_key_env,
+            stdin: spec.api_key_stdin,
+        },
+        ctx.no_input(),
+        &prompt,
+        "--api-key-env or --api-key-stdin",
+    )
 }
 
 // Mutation testing: cfg-gated dead code on the default-feature Linux
@@ -210,7 +237,12 @@ fn read_secret_from_prompt_or_env(service: &str, account: &str) -> crate::error:
 // keyring version above stays in the test set.
 #[cfg(not(feature = "keyring"))]
 #[cfg_attr(test, mutants::skip)]
-fn read_secret_from_prompt_or_env(_service: &str, _account: &str) -> crate::error::Result<String> {
+fn read_keyring_secret(
+    _spec: &SetSpec<'_>,
+    _ctx: &CommandContext,
+    _service: &str,
+    _account: &str,
+) -> crate::error::Result<String> {
     Err(crate::error::BzrError::Keyring(
         "this bzr build was compiled without keyring support; \
          rebuild with --features keyring or use api_key_env"

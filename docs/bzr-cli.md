@@ -54,7 +54,8 @@ For installation and quick start, see [README.md](../README.md).
 | `--retry <N>` | For cloneable requests in the shared REST and XML-RPC retry loop, retry transient failures up to N times with exponential backoff honoring `Retry-After`. HTTP 429/5xx responses and read timeouts are retried only for safe reads — REST GET/HEAD and the XML-RPC read methods `Bug.get`, `Bug.search`, `Bug.comments`, `Bug.attachments`, `Group.get`, and `Bugzilla.extensions` — because a write may already have been applied. Connect failures may retry any request; a later redirect/auth hop failure does not prove the original write was never received. Default 0 (disabled); max 10. The final response keeps its usual error type and details. |
 | `--progress <FORMAT>` | Emit structured progress events on stderr for long operations. `ndjson` streams newline-delimited JSON (`page`/`batch`/`done`, and `error` on failure) during `bug list`/`search --paginate`, `query run --paginate`, and `bug create`/`update --from-json` array form. stdout is unaffected; absent the flag stderr stays silent (or `-v` logs). Only `ndjson` is supported. Intended for non-verbose runs, since `-v` log lines interleave on the same stream. |
 | `--dry-run` | Preview a supported mutation without writing. Resolves and validates the request without calling the write API. JSON output includes `"action":"dry-run"` and command-specific preview details. Exits 0 on a valid request. See `bzr --help` for the complete list of supported commands, including the `bug external-bug` subcommands. On any other command it exits 7. `bug clone` still reads the source bug to build the preview. |
-| `-y, --yes` | Skip the confirmation prompt for a large batch mutation. A `bug update`/`resolve`/`close`/`reopen` or `attachment upload` targeting more than 10 bugs prompts for confirmation at an interactive terminal; `--yes` bypasses it. Non-interactive batch runs (piped stdin, agents) never prompt. `config migrate-to-keyring` always requires `--yes` or `-y`, in any global-flag placement. |
+| `--no-input` | Disable prompts, editor launches and ambient stdin reads. Missing input exits 7 with explicit source flags; intentional `-` selectors and secret stdin flags still read stdin. Command-backed credentials are refused; use an environment-backed key. No implicit TLS trust or pin updates; `config set-server --tls-pin-now` exits 7. Pin/issuer refusals exit 13, other verification errors remain original. |
+| `-y, --yes` | Skip the confirmation prompt for a large batch mutation. A `bug update`/`resolve`/`close`/`reopen` or `attachment upload` targeting more than 10 bugs prompts for confirmation at an interactive terminal; `--yes` bypasses it. With `--no-input`, more than 10 targets require `--yes` regardless of terminal status, including JSON batch create; supported dry runs need no acknowledgement. Without `--no-input`, piped batch runs retain their automatic bypass. `config migrate-to-keyring` always requires `--yes` or `-y`, in any global-flag placement. |
 | `-v, --verbose` | Increase log verbosity (`-v`=info, `-vv`=debug, `-vvv`=trace; `RUST_LOG` overrides) |
 | `-h, --help` | Print help |
 | `-V, --version` | Print version |
@@ -87,6 +88,7 @@ Agent note: at an interactive TTY, `bzr` defaults to table output. For agent wor
 | `BZR_OUTPUT` | Default output format (`table`, `json`, or `ndjson`). Overridden by `--output` or `--json`. |
 | `BZR_TABLE_WIDTH` | Explicit table width in display cells (decimal 1 through 65,535). Overrides detected stdout width, including when stdout is redirected. Applies only to table output; json and ndjson ignore it. Invalid values warn and fall back to stdout width detection. Tables may exceed the requested width to preserve their structural minimum. |
 | `BZR_CONFIG` | Full path to an alternate `config.toml`. Overrides the default config directory; overridden by `--config`. |
+| `BZR_NO_INPUT` | Disable interaction with case-insensitive `1`, `true`, `yes`, or `on`; `0`, `false`, `no`, `off`, empty or unset disables this policy. Invalid or non-Unicode values exit 7. Explicit `--no-input` wins. |
 | `BZR_TIMEOUT` | Per-request timeout in seconds. Overridden by `--timeout`; invalid values are ignored with a warning. |
 | `NO_COLOR` | Disables stdout color when present at any value (`colored` crate behavior), unless `CLICOLOR_FORCE=1` is also set, which outranks it. Suppresses stderr tracing color only when non-empty, so `NO_COLOR=` leaves it on, per the no-color.org convention `tracing-subscriber` follows. |
 | `CLICOLOR` | Set to `0` to disable stdout color (standard convention respected by the `colored` crate). Does not affect the stderr diagnostic stream. |
@@ -185,7 +187,7 @@ alias-aware field names; see their sections.
 ## Command Tree
 
 ```
-bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--server-email <EMAIL>] [--server-tls-insecure | --server-tls-ca-cert <PATH> | --server-tls-pin-sha256 <PIN> | --server-tls-pin-now] [--output table|json|ndjson] [--json] [--config <PATH>] [--no-color] [--quiet] [--api rest|xmlrpc|hybrid] [--timeout <SECS>] [--retry <N>] [--progress ndjson] [--dry-run] [--yes] [-v...]
+bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--server-email <EMAIL>] [--server-tls-insecure | --server-tls-ca-cert <PATH> | --server-tls-pin-sha256 <PIN> | --server-tls-pin-now] [--output table|json|ndjson] [--json] [--config <PATH>] [--no-color] [--quiet] [--api rest|xmlrpc|hybrid] [--timeout <SECS>] [--retry <N>] [--progress ndjson] [--dry-run] [--yes] [--no-input] [-v...]
 ├── bug
 │   ├── list [--product <P>...] [--component <C>...] [--status <S>...] [--assignee <A>...]
 │   │        [--creator <C>...] [--priority <P>...] [--severity <S>...] [--id <ID>...]
@@ -285,7 +287,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   └── update [<GROUP>] [--from-json <PATH>] [--description <D>] [--is-active <BOOL>]
 ├── whoami
 ├── auth
-│   ├── login --email <EMAIL> [--password <PASSWORD>] [--restrict-login]
+│   ├── login --email <EMAIL> [--password <PASSWORD> | --password-env <ENV> | --password-stdin] [--restrict-login]
 │   └── logout
 ├── server
 │   └── info
@@ -301,7 +303,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── import-bugzillarc [--path <FILE>]
 │   ├── set-server <NAME> --url <URL> [--api-key <KEY> | --api-key-env <ENV_VAR> | --api-key-command <JSON_ARGV>] [--email <EMAIL>] [--auth-method <METHOD>]
 │   │                     [--tls-insecure [--tls-insecure-acknowledged]] [--tls-ca-cert <PATH>] [--tls-pin-sha256 <PIN>] [--tls-pin-now] [--tls-pin-clear]
-│   ├── set-keyring <NAME> [--service <S>] [--account <A>]
+│   ├── set-keyring <NAME> [--service <S>] [--account <A>] [--api-key-env <ENV> | --api-key-stdin]
 │   ├── unset-keyring <NAME>
 │   ├── migrate-to-keyring <NAME> [--service <S>] [--account <A>] --yes
 │   ├── set-default <NAME>
@@ -1030,7 +1032,7 @@ mutually exclusive with `--from-json`.
 | 9 | Authentication failure |
 | 11 | Partial failure: one or more elements of a `--from-json` array failed to create, **or** a compound sub-step (comment/attachment/comment_tags) failed after the bug was created |
 
-Agent note: agent workflows should pass `--description` (or `--description-file`) explicitly and supply `--summary`. The `$EDITOR` flow only fires when stdin is a TTY, which is rare in headless / CI invocations.
+Agent note: use `--no-input`, pass `--description` (or `--description-file`) explicitly, and supply `--summary`. With this policy, omitted description sources exit 7 before reading ambient stdin or opening an editor. `--description -` remains explicit stdin.
 
 #### Idempotency and ambiguous create failures
 
@@ -1452,7 +1454,7 @@ bzr comment add 12345 --body "internal note" --private  # private
 | `--body-file <PATH>` | No | Read the comment body from a UTF-8 file; `-` reads stdin (mutually exclusive with `--body`; missing or non-UTF-8 paths exit 7) |
 | `--private` | No | Mark the comment as private (visible only to users with elevated permissions) |
 
-Agent note: `bzr comment add <BUG_ID>` without `--body` is not agent-friendly at a TTY because it opens `$EDITOR`. Prefer `bzr comment add <BUG_ID> --body "text"`. If you already have generated text on stdin, `echo "text" | bzr comment add <BUG_ID>` (or `--body -`) is also safe.
+Agent note: use `bzr --no-input comment add <BUG_ID> --body "text"`. With no body source, this policy exits 7 without reading ambient stdin or opening an editor. Select `--body -` or `--body-file -` explicitly for piped text.
 
 ### `bzr comment tag`
 
@@ -2442,8 +2444,12 @@ bzr --json config show
 
 Store an API key for a previously-configured server in the OS keychain
 (macOS Keychain, Windows Credential Manager, or Linux Secret Service).
-The key is read from stdin with echo disabled, so it never appears on
-the command line or in shell history. After storage, `config.toml` is
+Use `--api-key-env <ENV>` or `--api-key-stdin` for scripted import; they are mutually
+exclusive. Without either source, hidden input requires a terminal and interaction
+to be enabled. `--no-input` or non-terminal stdin without a selected source exits 7.
+Selected environment input must be set, nonempty UTF-8; selected stdin reads to EOF
+and strips one final LF or CRLF, preserving other text. Empty or unreadable input
+exits 7 before keychain storage. After storage, `config.toml` is
 rewritten to drop an existing `api_key`, `api_key_env`, or `api_key_command` and add an
 `api_key_keyring` reference.
 
@@ -3480,9 +3486,14 @@ method; XML-RPC continues to place API keys in its request body.
 `bzr` authenticates using Bugzilla API keys when a command needs an identity or write access. Public Bugzilla servers can omit credentials for read-only commands; writes and identity-derived reads such as `whoami` and `bug my` fail fast until a credential source is configured. Prefer `--api-key-env` so the secret is resolved at runtime rather than stored in `~/.config/bzr/config.toml`. On Unix systems, `bzr` warns if the config directory or config file permissions are broader than owner-only access (a tracing warning, hidden by `--quiet`). On first credentialed use, it auto-detects whether your server supports header-based auth (`X-BUGZILLA-API-KEY`) or query parameter auth (`Bugzilla_api_key`), and caches the result.
 
 For username/password login, configure a named server with no API-key source and run
-`bzr --server <NAME> auth login --email <EMAIL>`; it prompts with hidden input, or accepts
-`--password` for non-interactive automation. Command-line passwords can be visible to local
-process inspection, so prefer the hidden prompt for interactive use. The command
+`bzr --server <NAME> auth login --email <EMAIL>`. Select one of `--password`,
+`--password-env <ENV>`, or `--password-stdin`. Prefer environment or explicit stdin
+for automation to keep passwords out of argv. Selected environment input must be
+set, nonempty UTF-8; stdin reads to EOF and removes one final LF or CRLF. Without
+a selected source, hidden prompting requires a terminal and interaction enabled;
+otherwise exit 7 names the source flags. `--no-input` permits explicit stdin
+but prohibits ambient input. Missing, empty or invalid selected sources fail
+without falling back to a prompt or printing the secret. The command
 stores the server-issued token in the protected config file; `--restrict-login` asks
 Bugzilla to restrict the session. Login checks the named profile again under the config lock
 before saving its token and email. If the profile was removed or its URL changed during login,

@@ -368,6 +368,11 @@ async fn create_batch_from_json(
         );
         return Ok(());
     }
+    crate::commands::runtime::interaction::confirm::require_batch_acknowledgement(
+        total,
+        ctx.assume_yes(),
+        ctx.no_input(),
+    )?;
     let client = crate::commands::runtime::shared::connect_and_validate_bug_fields(
         ctx,
         &crate::commands::runtime::input::extra_fields::key_union(

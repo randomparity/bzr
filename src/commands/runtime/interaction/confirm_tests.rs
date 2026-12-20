@@ -56,3 +56,20 @@ fn read_yes_no_errors_on_eof_with_yes_hint() {
         "EOF should error with a --yes hint, got {err:?}"
     );
 }
+
+#[test]
+fn no_input_batch_acknowledgement_is_explicit_above_ten() {
+    for (count, yes, no_input, allowed) in [
+        (10, false, true, true),
+        (11, false, true, false),
+        (11, true, true, true),
+        (11, false, false, true),
+    ] {
+        let result = super::require_batch_acknowledgement(count, yes, no_input);
+        assert_eq!(result.is_ok(), allowed);
+        if let Err(error) = result {
+            assert_eq!(error.exit_code(), 7);
+            assert!(error.to_string().contains("--yes"));
+        }
+    }
+}

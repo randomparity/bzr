@@ -63,12 +63,21 @@ pub async fn connect_and_configure(command: &CommandContext) -> Result<BugzillaC
                 "login tokens support REST only; use --api rest or omit --api".to_owned(),
             ));
         }
-        let settings = crate::client::detect_server_settings_without_auth(
-            &ctx.url,
-            &tls_config,
-            ctx.request_timeout,
-        )
-        .await?;
+        let settings = (if ctx.no_input {
+            crate::client::auth::detect_server_settings_without_auth_no_input(
+                &ctx.url,
+                &tls_config,
+                ctx.request_timeout,
+            )
+            .await
+        } else {
+            crate::client::detect_server_settings_without_auth(
+                &ctx.url,
+                &tls_config,
+                ctx.request_timeout,
+            )
+            .await
+        })?;
         ctx.persist_settings(&settings, false)?;
         return ctx.build_client(None, crate::types::ApiMode::Rest, &tls_config);
     }

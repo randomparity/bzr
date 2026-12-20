@@ -237,7 +237,7 @@ async fn update_many_from_json(
         write_json_array_dry_run(requests, format, w);
         return Ok(());
     }
-    if !super::update::confirm_batch(requests.len(), ctx.assume_yes(), w)? {
+    if !super::update::confirm_batch(requests.len(), ctx.assume_yes(), ctx.no_input(), w)? {
         let _ = writeln!(w.err, "Aborted; no changes made.");
         return Ok(());
     }

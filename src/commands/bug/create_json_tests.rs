@@ -619,3 +619,35 @@ fn write_batch_create_table_distinguishes_failed_steps_from_failed_creates() {
          (file a\\n\\u{202e}.log): bad\\u{1b}file\n"
     );
 }
+
+#[tokio::test]
+async fn no_input_json_create_requires_acknowledgement_above_ten() {
+    for (count, yes, dry_run, allowed) in [
+        (10_u64, false, false, true),
+        (11, false, false, false),
+        (11, true, false, true),
+        (11, false, true, true),
+    ] {
+        let (mock, _tmp, config) = crate::test_helpers::setup_isolated_env().await;
+        let expected = if allowed && !dry_run { count } else { 0 };
+        Mock::given(method("POST"))
+            .and(path("/rest/bug"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id":1})))
+            .expect(expected)
+            .mount(&mock)
+            .await;
+        let prepared = (0..count).map(|_| plain(sample_create_params())).collect();
+        let ctx = CommandContext::new(None, OutputFormat::Json, None)
+            .with_no_input(true)
+            .with_assume_yes(yes)
+            .with_dry_run(dry_run)
+            .with_config_path_override(Some(config));
+        let mut io = crate::test_helpers::CapturedIo::new();
+        let result = super::create_batch_from_json(prepared, &ctx, &mut io.writers()).await;
+        assert_eq!(result.is_ok(), allowed, "{result:?}");
+        if let Err(error) = result {
+            assert_eq!(error.exit_code(), 7);
+            assert!(error.to_string().contains("--yes"));
+        }
+    }
+}

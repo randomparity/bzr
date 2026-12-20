@@ -37,6 +37,7 @@ pub(super) struct ConnectContext {
     /// config file. `false` for an inline `--server-url` server, which has no
     /// config entry and must leave the filesystem untouched.
     pub(super) persist: bool,
+    pub(super) no_input: bool,
 }
 
 impl ConnectContext {
@@ -226,6 +227,7 @@ fn resolve_inline_target(
         retry_max: command.retry_max(),
         config_path_override: None,
         persist: false,
+        no_input: command.no_input(),
     };
     Ok(ConnectTarget {
         ctx,
@@ -243,6 +245,7 @@ async fn resolve_config_target(
 ) -> Result<ConnectTarget> {
     let mut config = Config::load_at(command.config_path_override())?;
     let mut config_path = command.config_path_override().map(Path::to_path_buf);
+    reject_command_input(command, config.resolve_server(command.server())?.1)?;
     if config
         .resolve_server(command.server())?
         .1
@@ -257,6 +260,7 @@ async fn resolve_config_target(
         config_path = Some(trusted_path);
     }
     let (server_name, srv) = config.resolve_server(command.server())?;
+    reject_command_input(command, srv)?;
     let tls_config = server_tls_config(srv, server_name);
     let credential =
         crate::credentials::resolve_optional_credential(srv, server_name, command.command_cache())
@@ -296,6 +300,7 @@ async fn resolve_config_target(
         retry_max: command.retry_max(),
         config_path_override: config_path,
         persist: true,
+        no_input: command.no_input(),
     };
     Ok(ConnectTarget {
         ctx,
@@ -310,3 +315,14 @@ async fn resolve_config_target(
 #[cfg(test)]
 #[path = "target_tests.rs"]
 mod tests;
+
+fn reject_command_input(command: &CommandContext, server: &ServerConfig) -> Result<()> {
+    if command.no_input() && server.api_key_command.is_some() {
+        return Err(crate::error::BzrError::input(
+            "api_key_command cannot be used with --no-input; configure an \
+            environment-backed API key with --api-key-env"
+                .into(),
+        ));
+    }
+    Ok(())
+}

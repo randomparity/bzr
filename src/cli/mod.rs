@@ -341,10 +341,20 @@ pub struct Cli {
     /// A `bug update` (or `resolve`/`close`/`reopen`) or `attachment upload`
     /// targeting more than 10 bugs prompts for confirmation at an
     /// interactive terminal; `--yes` bypasses that prompt. Non-interactive
-    /// batch runs (piped stdin, agents) never prompt. Keyring migration always
+    /// batch runs retain their bypass unless --no-input is set: that policy
+    /// requires --yes above ten targets, including JSON batch create.
+    /// Supported dry runs need no acknowledgement. Keyring migration always
     /// requires this flag, including non-interactive runs.
     #[arg(short = 'y', long, global = true)]
     pub yes: bool,
+
+    /// Disable prompts, editor launches and implicit stdin reads.
+    ///
+    /// Explicit stdin selectors remain allowed. BZR_NO_INPUT accepts
+    /// 1/true/yes/on or 0/false/no/off (case-insensitive); empty disables it.
+    /// This flag takes precedence over the environment variable.
+    #[arg(long, global = true)]
+    pub no_input: bool,
 
     /// Set log verbosity (default: warnings only, -v=info, -vv=debug, -vvv=trace; `RUST_LOG` overrides)
     #[arg(short, long, action = clap::ArgAction::Count, global = true)]

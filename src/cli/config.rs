@@ -296,6 +296,12 @@ pub(crate) enum ConfigAction {
         /// keys for the same server (e.g. personal vs. CI).
         #[arg(long)]
         account: Option<String>,
+        /// Import the API key from this environment variable.
+        #[arg(long, value_name = "ENV", conflicts_with = "api_key_stdin")]
+        api_key_env: Option<String>,
+        /// Import the API key explicitly from stdin until EOF.
+        #[arg(long)]
+        api_key_stdin: bool,
     },
     /// Clear a server's keyring credential reference.
     ///

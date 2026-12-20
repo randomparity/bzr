@@ -85,6 +85,11 @@ pub(super) async fn resolve(
     if ctx.dry_run() {
         return super::update::apply_checked(request, ctx, w).await;
     }
+    crate::commands::runtime::interaction::confirm::require_batch_acknowledgement(
+        request.ids.len(),
+        ctx.assume_yes(),
+        ctx.no_input(),
+    )?;
     let client = crate::commands::runtime::shared::connect_and_configure(ctx).await?;
     validate_target_status(&client, &args.status).await?;
     super::update::apply_checked_connected(&client, request, ctx, w).await
@@ -114,6 +119,11 @@ pub(super) async fn close(
     if ctx.dry_run() {
         return super::update::apply_checked(request, ctx, w).await;
     }
+    crate::commands::runtime::interaction::confirm::require_batch_acknowledgement(
+        request.ids.len(),
+        ctx.assume_yes(),
+        ctx.no_input(),
+    )?;
     let client = crate::commands::runtime::shared::connect_and_configure(ctx).await?;
     validate_target_status(&client, &args.status).await?;
     super::update::apply_checked_connected(&client, request, ctx, w).await
@@ -140,6 +150,11 @@ pub(super) async fn reopen(
     if ctx.dry_run() {
         return super::update::apply_checked(request, ctx, w).await;
     }
+    crate::commands::runtime::interaction::confirm::require_batch_acknowledgement(
+        request.ids.len(),
+        ctx.assume_yes(),
+        ctx.no_input(),
+    )?;
     let client = crate::commands::runtime::shared::connect_and_configure(ctx).await?;
     validate_target_status(&client, &args.status).await?;
     super::update::apply_checked_connected(&client, request, ctx, w).await

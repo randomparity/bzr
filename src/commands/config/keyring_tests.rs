@@ -60,6 +60,9 @@ async fn set_keyring_missing_server_errors_before_keychain() {
     let mut io = CapturedIo::new();
     let result = execute(
         &ConfigAction::SetKeyring {
+            api_key_env: Some("BZR_KEYRING_TEST_SECRET".into()),
+            api_key_stdin: false,
+
             name: "ghost".into(),
             service: None,
             account: None,
@@ -184,6 +187,9 @@ async fn set_keyring_table_output_reports_human_summary() {
     unsafe { std::env::set_var("BZR_KEYRING_TEST_SECRET", "new-keyring-value") };
     execute(
         &ConfigAction::SetKeyring {
+            api_key_env: Some("BZR_KEYRING_TEST_SECRET".into()),
+            api_key_stdin: false,
+
             name: "prod".into(),
             service: Some(TABLE_OUTPUT_SERVICE.into()),
             account: None,
@@ -395,6 +401,9 @@ async fn set_keyring_is_blocked_by_other_structurally_invalid_server() {
     unsafe { std::env::set_var("BZR_KEYRING_TEST_SECRET", "s") };
     let result = execute(
         &ConfigAction::SetKeyring {
+            api_key_env: Some("BZR_KEYRING_TEST_SECRET".into()),
+            api_key_stdin: false,
+
             name: "target".into(),
             service: Some(BLOCKED_INVALID_SERVICE.into()),
             account: None,
@@ -634,6 +643,9 @@ async fn unset_keyring_deletes_the_entry_named_by_the_server() {
     unsafe { std::env::set_var("BZR_KEYRING_TEST_SECRET", "real-secret") };
     execute(
         &ConfigAction::SetKeyring {
+            api_key_env: Some("BZR_KEYRING_TEST_SECRET".into()),
+            api_key_stdin: false,
+
             name: "named".into(),
             service: Some("named-svc".into()),
             account: Some("named-acct".into()),
@@ -893,7 +905,7 @@ async fn unset_keyring_cleanup_failure_is_postcommit() {
     );
 }
 
-#[cfg(all(feature = "keyring", debug_assertions))]
+#[cfg(feature = "keyring")]
 #[tokio::test]
 async fn keyring_results_report_default_snapshot() {
     use crate::config::{Config, ServerConfig};
@@ -922,6 +934,9 @@ async fn keyring_results_report_default_snapshot() {
         unsafe { std::env::set_var("BZR_KEYRING_TEST_SECRET", "synthetic-replacement") };
         let result = execute(
             &ConfigAction::SetKeyring {
+                api_key_env: Some("BZR_KEYRING_TEST_SECRET".into()),
+                api_key_stdin: false,
+
                 name: "target".into(),
                 service: Some("bzr-1369-default-results".into()),
                 account: None,
@@ -954,4 +969,41 @@ async fn keyring_results_report_default_snapshot() {
             assert_eq!(result["data"]["url"], "https://target.example.com");
         }
     }
+}
+
+#[cfg(feature = "keyring")]
+#[tokio::test]
+async fn no_input_keyring_requires_explicit_source_even_with_legacy_hook() {
+    let _lock = crate::ENV_LOCK.lock().await;
+    crate::credentials::keyring::install_test_store();
+    let (_tmp, path) = setup_empty_isolated_env();
+    seed_inline_server_at(&path, "q1332", "https://127.0.0.1", "synthetic-old").await;
+    let before = std::fs::read(&path).unwrap();
+    // SAFETY: ENV_LOCK serializes all participants changing this synthetic fixture.
+    unsafe {
+        std::env::set_var("BZR_KEYRING_TEST_SECRET", "synthetic-never-print");
+    }
+    let mut io = CapturedIo::new();
+    let result = execute(
+        &ConfigAction::SetKeyring {
+            name: "q1332".into(),
+            service: Some("q1332-no-input".into()),
+            account: None,
+            api_key_env: None,
+            api_key_stdin: false,
+        },
+        &ctx_at(&path, OutputFormat::Json).with_no_input(true),
+        &mut io.writers(),
+    )
+    .await;
+    // SAFETY: the same ENV_LOCK guard remains held; restore before assertions.
+    unsafe {
+        std::env::remove_var("BZR_KEYRING_TEST_SECRET");
+    }
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 7);
+    assert!(error.to_string().contains("--api-key-env"));
+    assert!(!error.to_string().contains("synthetic-never-print"));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert!(crate::credentials::keyring::retrieve("q1332-no-input", "q1332").is_err());
 }

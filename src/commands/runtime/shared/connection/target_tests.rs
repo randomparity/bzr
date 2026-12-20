@@ -24,6 +24,7 @@ fn make_ctx(
         retry_max: 0,
         config_path_override: config_path,
         persist,
+        no_input: false,
     }
 }
 

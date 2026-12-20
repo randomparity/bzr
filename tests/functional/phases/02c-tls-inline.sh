@@ -75,7 +75,7 @@ if assert_failure; then
 fi
 
 test_begin "server-tls-pin-now-pins-the-presented-cert-for-the-run" "--server-tls-pin-now pins the presented cert for the run"
-run_bzr_raw --json --server-url "$TLS_URL" --server-tls-pin-now server info </dev/null
+run_bzr_raw --no-input --json --server-url "$TLS_URL" --server-tls-pin-now server info </dev/null
 if assert_success && assert_json_exists '.version'; then test_pass; fi
 
 test_begin "ad-hoc-tls-options-do-not-persist-config" "ad-hoc TLS options do not persist config"

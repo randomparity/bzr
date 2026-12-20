@@ -128,7 +128,8 @@ fn build_editor_template(
 /// Resolve the bug description from `--description` / `--description-file`,
 /// falling back to piped input read from `reader` when stdin is not a
 /// terminal. `Ok(None)` means no source supplied at an interactive terminal,
-/// which is what activates the `$EDITOR` flow.
+/// which is what activates the `$EDITOR` flow. With `no_input`, a missing
+/// explicit source fails before either fallback.
 ///
 /// The terminal check and the reader are parameters rather than ambient
 /// process state so the flag-omitted stdin fallback can be driven from a unit
@@ -147,6 +148,7 @@ fn resolve_description_from(
     description: Option<&str>,
     description_file: Option<&std::path::Path>,
     stdin_is_tty: bool,
+    no_input: bool,
     reader: &mut impl std::io::Read,
 ) -> Result<Option<String>> {
     let explicit = crate::commands::runtime::shared::materialize_body_source(
@@ -160,6 +162,12 @@ fn resolve_description_from(
     )?;
     if explicit.is_some() {
         return Ok(explicit);
+    }
+    if no_input {
+        return Err(crate::error::BzrError::input(
+            "no description supplied; provide --description or --description-file with --no-input"
+                .into(),
+        ));
     }
     if !stdin_is_tty {
         let buf = crate::commands::runtime::shared::read_to_string_from(
@@ -184,11 +192,13 @@ fn resolve_description_from(
 fn resolve_description(
     description: Option<&str>,
     description_file: Option<&std::path::Path>,
+    no_input: bool,
 ) -> Result<Option<String>> {
     resolve_description_from(
         description,
         description_file,
         std::io::stdin().is_terminal(),
+        no_input,
         &mut std::io::stdin(),
     )
 }
@@ -404,8 +414,11 @@ pub(super) async fn handle(
         return super::create_json::handle(args, arg, ctx, w).await;
     }
 
-    let resolved_description =
-        resolve_description(description.as_deref(), description_file.as_deref())?;
+    let resolved_description = resolve_description(
+        description.as_deref(),
+        description_file.as_deref(),
+        ctx.no_input(),
+    )?;
     let editor_flow_active = resolved_description.is_none();
 
     let tmpl = load_template(template_name.as_deref(), ctx.config_path_override())?;

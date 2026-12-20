@@ -5,6 +5,14 @@ description: Use when triaging or mutating many Bugzilla bugs from one query wit
 
 # Bulk-triage bugs with bzr (stream, preview, then write)
 
+
+For agent or CI commands, use global `--no-input` (or `BZR_NO_INPUT=1`). It
+prohibits prompts, editor launches and implicit stdin reads; select `-` explicitly
+for stdin bodies. More than 10 mutation targets require `--yes` under this policy;
+supported `--dry-run` previews need no acknowledgement. `--yes` never grants TLS
+trust. Command-backed credentials are refused; choose an environment-backed key.
+
+
 Single-bug triage is `bzr-triage-bug`. This skill scales that rule to a **query
 result**: walk every matching bug, decide per bug, and mutate safely — without
 loading the whole set into memory or firing blind writes.

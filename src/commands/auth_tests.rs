@@ -74,6 +74,9 @@ async fn login_persists_the_returned_token_and_reports_json() {
         .mount(&mock)
         .await;
     let action = AuthAction::Login {
+        password_env: None,
+        password_stdin: false,
+
         email: "alice@example.test".into(),
         password: Some("secret".into()),
         restrict_login: true,
@@ -120,6 +123,9 @@ async fn login_replaces_a_stale_saved_email() {
         .mount(&mock)
         .await;
     let action = AuthAction::Login {
+        password_env: None,
+        password_stdin: false,
+
         email: "alice@example.test".into(),
         password: Some("secret".into()),
         restrict_login: false,
@@ -154,6 +160,9 @@ async fn failed_login_keeps_the_saved_credential_and_identity_pair() {
         .mount(&mock)
         .await;
     let action = AuthAction::Login {
+        password_env: None,
+        password_stdin: false,
+
         email: "alice@example.test".into(),
         password: Some("secret".into()),
         restrict_login: false,
@@ -243,6 +252,9 @@ async fn login_refuses_to_replace_an_api_key_source() {
     })
     .unwrap();
     let action = AuthAction::Login {
+        password_env: None,
+        password_stdin: false,
+
         email: "alice@example.test".into(),
         password: Some("secret".into()),
         restrict_login: false,
@@ -300,6 +312,9 @@ async fn login_detects_rest_when_the_server_has_no_cached_api_mode() {
         .mount(&mock)
         .await;
     let action = AuthAction::Login {
+        password_env: None,
+        password_stdin: false,
+
         email: "alice@example.test".into(),
         password: Some("secret".into()),
         restrict_login: false,
@@ -357,6 +372,9 @@ async fn login_after_profile_edit(replacement: &str, expected_error: Option<&str
         .mount(&mock)
         .await;
     let action = AuthAction::Login {
+        password_env: None,
+        password_stdin: false,
+
         email: "alice@example.test".into(),
         password: Some("inert-password".into()),
         restrict_login: false,

@@ -1002,3 +1002,60 @@ async fn global_server_selection_dispatch_rejects_constructed_conflicts() {
         assert!(io.out_str().is_empty());
     }
 }
+
+#[tokio::test]
+async fn no_input_discovery_callers_preserve_pin_and_issuer_refusals() {
+    for kind in ["anonymous", "token", "login", "pinned", "version"] {
+        for issuer_change in [false, true] {
+            let (url, tls, thread) =
+                crate::client::test_helpers::pin_refusal_server(kind == "version", issuer_change);
+            let tmp = tempfile::tempdir().unwrap();
+            let path = tmp.path().join("config.toml");
+            let credential = if kind == "token" {
+                "token = \"synthetic-token\"\n"
+            } else if kind == "pinned" {
+                "api_key = \"synthetic\"\n\
+                 auth_method = \"header\"\n\
+                 auth_method_source = \"pinned\"\n"
+            } else if kind == "version" {
+                "api_key = \"synthetic\"\n"
+            } else {
+                ""
+            };
+            let issuer = if issuer_change {
+                "tls_pin_issuer_der = \"AA==\"\n"
+            } else {
+                ""
+            };
+            let contents = format!(
+                "default_server = \"test\"\n\
+                [servers.test]\n\
+                url = {url:?}\n\
+                tls_pin_sha256 = {:?}\n\
+                {credential}{issuer}",
+                tls.pin_sha256.unwrap()
+            );
+            std::fs::write(&path, &contents).unwrap();
+            let args = if kind == "login" {
+                vec![
+                    "--no-input",
+                    "auth",
+                    "login",
+                    "--email",
+                    "a@example.test",
+                    "--password",
+                    "synthetic",
+                ]
+            } else {
+                vec!["--no-input", "bug", "view", "1"]
+            };
+            let cli = cli_with_config(&path, &args);
+            let mut io = crate::test_helpers::CapturedIo::new();
+            let result = dispatch(&cli, OutputFormat::Json, &mut io.writers()).await;
+            thread.join().unwrap();
+            let error = result.unwrap_err();
+            assert_eq!(error.exit_code(), 13, "{kind}: {error}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), contents);
+        }
+    }
+}
