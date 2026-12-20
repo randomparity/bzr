@@ -1,4 +1,4 @@
-#![expect(clippy::unwrap_used)]
+#![expect(clippy::unwrap_used, clippy::panic)]
 
 use super::*;
 use std::io::Cursor;
@@ -189,4 +189,19 @@ fn secret_sources_conflict_before_any_read() {
     .unwrap_err();
     assert_eq!(error.exit_code(), 7);
     assert!(!error.to_string().contains("synthetic-never-print"));
+}
+
+#[test]
+fn secret_hidden_input_error_keeps_io_category_and_safe_context() {
+    let error = hidden_input_error(
+        &std::io::Error::new(std::io::ErrorKind::PermissionDenied, "synthetic-secret"),
+        "--password-env or --password-stdin",
+    );
+    assert_eq!(error.exit_code(), 6);
+    assert!(error.to_string().contains("--password-stdin"));
+    assert!(!error.to_string().contains("synthetic-secret"));
+    let BzrError::Io(error) = error else {
+        panic!("I/O category was lost");
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
 }

@@ -318,8 +318,7 @@ pub(crate) enum ConfigAction {
     ///
     ///   bzr config unset-keyring prod
     ///
-    /// Exit codes: 0 on success, 7 for a missing or invalid explicit input source
-    /// when keyring support is enabled, 12 when keyring support is disabled or on access errors.
+    /// Exit codes: 0 on success, 12 on keyring access errors.
     ///
     /// See bzr-config-set-keyring(1) for the inverse operation.
     #[command(verbatim_doc_comment)]

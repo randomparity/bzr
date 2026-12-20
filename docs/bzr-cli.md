@@ -3490,11 +3490,12 @@ For username/password login, configure a named server with no API-key source and
 `bzr --server <NAME> auth login --email <EMAIL>`. Select one of `--password`,
 `--password-env <ENV>`, or `--password-stdin`. Prefer environment or explicit stdin
 for automation to keep passwords out of argv. Selected environment input must be
-set, nonempty UTF-8; explicit stdin is unmasked, reads to EOF, and removes one final LF or CRLF. Without
-a selected source, hidden prompting requires a terminal and interaction enabled;
-otherwise exit 7 names the source flags. `--no-input` permits explicit stdin
-but prohibits ambient input. Missing, empty or invalid selected sources fail
-without falling back to a prompt or printing the secret. The command
+set, nonempty UTF-8; explicit stdin is unmasked, reads to EOF, and removes one final
+LF or CRLF. Without a selected source, hidden prompting requires a terminal and
+interaction enabled; otherwise exit 7 names the source flags. `--no-input` permits
+explicit stdin but prohibits ambient input. Missing, empty or invalid environment
+and stdin sources fail without falling back to a prompt or printing the secret.
+Literal `--password` values are sent to Bugzilla as provided. The command
 stores the server-issued token in the protected config file; `--restrict-login` asks
 Bugzilla to restrict the session. Login checks the named profile again under the config lock
 before saving its token and email. If the profile was removed or its URL changed during login,

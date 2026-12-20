@@ -86,3 +86,53 @@ async fn tls_hint_no_hint_for_non_tls_error() {
     let result = tls_hint("connection failed", &err);
     assert_eq!(result, "connection failed");
 }
+
+#[tokio::test]
+async fn no_input_tls_typed_mapping_ignores_markers_outside_transport_causes() {
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    for (marker, cause) in [
+        (
+            "PIN_MISMATCH",
+            "expected synthetic-expected, got synthetic-actual, issuer synthetic",
+        ),
+        ("ISSUER_CHANGED", "issuer DER mismatch"),
+    ] {
+        let server = MockServer::start().await;
+        let route = format!("/{marker}/start");
+        Mock::given(wiremock::matchers::path(route.clone()))
+            .respond_with(
+                ResponseTemplate::new(302).insert_header("Location", format!("/{marker}/next")),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(std::time::Duration::from_secs(3))
+            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+                attempt.error(std::io::Error::other(cause))
+            }))
+            .build()
+            .unwrap();
+        let error = client
+            .get(format!("{}{route}", server.uri()))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(error.is_redirect());
+        assert!(
+            crate::tls::pin_failure::classify_http(&error).is_some(),
+            "{marker}: {}",
+            crate::error::format_error_chain(&error)
+        );
+        assert!(crate::tls::pin_failure::classify_http_cause(&error).is_none());
+        let url = error.url().unwrap().clone();
+        let mapped =
+            TlsErrorPolicy::Terminal.map_error(crate::error::BzrError::Http(error), "resolved");
+        let crate::error::BzrError::Http(error) = mapped else {
+            panic!("outer URL marker changed the error category: {marker}");
+        };
+        assert_eq!(error.url(), Some(&url));
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    }
+}

@@ -20,11 +20,14 @@ pub(crate) fn read_secret(
         return Ok(value);
     }
     require_prompt_allowed(no_input, std::io::stdin().is_terminal(), flags)?;
-    rpassword::prompt_password(prompt).map_err(|error| {
-        BzrError::input(format!(
-            "could not read hidden input; supply {flags}: {error}"
-        ))
-    })
+    rpassword::prompt_password(prompt).map_err(|error| hidden_input_error(&error, flags))
+}
+
+fn hidden_input_error(error: &std::io::Error, flags: &str) -> BzrError {
+    BzrError::Io(std::io::Error::new(
+        error.kind(),
+        format!("could not read hidden input; supply {flags}"),
+    ))
 }
 
 fn require_prompt_allowed(no_input: bool, is_terminal: bool, flags: &str) -> Result<()> {
