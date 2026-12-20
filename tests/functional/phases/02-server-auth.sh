@@ -861,3 +861,32 @@ unset -f _credential_socket_streams
 unset -f _credential_query_selection
 unset -f _run_credential_fixture
 unset _CC_DIR _CC_HELPER _CC_CALLS _CC_OK _CC_BAD _CC_SOCKET
+
+# Shared diagnostic policy uses only a nonexistent synthetic login here. The
+# payload and diagnostic spellings remain independently checked in unit tests.
+test_begin "diagnostic-policy-rest-login-refusal" "REST refusal preserves useful diagnostics"
+run_bzr config set-server diagnostic-policy --url "$BZ_URL"
+if assert_success; then
+  RUST_LOG=bzr=trace run_bzr --no-input --server diagnostic-policy --api rest \
+    auth login --email diagnostic-fixture@example.test --password synthetic-diagnostic-password
+  if assert_exit_code 4 && assert_stderr_json '.error.type' "api" &&
+    assert_stderr_contains "Bugzilla API error:" &&
+    assert_stderr_not_contains "synthetic-diagnostic-password"; then test_pass; fi
+fi
+
+test_begin "diagnostic-policy-xmlrpc-login-refusal" "XML-RPC refusal preserves useful diagnostics"
+RUST_LOG=bzr=trace run_bzr --no-input --server diagnostic-policy --api xmlrpc \
+  auth login --email diagnostic-fixture@example.test --password synthetic-diagnostic-password
+if assert_exit_code 4 && assert_stderr_json '.error.type' "api" &&
+  assert_stderr_contains "Bugzilla API error:" &&
+  assert_stderr_not_contains "synthetic-diagnostic-password"; then test_pass; fi
+
+test_begin "diagnostic-policy-rest-credentialless" "REST credentialless payload and logs remain useful"
+RUST_LOG=bzr=debug run_bzr --server-url "$BZ_URL" --api rest server info
+if assert_success && assert_json_exists '.version' &&
+  assert_stderr_contains "created Bugzilla client"; then test_pass; fi
+
+test_begin "diagnostic-policy-xmlrpc-credentialless" "XML-RPC credentialless payload and logs remain useful"
+RUST_LOG=bzr=debug run_bzr --server-url "$BZ_URL" --api xmlrpc server info
+if assert_success && assert_json_exists '.version' &&
+  assert_stderr_contains "XML-RPC call"; then test_pass; fi

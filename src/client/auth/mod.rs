@@ -104,24 +104,6 @@ use super::version::{detect_version_and_mode, detect_version_and_mode_without_au
 
 const AUTH_PROBE_BODY_TRACE_MAX_BYTES: usize = 2048;
 
-/// Bound a probe response body for `trace` logging, with the API key removed.
-///
-/// The query-parameter probes put the key in the request URL, and an error page
-/// from a proxy or `CGI::Carp` typically echoes the request URI back in its body —
-/// so a traced body can carry the key even though bzr never wrote it there. Both
-/// probe call sites trace the body before checking the status, so this covers
-/// error pages as well as successful responses. Matches what `response.rs` does
-/// for its own body previews.
-fn trace_body_preview(body: &str) -> String {
-    // Move the cut before any key it would split, *then* redact. Truncating
-    // first defeats the bare-key branch of `redact_api_key`, which matches the
-    // active key by equality and so cannot match a half of it — leaving a
-    // credential prefix in the trace line.
-    let prefix = crate::http::utf8_prefix(body, AUTH_PROBE_BODY_TRACE_MAX_BYTES);
-    let end = crate::bugzilla_auth::safe_api_key_preview_boundary(body, prefix.len());
-    crate::bugzilla_auth::redact_api_key(&body[..end])
-}
-
 #[derive(Debug, Clone)]
 pub(super) struct MalformedProbeResponse {
     probe: &'static str,
@@ -230,7 +212,7 @@ async fn detect_settings_inner(
 fn warn_plaintext_auth(base: &str) {
     if !base.starts_with("https://") {
         tracing::warn!(
-            url = super::safe_base_url(base),
+            url = super::safe_base_url(base).as_str(),
             "server URL is not HTTPS -- API key will be sent in plaintext"
         );
     }
@@ -336,13 +318,13 @@ pub async fn detect_server_settings_without_auth(
 ///
 /// This is the single seam for every transport error raised under
 /// `src/client/auth/`; adding a probe means routing its error through here.
-pub(super) fn redacted_probe_error(error: &reqwest::Error) -> String {
+pub(super) fn redacted_probe_error(error: &reqwest::Error) -> crate::http::SafeDiagnosticText {
     let rendered = format!("{error:#}");
     let without_url = match error.url() {
-        Some(url) => rendered.replace(url.as_str(), &crate::http::safe_url(url)),
+        Some(url) => rendered.replace(url.as_str(), crate::http::safe_url(url).as_str()),
         None => rendered,
     };
-    crate::bugzilla_auth::redact_api_key(&without_url)
+    crate::http::diagnostic_text(&without_url)
 }
 
 /// Log a probe's `send()` error, surfacing TLS-certificate problems at `warn`

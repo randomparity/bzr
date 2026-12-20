@@ -278,7 +278,7 @@ impl BugzillaClient {
             }
             return Err(BzrError::HttpStatus {
                 status: status.as_u16(),
-                body: crate::http::diagnostic_body_preview(&body),
+                body: crate::http::bounded_response_preview(&body),
             }
             .with_http_response(status.as_u16(), delay, None));
         }
@@ -331,7 +331,7 @@ impl BugzillaClient {
             BzrError::Deserialize(format!(
                 "failed to deserialize response from {safe_url}: {e}\nbody preview ({} chars): {}",
                 preview_char_count(&body),
-                format_body_preview(&body),
+                crate::http::single_line_body_preview(&body),
             ))
         })
     }
@@ -351,28 +351,31 @@ impl BugzillaClient {
         Self::parse_body_to_value(&body, &safe_url)
     }
 
-    pub(super) fn parse_body_to_value(body: &str, safe_url: &str) -> Result<serde_json::Value> {
+    pub(super) fn parse_body_to_value(
+        body: &str,
+        safe_url: &crate::http::SafeDiagnosticUrl,
+    ) -> Result<serde_json::Value> {
         tracing::trace!(
-            url = safe_url,
-            body = crate::http::redacted_body_excerpt(body, BODY_TRACE_MAX_BYTES),
+            url = safe_url.as_str(),
+            body = crate::http::redacted_body_excerpt(body, BODY_TRACE_MAX_BYTES).as_str(),
             "response body"
         );
 
         let value: serde_json::Value = serde_json::from_str(body).map_err(|e| {
             tracing::debug!(
-                url = safe_url,
+                url = safe_url.as_str(),
                 error = %e,
-                body_preview = crate::http::redacted_body_excerpt(body, BODY_PREVIEW_MAX_BYTES),
+                body_preview = crate::http::redacted_body_excerpt(body, BODY_PREVIEW_MAX_BYTES).as_str(),
                 "JSON deserialization failed"
             );
             BzrError::Deserialize(format!(
                 "failed to parse response from {safe_url}: {e}\nbody preview ({} chars): {}",
                 preview_char_count(body),
-                format_body_preview(body),
+                crate::http::single_line_body_preview(body),
             ))
         })?;
 
-        Self::check_bugzilla_200_error(&value, safe_url)?;
+        Self::check_bugzilla_200_error(&value, safe_url.as_str())?;
         Ok(value)
     }
 
@@ -407,7 +410,7 @@ impl BugzillaClient {
             url,
             code,
             error_message =
-                crate::bugzilla_auth::redact_api_key(message.as_deref().unwrap_or("unknown")),
+                crate::http::diagnostic_text(message.as_deref().unwrap_or("unknown")).as_str(),
             has_data,
             "error payload in 200 response"
         );
@@ -476,7 +479,7 @@ impl BugzillaClient {
         // the server actually sent — the only diagnostic available once
         // typed deserialization has failed against every known shape.
         let body_str = serialized_preview_source(value);
-        let preview = format_body_preview(&body_str);
+        let preview = crate::http::single_line_body_preview(&body_str);
         let preview_chars = preview_char_count(&body_str);
         Err(BzrError::Deserialize(format!(
             "no matching envelope (tried envelopes: {envelope_list}): {underlying}\nbody preview ({preview_chars} chars): {preview}"
@@ -519,7 +522,7 @@ impl BugzillaClient {
     pub(super) fn error_from_status_body(status: reqwest::StatusCode, body: &str) -> BzrError {
         tracing::debug!(
             %status,
-            body = crate::http::redacted_body_excerpt(body, BODY_PREVIEW_MAX_BYTES),
+            body = crate::http::redacted_body_excerpt(body, BODY_PREVIEW_MAX_BYTES).as_str(),
             "API error response"
         );
         if let Ok(err) = serde_json::from_str::<ErrorResponse>(body) {
@@ -532,7 +535,7 @@ impl BugzillaClient {
         }
         BzrError::HttpStatus {
             status: status.as_u16(),
-            body: crate::http::diagnostic_body_preview(body),
+            body: crate::http::bounded_response_preview(body),
         }
     }
 
@@ -768,33 +771,6 @@ impl std::io::Write for PreviewCapture {
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
-}
-
-/// Format a response body for inclusion in a `BzrError::Deserialize` message.
-///
-/// Truncates to [`BODY_PREVIEW_MAX_BYTES`] on a UTF-8 char boundary,
-/// appends `…` when truncated, runs the result through
-/// [`crate::bugzilla_auth::redact_api_key`] to strip echoed-back API keys, and
-/// collapses internal newlines and tabs to single spaces so the preview
-/// stays on one line beneath the main error.
-///
-/// Called by `parse_json` when deserializing JSON fails.
-fn format_body_preview(body: &str) -> String {
-    let preview = crate::http::diagnostic_body_preview(body);
-
-    // Collapse whitespace so the preview stays on one line in error output.
-    let collapsed: String = preview
-        .chars()
-        .map(|c| {
-            if c == '\n' || c == '\t' || c == '\r' {
-                ' '
-            } else {
-                c
-            }
-        })
-        .collect();
-
-    crate::bugzilla_auth::redact_api_key(&collapsed)
 }
 
 #[cfg(test)]

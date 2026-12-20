@@ -578,3 +578,30 @@ async fn recovery_response_whoami_uses_email_lookup_failure_context() {
     assert_eq!(detail["retry_after_secs"], 12);
     assert!(!detail.contains_key("api_code"));
 }
+
+#[tokio::test]
+async fn credential_binding_rest_request_uses_canonical_password_wire_name() {
+    let mock = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/rest/user"))
+        .and(body_json(serde_json::json!({
+            "email": "synthetic@example.test",
+            "password": "synthetic-fixture-password",
+        })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({"id": 99})))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let params = CreateUserParams {
+        email: "synthetic@example.test".into(),
+        login: None,
+        full_name: None,
+        password: Some("synthetic-fixture-password".into()),
+    };
+    let id = test_client(&mock.uri()).create_user(&params).await.unwrap();
+    assert_eq!(id, 99);
+    assert_eq!(
+        serde_json::to_value(&params).unwrap()[crate::bugzilla_auth::PASSWORD_PARAM],
+        "synthetic-fixture-password"
+    );
+}

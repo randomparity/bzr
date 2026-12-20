@@ -137,7 +137,7 @@ fn refused_body_read_error(
             let body = format!("<failed to read response body: {e}>");
             crate::error::BzrError::HttpStatus {
                 status: status.as_u16(),
-                body: diagnostic_body_preview(&body),
+                body: bounded_response_preview(&body),
             }
             .with_http_response(status.as_u16(), None, Some(kind))
         }
@@ -147,8 +147,69 @@ fn refused_body_read_error(
 /// Origin and path only: never userinfo, the query (which may carry
 /// `Bugzilla_api_key`), or the fragment. The REST and XML-RPC send paths log
 /// URLs through this.
-pub(crate) fn safe_url(url: &reqwest::Url) -> String {
-    format!("{}{}", url.origin().ascii_serialization(), url.path())
+pub(crate) struct SafeDiagnosticUrl(String);
+
+impl SafeDiagnosticUrl {
+    pub(crate) fn label(label: &'static str) -> Self {
+        Self(label.to_owned())
+    }
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+impl std::fmt::Display for SafeDiagnosticUrl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.0, f)
+    }
+}
+impl std::fmt::Debug for SafeDiagnosticUrl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&self.0, f)
+    }
+}
+pub(crate) fn safe_url(url: &reqwest::Url) -> SafeDiagnosticUrl {
+    SafeDiagnosticUrl(format!(
+        "{}{}",
+        url.origin().ascii_serialization(),
+        url.path()
+    ))
+}
+
+pub(crate) struct SafeDiagnosticText(String);
+impl SafeDiagnosticText {
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+impl std::fmt::Display for SafeDiagnosticText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.0, f)
+    }
+}
+impl std::fmt::Debug for SafeDiagnosticText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&self.0, f)
+    }
+}
+pub(crate) fn diagnostic_text(text: &str) -> SafeDiagnosticText {
+    SafeDiagnosticText(crate::bugzilla_auth::redact_api_key(text))
+}
+pub(crate) fn redacted_body_excerpt(body: &str, max_bytes: usize) -> SafeDiagnosticText {
+    diagnostic_text(credential_safe_prefix(body, max_bytes))
+}
+pub(crate) fn single_line_body_preview(body: &str) -> SafeDiagnosticText {
+    let preview = bounded_response_preview(body);
+    let collapsed: String = preview
+        .chars()
+        .map(|c| {
+            if c == '\n' || c == '\t' || c == '\r' {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    diagnostic_text(&collapsed)
 }
 
 /// Base unit for exponential backoff between transient retries.
@@ -221,19 +282,14 @@ pub(crate) fn utf8_prefix(body: &str, max_bytes: usize) -> &str {
     &body[..end]
 }
 
-fn credential_safe_prefix(body: &str, max_bytes: usize) -> &str {
+pub(crate) fn credential_safe_prefix(body: &str, max_bytes: usize) -> &str {
     let prefix = utf8_prefix(body, max_bytes);
     let boundary = crate::bugzilla_auth::safe_api_key_preview_boundary(body, prefix.len());
     &body[..boundary]
 }
 
-/// Redact credentials in a trace excerpt after choosing a safe cut.
-pub(crate) fn redacted_body_excerpt(body: &str, max_bytes: usize) -> String {
-    crate::bugzilla_auth::redact_api_key(credential_safe_prefix(body, max_bytes))
-}
-
-/// Return a human-scaled response-body excerpt without splitting UTF-8 or an API key.
-pub(crate) fn diagnostic_body_preview(body: &str) -> String {
+/// Bound raw error data without splitting UTF-8 or credentials; redact it at Display.
+pub(crate) fn bounded_response_preview(body: &str) -> String {
     let prefix = credential_safe_prefix(body, DIAGNOSTIC_BODY_PREVIEW_MAX_BYTES);
     let mut preview = String::with_capacity(prefix.len() + 3);
     preview.push_str(prefix);

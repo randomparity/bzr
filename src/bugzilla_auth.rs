@@ -5,8 +5,6 @@ use std::cell::RefCell;
 pub(crate) const AUTH_HEADER_NAME: &str = "X-BUGZILLA-API-KEY";
 /// Red Hat Bugzilla's documented REST API-key destination.
 pub(crate) const RED_HAT_BUGZILLA_HOST: &str = "bugzilla.redhat.com";
-/// Bugzilla's query-param auth key, used by servers that reject header auth.
-pub(crate) const AUTH_QUERY_PARAM: &str = "Bugzilla_api_key";
 
 /// Whether a resolved REST base URL is the one documented Red Hat production
 /// endpoint. This parses the URL instead of trusting a substring in user input.
@@ -23,28 +21,37 @@ pub(crate) fn bearer_header_value(
     reqwest::header::HeaderValue::from_str(&format!("Bearer {api_key}"))
         .map_err(|_| crate::error::BzrError::config("API key contains invalid header characters"))
 }
-/// Bugzilla login-token query parameter, supported by REST only.
-pub(crate) const TOKEN_QUERY_PARAM: &str = "Bugzilla_token";
 
 const MIN_BARE_KEY_LEN: usize = 8;
 
-/// Every spelling of a credential query parameter joined to its echoed value:
-/// API keys, login tokens and REST login passwords followed by `=`, `%3D`, or `%3d`.
-const CREDENTIAL_MARKERS: [&str; 9] = [
-    "Bugzilla_api_key=",
-    "Bugzilla_api_key%3D",
-    "Bugzilla_api_key%3d",
-    "Bugzilla_token=",
-    "Bugzilla_token%3D",
-    "Bugzilla_token%3d",
-    "password=",
-    "password%3D",
-    "password%3d",
-];
+/// Credential wire names and echoed-value spellings share one declaration.
+macro_rules! credential_fields {
+    ($($constant:ident = $field:literal),+;
+     $bound:ident = $model:ty, $member:ident $(,)?) => {
+        $(pub(crate) const $constant: &str = $field;)+
+        pub(crate) const $bound: &str = stringify!($member);
+        const _: fn(&$model) = |params| {
+            let _: &Option<String> = &params.$member;
+        };
+        const CREDENTIAL_MARKERS: &[&str] = &[
+            $(concat!($field, "="), concat!($field, "%3D"), concat!($field, "%3d"),)+
+            concat!(stringify!($member), "="),
+            concat!(stringify!($member), "%3D"),
+            concat!(stringify!($member), "%3d"),
+        ];
+        #[cfg(test)]
+        pub(crate) const CREDENTIAL_FIELDS: &[&str] = &[$($constant),+, $bound];
+    };
+}
+credential_fields! {
+    AUTH_QUERY_PARAM = "Bugzilla_api_key",
+    TOKEN_QUERY_PARAM = "Bugzilla_token";
+    PASSWORD_PARAM = crate::types::user::CreateUserParams, password
+}
 
 /// Bytes past a preview cut needed to finish a credential marker crossing it,
 /// or to see whether a marker ending at the cut carries a value.
-const MARKER_PREVIEW_LOOKAHEAD: usize = longest_len(&CREDENTIAL_MARKERS);
+const MARKER_PREVIEW_LOOKAHEAD: usize = longest_len(CREDENTIAL_MARKERS);
 
 const fn longest_len(items: &[&str]) -> usize {
     let mut longest = 0;
@@ -203,7 +210,7 @@ fn redact_marked_api_key(msg: &str, marker: &str) -> Option<String> {
 /// unchanged when neither occurs.
 fn redact_credentials(msg: &str) -> Cow<'_, str> {
     let mut redacted = Cow::Borrowed(msg);
-    for marker in CREDENTIAL_MARKERS {
+    for &marker in CREDENTIAL_MARKERS {
         if let Some(rewritten) = redact_marked_api_key(&redacted, marker) {
             redacted = Cow::Owned(rewritten);
         }
@@ -237,7 +244,7 @@ pub(crate) fn safe_api_key_preview_boundary(body: &str, boundary: usize) -> usiz
     let marked_body =
         crate::http::utf8_prefix(body, boundary.saturating_add(MARKER_PREVIEW_LOOKAHEAD));
     let mut boundary = boundary;
-    for marker in CREDENTIAL_MARKERS {
+    for &marker in CREDENTIAL_MARKERS {
         let mut offset = 0;
         while let Some(relative_start) = marked_body[offset..].find(marker) {
             let marker_start = offset + relative_start;

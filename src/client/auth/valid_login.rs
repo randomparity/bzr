@@ -182,7 +182,7 @@ async fn probe_valid_login(
             }
             Err(crate::http::BodyReadError::Transport(e)) => {
                 tracing::warn!(
-                    error = super::redacted_probe_error(&e),
+                    error = super::redacted_probe_error(&e).as_str(),
                     "valid_login response read error"
                 );
                 return ValidLoginOutcome::NetworkError(e);
@@ -191,7 +191,7 @@ async fn probe_valid_login(
     tracing::trace!(
         probe = "valid_login",
         %method,
-        body = super::trace_body_preview(&body_text),
+        body = crate::http::redacted_body_excerpt(&body_text, super::AUTH_PROBE_BODY_TRACE_MAX_BYTES).as_str(),
         "auth probe response"
     );
     let parsed: ValidLoginResponse = match serde_json::from_str(&body_text) {

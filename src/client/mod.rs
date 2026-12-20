@@ -54,9 +54,9 @@ pub(super) struct UserSearchResponse {
     pub(super) users: Vec<BugzillaUser>,
 }
 
-fn safe_base_url(base: &str) -> String {
+fn safe_base_url(base: &str) -> crate::http::SafeDiagnosticUrl {
     reqwest::Url::parse(base).map_or_else(
-        |_| "<invalid URL>".to_owned(),
+        |_| crate::http::SafeDiagnosticUrl::label("<invalid URL>"),
         |url| crate::http::safe_url(&url),
     )
 }
@@ -262,7 +262,7 @@ impl BugzillaClient {
         let strict_xmlrpc = Box::new(XmlRpcClient::new(strict_http.clone(), base_url, credential));
 
         tracing::debug!(
-            base_url = safe_base_url(base_url),
+            base_url = safe_base_url(base_url).as_str(),
             ?auth_method,
             %api_mode,
             "created Bugzilla client"

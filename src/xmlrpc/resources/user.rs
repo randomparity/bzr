@@ -10,7 +10,10 @@ impl XmlRpcClient {
     pub async fn login(&self, email: &str, password: &str, restrict_login: bool) -> Result<String> {
         let mut params = BTreeMap::new();
         params.insert("login".into(), Value::from(email));
-        params.insert("password".into(), Value::from(password));
+        params.insert(
+            crate::bugzilla_auth::PASSWORD_PARAM.into(),
+            Value::from(password),
+        );
         params.insert("restrict_login".into(), Value::from(restrict_login));
         let result = self.call("User.login", params).await?;
         let response = result
@@ -25,7 +28,10 @@ impl XmlRpcClient {
 
     pub async fn logout(&self, token: &str) -> Result<()> {
         let mut params = BTreeMap::new();
-        params.insert("Bugzilla_token".into(), Value::from(token));
+        params.insert(
+            crate::bugzilla_auth::TOKEN_QUERY_PARAM.into(),
+            Value::from(token),
+        );
         self.call("User.logout", params).await?;
         Ok(())
     }
@@ -40,7 +46,10 @@ impl XmlRpcClient {
             rpc_params.insert("full_name".into(), Value::from(full_name.as_str()));
         }
         if let Some(ref password) = params.password {
-            rpc_params.insert("password".into(), Value::from(password.as_str()));
+            rpc_params.insert(
+                crate::bugzilla_auth::PASSWORD_PARAM.into(),
+                Value::from(password.as_str()),
+            );
         }
 
         let result = self.call("User.create", rpc_params).await?;

@@ -79,7 +79,7 @@ impl BugzillaClient {
         let restrict_login = if restrict_login { "1" } else { "0" };
         let request = self.apply_auth(self.http.get(self.url("login")).query(&[
             ("login", email),
-            ("password", password),
+            (crate::bugzilla_auth::PASSWORD_PARAM, password),
             ("restrict_login", restrict_login),
         ]));
         let response: LoginResponse = self.parse_json(self.send(request).await?).await?;
@@ -90,7 +90,7 @@ impl BugzillaClient {
         let request = self.apply_auth(
             self.http
                 .get(self.url("logout"))
-                .query(&[("Bugzilla_token", token)]),
+                .query(&[(crate::bugzilla_auth::TOKEN_QUERY_PARAM, token)]),
         );
         let _: serde_json::Value = self.parse_json(self.send(request).await?).await?;
         Ok(())

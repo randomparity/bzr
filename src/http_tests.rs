@@ -109,9 +109,9 @@ fn utf8_prefix_backs_off_without_exceeding_max() {
 
 #[test]
 fn diagnostic_redaction_preserves_utf8_and_visible_text() {
-    assert_eq!(redacted_body_excerpt("héllo", 2), "h");
+    assert_eq!(redacted_body_excerpt("héllo", 2).as_str(), "h");
     assert_eq!(
-        redacted_body_excerpt("before Bugzilla_token=fixture after", 64),
+        redacted_body_excerpt("before Bugzilla_token=fixture after", 64).as_str(),
         "before Bugzilla_token=[REDACTED] after"
     );
 }
@@ -394,7 +394,7 @@ fn safe_url_strips_query_params() {
         crate::bugzilla_auth::AUTH_QUERY_PARAM
     ))
     .unwrap();
-    let safe = safe_url(&url);
+    let safe = safe_url(&url).to_string();
     assert!(
         !safe.contains("secret"),
         "API key should be stripped: {safe}"
@@ -412,7 +412,10 @@ fn safe_url_strips_query_params() {
 #[test]
 fn safe_url_preserves_path() {
     let url = reqwest::Url::parse("https://bugzilla.example.com/rest/bug/42").unwrap();
-    assert_eq!(safe_url(&url), "https://bugzilla.example.com/rest/bug/42");
+    assert_eq!(
+        safe_url(&url).as_str(),
+        "https://bugzilla.example.com/rest/bug/42"
+    );
 }
 
 /// The sole producer of the `status` key that `schemas/error.json` publishes
@@ -700,4 +703,68 @@ async fn no_input_tls_url_keywords_do_not_disable_connect_retries() {
         };
         assert_eq!(error.url().unwrap().as_str(), url);
     }
+}
+
+#[test]
+fn safe_diagnostic_text_has_safe_display_and_debug() {
+    let _guard = crate::bugzilla_auth::active_api_key_test_guard(None);
+    for field in crate::bugzilla_auth::CREDENTIAL_FIELDS {
+        let input = format!("ordinary\n{field}=synthetic-fixture-value after");
+        let expected = format!("ordinary\n{field}=[REDACTED] after");
+        let safe = diagnostic_text(&input);
+        assert_eq!(safe.to_string(), expected);
+        assert_eq!(safe.as_str(), expected);
+        assert_eq!(format!("{safe:?}"), format!("{expected:?}"));
+    }
+    let ordinary = "ordinary\n\"quoted\"\ttext";
+    let safe = diagnostic_text(ordinary);
+    assert_eq!(safe.as_str(), ordinary);
+    assert_eq!(format!("{safe:?}"), format!("{ordinary:?}"));
+}
+
+#[test]
+fn safe_diagnostic_text_keeps_redaction_after_context_ends() {
+    let safe = {
+        let _guard =
+            crate::bugzilla_auth::active_api_key_test_guard(Some("synthetic-active-value"));
+        diagnostic_text("ordinary synthetic-active-value after")
+    };
+    assert_eq!(safe.to_string(), "ordinary [REDACTED] after");
+}
+
+#[test]
+fn safe_diagnostic_url_preserves_origin_path_and_static_labels() {
+    let url = reqwest::Url::parse(
+        "https://synthetic:fixture@example.test/rest/bug?password=fixture#fragment",
+    )
+    .unwrap();
+    let safe = safe_url(&url);
+    assert_eq!(safe.as_str(), "https://example.test/rest/bug");
+    assert_eq!(format!("{safe:?}"), "\"https://example.test/rest/bug\"");
+    let label = SafeDiagnosticUrl::label("private operation");
+    assert_eq!(label.to_string(), "private operation");
+}
+
+#[test]
+fn safe_diagnostic_previews_preserve_raw_storage_and_single_line_format() {
+    let _guard = crate::bugzilla_auth::active_api_key_test_guard(None);
+    let body = "ordinary\npassword=synthetic-value\tafter";
+    assert_eq!(bounded_response_preview(body), body);
+    assert_eq!(
+        single_line_body_preview(body).to_string(),
+        "ordinary password=[REDACTED] after"
+    );
+    assert_eq!(redacted_body_excerpt("héllo", 2).as_str(), "h");
+    assert_eq!(redacted_body_excerpt(body, 0).as_str(), "");
+}
+
+#[tokio::test]
+async fn safe_diagnostic_retry_reason_preserves_rendered_prefix() {
+    let (capture, _trace) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+    let _redaction = crate::bugzilla_auth::active_api_key_test_guard(Some("request failed"));
+    let error = reqwest::Client::new().get("not a URL").build().unwrap_err();
+    let reason = crate::error::BzrError::Http(error).to_string();
+    sleep_before_retry(0, None, &reason).await;
+    let log = capture.output();
+    assert!(log.contains("reason=\"HTTP request failed:"), "{log}");
 }

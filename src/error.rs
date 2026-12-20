@@ -62,14 +62,14 @@ pub enum BzrError {
     },
 
     /// A decoded fault retains the historical serialized code -1, with explicit state.
-    #[error("Bugzilla API error: {} (code -1)", crate::bugzilla_auth::redact_api_key(.message))]
+    #[error("Bugzilla API error: {} (code -1)", crate::http::diagnostic_text(.message))]
     XmlRpcFault {
         message: String,
         code_status: FaultCodeStatus,
     },
 
     /// Preserve the Hybrid diagnostic and policy identity, with final-leg recovery evidence.
-    #[error("XML-RPC error: {}", crate::bugzilla_auth::redact_api_key(.message))]
+    #[error("XML-RPC error: {}", crate::http::diagnostic_text(.message))]
     XmlRpcFallback {
         message: String,
         source: Box<BzrError>,
@@ -82,7 +82,7 @@ pub enum BzrError {
     /// the construction sites in `client/response.rs` so the two cannot drift.
     #[error(
         "Bugzilla API error: {} (code {code})",
-        crate::bugzilla_auth::redact_api_key(.message)
+        crate::http::diagnostic_text(.message)
     )]
     Api { code: i64, message: String },
 
@@ -95,7 +95,7 @@ pub enum BzrError {
     #[error("TOML serialize error: {0}")]
     TomlSerialize(#[from] toml::ser::Error),
 
-    #[error("XML-RPC error: {}", crate::bugzilla_auth::redact_api_key(.0))]
+    #[error("XML-RPC error: {}", crate::http::diagnostic_text(.0))]
     XmlRpc(String),
 
     #[error("{resource} not found: {id}")]
@@ -103,7 +103,7 @@ pub enum BzrError {
 
     /// `body` is a bounded preview of the server response body — same exposure
     /// as [`Self::Api`], so it takes the same redaction seam.
-    #[error("HTTP {status}: {}", crate::bugzilla_auth::redact_api_key(.body))]
+    #[error("HTTP {status}: {}", crate::http::diagnostic_text(.body))]
     HttpStatus { status: u16, body: String },
 
     /// A server response exceeded [`crate::http::MAX_RESPONSE_BODY_BYTES`].
@@ -352,7 +352,7 @@ pub(crate) fn format_error_chain(err: &dyn std::error::Error) -> String {
 /// Format a reqwest error for display: redact API keys and add TLS hints.
 fn format_http_error(err: &reqwest::Error) -> String {
     let chain = format_error_chain(err);
-    let mut msg = crate::bugzilla_auth::redact_api_key(&chain);
+    let mut msg = crate::http::diagnostic_text(&chain).to_string();
     if crate::tls::is_connect_tls_error(err.is_connect(), &chain) {
         msg.push_str(crate::tls::TLS_HINT);
     }
