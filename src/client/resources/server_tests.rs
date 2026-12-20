@@ -516,3 +516,30 @@ async fn recovery_response_hybrid_server_info_retains_final_leg_without_identity
         }
     }
 }
+
+#[tokio::test]
+async fn no_input_tls_attachment_limit_preserves_verification_but_not_ordinary_errors() {
+    use crate::client::test_helpers::{TlsRefusal, TlsSequence};
+    for refusal in [TlsRefusal::Pin, TlsRefusal::Issuer, TlsRefusal::Certificate] {
+        let fixture = TlsSequence::new(vec![], refusal);
+        let client = fixture.client(
+            crate::types::ApiMode::Rest,
+            crate::tls::TlsErrorPolicy::Terminal,
+        );
+        let error = client.attachment_size_limit().await.unwrap_err();
+        let expected = if let TlsRefusal::Certificate = refusal {
+            5
+        } else {
+            13
+        };
+        assert_eq!(error.exit_code(), expected);
+        assert_eq!(fixture.attempts(), 1);
+    }
+    let fixture = TlsSequence::new(vec![], TlsRefusal::Pin);
+    let client = fixture.client(
+        crate::types::ApiMode::Rest,
+        crate::tls::TlsErrorPolicy::Ordinary,
+    );
+    assert_eq!(client.attachment_size_limit().await.unwrap(), None);
+    assert_eq!(fixture.attempts(), 2);
+}

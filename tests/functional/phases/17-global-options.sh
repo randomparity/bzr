@@ -327,3 +327,65 @@ if assert_success && assert_json '.resource' "group" && assert_json '.action' "d
 fi
 
 echo ""
+
+# Explicit noninteractive policy; all credentials below belong to this container.
+test_begin "no-input-public-read" "--no-input permits credentialless public reads"
+if [[ -n "$BUG1" ]]; then
+  run_bzr --no-input --server-url "$BZ_URL" bug view "$BUG1"
+  if assert_success && assert_json_exists '.id'; then test_pass; fi
+else test_skip "no BUG1"; fi
+
+test_begin "no-input-description-source" "missing description fails before ambient input"
+run_bzr --no-input bug create --product FuncTestProd --component Backend --summary no-input
+if assert_exit_code 7 && assert_stderr_contains --description; then test_pass; fi
+
+test_begin "no-input-comment-source" "missing comment body names explicit sources"
+run_bzr --no-input comment add 1
+if assert_exit_code 7 && assert_stderr_contains --body; then test_pass; fi
+
+test_begin "no-input-environment-policy" "BZR_NO_INPUT enables the same body policy"
+BZR_NO_INPUT=ON run_bzr comment add 1
+if assert_exit_code 7 && assert_stderr_contains --body; then test_pass; fi
+
+test_begin "no-input-explicit-comment-stdin" "explicit body stdin still reaches Bugzilla"
+if [[ -n "$BUG1" ]]; then
+  run_bzr --no-input comment add "$BUG1" --body-file - <<<"Explicit synthetic no-input comment"
+  if assert_success && assert_json_exists '.id'; then test_pass; fi
+else test_skip "no BUG1"; fi
+
+test_begin "no-input-batch-acknowledgement" "more than ten targets require --yes"
+run_bzr --no-input bug update 1 2 3 4 5 6 7 8 9 10 11 --status NEW
+if assert_exit_code 7 && assert_stderr_contains --yes; then test_pass; fi
+
+test_begin "no-input-batch-dry-run" "supported previews need no acknowledgement"
+run_bzr --no-input --dry-run bug update 1 2 3 4 5 6 7 8 9 10 11 --status NEW
+if assert_success && assert_json '.action' dry-run; then test_pass; fi
+
+test_begin "no-input-interactive-pin-refusal" "--yes never approves interactive certificate trust"
+run_bzr --no-input --yes config set-server no-input-pin --url "$BZ_URL" --tls-pin-now
+if assert_exit_code 7 && assert_stderr_contains --tls-pin-sha256; then test_pass; fi
+
+test_begin "no-input-keyring-env-source" "missing selected key cannot reach OS storage"
+run_bzr config set-server no-input-keyring --url "$BZ_URL"
+if assert_success; then
+  unset BZR_FUNC_MISSING_SECRET
+  run_bzr --no-input config set-keyring no-input-keyring --api-key-env BZR_FUNC_MISSING_SECRET
+  if assert_exit_code 7 && assert_stderr_contains --api-key-env; then test_pass; fi
+fi
+
+test_begin "no-input-keyring-stdin-source" "empty explicit EOF cannot reach OS storage"
+run_bzr --no-input config set-keyring no-input-keyring --api-key-stdin </dev/null
+if assert_exit_code 7 && assert_stderr_contains --api-key-stdin; then test_pass; fi
+
+test_begin "no-input-auth-secret-env" "login accepts a selected container password environment source"
+run_bzr config set-server no-input-login --url "$BZ_URL"
+if assert_success; then
+  BZR_FUNC_LOGIN_PASSWORD="$ADMIN_PASSWORD" run_bzr --no-input --server no-input-login auth login \
+    --email "$ADMIN_EMAIL" --password-env BZR_FUNC_LOGIN_PASSWORD
+  if assert_success; then test_pass; fi
+fi
+
+test_begin "no-input-auth-secret-stdin" "login accepts explicit container password stdin"
+run_bzr --no-input --server no-input-login auth login \
+  --email "$ADMIN_EMAIL" --password-stdin <<<"$ADMIN_PASSWORD"
+if assert_success; then test_pass; fi

@@ -452,7 +452,7 @@ fn redact_api_key_allocates_only_its_result_on_clean_text() {
 
 #[test]
 fn credential_markers_are_every_parameter_suffix_spelling() {
-    let expected: Vec<String> = [AUTH_QUERY_PARAM, TOKEN_QUERY_PARAM]
+    let expected: Vec<String> = [AUTH_QUERY_PARAM, TOKEN_QUERY_PARAM, "password"]
         .iter()
         .flat_map(|parameter| ["=", "%3D", "%3d"].map(|suffix| format!("{parameter}{suffix}")))
         .collect();
@@ -483,8 +483,8 @@ fn redact_credentials_borrows_text_without_credentials() {
     ));
 }
 
-/// `redact_api_key` as of 9def9fce, the oracle for the #1034 allocation refactor.
-/// A deliberate change to redaction semantics updates or retires this copy with it.
+/// The pre-#1034 allocation algorithm, extended with the approved password markers.
+/// This independent implementation remains the allocation-refactor oracle.
 fn pre_change_redact_api_key(msg: &str) -> String {
     fn marked(msg: &str, marker: &str) -> String {
         let mut out = String::with_capacity(msg.len());
@@ -500,7 +500,7 @@ fn pre_change_redact_api_key(msg: &str) -> String {
         out
     }
     let mut redacted = msg.to_string();
-    for parameter in ["Bugzilla_api_key", "Bugzilla_token"] {
+    for parameter in ["Bugzilla_api_key", "Bugzilla_token", "password"] {
         for suffix in ["=", "%3D", "%3d"] {
             redacted = marked(&redacted, &format!("{parameter}{suffix}"));
         }
@@ -520,6 +520,9 @@ fn redaction_fragment() -> impl Strategy<Value = String> {
             "Bugzilla_token=",
             "Bugzilla_token%3D",
             "Bugzilla_token%3d",
+            "password=",
+            "password%3D",
+            "password%3d",
             "Bugzilla_api_key",
             "Bugzilla_",
             "%3",
@@ -557,5 +560,45 @@ proptest::proptest! {
         let _guard = active_api_key_test_guard(key);
         let text = fragments.concat();
         proptest::prop_assert_eq!(redact_api_key(&text), pre_change_redact_api_key(&text));
+    }
+}
+
+#[test]
+fn password_query_redaction_covers_short_and_encoded_values() {
+    let _guard = active_api_key_test_guard(None);
+    for marker in ["password=", "password%3D", "password%3d"] {
+        for value in ["x", "p%20q%2B%C3%A9", "%26%29%22%27%3C%3E%23"] {
+            let input = format!("request (?login=fixture&{marker}{value}&id=1) failed");
+            assert_eq!(
+                redact_api_key(&input),
+                format!("request (?login=fixture&{marker}[REDACTED]&id=1) failed")
+            );
+        }
+    }
+}
+
+#[test]
+fn password_query_redaction_preserves_the_general_bare_value_rule() {
+    for (value, bare) in [("short", "short"), ("fixture-long", "[REDACTED]")] {
+        let _guard = active_api_key_test_guard(Some(value));
+        assert_eq!(
+            redact_api_key(&format!("bare {value}; ?password={value}&id=1")),
+            format!("bare {bare}; ?password=[REDACTED]&id=1")
+        );
+    }
+}
+
+#[test]
+fn password_query_preview_boundary_excludes_a_split_marker_or_value() {
+    let _guard = active_api_key_test_guard(None);
+    for marker in ["password=", "password%3D", "password%3d"] {
+        let prefix = "before ?";
+        let marked = format!("{marker}p%20q%2B%C3%A9");
+        let body = format!("{prefix}{marked}&after=1");
+        for cut in prefix.len() + 1..prefix.len() + marked.len() {
+            assert_eq!(safe_api_key_preview_boundary(&body, cut), prefix.len());
+        }
+        let end = prefix.len() + marked.len();
+        assert_eq!(safe_api_key_preview_boundary(&body, end), end);
     }
 }

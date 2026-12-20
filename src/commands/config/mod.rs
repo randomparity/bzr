@@ -69,7 +69,19 @@ pub(crate) async fn execute(
             name,
             service,
             account,
-        } => keyring::set(name, service.as_deref(), account.as_deref(), ctx, w),
+            api_key_env,
+            api_key_stdin,
+        } => keyring::set(
+            keyring::SetSpec {
+                name,
+                service: service.as_deref(),
+                account: account.as_deref(),
+                api_key_env: api_key_env.as_deref(),
+                api_key_stdin: *api_key_stdin,
+            },
+            ctx,
+            w,
+        ),
         ConfigAction::UnsetKeyring { name } => keyring::unset(name.as_str(), ctx, w),
         ConfigAction::MigrateToKeyring {
             name,

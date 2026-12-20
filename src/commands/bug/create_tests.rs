@@ -993,7 +993,7 @@ fn fake_editor_directory_is_private() {
 #[test]
 fn resolve_description_at_a_tty_selects_the_editor_flow() {
     let mut reader = std::io::Cursor::new(Vec::new());
-    let resolved = super::resolve_description_from(None, None, true, &mut reader).unwrap();
+    let resolved = super::resolve_description_from(None, None, true, false, &mut reader).unwrap();
     assert!(
         resolved.is_none(),
         "no explicit source at a TTY must defer to the editor flow, got {resolved:?}"
@@ -1008,7 +1008,8 @@ fn resolve_description_at_a_tty_selects_the_editor_flow() {
 fn resolve_description_rejects_an_empty_pipe() {
     for input in ["", "   \n\t\n"] {
         let mut reader = std::io::Cursor::new(input.as_bytes().to_vec());
-        let err = super::resolve_description_from(None, None, false, &mut reader).unwrap_err();
+        let err =
+            super::resolve_description_from(None, None, false, false, &mut reader).unwrap_err();
         assert!(
             matches!(&err, BzrError::InputValidation { message: m, .. } if m.contains("piped stdin")),
             "expected InputValidation about empty piped stdin for {input:?}, got {err:?}"
@@ -1021,7 +1022,7 @@ fn resolve_description_rejects_an_empty_pipe() {
 #[test]
 fn resolve_description_reads_a_non_empty_pipe() {
     let mut reader = std::io::Cursor::new(b"piped description\n".to_vec());
-    let resolved = super::resolve_description_from(None, None, false, &mut reader).unwrap();
+    let resolved = super::resolve_description_from(None, None, false, false, &mut reader).unwrap();
     assert_eq!(resolved.as_deref(), Some("piped description\n"));
 }
 
@@ -1032,7 +1033,8 @@ fn resolve_description_reads_a_non_empty_pipe() {
 fn resolve_description_prefers_an_explicit_flag_over_the_pipe() {
     let mut reader = std::io::Cursor::new(b"from the pipe".to_vec());
     let resolved =
-        super::resolve_description_from(Some("from the flag"), None, false, &mut reader).unwrap();
+        super::resolve_description_from(Some("from the flag"), None, false, false, &mut reader)
+            .unwrap();
     assert_eq!(resolved.as_deref(), Some("from the flag"));
     assert_eq!(
         reader.position(),
@@ -1138,8 +1140,8 @@ async fn bug_create_explicit_description_wins_over_template_body() {
 
 #[test]
 fn resolve_description_conflict_errors() {
-    let err =
-        super::resolve_description(Some("x"), Some(std::path::Path::new("/tmp/x"))).unwrap_err();
+    let err = super::resolve_description(Some("x"), Some(std::path::Path::new("/tmp/x")), false)
+        .unwrap_err();
     match err {
         BzrError::InputValidation { message: msg, .. } => {
             assert!(msg.contains("--description"), "names inline flag: {msg}");
@@ -1831,4 +1833,22 @@ fn validation_field_compound_comment_sources() {
     let error = super::resolve_compound_comment(&args).unwrap_err();
     assert_eq!(error.structured_detail()["field"], "--with-comment-file");
     assert!(!error.structured_detail().contains_key("value"));
+}
+
+#[test]
+fn no_input_description_rejects_ambient_read_for_pipe_and_tty() {
+    for tty in [false, true] {
+        let mut reader = std::io::Cursor::new("must not be consumed");
+        let error =
+            super::resolve_description_from(None, None, tty, true, &mut reader).unwrap_err();
+        assert_eq!(error.exit_code(), 7);
+        assert!(error.to_string().contains("--description"));
+        assert_eq!(reader.position(), 0);
+        assert_eq!(
+            super::resolve_description_from(Some("explicit"), None, tty, true, &mut reader)
+                .unwrap()
+                .as_deref(),
+            Some("explicit")
+        );
+    }
 }

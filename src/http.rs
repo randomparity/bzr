@@ -272,6 +272,7 @@ pub(crate) async fn send_with_retry_budget<F>(
     safe: bool,
     retry_max: u32,
     mut attempt: F,
+    tls_error_policy: crate::tls::TlsErrorPolicy,
 ) -> crate::error::Result<reqwest::Response>
 where
     F: AsyncFnMut(reqwest::RequestBuilder) -> crate::error::Result<reqwest::Response>,
@@ -296,6 +297,7 @@ where
                     .and_then(parse_retry_after);
                 sleep_before_retry(retries, retry_after, &format!("HTTP {status}")).await;
             }
+            Err(e) if tls_error_policy.blocks_recovery(&e) => return Err(e),
             Err(e) if is_transient(&e, safe) => {
                 sleep_before_retry(retries, None, &e.to_string()).await;
             }

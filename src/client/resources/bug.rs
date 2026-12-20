@@ -290,7 +290,7 @@ impl BugzillaClient {
             ApiMode::Hybrid => {
                 let rest_result = self.get_bug_rest(id, include_fields, exclude_fields).await;
                 match &rest_result {
-                    Err(e) if e.is_transport_failure() => {
+                    Err(e) if self.permits_transport_fallback(e) => {
                         tracing::info!("REST bug lookup failed, retrying via XML-RPC");
                         self.xmlrpc_client()
                             .get_bug(id, include_fields, exclude_fields)

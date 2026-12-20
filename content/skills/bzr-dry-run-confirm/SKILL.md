@@ -5,6 +5,14 @@ description: Use when mutating Bugzilla data with bzr — preview every write wi
 
 # Dry-run, verify, then commit
 
+
+For agent or CI commands, use global `--no-input` (or `BZR_NO_INPUT=1`). It
+prohibits prompts, editor launches and implicit stdin reads; select `-` explicitly
+for stdin bodies. More than 10 mutation targets require `--yes` under this policy;
+supported `--dry-run` previews need no acknowledgement. `--yes` never grants TLS
+trust. Command-backed credentials are refused; choose an environment-backed key.
+
+
 `bzr` mutations are agent-native "tool call with preview": run any supported
 mutation with the **global** `--dry-run` flag, parse and verify the printed
 payload, then re-run the *same command without* `--dry-run` to apply it.
@@ -121,16 +129,17 @@ the compound `bug create --from-json` plan above.
 
 ## Confirm semantics
 
-Agents running non-interactively are **never prompted**: confirmation prompts
-require a TTY, so piped/agent runs proceed directly. Two rules still matter:
+With `--no-input` or `BZR_NO_INPUT=1`, more than 10 live mutation targets require
+explicit `--yes`, regardless of TTY; omission exits 7 before writes. Supported
+dry runs need no confirmation. Without this policy, confirmation prompts require
+a TTY and non-TTY runs retain their ordinary bypass. Two rules still matter:
 
 - **≤ 10 bugs:** no prompt exists even interactively — the dry-run round-trip
   above is the entire safety net. Use it.
 - **> 10 bugs** in one `bug update`/`resolve`/`close`/`reopen` invocation:
   interactive sessions prompt ("About to modify N bugs"); `-y`/`--yes`
-  bypasses that prompt. Non-TTY runs auto-bypass, so agents don't need
-  `--yes` — but they carry full responsibility for having verified the
-  preview first.
+  bypasses that prompt. Under `--no-input`, pass `--yes` for the live mutation
+  after verifying the preview. Ordinary non-TTY runs bypass the prompt.
 
 `--yes` is not a substitute for `--dry-run`; it only answers the batch prompt.
 

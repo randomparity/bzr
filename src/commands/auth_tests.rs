@@ -1,4 +1,4 @@
-#![expect(clippy::unwrap_used)]
+#![expect(clippy::unwrap_used, clippy::panic)]
 
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -74,6 +74,9 @@ async fn login_persists_the_returned_token_and_reports_json() {
         .mount(&mock)
         .await;
     let action = AuthAction::Login {
+        password_env: None,
+        password_stdin: false,
+
         email: "alice@example.test".into(),
         password: Some("secret".into()),
         restrict_login: true,
@@ -120,6 +123,9 @@ async fn login_replaces_a_stale_saved_email() {
         .mount(&mock)
         .await;
     let action = AuthAction::Login {
+        password_env: None,
+        password_stdin: false,
+
         email: "alice@example.test".into(),
         password: Some("secret".into()),
         restrict_login: false,
@@ -154,6 +160,9 @@ async fn failed_login_keeps_the_saved_credential_and_identity_pair() {
         .mount(&mock)
         .await;
     let action = AuthAction::Login {
+        password_env: None,
+        password_stdin: false,
+
         email: "alice@example.test".into(),
         password: Some("secret".into()),
         restrict_login: false,
@@ -243,6 +252,9 @@ async fn login_refuses_to_replace_an_api_key_source() {
     })
     .unwrap();
     let action = AuthAction::Login {
+        password_env: None,
+        password_stdin: false,
+
         email: "alice@example.test".into(),
         password: Some("secret".into()),
         restrict_login: false,
@@ -300,6 +312,9 @@ async fn login_detects_rest_when_the_server_has_no_cached_api_mode() {
         .mount(&mock)
         .await;
     let action = AuthAction::Login {
+        password_env: None,
+        password_stdin: false,
+
         email: "alice@example.test".into(),
         password: Some("secret".into()),
         restrict_login: false,
@@ -357,6 +372,9 @@ async fn login_after_profile_edit(replacement: &str, expected_error: Option<&str
         .mount(&mock)
         .await;
     let action = AuthAction::Login {
+        password_env: None,
+        password_stdin: false,
+
         email: "alice@example.test".into(),
         password: Some("inert-password".into()),
         restrict_login: false,
@@ -433,5 +451,59 @@ async fn login_rechecks_profile_credential_slot_before_persisting() {
              email = 'replacement@example.test'\n{credential}"
         );
         login_after_profile_edit(&replacement, Some("API-key credential source")).await;
+    }
+}
+
+#[tokio::test]
+async fn no_input_tls_default_profile_auth_refusals_keep_resolved_server_and_state() {
+    use crate::client::test_helpers::{TlsRefusal, TlsSequence};
+    for cached_mode in ["", "api_mode = 'hybrid'\n"] {
+        for token in [None, Some("synthetic-token")] {
+            let fixture = TlsSequence::new(vec![], TlsRefusal::Pin);
+            let tmp = tempfile::tempdir().unwrap();
+            let token_line = token.map_or(String::new(), |token| format!("token = '{token}'\n"));
+            let config_path = write_config_to(
+                &tmp,
+                &format!(
+                    "default_server = 'resolved-profile'\n[servers.resolved-profile]\nurl = '{}'\n\
+                 tls_pin_sha256 = '{}'\n{cached_mode}{token_line}",
+                    fixture.url,
+                    fixture.tls.pin_sha256.as_deref().unwrap(),
+                ),
+            );
+            let before = std::fs::read(&config_path).unwrap();
+            let ctx = CommandContext::new(None, OutputFormat::Json, None)
+                .with_config_path_override(Some(config_path.clone()))
+                .with_no_input(true)
+                .with_retry_max(1);
+            let action = if token.is_some() {
+                AuthAction::Logout
+            } else {
+                AuthAction::Login {
+                    email: "synthetic@example.test".into(),
+                    password: Some("synthetic-secret".into()),
+                    password_env: None,
+                    password_stdin: false,
+                    restrict_login: false,
+                }
+            };
+            let mut io = CapturedIo::new();
+            let error = super::execute(&action, &ctx, &mut io.writers())
+                .await
+                .unwrap_err();
+            let crate::error::BzrError::PinMismatch {
+                server,
+                expected,
+                actual,
+            } = error
+            else {
+                panic!("expected typed pin mismatch");
+            };
+            assert_eq!(server, "resolved-profile");
+            assert_ne!(expected, actual);
+            assert_eq!(fixture.attempts(), 1);
+            assert_eq!(std::fs::read(config_path).unwrap(), before);
+            assert!(!io.out_str().contains("synthetic-secret"));
+        }
     }
 }

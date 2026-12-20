@@ -24,6 +24,7 @@ pub struct CommandContext {
     api: Option<ApiMode>,
     dry_run: bool,
     assume_yes: bool,
+    no_input: bool,
     inline_server: Option<InlineServer>,
     config_path_override: Option<PathBuf>,
     request_timeout: Duration,
@@ -44,6 +45,7 @@ impl CommandContext {
             api,
             dry_run: false,
             assume_yes: false,
+            no_input: false,
             inline_server: None,
             config_path_override: None,
             request_timeout: crate::http::REQUEST_TIMEOUT,
@@ -63,6 +65,17 @@ impl CommandContext {
     pub fn with_assume_yes(mut self, assume_yes: bool) -> Self {
         self.assume_yes = assume_yes;
         self
+    }
+
+    #[must_use]
+    pub fn with_no_input(mut self, no_input: bool) -> Self {
+        self.no_input = no_input;
+        self
+    }
+
+    #[must_use]
+    pub fn no_input(&self) -> bool {
+        self.no_input
     }
 
     #[must_use]
@@ -219,3 +232,29 @@ impl CommandContext {
 #[cfg(test)]
 #[path = "context_tests.rs"]
 mod tests;
+
+/// Resolve the opt-in without exposing an invalid environment value.
+pub(crate) fn resolve_no_input(flag: bool, value: Option<&std::ffi::OsStr>) -> Result<bool> {
+    if flag {
+        return Ok(true);
+    }
+    let Some(value) = value else { return Ok(false) };
+    let invalid = || {
+        BzrError::input_field(
+            "BZR_NO_INPUT must be 1/true/yes/on or 0/false/no/off (or empty); \
+            use --no-input to enable"
+                .into(),
+            "BZR_NO_INPUT",
+            None,
+        )
+    };
+    let value = value.to_str().ok_or_else(invalid)?;
+    let value = value.to_ascii_lowercase();
+    if ["1", "true", "yes", "on"].contains(&value.as_str()) {
+        return Ok(true);
+    }
+    if ["", "0", "false", "no", "off"].contains(&value.as_str()) {
+        return Ok(false);
+    }
+    Err(invalid())
+}

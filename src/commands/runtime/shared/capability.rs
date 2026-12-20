@@ -122,7 +122,13 @@ async fn resolve_extensions(
     let advertised = client
         .server_extensions()
         .await
-        .map_err(|e| undetermined(subject, &e))?
+        .map_err(|e| {
+            if client.is_terminal_tls_error(&e) {
+                e
+            } else {
+                undetermined(subject, &e)
+            }
+        })?
         .extensions;
     let mut names: Vec<String> = KNOWN_CAPABILITIES
         .iter()

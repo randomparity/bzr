@@ -440,3 +440,83 @@ async fn probe_tls_does_not_follow_redirects() {
 
     assert!(result.is_ok(), "a 301 completes the probe: {result:?}");
 }
+
+#[tokio::test]
+async fn no_input_cached_pin_refusals_keep_config_unchanged() {
+    for issuer_change in [false, true] {
+        let (url, tls, thread) =
+            crate::client::test_helpers::pin_refusal_server(false, issuer_change);
+        let tmp = tempfile::tempdir().unwrap();
+        let config = write_config(&tmp, &url, "");
+        let before = std::fs::read(&config).unwrap();
+        let mut ctx = connect_context("test", &url, None, Some(config.clone()));
+        ctx.no_input = true;
+        let error = super::probe_cached_connection(&ctx, &tls)
+            .await
+            .err()
+            .unwrap();
+        thread.join().unwrap();
+        assert_eq!(error.exit_code(), 13);
+        assert_eq!(std::fs::read(config).unwrap(), before);
+    }
+}
+
+#[tokio::test]
+async fn no_input_cached_certificate_failure_stays_original() {
+    let (url, _pin, thread) = crate::client::test_helpers::pin_refusal_server(false, false);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = write_config(&tmp, &url, "");
+    let before = std::fs::read(&path).unwrap();
+    let mut ctx = connect_context("test", &url, None, Some(path.clone()));
+    ctx.no_input = true;
+    let result = super::probe_cached_connection(&ctx, &TlsConfig::default()).await;
+    thread.join().unwrap();
+    let error = result.err().unwrap();
+    assert_eq!(error.exit_code(), 5);
+    let BzrError::Http(error) = error else {
+        panic!("original HTTP error was replaced");
+    };
+    assert!(crate::tls::is_tls_cert_error(&error));
+    assert_eq!(std::fs::read(path).unwrap(), before);
+}
+
+#[tokio::test]
+async fn no_input_tls_default_profile_token_discovery_keeps_resolved_server_and_state() {
+    use crate::client::test_helpers::{TlsRefusal, TlsSequence};
+    let fixture = TlsSequence::new(vec![], TlsRefusal::Pin);
+    let tmp = tempfile::tempdir().unwrap();
+    let config_path = crate::test_helpers::write_config_to(
+        &tmp,
+        &format!(
+            "default_server = 'resolved-profile'\n[servers.resolved-profile]\nurl = '{}'\n\
+         token = 'synthetic-token'\ntls_pin_sha256 = '{}'\n",
+            fixture.url,
+            fixture.tls.pin_sha256.as_deref().unwrap(),
+        ),
+    );
+    let before = std::fs::read(&config_path).unwrap();
+    let ctx = crate::commands::runtime::invocation::CommandContext::new(
+        None,
+        crate::types::OutputFormat::Json,
+        None,
+    )
+    .with_config_path_override(Some(config_path.clone()))
+    .with_no_input(true)
+    .with_retry_max(1);
+    let error = super::super::connect_and_configure(&ctx)
+        .await
+        .err()
+        .unwrap();
+    let BzrError::PinMismatch {
+        server,
+        expected,
+        actual,
+    } = error
+    else {
+        panic!("expected typed pin mismatch");
+    };
+    assert_eq!(server, "resolved-profile");
+    assert_ne!(expected, actual);
+    assert_eq!(fixture.attempts(), 1);
+    assert_eq!(std::fs::read(config_path).unwrap(), before);
+}

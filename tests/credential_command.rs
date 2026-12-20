@@ -62,6 +62,7 @@ impl Fixture {
         let mut command = Command::new(env!("CARGO_BIN_EXE_bzr"));
         command
             .env_remove("BZR_CONFIG")
+            .env_remove("BZR_NO_INPUT")
             .env("XDG_CONFIG_HOME", self.root.path());
         command
     }
@@ -628,6 +629,7 @@ async fn credential_command_legacy_alias_preserves_detection_write_destination()
     let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"))
         .env("XDG_CONFIG_HOME", root.path())
         .env_remove("BZR_CONFIG")
+        .env_remove("BZR_NO_INPUT")
         .arg("--config")
         .arg(&alias)
         .arg("whoami")
@@ -952,6 +954,7 @@ async fn credential_command_windows_future_cancellation() {
                 "--nocapture",
             ])
             .env_remove("BZR_CONFIG")
+            .env_remove("BZR_NO_INPUT")
             .env("XDG_CONFIG_HOME", fixture.root.path())
             .env(MARKER_ENV, &fixture.marker)
             .output()
@@ -1099,6 +1102,7 @@ mod job_control {
             .args(["--exact", &name])
             .env(ROLE, "shell")
             .env_remove("BZR_CONFIG")
+            .env_remove("BZR_NO_INPUT")
             .env("XDG_CONFIG_HOME", fixture.root.path());
         let transcript = drive_terminal(shell).await;
         assert!(transcript.contains("job control complete"), "{transcript}");

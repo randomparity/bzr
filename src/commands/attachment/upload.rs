@@ -26,6 +26,11 @@ pub(super) async fn handle(
     w: &mut Writers<'_>,
 ) -> Result<()> {
     let mut prepared = prepare_upload(args)?;
+    crate::commands::runtime::interaction::confirm::require_batch_acknowledgement(
+        args.bug_ids.len(),
+        ctx.assume_yes(),
+        ctx.no_input(),
+    )?;
     let client = crate::commands::runtime::shared::connect_and_configure(ctx).await?;
     if let [bug_id] = args.bug_ids[..] {
         return upload_single(&client, &mut prepared, bug_id, format, w).await;
@@ -81,7 +86,7 @@ async fn upload_batch(
     ctx: &CommandContext,
     w: &mut Writers<'_>,
 ) -> Result<()> {
-    if !confirm_batch(bug_ids.len(), ctx.assume_yes(), w)? {
+    if !confirm_batch(bug_ids.len(), ctx.assume_yes(), ctx.no_input(), w)? {
         let _ = writeln!(w.err, "Aborted; no changes made.");
         return Ok(());
     }

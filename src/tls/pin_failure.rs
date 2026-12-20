@@ -17,7 +17,7 @@ pub(crate) fn classify(err: &BzrError) -> Option<TlsPinFailure> {
     let BzrError::Http(reqwest_error) = err else {
         return None;
     };
-    classify_chain(&format_error_chain(reqwest_error))
+    classify_http(reqwest_error)
 }
 
 fn classify_chain(chain: &str) -> Option<TlsPinFailure> {
@@ -63,3 +63,36 @@ fn parse_issuer_changed_details(chain: &str) -> Option<(String, String)> {
 #[cfg(test)]
 #[path = "pin_failure_tests.rs"]
 mod tests;
+
+/// Recognize verifier refusals before a discovery transport fallback can consume them.
+pub(crate) fn classify_http(error: &reqwest::Error) -> Option<TlsPinFailure> {
+    classify_chain(&format_error_chain(error))
+}
+
+impl TlsPinFailure {
+    pub(crate) fn into_error(self, server: &str) -> BzrError {
+        match self {
+            Self::PinMismatch {
+                expected, actual, ..
+            } => BzrError::PinMismatch {
+                server: server.to_owned(),
+                expected,
+                actual,
+            },
+            Self::IssuerChanged {
+                expected_issuer,
+                actual_issuer,
+            } => BzrError::IssuerChanged {
+                server: server.to_owned(),
+                expected_issuer,
+                actual_issuer,
+            },
+        }
+    }
+}
+
+/// Classify only transport causes; the outer reqwest error includes the request URL.
+pub(crate) fn classify_http_cause(error: &reqwest::Error) -> Option<TlsPinFailure> {
+    let cause = std::error::Error::source(error)?;
+    classify_chain(&format_error_chain(cause))
+}

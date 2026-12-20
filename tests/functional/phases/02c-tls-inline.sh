@@ -75,8 +75,30 @@ if assert_failure; then
 fi
 
 test_begin "server-tls-pin-now-pins-the-presented-cert-for-the-run" "--server-tls-pin-now pins the presented cert for the run"
-run_bzr_raw --json --server-url "$TLS_URL" --server-tls-pin-now server info </dev/null
+run_bzr_raw --no-input --json --server-url "$TLS_URL" --server-tls-pin-now server info </dev/null
 if assert_success && assert_json_exists '.version'; then test_pass; fi
+
+test_begin "no-input-default-hybrid-login-refuses-pin" "no-input Hybrid login refuses pin"
+_tls_no_input_config="${TLS_FIXTURE_DIR}/no-input-login.toml"
+printf '%s\n' \
+  'default_server = "no-input-profile"' \
+  '[servers.no-input-profile]' \
+  "url = \"$TLS_URL\"" \
+  'api_mode = "hybrid"' \
+  'tls_pin_sha256 = "sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="' \
+  >"$_tls_no_input_config"
+chmod 600 "$_tls_no_input_config"
+cp "$_tls_no_input_config" "${TLS_FIXTURE_DIR}/no-input-login.snapshot"
+run_bzr --no-input --retry 1 --config "$_tls_no_input_config" auth login \
+  --email synthetic@example.test --password synthetic-fixture-secret </dev/null
+if assert_exit_code 13 && assert_stderr_contains 'no-input-profile' &&
+  assert_stderr_not_contains 'synthetic-fixture-secret'; then
+  if cmp -s "$_tls_no_input_config" "${TLS_FIXTURE_DIR}/no-input-login.snapshot"; then
+    test_pass
+  else
+    test_fail "pin refusal changed the saved profile"
+  fi
+fi
 
 test_begin "ad-hoc-tls-options-do-not-persist-config" "ad-hoc TLS options do not persist config"
 _tls_cfg_ok=1

@@ -104,6 +104,13 @@ pub(super) async fn handle(
     };
 
     // Handle --tls-pin-now: probe the server cert and ask user to confirm.
+    if tls_pin_now && ctx.no_input() {
+        return Err(crate::error::BzrError::input(
+            "--tls-pin-now requires interactive certificate confirmation; \
+                use --tls-pin-sha256 or --tls-ca-cert with --no-input"
+                .into(),
+        ));
+    }
     if tls_pin_now {
         let (fingerprint, issuer, issuer_der) =
             crate::tls::tofu::probe_server_cert(&server_config.url, ctx.request_timeout()).await?;

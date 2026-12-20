@@ -51,12 +51,14 @@ impl BugzillaClient {
     /// extensions endpoint says nothing about the capability, and the XML-RPC
     /// probe returns the server's own list: it can only make the verdict more
     /// determinate, never grant something absent. Do not "fix" this into
-    /// consistency with the other call sites.
+    /// consistency with the other call sites. Recognized verification refusals
+    /// under no-input are terminal before either fallback or final-error wrapping.
     pub async fn server_extensions(&self) -> Result<ServerExtensions> {
         match self.api_mode {
             ApiMode::Rest => self.get_json("extensions").await,
             ApiMode::XmlRpc => self.xmlrpc_client().server_extensions().await,
             ApiMode::Hybrid => match self.get_json("extensions").await {
+                Err(rest_err) if self.is_terminal_tls_error(&rest_err) => Err(rest_err),
                 Err(rest_err) => {
                     // warn, not info: this fires only when the REST probe
                     // actually failed, so it is not routine noise — and a
@@ -78,12 +80,17 @@ impl BugzillaClient {
                     self.xmlrpc_client()
                         .server_extensions()
                         .await
-                        .map_err(|xmlrpc_err| BzrError::XmlRpcFallback {
-                            message: format!(
-                                "REST probe failed ({rest_err}); \
+                        .map_err(|xmlrpc_err| {
+                            if self.is_terminal_tls_error(&xmlrpc_err) {
+                                return xmlrpc_err;
+                            }
+                            BzrError::XmlRpcFallback {
+                                message: format!(
+                                    "REST probe failed ({rest_err}); \
                                  XML-RPC probe also failed ({xmlrpc_err})"
-                            ),
-                            source: Box::new(xmlrpc_err),
+                                ),
+                                source: Box::new(xmlrpc_err),
+                            }
                         })
                 }
                 ok => ok,
@@ -106,7 +113,7 @@ impl BugzillaClient {
             Err(err) => return Err(err),
         };
         let custom_fields = self.custom_field_summaries().await?;
-        let max_attachment_size = self.attachment_size_limit().await;
+        let max_attachment_size = self.attachment_size_limit().await?;
 
         Ok(ServerCapabilities {
             version,
@@ -148,9 +155,12 @@ impl BugzillaClient {
     /// Maximum attachment size in bytes, or `None` when undetermined. Bugzilla's
     /// `maxattachmentsize` parameter is in kilobytes and is absent from the
     /// anonymous whitelist, so the fetch only runs with a credential and any
-    /// failure degrades to `None`.
-    async fn attachment_size_limit(&self) -> Option<u64> {
-        self.api_key.as_ref()?;
+    /// ordinary failure degrades to `None`. Recognized no-input verification
+    /// failures propagate to the caller.
+    async fn attachment_size_limit(&self) -> Result<Option<u64>> {
+        if self.api_key.is_none() {
+            return Ok(None);
+        }
         let kib = match self.get_json::<ParametersResponse>("parameters").await {
             Ok(body) => body.parameters.maxattachmentsize,
             // Best-effort: degrade to `None` but leave a `-vv` trail so a
@@ -164,6 +174,7 @@ impl BugzillaClient {
                 );
                 None
             }
+            Err(err) if self.is_terminal_tls_error(&err) => return Err(err),
             Err(err) => {
                 tracing::debug!(
                     %err,
@@ -173,7 +184,7 @@ impl BugzillaClient {
                 None
             }
         };
-        kib.map(|kib| kib.0.saturating_mul(1024))
+        Ok(kib.map(|kib| kib.0.saturating_mul(1024)))
     }
 }
 

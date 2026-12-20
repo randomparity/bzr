@@ -1,4 +1,4 @@
-#![expect(clippy::unwrap_used)]
+#![expect(clippy::unwrap_used, clippy::panic, clippy::disallowed_methods)]
 
 use super::*;
 
@@ -114,4 +114,236 @@ pub fn test_client_xmlrpc(base_url: &str) -> BugzillaClient {
         retry_max: 0,
     })
     .unwrap()
+}
+
+/// Synthetic TLS endpoint: optionally accept auth with the pinned leaf, then
+/// present a different leaf so only the following version handshake is refused.
+pub(crate) fn pin_refusal_server(
+    auth_first: bool,
+    issuer_change: bool,
+) -> (String, crate::tls::TlsConfig, std::thread::JoinHandle<()>) {
+    use std::sync::Arc;
+    let (first, pin) = synthetic_tls_config();
+    let (second, _) = synthetic_tls_config();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("https://{}", listener.local_addr().unwrap());
+    let tls = crate::tls::TlsConfig {
+        pin_sha256: Some(pin),
+        // The pinned leaf still matches on the auth handshake. The other leaf
+        // exercises the existing issuer refusal before its pin mismatch.
+        pin_issuer_der: issuer_change.then(|| "AA==".into()),
+        server_name: Some("synthetic".into()),
+        ..Default::default()
+    };
+    let handle = std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        let configurations = if auth_first {
+            vec![first, second]
+        } else {
+            vec![second]
+        };
+        for (index, config) in configurations.into_iter().enumerate() {
+            let tcp = accept_synthetic_tls(&listener);
+            tcp.set_nonblocking(false).unwrap();
+            tcp.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .unwrap();
+            tcp.set_write_timeout(Some(std::time::Duration::from_secs(5)))
+                .unwrap();
+            let connection = rustls::ServerConnection::new(Arc::new(config)).unwrap();
+            let mut stream = rustls::StreamOwned::new(connection, tcp);
+            let mut request = [0_u8; 8192];
+            let read = stream.read(&mut request);
+            if auth_first && index == 0 {
+                assert!(read.unwrap() > 0);
+                let body = r#"{"id":1,"name":"synthetic@example.test"}"#;
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\n\
+                    Content-Type: application/json\r\n\
+                    Content-Length: {}\r\n\
+                    Connection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+                stream.flush().unwrap();
+            }
+        }
+    });
+    (url, tls, handle)
+}
+
+fn synthetic_tls_config() -> (rustls::ServerConfig, String) {
+    let (config, pin, _) = synthetic_tls_identity();
+    (config, pin)
+}
+
+fn synthetic_tls_identity() -> (rustls::ServerConfig, String, String) {
+    let params = rcgen::CertificateParams::new(vec!["127.0.0.1".into()]).unwrap();
+    let key = rcgen::KeyPair::generate().unwrap();
+    let cert = params.self_signed(&key).unwrap();
+    let pin = crate::tls::fingerprint::compute_fingerprint(cert.der());
+    let pem = cert.pem();
+    let cert = rustls::pki_types::CertificateDer::from(cert.der().to_vec());
+    let key = rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(
+        key.serialize_der(),
+    ));
+    let config = rustls::ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert], key)
+        .unwrap();
+    (config, pin, pem)
+}
+
+fn accept_synthetic_tls(listener: &std::net::TcpListener) -> std::net::TcpStream {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => return stream,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "synthetic TLS client did not connect"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Err(error) => panic!("synthetic TLS accept: {error}"),
+        }
+    }
+}
+
+/// Owned, bounded TLS sequence that stays available for an erroneous recovery request.
+pub(crate) struct TlsSequence {
+    pub(crate) url: String,
+    pub(crate) tls: crate::tls::TlsConfig,
+    attempts: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    stop: std::sync::mpsc::Sender<()>,
+    handle: Option<std::thread::JoinHandle<()>>,
+    _ca: tempfile::TempDir,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum TlsRefusal {
+    Pin,
+    Issuer,
+    Certificate,
+}
+
+impl TlsSequence {
+    /// Successful `(status, body)` replies precede one refusing handshake.
+    pub(crate) fn new(before: Vec<(u16, &'static str)>, refusal: TlsRefusal) -> Self {
+        let (good, pin, pem) = synthetic_tls_identity();
+        let (bad, _) = synthetic_tls_config();
+        let ca = tempfile::TempDir::new().unwrap();
+        let ca_path = ca.path().join("synthetic-ca.pem");
+        std::fs::write(&ca_path, pem).unwrap();
+        let mut tls = crate::tls::TlsConfig {
+            pin_sha256: Some(pin),
+            server_name: Some("resolved-profile".into()),
+            ..Default::default()
+        };
+        match refusal {
+            TlsRefusal::Pin => {}
+            TlsRefusal::Issuer => tls.pin_issuer_der = Some("AA==".into()),
+            TlsRefusal::Certificate => {
+                tls.pin_sha256 = None;
+                tls.ca_cert_path = Some(ca_path);
+            }
+        }
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("https://{}", listener.local_addr().unwrap());
+        let attempts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let observed = attempts.clone();
+        let (stop, stopped) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let good = std::sync::Arc::new(good);
+            let bad = std::sync::Arc::new(bad);
+            while stopped.try_recv().is_err() {
+                let tcp = match listener.accept() {
+                    Ok((tcp, _)) => tcp,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(error) => panic!("synthetic TLS sequence accept: {error}"),
+                };
+                let index = observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let refusing = index == before.len();
+                let config = if refusing { bad.clone() } else { good.clone() };
+                let response = before.get(index).copied().unwrap_or((200, "{}"));
+                serve_tls_sequence_step(tcp, config, response, refusing);
+            }
+        });
+        Self {
+            url,
+            tls,
+            attempts,
+            stop,
+            handle: Some(handle),
+            _ca: ca,
+        }
+    }
+
+    pub(crate) fn attempts(&self) -> usize {
+        self.attempts.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub(crate) fn client(
+        &self,
+        mode: ApiMode,
+        policy: crate::tls::TlsErrorPolicy,
+    ) -> BugzillaClient {
+        let mut client = BugzillaClient::new(BugzillaClientConfig {
+            base_url: &self.url,
+            credential: Some("synthetic-key"),
+            token: None,
+            auth_method: Some(AuthMethod::Header),
+            api_mode: mode,
+            email_hint: Some("synthetic@example.test"),
+            server_name: "resolved-profile",
+            tls_config: &self.tls,
+            request_timeout: std::time::Duration::from_secs(3),
+            retry_max: 1,
+        })
+        .unwrap();
+        client.set_tls_error_policy(policy);
+        client
+    }
+}
+
+impl Drop for TlsSequence {
+    fn drop(&mut self) {
+        self.stop.send(()).unwrap();
+        if let Some(handle) = self.handle.take() {
+            handle.join().unwrap();
+        }
+    }
+}
+
+fn serve_tls_sequence_step(
+    tcp: std::net::TcpStream,
+    config: std::sync::Arc<rustls::ServerConfig>,
+    (status, body): (u16, &str),
+    refusing: bool,
+) {
+    use std::io::{Read, Write};
+    tcp.set_nonblocking(false).unwrap();
+    tcp.set_read_timeout(Some(std::time::Duration::from_secs(3)))
+        .unwrap();
+    tcp.set_write_timeout(Some(std::time::Duration::from_secs(3)))
+        .unwrap();
+    let mut stream = rustls::StreamOwned::new(rustls::ServerConnection::new(config).unwrap(), tcp);
+    let mut request = [0_u8; 8192];
+    let received = stream.read(&mut request);
+    if refusing {
+        assert!(
+            received.is_err(),
+            "refusing handshake unexpectedly accepted"
+        );
+        return;
+    }
+    assert!(received.unwrap() > 0);
+    write!(stream, "HTTP/1.1 {status} Synthetic\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    stream.flush().unwrap();
 }

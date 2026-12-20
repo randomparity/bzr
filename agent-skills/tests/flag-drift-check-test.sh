@@ -65,7 +65,7 @@ matching_doc() {
 ## Command Tree
 
 ```
-bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--server-email <EMAIL>] [--server-tls-insecure] [--server-tls-ca-cert <PATH>] [--server-tls-pin-sha256 <PIN>] [--server-tls-pin-now] [--output table|json] [--json] [--config <PATH>] [--no-color] [--quiet] [--api rest|xmlrpc|hybrid] [--timeout <SECS>] [--retry <N>] [--progress ndjson] [--dry-run] [--yes] [-v...]
+bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--server-email <EMAIL>] [--server-tls-insecure] [--server-tls-ca-cert <PATH>] [--server-tls-pin-sha256 <PIN>] [--server-tls-pin-now] [--output table|json] [--json] [--config <PATH>] [--no-color] [--quiet] [--api rest|xmlrpc|hybrid] [--timeout <SECS>] [--retry <N>] [--progress ndjson] [--dry-run] [--yes] [--no-input] [-v...]
 ├── demo
 │   ├── alpha [--foo <X>] [--bar <Y>]
 │   ├── beta [--baz <Z>]
@@ -146,5 +146,13 @@ out=$(
 ) && rc=0 || rc=$?
 assert_eq "unset BZR_BIN + no PATH bzr skips" "0" "$rc"
 assert_contains "skip notice printed" "$out" "SKIPPED"
+
+# The global noninteractive policy belongs on the command tree root.
+matching_doc
+sed 's/ \[--no-input\]//' "$WORK/doc.md" >"$WORK/doc.md.tmp"
+mv "$WORK/doc.md.tmp" "$WORK/doc.md"
+out=$(run_check) && rc=0 || rc=$?
+assert_eq "missing no-input global fails" "1" "$rc"
+assert_contains "missing no-input global named" "$out" "--no-input"
 
 report "flag-drift-check-test"

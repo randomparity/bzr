@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used)]
+
 use super::*;
 use crate::types::output::OutputFormat;
 use crate::types::transport::ApiMode;
@@ -110,4 +112,35 @@ server = "ordinary"
     }
     let missing = ctx.with_server_selection(None, None, InferredServer::SavedQuery("gone".into()));
     assert!(missing.verify_inferred_server(&trusted).is_err());
+}
+
+#[test]
+fn no_input_environment_values_and_precedence() {
+    for value in ["1", "true", "TRUE", "yes", "on"] {
+        assert!(super::resolve_no_input(false, Some(value.as_ref())).unwrap());
+    }
+    for value in ["", "0", "false", "FALSE", "no", "off"] {
+        assert!(!super::resolve_no_input(false, Some(value.as_ref())).unwrap());
+    }
+    assert!(!super::resolve_no_input(false, None).unwrap());
+    assert!(super::resolve_no_input(true, Some("invalid".as_ref())).unwrap());
+    let error = super::resolve_no_input(false, Some("invalid".as_ref())).unwrap_err();
+    assert_eq!(error.exit_code(), 7);
+    assert!(error.to_string().contains("BZR_NO_INPUT"));
+    let context = CommandContext::new(None, OutputFormat::Json, None).with_no_input(true);
+    assert!(context.with_server(Some("other")).no_input());
+}
+
+#[cfg(unix)]
+#[test]
+fn no_input_invalid_unicode_is_rejected_unless_flag_wins() {
+    use std::os::unix::ffi::OsStringExt;
+    let value = std::ffi::OsString::from_vec(vec![0xff]);
+    assert_eq!(
+        super::resolve_no_input(false, Some(&value))
+            .unwrap_err()
+            .exit_code(),
+        7
+    );
+    assert!(super::resolve_no_input(true, Some(&value)).unwrap());
 }

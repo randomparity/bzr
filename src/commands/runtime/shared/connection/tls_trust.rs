@@ -170,6 +170,8 @@ fn persist_rotated_pin(
 }
 
 /// Classify a TLS-layer failure and dispatch to the appropriate prompt.
+/// With no-input policy, return typed pin refusals and leave other errors to
+/// the caller without entering a trust prompt.
 ///
 /// Returns:
 /// - `Ok(Some(client))` — TOFU or rotation fired and produced a client.
@@ -183,6 +185,14 @@ pub(super) async fn classify_and_handle_tls_failure(
     ctx: &ConnectContext,
     tls_config: &TlsConfig,
 ) -> Result<Option<BugzillaClient>> {
+    if ctx.no_input {
+        if let BzrError::Http(http) = err {
+            if let Some(failure) = crate::tls::pin_failure::classify_http_cause(http) {
+                return Err(failure.into_error(&ctx.server_name));
+            }
+        }
+        return Ok(None);
+    }
     if should_offer_tofu(err, tls_config) {
         let client = handle_tofu(ctx).await?;
         return Ok(Some(client));
@@ -250,6 +260,13 @@ pub(super) async fn probe_cached_connection(
     if let Err(e) = probe_tls(&ctx.url, tls_config, ctx.request_timeout).await {
         if let Some(client) = classify_and_handle_tls_failure(&e, ctx, tls_config).await? {
             return Ok(Some(client));
+        }
+        if ctx.no_input {
+            if let BzrError::Http(error) = &e {
+                if crate::tls::TlsErrorPolicy::Terminal.blocks_http_recovery(error) {
+                    return Err(e);
+                }
+            }
         }
         // Non-TLS transport errors don't block: the actual command will hit
         // the same condition and report it with full request context.

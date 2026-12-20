@@ -357,6 +357,9 @@ async fn remove_server_deletes_the_entry_named_by_the_removed_server() {
     unsafe { std::env::set_var("BZR_KEYRING_TEST_SECRET", "real-secret") };
     execute(
         &ConfigAction::SetKeyring {
+            api_key_env: Some("BZR_KEYRING_TEST_SECRET".into()),
+            api_key_stdin: false,
+
             name: "dropme".into(),
             service: Some("custom-svc".into()),
             account: Some("custom-acct".into()),

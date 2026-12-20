@@ -6,6 +6,7 @@ use crate::types::transport::{ApiMode, AuthMethod};
 enum SendErrorHandling {
     FallbackToXmlRpc,
     PropagateTlsCertificate,
+    PropagateTlsVerification,
 }
 
 /// Detect server version and determine API mode.
@@ -27,6 +28,22 @@ pub(super) async fn detect_version_and_mode(
         base_url,
         Some((api_key, auth_method)),
         SendErrorHandling::FallbackToXmlRpc,
+        crate::http::MAX_RESPONSE_BODY_BYTES,
+    )
+    .await
+}
+
+/// No-input discovery preserves both certificate and classified pin refusals.
+pub(super) async fn detect_version_and_mode_no_input(
+    http: &reqwest::Client,
+    base_url: &str,
+    auth: Option<(&str, AuthMethod)>,
+) -> Result<(Option<String>, ApiMode)> {
+    detect_version_and_mode_inner(
+        http,
+        base_url,
+        auth,
+        SendErrorHandling::PropagateTlsVerification,
         crate::http::MAX_RESPONSE_BODY_BYTES,
     )
     .await
@@ -86,11 +103,14 @@ async fn detect_version_and_mode_inner(
     let resp = match req.send().await {
         Ok(r) => r,
         Err(e) => {
-            if matches!(
-                send_error_handling,
-                SendErrorHandling::PropagateTlsCertificate
-            ) && crate::tls::is_tls_cert_error(&e)
-            {
+            let propagate = match send_error_handling {
+                SendErrorHandling::FallbackToXmlRpc => false,
+                SendErrorHandling::PropagateTlsCertificate => crate::tls::is_tls_cert_error(&e),
+                SendErrorHandling::PropagateTlsVerification => {
+                    crate::tls::TlsErrorPolicy::Terminal.blocks_http_recovery(&e)
+                }
+            };
+            if propagate {
                 return Err(BzrError::Http(e));
             }
             tracing::warn!("{}", version_probe_failure_message(&e));

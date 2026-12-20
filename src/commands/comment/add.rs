@@ -27,7 +27,7 @@ pub(super) async fn handle(
         )?,
         "--body-file",
         crate::commands::runtime::shared::CommentBodyRequirement::RequiredWithFallback(&|| {
-            super::read_comment_body(w.stdout_suppressed())
+            super::read_comment_body(w.stdout_suppressed(), ctx.no_input())
         }),
     )?;
     let Some(text) = text else {

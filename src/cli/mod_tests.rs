@@ -3200,3 +3200,91 @@ fn parser_precedence_modes() {
         .is_ok());
     }
 }
+
+#[test]
+fn no_input_surface_accepts_explicit_secret_selectors() {
+    for args in [
+        vec!["bzr", "--no-input", "bug", "list"],
+        vec![
+            "bzr",
+            "auth",
+            "login",
+            "--email",
+            "a@example.test",
+            "--password-env",
+            "SYNTHETIC_PASSWORD",
+        ],
+        vec![
+            "bzr",
+            "auth",
+            "login",
+            "--email",
+            "a@example.test",
+            "--password-stdin",
+        ],
+        vec![
+            "bzr",
+            "config",
+            "set-keyring",
+            "test",
+            "--api-key-env",
+            "SYNTHETIC_KEY",
+        ],
+        vec!["bzr", "config", "set-keyring", "test", "--api-key-stdin"],
+    ] {
+        assert!(Cli::try_parse_from(&args).is_ok(), "{args:?}");
+    }
+}
+
+#[test]
+fn no_input_secret_selectors_are_mutually_exclusive() {
+    for args in [
+        vec![
+            "bzr",
+            "auth",
+            "login",
+            "--email",
+            "a@example.test",
+            "--password",
+            "synthetic",
+            "--password-stdin",
+        ],
+        vec![
+            "bzr",
+            "auth",
+            "login",
+            "--email",
+            "a@example.test",
+            "--password-env",
+            "KEY",
+            "--password-stdin",
+        ],
+        vec![
+            "bzr",
+            "auth",
+            "login",
+            "--email",
+            "a@example.test",
+            "--password",
+            "synthetic",
+            "--password-env",
+            "KEY",
+        ],
+        vec![
+            "bzr",
+            "config",
+            "set-keyring",
+            "test",
+            "--api-key-env",
+            "KEY",
+            "--api-key-stdin",
+        ],
+    ] {
+        let error = Cli::try_parse_from(&args).err().unwrap();
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::ArgumentConflict,
+            "{args:?}"
+        );
+    }
+}

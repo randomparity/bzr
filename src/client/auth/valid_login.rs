@@ -318,15 +318,16 @@ const KEEPING_QUERY_PARAM: &str = "keeping query-parameter auth -- the API key t
 /// and with the query parameter `valid_login` already proved. Header auth is
 /// confirmed only when the credentialed legs succeed, the header response
 /// differs from the anonymous one, and it matches the query-parameter one. Every
-/// other outcome -- including every inconclusive one -- returns `false`, leaving
+/// other ordinary outcome -- including every inconclusive one -- returns `false`, leaving
 /// the caller on the method `valid_login` proved. See ADR 0056.
 pub(super) async fn verify_header_auth_via_rest(
     http: &reqwest::Client,
     base: &str,
-    api_key: &str,
-    key_header: &HeaderValue,
+    credential: (&str, &HeaderValue),
     login: &str,
-) -> bool {
+    tls_error_policy: crate::tls::TlsErrorPolicy,
+) -> crate::error::Result<bool> {
+    let (api_key, key_header) = credential;
     let url = format!("{base}/rest/user");
     // Built once so the re-check below is the same request as the first
     // anonymous leg by construction: if the two ever drifted apart, the re-check
@@ -339,31 +340,33 @@ pub(super) async fn verify_header_auth_via_rest(
             .header(AUTH_HEADER_NAME, key_header.clone()),
         "header",
         crate::http::MAX_RESPONSE_BODY_BYTES,
+        tls_error_policy,
     )
-    .await
+    .await?
     else {
-        return false;
+        return Ok(false);
     };
     if !header_leg.credential_accepted() {
         tracing::debug!(status = %header_leg.status, "header auth probe: header leg refused");
-        return false;
+        return Ok(false);
     }
 
     let Some(anonymous_leg) = read_probe_leg(
         anonymous_request(),
         "anonymous",
         crate::http::MAX_RESPONSE_BODY_BYTES,
+        tls_error_policy,
     )
-    .await
+    .await?
     else {
-        return false;
+        return Ok(false);
     };
     if anonymous_leg.body == header_leg.body {
         tracing::info!(
             "header auth probe on rest/user matched the anonymous response; \
              the header changed nothing, so {KEEPING_QUERY_PARAM}"
         );
-        return false;
+        return Ok(false);
     }
 
     let Some(query_leg) = read_probe_leg(
@@ -371,14 +374,15 @@ pub(super) async fn verify_header_auth_via_rest(
             .query(&[("names", login), (AUTH_QUERY_PARAM, api_key)]),
         "query-param",
         crate::http::MAX_RESPONSE_BODY_BYTES,
+        tls_error_policy,
     )
-    .await
+    .await?
     else {
-        return false;
+        return Ok(false);
     };
     if !query_leg.credential_accepted() {
         tracing::debug!(status = %query_leg.status, "header auth probe: query-param leg refused");
-        return false;
+        return Ok(false);
     }
 
     if query_leg.body != header_leg.body {
@@ -386,7 +390,7 @@ pub(super) async fn verify_header_auth_via_rest(
             "header auth probe on rest/user matched neither the anonymous nor the \
              authenticated response, so {KEEPING_QUERY_PARAM}"
         );
-        return false;
+        return Ok(false);
     }
 
     // The anonymous leg is a single observation, and the whole differential rests
@@ -403,10 +407,11 @@ pub(super) async fn verify_header_auth_via_rest(
         anonymous_request(),
         "anonymous re-check",
         crate::http::MAX_RESPONSE_BODY_BYTES,
+        tls_error_policy,
     )
-    .await
+    .await?
     else {
-        return false;
+        return Ok(false);
     };
     if recheck.status.is_success() != anonymous_leg.status.is_success()
         || recheck.body != anonymous_leg.body
@@ -416,11 +421,11 @@ pub(super) async fn verify_header_auth_via_rest(
              requests, so the difference was transient rather than authentication; \
              {KEEPING_QUERY_PARAM}"
         );
-        return false;
+        return Ok(false);
     }
 
     tracing::debug!("header auth probe on rest/user matched the authenticated response");
-    true
+    Ok(true)
 }
 
 /// Send one verification leg and reduce it to a [`ProbeLeg`]. `None` means the
@@ -432,23 +437,27 @@ async fn read_probe_leg(
     request: reqwest::RequestBuilder,
     leg: &'static str,
     limit_bytes: u64,
-) -> Option<ProbeLeg> {
+    tls_error_policy: crate::tls::TlsErrorPolicy,
+) -> crate::error::Result<Option<ProbeLeg>> {
     let response = match request.send().await {
         Ok(response) => response,
         Err(error) => {
+            if tls_error_policy.blocks_http_recovery(&error) {
+                return Err(BzrError::Http(error));
+            }
             // Never format the error verbatim: the query-parameter leg's URL
             // carries the API key and reqwest appends it to the message.
             tracing::debug!(
                 "header auth {leg} probe request failed: {}",
                 super::redacted_probe_error(&error)
             );
-            return None;
+            return Ok(None);
         }
     };
     let status = response.status();
     if !leg_status_is_conclusive(status) {
         tracing::debug!(%status, %leg, "header auth probe leg returned an inconclusive status");
-        return None;
+        return Ok(None);
     }
     let body = match crate::http::read_body_within(response, "header auth probe", limit_bytes).await
     {
@@ -458,17 +467,17 @@ async fn read_probe_leg(
                 limit_bytes,
                 "header auth {leg} probe response exceeds the response-body limit"
             );
-            return None;
+            return Ok(None);
         }
         Err(crate::http::BodyReadError::Transport(error)) => {
             tracing::debug!(
                 "header auth {leg} probe response read failed: {}",
                 super::redacted_probe_error(&error)
             );
-            return None;
+            return Ok(None);
         }
     };
-    Some(ProbeLeg { status, body })
+    Ok(Some(ProbeLeg { status, body }))
 }
 
 fn parse_probe_body(body: &str) -> ProbeBody {

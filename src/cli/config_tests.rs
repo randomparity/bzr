@@ -461,7 +461,11 @@ fn parse_config_set_keyring_with_service_and_account() {
             name,
             service,
             account,
+            api_key_env,
+            api_key_stdin,
         } => {
+            assert!(api_key_env.is_none());
+            assert!(!api_key_stdin);
             assert_eq!(name, "shared");
             assert_eq!(service.as_deref(), Some("bzr-team"));
             assert_eq!(account.as_deref(), Some("ci"));

@@ -66,11 +66,12 @@ async fn header_auth_confirmed(server: &MockServer) -> bool {
     verify_header_auth_via_rest(
         &strict_http_client(),
         &server.uri(),
-        "test-key",
-        &HeaderValue::from_static("test-key"),
+        ("test-key", &HeaderValue::from_static("test-key")),
         "user@example.com",
+        crate::tls::TlsErrorPolicy::Ordinary,
     )
     .await
+    .unwrap()
 }
 
 async fn requests_received(server: &MockServer) -> usize {
@@ -684,11 +685,12 @@ async fn transport_failure_on_a_leg_is_not_confirmed() {
     let confirmed = verify_header_auth_via_rest(
         &strict_http_client(),
         "http://127.0.0.1:1",
-        "test-key",
-        &HeaderValue::from_static("test-key"),
+        ("test-key", &HeaderValue::from_static("test-key")),
         "user@example.com",
+        crate::tls::TlsErrorPolicy::Ordinary,
     )
-    .await;
+    .await
+    .unwrap();
 
     assert!(!confirmed);
 }
@@ -727,7 +729,14 @@ async fn a_refused_verification_leg_stays_inconclusive() {
         .mount(&server)
         .await;
 
-    let leg = super::read_probe_leg(reqwest::Client::new().get(server.uri()), "header", 16).await;
+    let leg = super::read_probe_leg(
+        reqwest::Client::new().get(server.uri()),
+        "header",
+        16,
+        crate::tls::TlsErrorPolicy::Ordinary,
+    )
+    .await
+    .unwrap();
 
     assert!(leg.is_none(), "an over-limit leg must be inconclusive");
 }
@@ -747,4 +756,56 @@ async fn recovery_response_credential_proof_retains_auth_identity_and_guidance()
     assert_eq!(error.error_type(), "auth");
     assert_eq!(error.structured_detail()["transient"], true);
     assert_eq!(error.structured_detail()["retry_after_secs"], 12);
+}
+
+#[tokio::test]
+async fn no_input_tls_header_comparison_stops_at_each_refusing_leg() {
+    use crate::client::test_helpers::{TlsRefusal, TlsSequence};
+    let authenticated = r#"{"users":[{"id":1}]}"#;
+    let anonymous = r#"{"error":true,"code":410}"#;
+    let preceding = [(200, authenticated), (401, anonymous), (200, authenticated)];
+    for refusal in [TlsRefusal::Pin, TlsRefusal::Issuer, TlsRefusal::Certificate] {
+        for refusing_leg in 0..4 {
+            let fixture = TlsSequence::new(preceding[..refusing_leg].to_vec(), refusal);
+            let http = crate::tls::build_no_redirect_tls_client(
+                &fixture.tls,
+                std::time::Duration::from_secs(3),
+            )
+            .unwrap();
+            let error = verify_header_auth_via_rest(
+                &http,
+                &fixture.url,
+                ("synthetic-key", &HeaderValue::from_static("synthetic-key")),
+                "synthetic@example.test",
+                crate::tls::TlsErrorPolicy::Terminal,
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(error.exit_code(), 5);
+            let BzrError::Http(http) = error else {
+                panic!("original error lost");
+            };
+            assert!(crate::tls::TlsErrorPolicy::Terminal.blocks_http_recovery(&http));
+            assert_eq!(fixture.attempts(), refusing_leg + 1);
+        }
+    }
+}
+
+#[tokio::test]
+async fn no_input_tls_ordinary_header_comparison_remains_inconclusive() {
+    use crate::client::test_helpers::{TlsRefusal, TlsSequence};
+    let fixture = TlsSequence::new(vec![], TlsRefusal::Pin);
+    let http =
+        crate::tls::build_no_redirect_tls_client(&fixture.tls, std::time::Duration::from_secs(3))
+            .unwrap();
+    assert!(!verify_header_auth_via_rest(
+        &http,
+        &fixture.url,
+        ("synthetic-key", &HeaderValue::from_static("synthetic-key")),
+        "synthetic@example.test",
+        crate::tls::TlsErrorPolicy::Ordinary,
+    )
+    .await
+    .unwrap());
+    assert_eq!(fixture.attempts(), 1);
 }

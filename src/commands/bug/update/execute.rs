@@ -203,7 +203,7 @@ async fn apply_connected(
     w: &mut Writers<'_>,
 ) -> Result<()> {
     let format = ctx.format();
-    if !confirm_batch(ids.len(), ctx.assume_yes(), w)? {
+    if !confirm_batch(ids.len(), ctx.assume_yes(), ctx.no_input(), w)? {
         let _ = writeln!(w.err, "Aborted; no changes made.");
         return Ok(());
     }
@@ -234,6 +234,11 @@ pub(crate) async fn apply_checked(
         write_update_dry_run(&request.ids, &request.params, ctx.format(), w);
         return Ok(());
     }
+    crate::commands::runtime::interaction::confirm::require_batch_acknowledgement(
+        request.ids.len(),
+        ctx.assume_yes(),
+        ctx.no_input(),
+    )?;
     let client = crate::commands::runtime::shared::connect_and_configure(ctx).await?;
     apply_checked_connected(&client, request, ctx, w).await
 }

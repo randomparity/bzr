@@ -89,7 +89,7 @@ impl BugzillaClient {
             Err(e)
                 if self.api_key.is_some()
                     && self.api_mode == ApiMode::Hybrid
-                    && e.is_transport_failure() =>
+                    && self.permits_transport_fallback(&e) =>
             {
                 tracing::info!(
                     "REST group lookup failed ({e}), \

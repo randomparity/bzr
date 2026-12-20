@@ -254,7 +254,9 @@ pub(crate) enum ConfigAction {
 
     /// Store an API key for a server in the OS keychain.
     ///
-    /// Prompts on stdin for the API key (input is hidden). Stores
+    /// Choose --api-key-env or --api-key-stdin for an explicit source.
+    /// Without a source, hidden prompting requires a terminal and interaction
+    /// enabled. Explicit stdin is unmasked and reads until EOF. Stores
     /// the key in the platform's native credential store (Keychain
     /// on macOS, Secret Service / GNOME Keyring on Linux, Windows
     /// Credential Manager on Windows) under the service name `bzr`
@@ -270,7 +272,8 @@ pub(crate) enum ConfigAction {
     ///   bzr config set-keyring prod
     ///   bzr config set-keyring shared --service bzr-team --account ci
     ///
-    /// Exit codes: 0 on success, 12 on keyring access errors
+    /// Exit codes: 0 on success, 7 for a missing or invalid explicit input source
+    /// when keyring support is enabled, 12 when keyring support is disabled or on access errors
     /// (locked keychain, daemon not running, permission denied).
     ///
     /// See bzr-config-unset-keyring(1) to remove a stored key,
@@ -296,6 +299,12 @@ pub(crate) enum ConfigAction {
         /// keys for the same server (e.g. personal vs. CI).
         #[arg(long)]
         account: Option<String>,
+        /// Import the API key from this environment variable.
+        #[arg(long, value_name = "ENV", conflicts_with = "api_key_stdin")]
+        api_key_env: Option<String>,
+        /// Import the API key explicitly from unmasked stdin until EOF.
+        #[arg(long)]
+        api_key_stdin: bool,
     },
     /// Clear a server's keyring credential reference.
     ///
