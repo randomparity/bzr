@@ -238,7 +238,7 @@
 1	key	src/client/transport.rs	apply_alternate_auth	AUTH_HEADER_NAME	sensitive: reviewed API-key/Bearer header path; header names are separate from query/body declaration
 1	key	src/client/transport.rs	apply_auth	reqwest :: header :: AUTHORIZATION	sensitive: reviewed API-key/Bearer header path; header names are separate from query/body declaration
 1	key	src/client/transport.rs	send_once	DiagnosticLabel (label)	non-key: private response-extension label; never serialized as a request field
-1	key	src/client/transport.rs	send_raw	key	non-key: alternate-auth mode/request-builder pair; actual auth field constants classified separately
+1	key	src/client/transport.rs	send_raw	key	non-key: alternate credential value paired with a cloned request builder for auth retry; actual auth wire names are classified separately
 1	key	src/client/transport.rs	split_method	request . method () . clone ()	non-key: HTTP method/request-builder result; not a wire field
 1	key	src/client/transport.rs	strip_auth_query_param	name	public dynamic: retain existing query pairs while removing auth parameter; authentication insertion is classified separately
 1	key	src/client/transport.rs	strip_auth_query_param	name . into_owned ()	public dynamic: retain existing query pairs while removing auth parameter; authentication insertion is classified separately
@@ -316,7 +316,7 @@
 1	key	src/xmlrpc/resources/user.rs	logout	crate :: bugzilla_auth :: TOKEN_QUERY_PARAM . into ()	sensitive: shared ADR0227 credential wire constant; its declaration and serde binding are checked
 1	key-source	src/bugzilla_auth.rs	apply_auth_to_request	& [(AUTH_QUERY_PARAM , key)]	reviewed query source: apply_auth_to_request argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/bugzilla_auth.rs	apply_token_to_request	& [(TOKEN_QUERY_PARAM , token)]	reviewed query source: apply_token_to_request argument; visible pairs are classified separately, opaque pairs require explicit source review
-1	key-source	src/client/auth/valid_login.rs	detect_valid_login_auth	query	public dynamic: detect_valid_login_auth consumes query; its uniform pair producers are independently classified
+1	key-source	src/client/auth/valid_login.rs	detect_valid_login_auth	query	reviewed query source: login and sensitive query-key vectors; login and AUTH_QUERY_PARAM producers have separate public and sensitive classifications
 1	key-source	src/client/auth/valid_login.rs	prove_valid_login_current_method	& [(AUTH_QUERY_PARAM , key)]	reviewed query source: prove_valid_login_current_method argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/auth/valid_login.rs	prove_valid_login_current_method	& [(\"login\" , login)]	reviewed query source: prove_valid_login_current_method argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/auth/valid_login.rs	prove_valid_login_current_method	& [(crate :: bugzilla_auth :: TOKEN_QUERY_PARAM , token)]	reviewed query source: prove_valid_login_current_method argument; visible pairs are classified separately, opaque pairs require explicit source review
