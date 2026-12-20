@@ -475,10 +475,16 @@ async fn count_attempts(
     retry_max: u32,
 ) -> (u32, crate::error::Result<reqwest::Response>) {
     let mut attempts = 0;
-    let result = send_with_retry_budget(builder, safe, retry_max, async |request| {
-        attempts += 1;
-        Ok(request.send().await?)
-    })
+    let result = send_with_retry_budget(
+        builder,
+        safe,
+        retry_max,
+        async |request| {
+            attempts += 1;
+            Ok(request.send().await?)
+        },
+        crate::tls::TlsErrorPolicy::Ordinary,
+    )
     .await;
     (attempts, result)
 }
@@ -562,11 +568,17 @@ async fn attempts_sending_the_original(
 ) -> Vec<bool> {
     let (original, builder) = url_address(builder);
     let mut sent_original = Vec::new();
-    let _ = send_with_retry_budget(builder, safe, retry_max, async |request| {
-        let (address, request) = url_address(request);
-        sent_original.push(std::ptr::eq(address, original));
-        Ok(request.send().await?)
-    })
+    let _ = send_with_retry_budget(
+        builder,
+        safe,
+        retry_max,
+        async |request| {
+            let (address, request) = url_address(request);
+            sent_original.push(std::ptr::eq(address, original));
+            Ok(request.send().await?)
+        },
+        crate::tls::TlsErrorPolicy::Ordinary,
+    )
     .await;
     sent_original
 }
@@ -648,4 +660,44 @@ async fn recovery_retry_after_reports_only_supported_uncapped_numeric_guidance()
         .await
         .unwrap();
     assert_eq!(retry_after_secs(&response), None);
+}
+
+#[tokio::test]
+async fn no_input_tls_url_keywords_do_not_disable_connect_retries() {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .connect_timeout(std::time::Duration::from_secs(1))
+        .timeout(std::time::Duration::from_secs(3))
+        .build()
+        .unwrap();
+    for path in [
+        "/cert",
+        "/ssl",
+        "/tls",
+        "/PIN_MISMATCH",
+        "/ISSUER_CHANGED",
+        "/plain",
+    ] {
+        let url = format!("http://{}{path}", socket.local_addr().unwrap());
+        let mut attempts = 0;
+        let error = send_with_retry_budget(
+            client.get(&url),
+            true,
+            1,
+            async |request| {
+                attempts += 1;
+                Ok(request.send().await?)
+            },
+            crate::tls::TlsErrorPolicy::Terminal,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(attempts, 2, "{path}");
+        let crate::error::BzrError::Http(error) = error else {
+            panic!("HTTP category lost");
+        };
+        assert_eq!(error.url().unwrap().as_str(), url);
+    }
 }

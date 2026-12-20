@@ -77,6 +77,10 @@ pub async fn connect_and_configure(command: &CommandContext) -> Result<BugzillaC
                 ctx.request_timeout,
             )
             .await
+        })
+        .map_err(|error| {
+            crate::tls::TlsErrorPolicy::for_no_input(ctx.no_input)
+                .map_error(error, &ctx.server_name)
         })?;
         ctx.persist_settings(&settings, false)?;
         return ctx.build_client(None, crate::types::ApiMode::Rest, &tls_config);

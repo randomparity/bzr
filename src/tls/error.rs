@@ -17,6 +17,67 @@ pub(crate) fn is_tls_cert_error(err: &reqwest::Error) -> bool {
     is_connect_tls_error(err.is_connect(), &crate::error::format_error_chain(err))
 }
 
+/// Invocation policy for certificate verification refusals.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) enum TlsErrorPolicy {
+    #[default]
+    Ordinary,
+    Terminal,
+}
+
+impl TlsErrorPolicy {
+    pub(crate) fn for_no_input(no_input: bool) -> Self {
+        if no_input {
+            Self::Terminal
+        } else {
+            Self::Ordinary
+        }
+    }
+
+    pub(crate) fn blocks_http_recovery(self, error: &reqwest::Error) -> bool {
+        match self {
+            Self::Ordinary => false,
+            Self::Terminal => {
+                let Some(cause) = std::error::Error::source(error) else {
+                    return false;
+                };
+                is_connect_tls_error(error.is_connect(), &crate::error::format_error_chain(cause))
+                    || super::pin_failure::classify_http_cause(error).is_some()
+            }
+        }
+    }
+
+    pub(crate) fn blocks_recovery(self, error: &crate::error::BzrError) -> bool {
+        if let Self::Ordinary = self {
+            return false;
+        }
+        if let crate::error::BzrError::Http(error) = error {
+            return self.blocks_http_recovery(error);
+        }
+        if let crate::error::BzrError::PinMismatch { .. }
+        | crate::error::BzrError::IssuerChanged { .. } = error
+        {
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn map_error(
+        self,
+        error: crate::error::BzrError,
+        server: &str,
+    ) -> crate::error::BzrError {
+        if let Self::Terminal = self {
+            if let crate::error::BzrError::Http(http) = &error {
+                if let Some(failure) = super::pin_failure::classify_http_cause(http) {
+                    return failure.into_error(server);
+                }
+            }
+        }
+        error
+    }
+}
+
 /// Hint text appended to TLS certificate errors.
 pub(crate) const TLS_HINT: &str =
     "\n  hint: to trust this server's certificate, re-run interactively,\n    \

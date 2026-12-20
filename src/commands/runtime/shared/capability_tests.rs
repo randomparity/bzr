@@ -727,3 +727,31 @@ async fn discovery_observation_consumers_name_the_backing_legacy_cache() {
         .unwrap_err();
     assert!(error.to_string().contains("clear `server_extensions`"));
 }
+
+#[tokio::test]
+async fn no_input_tls_capability_preserves_refusal_before_undetermined_mapping() {
+    use crate::client::test_helpers::{TlsRefusal, TlsSequence};
+    for refusal in [TlsRefusal::Pin, TlsRefusal::Issuer, TlsRefusal::Certificate] {
+        let fixture = TlsSequence::new(vec![], refusal);
+        let client = fixture.client(
+            crate::types::ApiMode::Hybrid,
+            crate::tls::TlsErrorPolicy::Terminal,
+        );
+        let tmp = tempfile::tempdir().unwrap();
+        let config_path = crate::test_helpers::write_config_to(&tmp, "# no cached profile\n");
+        let before = std::fs::read(&config_path).unwrap();
+        let ctx = ctx(&config_path).with_no_input(true);
+        let error =
+            require_server_capability(&ctx, &client, RED_HAT_EXTENSION, "synthetic operation")
+                .await
+                .unwrap_err();
+        let expected = if let TlsRefusal::Certificate = refusal {
+            5
+        } else {
+            13
+        };
+        assert_eq!(error.exit_code(), expected);
+        assert_eq!(fixture.attempts(), 1);
+        assert_eq!(std::fs::read(config_path).unwrap(), before);
+    }
+}

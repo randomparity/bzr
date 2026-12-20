@@ -45,7 +45,7 @@ impl BugzillaClient {
             }
             ApiMode::Hybrid => match self.rest_login(email, password, restrict_login).await {
                 Ok(token) => Ok(token),
-                Err(error) if error.is_transport_failure() => {
+                Err(error) if self.permits_transport_fallback(&error) => {
                     self.xmlrpc_client()
                         .login(email, password, restrict_login)
                         .await
@@ -62,7 +62,7 @@ impl BugzillaClient {
             ApiMode::XmlRpc => self.xmlrpc_client().logout(token).await,
             ApiMode::Hybrid => match self.rest_logout(token).await {
                 Ok(()) => Ok(()),
-                Err(error) if error.is_transport_failure() => {
+                Err(error) if self.permits_transport_fallback(&error) => {
                     self.xmlrpc_client().logout(token).await
                 }
                 Err(error) => Err(error),

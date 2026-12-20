@@ -73,7 +73,12 @@ impl BugzillaClient {
         &self,
         builder: RequestBuilder,
     ) -> Result<reqwest::Response> {
-        let response = self.apply_auth(builder).send().await?;
+        let response = self
+            .apply_auth(builder)
+            .send()
+            .await
+            .map_err(BzrError::Http)
+            .map_err(|error| self.map_tls_error(error))?;
         tracing::debug!(
             url = crate::http::safe_url(response.url()),
             status = %response.status(),
@@ -135,8 +140,10 @@ impl BugzillaClient {
             method.is_safe(),
             self.retry_max,
             async |request| self.send_raw(request, label, &mut alternate_key).await,
+            self.tls_error_policy,
         )
-        .await?;
+        .await
+        .map_err(|error| self.map_tls_error(error))?;
         self.check_response_status(response).await
     }
 

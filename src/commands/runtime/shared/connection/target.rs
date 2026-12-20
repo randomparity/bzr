@@ -135,6 +135,7 @@ impl ConnectContext {
             request_timeout: self.request_timeout,
             retry_max: self.retry_max,
         })?;
+        client.set_tls_error_policy(crate::tls::TlsErrorPolicy::for_no_input(self.no_input));
         client.pinned_auth_method = self.initial_auth_pin;
         if self.initial_auth_pin.is_none() {
             client.allow_rest_read_auth_alternate();

@@ -178,13 +178,7 @@ async fn dispatch_command(
         cli::Commands::Schema { name } => commands::schema::execute(name.as_deref(), &ctx, w).await,
         cli::Commands::Skills { action } => commands::skills::execute(action, &ctx, w).await,
     };
-    if ctx.no_input() {
-        result.map_err(|error| {
-            tls::pin_failure::map_error(error, ctx.server().unwrap_or("selected server"))
-        })
-    } else {
-        result
-    }
+    result
 }
 
 fn ensure_dispatch_allowed(

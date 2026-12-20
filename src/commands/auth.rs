@@ -144,12 +144,15 @@ async fn unauthenticated_client(
                         ctx.request_timeout(),
                     )
                     .await
+                })
+                .map_err(|error| {
+                    crate::tls::TlsErrorPolicy::for_no_input(ctx.no_input()).map_error(error, name)
                 })?
                 .api_mode
             }
         },
     };
-    BugzillaClient::new(BugzillaClientConfig {
+    let mut client = BugzillaClient::new(BugzillaClientConfig {
         base_url: &server.url,
         credential: None,
         token: None,
@@ -160,7 +163,9 @@ async fn unauthenticated_client(
         tls_config: &tls,
         request_timeout: ctx.request_timeout(),
         retry_max: ctx.retry_max(),
-    })
+    })?;
+    client.set_tls_error_policy(crate::tls::TlsErrorPolicy::for_no_input(ctx.no_input()));
+    Ok(client)
 }
 
 pub(crate) fn capabilities(_: &AuthAction) -> CommandCapabilities {

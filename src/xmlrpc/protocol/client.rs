@@ -23,6 +23,8 @@ pub struct XmlRpcClient {
     base_url: String,
     api_key: Option<String>,
     retry_max: u32,
+    tls_error_policy: crate::tls::TlsErrorPolicy,
+    server_name: String,
 }
 
 impl XmlRpcClient {
@@ -32,12 +34,23 @@ impl XmlRpcClient {
             base_url: base_url.trim_end_matches('/').to_string(),
             api_key: api_key.map(String::from),
             retry_max: 0,
+            tls_error_policy: crate::tls::TlsErrorPolicy::Ordinary,
+            server_name: String::new(),
         }
     }
 
     /// Set the transient-retry budget for non-strict calls (`--retry`).
     pub(crate) fn set_retry_max(&mut self, retry_max: u32) {
         self.retry_max = retry_max;
+    }
+
+    pub(crate) fn set_tls_error_policy(
+        &mut self,
+        policy: crate::tls::TlsErrorPolicy,
+        server: &str,
+    ) {
+        self.tls_error_policy = policy;
+        server.clone_into(&mut self.server_name);
     }
 
     // SECURITY: When configured, the request body contains Bugzilla_api_key in
@@ -98,11 +111,19 @@ impl XmlRpcClient {
         // Strict callers stay outside the retry loop (ADR 0147); only a read
         // method is replayed after a status or read timeout (ADR 0153).
         let resp = if require_success {
-            send_logged(request).await?
+            send_logged(request).await
         } else {
             let safe = READ_ONLY_METHODS.contains(&method);
-            crate::http::send_with_retry_budget(request, safe, self.retry_max, send_logged).await?
-        };
+            crate::http::send_with_retry_budget(
+                request,
+                safe,
+                self.retry_max,
+                send_logged,
+                self.tls_error_policy,
+            )
+            .await
+        }
+        .map_err(|error| self.tls_error_policy.map_error(error, &self.server_name))?;
 
         let status = resp.status();
         let delay = crate::http::retry_after_secs(&resp);

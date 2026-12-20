@@ -91,9 +91,8 @@ impl TlsPinFailure {
     }
 }
 
-pub(crate) fn map_error(error: BzrError, server: &str) -> BzrError {
-    match classify(&error) {
-        Some(failure) => failure.into_error(server),
-        None => error,
-    }
+/// Classify only transport causes; the outer reqwest error includes the request URL.
+pub(crate) fn classify_http_cause(error: &reqwest::Error) -> Option<TlsPinFailure> {
+    let cause = std::error::Error::source(error)?;
+    classify_chain(&format_error_chain(cause))
 }

@@ -965,7 +965,9 @@ async fn no_input_checked_version_keeps_pin_refusals_after_successful_auth() {
                     "{error}"
                 );
                 assert_eq!(
-                    crate::tls::pin_failure::map_error(error, "synthetic").exit_code(),
+                    crate::tls::TlsErrorPolicy::Terminal
+                        .map_error(error, "synthetic")
+                        .exit_code(),
                     13
                 );
             } else {
@@ -1012,7 +1014,9 @@ async fn no_input_checked_version_keeps_refusals_in_other_lookups() {
             thread.join().unwrap();
             let error = result.unwrap_err();
             assert_eq!(
-                crate::tls::pin_failure::map_error(error, "synthetic").exit_code(),
+                crate::tls::TlsErrorPolicy::Terminal
+                    .map_error(error, "synthetic")
+                    .exit_code(),
                 13
             );
         }

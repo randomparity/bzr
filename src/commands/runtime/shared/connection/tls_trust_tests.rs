@@ -479,3 +479,44 @@ async fn no_input_cached_certificate_failure_stays_original() {
     assert!(crate::tls::is_tls_cert_error(&error));
     assert_eq!(std::fs::read(path).unwrap(), before);
 }
+
+#[tokio::test]
+async fn no_input_tls_default_profile_token_discovery_keeps_resolved_server_and_state() {
+    use crate::client::test_helpers::{TlsRefusal, TlsSequence};
+    let fixture = TlsSequence::new(vec![], TlsRefusal::Pin);
+    let tmp = tempfile::tempdir().unwrap();
+    let config_path = crate::test_helpers::write_config_to(
+        &tmp,
+        &format!(
+            "default_server = 'resolved-profile'\n[servers.resolved-profile]\nurl = '{}'\n\
+         token = 'synthetic-token'\ntls_pin_sha256 = '{}'\n",
+            fixture.url,
+            fixture.tls.pin_sha256.as_deref().unwrap(),
+        ),
+    );
+    let before = std::fs::read(&config_path).unwrap();
+    let ctx = crate::commands::runtime::invocation::CommandContext::new(
+        None,
+        crate::types::OutputFormat::Json,
+        None,
+    )
+    .with_config_path_override(Some(config_path.clone()))
+    .with_no_input(true)
+    .with_retry_max(1);
+    let error = super::super::connect_and_configure(&ctx)
+        .await
+        .err()
+        .unwrap();
+    let BzrError::PinMismatch {
+        server,
+        expected,
+        actual,
+    } = error
+    else {
+        panic!("expected typed pin mismatch");
+    };
+    assert_eq!(server, "resolved-profile");
+    assert_ne!(expected, actual);
+    assert_eq!(fixture.attempts(), 1);
+    assert_eq!(std::fs::read(config_path).unwrap(), before);
+}

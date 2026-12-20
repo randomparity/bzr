@@ -2447,9 +2447,10 @@ Store an API key for a previously-configured server in the OS keychain
 Use `--api-key-env <ENV>` or `--api-key-stdin` for scripted import; they are mutually
 exclusive. Without either source, hidden input requires a terminal and interaction
 to be enabled. `--no-input` or non-terminal stdin without a selected source exits 7.
-Selected environment input must be set, nonempty UTF-8; selected stdin reads to EOF
+Selected environment input must be set, nonempty UTF-8; selected stdin is unmasked, reads to EOF
 and strips one final LF or CRLF, preserving other text. Empty or unreadable input
-exits 7 before keychain storage. After storage, `config.toml` is
+exits 7 before keychain storage when keyring support is enabled. Builds without keyring
+support exit 12 with a rebuild hint before reading input. After storage, `config.toml` is
 rewritten to drop an existing `api_key`, `api_key_env`, or `api_key_command` and add an
 `api_key_keyring` reference.
 
@@ -3489,7 +3490,7 @@ For username/password login, configure a named server with no API-key source and
 `bzr --server <NAME> auth login --email <EMAIL>`. Select one of `--password`,
 `--password-env <ENV>`, or `--password-stdin`. Prefer environment or explicit stdin
 for automation to keep passwords out of argv. Selected environment input must be
-set, nonempty UTF-8; stdin reads to EOF and removes one final LF or CRLF. Without
+set, nonempty UTF-8; explicit stdin is unmasked, reads to EOF, and removes one final LF or CRLF. Without
 a selected source, hidden prompting requires a terminal and interaction enabled;
 otherwise exit 7 names the source flags. `--no-input` permits explicit stdin
 but prohibits ambient input. Missing, empty or invalid selected sources fail

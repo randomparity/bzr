@@ -371,9 +371,12 @@ fn log_probe_send_error(probe: &str, method: AuthMethod, e: &reqwest::Error) {
 /// the real request (which has the transient-retry budget) may still succeed, so
 /// a single detection-time blip must not fail the whole invocation.
 fn network_error_outcome(e: reqwest::Error, no_input: bool) -> Result<DetectedAuthMethod> {
-    if crate::tls::is_tls_cert_error(&e)
-        || (no_input && crate::tls::pin_failure::classify_http(&e).is_some())
-    {
+    let certificate_refused = if no_input {
+        crate::tls::TlsErrorPolicy::Terminal.blocks_http_recovery(&e)
+    } else {
+        crate::tls::is_tls_cert_error(&e)
+    };
+    if certificate_refused {
         return Err(BzrError::Http(e));
     }
     // Not `{e:#}`: the query-param probes carry the API key in the URL reqwest
@@ -474,7 +477,14 @@ async fn detect_auth_method_inner(
                 // detected, verify by probing a real endpoint with header auth.
                 // Prefer header when both work -- it avoids leaking keys in URLs.
                 if method == AuthMethod::QueryParam
-                    && verify_header_auth_via_rest(http, base, api_key, &key_header, login).await
+                    && verify_header_auth_via_rest(
+                        http,
+                        base,
+                        (api_key, &key_header),
+                        login,
+                        crate::tls::TlsErrorPolicy::for_no_input(no_input),
+                    )
+                    .await?
                 {
                     tracing::info!(
                         "header auth works on API endpoints despite valid_login \

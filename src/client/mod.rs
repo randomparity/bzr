@@ -138,6 +138,7 @@ pub struct BugzillaClient {
     pub(crate) config_path: Option<std::path::PathBuf>,
     /// Transient-retry budget (429 / 5xx / timeout). 0 disables retries.
     retry_max: u32,
+    tls_error_policy: crate::tls::TlsErrorPolicy,
 }
 
 /// Configuration needed to construct a [`BugzillaClient`].
@@ -283,7 +284,27 @@ impl BugzillaClient {
             server_name: server_name.to_string(),
             config_path: None,
             retry_max,
+            tls_error_policy: crate::tls::TlsErrorPolicy::Ordinary,
         })
+    }
+
+    pub(crate) fn set_tls_error_policy(&mut self, policy: crate::tls::TlsErrorPolicy) {
+        self.tls_error_policy = policy;
+        self.xmlrpc.set_tls_error_policy(policy, &self.server_name);
+        self.strict_xmlrpc
+            .set_tls_error_policy(policy, &self.server_name);
+    }
+
+    pub(crate) fn is_terminal_tls_error(&self, error: &BzrError) -> bool {
+        self.tls_error_policy.blocks_recovery(error)
+    }
+
+    fn permits_transport_fallback(&self, error: &BzrError) -> bool {
+        error.is_transport_failure() && !self.is_terminal_tls_error(error)
+    }
+
+    fn map_tls_error(&self, error: BzrError) -> BzrError {
+        self.tls_error_policy.map_error(error, &self.server_name)
     }
 
     pub(crate) fn allow_rest_read_auth_alternate(&mut self) {
@@ -336,7 +357,9 @@ impl BugzillaClient {
                 )
             })?;
 
-        auth::prove_valid_login_current_method(&self.strict_http, &self.base_url, login, auth).await
+        auth::prove_valid_login_current_method(&self.strict_http, &self.base_url, login, auth)
+            .await
+            .map_err(|error| self.map_tls_error(error))
     }
 
     /// Override the transient-retry budget. Used by tests to exercise the
@@ -375,7 +398,7 @@ impl BugzillaClient {
             ApiMode::XmlRpc => xmlrpc().await,
             ApiMode::Hybrid => match xmlrpc().await {
                 Ok(v) => Ok(v),
-                Err(e) if e.is_transport_failure() => {
+                Err(e) if self.permits_transport_fallback(&e) => {
                     tracing::info!(op, error = %e, "XML-RPC {op} failed, retrying via REST");
                     rest().await
                 }
@@ -391,3 +414,7 @@ pub(super) mod test_helpers;
 #[cfg(test)]
 #[path = "mod_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "no_input_tests.rs"]
+mod no_input_tests;

@@ -107,8 +107,7 @@ async fn detect_version_and_mode_inner(
                 SendErrorHandling::FallbackToXmlRpc => false,
                 SendErrorHandling::PropagateTlsCertificate => crate::tls::is_tls_cert_error(&e),
                 SendErrorHandling::PropagateTlsVerification => {
-                    crate::tls::is_tls_cert_error(&e)
-                        || crate::tls::pin_failure::classify_http(&e).is_some()
+                    crate::tls::TlsErrorPolicy::Terminal.blocks_http_recovery(&e)
                 }
             };
             if propagate {

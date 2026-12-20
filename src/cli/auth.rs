@@ -7,7 +7,8 @@ pub(crate) enum AuthAction {
     /// The selected server must be named and must not already use an API-key
     /// credential source. Choose --password-env or --password-stdin to keep
     /// passwords out of argv. Without a source, hidden prompting requires a
-    /// terminal and interaction enabled. Use
+    /// terminal and interaction enabled; a missing source otherwise exits 7.
+    /// Explicit stdin is unmasked and reads until EOF. Use
     /// `--restrict-login` when the server supports restricted sessions.
     ///
     /// Examples:
@@ -22,7 +23,7 @@ pub(crate) enum AuthAction {
         /// Read the password from this environment variable.
         #[arg(long, value_name = "ENV", conflicts_with = "password_stdin")]
         password_env: Option<String>,
-        /// Read the password explicitly from stdin until EOF.
+        /// Read the password explicitly from unmasked stdin until EOF.
         #[arg(long)]
         password_stdin: bool,
         #[arg(long)]

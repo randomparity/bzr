@@ -186,8 +186,10 @@ pub(super) async fn classify_and_handle_tls_failure(
     tls_config: &TlsConfig,
 ) -> Result<Option<BugzillaClient>> {
     if ctx.no_input {
-        if let Some(failure) = crate::tls::pin_failure::classify(err) {
-            return Err(failure.into_error(&ctx.server_name));
+        if let BzrError::Http(http) = err {
+            if let Some(failure) = crate::tls::pin_failure::classify_http_cause(http) {
+                return Err(failure.into_error(&ctx.server_name));
+            }
         }
         return Ok(None);
     }
@@ -261,7 +263,7 @@ pub(super) async fn probe_cached_connection(
         }
         if ctx.no_input {
             if let BzrError::Http(error) = &e {
-                if crate::tls::is_tls_cert_error(error) {
+                if crate::tls::TlsErrorPolicy::Terminal.blocks_http_recovery(error) {
                     return Err(e);
                 }
             }
