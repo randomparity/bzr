@@ -3173,14 +3173,19 @@ the error. For bug create, clone and update, select the schema by command and in
 clone and single create use
 `compound-create-result`, and single update uses `compound-update-result`. These
 compound results carry a top-level `id` and `failed[]` entries with `step` / `error`.
-Batch update, permissive view, upload and JSON create failure items also carry paired optional
-`error_type` and `exit_code` fields when the original typed error is available. Unattempted upload
-items omit both. These describe the item error; the command's existing exit and step markers
-still govern partial results. Read item failures from stdout, and summary errors from stderr.
-The fields do not establish that retrying a write is safe.
 Batch create uses `batch-create-result`, whose failures identify the input `index`;
 batch update uses `batch-result`, whose failures identify the bug `id`. This includes
 array input containing one element. Both carry `error` and a `step` for a compound sub-step.
+
+The stdout `failed[]` entries for batch bug update, array-form `bug create --from-json`,
+multi-target attachment upload and permissive multi-bug view carry paired optional
+`error_type` and `exit_code` fields when the original typed error is available.
+Unattempted upload targets omit both fields. Item classifications and step markers
+describe partial results; they do not establish that retrying a write is safe.
+
+A failed mutation-batch result accompanies exit 11 and the stderr summary described
+above. Permissive view can emit per-bug failures with exit 0 and no stderr summary;
+inspect its stdout `failed[]` even when the command succeeds.
 
 Recovery guidance is separate from automatic retries. `error.transient` means the failure has
 temporary evidence (timeout, connection failure, or HTTP 429/500–599). `error.retryable` is true
