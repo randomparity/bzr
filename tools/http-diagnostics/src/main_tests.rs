@@ -216,17 +216,27 @@ fn live_check_enforces_recursive_location_and_classification() {
         "fn request(){\n http.query(&[(\"opaque_value\", value)]);\n}",
     )
     .unwrap_or_else(|error| panic!("{error}"));
-    let fact = &facts[0];
-    fixture.write(
-        "tools/http-diagnostics/policy.tsv",
-        &format!("1\t{}\tpublic: synthetic fixture key\n", fact.key(path)),
-    );
+    let mut policy = "# fixture
+# reviewed synthetic facts
+"
+    .to_string();
+    for fact in &facts {
+        policy.push_str("1\t");
+        policy.push_str(&fact.key(path));
+        policy.push_str("\tpublic: synthetic fixture key\n");
+    }
+    fixture.write("tools/http-diagnostics/policy.tsv", &policy);
     assert!(super::run(&fixture.0, false).is_ok());
     fixture.write(path, "fn request(){}\n");
-    assert!(super::run(&fixture.0, false)
-        .err()
-        .unwrap_or_default()
-        .contains("stale key classification"));
+    let stale = super::run(&fixture.0, false).err().unwrap_or_default();
+    assert!(
+        stale.contains("tools/http-diagnostics/policy.tsv:4: stale key classification"),
+        "{stale}"
+    );
+    assert!(
+        stale.contains("tools/http-diagnostics/policy.tsv:3: stale key-source classification"),
+        "{stale}"
+    );
 }
 
 #[test]
@@ -280,4 +290,66 @@ fn canonical_guard_is_wired_to_local_lint_and_ci() {
         .any(|word| word == "check-http-diagnostics"));
     assert!(include_str!("../../../.github/workflows/ci.yml")
         .contains("- run: make check-http-diagnostics"));
+}
+
+#[test]
+fn every_query_source_including_opaque_and_mixed_arrays_needs_review() {
+    for source in [
+        "fn request(pair:(&str,&str)){http.query(&[pair]);}",
+        "fn request(pair:(&str,&str)){http.get_json_query(\"path\",&[pair]);}",
+        "fn request(pair:(&str,&str)){http.query(&[(\"known\",value),pair]);}",
+    ] {
+        assert!(rejected("fn request(){}", source));
+    }
+}
+
+#[test]
+fn safe_nested_error_formatting_is_routine_but_raw_inputs_are_not() {
+    for variant in ["Deserialize", "XmlRpc"] {
+        let safe = format!("fn request(){{BzrError::{variant}(format!(\"reply: {{}}\",crate::http::diagnostic_text(body)));}}");
+        assert!(!rejected("fn request(){}", &safe));
+        for unsafe_argument in ["format!(\"reply: {}\",body)", "format!(\"{body}\")"] {
+            let source = format!("fn request(){{BzrError::{variant}({unsafe_argument});}}");
+            assert!(rejected("fn request(){}", &source));
+        }
+    }
+}
+
+#[test]
+fn policy_paths_use_portable_component_separators() {
+    let path = std::path::Path::new("src")
+        .join("client")
+        .join("nested")
+        .join("request.rs");
+    assert_eq!(super::policy_path(&path), "src/client/nested/request.rs");
+}
+
+#[test]
+fn query_source_rule_is_independent_of_argument_form() {
+    for argument in [
+        "&[]",
+        "&[(\"key\",value)]",
+        "&[pair]",
+        "query",
+        "vec![pair]",
+        "make_pairs()",
+    ] {
+        for method in ["query", "get_json_query"] {
+            let arguments = if method == "query" {
+                argument.to_string()
+            } else {
+                format!("\"path\",{argument}")
+            };
+            let source = format!("fn request(){{http.{method}({arguments});}}");
+            let facts =
+                super::collect("fixture.rs", &source).unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!(
+                facts
+                    .iter()
+                    .filter(|fact| fact.kind == "key-source")
+                    .count(),
+                1
+            );
+        }
+    }
 }

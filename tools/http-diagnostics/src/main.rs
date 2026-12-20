@@ -52,6 +52,7 @@ fn safe_value(expr: &Expr) -> bool {
     match expr {
         Expr::Lit(_) => true,
         Expr::Assign(assign) => safe_value(&assign.right),
+        Expr::Macro(expr) => expr.mac.path.is_ident("format") && safe_macro(&expr.mac),
         Expr::MethodCall(call) => {
             ["as_str", "into", "to_owned", "to_string"]
                 .iter()
@@ -171,14 +172,7 @@ impl<'ast> Visit<'ast> for Collector {
         if name == "query" || name == "get_json_query" {
             let index = usize::from(name == "get_json_query");
             if let Some(query) = node.args.iter().nth(index) {
-                let inline = match query {
-                    Expr::Array(_) => true,
-                    Expr::Reference(reference) => matches!(reference.expr.as_ref(), Expr::Array(_)),
-                    _ => false,
-                };
-                if !inline {
-                    self.record("key-source", query.span());
-                }
+                self.record("key-source", query.span());
             }
         }
         visit::visit_expr_method_call(self, node);
@@ -320,16 +314,21 @@ fn sources(root: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
+fn policy_path(path: &Path) -> String {
+    let mut components = Vec::new();
+    for component in path.components() {
+        components.push(component.as_os_str().to_string_lossy());
+    }
+    components.join("/")
+}
+
 fn collect_sources(
     root: &Path,
     actual: &mut BTreeMap<String, usize>,
     locations: &mut BTreeMap<String, usize>,
 ) -> Result<(), String> {
     for path in sources(root)? {
-        let file = path
-            .strip_prefix(root)
-            .map_err(|error| error.to_string())?
-            .to_string_lossy();
+        let file = policy_path(path.strip_prefix(root).map_err(|error| error.to_string())?);
         let source = std::fs::read_to_string(&path)
             .map_err(|error| format!("{file}: {error}; restore covered source"))?;
         let mut facts = collect(&file, &source)?;
@@ -367,14 +366,28 @@ fn parse_row(line: &str, index: usize) -> Result<(String, usize), String> {
     Ok((parts[1..5].join("\t"), count))
 }
 
-fn parse_policy(policy: &str) -> Result<BTreeMap<String, usize>, String> {
+struct Approved {
+    count: usize,
+    row: usize,
+}
+
+fn parse_policy(policy: &str) -> Result<BTreeMap<String, Approved>, String> {
     let mut approved = BTreeMap::new();
     for (index, line) in policy.lines().enumerate() {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
         let (key, count) = parse_row(line, index + 1)?;
-        if approved.insert(key, count).is_some() {
+        if approved
+            .insert(
+                key,
+                Approved {
+                    count,
+                    row: index + 1,
+                },
+            )
+            .is_some()
+        {
             return Err(format!(
                 "policy.tsv:{}: duplicate classification; \
                 consolidate reviewed occurrences",
@@ -388,11 +401,11 @@ fn parse_policy(policy: &str) -> Result<BTreeMap<String, usize>, String> {
 fn check_classifications(
     actual: &BTreeMap<String, usize>,
     locations: &BTreeMap<String, usize>,
-    approved: &BTreeMap<String, usize>,
+    approved: &BTreeMap<String, Approved>,
 ) -> Result<(), String> {
     let mut errors = Vec::new();
     for (key, count) in actual {
-        if approved.get(key) != Some(count) {
+        if approved.get(key).is_none_or(|entry| entry.count != *count) {
             let parts: Vec<_> = key.split('\t').collect();
             errors.push(format!(
                 "{}:{}: unclassified {} at {}; use shared credential constants/safe formatters, \
@@ -401,13 +414,13 @@ fn check_classifications(
             ));
         }
     }
-    for key in approved.keys() {
+    for (key, entry) in approved {
         if !actual.contains_key(key) {
             let parts: Vec<_> = key.split('\t').collect();
             errors.push(format!(
-                "{}:1: stale {} classification; review changed source \
-                and replace obsolete policy entry",
-                parts[1], parts[0]
+                "tools/http-diagnostics/policy.tsv:{}: stale {} classification for {}:{}; \
+                review changed source and replace obsolete policy entry",
+                entry.row, parts[0], parts[1], parts[2]
             ));
         }
     }

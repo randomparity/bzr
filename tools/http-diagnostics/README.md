@@ -12,7 +12,9 @@ It changes no runtime policy or CLI output.
 
 Every two-element Rust tuple is a candidate key/value pair, regardless of whether
 it comes from a direct query, `vec!`, `push`, a mapped iterator or another producer.
-Header/map keys and dynamic query sources are classified too. Some tuples represent
+Header/map keys and every query-source expression are classified too, including arrays
+with explicit, opaque or mixed pairs. Argument/value-expression changes deliberately require
+source review; visible key pairs remain independently classified. Some tuples represent
 version, authentication context or download results; their explicit `non-key` reasons
 make this conservative tradeoff visible. Editing such a tuple requires reviewing its
 entry. Ordinary path construction, comments, whitespace and line movement do not.
