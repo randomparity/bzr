@@ -198,6 +198,16 @@ if assert_exit_code 11 && assert_json '.failed[0].step' attachment &&
     assert_stderr_contains "failed to upload attachment 'trace\\\\nline.log'"; then
     test_pass
 fi
+test_begin "batch-create-attachment-error-identity" "batch create retains attachment error identity"
+jq '[.]' "$_FJ/rejected-upload.json" >"$_FJ/rejected-upload-array.json"
+run_bzr bug create --from-json "$_FJ/rejected-upload-array.json"
+if assert_exit_code 11 &&
+  assert_json '.created | length' "1" &&
+  assert_json '.failed[0].step' "attachment" &&
+  assert_json '.failed[0].bug_id == .created[0]' "true" &&
+  assert_json '.failed[0].file' "$_CA_NAME" &&
+  assert_json '.failed[0].error_type' "api" &&
+  assert_json '.failed[0].exit_code' "4"; then test_pass; fi
 unset _CA_NAME
 
 test_begin "bug-create-with-comment-empty-body-exits-7" "bug create --with-comment empty body exits 7"
@@ -242,6 +252,8 @@ run_bzr bug create --from-json "$_FJ/comment-tag-fail.json"
 if assert_exit_code 11 && assert_json '.created | length' "1" &&
     assert_json '.failed | length' "1" &&
     assert_json '.failed[0].step' "comment_tags" &&
+    assert_json '.failed[0].error_type' "api" &&
+    assert_json '.failed[0].exit_code' "4" &&
     assert_json '.failed[0].bug_id == .created[0]' "true"; then
     cp "$BZR_STDOUT" "$_FJ/comment-tag-fail-result.json"
     run_bzr_raw schema batch-create-result
@@ -277,6 +289,17 @@ if assert_success; then
         assert_json '[.flags[]? | select(.name == "bzr-bug-review")] | length' "0"; then test_pass; fi
 fi
 
+test_begin "batch-create-direct-error-identity" "batch create preserves direct typed failures"
+jq '.[0] | del(.comment_tags) | [., (.component = "missing-batch-error-component")]' \
+  "$_FJ/comment-tag-fail.json" >"$_FJ/mixed-create-error.json"
+run_bzr bug create --from-json "$_FJ/mixed-create-error.json"
+if assert_exit_code 11 &&
+  assert_json '.created | length' "1" &&
+  assert_json '.failed[0].index' "1" &&
+  assert_json '.failed[0].error_type' "api" &&
+  assert_json '.failed[0].exit_code' "4" &&
+  assert_json '.failed[0] | has("step")' "false"; then test_pass; fi
 rm -r "$_FJ"
 unset _CF _FJ _WB _GROUP_WB CFID FID OID MID GID CCID JCID _CA_FILE _CA_MARK TID
+
 echo ""

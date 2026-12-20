@@ -16,6 +16,14 @@
       "items": {
         "type": "object",
         "properties": {
+          "error_type": {
+            "type": "string",
+            "description": "Original typed error classification, when available. Paired with exit_code; not replay permission."
+          },
+          "exit_code": {
+            "type": "integer", "minimum": 1, "maximum": 16,
+            "description": "Original item error exit code, when available; independent of the command exit."
+          },
           "id": {
             "type": "string"
           },
@@ -23,6 +31,10 @@
             "type": "string"
           }
         },
+        "allOf": [
+          { "if": { "required": ["error_type"] }, "then": { "required": ["exit_code"] } },
+          { "if": { "required": ["exit_code"] }, "then": { "required": ["error_type"] } }
+        ],
         "required": [
           "id",
           "error"

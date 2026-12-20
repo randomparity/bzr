@@ -35,6 +35,14 @@
       "items": {
         "type": "object",
         "properties": {
+          "error_type": {
+            "type": "string",
+            "description": "Original typed error classification, when available. Paired with exit_code; not replay permission."
+          },
+          "exit_code": {
+            "type": "integer", "minimum": 1, "maximum": 16,
+            "description": "Original item error exit code, when available; independent of the command exit."
+          },
           "bug_id": { "type": "integer", "minimum": 0 },
           "error": { "type": "string" },
           "step": {
@@ -43,6 +51,16 @@
             "enum": ["comment_private", "not_attempted"]
           }
         },
+        "allOf": [
+          {
+            "if": { "required": ["error_type"] },
+            "then": {
+              "required": ["exit_code"],
+              "properties": { "step": { "enum": ["comment_private"] } }
+            }
+          },
+          { "if": { "required": ["exit_code"] }, "then": { "required": ["error_type"] } }
+        ],
         "required": ["bug_id", "error"],
         "additionalProperties": false
       }

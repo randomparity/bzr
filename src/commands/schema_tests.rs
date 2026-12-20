@@ -511,6 +511,7 @@ fn multi_bug_view_conforms() {
         failed: vec![BugViewFailure {
             id: "missing".into(),
             error: "not found".into(),
+            details: None,
         }],
     };
     assert_conforms("multi-bug-view", &to_value(&result));
@@ -1111,7 +1112,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.4");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.5");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -1742,4 +1743,76 @@ fn compound_update_result_schema_rejects_invalid_recovery() {
     ] {
         assert!(!accepts(&schema, &invalid), "accepted {invalid}");
     }
+}
+
+#[test]
+fn batch_error_details_schema_compatibility() {
+    let fixtures = [
+        (
+            "batch-result",
+            json!({"resource":"bug", "action":"updated", "succeeded":[1],
+            "failed":[{"id":2,"error":"message"}]}),
+        ),
+        (
+            "batch-create-result",
+            json!({"resource":"bug", "action":"created", "created":[1],
+            "failed":[{"index":1,"error":"message"}]}),
+        ),
+        (
+            "multi-bug-view",
+            json!({"bugs":[],"failed":[{"id":"alias","error":"message"}]}),
+        ),
+        (
+            "attachment-upload-batch-result",
+            json!({"resource":"attachment","action":"created",
+            "size":1,"uploaded":[],"failed":[{"bug_id":2,"error":"message"}]}),
+        ),
+    ];
+    for (name, mut value) in fixtures {
+        assert!(schema_accepts(name, &value), "legacy {name}");
+        value["failed"][0]["error_type"] = json!("api");
+        value["failed"][0]["exit_code"] = json!(4);
+        assert!(schema_accepts(name, &value), "typed {name}");
+        for key in ["error_type", "exit_code"] {
+            let mut missing = value.clone();
+            missing["failed"][0].as_object_mut().unwrap().remove(key);
+            assert!(!schema_accepts(name, &missing), "half pair {name} {key}");
+        }
+        for (key, invalid) in [
+            ("error_type", json!(null)),
+            ("error_type", json!(4)),
+            ("exit_code", json!(null)),
+            ("exit_code", json!("4")),
+            ("exit_code", json!(0)),
+            ("exit_code", json!(17)),
+            ("unknown", json!(true)),
+        ] {
+            let mut malformed = value.clone();
+            malformed["failed"][0][key] = invalid;
+            assert!(!schema_accepts(name, &malformed), "invalid {name} {key}");
+        }
+    }
+}
+
+#[test]
+fn batch_error_details_upload_schema_rejects_unattempted_identity() {
+    let mut value = json!({
+        "resource":"attachment", "action":"created", "size":1, "uploaded":[],
+        "failed":[{"bug_id":3,"step":"not_attempted","error":"skipped"}]
+    });
+    let schema = "attachment-upload-batch-result";
+    assert!(schema_accepts(schema, &value), "legacy skipped item");
+    value["failed"][0]["error_type"] = json!("api");
+    value["failed"][0]["exit_code"] = json!(4);
+    assert!(
+        !schema_accepts(schema, &value),
+        "unattempted item has no typed cause"
+    );
+    value["failed"][0]["step"] = json!("comment_private");
+    assert!(
+        schema_accepts(schema, &value),
+        "attempted follow-up failure"
+    );
+    value["failed"][0].as_object_mut().unwrap().remove("step");
+    assert!(schema_accepts(schema, &value), "direct attempted failure");
 }

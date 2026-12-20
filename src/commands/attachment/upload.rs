@@ -103,7 +103,10 @@ async fn upload_batch(
                     // so the quiet variant is used and one failure produces
                     // one message.
                     if let Err(e) = flip_new_comment_private_quiet(client, bug_id, att_id).await {
-                        failed.push(UploadFailure::comment_private(bug_id, e.to_string()));
+                        failed.push(
+                            UploadFailure::comment_private(bug_id, e.to_string())
+                                .with_error_details(&e),
+                        );
                         // A flip failure is a property of the *credential*,
                         // not of this bug, so it will recur on every
                         // remaining target -- and each recurrence posts the
@@ -116,7 +119,7 @@ async fn upload_batch(
                     }
                 }
             }
-            Err(e) => failed.push(UploadFailure::new(bug_id, e.to_string())),
+            Err(e) => failed.push(UploadFailure::new(bug_id, e.to_string()).with_error_details(&e)),
         }
     }
     if let Some(blocking_bug) = stopped_after {

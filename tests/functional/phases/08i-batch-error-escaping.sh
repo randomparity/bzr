@@ -43,6 +43,15 @@ else
   fi
 fi
 
+test_begin "batch-error-typed-json" "positional batch update preserves typed identity"
+if [[ -n "$BE_A" ]]; then
+  run_bzr bug update "$BE_A" 999999 --whiteboard "batch-typed-08i"
+  if assert_exit_code 11 &&
+    assert_json '.succeeded[0]' "$BE_A" &&
+    assert_json '.failed[0].id' "999999" &&
+    assert_json '.failed[0].error_type' "api" &&
+    assert_json '.failed[0].exit_code' "4"; then test_pass; fi
+else test_fail "could not create the probe bug"; fi
 test_begin "batch-error-hostile-escaped" "a hostile per-item error reaches stderr escaped"
 if [[ -z "$BE_A" ]]; then
   test_fail "could not create the probe bug"

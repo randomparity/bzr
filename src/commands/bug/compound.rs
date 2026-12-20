@@ -97,7 +97,7 @@ pub(super) async fn run_sub_steps(
                 "warning: created bug #{bug_id} but failed to tag its first comment: {}",
                 escape_terminal_controls(&e.to_string())
             );
-            failures.push(SubStepFailure::comment_tags(e.to_string()));
+            failures.push(SubStepFailure::comment_tags(e.to_string()).with_error_details(&e));
         }
     }
     if let Some(comment) = plan.comment {
@@ -107,7 +107,7 @@ pub(super) async fn run_sub_steps(
                 "warning: created bug #{bug_id} but failed to add comment: {}",
                 escape_terminal_controls(&e.to_string())
             );
-            failures.push(SubStepFailure::comment(e.to_string()));
+            failures.push(SubStepFailure::comment(e.to_string()).with_error_details(&e));
         }
     }
     for mut attachment in plan.attachments {
@@ -120,7 +120,7 @@ pub(super) async fn run_sub_steps(
                 escape_terminal_controls(&file),
                 escape_terminal_controls(&e.to_string())
             );
-            failures.push(SubStepFailure::attachment(file, e.to_string()));
+            failures.push(SubStepFailure::attachment(file, e.to_string()).with_error_details(&e));
         }
     }
     failures

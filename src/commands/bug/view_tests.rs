@@ -474,7 +474,7 @@ async fn view_multi_permissive_partial_table() {
 }
 
 #[tokio::test]
-async fn view_multi_permissive_json_shape() {
+async fn batch_error_details_view_multi_permissive_json_shape() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
     Mock::given(method("GET"))
         .and(path("/rest/bug/1"))
@@ -513,6 +513,8 @@ async fn view_multi_permissive_json_shape() {
             .contains("does not exist")
             || failed[0]["error"].as_str().unwrap().contains("101")
     );
+    assert_eq!(failed[0]["error_type"], "api");
+    assert_eq!(failed[0]["exit_code"], 4);
 }
 
 #[tokio::test]
@@ -545,7 +547,7 @@ async fn view_multi_permissive_all_fail_returns_empty_bugs() {
 }
 
 #[tokio::test]
-async fn view_multi_permissive_with_alias_preserves_id_string() {
+async fn batch_error_details_view_multi_permissive_with_alias_preserves_id_string() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
     Mock::given(method("GET"))
         .and(path("/rest/bug/1"))
@@ -577,6 +579,8 @@ async fn view_multi_permissive_with_alias_preserves_id_string() {
         failed[0]["id"], "my-alias",
         "alias preserved verbatim in failure id"
     );
+    assert_eq!(failed[0]["error_type"], "api");
+    assert_eq!(failed[0]["exit_code"], 4);
 }
 
 #[tokio::test]

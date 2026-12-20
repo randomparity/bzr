@@ -229,6 +229,7 @@ async fn fetch_batch(
                 rows.push(BugViewRow::Failed(BugViewFailure {
                     id: id.clone(),
                     error: e.to_string(),
+                    details: Some((&e).into()),
                 }));
             }
             Err(e) => return Err(e),

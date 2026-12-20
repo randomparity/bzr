@@ -270,10 +270,15 @@ async fn update_many_from_json(
                 Ok(()) => succeeded.push(request.id),
                 Err(e) => {
                     super::update::warn_comment_tags_failed(w, request.id, &e);
-                    failed.push(BatchFailure::comment_tags(request.id, e.to_string()));
+                    failed.push(
+                        BatchFailure::comment_tags(request.id, e.to_string())
+                            .with_error_details(&e),
+                    );
                 }
             },
-            Err(e) => failed.push(BatchFailure::new(request.id, e.to_string())),
+            Err(e) => {
+                failed.push(BatchFailure::new(request.id, e.to_string()).with_error_details(&e));
+            }
         }
         crate::output::progress::batch_event(
             ctx.progress(),
@@ -310,7 +315,7 @@ async fn preflight_expect_unchanged_since(
         };
         if let Err(e) = super::update::ensure_unchanged_since(client, &[request.id], expected).await
         {
-            failed.push(BatchFailure::new(request.id, e.to_string()));
+            failed.push(BatchFailure::new(request.id, e.to_string()).with_error_details(&e));
         }
     }
     failed

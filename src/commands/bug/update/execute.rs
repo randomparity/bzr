@@ -183,10 +183,11 @@ async fn update_batch(
                 Ok(()) => succeeded.push(id),
                 Err(e) => {
                     warn_comment_tags_failed(w, id, &e);
-                    failed.push(BatchFailure::comment_tags(id, e.to_string()));
+                    failed
+                        .push(BatchFailure::comment_tags(id, e.to_string()).with_error_details(&e));
                 }
             },
-            Err(e) => failed.push(BatchFailure::new(id, e.to_string())),
+            Err(e) => failed.push(BatchFailure::new(id, e.to_string()).with_error_details(&e)),
         }
     }
     let batch = BatchResult::new(succeeded, failed);

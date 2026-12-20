@@ -313,7 +313,7 @@ async fn single_update_tags_the_comment_with_the_highest_count_ignoring_stale_te
 }
 
 #[tokio::test]
-async fn batch_update_tag_failure_reports_that_id_as_failed() {
+async fn batch_error_details_batch_update_tag_failure_reports_that_id_as_failed() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
     mock_put_bug_ok(&mock, 1).await;
     mock_put_bug_ok(&mock, 2).await;
@@ -358,6 +358,8 @@ async fn batch_update_tag_failure_reports_that_id_as_failed() {
         "stderr should warn against retrying with the same comment: {}",
         io.err_str()
     );
+    assert_eq!(parsed["failed"][0]["error_type"], "not_found");
+    assert_eq!(parsed["failed"][0]["exit_code"], 2);
 }
 
 fn config_with_server_version(tmp: &tempfile::TempDir, version: &str) -> std::path::PathBuf {
@@ -707,4 +709,41 @@ async fn single_update_tag_write_failure_preserves_success_in_each_format() {
             }
         }
     }
+}
+
+#[tokio::test]
+async fn batch_error_details_positional_direct_failure() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    mock_put_bug_ok(&mock, 1).await;
+    Mock::given(method("PUT"))
+        .and(path("/rest/bug/2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "error": true, "code": 100,
+            "message": "Bugzilla_api_key=synthetic_batch_fixture&detail=missing"
+        })))
+        .mount(&mock)
+        .await;
+    let client = crate::client::test_helpers::test_client(&mock.uri());
+    let request = ApplyRequest {
+        ids: vec![1, 2],
+        params: UpdateBugParams::default(),
+        expect_unchanged_since: None,
+    };
+    let ctx = ctx_with_config(&config_path).with_assume_yes(true);
+    let mut io = CapturedIo::new();
+    let error = apply_checked_connected(&client, request, &ctx, &mut io.writers())
+        .await
+        .unwrap_err();
+    assert_eq!(error.exit_code(), 11);
+    let data = crate::test_helpers::json_envelope_data(io.out_str());
+    assert_eq!(data["succeeded"], serde_json::json!([1]));
+    assert_eq!(data["failed"][0]["id"], 2);
+    assert_eq!(data["failed"][0]["error_type"], "api");
+    assert_eq!(data["failed"][0]["exit_code"], 4);
+    assert_eq!(
+        data["failed"][0]["error"],
+        "Bugzilla API error: Bugzilla_api_key=[REDACTED]&detail=missing (code 100)"
+    );
+    assert!(data["failed"][0].get("step").is_none());
+    assert!(!io.out_str().contains("synthetic_batch_fixture"));
 }

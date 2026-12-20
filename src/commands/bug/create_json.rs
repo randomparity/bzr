@@ -382,12 +382,15 @@ async fn create_batch_from_json(
             Ok(id) => {
                 created.push(id);
                 for sub in super::compound::run_sub_steps(&client, id, plan, w).await {
-                    failed.push(CreateFailure::sub_step(
-                        index, id, sub.step, sub.file, sub.error,
-                    ));
+                    let mut failure =
+                        CreateFailure::sub_step(index, id, sub.step, sub.file, sub.error);
+                    failure.details = sub.details;
+                    failed.push(failure);
                 }
             }
-            Err(e) => failed.push(CreateFailure::create(index, e.to_string())),
+            Err(e) => {
+                failed.push(CreateFailure::create(index, e.to_string()).with_error_details(&e));
+            }
         }
         crate::output::progress::batch_event(
             ctx.progress(),

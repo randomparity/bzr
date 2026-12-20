@@ -67,7 +67,7 @@ async fn batch_create_emits_batch_then_done() {
 }
 
 #[tokio::test]
-async fn batch_create_partial_failure_emits_no_done() {
+async fn batch_error_details_batch_create_partial_failure_emits_no_done() {
     let (mock, _tmp, config_path) = crate::test_helpers::setup_isolated_env().await;
     // First POST succeeds (single use); the second falls through to a 500.
     Mock::given(method("POST"))
@@ -97,6 +97,10 @@ async fn batch_create_partial_failure_emits_no_done() {
         !err.contains("\"event\":\"done\""),
         "no done on partial failure"
     );
+    assert_eq!(res.unwrap_err().exit_code(), 11);
+    let data = crate::test_helpers::json_envelope_data(io.out_str());
+    assert_eq!(data["failed"][0]["error_type"], "http");
+    assert_eq!(data["failed"][0]["exit_code"], 5);
 }
 
 fn schema_value(name: &str) -> serde_json::Value {
@@ -396,11 +400,10 @@ fn compound_comment_unknown_key_is_rejected() {
 }
 
 #[tokio::test]
-async fn array_sub_step_failure_suppresses_done_event() {
+async fn batch_error_details_array_sub_step_failure_suppresses_done_event() {
     // ADR-0011: `done` must be suppressed on ANY partial failure, including a
     // sub-step failure (bug created, comment POST fails) — a different code path
-    // from a create failure. Mirror batch_create_partial_failure_emits_no_done
-    // but fail the comment, not the create.
+    // from a create failure. Reject the comment after the bug was created.
     let (mock, _tmp, config_path) = crate::test_helpers::setup_isolated_env().await;
     Mock::given(method("POST"))
         .and(path("/rest/bug"))
@@ -447,6 +450,10 @@ async fn array_sub_step_failure_suppresses_done_event() {
         !stderr.contains("\"event\":\"done\""),
         "no done event on a sub-step partial failure: {stderr}"
     );
+    assert_eq!(res.unwrap_err().exit_code(), 11);
+    let data = crate::test_helpers::json_envelope_data(io.out_str());
+    assert_eq!(data["failed"][0]["error_type"], "http");
+    assert_eq!(data["failed"][0]["exit_code"], 5);
 }
 
 #[tokio::test]
