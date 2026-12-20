@@ -29,7 +29,7 @@ pub fn write_result<W: Write + ?Sized>(
     }
 }
 
-/// Write a "saved <resource>" confirmation. JSON emits
+/// Write a `saved <resource>` confirmation. JSON emits
 /// `{"name": ..., "action": <verb lowercased>}`; the table form prints
 /// `human_message`. Shared by the saved-query and saved-template writers,
 /// whose only difference is the human-readable summary line.

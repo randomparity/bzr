@@ -302,14 +302,14 @@ fn escape_json_bidi_if_needed(json: &str) -> Cow<'_, str> {
 /// escaped, via `char::escape_default`:
 ///
 /// - Unicode `Cc` (`char::is_control`), which covers ESC and the C0/C1 ranges.
-/// - [`BIDI_CONTROLS`], which reorder rendered text invisibly.
+/// - `BIDI_CONTROLS`, which reorder rendered text invisibly.
 ///
 /// The rest of `Cf` deliberately passes through: `U+200C`/`U+200D` (ZWNJ, ZWJ)
 /// are load-bearing for Persian and Hindi orthography and for emoji sequences,
 /// and `U+200B`/`U+FEFF` are invisible but do not reorder. See ADR 0065.
 ///
-/// Applied at three seams — [`write_table_records`], the [`write_field`] family,
-/// and [`write_status_field`] — plus an explicit call at each writer that
+/// Applied at three seams — `write_table_records`, the `write_field` family,
+/// and `write_status_field` — plus an explicit call at each writer that
 /// composes its own line. JSON-family writers escape bidi controls after
 /// serialization to preserve decoded data with standard JSON escapes.
 ///
