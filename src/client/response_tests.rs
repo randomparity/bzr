@@ -294,7 +294,11 @@ fn diagnostic_redaction_keeps_the_safe_rest_trace_prefix() {
         "x".repeat(BODY_TRACE_MAX_BYTES - leading.len() - 2)
     );
     let body = format!(r#"{prefix}{placeholder}"}}"#);
-    BugzillaClient::parse_body_to_value(&body, "http://bugzilla.test").unwrap();
+    BugzillaClient::parse_body_to_value(
+        &body,
+        &crate::http::safe_url(&reqwest::Url::parse("http://bugzilla.test").unwrap()),
+    )
+    .unwrap();
 
     let log = capture.output();
     assert!(log.contains("response body"));
@@ -312,7 +316,11 @@ fn diagnostic_redaction_caps_the_rest_json_failure_preview() {
         "x".repeat(BODY_PREVIEW_MAX_BYTES - leading.len() - 2)
     );
     let body = format!("{prefix}{placeholder}");
-    assert!(BugzillaClient::parse_body_to_value(&body, "http://bugzilla.test").is_err());
+    assert!(BugzillaClient::parse_body_to_value(
+        &body,
+        &crate::http::safe_url(&reqwest::Url::parse("http://bugzilla.test").unwrap())
+    )
+    .is_err());
 
     let log = capture.output();
     assert!(log.contains("JSON deserialization failed"));
@@ -340,7 +348,11 @@ fn trace_response_body_redacts_api_key() {
     let secret = "TraceSecret123";
     let body = format!(r#"{{"echo":"Bugzilla_api_key={secret}"}}"#);
 
-    BugzillaClient::parse_body_to_value(&body, "http://bugzilla.test").unwrap();
+    BugzillaClient::parse_body_to_value(
+        &body,
+        &crate::http::safe_url(&reqwest::Url::parse("http://bugzilla.test").unwrap()),
+    )
+    .unwrap();
 
     assert_log_redacted(&capture.output(), secret);
 }
@@ -351,7 +363,10 @@ fn invalid_json_debug_preview_redacts_api_key() {
     let secret = "InvalidJsonSecret123";
     let body = format!("not json Bugzilla_api_key={secret}");
 
-    let _ = BugzillaClient::parse_body_to_value(&body, "http://bugzilla.test");
+    let _ = BugzillaClient::parse_body_to_value(
+        &body,
+        &crate::http::safe_url(&reqwest::Url::parse("http://bugzilla.test").unwrap()),
+    );
 
     assert_log_redacted(&capture.output(), secret);
 }
@@ -497,8 +512,11 @@ fn parse_body_to_value_handles_multibyte_debug_preview_boundary() {
     let _guard = debug_logging_guard();
     let body = multibyte_body_crossing_preview_boundary();
 
-    let err = BugzillaClient::parse_body_to_value(&body, "https://bugzilla.example/rest/bug")
-        .unwrap_err();
+    let err = BugzillaClient::parse_body_to_value(
+        &body,
+        &crate::http::safe_url(&reqwest::Url::parse("https://bugzilla.example/rest/bug").unwrap()),
+    )
+    .unwrap_err();
 
     assert!(
         matches!(err.underlying(), crate::error::BzrError::Deserialize(_)),
@@ -764,7 +782,7 @@ async fn api_200_error_with_out_of_range_unsigned_code_is_malformed() {
 #[test]
 fn format_body_preview_returns_short_body_unchanged_in_content() {
     let body = r#"{"error":false,"attachments":[]}"#;
-    let preview = super::format_body_preview(body);
+    let preview = crate::http::single_line_body_preview(body).to_string();
     assert!(
         preview.contains(r#""attachments":[]"#),
         "should contain original JSON: {preview}"
@@ -778,7 +796,7 @@ fn format_body_preview_returns_short_body_unchanged_in_content() {
 #[test]
 fn format_body_preview_truncates_long_body_with_ellipsis() {
     let body = "x".repeat(2048);
-    let preview = super::format_body_preview(&body);
+    let preview = crate::http::single_line_body_preview(&body).to_string();
     assert!(
         preview.ends_with('…'),
         "long body should end with ellipsis: ...{}",
@@ -795,7 +813,7 @@ fn format_body_preview_truncates_long_body_with_ellipsis() {
 #[test]
 fn format_body_preview_redacts_api_key_in_body() {
     let body = r#"{"echo":"http://h/rest/bug?Bugzilla_api_key=Sup3rSecret&x=1"}"#;
-    let preview = super::format_body_preview(body);
+    let preview = crate::http::single_line_body_preview(body).to_string();
     assert!(
         !preview.contains("Sup3rSecret"),
         "API key must be redacted: {preview}"
@@ -809,7 +827,7 @@ fn format_body_preview_redacts_api_key_in_body() {
 #[test]
 fn format_body_preview_collapses_internal_whitespace() {
     let body = "{\n  \"a\": 1,\n\t\"b\": 2\n}";
-    let preview = super::format_body_preview(body);
+    let preview = crate::http::single_line_body_preview(body).to_string();
     assert!(
         !preview.contains('\n'),
         "newlines should be collapsed: {preview:?}"
@@ -828,7 +846,7 @@ fn format_body_preview_truncates_on_utf8_boundary() {
     for _ in 0..200 {
         body.push('☃');
     }
-    let preview = super::format_body_preview(&body);
+    let preview = crate::http::single_line_body_preview(&body).to_string();
     // If we sliced mid-codepoint, this would panic before reaching the assert.
     // Confirm the trailing ellipsis is intact (proves no panic and proves truncation occurred).
     assert!(preview.ends_with('…'), "expected truncation: {preview}");
@@ -836,7 +854,7 @@ fn format_body_preview_truncates_on_utf8_boundary() {
 
 #[test]
 fn format_body_preview_handles_empty_body() {
-    let preview = super::format_body_preview("");
+    let preview = crate::http::single_line_body_preview("").to_string();
     assert_eq!(preview, "", "empty body should produce empty preview");
 }
 
@@ -935,7 +953,7 @@ fn format_body_preview_handles_exactly_512_byte_body() {
     // A body whose length exactly equals the truncation threshold should
     // be returned in full with no ellipsis (off-by-one boundary check).
     let body = "a".repeat(512);
-    let preview = super::format_body_preview(&body);
+    let preview = crate::http::single_line_body_preview(&body).to_string();
     assert_eq!(
         preview.chars().count(),
         512,
@@ -1387,14 +1405,17 @@ fn initial_auth_refusal_requires_a_named_bugzilla_error_code() {
 fn unbounded_preview(value: &serde_json::Value) -> (String, usize) {
     let full = serde_json::to_string(value).unwrap();
     (
-        format_body_preview(&full),
+        crate::http::single_line_body_preview(&full).to_string(),
         full.chars().count().min(BODY_PREVIEW_MAX_BYTES),
     )
 }
 
 fn bounded_preview(value: &serde_json::Value) -> (String, usize) {
     let source = serialized_preview_source(value);
-    (format_body_preview(&source), preview_char_count(&source))
+    (
+        crate::http::single_line_body_preview(&source).to_string(),
+        preview_char_count(&source),
+    )
 }
 
 #[test]
@@ -1579,5 +1600,22 @@ async fn recovery_response_body_timeout_retains_kind_even_with_nontransient_stat
             error.api_code(),
             if status == 404 { Some(32614) } else { None }
         );
+    }
+}
+
+#[test]
+fn safe_diagnostic_rest_trace_preserves_intentional_payload() {
+    let _redaction = crate::bugzilla_auth::active_api_key_test_guard(None);
+    let url = crate::http::safe_url(&reqwest::Url::parse("https://example.test/rest/bug").unwrap());
+    for field in crate::bugzilla_auth::CREDENTIAL_FIELDS {
+        let (capture, _trace) = crate::test_helpers::TracingCapture::install(tracing::Level::TRACE);
+        let summary = format!("ordinary {field}=synthetic-fixture-value after");
+        let body = serde_json::json!({"summary": summary}).to_string();
+        let value = BugzillaClient::parse_body_to_value(&body, &url).unwrap();
+        assert_eq!(value["summary"], summary);
+        let log = capture.output();
+        assert!(!log.contains("synthetic-fixture-value"), "{log}");
+        assert!(log.contains("ordinary") && log.contains("after"), "{log}");
+        assert!(log.contains("[REDACTED]"), "{log}");
     }
 }

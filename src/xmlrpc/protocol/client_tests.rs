@@ -616,3 +616,17 @@ async fn recovery_response_xmlrpc_body_timeout_keeps_http_disposition_and_kind()
     assert_eq!(error.structured_detail()["kind"], "timeout");
     assert_eq!(error.structured_detail()["transient"], true);
 }
+
+#[test]
+fn safe_diagnostic_xmlrpc_trace_preserves_ordinary_text() {
+    let _redaction = crate::bugzilla_auth::active_api_key_test_guard(None);
+    for field in crate::bugzilla_auth::CREDENTIAL_FIELDS {
+        let (capture, _trace) = crate::test_helpers::TracingCapture::install(tracing::Level::DEBUG);
+        let body = format!("ordinary\n{field}=synthetic-fixture-value after");
+        super::trace_http_error(reqwest::StatusCode::BAD_GATEWAY, &body);
+        let log = capture.output();
+        assert!(!log.contains("synthetic-fixture-value"), "{log}");
+        assert!(log.contains("body=\"ordinary\\n"), "{log}");
+        assert!(log.contains("after") && log.contains("[REDACTED]"), "{log}");
+    }
+}

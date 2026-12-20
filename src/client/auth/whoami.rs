@@ -102,7 +102,7 @@ async fn probe_whoami(
         }
         Err(crate::http::BodyReadError::Transport(e)) => {
             tracing::warn!(
-                error = super::redacted_probe_error(&e),
+                error = super::redacted_probe_error(&e).as_str(),
                 "whoami response read error"
             );
             return WhoamiOutcome::NetworkError(e);
@@ -112,7 +112,7 @@ async fn probe_whoami(
         probe = "whoami",
         %method,
         %status,
-        body = super::trace_body_preview(&body),
+        body = crate::http::redacted_body_excerpt(&body, super::AUTH_PROBE_BODY_TRACE_MAX_BYTES).as_str(),
         "auth probe response"
     );
     if status.is_success() {

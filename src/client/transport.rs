@@ -80,7 +80,7 @@ impl BugzillaClient {
             .map_err(BzrError::Http)
             .map_err(|error| self.map_tls_error(error))?;
         tracing::debug!(
-            url = crate::http::safe_url(response.url()),
+            url = crate::http::safe_url(response.url()).as_str(),
             status = %response.status(),
             "strict API response"
         );
@@ -173,7 +173,7 @@ impl BugzillaClient {
         let alternate = alternate_key.and_then(|key| builder.try_clone().map(|clone| (key, clone)));
         let resp = Self::send_once(builder, label).await?;
         tracing::debug!(
-            url = Self::diagnostic_url(&resp),
+            url = Self::diagnostic_url(&resp).as_str(),
             status = %resp.status(),
             "API response"
         );
@@ -220,7 +220,7 @@ impl BugzillaClient {
         let retried = Self::send_once(self.apply_alternate_auth(clone, key)?, label).await?;
         let status = retried.status();
         tracing::debug!(
-            url = Self::diagnostic_url(&retried),
+            url = Self::diagnostic_url(&retried).as_str(),
             status = %status,
             "auth fallback response"
         );
@@ -295,9 +295,9 @@ impl BugzillaClient {
         Ok(response)
     }
 
-    pub(super) fn diagnostic_url(response: &reqwest::Response) -> String {
+    pub(super) fn diagnostic_url(response: &reqwest::Response) -> crate::http::SafeDiagnosticUrl {
         match response.extensions().get::<DiagnosticLabel>() {
-            Some(label) => label.0.to_owned(),
+            Some(label) => crate::http::SafeDiagnosticUrl::label(label.0),
             None => crate::http::safe_url(response.url()),
         }
     }

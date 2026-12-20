@@ -37,13 +37,8 @@ impl XmlRpcClient {
         let extensions = advertised
             .iter()
             .map(|(name, info)| {
-                let preview_name = || {
-                    let prefix = crate::http::utf8_prefix(name, EXTENSION_NAME_PREVIEW_MAX_BYTES);
-                    // Keep split credentials out of the text passed to XML-RPC Display.
-                    let end =
-                        crate::bugzilla_auth::safe_api_key_preview_boundary(name, prefix.len());
-                    &name[..end]
-                };
+                let preview_name =
+                    || crate::http::credential_safe_prefix(name, EXTENSION_NAME_PREVIEW_MAX_BYTES);
                 let fields = info.as_struct().ok_or_else(|| {
                     BzrError::XmlRpc(format!(
                         "expected a struct for extension '{}' in the response",

@@ -60,7 +60,7 @@ async fn probe_transport_error_does_not_leak_the_api_key() {
         .await
         .unwrap_err();
 
-    let rendered = redacted_probe_error(&error);
+    let rendered = redacted_probe_error(&error).to_string();
 
     assert!(
         !rendered.contains("super-secret-key"),
@@ -119,7 +119,8 @@ fn spawn_self_signed_https_server() -> (String, std::thread::JoinHandle<()>) {
 fn trace_body_preview_caps_long_auth_probe_bodies() {
     let body = "x".repeat(AUTH_PROBE_BODY_TRACE_MAX_BYTES + 1);
 
-    let preview = trace_body_preview(&body);
+    let preview =
+        crate::http::redacted_body_excerpt(&body, AUTH_PROBE_BODY_TRACE_MAX_BYTES).to_string();
 
     assert_eq!(preview.len(), AUTH_PROBE_BODY_TRACE_MAX_BYTES);
     assert_eq!(preview, "x".repeat(AUTH_PROBE_BODY_TRACE_MAX_BYTES));
@@ -131,7 +132,8 @@ fn trace_body_preview_stops_on_utf8_boundary() {
     body.push('é');
     body.push_str("trailing");
 
-    let preview = trace_body_preview(&body);
+    let preview =
+        crate::http::redacted_body_excerpt(&body, AUTH_PROBE_BODY_TRACE_MAX_BYTES).to_string();
 
     assert_eq!(preview, "a".repeat(AUTH_PROBE_BODY_TRACE_MAX_BYTES - 1));
     assert!(preview.len() <= AUTH_PROBE_BODY_TRACE_MAX_BYTES);

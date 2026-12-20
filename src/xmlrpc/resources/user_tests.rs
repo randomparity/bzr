@@ -44,6 +44,8 @@ async fn create_user_returns_id_from_response() {
         .and(path("/xmlrpc.cgi"))
         .and(body_string_contains("User.create"))
         .and(body_string_contains("alice@example.com"))
+        .and(body_string_contains("<name>password</name>"))
+        .and(body_string_contains("hunter2"))
         .respond_with(ResponseTemplate::new(200).set_body_string(xml))
         .expect(1)
         .mount(&mock)
@@ -69,6 +71,8 @@ async fn login_and_logout_use_user_methods() {
         .and(path("/xmlrpc.cgi"))
         .and(body_string_contains("User.login"))
         .and(body_string_contains("restrict_login"))
+        .and(body_string_contains("<name>password</name>"))
+        .and(body_string_contains("<string>secret</string>"))
         .respond_with(ResponseTemplate::new(200).set_body_string(login))
         .mount(&mock)
         .await;

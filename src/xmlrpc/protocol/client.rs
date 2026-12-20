@@ -136,7 +136,7 @@ impl XmlRpcClient {
             trace_http_error(status, &body);
             return Err(BzrError::HttpStatus {
                 status: status.as_u16(),
-                body: crate::http::diagnostic_body_preview(&body),
+                body: crate::http::bounded_response_preview(&body),
             }
             .with_http_response(status.as_u16(), delay, None));
         }
@@ -148,7 +148,7 @@ impl XmlRpcClient {
 async fn send_logged(request: reqwest::RequestBuilder) -> Result<reqwest::Response> {
     let resp = request.send().await?;
     tracing::debug!(
-        url = crate::http::safe_url(resp.url()),
+        url = crate::http::safe_url(resp.url()).as_str(),
         status = %resp.status(),
         "XML-RPC response"
     );
@@ -161,7 +161,7 @@ fn trace_http_error(status: reqwest::StatusCode, body: &str) {
         body = crate::http::redacted_body_excerpt(
             body,
             crate::http::DIAGNOSTIC_BODY_PREVIEW_MAX_BYTES
-        ),
+        ).as_str(),
         "XML-RPC HTTP error"
     );
 }

@@ -451,12 +451,23 @@ fn redact_api_key_allocates_only_its_result_on_clean_text() {
 }
 
 #[test]
-fn credential_markers_are_every_parameter_suffix_spelling() {
-    let expected: Vec<String> = [AUTH_QUERY_PARAM, TOKEN_QUERY_PARAM, "password"]
-        .iter()
-        .flat_map(|parameter| ["=", "%3D", "%3d"].map(|suffix| format!("{parameter}{suffix}")))
-        .collect();
-    assert_eq!(CREDENTIAL_MARKERS.to_vec(), expected);
+fn credential_declaration_redacts_each_field_and_preserves_ordinary_text() {
+    let _guard = active_api_key_test_guard(None);
+    for field in CREDENTIAL_FIELDS {
+        for suffix in ["=", "%3D", "%3d"] {
+            let marker = format!("{field}{suffix}");
+            assert!(CREDENTIAL_MARKERS.contains(&marker.as_str()));
+            let text = format!("ordinary {marker}synthetic-fixture-value after");
+            assert_eq!(
+                redact_api_key(&text),
+                format!("ordinary {marker}[REDACTED] after")
+            );
+        }
+    }
+    assert_eq!(
+        redact_api_key("ordinary text with no value"),
+        "ordinary text with no value"
+    );
 }
 
 #[test]
@@ -500,7 +511,7 @@ fn pre_change_redact_api_key(msg: &str) -> String {
         out
     }
     let mut redacted = msg.to_string();
-    for parameter in ["Bugzilla_api_key", "Bugzilla_token", "password"] {
+    for parameter in CREDENTIAL_FIELDS {
         for suffix in ["=", "%3D", "%3d"] {
             redacted = marked(&redacted, &format!("{parameter}{suffix}"));
         }
@@ -512,37 +523,29 @@ fn pre_change_redact_api_key(msg: &str) -> String {
 }
 
 fn redaction_fragment() -> impl Strategy<Value = String> {
+    let mut fragments = CREDENTIAL_MARKERS.to_vec();
+    fragments.extend([
+        "Bugzilla_api_key",
+        "Bugzilla_",
+        "%3",
+        "=",
+        "secret-key",
+        "secret-",
+        "[REDACTED]",
+        " ",
+        "\n",
+        "&",
+        ")",
+        "\"",
+        "'",
+        "<",
+        ">",
+        "#",
+        "é",
+        "😀",
+    ]);
     proptest::prop_oneof![
-        proptest::sample::select(vec![
-            "Bugzilla_api_key=",
-            "Bugzilla_api_key%3D",
-            "Bugzilla_api_key%3d",
-            "Bugzilla_token=",
-            "Bugzilla_token%3D",
-            "Bugzilla_token%3d",
-            "password=",
-            "password%3D",
-            "password%3d",
-            "Bugzilla_api_key",
-            "Bugzilla_",
-            "%3",
-            "=",
-            "secret-key",
-            "secret-",
-            "[REDACTED]",
-            " ",
-            "\n",
-            "&",
-            ")",
-            "\"",
-            "'",
-            "<",
-            ">",
-            "#",
-            "é",
-            "😀",
-        ])
-        .prop_map(str::to_string),
+        proptest::sample::select(fragments).prop_map(str::to_string),
         "[a-z0-9]{1,6}",
     ]
 }
