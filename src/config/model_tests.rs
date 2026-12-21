@@ -249,3 +249,61 @@ fn discovery_review_nested_auth_marker_cannot_claim_an_operator_pin() {
     assert_eq!(profile.displayed_auth(), (Some(AuthMethod::Header), None));
     assert!(!profile.auth_method_is_trusted());
 }
+
+#[test]
+fn server_name_for_hostname_shared_cases_preserve_selection_and_alias_order() {
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("../../tests/fixtures/server_urls.json"))
+            .expect("valid shared cases");
+    for case in cases["profile_bases"].as_array().expect("profile bases") {
+        let mut config = Config::default();
+        for name in ["z-alias", "a-alias"] {
+            config.servers.insert(
+                name.into(),
+                ServerConfig {
+                    url: case["base"].as_str().expect("base").into(),
+                    ..ServerConfig::default()
+                },
+            );
+        }
+        let host = case["hostname"].as_str();
+        assert_eq!(
+            config.server_name_for_hostname(host.unwrap_or("example.test")),
+            host.map(|_| "a-alias"),
+            "{case}"
+        );
+    }
+    let mut config = Config::default();
+    for (name, url) in [
+        ("z", "https://example.test:8443/one"),
+        ("a", "http://example.test:8080/two"),
+    ] {
+        config.servers.insert(
+            name.into(),
+            ServerConfig {
+                url: url.into(),
+                ..ServerConfig::default()
+            },
+        );
+    }
+    assert_eq!(config.server_name_for_hostname("example.test"), Some("a"));
+    assert_eq!(config.server_name_for_hostname("EXAMPLE.test"), None);
+}
+
+#[test]
+fn profile_endpoint_shared_cases_preserve_lexical_identity() {
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("../../tests/fixtures/server_urls.json"))
+            .expect("valid shared cases");
+    for case in cases["endpoints"].as_array().expect("endpoint pairs") {
+        let mut server = ServerConfig {
+            url: case["left"].as_str().expect("left").into(),
+            ..ServerConfig::default()
+        };
+        let right = case["right"].as_str().expect("right");
+        let equal = case["equal"].as_bool().expect("equal");
+        assert_eq!(server.matches_endpoint(right), equal, "{case}");
+        assert_eq!(server.discovery_mut(right).is_some(), equal, "{case}");
+        assert_eq!(server.discovery_for(right).is_some(), equal, "{case}");
+    }
+}

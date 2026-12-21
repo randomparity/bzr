@@ -45,14 +45,10 @@ pub(crate) struct Discovery {
     pub(crate) imported_legacy: bool,
 }
 
-fn normalized_endpoint(url: &str) -> &str {
-    url.trim_end_matches('/')
-}
-
 impl Discovery {
     fn new(url: &str) -> Self {
         Self {
-            url: normalized_endpoint(url).to_owned(),
+            url: crate::server_url::endpoint_key(url).to_owned(),
             generation: GENERATION,
             ..Self::default()
         }
@@ -61,7 +57,7 @@ impl Discovery {
     fn decode(url: &str, value: toml::Value) -> Option<Self> {
         let mut fields = value.try_into::<toml::Table>().ok()?;
         let stored_url = fields.get("url")?.as_str()?;
-        if normalized_endpoint(stored_url) != normalized_endpoint(url)
+        if crate::server_url::endpoint_key(stored_url) != crate::server_url::endpoint_key(url)
             || fields.get("generation")?.as_integer()? != GENERATION
         {
             return None;
@@ -112,12 +108,12 @@ fn observation<T: DeserializeOwned>(fields: &mut toml::Table, key: &str) -> Opti
 
 impl ServerConfig {
     pub(crate) fn matches_endpoint(&self, endpoint: &str) -> bool {
-        normalized_endpoint(&self.url) == normalized_endpoint(endpoint)
+        crate::server_url::same_endpoint(&self.url, endpoint)
     }
 
     pub(crate) fn discovery_for(&self, endpoint: &str) -> Option<&Discovery> {
         let discovery = self.discovery.as_ref()?;
-        let endpoint = normalized_endpoint(endpoint);
+        let endpoint = crate::server_url::endpoint_key(endpoint);
         (self.matches_endpoint(endpoint)
             && discovery.url == endpoint
             && discovery.generation == GENERATION)
@@ -254,10 +250,11 @@ impl ProfileInput {
         pin: Option<AuthMethod>,
         explicit_mode: Option<ApiMode>,
     ) -> Discovery {
-        let url = normalized_endpoint(&self.url);
+        let url = crate::server_url::endpoint_key(&self.url);
         let mut discovery = Discovery::new(url);
         discovery.imported_legacy = true;
-        let matching = |stored: Option<&str>| stored.map(normalized_endpoint) == Some(url);
+        let matching =
+            |stored: Option<&str>| stored.map(crate::server_url::endpoint_key) == Some(url);
         if matching(self.server_extensions_url.as_deref()) {
             discovery.server_extensions = self.server_extensions.take();
             discovery.server_extensions_known = self.server_extensions_known.take();

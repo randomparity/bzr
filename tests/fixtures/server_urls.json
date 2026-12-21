@@ -217,5 +217,192 @@
       "encoded": "%252F",
       "valid_rest_identifier": true
     }
+  ],
+  "profile_bases": [
+    {
+      "base": "https://example.test",
+      "hostname": "example.test",
+      "scheme": "https",
+      "inline_web_base": "https://example.test/"
+    },
+    {
+      "base": "https://example.test///",
+      "hostname": "example.test",
+      "scheme": "https",
+      "inline_web_base": "https://example.test///"
+    },
+    {
+      "base": "http://example.test:8080/bz/",
+      "hostname": "example.test",
+      "scheme": "http",
+      "inline_web_base": "http://example.test:8080/bz/"
+    },
+    {
+      "base": "https://[::1]:8443/bz%20one/",
+      "hostname": "[::1]",
+      "scheme": "https",
+      "inline_web_base": "https://[::1]:8443/bz%20one/"
+    },
+    {
+      "base": " HTTPS://EXAMPLE.TEST:443/bz ",
+      "hostname": "example.test",
+      "scheme": "https",
+      "inline_web_base": "https://example.test/bz"
+    },
+    {
+      "base": "https://example.test/bz\\",
+      "hostname": "example.test",
+      "scheme": "https",
+      "inline_web_base": "https://example.test/bz/"
+    },
+    {
+      "base": "https://example.test/bz/.",
+      "hostname": "example.test",
+      "scheme": "https",
+      "inline_web_base": "https://example.test/bz/"
+    },
+    {
+      "base": "https://example.test/bz?x=1",
+      "hostname": "example.test",
+      "scheme": "https",
+      "inline_web_base": null
+    },
+    {
+      "base": "https://example.test/bz#f",
+      "hostname": "example.test",
+      "scheme": "https",
+      "inline_web_base": null
+    },
+    {
+      "base": "https://example.test:8443 ",
+      "hostname": "example.test",
+      "scheme": "https",
+      "inline_web_base": "https://example.test:8443/"
+    },
+    {
+      "base": "file:///synthetic",
+      "hostname": null,
+      "scheme": "file",
+      "inline_web_base": null
+    },
+    {
+      "base": "mailto:user@example.test",
+      "hostname": null,
+      "scheme": "mailto",
+      "inline_web_base": null
+    },
+    {
+      "base": "ftp://example.test/bz",
+      "hostname": "example.test",
+      "scheme": "ftp",
+      "inline_web_base": null
+    },
+    {
+      "base": "not a URL",
+      "hostname": null,
+      "scheme": null,
+      "inline_web_base": null
+    },
+    {
+      "base": "",
+      "hostname": null,
+      "scheme": null,
+      "inline_web_base": null
+    },
+    {
+      "base": "https://",
+      "hostname": null,
+      "scheme": null,
+      "inline_web_base": null
+    }
+  ],
+  "endpoints": [
+    {
+      "left": "https://example.test/bz",
+      "right": "https://example.test/bz",
+      "equal": true
+    },
+    {
+      "left": "https://example.test/bz",
+      "right": "https://example.test/bz///",
+      "equal": true
+    },
+    {
+      "left": "https://example.test/bz",
+      "right": "http://example.test/bz",
+      "equal": false
+    },
+    {
+      "left": "https://example.test/bz",
+      "right": "https://EXAMPLE.test/bz",
+      "equal": false
+    },
+    {
+      "left": "https://example.test/bz",
+      "right": "https://example.test:443/bz",
+      "equal": false
+    },
+    {
+      "left": "https://example.test/bz",
+      "right": "https://example.test/other",
+      "equal": false
+    },
+    {
+      "left": "https://example.test/bz",
+      "right": "https://example.test/bz?x=1",
+      "equal": false
+    },
+    {
+      "left": "https://example.test/bz",
+      "right": "https://example.test/bz#f",
+      "equal": false
+    },
+    {
+      "left": "https://example.test/bz",
+      "right": "https://example.test/b%7A",
+      "equal": false
+    },
+    {
+      "left": "not a URL/",
+      "right": "not a URL",
+      "equal": true
+    },
+    {
+      "left": "",
+      "right": "///",
+      "equal": true
+    }
+  ],
+  "web_links": [
+    {
+      "base": "HTTPS://EXAMPLE.TEST:443/bz///",
+      "id": "alias%2F& value",
+      "url": "HTTPS://EXAMPLE.TEST:443/bz/show_bug.cgi?id=alias%252F%26%20value"
+    },
+    {
+      "base": "https://[::1]:8443/bz%20one/",
+      "id": "é",
+      "url": "https://[::1]:8443/bz%20one/show_bug.cgi?id=%C3%A9"
+    },
+    {
+      "base": "https://example.test/bz?x=1",
+      "id": "a/b",
+      "url": "https://example.test/bz?x=1/show_bug.cgi?id=a%2Fb"
+    },
+    {
+      "base": "https://example.test/bz#f",
+      "id": "a.b-_~",
+      "url": "https://example.test/bz#f/show_bug.cgi?id=a%2Eb%2D%5F%7E"
+    },
+    {
+      "base": "not a URL/",
+      "id": "",
+      "url": "not a URL/show_bug.cgi?id="
+    },
+    {
+      "base": "https://example.test/bz ",
+      "id": "42",
+      "url": "https://example.test/bz /show_bug.cgi?id=42"
+    }
   ]
 }

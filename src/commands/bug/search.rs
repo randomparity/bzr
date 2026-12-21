@@ -167,9 +167,7 @@ fn warn_search_destination(
     name: &str,
     ctx: &CommandContext,
 ) -> Result<()> {
-    let active_host = url::Url::parse(base_url)
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_owned));
+    let active_host = crate::server_url::hostname(base_url);
     if active_host.as_deref() == Some(hostname) {
         return Ok(());
     }

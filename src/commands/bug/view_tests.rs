@@ -1251,3 +1251,36 @@ fn web_machine_output_skips_opener() {
         assert!(err.is_empty());
     }
 }
+
+#[test]
+fn resolve_bug_urls_shared_web_cases_preserve_named_spelling() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/server_urls.json")).unwrap();
+    for case in cases["web_links"].as_array().unwrap() {
+        let mut config = crate::config::Config {
+            default_server: Some("named".into()),
+            ..Default::default()
+        };
+        config.servers.insert(
+            "named".into(),
+            crate::config::ServerConfig {
+                url: case["base"].as_str().unwrap().into(),
+                api_key_env: Some("ABSENT_SHARED_URL_KEY".into()),
+                ..Default::default()
+            },
+        );
+        let config_path = write_config_to(&tmp, &toml::to_string(&config).unwrap());
+        let ctx = crate::commands::runtime::invocation::CommandContext::new(
+            None,
+            OutputFormat::Json,
+            None,
+        )
+        .with_config_path_override(Some(config_path));
+        let id = case["id"].as_str().unwrap().to_owned();
+        let urls = super::resolve_bug_urls(&[id.clone(), id], &ctx).unwrap();
+        assert_eq!(urls.len(), 2);
+        assert_eq!(urls[0].url, case["url"].as_str().unwrap());
+        assert_eq!(urls[1].url, urls[0].url);
+    }
+}

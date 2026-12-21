@@ -1,4 +1,4 @@
-//! Request destinations share URL path operations; identity and display have separate owners.
+//! Shared URL mechanics keep request, hostname, endpoint and web contracts distinct.
 
 use crate::error::{BzrError, Result};
 
@@ -48,6 +48,40 @@ pub(crate) fn encode_rest_identifier(identifier: &str, resource: &str) -> Result
         )),
         _ => Ok(encode_path(identifier)),
     }
+}
+
+/// Parsed hostname for selection; ports, scheme and installation paths do not participate.
+pub(crate) fn hostname(base: &str) -> Option<String> {
+    url::Url::parse(base).ok()?.host_str().map(str::to_owned)
+}
+
+/// Discovery identity is lexical: only trailing literal slashes are insignificant.
+pub(crate) fn endpoint_key(base: &str) -> &str {
+    base.trim_end_matches('/')
+}
+
+pub(crate) fn same_endpoint(left: &str, right: &str) -> bool {
+    endpoint_key(left) == endpoint_key(right)
+}
+
+/// ADR0230 validates and serializes inline web bases only; named profiles keep raw spelling.
+pub(crate) fn inline_web_base(base: &str) -> Option<url::Url> {
+    url::Url::parse(base).ok().filter(|url| {
+        (url.scheme() == "http" || url.scheme() == "https")
+            && url.host_str().is_some()
+            && url.query().is_none()
+            && url.fragment().is_none()
+    })
+}
+
+pub(crate) fn bug_web_url(base: &str, id: &str) -> String {
+    format!("{}/show_bug.cgi?id={}", endpoint_key(base), encode_path(id))
+}
+
+pub(crate) fn scheme(base: &str) -> Option<String> {
+    url::Url::parse(base)
+        .ok()
+        .map(|url| url.scheme().to_owned())
 }
 
 #[cfg(test)]

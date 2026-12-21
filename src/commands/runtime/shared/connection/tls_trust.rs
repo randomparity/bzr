@@ -244,9 +244,7 @@ pub(super) fn cached_probe_can_decide_trust(url: &str, tls_config: &TlsConfig) -
     if tls_config.insecure || tls_config.ca_cert_path.is_some() {
         return false;
     }
-    url::Url::parse(url)
-        .ok()
-        .is_none_or(|parsed| parsed.scheme() != "http")
+    crate::server_url::scheme(url).is_none_or(|scheme| scheme != "http")
 }
 
 pub(super) async fn probe_cached_connection(

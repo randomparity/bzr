@@ -35,24 +35,24 @@ uses the existing url 2.5.9 and percent-encoding 2.3.2 dependencies. Follow-on o
 | Consumer | Meaning and retained owner |
 | --- | --- |
 | src/credentials/mod.rs and src/credentials/command.rs | Per-invocation command cache binds server name, exact raw URL string and argv; credentials subsystem retains this stricter identity under ADR0085. |
-| src/config/model.rs | Hostname selection, independent of path, port and scheme; #1427. |
-| src/config/discovery.rs | Endpoint identity ignores only trailing literal slashes; #1427. |
-| src/commands/runtime/shared/connection/target.rs and connection/mod.rs | Config/inline connection identity, host extraction and resolved-target observation; #1427. |
-| src/commands/auth.rs | Captured endpoint identity before storing auth state; #1427. |
-| src/commands/runtime/shared/connection/detect.rs | Detection persists only into discovery matching the captured connection URL; #1427. |
-| src/commands/runtime/shared/field_catalogue.rs and src/commands/bug/update/execute.rs | Consume endpoint-bound discovery; #1427. |
+| src/config/model.rs | Shared hostname selection, independent of path, port and scheme. |
+| src/config/discovery.rs | Shared endpoint key/equality ignores only trailing literal slashes. |
+| src/commands/runtime/shared/connection/target.rs and connection/mod.rs | Config/inline connection identity, host extraction and resolved-target observation; shared by server_url. |
+| src/commands/auth.rs | Captured endpoint identity before storing auth state; shared by server_url. |
+| src/commands/runtime/shared/connection/detect.rs | Detection persists only into discovery matching the captured connection URL; shared by server_url. |
+| src/commands/runtime/shared/field_catalogue.rs and src/commands/bug/update/execute.rs | Consume endpoint-bound discovery; shared by server_url. |
 | src/commands/runtime/shared/capability.rs | Endpoint-bound persistence #1427; inline safe display #1428. |
-| src/commands/runtime/shared/connection/tls_trust.rs | Host/scheme eligibility for existing trust decisions; #1427. |
-| src/commands/config/import_bugzillarc.rs | Imported URL parsing/host naming and exact-string existing-profile matching with specialized input rules; #1427. |
-| src/commands/config/keyring.rs and migrate.rs | Retain captured profile URL while proving credentials or updating its source; #1427 profile snapshot binding, existing credential policy unchanged. |
-| src/output/resources/config.rs | Configured profile URL display preserves its existing output contract; #1427. |
-| src/commands/runtime/input/url_parser.rs and src/commands/query/mod.rs | Search URL import, saved-query delegation and hostname metadata; #1427. |
-| src/commands/bug/search.rs | Compare imported and resolved destination hostnames; #1427. |
-| src/commands/bug/view.rs | Named/inline web links, with ADR0230's inline-only validation; #1427. |
+| src/commands/runtime/shared/connection/tls_trust.rs | Shared parsed scheme and target hostname for existing trust decisions. |
+| src/commands/config/import_bugzillarc.rs | Imported URL parsing/host naming and exact-string existing-profile matching with specialized input rules; shared by server_url. |
+| src/commands/config/keyring.rs and migrate.rs | Retain raw profile URL reporting reads from each command’s existing loaded or updated config; no endpoint comparison is introduced. |
+| src/output/resources/config.rs | Configured profile URL display preserves raw spelling. |
+| src/commands/runtime/input/url_parser.rs and src/commands/query/mod.rs | Search URL import, saved-query delegation and hostname metadata; shared by server_url. |
+| src/commands/bug/search.rs | Compare imported and resolved destination hostnames; shared by server_url. |
+| src/commands/bug/view.rs | Named/inline web links, with ADR0230's inline-only validation; shared by server_url. |
 | src/tls/mod.rs | Redirect same-origin policy uses scheme/host/effective port; #1428. |
 | src/http.rs, src/client/mod.rs::safe_base_url and src/client/response.rs | Redacted diagnostic origin/path rather than request URL; response parsing delegates to these safe producers; #1428. |
 | src/client/transport.rs | Consumes safe display; auth-query removal already uses library query pairs and retains its specialized auth policy. |
-| src/bugzilla_auth.rs | Host-specific Bearer policy; existing policy retained, hostname reuse considered by #1427. |
+| src/bugzilla_auth.rs | Host-specific Bearer policy; existing policy retained, hostname reuse considered by shared by server_url. |
 | src/error/recovery.rs | Existing inline retry-eligibility predicate; specialized policy retained rather than generalized endpoint equality. |
 | content/skills/bzr-dependency-analysis/scripts/collect.py | Embedded custom-URL validation and query classification; #1429. |
 
@@ -103,3 +103,20 @@ types/query.rs and types/template.rs models, commands/bug, commands/query and
 commands/template handlers, and output/resources/{bug,query,template}.rs writers.
 Retain their resource-level validation, serialization and projection rather than applying
 server-base normalization to those values.
+
+#1427 migrated hostname mechanics in model, connection target, search warnings,
+imported profile naming and host-specific authentication to server_url::hostname.
+Discovery keys and state comparisons use endpoint_key/same_endpoint through
+ServerConfig. Target pin and auth writes delegate to matches_endpoint; existing
+capability, field-catalogue and detection callers continue using discovery_for.
+Bug view delegates inline validation and raw joining to inline_web_base and
+bug_web_url. Only inline input is serialized first (ADR0230); named links retain
+raw configured spelling. Scheme extraction retains invalid-input probe eligibility.
+
+Search URL imports already own a parsed URL: host_str stays borrowed, with the
+existing missing-host error and saved metadata. Bugzillarc retains specialized
+URL/authority grammar and exact-string alias reuse; only profile name derivation
+uses the shared hostname. Credential command caching receives server.url verbatim
+(src/credentials/mod.rs) and compares it exactly (src/credentials/command.rs).
+No endpoint helper is used at that boundary. Shared profile_bases, endpoints and
+web_links cases distinguish these operations independently of request joining.

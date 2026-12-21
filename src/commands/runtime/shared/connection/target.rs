@@ -103,9 +103,7 @@ impl ConnectContext {
                     Ok(config
                         .servers
                         .get_mut(&self.server_name)
-                        .filter(|server| {
-                            server.url.trim_end_matches('/') == self.url.trim_end_matches('/')
-                        })
+                        .filter(|server| server.matches_endpoint(&self.url))
                         .map_or(ConfigChange::Skip, mutator))
                 },
             )?;
@@ -149,10 +147,7 @@ impl ConnectContext {
 /// Extract the hostname from a URL string, falling back to the raw URL
 /// if parsing fails.
 pub(super) fn extract_hostname(url: &str) -> String {
-    url::Url::parse(url)
-        .ok()
-        .and_then(|u| u.host_str().map(String::from))
-        .unwrap_or_else(|| url.to_string())
+    crate::server_url::hostname(url).unwrap_or_else(|| url.to_owned())
 }
 
 pub(super) fn server_tls_config(server: &ServerConfig, server_name: &str) -> TlsConfig {

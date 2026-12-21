@@ -1082,3 +1082,32 @@ test_begin "server-environment-help" "root help exposes environment settings"
 run_bzr_raw --help
 if assert_success && assert_stdout_contains BZR_SERVER && assert_stdout_contains BZR_OUTPUT &&
   assert_stdout_contains BZR_CONFIG && assert_stdout_contains BZR_TIMEOUT; then test_pass; fi
+
+# Local web uses the selected server spelling without touching credentials.
+test_begin "shared-url-web-spelling" "named and inline links retain distinct URL spelling"
+_URL_WEB_OK=1
+_URL_WEB_CONFIG="$FUNC_CONFIG_DIR/shared-url-web.toml"
+for _URL_WEB_BASE in 'HTTPS://EXAMPLE.TEST:443/bz///' 'https://[::1]:8443/bz%20one/'; do
+  cat >"$_URL_WEB_CONFIG" <<EOF_URL_WEB
+[servers.named]
+url="$_URL_WEB_BASE"
+api_key_env="ABSENT_SHARED_URL_KEY"
+EOF_URL_WEB
+  run_bzr --config "$_URL_WEB_CONFIG" --server named bug view --web 'alias%2F& value'
+  case $_URL_WEB_BASE in
+  HTTPS:*) _URL_WEB_RAW='HTTPS://EXAMPLE.TEST:443/bz' ;;
+  *) _URL_WEB_RAW='https://[::1]:8443/bz%20one' ;;
+  esac
+  if ! assert_success || ! assert_json '.[0].url' \
+    "$_URL_WEB_RAW/show_bug.cgi?id=alias%252F%26%20value"; then _URL_WEB_OK=0; fi
+  case $_URL_WEB_BASE in
+  HTTPS:*) _URL_WEB_EXPECTED='https://example.test/bz' ;;
+  *) _URL_WEB_EXPECTED='https://[::1]:8443/bz%20one' ;;
+  esac
+  run_bzr --config "$FUNC_CONFIG_DIR/shared-url-missing.toml" \
+    --server-url "$_URL_WEB_BASE" --server-api-key-env ABSENT_SHARED_URL_KEY \
+    bug view --web 'alias%2F& value'
+  if ! assert_success || ! assert_json '.[0].url' \
+    "$_URL_WEB_EXPECTED/show_bug.cgi?id=alias%252F%26%20value"; then _URL_WEB_OK=0; fi
+done
+if [[ $_URL_WEB_OK -eq 1 ]]; then test_pass; fi
