@@ -1,7 +1,9 @@
 # Bug body inputs implementation plan
 
-Expected implementation size: 350–700 changed lines (M); source/CLI about150,
-unit fixtures/parser tests100–180, subprocess tests100–220, functional/docs80–150.
+Expected implementation size: 979 changed lines (M; measured required work).
+File basis: source/CLI192, sibling/parser/schema tests83, subprocess fixture468,
+registration3, functional phases/pins180, runner fixture6, docs/payload47.
+The final committed Forge measurement remains separate from this planning estimate.
 Fixed design denominator:250, live #1374 assessment at a77768b8 (not this estimate).
 Branch `feat/bug-comment-stdin-1374`; BASE_BRANCH `main`; token `q1374-3cbaf4bd`.
 Spec: `docs/workflow/specs/2026-12-21-bug-body-inputs-design.md`.
