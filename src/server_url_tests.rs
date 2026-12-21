@@ -267,6 +267,11 @@ async fn server_url_whoami_and_version_probes_preserve_installation_paths() {
         requests[0].headers["x-bugzilla-api-key"],
         "synthetic-probe-key"
     );
+    assert_eq!(
+        requests[1].headers["x-bugzilla-api-key"],
+        "synthetic-probe-key"
+    );
+    assert!(requests[1].url.query().is_none());
     assert!(requests[2].headers.get("x-bugzilla-api-key").is_none());
     assert!(requests[2].url.query().is_none());
 }

@@ -11,6 +11,7 @@ uses the existing url 2.5.9 and percent-encoding 2.3.2 dependencies. Follow-on o
 | --- | --- |
 | src/server_url.rs | Shared REST/XML-RPC endpoint construction and exact identifier encoding. |
 | src/client/mod.rs | REST delegate; retains original trimmed base spelling for endpoint-bound state. |
+| src/client/mod.rs::allow_rest_read_auth_alternate | Existing ADR0139 eligibility: parsed HTTP(S) base without query/fragment; client auth policy stays separate from endpoint identity. |
 | src/client/request.rs | GET/POST/PUT helpers consume the shared REST delegate; query pairs remain reqwest operations. |
 | src/client/resources/bug.rs | Numeric/raw alias endpoints, search query pairs; raw identifiers use shared encoding. |
 | src/client/resources/bug_adjacency.rs | Strict read uses the shared REST delegate, including intentional bug/ suffix. |
@@ -33,19 +34,23 @@ uses the existing url 2.5.9 and percent-encoding 2.3.2 dependencies. Follow-on o
 
 | Consumer | Meaning and retained owner |
 | --- | --- |
+| src/credentials/mod.rs and src/credentials/command.rs | Per-invocation command cache binds server name, exact raw URL string and argv; credentials subsystem retains this stricter identity under ADR0085. |
 | src/config/model.rs | Hostname selection, independent of path, port and scheme; #1427. |
 | src/config/discovery.rs | Endpoint identity ignores only trailing literal slashes; #1427. |
-| src/commands/runtime/shared/connection/target.rs | Config/inline connection identity and host extraction; #1427. |
+| src/commands/runtime/shared/connection/target.rs and connection/mod.rs | Config/inline connection identity, host extraction and resolved-target observation; #1427. |
 | src/commands/auth.rs | Captured endpoint identity before storing auth state; #1427. |
-| src/commands/runtime/shared/field_catalogue.rs | Consumes endpoint-bound discovery; #1427. |
+| src/commands/runtime/shared/connection/detect.rs | Detection persists only into discovery matching the captured connection URL; #1427. |
+| src/commands/runtime/shared/field_catalogue.rs and src/commands/bug/update/execute.rs | Consume endpoint-bound discovery; #1427. |
 | src/commands/runtime/shared/capability.rs | Endpoint-bound persistence #1427; inline safe display #1428. |
 | src/commands/runtime/shared/connection/tls_trust.rs | Host/scheme eligibility for existing trust decisions; #1427. |
-| src/commands/config/import_bugzillarc.rs | Imported URL parsing/host naming with specialized input rules; #1427. |
-| src/commands/runtime/input/url_parser.rs | Search URL import and hostname metadata; #1427. |
+| src/commands/config/import_bugzillarc.rs | Imported URL parsing/host naming and exact-string existing-profile matching with specialized input rules; #1427. |
+| src/commands/config/keyring.rs and migrate.rs | Retain captured profile URL while proving credentials or updating its source; #1427 profile snapshot binding, existing credential policy unchanged. |
+| src/output/resources/config.rs | Configured profile URL display preserves its existing output contract; #1427. |
+| src/commands/runtime/input/url_parser.rs and src/commands/query/mod.rs | Search URL import, saved-query delegation and hostname metadata; #1427. |
 | src/commands/bug/search.rs | Compare imported and resolved destination hostnames; #1427. |
 | src/commands/bug/view.rs | Named/inline web links, with ADR0230's inline-only validation; #1427. |
 | src/tls/mod.rs | Redirect same-origin policy uses scheme/host/effective port; #1428. |
-| src/http.rs and src/client/mod.rs::safe_base_url | Redacted diagnostic origin/path rather than request URL; #1428. |
+| src/http.rs, src/client/mod.rs::safe_base_url and src/client/response.rs | Redacted diagnostic origin/path rather than request URL; response parsing delegates to these safe producers; #1428. |
 | src/client/transport.rs | Consumes safe display; auth-query removal already uses library query pairs and retains its specialized auth policy. |
 | src/bugzilla_auth.rs | Host-specific Bearer policy; existing policy retained, hostname reuse considered by #1427. |
 | src/error/recovery.rs | Existing inline retry-eligibility predicate; specialized policy retained rather than generalized endpoint equality. |
@@ -53,6 +58,9 @@ uses the existing url 2.5.9 and percent-encoding 2.3.2 dependencies. Follow-on o
 
 Hostname selection, endpoint identity and redirect origin are intentionally distinct.
 Changing one to another can change server selection, credential routing or discovery binding.
+Credential command-cache identity is stricter still: a trailing slash changes its raw URL
+key even when discovery considers the two endpoints equal. Do not substitute endpoint or
+origin equality for this existing invocation-scoped credential-cache rule.
 
 ## Shared cases and justified exceptions
 
@@ -71,7 +79,8 @@ the old request string for invalid prepared URLs, query/fragment and non-HTTP(S)
 reqwest still owns request errors at the existing send/build boundary.
 
 TLS certificate capture in src/tls/tofu.rs and the cached HEAD probe in
-src/commands/runtime/shared/connection/tls_trust.rs intentionally target the configured
+src/commands/runtime/shared/connection/tls_trust.rs, including the caller in
+src/commands/config/set_server.rs, intentionally target the configured
 base itself; adding an API suffix would change trust-probe behavior. They consume reqwest
 URL parsing without implementing endpoint extension.
 
@@ -87,3 +96,10 @@ D196 preserves diagnostic conformance for the moved validation error by adding
 src/server_url.rs to tools/http-diagnostics source coverage. Its existing roots remain;
 the same reviewed expression, occurrence count and rationale move to the new source site.
 This extends the existing diagnostic gate, not #1429's later URL-ownership enforcement.
+
+Bug URL and see-also payloads, saved query URL filters and template URL fields are
+resource data, not installation bases. Their owners are the existing types/bug,
+types/query.rs and types/template.rs models, commands/bug, commands/query and
+commands/template handlers, and output/resources/{bug,query,template}.rs writers.
+Retain their resource-level validation, serialization and projection rather than applying
+server-base normalization to those values.
