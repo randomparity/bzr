@@ -1395,6 +1395,42 @@ run_auth_config_tls_phase_fixture() (
         source "$phase" >/dev/null
         [[ -e $COMPARE_EXCHANGE_DIR/tls-cleaned ]]
     )
+    (
+        # Exercise the real parser-gap check against bzr's --json usage-error
+        # envelope; the plain clap line it replaced must no longer match.
+        unset -f r11_parser_gap
+        local stderr_kind usage_message
+        usage_message="error: unexpected argument '--server-tls-client-cert' found"
+        usage_message+=$'\n\n  tip: a similar argument exists: \'--server-tls-ca-cert\'\n'
+        run_bzr() {
+            BZR_EXIT=0
+            [[ " $* " == *' --server-tls-client-cert '* ]] || return 0
+            BZR_EXIT=2
+            case "$stderr_kind" in
+            json)
+                jq --null-input --compact-output --arg message "$usage_message" \
+                    '{schema_version: "4.0.5", error: {transient: false,
+                        retryable: false, type: "usage", message: $message,
+                        exit_code: 2}}' >"$BZR_STDERR"
+                ;;
+            text) printf '%s' "$usage_message" >"$BZR_STDERR" ;;
+            esac
+        }
+        reset_r11_fixture
+        stderr_kind=json
+        source "$phase" >"$fixture_output"
+        _render_test_result >>"$fixture_output"
+        assert_equals 0 "$FAIL_COUNT" "client certificate JSON usage failure count"
+        assert_equals 1 "$GAP_COUNT" "client certificate JSON usage gap count"
+        grep -Fq '[compare/06-auth-config-tls/client-certificate-surface-gap]' \
+            "$fixture_output"
+        reset_r11_fixture
+        stderr_kind=text
+        source "$phase" >"$fixture_output"
+        _render_test_result >>"$fixture_output"
+        assert_equals 1 "$FAIL_COUNT" "client certificate plain usage failure count"
+        assert_equals 0 "$GAP_COUNT" "client certificate plain usage gap count"
+    )
     reset_r11_fixture
     R11_FIXTURE_CACHED_FAIL=1
     source "$phase" >"$fixture_output"
