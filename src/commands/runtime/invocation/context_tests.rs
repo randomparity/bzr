@@ -103,14 +103,16 @@ server = "ordinary"
         InferredServer::UrlHost("ordinary.example.test".into()),
         InferredServer::SavedQuery("triage".into()),
     ] {
-        let old = ctx.with_server_selection(None, Some("work"), origin.clone());
+        let old = ctx.with_server_selection(Some("work"), origin.clone());
         assert!(old.verify_inferred_server(&trusted).is_err());
-        let correct = ctx.with_server_selection(None, Some("ordinary"), origin.clone());
+        let correct = ctx.with_server_selection(Some("ordinary"), origin.clone());
         assert!(correct.verify_inferred_server(&trusted).is_ok());
-        let explicit = ctx.with_server_selection(Some("work"), Some("ordinary"), origin);
+        let explicit = ctx
+            .with_server(Some("work"))
+            .with_server_selection(Some("ordinary"), origin);
         assert!(explicit.verify_inferred_server(&trusted).is_ok());
     }
-    let missing = ctx.with_server_selection(None, None, InferredServer::SavedQuery("gone".into()));
+    let missing = ctx.with_server_selection(None, InferredServer::SavedQuery("gone".into()));
     assert!(missing.verify_inferred_server(&trusted).is_err());
 }
 
@@ -143,4 +145,61 @@ fn no_input_invalid_unicode_is_rejected_unless_flag_wins() {
         7
     );
     assert!(super::resolve_no_input(true, Some(&value)).unwrap());
+}
+
+#[test]
+fn environment_server_selection_preserves_provenance() {
+    let ctx = CommandContext::new(None, OutputFormat::Json, None)
+        .with_environment_server(Some("fallback".into()));
+    assert_eq!(ctx.selected_server().unwrap(), Some("fallback"));
+    assert_eq!(ctx.server(), None);
+    let inferred =
+        ctx.with_server_selection(Some("inferred"), InferredServer::SavedQuery("q".into()));
+    assert_eq!(inferred.selected_server().unwrap(), Some("inferred"));
+    let explicit = ctx
+        .with_server(Some("explicit"))
+        .with_server_selection(Some("inferred"), InferredServer::SavedQuery("q".into()));
+    assert_eq!(explicit.selected_server().unwrap(), Some("explicit"));
+
+    let unbound = ctx.with_server_selection(None, InferredServer::SavedQuery("q".into()));
+    let mut config = Config::default();
+    config
+        .queries
+        .insert("q".into(), crate::types::query::SavedQuery::default());
+    assert_eq!(unbound.selected_server().unwrap(), Some("fallback"));
+    assert!(unbound.verify_inferred_server(&config).is_ok());
+    config.queries.get_mut("q").unwrap().server = Some("fallback".into());
+    assert!(unbound.verify_inferred_server(&config).is_err());
+
+    let unmatched =
+        ctx.with_server_selection(None, InferredServer::UrlHost("new.example.test".into()));
+    assert!(unmatched.verify_inferred_server(&config).is_ok());
+    config.servers.insert(
+        "fallback".into(),
+        crate::config::ServerConfig {
+            url: "https://new.example.test".into(),
+            ..Default::default()
+        },
+    );
+    assert!(unmatched.verify_inferred_server(&config).is_err());
+}
+
+#[test]
+fn environment_server_empty_is_absent_and_inline_ignores_inference() {
+    for value in [None, Some("".into())] {
+        let ctx =
+            CommandContext::new(None, OutputFormat::Json, None).with_environment_server(value);
+        assert_eq!(ctx.selected_server().unwrap(), None);
+    }
+    let ctx = CommandContext::new(None, OutputFormat::Json, None)
+        .with_environment_server(Some("fallback".into()))
+        .with_inline_server(Some(InlineServer {
+            url: "https://inline.example.test".into(),
+            api_key_env: None,
+            email: None,
+            tls: crate::commands::runtime::invocation::InlineTlsOptions::default(),
+        }))
+        .with_server_selection(Some("inferred"), InferredServer::SavedQuery("q".into()));
+    assert_eq!(ctx.selected_server().unwrap(), None);
+    assert!(ctx.verify_inferred_server(&Config::default()).is_ok());
 }

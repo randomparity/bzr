@@ -50,10 +50,13 @@ pub(crate) fn warn_if_minor_update_unsupported(
     if !requested || ctx.inline_server().is_some() {
         return;
     }
+    let Ok(selected_server) = ctx.selected_server() else {
+        return;
+    };
     let Ok(config) = crate::config::Config::load_at(ctx.config_path_override()) else {
         return;
     };
-    let Ok((name, server)) = config.resolve_server(ctx.server()) else {
+    let Ok((name, server)) = config.resolve_server(selected_server) else {
         return;
     };
     let Some((_, version)) = server

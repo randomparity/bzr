@@ -9,6 +9,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
+use crate::test_helpers::dispatch;
 use crate::test_helpers::{setup_isolated_env, write_config_to};
 use crate::types::OutputFormat;
 

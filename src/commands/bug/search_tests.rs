@@ -1133,3 +1133,30 @@ async fn saved_search_machine_output() {
         }
     }
 }
+
+#[test]
+fn environment_server_inline_search_warning_preserves_hostname_rules() {
+    use crate::commands::runtime::invocation::{CommandContext, InlineServer};
+    for (url, warning) in [
+        ("http://imported.example.test:9443", false),
+        ("https://different.example.test", true),
+    ] {
+        let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+        let ctx = CommandContext::new(None, OutputFormat::Json, None).with_inline_server(Some(
+            InlineServer {
+                url: url.into(),
+                api_key_env: None,
+                email: None,
+                tls: crate::commands::runtime::invocation::InlineTlsOptions::default(),
+            },
+        ));
+        super::warn_search_destination(
+            "imported.example.test",
+            &crate::config::Config::default(),
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(capture.output().contains("using inline server"), warning);
+        assert!(!capture.output().contains("using default server"));
+    }
+}

@@ -18,6 +18,7 @@ pub(crate) enum InferredServer {
 #[derive(Debug, Clone)]
 pub struct CommandContext {
     server: Option<String>,
+    environment_server: Option<std::ffi::OsString>,
     inferred_server: Option<InferredServer>,
     command_cache: std::sync::Arc<crate::credentials::command::CommandCache>,
     format: OutputFormat,
@@ -39,6 +40,7 @@ impl CommandContext {
     pub fn new(server: Option<&str>, format: OutputFormat, api: Option<ApiMode>) -> Self {
         Self {
             server: server.map(str::to_owned),
+            environment_server: None,
             inferred_server: None,
             command_cache: std::sync::Arc::default(),
             format,
@@ -125,13 +127,43 @@ impl CommandContext {
         ctx
     }
 
+    pub(crate) fn with_environment_server(mut self, server: Option<std::ffi::OsString>) -> Self {
+        self.environment_server = server;
+        self
+    }
+
+    pub(crate) fn selected_server(&self) -> Result<Option<&str>> {
+        if self.inline_server.is_some() {
+            return Ok(None);
+        }
+        if let Some(server) = self.server.as_deref() {
+            return Ok(Some(server));
+        }
+        let Some(server) = self
+            .environment_server
+            .as_deref()
+            .filter(|value| !value.is_empty())
+        else {
+            return Ok(None);
+        };
+        server.to_str().map(Some).ok_or_else(|| {
+            BzrError::input_field(
+                "BZR_SERVER must be valid Unicode; unset it or use --server or --server-url".into(),
+                "BZR_SERVER",
+                None,
+            )
+        })
+    }
+
     pub(crate) fn with_server_selection(
         &self,
-        flag: Option<&str>,
         inferred: Option<&str>,
         origin: InferredServer,
     ) -> Self {
-        let explicit = self.server().or(flag);
+        if self.inline_server.is_some() {
+            return self.clone();
+        }
+        let explicit = self.server();
         let mut ctx = self.with_server(explicit.or(inferred));
         if explicit.is_none() {
             ctx.inferred_server = Some(origin);

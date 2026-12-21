@@ -244,11 +244,12 @@ async fn resolve_config_target(
     command: &CommandContext,
     api_override: Option<ApiMode>,
 ) -> Result<ConnectTarget> {
+    let selected_server = command.selected_server()?;
     let mut config = Config::load_at(command.config_path_override())?;
     let mut config_path = command.config_path_override().map(Path::to_path_buf);
-    reject_command_input(command, config.resolve_server(command.server())?.1)?;
+    reject_command_input(command, config.resolve_server(selected_server)?.1)?;
     if config
-        .resolve_server(command.server())?
+        .resolve_server(selected_server)?
         .1
         .api_key_command
         .is_some()
@@ -260,7 +261,7 @@ async fn resolve_config_target(
         command.verify_inferred_server(&config)?;
         config_path = Some(trusted_path);
     }
-    let (server_name, srv) = config.resolve_server(command.server())?;
+    let (server_name, srv) = config.resolve_server(selected_server)?;
     reject_command_input(command, srv)?;
     let tls_config = server_tls_config(srv, server_name);
     let credential =

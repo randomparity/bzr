@@ -138,45 +138,38 @@ fn parse_buglist_url(url_str: &str) -> Result<Url> {
 /// Unrecognized parameters are stored in `raw_params` for verbatim
 /// passthrough to the REST API. Display/session params are ignored.
 /// Credential parameters are stripped from both `source_url` and `raw_params`.
-pub(crate) fn parse_bugzilla_url(
-    url_str: &str,
-    config: &Config,
-    active_server_url: Option<&str>,
-) -> Result<ParsedUrl> {
+pub(crate) fn parse_bugzilla_url(url_str: &str, config: &Config) -> Result<ParsedUrl> {
     let url = parse_buglist_url(url_str)?;
-
-    let url_host = url
-        .host_str()
-        .ok_or_else(|| BzrError::input_field("URL has no hostname".into(), "--from-url", None))?;
-
-    let server = config.server_name_for_hostname(url_host);
-    let active_server_host = active_server_url
-        .and_then(|active_url| Url::parse(active_url).ok())
-        .and_then(|active_url| active_url.host_str().map(String::from));
-    if let Some(active_host) = active_server_host.as_deref() {
-        if active_host != url_host {
-            tracing::warn!(
-                "URL hostname '{url_host}' does not match inline server hostname \
-                 '{active_host}'; using inline server"
-            );
-        }
-    } else {
-        if server.is_none() && config.default_server.is_none() {
+    let hostname = url_hostname(&url)?;
+    if config.server_name_for_hostname(hostname).is_none() {
+        if config.default_server.is_none() {
             return Err(BzrError::config(format!(
-                "URL hostname '{url_host}' does not match any configured server \
+                "URL hostname '{hostname}' does not match any configured server \
                  and no default server is set. Run `bzr config set-server` first."
             )));
         }
-        if server.is_none() {
-            tracing::warn!(
-                "URL hostname '{url_host}' does not match any configured server; \
-                 using default server"
-            );
-        }
+        tracing::warn!(
+            "URL hostname '{hostname}' does not match any configured server; using default server"
+        );
     }
+    parse_query(&url, config)
+}
 
+/// Parse search metadata without deciding which request destination will be used.
+pub(crate) fn parse_bugzilla_search_url(url_str: &str, config: &Config) -> Result<ParsedUrl> {
+    parse_query(&parse_buglist_url(url_str)?, config)
+}
+
+fn url_hostname(url: &Url) -> Result<&str> {
+    url.host_str()
+        .ok_or_else(|| BzrError::input_field("URL has no hostname".into(), "--from-url", None))
+}
+
+fn parse_query(url: &Url, config: &Config) -> Result<ParsedUrl> {
+    let url_host = url_hostname(url)?;
+    let server = config.server_name_for_hostname(url_host);
     let mut query = SavedQuery {
-        source_url: Some(sanitize_url(&url)?),
+        source_url: Some(sanitize_url(url)?),
         server: server.map(String::from),
         ..SavedQuery::default()
     };

@@ -92,7 +92,7 @@ Steps:
    with_server_selection returns clone for inline, otherwise chooses self.server
    before inferred, calls with_server, and sets origin only if explicit was absent.
    Keep trusted comparisons against raw self.server rather than fallback.
-4. Dispatch chains with_environment_server(std::env::var_os("BZR_SERVER")); migrate
+4. Dispatch chains with_environment_server(environment_server), using the captured input; migrate
    both callers removing the first None. Search uses parse_bugzilla_search_url
    (url_str: &str, config: &Config) -> Result<ParsedUrl> over shared parsing, then
    applies context selection before validating the actual named/default destination

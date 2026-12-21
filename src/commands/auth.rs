@@ -19,8 +19,9 @@ pub(crate) async fn execute(
             None,
         ));
     }
+    let selected_server = ctx.selected_server()?;
     let config = Config::load_at(ctx.config_path_override())?;
-    let (name, server) = config.resolve_server(ctx.server())?;
+    let (name, server) = config.resolve_server(selected_server)?;
     match action {
         AuthAction::Login {
             email,

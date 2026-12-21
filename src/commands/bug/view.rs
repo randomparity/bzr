@@ -134,13 +134,19 @@ pub(super) fn handle_web(
 /// unvalidated config so opening a bug page never depends on credentials being
 /// set (here or on any other server entry); only the server's URL is needed.
 fn resolve_bug_urls(ids: &[String], ctx: &CommandContext) -> Result<Vec<BugWebUrl>> {
-    let config = Config::read_unvalidated_at(ctx.config_path_override())?;
-    let (_name, srv) = config.resolve_server(ctx.server())?;
+    let config;
+    let base = if let Some(inline) = ctx.inline_server() {
+        inline.url.as_str()
+    } else {
+        let selected_server = ctx.selected_server()?;
+        config = Config::read_unvalidated_at(ctx.config_path_override())?;
+        &config.resolve_server(selected_server)?.1.url
+    };
     Ok(ids
         .iter()
         .map(|id| BugWebUrl {
             id: id.clone(),
-            url: bug_web_url(&srv.url, id),
+            url: bug_web_url(base, id),
         })
         .collect())
 }

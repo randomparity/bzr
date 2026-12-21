@@ -75,6 +75,7 @@ fn command(config: &Path, args: &[&str]) -> Command {
         .arg("--config")
         .arg(config)
         .args(args)
+        .env_remove("BZR_SERVER")
         .env_remove("BZR_NO_INPUT")
         .env_remove("BZR_KEYRING_TEST_SECRET")
         .env("RUST_LOG", "off")
