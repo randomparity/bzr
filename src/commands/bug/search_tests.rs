@@ -1152,19 +1152,49 @@ fn environment_server_search_warning_preserves_hostname_rules() {
         ));
         super::warn_search_destination(
             "imported.example.test",
-            &crate::config::Config::default(),
+            &crate::client::test_helpers::test_client(url),
             &ctx,
         )
         .unwrap();
         assert_eq!(capture.output().contains("using inline server"), warning);
         assert!(!capture.output().contains("using default server"));
     }
-    let config =
-        toml::from_str("default_server='work'\n[servers.work]\nurl='https://work.example.test'\n")
-            .unwrap();
     let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
     let ctx = CommandContext::new(None, OutputFormat::Json, None);
-    super::warn_search_destination("unmatched.example.test", &config, &ctx).unwrap();
+    let client = crate::client::test_helpers::test_client("https://work.example.test");
+    super::warn_search_destination("unmatched.example.test", &client, &ctx).unwrap();
     assert!(capture.output().contains("unmatched.example.test"));
     assert!(capture.output().contains("using default server"));
+}
+
+#[test]
+fn search_warning_uses_resolved_client_after_profile_snapshot_changes() {
+    use crate::commands::runtime::invocation::CommandContext;
+    let config: crate::config::Config =
+        toml::from_str("[servers.test]\nurl='https://original.example.test'\n").unwrap();
+    for (hostname, warning) in [
+        ("original.example.test", true),
+        ("resolved.example.test", false),
+    ] {
+        let url = format!("https://{hostname}/buglist.cgi?product=A");
+        let parsed =
+            crate::commands::runtime::input::url_parser::parse_bugzilla_search_url(&url, &config)
+                .unwrap();
+        let ctx = CommandContext::new(Some("test"), OutputFormat::Json, None);
+        let client = crate::client::test_helpers::test_client("https://resolved.example.test");
+        let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+        super::warn_search_destination(&parsed.hostname, &client, &ctx).unwrap();
+        let output = capture.output();
+        assert_eq!(
+            output.contains("using selected server"),
+            warning,
+            "{output}"
+        );
+        assert_eq!(
+            output.contains("selected server 'test'"),
+            warning,
+            "{output}"
+        );
+        assert!(!output.contains("using default server"), "{output}");
+    }
 }

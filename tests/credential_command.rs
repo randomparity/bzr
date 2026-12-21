@@ -1305,6 +1305,12 @@ async fn environment_server_unbound_query_preserves_trusted_helper_selection() {
         .await;
     let fixture = Fixture::new();
     fixture.config(&fixture.standard, &fixture.helper, "ok", &server.uri());
+    let config = fs::read_to_string(&fixture.standard).unwrap();
+    fs::write(
+        &fixture.standard,
+        config.replace("default_server = 'work'\n", ""),
+    )
+    .unwrap();
     fs::OpenOptions::new()
         .append(true)
         .open(&fixture.standard)

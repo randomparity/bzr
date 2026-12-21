@@ -133,8 +133,8 @@ async fn resolve_client_and_params(args: &SearchArgs, ctx: &CommandContext) -> R
         parsed.query.server.as_deref(),
         InferredServer::UrlHost(parsed.hostname.clone()),
     );
-    warn_search_destination(&parsed.hostname, &config, &url_ctx)?;
     let client = crate::commands::runtime::shared::connect_and_configure(&url_ctx).await?;
+    warn_search_destination(&parsed.hostname, &client, &url_ctx)?;
     let save_info = resolve_save_info(
         args.save_as.as_ref(),
         parsed.suggested_name,
@@ -160,37 +160,32 @@ async fn resolve_client_and_params(args: &SearchArgs, ctx: &CommandContext) -> R
 
 fn warn_search_destination(
     hostname: &str,
-    config: &crate::config::Config,
+    client: &BugzillaClient,
     ctx: &CommandContext,
 ) -> Result<()> {
-    if let Some(inline) = ctx.inline_server() {
-        let active_host = url::Url::parse(&inline.url)
-            .ok()
-            .and_then(|url| url.host_str().map(str::to_owned));
-        if let Some(active_host) = active_host.filter(|host| host != hostname) {
+    let active_host = url::Url::parse(client.base_url())
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned));
+    if active_host.as_deref() == Some(hostname) {
+        return Ok(());
+    }
+    if ctx.inline_server().is_some() {
+        if let Some(active_host) = active_host {
             tracing::warn!(
                 "URL hostname '{hostname}' does not match inline server hostname \
                  '{active_host}'; using inline server"
             );
         }
-        return Ok(());
-    }
-    let selected = ctx.selected_server()?;
-    let (name, server) = config.resolve_server(selected)?;
-    let matches = url::Url::parse(&server.url)
-        .ok()
-        .is_some_and(|url| url.host_str() == Some(hostname));
-    if !matches {
-        if selected.is_none() {
-            tracing::warn!(
-                "URL hostname '{hostname}' does not match any configured server; using default server"
-            );
-        } else {
-            tracing::warn!(
-                "URL hostname '{hostname}' does not match selected server '{name}'; \
-                 using selected server"
-            );
-        }
+    } else if ctx.selected_server()?.is_none() {
+        tracing::warn!(
+            "URL hostname '{hostname}' does not match any configured server; using default server"
+        );
+    } else {
+        let name = client.server_name();
+        tracing::warn!(
+            "URL hostname '{hostname}' does not match selected server '{name}'; \
+             using selected server"
+        );
     }
     Ok(())
 }
