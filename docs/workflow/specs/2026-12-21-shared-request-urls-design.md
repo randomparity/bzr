@@ -47,7 +47,7 @@ Inventory records production consumers and exceptions, including embedded consum
 
 ## Failure model
 
-- Actors and deployments: local operators and CI run the CLI or public Rust clients
+- Actors and deployments: local operators and CI run the CLI or in-crate/test-helper clients
   against configured Bugzilla REST/XML-RPC servers; local synthetic HTTP fixtures.
 - Invariants/assets: request destinations, identifier meaning, credential placement,
   constructor/error timing and endpoint-bound discovery/TLS metadata.

@@ -25,7 +25,7 @@ and affected sibling tests. Keep request.rs/resource direct builders calling sel
 Replace endpoint formatting in src/client/auth/{whoami,valid_login}.rs, client/version.rs and
 xmlrpc/protocol/client.rs. Preserve auth/mod.rs caller normalization and base string storage.
 Extend existing sibling tests or server_url_tests.rs for actual received protocol requests,
-auth probes, discovery, fallback query/fragment and parse-error timing. Public client APIs unchanged.
+auth probes, discovery, fallback query/fragment and parse-error timing. In-crate client interfaces unchanged.
 Extend tests/functional/phases/02-server-auth.sh and document consumer owners in
 docs/development/url-consumers.md. Remove old encoding/endpoint implementations at those sites.
 The only retained old construction is the shared D195 compatibility fallback.
@@ -38,7 +38,7 @@ Interfaces:
 - pub(crate) fn encode_path(segment: &str) -> String
 - pub(crate) fn encode_rest_identifier(identifier: &str, resource: &str) -> crate::error::Result<String>
 Existing private BugzillaClient::url(&self, path: &str) -> String delegates to rest.
-Existing public XmlRpcClient::new and BugzillaClient::new signatures remain unchanged.
+Existing XmlRpcClient::new and BugzillaClient::new signatures remain unchanged.
 
 Verification inventory:
 - Endpoint/wire encoding and normalizing bases: Mode: focused-test.
@@ -46,14 +46,18 @@ Verification inventory:
   Red: missing module/functions before implementation; controlled separator-after-parse
   mutation must fail space/backslash assertions. Green: fixture and received requests match.
 - Invalid identifiers: Mode: focused-test. Existing product/user/group/classification/tag
-  tests plus shared identifier cases assert same input-field values and no sent request;
-  make test-one T=identifier. Red: remove rejection and observe failure; restore.
+  tests plus shared identifier cases assert same input-field values and no sent request
+  for rejected identifiers; make test-one T=identifier and make test-one T=search_comment_tags.
+  Empty tag search still sends its trailing-slash request (ADR0178); dots are rejected.
+  Red: remove rejection and observe failure; restore.
 - Protocol/auth/discovery migration: Mode: focused-test. Received-request tests under
   installation bases, methods, query values, synthetic key placement; make test-one T=server_url.
   Red: deliberately restore one root-only endpoint and observe matching path failure; restore.
 - Invalid/unusual URL timing: Mode: focused-test. Constructor succeeds for existing accepted
-  malformed bases; send reports existing HTTP error. Query/fragment request URLs equal
-  legacy serialized requests; make test-one T=server_url. Red: remove shared fallback.
+  malformed bases; direct REST/XML-RPC sends report existing HTTP errors. Anonymous
+  discovery retains its no-version XML-RPC fallback. Query/fragment URLs equal legacy
+  serialized requests; a parseable ftp://EXAMPLE.test/bz fixture retains exact spelling.
+  make test-one T=server_url. Red: remove shared fallback.
 - Inventory/ADR narrative: Mode: task-test-not-applicable. Human-readable ownership prose
   has no executable consumer; review against source searches, not a wording snapshot.
 - Real server compatibility: Mode: focused-test. Add functional IDs in phase02 for
