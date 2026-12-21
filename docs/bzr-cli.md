@@ -418,7 +418,7 @@ Filter flags (`--product`, `--component`, `--status`, `--assignee`, `--creator`,
 | `--created-since <DATE>` | No | | Filter to bugs whose `creation_time` is `>= DATE`. See [Date format](#date-format) below. |
 | `--changed-since <DATE>` | No | | Filter to bugs whose `last_change_time` is `>= DATE`. See [Date format](#date-format) below. |
 | `--sort <FIELD>` | No | | Sort results by `FIELD` (e.g. `last_change_time`, `priority`, `bug_id`). Field-name aliases (`id`, `severity`, `status`, ...) are accepted. See [Result ordering](#result-ordering) below. |
-| `--order asc\|desc` | No | `asc` | Sort direction; only meaningful with `--sort`. |
+| `--order asc\|desc` | No | `asc` | Sort direction; explicitly supplying it requires `--sort`. |
 
 #### Result ordering
 
@@ -966,7 +966,7 @@ bzr bug create --from-json bugs.json
 | `--with-comment <TEXT>` | No | | Post a first comment after the bug is created (compound create). Literal text; no `-`/stdin. Mutually exclusive with `--with-comment-file` and `--from-json`. See [Compound create](#compound-create-comment--attachments). |
 | `--with-comment-file <PATH>` | No | | Post a first comment read from a UTF-8 file. Mutually exclusive with `--with-comment` and `--from-json`. |
 | `--with-attachment <PATH>` | No | | Upload an attachment after the bug is created (repeatable). Content type guessed from the extension. Mutually exclusive with `--from-json`. |
-| `--attachment-description <TEXT>` | No | | Summary for the same-position `--with-attachment` (repeatable, index-paired). Undescribed attachments default to the filename; more descriptions than attachments exits 7. Mutually exclusive with `--from-json`. |
+| `--attachment-description <TEXT>` | No | | Summary for the same-position `--with-attachment` (repeatable, index-paired). Undescribed attachments default to the filename. Requires `--with-attachment` (exit 2 if absent); excess descriptions with files present exit 7. Mutually exclusive with `--from-json`. |
 
 These field flags give `bzr bug create` parity with `bzr bug update` for the subset Bugzilla's `Bug.create` accepts, so a bug and its metadata are filed in a single API call instead of a create-then-update two-step.
 
@@ -1025,10 +1025,10 @@ mutually exclusive with `--from-json`.
 | Code | Condition |
 |------|-----------|
 | 0 | Success |
-| 2 | Conflicting flags (e.g. `--description` and `--description-file` both set, or a compound flag with `--from-json`) |
+| 2 | Missing `--with-attachment` for `--attachment-description`, or conflicting flags (e.g. `--description` and `--description-file` both set, or a compound flag with `--from-json`) |
 | 4 | Bugzilla API error (e.g. server requires `--op-sys` and it wasn't provided) |
 | 6 | Unreadable `--with-attachment` / JSON `attachments[].file` |
-| 7 | Input validation: missing `--summary` outside the editor flow; missing or unreadable `--description-file`; empty stdin without an explicit description; empty editor buffer; `$EDITOR` malformed or exited non-zero; empty `--with-comment` body; more `--attachment-description` than `--with-attachment`; `--comment-tag` without a description; malformed `--from-json` (bad JSON, unknown key, wrong shape, or missing required field) |
+| 7 | Input validation: missing `--summary` outside the editor flow; missing or unreadable `--description-file`; empty stdin without an explicit description; empty editor buffer; `$EDITOR` malformed or exited non-zero; empty `--with-comment` body; more `--attachment-description` than `--with-attachment` when at least one file is supplied; `--comment-tag` without a description; malformed `--from-json` (bad JSON, unknown key, wrong shape, or missing required field) |
 | 9 | Authentication failure |
 | 11 | Partial failure: one or more elements of a `--from-json` array failed to create, **or** a compound sub-step (comment/attachment/comment_tags) failed after the bug was created |
 
@@ -1199,7 +1199,7 @@ bzr bug update --from-json updates.json --json | jq '.data.failed'
 | `--estimated-time <HOURS>` | No | Set total estimated work time in hours |
 | `--remaining-time <HOURS>` | No | Set remaining work time in hours |
 | `--work-time <HOURS>` | No | Add work time in hours for this update |
-| `--reset-assigned-to` | No | Reset assignee to the component default |
+| `--reset-assigned-to` | No | Reset assignee to the component default; conflicts with `--assignee` |
 | `--reset-qa-contact` | No | Reset QA contact to the component default |
 | `--assignee <A>` | No | Reassign to email |
 | `--platform <PLAT>` | No | Set hardware platform |
@@ -1880,7 +1880,7 @@ bzr --dry-run user create --email alice@example.com --full-name "Alice Smith"
 | `--from-json <PATH>` | No | Read user fields from a JSON object (`-` reads stdin). Schema: `bzr schema user-create-input` |
 | `--email <E>` | Yes unless JSON supplies it | User email |
 | `--login <L>` | No | Login name (if different from email). Required on Bugzilla 5.3+ when `use_email_as_login` is disabled |
-| `--full-name <N>` | No | Full name |
+| `--full-name <N>` | No | Full name (visible alias: `--real-name`) |
 | `--password <P>` | No | Password (server generates one if omitted) |
 
 > **Note:** On Bugzilla 5.3+ with `use_email_as_login` disabled, the REST API has a
@@ -1907,7 +1907,7 @@ bzr --dry-run user update alice@example.com --disable-login false
 |--------|----------|-------------|
 | `<USER>` | Yes unless JSON supplies `user` | User login name |
 | `--from-json <PATH>` | No | Read user update fields from a JSON object (`-` reads stdin). Schema: `bzr schema user-update-input` |
-| `--real-name <N>` | No | New real name |
+| `--real-name <N>` | No | New real name (visible alias: `--full-name`) |
 | `--email <E>` | No | New email |
 | `--disable-login <BOOL>` | No | Disable login |
 | `--login-denied-text <T>` | No | Custom message shown when login is denied |
@@ -2641,7 +2641,7 @@ bzr template save security-routing --product Security --component Triage \
 | `--severity <S>` | No | Default severity |
 | `--assignee <A>` | No | Default assignee |
 | `--op-sys <OS>` | No | Default operating system |
-| `--rep-platform <PLAT>` | No | Default hardware platform |
+| `--rep-platform <PLAT>` | No | Default hardware platform (visible alias: `--platform`; stored key stays `rep_platform`) |
 | `--description <D>` | No | Default description |
 | `--url <U>` | No | Default URL field |
 | `--whiteboard <W>` | No | Default Status Whiteboard |
@@ -2800,7 +2800,7 @@ it unchanged. `--clear <FIELD>` (repeatable; names match the long flags, e.g.
 least one change is required, and an update that would leave the query with no
 filters is rejected (exit 7). Raw passthrough params from an existing
 `--from-url` query are preserved during manual updates. `--sort` / `--order`
-set the persisted ordering. If a field is both set and cleared in one call,
+set the persisted ordering; explicit `--order` requires `--sort`. If a field is both set and cleared in one call,
 `--clear` wins.
 
 `--from-url <URL>` refreshes the saved query from a Bugzilla `buglist.cgi` URL.
@@ -2809,6 +2809,7 @@ URL, and associated server with the newly parsed URL. It is mutually exclusive
 with `--search`, manual filter flags, and `--clear`. `--limit`, `--fields`,
 `--exclude-fields`, `--created-since`, `--changed-since`, `--sort`, and
 `--order` may still be supplied as stored overrides for the refreshed query.
+An explicit `--order` requires `--sort` in this invocation.
 
 ```bash
 bzr query update firefox-new --status ASSIGNED

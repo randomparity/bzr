@@ -200,3 +200,35 @@ fn user_search_help_example_jq_path_matches_json_envelope() {
         "--json output has no top-level .users key; help must not teach one"
     );
 }
+
+#[test]
+fn cli_alias_constraints_user_names() {
+    for flag in ["--full-name", "--real-name"] {
+        match user_action(&[
+            "bzr",
+            "user",
+            "create",
+            "--email",
+            "a@example.com",
+            flag,
+            "Alice",
+        ]) {
+            UserAction::Create { full_name, .. } => assert_eq!(full_name.as_deref(), Some("Alice")),
+            _ => panic!("expected Create"),
+        }
+        match user_action(&["bzr", "user", "update", "a@example.com", flag, "Alice"]) {
+            UserAction::Update { real_name, .. } => assert_eq!(real_name.as_deref(), Some("Alice")),
+            _ => panic!("expected Update"),
+        }
+    }
+    for action in ["create", "update"] {
+        let mut args = vec!["bzr", "user", action];
+        if action == "create" {
+            args.extend(["--email", "a@example.com"]);
+        } else {
+            args.push("a@example.com");
+        }
+        args.extend(["--full-name", "Alice", "--real-name", "Bob"]);
+        assert_eq!(parse_error_kind(&args), ErrorKind::ArgumentConflict);
+    }
+}

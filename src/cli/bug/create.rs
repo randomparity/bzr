@@ -186,8 +186,14 @@ pub(crate) struct CreateArgs {
     ///
     /// The Nth value describes the Nth `--with-attachment`. Undescribed
     /// attachments default their summary to the filename. Supplying more
-    /// descriptions than attachments is an error (exit 7).
-    #[arg(long, value_name = "TEXT", conflicts_with = "from_json")]
+    /// descriptions than attachments is an error (exit 7 when files are present).
+    /// Requires at least one --with-attachment (otherwise exit 2).
+    #[arg(
+        long,
+        value_name = "TEXT",
+        conflicts_with = "from_json",
+        requires = "with_attachment"
+    )]
     pub attachment_description: Vec<String>,
     #[command(flatten)]
     pub create_fields: CreateFieldArgs,

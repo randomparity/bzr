@@ -46,9 +46,9 @@ pub(crate) struct SortArgs {
     /// accepted. Absent, results are ordered by `bug_id` for determinism.
     #[arg(long, value_name = "FIELD")]
     pub sort: Option<String>,
-    /// Sort direction: `asc` (default) or `desc`. Only meaningful with
+    /// Sort direction: `asc` (default) or `desc`. Requires
     /// `--sort`.
-    #[arg(long, default_value = "asc", value_name = "DIR")]
+    #[arg(long, default_value = "asc", value_name = "DIR", requires = "sort")]
     pub order: SortDirection,
 }
 

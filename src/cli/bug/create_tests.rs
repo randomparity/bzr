@@ -384,3 +384,32 @@ fn parse_create_field_requires_a_value() {
         ErrorKind::InvalidValue
     );
 }
+
+#[test]
+fn cli_alias_constraints_attachment_description() {
+    let base = [
+        "bzr",
+        "bug",
+        "create",
+        "--summary",
+        "S",
+        "--description",
+        "D",
+    ];
+    let mut args = base.to_vec();
+    args.extend(["--attachment-description", "note"]);
+    assert_eq!(parse_error_kind(&args), ErrorKind::MissingRequiredArgument);
+    args.extend([
+        "--with-attachment",
+        "fixture.txt",
+        "--attachment-description",
+        "extra",
+    ]);
+    assert!(
+        Cli::try_parse_from(&args).is_ok(),
+        "excess count belongs to runtime validation"
+    );
+    let mut args = base.to_vec();
+    args.extend(["--with-attachment", "fixture.txt"]);
+    assert!(Cli::try_parse_from(&args).is_ok());
+}
