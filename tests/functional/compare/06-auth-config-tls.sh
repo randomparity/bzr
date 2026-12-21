@@ -247,6 +247,14 @@ declare -F r11_bearer_control >/dev/null || r11_bearer_control() {
     pybz_proxy_stop redhat || return 1
     [[ $ok -eq 1 ]]
 }
+# run_bzr passes --json, so clap usage errors arrive as a structured error
+# envelope on stderr; match one exact line of its message, as grep -Fx would.
+r11_usage_error_is() {
+    [[ $BZR_EXIT -eq 2 ]] && jq --exit-status --arg expected "$1" \
+        '.error.type == "usage" and .error.exit_code == 2
+            and any(.error.message | split("\n")[]; . == $expected)' \
+        "$BZR_STDERR" >/dev/null 2>&1
+}
 declare -F r11_parser_gap >/dev/null || r11_parser_gap() {
     local kind="$1" expected
     case "$kind" in
@@ -255,16 +263,15 @@ declare -F r11_parser_gap >/dev/null || r11_parser_gap() {
             --api-key-env BZR_COMPARE_API_KEY --auth-method "$kind"
         expected="error: invalid value '$kind' for '--auth-method <AUTH_METHOD>': "
         expected+="invalid auth method '$kind': expected 'header', 'query_param', or 'query-param'"
-        [[ $BZR_EXIT -eq 2 ]] && grep -Fxq "$expected" "$BZR_STDERR"
+        r11_usage_error_is "$expected"
         ;;
     login)
         run_bzr auth login
-        [[ $BZR_EXIT -eq 2 ]] && grep -Fxq "error: unrecognized subcommand 'auth'" "$BZR_STDERR"
+        r11_usage_error_is "error: unrecognized subcommand 'auth'"
         ;;
     certificate)
         run_bzr --server-url "$BZ_URL" --server-tls-client-cert fixture.pem server info
-        [[ $BZR_EXIT -eq 2 ]] && grep -Fxq \
-            "error: unexpected argument '--server-tls-client-cert' found" "$BZR_STDERR"
+        r11_usage_error_is "error: unexpected argument '--server-tls-client-cert' found"
         ;;
     *) return 2 ;;
     esac
