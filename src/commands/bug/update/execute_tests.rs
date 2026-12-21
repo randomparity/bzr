@@ -747,3 +747,16 @@ async fn batch_error_details_positional_direct_failure() {
     assert!(data["failed"][0].get("step").is_none());
     assert!(!io.out_str().contains("synthetic_batch_fixture"));
 }
+
+#[test]
+fn environment_server_minor_warning_uses_selected_cache() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let config_path = config_with_server_version(&tmp, "5.0.6");
+    let ctx = ctx_with_config(&config_path).with_environment_server(Some("unknown".into()));
+    let mut io = CapturedIo::new();
+    warn_if_minor_update_unsupported(&ctx, true, &mut io.writers());
+    assert!(io.err_str().is_empty());
+    let selected = ctx.with_environment_server(Some("test".into()));
+    warn_if_minor_update_unsupported(&selected, true, &mut io.writers());
+    assert!(io.err_str().contains("5.0.6"));
+}

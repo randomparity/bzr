@@ -130,19 +130,47 @@ pub(super) fn handle_web(
 }
 
 /// Build the `show_bug.cgi?id=<ID>` URL for each ID against the active server's
-/// base URL. Pure local config read — no network, no auth. Uses the
-/// unvalidated config so opening a bug page never depends on credentials being
-/// set (here or on any other server entry); only the server's URL is needed.
+/// base URL, using inline input before reading a profile. Named selection reads
+/// unvalidated config so opening a page does not depend on configured credentials;
+/// only the server's URL is needed.
 fn resolve_bug_urls(ids: &[String], ctx: &CommandContext) -> Result<Vec<BugWebUrl>> {
-    let config = Config::read_unvalidated_at(ctx.config_path_override())?;
-    let (_name, srv) = config.resolve_server(ctx.server())?;
+    let config;
+    let inline_url;
+    let base = if let Some(inline) = ctx.inline_server() {
+        inline_url = parse_inline_web_base(&inline.url)?;
+        inline_url.as_str()
+    } else {
+        let selected_server = ctx.selected_server()?;
+        config = Config::read_unvalidated_at(ctx.config_path_override())?;
+        &config.resolve_server(selected_server)?.1.url
+    };
     Ok(ids
         .iter()
         .map(|id| BugWebUrl {
             id: id.clone(),
-            url: bug_web_url(&srv.url, id),
+            url: bug_web_url(base, id),
         })
         .collect())
+}
+
+fn parse_inline_web_base(base: &str) -> Result<url::Url> {
+    url::Url::parse(base)
+        .ok()
+        .filter(|url| {
+            (url.scheme() == "http" || url.scheme() == "https")
+                && url.host_str().is_some()
+                && url.query().is_none()
+                && url.fragment().is_none()
+        })
+        .ok_or_else(|| {
+            BzrError::input_field(
+                "invalid --server-url for bug view --web; provide an absolute HTTP(S) base URL \
+             with a host and no query or fragment"
+                    .into(),
+                "--server-url",
+                None,
+            )
+        })
 }
 
 /// Construct a bug's web page URL. Trailing slashes on `base` are trimmed so

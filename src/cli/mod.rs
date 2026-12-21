@@ -70,8 +70,9 @@ use crate::types::transport::ApiMode;
 ///
 /// Configuration lives in `~/.config/bzr/config.toml` and stores one
 /// or more named servers. Use `bzr config set-server` to add a server
-/// and `bzr config set-default` to pick the one used when `--server`
-/// is omitted. API keys can be stored inline, in an environment
+/// and `bzr config set-default` to pick the last fallback after explicit
+/// flags, saved-query or URL inference, and `BZR_SERVER`. API keys
+/// can be stored inline, in an environment
 /// variable, or in the OS keychain (`bzr config set-keyring`).
 ///
 /// Output defaults to a colored table at a TTY and to JSON when
@@ -107,7 +108,10 @@ use crate::types::transport::ApiMode;
     reason = "independent global on/off CLI switches (--json, --no-color, --quiet, --dry-run); a state machine does not model unrelated flags"
 )]
 pub struct Cli {
-    /// Server name from config (uses default if not set).
+    /// Server name from config [env: BZR_SERVER].
+    ///
+    /// Precedence: --server/--server-url, saved query or URL inference,
+    /// BZR_SERVER, configured default. Empty BZR_SERVER is ignored.
     #[arg(long, global = true)]
     pub server: Option<String>,
 
@@ -221,7 +225,7 @@ pub struct Cli {
     )]
     pub server_tls_pin_now: bool,
 
-    /// Output format: `table` (default at a TTY), `json`, or `ndjson`.
+    /// Output format: `table` (TTY default), `json`, or `ndjson` [env: BZR_OUTPUT].
     ///
     /// `ndjson` emits newline-delimited JSON — one compact value per line for
     /// list results (a single object, e.g. one bug or a result envelope, prints
@@ -239,7 +243,7 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub json: bool,
 
-    /// Use an alternate config file instead of the default.
+    /// Use an alternate config file instead of the default [env: BZR_CONFIG].
     ///
     /// A separate file isolates configuration reads and writes. If this path
     /// aliases the standard file and a credential helper runs, connection
@@ -291,7 +295,7 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub api: Option<ApiMode>,
 
-    /// Per-request timeout in seconds (default: 30).
+    /// Per-request timeout in seconds (default: 30) [env: BZR_TIMEOUT].
     ///
     /// Overrides the built-in request timeout for slow or distant servers.
     /// Takes precedence over the `BZR_TIMEOUT` environment variable. The

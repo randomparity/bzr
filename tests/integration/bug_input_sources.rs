@@ -28,7 +28,8 @@ async fn process(config: &Path, args: &[&str], input: Option<&[u8]>) -> Output {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true);
+        .kill_on_drop(true)
+        .env_remove("BZR_SERVER");
     let mut child = command.spawn().unwrap();
     let mut writer = child.stdin.take();
     if let Some(input) = input {

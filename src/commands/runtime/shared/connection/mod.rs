@@ -30,6 +30,26 @@ use tls_trust::{pin_current_cert_for_session, probe_cached_connection};
 /// offers an interactive TOFU (trust-on-first-use) prompt. When a pinned
 /// certificate has rotated, offers a rotation prompt.
 pub async fn connect_and_configure(command: &CommandContext) -> Result<BugzillaClient> {
+    connect_and_configure_with_target(command, |_, _| Ok(())).await
+}
+
+/// Observe the final trusted target before connection probes or client construction.
+pub(crate) async fn connect_and_configure_with_target<F>(
+    command: &CommandContext,
+    observe_target: F,
+) -> Result<BugzillaClient>
+where
+    F: FnOnce(&str, &str) -> Result<()>,
+{
+    let target = resolve_connect_target(command).await?;
+    observe_target(&target.ctx.url, &target.ctx.server_name)?;
+    connect_resolved_target(command, target).await
+}
+
+async fn connect_resolved_target(
+    command: &CommandContext,
+    target: ConnectTarget,
+) -> Result<BugzillaClient> {
     let ConnectTarget {
         ctx,
         mut tls_config,
@@ -37,7 +57,7 @@ pub async fn connect_and_configure(command: &CommandContext) -> Result<BugzillaC
         cached_auth,
         cached_mode,
         pin_current_cert,
-    } = resolve_connect_target(command).await?;
+    } = target;
 
     if let Some(command_name) = command.credential_requirement() {
         require_credentials_for_connection(&ctx, command_name)?;

@@ -61,6 +61,7 @@ impl Fixture {
     fn cli(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_bzr"));
         command
+            .env_remove("BZR_SERVER")
             .env_remove("BZR_CONFIG")
             .env_remove("BZR_NO_INPUT")
             .env("XDG_CONFIG_HOME", self.root.path());
@@ -628,6 +629,7 @@ async fn credential_command_legacy_alias_preserves_detection_write_destination()
     fs::hard_link(&standard, &alias).unwrap();
     let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"))
         .env("XDG_CONFIG_HOME", root.path())
+        .env_remove("BZR_SERVER")
         .env_remove("BZR_CONFIG")
         .env_remove("BZR_NO_INPUT")
         .arg("--config")
@@ -953,6 +955,7 @@ async fn credential_command_windows_future_cancellation() {
                 "credential_command_windows_future_cancellation",
                 "--nocapture",
             ])
+            .env_remove("BZR_SERVER")
             .env_remove("BZR_CONFIG")
             .env_remove("BZR_NO_INPUT")
             .env("XDG_CONFIG_HOME", fixture.root.path())
@@ -978,7 +981,11 @@ async fn cancel_lookup(marker: &Path) {
     let cli = Cli::try_parse_from(["bzr", "whoami"]).unwrap();
     let mut captured = CapturedIo::new();
     let mut writers = captured.writers();
-    let mut lookup = Box::pin(bzr::dispatch(&cli, OutputFormat::Json, &mut writers));
+    let mut lookup = Box::pin(bzr::test_helpers::dispatch(
+        &cli,
+        OutputFormat::Json,
+        &mut writers,
+    ));
     let deadline = std::time::Instant::now() + Duration::from_secs(8);
     while !marker.with_extension("heartbeat").exists() {
         assert!(
@@ -1101,6 +1108,7 @@ mod job_control {
         shell
             .args(["--exact", &name])
             .env(ROLE, "shell")
+            .env_remove("BZR_SERVER")
             .env_remove("BZR_CONFIG")
             .env_remove("BZR_NO_INPUT")
             .env("XDG_CONFIG_HOME", fixture.root.path());
@@ -1283,4 +1291,49 @@ mod job_control {
         assert!(status.success(), "{transcript}");
         transcript
     }
+}
+
+#[tokio::test]
+async fn environment_server_unbound_query_preserves_trusted_helper_selection() {
+    use std::io::Write;
+    let server = authenticated_server().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .and(header("X-BUGZILLA-API-KEY", "synthetic-key-950"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs": []})))
+        .mount(&server)
+        .await;
+    let fixture = Fixture::new();
+    fixture.config(&fixture.standard, &fixture.helper, "ok", &server.uri());
+    let config = fs::read_to_string(&fixture.standard).unwrap();
+    fs::write(
+        &fixture.standard,
+        config.replace("default_server = 'work'\n", ""),
+    )
+    .unwrap();
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&fixture.standard)
+        .unwrap()
+        .write_all(b"[queries.unbound]\nproduct=['A']\n")
+        .unwrap();
+    let output = tokio::process::Command::from(fixture.cli())
+        .env("BZR_SERVER", "work")
+        .args(["--api", "rest", "query", "run", "unbound", "--json"])
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(&fixture.marker).unwrap().lines().count(),
+        1
+    );
+    let saved: toml::Table =
+        toml::from_str(&fs::read_to_string(&fixture.standard).unwrap()).unwrap();
+    assert!(saved["queries"]["unbound"].get("server").is_none());
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("synthetic-key-950"));
 }

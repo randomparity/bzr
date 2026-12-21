@@ -127,17 +127,17 @@ async fn resolve_client_and_params(args: &SearchArgs, ctx: &CommandContext) -> R
     };
 
     let config = crate::config::Config::load_at(ctx.config_path_override())?;
-    let parsed = crate::commands::runtime::input::url_parser::parse_bugzilla_url(
-        url_str,
-        &config,
-        ctx.inline_server().map(|server| server.url.as_str()),
-    )?;
+    let parsed =
+        crate::commands::runtime::input::url_parser::parse_bugzilla_search_url(url_str, &config)?;
     let url_ctx = ctx.with_server_selection(
-        None,
         parsed.query.server.as_deref(),
         InferredServer::UrlHost(parsed.hostname.clone()),
     );
-    let client = crate::commands::runtime::shared::connect_and_configure(&url_ctx).await?;
+    let client = crate::commands::runtime::shared::connect_and_configure_with_target(
+        &url_ctx,
+        |base_url, name| warn_search_destination(&parsed.hostname, base_url, name, &url_ctx),
+    )
+    .await?;
     let save_info = resolve_save_info(
         args.save_as.as_ref(),
         parsed.suggested_name,
@@ -161,8 +161,39 @@ async fn resolve_client_and_params(args: &SearchArgs, ctx: &CommandContext) -> R
     Ok((client, params, save_info))
 }
 
-/// Handles bug search — builds its own client (unlike other handlers) because
-/// `--from-url` may resolve a different server from the URL hostname.
+fn warn_search_destination(
+    hostname: &str,
+    base_url: &str,
+    name: &str,
+    ctx: &CommandContext,
+) -> Result<()> {
+    let active_host = url::Url::parse(base_url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned));
+    if active_host.as_deref() == Some(hostname) {
+        return Ok(());
+    }
+    if ctx.inline_server().is_some() {
+        if let Some(active_host) = active_host {
+            tracing::warn!(
+                "URL hostname '{hostname}' does not match inline server hostname \
+                 '{active_host}'; using inline server"
+            );
+        }
+    } else if ctx.selected_server()?.is_none() {
+        tracing::warn!(
+            "URL hostname '{hostname}' does not match any configured server; using default server"
+        );
+    } else {
+        tracing::warn!(
+            "URL hostname '{hostname}' does not match selected server '{name}'; \
+             using selected server"
+        );
+    }
+    Ok(())
+}
+
+/// Handles bug search with its own client because `--from-url` may select a server.
 pub(super) async fn handle(
     args: &SearchArgs,
     ctx: &CommandContext,

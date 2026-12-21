@@ -259,6 +259,7 @@ async fn quiet_comment_add_posts_redirected_stdin_without_printing_result() {
     let body = root.path().join("body.txt");
     std::fs::write(&body, "quiet stdin").unwrap();
     let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"))
+        .env_remove("BZR_SERVER")
         .env_remove("no_proxy")
         .env("NO_PROXY", server.address().ip().to_string())
         .arg("--config")
@@ -1725,7 +1726,7 @@ async fn dispatch_cli_with_io(
         cli.output.unwrap_or(bzr::types::OutputFormat::Json)
     };
     let mut io = bzr::test_helpers::CapturedIo::new();
-    let result = bzr::dispatch(&cli, format, &mut io.writers()).await;
+    let result = bzr::test_helpers::dispatch(&cli, format, &mut io.writers()).await;
     (result, io.out_str().to_string(), io.err_str().to_string())
 }
 
@@ -2056,7 +2057,7 @@ async fn e2e_server_info_via_cli_args() {
 
 // ── Dispatch arm coverage: drives lib.rs::dispatch() for each remaining ──
 // Commands::* arm not exercised by the e2e_*_via_cli_args tests above.
-// Each test routes through bzr::dispatch() to ensure the match arm is hit.
+// Each test routes through bzr::test_helpers::dispatch() to ensure the match arm is hit.
 
 #[tokio::test]
 async fn e2e_comment_list_via_cli_args() {
@@ -2903,7 +2904,9 @@ async fn completion_bash_parses_and_dispatches() {
         .expect("completion bash should parse");
 
     let mut __io = bzr::test_helpers::CapturedIo::new();
-    let result = bzr::dispatch(&cli, bzr::types::OutputFormat::Table, &mut __io.writers()).await;
+    let result =
+        bzr::test_helpers::dispatch(&cli, bzr::types::OutputFormat::Table, &mut __io.writers())
+            .await;
     assert!(
         result.is_ok(),
         "completion dispatch should succeed: {result:?}"
@@ -3051,6 +3054,7 @@ async fn startup_process(
         .env("HOME", root.path())
         .env("XDG_CONFIG_HOME", root.path())
         .env_remove("BZR_OUTPUT")
+        .env_remove("BZR_SERVER")
         .env_remove("BZR_TIMEOUT")
         .env("RUST_LOG", "off");
     if let Some(format) = output_env {
@@ -3349,6 +3353,7 @@ fn web_machine_cli() {
             for quiet in [false, true] {
                 let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_bzr"));
                 command
+                    .env_remove("BZR_SERVER")
                     .env_remove("BZR_TIMEOUT")
                     .env("RUST_LOG", "off")
                     .arg("--config")
@@ -3715,6 +3720,7 @@ async fn validation_field_output(
     args: &[&str],
 ) -> std::process::Output {
     tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"))
+        .env_remove("BZR_SERVER")
         .env_remove("BZR_TIMEOUT")
         .env_remove("BZR_OUTPUT")
         .env("RUST_LOG", "off")

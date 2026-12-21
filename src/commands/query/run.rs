@@ -43,7 +43,6 @@ pub(super) async fn handle(
         .ok_or_else(|| crate::commands::runtime::saved::missing("query", name))?;
 
     let run_ctx = ctx.with_server_selection(
-        None,
         saved.server.as_deref(),
         InferredServer::SavedQuery(name.clone()),
     );

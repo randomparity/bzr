@@ -60,6 +60,8 @@ FUNC_HOME_ORIG_SET="${HOME+x}"
 export XDG_CONFIG_HOME="$FUNC_CONFIG_DIR"
 # BZR_CONFIG takes precedence over XDG_CONFIG_HOME and may name a caller's config.
 unset BZR_CONFIG
+# Server selection must come from each phase rather than the caller's shell.
+unset BZR_SERVER
 # An inherited RUST_LOG overrides the verbosity flags used by tracing assertions.
 unset RUST_LOG
 # Ordinary interaction controls must not inherit an agent's input policy.

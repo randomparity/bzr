@@ -728,3 +728,13 @@ pub fn xmlrpc_bug_response(id: i64, summary: &str) -> String {
 #[cfg(test)]
 #[path = "test_helpers_tests.rs"]
 mod tests;
+
+/// Dispatch with no ambient server fallback, retaining the production dispatch path.
+/// Environment-selection tests should invoke the binary in an isolated child instead.
+pub async fn dispatch(
+    cli: &crate::cli::Cli,
+    format: crate::types::OutputFormat,
+    w: &mut crate::output::writers::Writers<'_>,
+) -> std::result::Result<(), crate::error::DispatchError> {
+    crate::dispatch_with_environment_server(cli, format, w, None).await
+}

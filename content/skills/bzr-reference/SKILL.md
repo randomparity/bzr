@@ -50,6 +50,15 @@ bzr config set-server my-bz --url https://bugzilla.example.com --api-key-env BZR
 bzr whoami --json
 ```
 
+Server selection uses explicit `--server` or `--server-url` first, then a saved
+query's server or URL hostname inference, then `BZR_SERVER`, then the configured
+default. For example, `BZR_SERVER=public-bz bzr bug list --json` uses that named
+profile unless a higher-priority source selects another. Empty `BZR_SERVER` is
+absent; a selected non-Unicode value exits 7. Unknown names keep the config error.
+Commands that select no server do not validate this fallback. Help documents
+`BZR_SERVER`, `BZR_OUTPUT`, `BZR_CONFIG` and `BZR_TIMEOUT`; their explicit flags
+retain precedence. Local `bug view --web` honors inline URL without a profile.
+
 For one-off runs, skip config entirely with `--server-url <url>`. It also works
 without `--server-api-key-env` for public read-only commands:
 

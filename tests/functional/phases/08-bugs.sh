@@ -937,3 +937,148 @@ for _WEB_SERVER in test public; do
   done
 done
 if [[ $_WEB_MACHINE_OK -eq 1 ]]; then test_pass; fi
+
+# Selection fixtures are credentialless and deliberately avoid duplicate hostnames.
+_ENV_CONFIG="$FUNC_CONFIG_DIR/environment-server.toml"
+_ENV_UNMATCHED_URL='https://unmatched.example.test/buglist.cgi?product=FuncTestProd&limit=1'
+_ENV_SELECTED_OK=1
+test_begin "server-environment-selection" "environment selection, inference and explicit overrides"
+for _ENV_DEFAULT in none decoy; do
+  : >"$_ENV_CONFIG"
+  if [[ $_ENV_DEFAULT == decoy ]]; then printf 'default_server="decoy"\n' >"$_ENV_CONFIG"; fi
+  cat >>"$_ENV_CONFIG" <<EOF_ENV
+[servers.decoy]
+url="http://127.0.0.2:1"
+api_mode="rest"
+[servers.work]
+url="$BZ_URL"
+api_mode="rest"
+[queries.bound]
+server="work"
+product=["FuncTestProd"]
+limit=1
+[queries.unbound]
+product=["FuncTestProd"]
+limit=1
+EOF_ENV
+  BZR_SERVER=work run_bzr --config "$_ENV_CONFIG" bug list --product FuncTestProd --limit 1
+  if ! assert_success; then _ENV_SELECTED_OK=0; fi
+  BZR_SERVER=work run_bzr --config "$_ENV_CONFIG" query run unbound
+  if ! assert_success; then _ENV_SELECTED_OK=0; fi
+  for _ENV_FALLBACK in unknown $'\xff'; do
+    BZR_SERVER="$_ENV_FALLBACK" run_bzr --config "$_ENV_CONFIG" query run bound
+    if ! assert_success; then _ENV_SELECTED_OK=0; fi
+    BZR_SERVER="$_ENV_FALLBACK" run_bzr --config "$_ENV_CONFIG" bug search \
+      --from-url "$BZ_URL/buglist.cgi?product=FuncTestProd&limit=1"
+    if ! assert_success || ! assert_stderr_not_contains "does not match"; then
+      _ENV_SELECTED_OK=0
+    fi
+    BZR_SERVER="$_ENV_FALLBACK" run_bzr --config "$_ENV_CONFIG" --server work \
+      bug search --from-url "$_ENV_UNMATCHED_URL"
+    if ! assert_success || ! assert_stderr_contains "unmatched.example.test" ||
+      ! assert_stderr_contains "selected server 'work'" ||
+      ! assert_stderr_not_contains "using default server"; then
+      _ENV_SELECTED_OK=0
+    fi
+    BZR_SERVER="$_ENV_FALLBACK" run_bzr --config "$_ENV_CONFIG" --server-url "$BZ_URL" \
+      --api rest bug search --from-url "$_ENV_UNMATCHED_URL"
+    if ! assert_success || ! assert_stderr_contains "unmatched.example.test" ||
+      ! assert_stderr_contains "using inline server" ||
+      ! assert_stderr_not_contains "using default server"; then
+      _ENV_SELECTED_OK=0
+    fi
+  done
+  BZR_SERVER=work run_bzr --config "$_ENV_CONFIG" bug search --from-url "$_ENV_UNMATCHED_URL"
+  if ! assert_success || ! assert_stderr_contains "unmatched.example.test" ||
+    ! assert_stderr_contains "selected server 'work'" ||
+    ! assert_stderr_not_contains "using default server"; then
+    _ENV_SELECTED_OK=0
+  fi
+  BZR_SERVER=unknown run_bzr --config "$_ENV_CONFIG" bug list --limit 1
+  if ! assert_exit_code 3; then _ENV_SELECTED_OK=0; fi
+  BZR_SERVER=$'\xff' run_bzr --config "$_ENV_CONFIG" bug view --web "$BUG1"
+  if ! assert_exit_code 7 || ! assert_stderr_contains BZR_SERVER; then _ENV_SELECTED_OK=0; fi
+  BZR_SERVER='' run_bzr --config "$_ENV_CONFIG" bug view --web "$BUG1"
+  if [[ $_ENV_DEFAULT == decoy ]]; then
+    if ! assert_success ||
+      ! assert_json '.[0].url' "http://127.0.0.2:1/show_bug.cgi?id=$BUG1"; then
+      _ENV_SELECTED_OK=0
+    fi
+  elif ! assert_exit_code 3; then _ENV_SELECTED_OK=0; fi
+done
+if [[ $_ENV_SELECTED_OK -eq 1 ]]; then test_pass; fi
+
+test_begin "server-inline-web-profile-bypass" "inline web bypasses profile and environment"
+_ENV_WEB_CONFIG="$FUNC_CONFIG_DIR/inline-web-missing.toml"
+_ENV_WEB_OK=1
+for _ENV_PROFILE in missing broken; do
+  if [[ $_ENV_PROFILE == broken ]]; then printf '[broken\n' >"$_ENV_WEB_CONFIG"; fi
+  BZR_SERVER=unknown run_bzr --config "$_ENV_WEB_CONFIG" --server-url "$BZ_URL" \
+    --server-api-key-env ABSENT_WEB_KEY bug view --web 'alias&value' "$BUG1" 'alias&value'
+  if ! assert_success || ! assert_json '.[0].url' "$BZ_URL/show_bug.cgi?id=alias%26value" ||
+    ! assert_json '.[1].id' "$BUG1" || ! assert_json '.[2].id' 'alias&value'; then
+    _ENV_WEB_OK=0
+  fi
+  if [[ $_ENV_PROFILE == missing && -e $_ENV_WEB_CONFIG ]]; then
+    test_fail "inline web created a profile"
+    _ENV_WEB_OK=0
+  fi
+done
+if [[ $_ENV_WEB_OK -eq 1 ]]; then test_pass; fi
+
+test_begin "server-inline-web-base-validation" "inline web validates bases and preserves subpaths"
+_ENV_BASE_OK=1
+for _ENV_BAD_BASE in "$BZ_URL?x=1" "$BZ_URL#home" relative 'file:///synthetic' 'https://'; do
+  run_bzr --config "$FUNC_CONFIG_DIR/web-base-missing.toml" --server-url "$_ENV_BAD_BASE" \
+    bug view --web "$BUG1"
+  if ! assert_exit_code 7 || ! assert_stderr_contains "base URL"; then _ENV_BASE_OK=0; fi
+done
+run_bzr --config "$FUNC_CONFIG_DIR/web-base-missing.toml" --server-url "$BZ_URL/bugzilla/" \
+  --server-api-key-env ABSENT_WEB_KEY bug view --web 'alias&value' "$BUG1" 'alias&value'
+if ! assert_success ||
+  ! assert_json '.[0].url' "$BZ_URL/bugzilla/show_bug.cgi?id=alias%26value" ||
+  ! assert_json '.[1].id' "$BUG1" || ! assert_json '.[2].id' 'alias&value'; then
+  _ENV_BASE_OK=0
+fi
+for _ENV_WEB_BASE in "$BZ_URL " $'\t'"$BZ_URL"$'\n'; do
+  run_bzr --config "$FUNC_CONFIG_DIR/web-base-missing.toml" --server-url "$_ENV_WEB_BASE" \
+    bug view --web 'alias%2Fvalue'
+  if ! assert_success ||
+    ! assert_json '.[0].url' "$BZ_URL/show_bug.cgi?id=alias%252Fvalue"; then _ENV_BASE_OK=0; fi
+done
+run_bzr --config "$FUNC_CONFIG_DIR/web-base-missing.toml" \
+  --server-url 'HTTP://INLINE.EXAMPLE.TEST:80/bug%20zilla/' bug view --web 'alias%2Fvalue'
+if ! assert_success ||
+  ! assert_json '.[0].url' 'http://inline.example.test/bug%20zilla/show_bug.cgi?id=alias%252Fvalue'; then
+  _ENV_BASE_OK=0
+fi
+if [[ $_ENV_BASE_OK -eq 1 ]]; then test_pass; fi
+
+test_begin "server-warning-before-connection" "URL mismatch survives failed connection setup"
+_ENV_WARNING_OK=1
+_ENV_BAD_CA="$FUNC_CONFIG_DIR/ca-directory"
+mkdir "$_ENV_BAD_CA"
+run_bzr --config "$FUNC_CONFIG_DIR/warning-inline-missing.toml" --server-url "$BZ_URL" \
+  --server-tls-ca-cert "$_ENV_BAD_CA" bug search --from-url "$_ENV_UNMATCHED_URL"
+if ! assert_failure || ! assert_stderr_contains "using inline server" ||
+  ! assert_stderr_contains "failed to read CA certificate file"; then _ENV_WARNING_OK=0; fi
+cat >"$FUNC_CONFIG_DIR/warning-default.toml" <<EOF_WARNING
+default_server="work"
+[servers.work]
+url="$BZ_URL"
+tls_ca_cert="$_ENV_BAD_CA"
+EOF_WARNING
+BZR_SERVER='' run_bzr --config "$FUNC_CONFIG_DIR/warning-default.toml" bug search \
+  --from-url "$_ENV_UNMATCHED_URL"
+if ! assert_failure || ! assert_stderr_contains "using default server" ||
+  ! assert_stderr_contains "failed to read CA certificate file"; then _ENV_WARNING_OK=0; fi
+if [[ $_ENV_WARNING_OK -eq 1 ]]; then test_pass; fi
+
+test_begin "server-environment-serverless" "malformed fallback does not reject serverless commands"
+BZR_SERVER=$'\xff' run_bzr --config "$_ENV_CONFIG" schema bug
+if assert_success; then test_pass; fi
+
+test_begin "server-environment-help" "root help exposes environment settings"
+run_bzr_raw --help
+if assert_success && assert_stdout_contains BZR_SERVER && assert_stdout_contains BZR_OUTPUT &&
+  assert_stdout_contains BZR_CONFIG && assert_stdout_contains BZR_TIMEOUT; then test_pass; fi

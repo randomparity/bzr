@@ -931,7 +931,7 @@ async fn mutation_data(config: &std::path::Path, args: &[&str]) -> Value {
     )
     .unwrap();
     let mut io = CapturedIo::new();
-    crate::dispatch(&cli, crate::types::OutputFormat::Json, &mut io.writers())
+    crate::test_helpers::dispatch(&cli, crate::types::OutputFormat::Json, &mut io.writers())
         .await
         .unwrap();
     crate::test_helpers::json_envelope_data(io.out_str())

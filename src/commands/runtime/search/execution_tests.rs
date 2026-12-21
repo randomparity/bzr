@@ -49,7 +49,7 @@ async fn saved_url_query_replays_with_the_destination_hostname_mapping() {
         ])
         .unwrap();
         let mut io = CapturedIo::new();
-        crate::dispatch(&cli, OutputFormat::Json, &mut io.writers())
+        crate::test_helpers::dispatch(&cli, OutputFormat::Json, &mut io.writers())
             .await
             .unwrap();
     }

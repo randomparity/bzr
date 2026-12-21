@@ -92,6 +92,15 @@ Set it as default if you have more than one:
 bzr config set-default my-bz
 ```
 
+Server selection uses explicit `--server` or `--server-url` first, then a saved
+query's server or URL hostname inference, then `BZR_SERVER`, then the configured
+default. For example, `BZR_SERVER=public-bz bzr bug list --json` uses that named
+profile unless a higher-priority source selects another. Empty `BZR_SERVER` is
+absent; a selected non-Unicode value exits 7. Unknown names keep the config error.
+Commands that select no server do not validate this fallback. Help documents
+`BZR_SERVER`, `BZR_OUTPUT`, `BZR_CONFIG` and `BZR_TIMEOUT`; their explicit flags
+retain precedence. Local `bug view --web` honors inline URL without a profile.
+
 ## Stateless: no config file at all
 
 For CI or agents, skip config entirely and define the server inline per

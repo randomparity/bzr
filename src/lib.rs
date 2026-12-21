@@ -111,8 +111,7 @@ pub mod fuzz {
              api_key = \"dummy\"\n",
         )
         .expect("static fuzz config is always valid");
-        let _ =
-            crate::commands::runtime::input::url_parser::parse_bugzilla_url(data, &config, None);
+        let _ = crate::commands::runtime::input::url_parser::parse_bugzilla_url(data, &config);
     }
 
     /// Drive XML-RPC response parsing on arbitrary strings.
@@ -139,20 +138,33 @@ pub async fn dispatch(
     format: types::OutputFormat,
     w: &mut output::writers::Writers<'_>,
 ) -> std::result::Result<(), error::DispatchError> {
+    dispatch_with_environment_server(cli, format, w, std::env::var_os("BZR_SERVER")).await
+}
+
+async fn dispatch_with_environment_server(
+    cli: &cli::Cli,
+    format: types::OutputFormat,
+    w: &mut output::writers::Writers<'_>,
+    environment_server: Option<std::ffi::OsString>,
+) -> std::result::Result<(), error::DispatchError> {
     let _redaction = bugzilla_auth::DispatchRedactionGuard::new();
-    dispatch_command(cli, format, w).await.map_err(|error| {
-        error::DispatchError::from_operation(error, error::recovery::is_replay_safe(cli))
-    })
+    dispatch_command(cli, format, w, environment_server)
+        .await
+        .map_err(|error| {
+            error::DispatchError::from_operation(error, error::recovery::is_replay_safe(cli))
+        })
 }
 
 async fn dispatch_command(
     cli: &cli::Cli,
     format: types::OutputFormat,
     w: &mut output::writers::Writers<'_>,
+    environment_server: Option<std::ffi::OsString>,
 ) -> error::Result<()> {
     let capabilities = command_capabilities(&cli.command);
     ensure_dispatch_allowed(cli, capabilities)?;
-    let ctx = build_command_context(cli, format, capabilities)?;
+    let ctx = build_command_context(cli, format, capabilities)?
+        .with_environment_server(environment_server);
 
     let result = match &cli.command {
         cli::Commands::Auth { action } => commands::auth::execute(action, &ctx, w).await,
