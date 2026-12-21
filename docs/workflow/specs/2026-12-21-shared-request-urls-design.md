@@ -4,7 +4,7 @@
 
 Issue #1426, child of #1425, requires shared Rust URL operations for request construction
 while preserving wire behavior. Frozen authority is the complete WORK:SCOPE at
-https://github.com/randomparity/bzr/issues/1426#issuecomment-7927185656.
+https://github.com/randomparity/bzr/issues/1426#issuecomment-7928625526.
 D195: "Approve the library design with one fallback". The approved separator-before-parse
 variant was checked against 186 base/suffix comparisons without differences.
 
@@ -34,6 +34,10 @@ REST client URL assembly, auth whoami/valid_login/user probes and version discov
 and XML-RPC send_call delegate to this owner. Resource callers import encoding there.
 Remove the old client-local encoder and per-consumer endpoint concatenation.
 Keep base-string storage, auth placement, query building, retries and fallback policy.
+D196: "Expand the checker to the shared module". Include src/server_url.rs in the
+existing diagnostic scanner, preserving its current roots. Update its synthetic fixture,
+add positive/negative coverage, move the unchanged classified validation expression and
+document the new root. This preserves diagnostic coverage after the owner moves.
 See ADR0231 and the production consumer inventory for bounded sibling ownership.
 
 ## Success
@@ -50,7 +54,7 @@ Inventory records production consumers and exceptions, including embedded consum
 - Actors and deployments: local operators and CI run the CLI or in-crate/test-helper clients
   against configured Bugzilla REST/XML-RPC servers; local synthetic HTTP fixtures.
 - Invariants/assets: request destinations, identifier meaning, credential placement,
-  constructor/error timing and endpoint-bound discovery/TLS metadata.
+  constructor/error timing, diagnostic conformance and endpoint-bound discovery/TLS metadata.
 - Accepted failure classes: existing invalid/non-HTTP and query/fragment behavior
   remains unchanged under the approved fallback, rather than becoming newly supported.
 - Covered elsewhere: profile/endpoint/import/web policy #1427; redirects/diagnostics
@@ -63,7 +67,8 @@ Inventory records production consumers and exceptions, including embedded consum
 - Actors: local operator controls bases/identifiers; configured remote server answers.
 - Controls: preserve exact identifier escaping and validation, existing reqwest request
   parsing, auth query/header/body placement and existing TLS/redirect policy. No new
-  secret diagnostics; tests use synthetic values and observe only local fixtures.
+  secret diagnostics; the diagnostic gate covers the moved validation site. Tests use
+  synthetic values and observe only local fixtures.
 - Out of scope: discovering/probing third-party weaknesses, changing trust policy or
   credential routing, and accessing real keychains; sibling owners above retain policy.
 

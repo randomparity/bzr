@@ -174,6 +174,23 @@ test_begin "inline-credentialless-server-info" "inline credentialless server inf
 run_bzr_raw --json --server-url "$BZ_URL" server info
 if assert_success && assert_json_exists '.version'; then test_pass; fi
 
+test_begin "request-url-rest-trailing-slashes" "REST preserves trailing slash bases"
+run_bzr_raw --json --server-url "$BZ_URL///" --api rest server info
+if assert_success && assert_json_exists '.version'; then test_pass; fi
+
+test_begin "request-url-xmlrpc-trailing-slashes" "XML-RPC preserves trailing slash bases"
+run_bzr_raw --json --server-url "$BZ_URL///" --api xmlrpc server info
+if assert_success && assert_json_exists '.extensions'; then test_pass; fi
+
+test_begin "request-url-anonymous-discovery" "anonymous discovery preserves trailing slash bases"
+run_bzr_raw --json --server-url "$BZ_URL/" server info
+if assert_success && assert_json_exists '.version'; then test_pass; fi
+
+test_begin "request-url-auth-discovery" "auth discovery preserves trailing slash bases"
+BZR_FUNC_REQUEST_URL_KEY="$API_KEY" run_bzr_raw --json --server-url "$BZ_URL/" \
+  --server-api-key-env BZR_FUNC_REQUEST_URL_KEY --server-email "$ADMIN_EMAIL" server info
+if assert_success && assert_json_exists '.version'; then test_pass; fi
+
 test_begin "inline-client-url" "client debug log hides server URL userinfo"
 _SA_LOG_URL="http://marker-user@127.0.0.1:${BZ_PORT}"
 RUST_LOG=bzr=debug run_bzr_raw --json --server-url "$_SA_LOG_URL" server info

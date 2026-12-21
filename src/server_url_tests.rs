@@ -1,0 +1,367 @@
+#![expect(clippy::unwrap_used)]
+
+use super::{encode_path, encode_rest_identifier, rest, xmlrpc};
+use serde::Deserialize;
+use url::Url;
+
+#[derive(Deserialize)]
+struct Cases {
+    bases: Vec<BaseCase>,
+    identifiers: Vec<IdentifierCase>,
+}
+
+#[derive(Deserialize)]
+struct BaseCase {
+    base: String,
+    rest: Option<String>,
+    xmlrpc: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct IdentifierCase {
+    raw: String,
+    encoded: String,
+    valid_rest_identifier: bool,
+}
+
+fn cases() -> Cases {
+    serde_json::from_str(include_str!("../tests/fixtures/server_urls.json")).unwrap()
+}
+
+#[test]
+fn server_url_shared_bases_preserve_legacy_request_destinations() {
+    for case in cases().bases {
+        assert_eq!(
+            Url::parse(&rest(&case.base, "bug")).ok().map(String::from),
+            case.rest,
+            "REST base {:?}",
+            case.base
+        );
+        assert_eq!(
+            Url::parse(&xmlrpc(&case.base)).ok().map(String::from),
+            case.xmlrpc,
+            "XML-RPC base {:?}",
+            case.base
+        );
+    }
+}
+
+#[test]
+fn server_url_shared_identifiers_preserve_exact_escaping_and_errors() {
+    for case in cases().identifiers {
+        assert_eq!(encode_path(&case.raw), case.encoded);
+        let result = encode_rest_identifier(&case.raw, "product");
+        if case.valid_rest_identifier {
+            assert_eq!(result.unwrap(), case.encoded);
+        } else {
+            let error = result.unwrap_err();
+            assert_eq!(error.exit_code(), 7);
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "product identifier {:?} cannot be used in a REST path. \
+                     Supply a different identifier.",
+                    case.raw
+                )
+            );
+        }
+    }
+}
+
+#[test]
+fn server_url_prepared_base_matches_legacy_for_operation_suffixes() {
+    for case in cases().bases {
+        for path in [
+            "bug",
+            "bug/",
+            "product/a%252Fb",
+            "field/bug/%2E",
+            "bug/%2E%2E",
+        ] {
+            let legacy = format!("{}/rest/{path}", case.base.trim_end_matches('/'));
+            assert_eq!(Url::parse(&rest(&case.base, path)), Url::parse(&legacy));
+        }
+    }
+}
+
+#[test]
+fn server_url_fallback_retains_exact_unusual_input_spelling() {
+    for base in [
+        "not a URL",
+        "ftp://EXAMPLE.test/bz",
+        "https://EXAMPLE.test/bz?x=1",
+        "https://EXAMPLE.test/bz#fragment",
+        "https://EXAMPLE.test:8443 ",
+    ] {
+        assert_eq!(rest(base, "bug"), format!("{base}/rest/bug"));
+        assert_eq!(xmlrpc(base), format!("{base}/xmlrpc.cgi"));
+    }
+}
+
+#[tokio::test]
+async fn server_url_rest_and_xmlrpc_received_paths_preserve_installations_and_identifiers() {
+    use crate::client::test_helpers::{test_client, test_http_client};
+    use crate::types::product::UpdateProductParams;
+    use crate::xmlrpc::protocol::XmlRpcClient;
+    use wiremock::{matchers::any, Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(any())
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .mount(&server)
+        .await;
+    for suffix in [
+        "",
+        "/",
+        "/bz",
+        "/bz/",
+        "/bz///",
+        "/bz%20one/",
+        "/bz ",
+        "/bz\\",
+        "/bz/.",
+        "/bz/..",
+    ] {
+        let base = format!("{}{suffix}", server.uri());
+        test_client(&base)
+            .update_product("raw/a%2Fb-_.~", &UpdateProductParams::default())
+            .await
+            .unwrap();
+        XmlRpcClient::new(test_http_client(), &base, Some("synthetic-xmlrpc-key"))
+            .send_call("Bugzilla.version", std::collections::BTreeMap::new(), false)
+            .await
+            .unwrap();
+        let requests = server.received_requests().await.unwrap();
+        let rest_request = &requests[requests.len() - 2];
+        let xmlrpc_request = &requests[requests.len() - 1];
+        let expected_rest = Url::parse(&format!(
+            "{}/rest/product/raw%2Fa%252Fb%2D%5F%2E%7E",
+            base.trim_end_matches('/')
+        ))
+        .unwrap();
+        let expected_xmlrpc =
+            Url::parse(&format!("{}/xmlrpc.cgi", base.trim_end_matches('/'))).unwrap();
+        assert_eq!(rest_request.url.path(), expected_rest.path(), "{base:?}");
+        assert_eq!(
+            xmlrpc_request.url.path(),
+            expected_xmlrpc.path(),
+            "{base:?}"
+        );
+        assert_eq!(rest_request.method, "PUT");
+        assert_eq!(xmlrpc_request.method, "POST");
+        assert_eq!(rest_request.headers["x-bugzilla-api-key"], "test-key");
+        let body = String::from_utf8(xmlrpc_request.body.clone()).unwrap();
+        assert!(body.contains("<name>Bugzilla_api_key</name>"));
+        assert!(body.contains("synthetic-xmlrpc-key"));
+    }
+}
+
+#[tokio::test]
+async fn server_url_rest_query_values_and_fallback_received_destinations_stay_unchanged() {
+    use crate::client::test_helpers::test_client_query_param;
+    use wiremock::{matchers::any, Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(any())
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"version": "5.3"})),
+        )
+        .mount(&server)
+        .await;
+    for suffix in ["/bz%20one///", "/bz?existing=a%2Fb", "/bz#fragment"] {
+        let base = format!("{}{suffix}", server.uri());
+        let result = test_client_query_param(&base)
+            .server_version()
+            .await
+            .unwrap();
+        assert_eq!(result.version, "5.3");
+        let mut expected =
+            Url::parse(&format!("{}/rest/version", base.trim_end_matches('/'))).unwrap();
+        expected.set_fragment(None);
+        expected
+            .query_pairs_mut()
+            .append_pair("Bugzilla_api_key", "test-key");
+        let requests = server.received_requests().await.unwrap();
+        let request = requests.last().unwrap();
+        assert_eq!(request.url.path(), expected.path(), "{base:?}");
+        assert_eq!(request.url.query(), expected.query(), "{base:?}");
+    }
+}
+
+#[tokio::test]
+async fn server_url_anonymous_discovery_and_invalid_direct_sends_keep_error_timing() {
+    use crate::client::auth::detect_server_settings_without_auth;
+    use crate::client::test_helpers::{test_client_anon, test_http_client};
+    use crate::types::transport::ApiMode;
+    use crate::xmlrpc::protocol::XmlRpcClient;
+
+    for base in [
+        "not a URL",
+        "ftp://EXAMPLE.test/bz",
+        "https://example.test:8443 ",
+    ] {
+        // Constructors still accept the configured spelling; errors arise at the send boundary.
+        let client = test_client_anon(base);
+        let error = client.server_version().await.unwrap_err();
+        assert_eq!(error.exit_code(), 5);
+        assert_eq!(error.error_type(), "http");
+        let client = XmlRpcClient::new(test_http_client(), base, None);
+        let error = client
+            .send_call("Bugzilla.version", std::collections::BTreeMap::new(), false)
+            .await
+            .unwrap_err();
+        assert_eq!(error.exit_code(), 5);
+        assert_eq!(error.error_type(), "http");
+        let detected = detect_server_settings_without_auth(
+            base,
+            &crate::tls::TlsConfig::default(),
+            crate::http::REQUEST_TIMEOUT,
+        )
+        .await
+        .unwrap();
+        assert_eq!(detected.server_version, None);
+        assert_eq!(detected.api_mode, ApiMode::XmlRpc);
+    }
+}
+
+#[tokio::test]
+async fn server_url_whoami_and_version_probes_preserve_installation_paths() {
+    use crate::client::auth::{detect_server_settings, detect_server_settings_without_auth};
+    use crate::types::transport::AuthMethod;
+    use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(path("/bz%20one/rest/whoami"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": 1})))
+        .mount(&server)
+        .await;
+    Mock::given(path("/bz%20one/rest/version"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"version": "5.3"})),
+        )
+        .mount(&server)
+        .await;
+    let base = format!("{}/bz%20one///", server.uri());
+    let tls = crate::tls::TlsConfig::default();
+    let detected = detect_server_settings(
+        &base,
+        "synthetic-probe-key",
+        None,
+        &tls,
+        crate::http::REQUEST_TIMEOUT,
+    )
+    .await
+    .unwrap();
+    assert_eq!(detected.auth_method, Some(AuthMethod::Header));
+    assert_eq!(detected.server_version.as_deref(), Some("5.3"));
+    let anonymous = detect_server_settings_without_auth(&base, &tls, crate::http::REQUEST_TIMEOUT)
+        .await
+        .unwrap();
+    assert_eq!(anonymous.server_version.as_deref(), Some("5.3"));
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[0].url.path(), "/bz%20one/rest/whoami");
+    assert_eq!(requests[1].url.path(), "/bz%20one/rest/version");
+    assert_eq!(requests[2].url.path(), "/bz%20one/rest/version");
+    assert_eq!(
+        requests[0].headers["x-bugzilla-api-key"],
+        "synthetic-probe-key"
+    );
+    assert!(requests[2].headers.get("x-bugzilla-api-key").is_none());
+    assert!(requests[2].url.query().is_none());
+}
+
+#[tokio::test]
+async fn server_url_valid_login_user_probes_and_current_proof_keep_paths_and_queries() {
+    use crate::client::{auth::detect_server_settings, BugzillaClient, BugzillaClientConfig};
+    use crate::types::transport::{ApiMode, AuthMethod};
+    use wiremock::{matchers::path, Mock, MockServer, Request, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(path("/bz/rest/whoami"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(path("/bz/rest/valid_login"))
+        .respond_with(|request: &Request| {
+            let has_query_key = request
+                .url
+                .query_pairs()
+                .any(|(name, value)| name == "Bugzilla_api_key" && value == "synthetic-key");
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"result": has_query_key}))
+        })
+        .mount(&server)
+        .await;
+    Mock::given(path("/bz/rest/user"))
+        .respond_with(|request: &Request| {
+            let authenticated = request.headers.contains_key("x-bugzilla-api-key")
+                || request
+                    .url
+                    .query_pairs()
+                    .any(|(name, _)| name == "Bugzilla_api_key");
+            let users = if authenticated {
+                vec!["synthetic-user"]
+            } else {
+                vec![]
+            };
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"users": users}))
+        })
+        .mount(&server)
+        .await;
+    Mock::given(path("/bz/rest/version"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"version": "5.2"})),
+        )
+        .mount(&server)
+        .await;
+    let base = format!("{}/bz///", server.uri());
+    let login = "synthetic+login/a%2F ü";
+    let tls = crate::tls::TlsConfig::default();
+    let detected = detect_server_settings(
+        &base,
+        "synthetic-key",
+        Some(login),
+        &tls,
+        crate::http::REQUEST_TIMEOUT,
+    )
+    .await
+    .unwrap();
+    assert_eq!(detected.auth_method, Some(AuthMethod::Header));
+    let client = BugzillaClient::new(BugzillaClientConfig {
+        base_url: &base,
+        credential: Some("synthetic-key"),
+        token: None,
+        auth_method: Some(AuthMethod::QueryParam),
+        api_mode: ApiMode::Rest,
+        email_hint: Some(login),
+        server_name: "synthetic",
+        tls_config: &tls,
+        request_timeout: crate::http::REQUEST_TIMEOUT,
+        retry_max: 0,
+    })
+    .unwrap();
+    client.prove_current_credentials().await.unwrap();
+    let requests = server.received_requests().await.unwrap();
+    let login_requests: Vec<_> = requests
+        .iter()
+        .filter(|request| request.url.path() == "/bz/rest/valid_login")
+        .collect();
+    assert_eq!(login_requests.len(), 3);
+    for request in login_requests {
+        assert!(request
+            .url
+            .query_pairs()
+            .any(|(name, value)| name == "login" && value == login));
+    }
+    let users: Vec<_> = requests
+        .iter()
+        .filter(|request| request.url.path() == "/bz/rest/user")
+        .collect();
+    assert_eq!(users.len(), 4);
+    for request in users {
+        assert!(request
+            .url
+            .query_pairs()
+            .any(|(name, value)| name == "names" && value == login));
+    }
+}

@@ -100,7 +100,7 @@ impl XmlRpcClient {
         }
 
         let body = build_request(method, params);
-        let url = format!("{}/xmlrpc.cgi", self.base_url);
+        let url = crate::server_url::xmlrpc(&self.base_url);
         tracing::debug!(method, "XML-RPC call");
 
         let request = self

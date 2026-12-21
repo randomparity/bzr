@@ -49,7 +49,7 @@ pub(super) async fn detect_whoami_auth(
     key_header: &HeaderValue,
     limit_bytes: u64,
 ) -> WhoamiOutcome {
-    let url = format!("{base}/rest/whoami");
+    let url = crate::server_url::rest(base, "whoami");
     let mut malformed_response = None;
 
     // Probe: header-based auth

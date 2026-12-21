@@ -1,7 +1,8 @@
 use serde::Deserialize;
 
-use crate::client::{encode_rest_identifier, BugzillaClient};
+use crate::client::BugzillaClient;
 use crate::error::{BzrError, Result};
+use crate::server_url::encode_rest_identifier;
 use crate::types::classification::Classification;
 
 #[derive(Deserialize)]

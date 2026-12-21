@@ -20,6 +20,8 @@ Keep one fallback returning the existing request string for invalid prepared URL
 non-HTTP(S) URLs and query/fragment-bearing bases. Errors still arise from reqwest at
 the existing request boundary. D195 explicitly authorizes this compatibility branch.
 Keep the existing percent-encoding escape set and invalid-identifier errors.
+D196 extends the diagnostic checker to src/server_url.rs, retaining existing roots
+and moving only the unchanged reviewed validation-expression classification.
 Hostname matching, endpoint identity and origin checks keep their separate owners.
 
 ## Consequences

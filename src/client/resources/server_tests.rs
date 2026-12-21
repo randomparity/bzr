@@ -1,12 +1,10 @@
 #![expect(clippy::unwrap_used, clippy::expect_used)]
 
+use crate::server_url::encode_path;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::client::{
-    encode_path,
-    test_helpers::{test_client, test_client_anon},
-};
+use crate::client::test_helpers::{test_client, test_client_anon};
 use tracing::instrument::WithSubscriber as _;
 
 /// Mock `/rest/version` returning the given version string.

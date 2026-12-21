@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::client::{encode_rest_identifier, BugzillaClient, UserDetailLevel, UserSearchResponse};
+use crate::client::{BugzillaClient, UserDetailLevel, UserSearchResponse};
 use crate::error::{BzrError, Result};
+use crate::server_url::encode_rest_identifier;
 use crate::types::transport::ApiMode;
 use crate::types::user::{BugzillaUser, CreateUserParams, UpdateUserParams, WhoamiResponse};
 

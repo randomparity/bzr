@@ -2,9 +2,10 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use crate::client::{encode_path, BugzillaClient};
+use crate::client::BugzillaClient;
 use crate::error::{BzrError, Result, BUGZILLA_INTERNAL_ERROR};
 use crate::http::XMLRPC_FALLBACK_TIMEOUT;
+use crate::server_url::encode_path;
 use crate::types::bug::{
     force_id_fields, Bug, BugLinksNode, CreateBugParams, HistoryEntry, NormalizedBugSearch,
     SearchParams, UpdateBugParams, LINKS_ID_CHUNK, LINKS_INCLUDE_FIELDS,

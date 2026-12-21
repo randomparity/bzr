@@ -83,8 +83,7 @@ async fn detect_version_and_mode_inner(
         version: String,
     }
 
-    let base = base_url.trim_end_matches('/');
-    let url = format!("{base}/rest/version");
+    let url = crate::server_url::rest(base_url, "version");
 
     let req = match auth {
         Some((api_key, auth_method)) => {

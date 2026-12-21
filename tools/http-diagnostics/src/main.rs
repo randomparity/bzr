@@ -304,7 +304,11 @@ fn discover(dir: &Path, result: &mut Vec<PathBuf>) -> std::io::Result<()> {
 }
 
 fn sources(root: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut files = vec![root.join("src/bugzilla_auth.rs"), root.join("src/http.rs")];
+    let mut files = vec![
+        root.join("src/bugzilla_auth.rs"),
+        root.join("src/http.rs"),
+        root.join("src/server_url.rs"),
+    ];
     for dir in ["src/client", "src/xmlrpc"] {
         discover(&root.join(dir), &mut files)
             .map_err(|error| format!("{dir}: {error}; restore covered directory"))?;

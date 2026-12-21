@@ -1,0 +1,221 @@
+{
+  "bases": [
+    {
+      "base": "https://example.test",
+      "rest": "https://example.test/rest/bug",
+      "xmlrpc": "https://example.test/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test/",
+      "rest": "https://example.test/rest/bug",
+      "xmlrpc": "https://example.test/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test///",
+      "rest": "https://example.test/rest/bug",
+      "xmlrpc": "https://example.test/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test:8443",
+      "rest": "https://example.test:8443/rest/bug",
+      "xmlrpc": "https://example.test:8443/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test:8443 ",
+      "rest": null,
+      "xmlrpc": null
+    },
+    {
+      "base": "https://example.test ",
+      "rest": null,
+      "xmlrpc": null
+    },
+    {
+      "base": "https://example.test:443 ",
+      "rest": null,
+      "xmlrpc": null
+    },
+    {
+      "base": "https://[::1]:8443 ",
+      "rest": null,
+      "xmlrpc": null
+    },
+    {
+      "base": "https://[::1]:8443/bz%20one/",
+      "rest": "https://[::1]:8443/bz%20one/rest/bug",
+      "xmlrpc": "https://[::1]:8443/bz%20one/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test/bz",
+      "rest": "https://example.test/bz/rest/bug",
+      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test/bz/",
+      "rest": "https://example.test/bz/rest/bug",
+      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test/bz///",
+      "rest": "https://example.test/bz/rest/bug",
+      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test/bz ",
+      "rest": "https://example.test/bz%20/rest/bug",
+      "xmlrpc": "https://example.test/bz%20/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test/bz\n",
+      "rest": "https://example.test/bz/rest/bug",
+      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test/bz\\",
+      "rest": "https://example.test/bz//rest/bug",
+      "xmlrpc": "https://example.test/bz//xmlrpc.cgi"
+    },
+    {
+      "base": " HTTPS://EXAMPLE.TEST:443/bz ",
+      "rest": "https://example.test/bz%20/rest/bug",
+      "xmlrpc": "https://example.test/bz%20/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test/bz/.",
+      "rest": "https://example.test/bz/rest/bug",
+      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test/bz/..",
+      "rest": "https://example.test/rest/bug",
+      "xmlrpc": "https://example.test/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test/bz/%2e",
+      "rest": "https://example.test/bz/rest/bug",
+      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test/bz/%2e%2e",
+      "rest": "https://example.test/rest/bug",
+      "xmlrpc": "https://example.test/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test/bz%2f",
+      "rest": "https://example.test/bz%2f/rest/bug",
+      "xmlrpc": "https://example.test/bz%2f/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test/bz%20one/",
+      "rest": "https://example.test/bz%20one/rest/bug",
+      "xmlrpc": "https://example.test/bz%20one/xmlrpc.cgi"
+    },
+    {
+      "base": "http:example.test/bz",
+      "rest": "http://example.test/bz/rest/bug",
+      "xmlrpc": "http://example.test/bz/xmlrpc.cgi"
+    },
+    {
+      "base": "http://example.test:80/bz",
+      "rest": "http://example.test/bz/rest/bug",
+      "xmlrpc": "http://example.test/bz/xmlrpc.cgi"
+    },
+    {
+      "base": "https://user:pass@example.test/bz",
+      "rest": "https://user:pass@example.test/bz/rest/bug",
+      "xmlrpc": "https://user:pass@example.test/bz/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test/bz?x=1",
+      "rest": "https://example.test/bz?x=1/rest/bug",
+      "xmlrpc": "https://example.test/bz?x=1/xmlrpc.cgi"
+    },
+    {
+      "base": "https://example.test/bz#part",
+      "rest": "https://example.test/bz#part/rest/bug",
+      "xmlrpc": "https://example.test/bz#part/xmlrpc.cgi"
+    },
+    {
+      "base": "not a url",
+      "rest": null,
+      "xmlrpc": null
+    },
+    {
+      "base": "file:///bz/",
+      "rest": "file:///bz/rest/bug",
+      "xmlrpc": "file:///bz/xmlrpc.cgi"
+    },
+    {
+      "base": "mailto:example@test",
+      "rest": "mailto:example@test/rest/bug",
+      "xmlrpc": "mailto:example@test/xmlrpc.cgi"
+    },
+    {
+      "base": "ftp://example.test/bz/",
+      "rest": "ftp://example.test/bz/rest/bug",
+      "xmlrpc": "ftp://example.test/bz/xmlrpc.cgi"
+    }
+  ],
+  "identifiers": [
+    {
+      "raw": "a-b_c.d~",
+      "encoded": "a%2Db%5Fc%2Ed%7E",
+      "valid_rest_identifier": true
+    },
+    {
+      "raw": "a/b",
+      "encoded": "a%2Fb",
+      "valid_rest_identifier": true
+    },
+    {
+      "raw": "a%2Fb",
+      "encoded": "a%252Fb",
+      "valid_rest_identifier": true
+    },
+    {
+      "raw": "one two",
+      "encoded": "one%20two",
+      "valid_rest_identifier": true
+    },
+    {
+      "raw": "ü",
+      "encoded": "%C3%BC",
+      "valid_rest_identifier": true
+    },
+    {
+      "raw": "?",
+      "encoded": "%3F",
+      "valid_rest_identifier": true
+    },
+    {
+      "raw": "#",
+      "encoded": "%23",
+      "valid_rest_identifier": true
+    },
+    {
+      "raw": "",
+      "encoded": "",
+      "valid_rest_identifier": false
+    },
+    {
+      "raw": ".",
+      "encoded": "%2E",
+      "valid_rest_identifier": false
+    },
+    {
+      "raw": "..",
+      "encoded": "%2E%2E",
+      "valid_rest_identifier": false
+    },
+    {
+      "raw": "%2e",
+      "encoded": "%252e",
+      "valid_rest_identifier": true
+    },
+    {
+      "raw": "%2F",
+      "encoded": "%252F",
+      "valid_rest_identifier": true
+    }
+  ]
+}
