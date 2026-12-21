@@ -89,8 +89,9 @@ files and synthetic credentials only; no real keychain access. No ADR index edit
 
 ## Validation
 
-Focused context tests inject OS strings directly, covering the selection matrix,
-empty/unknown/non-Unicode input and inference verification including saved None.
+Focused context tests inject OS strings directly, covering selection precedence,
+empty fallback and inferred provenance including saved None. Unknown and non-Unicode
+server input is exercised by isolated processes in tests/environment_server.rs.
 Search cases include matched and unmatched hosts, with and without a configured
 default, explicit/environment/inline selections and accurate fallback warnings.
 Import cases retain their no-match behavior. Existing default-dependent subprocess

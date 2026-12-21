@@ -5,7 +5,14 @@ Architecture: invocation context owns explicit/inferred selection plus a capture
 OS-string fallback; fallible selected_server resolves that fallback lazily.
 The existing connector and local consumers keep config/default/error ownership.
 Tech stack: Rust, clap, Tokio, existing shell functional harness; no new dependencies.
-Expected implementation size: 700–1000 changed lines (M) — shared routing/help consumers, isolated process/helper tests and functional companions mapped below.
+Measured implementation size: 1013 changed lines (M) — 771 tests and support, 217 other source, 25 guide lines.
+
+Measure added plus deleted lines against main, excluding docs/adr/,
+docs/workflow/specs/ and docs/workflow/plans/. Test/support paths are tests/,
+*_tests.rs, src/test_helpers.rs and tools/functional-runtime-env-tests.sh.
+Guides are docs/bzr-cli.md and the two embedded SKILL.md files in the file map.
+The remaining changed source paths form other source. The fixed design denominator
+remains M250; this measured result replaces the forecast.
 
 ## Global Constraints
 
@@ -30,6 +37,8 @@ Tasks are coupled through the same selection contract and execute directly in or
   retaining inference/default semantics without global environment mutation.
 - tests/environment_server.rs: isolated dispatch capture, precedence and root help proof.
 - src/commands/query/run.rs and src/commands/bug/search.rs: migrate inference callers.
+- src/commands/bug/search_tests.rs: inline hostname, matching silence and default
+  destination warning assertions.
 - src/commands/query/mod.rs and src/lib.rs cfg(fuzzing) wrapper: migrate imports to
   parse_bugzilla_url(url_str: &str, config: &Config) -> Result<ParsedUrl>.
 - src/commands/runtime/search/execution_tests.rs and src/commands/schema_tests.rs:
