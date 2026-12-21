@@ -141,14 +141,15 @@ echo ""
 test_begin "template-platform-aliases-stored-key" "template platform spellings preserve stored key without credentials"
 _PLATFORM_CONFIG="$FUNC_CONFIG_DIR/platform-alias.toml"
 run_bzr --config "$_PLATFORM_CONFIG" template save platform-alias --platform PC
-if assert_success; then
+if assert_success && assert_file_contains "$_PLATFORM_CONFIG" 'rep_platform = "PC"'; then
   run_bzr --config "$_PLATFORM_CONFIG" template update platform-alias --rep-platform All
-  if assert_success; then
+  if assert_success && assert_file_contains "$_PLATFORM_CONFIG" 'rep_platform = "All"'; then
     run_bzr --config "$_PLATFORM_CONFIG" template update platform-alias --platform PC
-    if assert_success && grep -q '^rep_platform = "PC"$' "$_PLATFORM_CONFIG" &&
-      ! grep -q '^platform =' "$_PLATFORM_CONFIG"; then
-      run_bzr --config "$_PLATFORM_CONFIG" template show platform-alias
-      if assert_success && assert_json '.rep_platform' "PC"; then test_pass; fi
+    if assert_success && assert_file_contains "$_PLATFORM_CONFIG" 'rep_platform = "PC"'; then
+      if grep -q '^platform =' "$_PLATFORM_CONFIG"; then test_fail "unexpected canonical template key"; else
+        run_bzr --config "$_PLATFORM_CONFIG" template show platform-alias
+        if assert_success && assert_json '.rep_platform' "PC"; then test_pass; fi
+      fi
     fi
   fi
 fi
