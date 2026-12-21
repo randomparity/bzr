@@ -353,3 +353,70 @@ async fn environment_server_help_and_existing_precedence() {
         );
     }
 }
+
+#[tokio::test]
+async fn inline_web_base_validation_preserves_ports_subpaths_and_aliases() {
+    let root = tempfile::TempDir::new().unwrap();
+    let config = root.path().join("missing.toml");
+    for base in [
+        "https://inline.example.test/bz?x=1",
+        "https://inline.example.test/bz#home",
+        "https://inline.example.test?",
+        "https://inline.example.test#",
+        "not-a-url",
+        "https://",
+        "file:///synthetic",
+        "mailto:synthetic@example.test",
+    ] {
+        let output = run(&mut command(
+            &config,
+            Some(OsStr::new("unknown")),
+            &["--server-url", base, "--json", "bug", "view", "--web", "42"],
+        ))
+        .await;
+        assert_eq!(output.status.code(), Some(7), "{base}: {output:?}");
+        let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["error"]["field"], "--server-url");
+        assert!(error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("base URL"));
+        assert!(output.stdout.is_empty());
+    }
+    for base in [
+        "https://inline.example.test:9443/bugzilla/",
+        "http://inline.example.test:8080/bugzilla",
+    ] {
+        let output = run(&mut command(
+            &config,
+            Some(OsStr::new("unknown")),
+            &[
+                "--server-url",
+                base,
+                "--server-api-key-env",
+                "ABSENT_KEY",
+                "--json",
+                "bug",
+                "view",
+                "--web",
+                "alias&value",
+                "042",
+                "alias&value",
+            ],
+        ))
+        .await;
+        success(&output);
+        let data =
+            bzr::test_helpers::json_envelope_data(std::str::from_utf8(&output.stdout).unwrap());
+        assert_eq!(
+            data[0]["url"],
+            format!(
+                "{}/show_bug.cgi?id=alias%26value",
+                base.trim_end_matches('/')
+            )
+        );
+        assert_eq!(data[1]["id"], "042");
+        assert_eq!(data[2], data[0]);
+    }
+    assert!(!config.exists());
+}

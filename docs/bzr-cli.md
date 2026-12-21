@@ -569,6 +569,10 @@ bzr bug view my-alias --fields id,summary,assigned_to
 | `--fields <F>` | No | Comma-separated built-in fields or Bugzilla custom fields named `cf_*` requested from the server; in table output, selects which detail rows to show. Under `--json`, the object contains only the selected fields (gh-style; `id` is included only when requested). |
 | `--exclude-fields <F>` | No | Comma-separated fields dropped from the server request; in table output, removes those detail rows. Under `--json`, the object omits the dropped fields (including custom `cf_*` fields and `id`, when excluded). |
 
+For local inline `--web` links, `--server-url` must be an absolute HTTP(S) base URL
+with a host and no query or fragment; invalid values exit 7. Ports and installation
+subpaths are retained.
+
 With `--web --json`, `data` is an array of `{"id": "12345", "url": "…"}` records,
 including for one ID. `--output ndjson` emits one record per line. IDs stay as the original
 strings or aliases in input order. These formats return URLs without launching a browser,

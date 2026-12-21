@@ -23,9 +23,13 @@ inference against that value, including a saved query with no server.
 
 Expose the four environment variables in help text while preserving manual parsing.
 Local inline web view builds URLs before reading profile or credential state.
+For this local inline path only, reject non-absolute HTTP(S) bases, missing hosts,
+queries or fragments with exit 7; preserve ports, subpaths and alias encoding.
 For search execution, destination validation follows selection rather than URL
 parsing. This qualifies ADR 0027's non-inline default-only fallback for searches;
 query imports retain its existing behavior and hostname-derived metadata.
+Search warnings observe the final trusted resolved target before connection probes,
+using the same target as connection rather than reading configuration again.
 
 ## Consequences
 

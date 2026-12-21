@@ -1026,6 +1026,42 @@ for _ENV_PROFILE in missing broken; do
 done
 if [[ $_ENV_WEB_OK -eq 1 ]]; then test_pass; fi
 
+test_begin "server-inline-web-base-validation" "inline web validates bases and preserves subpaths"
+_ENV_BASE_OK=1
+for _ENV_BAD_BASE in "$BZ_URL?x=1" "$BZ_URL#home" relative 'file:///synthetic' 'https://'; do
+  run_bzr --config "$FUNC_CONFIG_DIR/web-base-missing.toml" --server-url "$_ENV_BAD_BASE" \
+    bug view --web "$BUG1"
+  if ! assert_exit_code 7 || ! assert_stderr_contains "base URL"; then _ENV_BASE_OK=0; fi
+done
+run_bzr --config "$FUNC_CONFIG_DIR/web-base-missing.toml" --server-url "$BZ_URL/bugzilla/" \
+  --server-api-key-env ABSENT_WEB_KEY bug view --web 'alias&value' "$BUG1" 'alias&value'
+if ! assert_success ||
+  ! assert_json '.[0].url' "$BZ_URL/bugzilla/show_bug.cgi?id=alias%26value" ||
+  ! assert_json '.[1].id' "$BUG1" || ! assert_json '.[2].id' 'alias&value'; then
+  _ENV_BASE_OK=0
+fi
+if [[ $_ENV_BASE_OK -eq 1 ]]; then test_pass; fi
+
+test_begin "server-warning-before-connection" "URL mismatch survives failed connection setup"
+_ENV_WARNING_OK=1
+_ENV_BAD_CA="$FUNC_CONFIG_DIR/ca-directory"
+mkdir "$_ENV_BAD_CA"
+run_bzr --config "$FUNC_CONFIG_DIR/warning-inline-missing.toml" --server-url "$BZ_URL" \
+  --server-tls-ca-cert "$_ENV_BAD_CA" bug search --from-url "$_ENV_UNMATCHED_URL"
+if ! assert_failure || ! assert_stderr_contains "using inline server" ||
+  ! assert_stderr_contains "failed to read CA certificate file"; then _ENV_WARNING_OK=0; fi
+cat >"$FUNC_CONFIG_DIR/warning-default.toml" <<EOF_WARNING
+default_server="work"
+[servers.work]
+url="$BZ_URL"
+tls_ca_cert="$_ENV_BAD_CA"
+EOF_WARNING
+BZR_SERVER='' run_bzr --config "$FUNC_CONFIG_DIR/warning-default.toml" bug search \
+  --from-url "$_ENV_UNMATCHED_URL"
+if ! assert_failure || ! assert_stderr_contains "using default server" ||
+  ! assert_stderr_contains "failed to read CA certificate file"; then _ENV_WARNING_OK=0; fi
+if [[ $_ENV_WARNING_OK -eq 1 ]]; then test_pass; fi
+
 test_begin "server-environment-serverless" "malformed fallback does not reject serverless commands"
 BZR_SERVER=$'\xff' run_bzr --config "$_ENV_CONFIG" schema bug
 if assert_success; then test_pass; fi

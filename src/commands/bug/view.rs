@@ -136,6 +136,7 @@ pub(super) fn handle_web(
 fn resolve_bug_urls(ids: &[String], ctx: &CommandContext) -> Result<Vec<BugWebUrl>> {
     let config;
     let base = if let Some(inline) = ctx.inline_server() {
+        validate_inline_web_base(&inline.url)?;
         inline.url.as_str()
     } else {
         let selected_server = ctx.selected_server()?;
@@ -149,6 +150,25 @@ fn resolve_bug_urls(ids: &[String], ctx: &CommandContext) -> Result<Vec<BugWebUr
             url: bug_web_url(base, id),
         })
         .collect())
+}
+
+fn validate_inline_web_base(base: &str) -> Result<()> {
+    let valid = url::Url::parse(base).is_ok_and(|url| {
+        (url.scheme() == "http" || url.scheme() == "https")
+            && url.host_str().is_some()
+            && url.query().is_none()
+            && url.fragment().is_none()
+    });
+    if !valid {
+        return Err(BzrError::input_field(
+            "invalid --server-url for bug view --web; provide an absolute HTTP(S) base URL \
+             with a host and no query or fragment"
+                .into(),
+            "--server-url",
+            None,
+        ));
+    }
+    Ok(())
 }
 
 /// Construct a bug's web page URL. Trailing slashes on `base` are trimmed so

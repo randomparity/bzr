@@ -1150,25 +1150,25 @@ fn environment_server_search_warning_preserves_hostname_rules() {
                 tls: crate::commands::runtime::invocation::InlineTlsOptions::default(),
             },
         ));
-        super::warn_search_destination(
-            "imported.example.test",
-            &crate::client::test_helpers::test_client(url),
-            &ctx,
-        )
-        .unwrap();
+        super::warn_search_destination("imported.example.test", url, "(inline)", &ctx).unwrap();
         assert_eq!(capture.output().contains("using inline server"), warning);
         assert!(!capture.output().contains("using default server"));
     }
     let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
     let ctx = CommandContext::new(None, OutputFormat::Json, None);
-    let client = crate::client::test_helpers::test_client("https://work.example.test");
-    super::warn_search_destination("unmatched.example.test", &client, &ctx).unwrap();
+    super::warn_search_destination(
+        "unmatched.example.test",
+        "https://work.example.test",
+        "work",
+        &ctx,
+    )
+    .unwrap();
     assert!(capture.output().contains("unmatched.example.test"));
     assert!(capture.output().contains("using default server"));
 }
 
 #[test]
-fn search_warning_uses_resolved_client_after_profile_snapshot_changes() {
+fn search_warning_uses_resolved_target_after_profile_snapshot_changes() {
     use crate::commands::runtime::invocation::CommandContext;
     let config: crate::config::Config =
         toml::from_str("[servers.test]\nurl='https://original.example.test'\n").unwrap();
@@ -1181,9 +1181,14 @@ fn search_warning_uses_resolved_client_after_profile_snapshot_changes() {
             crate::commands::runtime::input::url_parser::parse_bugzilla_search_url(&url, &config)
                 .unwrap();
         let ctx = CommandContext::new(Some("test"), OutputFormat::Json, None);
-        let client = crate::client::test_helpers::test_client("https://resolved.example.test");
         let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
-        super::warn_search_destination(&parsed.hostname, &client, &ctx).unwrap();
+        super::warn_search_destination(
+            &parsed.hostname,
+            "https://resolved.example.test",
+            "test",
+            &ctx,
+        )
+        .unwrap();
         let output = capture.output();
         assert_eq!(
             output.contains("using selected server"),
@@ -1197,4 +1202,63 @@ fn search_warning_uses_resolved_client_after_profile_snapshot_changes() {
         );
         assert!(!output.contains("using default server"), "{output}");
     }
+}
+
+#[tokio::test]
+async fn from_url_mismatch_warning_survives_failed_connection_setup() {
+    use crate::commands::runtime::invocation::{CommandContext, InlineServer, InlineTlsOptions};
+    let mock = wiremock::MockServer::start().await;
+    let root = tempfile::TempDir::new().unwrap();
+    let ca_path = root.path().join("invalid-ca.pem");
+    std::fs::create_dir(&ca_path).unwrap();
+    let ca_value = toml::Value::String(ca_path.to_str().unwrap().to_owned());
+    let config = crate::test_helpers::write_config_to(
+        &root,
+        &format!(
+            "default_server='work'\n[servers.work]\nurl='{}'\ntls_ca_cert={ca_value}\n",
+            mock.uri()
+        ),
+    );
+    let ctx =
+        CommandContext::new(None, OutputFormat::Json, None).with_config_path_override(Some(config));
+    for (ctx, warning) in [
+        (
+            ctx.clone().with_inline_server(Some(InlineServer {
+                url: mock.uri(),
+                api_key_env: None,
+                email: None,
+                tls: InlineTlsOptions {
+                    ca_cert_path: Some(ca_path),
+                    ..InlineTlsOptions::default()
+                },
+            })),
+            "using inline server",
+        ),
+        (ctx.clone(), "using default server"),
+        (ctx.with_server(Some("work")), "selected server 'work'"),
+        (
+            ctx.with_environment_server(Some("work".into())),
+            "selected server 'work'",
+        ),
+    ] {
+        let action = from_url_action(
+            "https://source.example.test/buglist.cgi?product=A".into(),
+            None,
+        );
+        let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+        let mut io = crate::test_helpers::CapturedIo::new();
+        let error = crate::commands::bug::execute(&action, &ctx, &mut io.writers())
+            .await
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("failed to read CA certificate file"),
+            "{error}"
+        );
+        let output = capture.output();
+        assert!(output.contains("source.example.test"), "{output}");
+        assert!(output.contains(warning), "{output}");
+    }
+    assert!(mock.received_requests().await.unwrap().is_empty());
 }

@@ -25,6 +25,11 @@ policy. Search hostname metadata and trusted no-match verification remain
 independent of the request destination (D183). Warnings name the actual chosen
 server; unmatched hosts no longer require a default when an explicit or environment
 name is available. See ADR 0230 for the qualification of ADR 0027.
+The shared connector observes its final trusted URL/name before connection probes,
+without another config read, so setup failure cannot hide mismatch diagnostics (D188).
+Local inline web bases require an absolute HTTP(S) URL with a host and no query or
+fragment, exiting 7 otherwise. Ports/subpaths and alias encoding remain; global
+connection and named-profile URL behavior are unchanged (D188–189).
 
 Named consumers are the shared connection target, auth commands, local web view and
 minor-update cached-version warning. The warning remains best-effort and may skip

@@ -5,14 +5,16 @@ Architecture: invocation context owns explicit/inferred selection plus a capture
 OS-string fallback; fallible selected_server resolves that fallback lazily.
 The existing connector and local consumers keep config/default/error ownership.
 Tech stack: Rust, clap, Tokio, existing shell functional harness; no new dependencies.
-Measured implementation size: 1013 changed lines (M) — 771 tests and support, 217 other source, 25 guide lines.
+Historical implementation size at `b0f319358dededccf7bd8139e07960a60347b7b9`:
+1013 changed lines (M) — 771 tests and support, 217 other source, 25 guide lines.
 
-Measure added plus deleted lines against main, excluding docs/adr/,
+That snapshot sums added plus deleted lines against main, excluding docs/adr/,
 docs/workflow/specs/ and docs/workflow/plans/. Test/support paths are tests/,
 *_tests.rs, src/test_helpers.rs and tools/functional-runtime-env-tests.sh.
 Guides are docs/bzr-cli.md and the two embedded SKILL.md files in the file map.
 The remaining changed source paths form other source. The fixed design denominator
-remains M250; this measured result replaces the forecast.
+remains M250; this measured result replaces the forecast. Later review corrections
+are outside that historical measurement.
 
 ## Global Constraints
 
@@ -52,6 +54,9 @@ Tasks are coupled through the same selection contract and execute directly in or
   inferred from hostname and trusted no-match verification remains intact.
 - docs/adr/0027-inline-server-aware-url-import.md: Status qualification only; ADR0230
   governs the search-only exception approved by D183.
+- src/commands/runtime/shared/connection/mod.rs and shared/mod.rs: one private
+  resolved-target observer before connection, with no second configuration read.
+  Search warning controls cover failed setup for inline/default/explicit/environment.
 - src/commands/runtime/shared/connection/target.rs and target_tests.rs: selected
   name before credential loading, reusing name through trusted helper validation.
   Existing target_tests.rs remains regression coverage; environment cases live in
@@ -63,6 +68,8 @@ Tasks are coupled through the same selection contract and execute directly in or
 - src/commands/bug/view.rs and existing view web sibling tests: inline before profile;
   named path uses fallible resolver. Existing URL/output/browser functions and
   view_tests.rs regressions retained; new inline web cases use tests/environment_server.rs.
+  Reject non-HTTP(S), missing-host, query and fragment inline bases with exit 7;
+  preserve valid ports/subpaths, aliases and named-profile behavior (D188–189).
 - src/cli/mod.rs: literal env help annotations, tested in tests/environment_server.rs;
   existing CLI siblings retain parser regression coverage.
 - docs/bzr-cli.md, content/skills/bzr-reference/SKILL.md and

@@ -133,8 +133,11 @@ async fn resolve_client_and_params(args: &SearchArgs, ctx: &CommandContext) -> R
         parsed.query.server.as_deref(),
         InferredServer::UrlHost(parsed.hostname.clone()),
     );
-    let client = crate::commands::runtime::shared::connect_and_configure(&url_ctx).await?;
-    warn_search_destination(&parsed.hostname, &client, &url_ctx)?;
+    let client = crate::commands::runtime::shared::connect_and_configure_with_target(
+        &url_ctx,
+        |base_url, name| warn_search_destination(&parsed.hostname, base_url, name, &url_ctx),
+    )
+    .await?;
     let save_info = resolve_save_info(
         args.save_as.as_ref(),
         parsed.suggested_name,
@@ -160,10 +163,11 @@ async fn resolve_client_and_params(args: &SearchArgs, ctx: &CommandContext) -> R
 
 fn warn_search_destination(
     hostname: &str,
-    client: &BugzillaClient,
+    base_url: &str,
+    name: &str,
     ctx: &CommandContext,
 ) -> Result<()> {
-    let active_host = url::Url::parse(client.base_url())
+    let active_host = url::Url::parse(base_url)
         .ok()
         .and_then(|url| url.host_str().map(str::to_owned));
     if active_host.as_deref() == Some(hostname) {
@@ -181,7 +185,6 @@ fn warn_search_destination(
             "URL hostname '{hostname}' does not match any configured server; using default server"
         );
     } else {
-        let name = client.server_name();
         tracing::warn!(
             "URL hostname '{hostname}' does not match selected server '{name}'; \
              using selected server"
