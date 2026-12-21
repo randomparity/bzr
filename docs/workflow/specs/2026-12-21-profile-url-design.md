@@ -27,8 +27,8 @@ parses or normalizes host spelling, scheme, effective ports, percent escapes,
 query or fragment. Discovery storage/decode/matching and target pin/auth writes
 consume this operation. Discovery's existing callers continue delegating through
 ServerConfig methods. Credential command cache identity and imported existing
-profile reuse remain exact raw string identity. Keyring/migration profile snapshots
-retain their existing exact profile comparison; display retains raw configured URLs.
+profile reuse remain exact raw string identity. Keyring/migration retain existing raw URL reporting reads (from the updated or
+loaded profile as each command currently chooses); display retains configured URLs.
 
 C3: Move the inline-web HTTP(S), host, no-query/no-fragment predicate into the
 shared module. Retain the command's existing structured exit-7 error text and

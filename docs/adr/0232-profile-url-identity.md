@@ -17,7 +17,8 @@ base validation, browser link joining and parsed scheme extraction in the intern
 server_url module. Consumers retain selection, errors, credential and trust policy.
 Keep parsed URL import host access borrowed. Named web links join raw configured
 spelling; inline web validates and serializes first. Keep exact raw credential
-cache/profile-snapshot/import-reuse identity with its existing owners.
+cache/import-reuse identity and keyring/migration raw reporting reads with
+their existing owners.
 
 ## Consequences
 

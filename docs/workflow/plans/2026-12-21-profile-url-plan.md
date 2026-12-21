@@ -100,7 +100,8 @@ Files and complete replacement expressions:
   `crate::server_url::inline_web_base(base).ok_or_else(|| {` and preserves its
   existing complete BzrError::input_field body/text/field.
 - docs/development/url-consumers.md records these owners and retained exact raw
-  cache/import/profile snapshots, parsed import grammar/host access, raw display.
+  cache/import identity, keyring/migration raw reporting reads, parsed import
+  grammar/host access, raw display.
 - tests/functional/phases/08-bugs.sh extends local web checks with named raw vs
   inline parsed spelling, aliases, port/IPv6/subpath and isolated absent key env.
 
@@ -111,6 +112,10 @@ Verification inventory:
   make test-one T=server_name_for_hostname. Existing search/import/auth suites
   ensure their errors and policy remain unchanged (make test-one T=from_url,
   make test-one T=import_bugzillarc, make test-one T=bearer).
+  Extend matching_existing_url_updates_its_existing_alias with a slash-only
+  negative case; it must select the hostname-derived new name rather than reuse
+  the alias. Source-check untouched raw command-cache URL handoff at
+  src/credentials/mod.rs:62–63 and equality at src/credentials/command.rs:51.
 - C2 caller state Mode: focused-test. Existing discovery/connection/auth tests
   cover repoint rejection and slash acceptance. Add fixture-driven profile endpoint
   matches to model_tests; expected red for wrong shared normalization; green:
