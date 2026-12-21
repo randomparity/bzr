@@ -49,6 +49,7 @@ server_version = "5.2"
 async fn cli(config: &Path, format: &str, verbose: bool, retry: &str) -> Output {
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"));
     command
+        .kill_on_drop(true)
         .env_clear()
         .env("HOME", config.parent().unwrap())
         .env("USERPROFILE", config.parent().unwrap())
@@ -240,8 +241,18 @@ async fn cli_diagnostic_retry_success_preserves_intentional_output() {
                 "{stderr}"
             );
             assert!(stderr.contains("TRACE"), "{stderr}");
-            assert!(!stderr.contains(KEY), "{stderr}");
-            assert!(!stderr.contains("fixture-intentional-1415"), "{stderr}");
+            for token in [
+                KEY,
+                "fixture-api-1415",
+                "fixture-token-1415",
+                "fixture-password-1415",
+                "fixture-intentional-1415",
+            ] {
+                assert!(
+                    !stderr.contains(token),
+                    "diagnostic disclosed {token}: {stderr}"
+                );
+            }
             if format != "table" {
                 let value: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
                 let bug = if format == "json" {

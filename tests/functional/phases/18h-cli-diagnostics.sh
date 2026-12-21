@@ -6,14 +6,16 @@ set -euo pipefail
 _cli_diagnostic_case() (
   set -euo pipefail
   local api=$1 format=$2 directory pid='' port
-  directory=$(mktemp -d /tmp/bzr-cli-diagnostic.XXXXXX)
+  directory=$(mktemp -d /tmp/bzr-cli-diagnostic.XXXXXX) || return 1
   # shellcheck disable=SC2329 # invoked by EXIT trap
   _cli_diagnostic_cleanup() {
-    if [[ -n $pid ]]; then stop_fixture_process "$pid"; fi
-    rm -f "$directory/port"
-    rmdir "$directory"
+    local result=0
+    if [[ -n $pid ]]; then stop_fixture_process "$pid" || result=1; fi
+    rm -f "$directory/port" || result=1
+    rmdir "$directory" || result=1
+    return "$result"
   }
-  trap _cli_diagnostic_cleanup EXIT
+  trap '_cli_diagnostic_cleanup || exit 1' EXIT
   python3 - "$directory/port" <<'PY' &
 import http.server
 import pathlib
