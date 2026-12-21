@@ -135,9 +135,10 @@ pub(super) fn handle_web(
 /// only the server's URL is needed.
 fn resolve_bug_urls(ids: &[String], ctx: &CommandContext) -> Result<Vec<BugWebUrl>> {
     let config;
+    let inline_url;
     let base = if let Some(inline) = ctx.inline_server() {
-        validate_inline_web_base(&inline.url)?;
-        inline.url.as_str()
+        inline_url = parse_inline_web_base(&inline.url)?;
+        inline_url.as_str()
     } else {
         let selected_server = ctx.selected_server()?;
         config = Config::read_unvalidated_at(ctx.config_path_override())?;
@@ -152,23 +153,24 @@ fn resolve_bug_urls(ids: &[String], ctx: &CommandContext) -> Result<Vec<BugWebUr
         .collect())
 }
 
-fn validate_inline_web_base(base: &str) -> Result<()> {
-    let valid = url::Url::parse(base).is_ok_and(|url| {
-        (url.scheme() == "http" || url.scheme() == "https")
-            && url.host_str().is_some()
-            && url.query().is_none()
-            && url.fragment().is_none()
-    });
-    if !valid {
-        return Err(BzrError::input_field(
-            "invalid --server-url for bug view --web; provide an absolute HTTP(S) base URL \
+fn parse_inline_web_base(base: &str) -> Result<url::Url> {
+    url::Url::parse(base)
+        .ok()
+        .filter(|url| {
+            (url.scheme() == "http" || url.scheme() == "https")
+                && url.host_str().is_some()
+                && url.query().is_none()
+                && url.fragment().is_none()
+        })
+        .ok_or_else(|| {
+            BzrError::input_field(
+                "invalid --server-url for bug view --web; provide an absolute HTTP(S) base URL \
              with a host and no query or fragment"
-                .into(),
-            "--server-url",
-            None,
-        ));
-    }
-    Ok(())
+                    .into(),
+                "--server-url",
+                None,
+            )
+        })
 }
 
 /// Construct a bug's web page URL. Trailing slashes on `base` are trimmed so

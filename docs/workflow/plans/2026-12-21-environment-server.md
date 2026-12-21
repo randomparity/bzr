@@ -70,6 +70,8 @@ Tasks are coupled through the same selection contract and execute directly in or
   view_tests.rs regressions retained; new inline web cases use tests/environment_server.rs.
   Reject non-HTTP(S), missing-host, query and fragment inline bases with exit 7;
   preserve valid ports/subpaths, aliases and named-profile behavior (D188–189).
+  Use the parsed URL serialization (D193); cover ASCII whitespace including tab/newline,
+  normalized host/default ports, installation paths and encoded alias round trips.
 - src/cli/mod.rs: literal env help annotations, tested in tests/environment_server.rs;
   existing CLI siblings retain parser regression coverage.
 - docs/bzr-cli.md, content/skills/bzr-reference/SKILL.md and

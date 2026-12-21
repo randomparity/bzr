@@ -1040,6 +1040,18 @@ if ! assert_success ||
   ! assert_json '.[1].id' "$BUG1" || ! assert_json '.[2].id' 'alias&value'; then
   _ENV_BASE_OK=0
 fi
+for _ENV_WEB_BASE in "$BZ_URL " $'\t'"$BZ_URL"$'\n'; do
+  run_bzr --config "$FUNC_CONFIG_DIR/web-base-missing.toml" --server-url "$_ENV_WEB_BASE" \
+    bug view --web 'alias%2Fvalue'
+  if ! assert_success ||
+    ! assert_json '.[0].url' "$BZ_URL/show_bug.cgi?id=alias%252Fvalue"; then _ENV_BASE_OK=0; fi
+done
+run_bzr --config "$FUNC_CONFIG_DIR/web-base-missing.toml" \
+  --server-url 'HTTP://INLINE.EXAMPLE.TEST:80/bug%20zilla/' bug view --web 'alias%2Fvalue'
+if ! assert_success ||
+  ! assert_json '.[0].url' 'http://inline.example.test/bug%20zilla/show_bug.cgi?id=alias%252Fvalue'; then
+  _ENV_BASE_OK=0
+fi
 if [[ $_ENV_BASE_OK -eq 1 ]]; then test_pass; fi
 
 test_begin "server-warning-before-connection" "URL mismatch survives failed connection setup"

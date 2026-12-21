@@ -420,3 +420,67 @@ async fn inline_web_base_validation_preserves_ports_subpaths_and_aliases() {
     }
     assert!(!config.exists());
 }
+
+#[tokio::test]
+async fn inline_web_uses_parsed_url_serialization() {
+    let root = tempfile::TempDir::new().unwrap();
+    let config = root.path().join("missing.toml");
+    let alias = "alias%2Fvalue &/";
+    for (base, expected) in [
+        (
+            " https://INLINE.example.test:9443/bugzilla/ ",
+            "https://inline.example.test:9443/bugzilla",
+        ),
+        (
+            "\thttps://INLINE.example.test:9443/bugzilla/\n",
+            "https://inline.example.test:9443/bugzilla",
+        ),
+        (
+            "https://inline.example.test:9443 ",
+            "https://inline.example.test:9443",
+        ),
+        (
+            "https://INLINE.example.test:443/bugzilla/",
+            "https://inline.example.test/bugzilla",
+        ),
+        (
+            "http://INLINE.example.test:80/bugzilla/",
+            "http://inline.example.test/bugzilla",
+        ),
+        (
+            "https://in\tline.exa\nmple.test:9443/bug%20zilla/",
+            "https://inline.example.test:9443/bug%20zilla",
+        ),
+    ] {
+        let output = run(&mut command(
+            &config,
+            Some(OsStr::new("unknown")),
+            &[
+                "--server-url",
+                base,
+                "--server-api-key-env",
+                "ABSENT_KEY",
+                "--json",
+                "bug",
+                "view",
+                "--web",
+                alias,
+                "042",
+                alias,
+            ],
+        ))
+        .await;
+        success(&output);
+        let data =
+            bzr::test_helpers::json_envelope_data(std::str::from_utf8(&output.stdout).unwrap());
+        assert_eq!(
+            data[0]["url"],
+            format!("{expected}/show_bug.cgi?id=alias%252Fvalue%20%26%2F")
+        );
+        assert_eq!(data[1]["id"], "042");
+        assert_eq!(data[2], data[0]);
+        let parsed = url::Url::parse(data[0]["url"].as_str().unwrap()).unwrap();
+        assert_eq!(parsed.query_pairs().next().unwrap().1, alias);
+    }
+    assert!(!config.exists());
+}

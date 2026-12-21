@@ -571,7 +571,9 @@ bzr bug view my-alias --fields id,summary,assigned_to
 
 For local inline `--web` links, `--server-url` must be an absolute HTTP(S) base URL
 with a host and no query or fragment; invalid values exit 7. Ports and installation
-subpaths are retained.
+subpaths are retained. Local inline links use the parsed URL: ASCII edge whitespace
+and tab/newline characters are normalized, host names are normalized, and default
+ports may be omitted.
 
 With `--web --json`, `data` is an array of `{"id": "12345", "url": "…"}` records,
 including for one ID. `--output ndjson` emits one record per line. IDs stay as the original

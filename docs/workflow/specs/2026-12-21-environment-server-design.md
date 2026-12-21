@@ -1,8 +1,8 @@
 # Environment settings and server selection
 
 Authority: [issue #1375](https://github.com/randomparity/bzr/issues/1375),
-[frozen scope](https://github.com/randomparity/bzr/issues/1375#issuecomment-7920087362),
-operator decisions D181/D182; [ADR 0230](../../adr/0230-environment-server-selection.md).
+[frozen scope](https://github.com/randomparity/bzr/issues/1375#issuecomment-7925499986),
+operator decisions D181–189/D193; [ADR 0230](../../adr/0230-environment-server-selection.md).
 
 ## Problem
 
@@ -30,6 +30,9 @@ without another config read, so setup failure cannot hide mismatch diagnostics (
 Local inline web bases require an absolute HTTP(S) URL with a host and no query or
 fragment, exiting 7 otherwise. Ports/subpaths and alias encoding remain; global
 connection and named-profile URL behavior are unchanged (D188–189).
+Local inline construction uses the parsed URL serialization (D193), so host spelling,
+ASCII edge whitespace and tab/newline characters normalize and default ports may be
+omitted. Tests retain explicit non-default ports, installation paths and encoded aliases.
 
 Named consumers are the shared connection target, auth commands, local web view and
 minor-update cached-version warning. The warning remains best-effort and may skip
