@@ -19,7 +19,7 @@
 echo "── Phase 8c: Bug create fields / --from-json ───────────────"
 
 _CF=(--product FuncTestProd --component Backend --op-sys Linux --platform PC --description d)
-_FJ=$(mktemp -d /tmp/bzr-func-fromjson.XXXXXX)
+_FJ=$(mktemp -d "$FUNC_CONFIG_DIR/fromjson.XXXXXX")
 printf '%s' '{"product":"FuncTestProd","component":"Backend","summary":"fj object","op_sys":"Linux","platform":"PC","description":"d","priority":"High"}' >"$_FJ/obj.json"
 printf '%s' '[{"product":"FuncTestProd","component":"Backend","summary":"fj arr a","op_sys":"Linux","platform":"PC","description":"d"},{"product":"FuncTestProd","component":"Backend","summary":"fj arr b","op_sys":"Linux","platform":"PC","description":"d"}]' >"$_FJ/arr.json"
 printf '%s' '{"product":"FuncTestProd","component":"Backend","summary":"x","op_sys":"Linux","platform":"PC","description":"d","boguskey":1}' >"$_FJ/bad.json"

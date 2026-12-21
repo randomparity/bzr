@@ -10,7 +10,7 @@ CLONE_ID=''
 # ══════════════════════════════════════════════════════════════════════
 echo "── Phase 10: Bug Clone ───────────────────────────────────────"
 
-_BI_CLONE_FILE=$(mktemp)
+_BI_CLONE_FILE=$(mktemp "$FUNC_CONFIG_DIR/clone-description.XXXXXX")
 printf 'clone description from file' >"$_BI_CLONE_FILE"
 for _BI_SOURCE in file stdin; do
   _BI_PATH=$_BI_CLONE_FILE
