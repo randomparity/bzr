@@ -111,6 +111,7 @@ async fn body_inputs_process_comment_sources_and_private_preview() {
                 flag,
                 value,
                 "--with-comment-private",
+                "--no-input",
                 "--dry-run",
             ],
             input,

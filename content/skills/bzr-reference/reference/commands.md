@@ -106,8 +106,9 @@ Operate on bugs.
     --severity --created-since --changed-since --whiteboard --target-milestone
     --version --op-sys --platform --resolution --qa-contact --url`, plus
     `--count`, `--fields`, sorting, paging, and `--all`/`--created`/`--cc`.
-- A `-` value for `--description`/`--description-file`/`--comment-file`/`--from-json`
-  reads from stdin.
+- For `bug create`, `--description -` reads stdin. Clone keeps `--description -`
+  literal; use `--description-file -` there. File body flags and `--from-json -`
+  read stdin where supported.
 
 ## comment
 - `bzr comment list 12345 [--since <date>] [--json]`

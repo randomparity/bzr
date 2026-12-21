@@ -31,14 +31,10 @@ Verification:
   support: `src/cli/bug/{create,clone}_tests.rs`, cases prefixed `body_inputs`.
   Expected red: unknown new flags or wrong ErrorKind. Green:
   `make test-one T=body_inputs`.
-- Mode: focused-test; local comment privacy, preview, clone empty/file overrides,
-  stdin conflict predicate and no-input/TTY boundaries: command siblings cases
-  prefixed `body_inputs`. Expected red: wrong privacy, absent flags/helper/file
-  override or accepted double consumer. Green `make test-one T=body_inputs`.
-- Mode: focused-test; JSON batch once-per-invocation description and privacy-key
-  collision: `src/commands/bug/create_json_tests.rs` and subprocess cases prefixed
-  `body_inputs`; expected red repeated-read/incorrect description or accepted
-  `comment_private` extra; green `make test-one T=body_inputs`.
+- Mode: focused-test; direct private-without-source rejection and stdin conflict
+  predicate/no-input/TTY boundaries: command sibling cases prefixed `body_inputs`.
+  Expected red: accepted missing body or wrong stdin predicate. Green
+  `make test-one T=body_inputs`.
 
 Implementation:
 1. Add optional mutually exclusive comment-source group using clap ArgGroup and
@@ -84,13 +80,15 @@ no new dependency or runtime/thread assumption. Run `make check-commit` and
 
 Files: new `tests/integration/bug_input_sources.rs`, registration in
 `tests/integration.rs`; `tests/functional/phases/08c-bugs-create-fields.sh`,
-`tests/functional/phases/10-bug-clone.sh`.
+`tests/functional/phases/10-bug-clone.sh`; only the explanatory comment and both
+skip-summary assertions in `tools/functional-phase-tests.sh`.
 Interfaces: existing tokio process command, wiremock setup_isolated_env,
 CARGO_BIN_EXE_bzr, fixture config path; existing functional run_bzr/run_bzr_raw,
 BZR_EXIT/BZR_STDOUT and synthetic admin/public servers.
 
 Verification:
-- Mode: focused-test; stdin bodies/privacy and pre-read conflict no-write behavior:
+- Mode: focused-test; stdin bodies/privacy, clone overrides, JSON batch uniformity,
+  reserved-key rejection and pre-read conflict no-write behavior:
   subprocess cases `body_inputs_process_*`; for body reads send bytes and close
   input; for conflict cases keep the detached writer open through bounded child
   completion so a misplaced read times out, then close it. Expected red: file '-'
@@ -114,9 +112,11 @@ Implementation:
    stdin to run_bzr rather than pipe (preserve its exit capture). Check private
    comment text/is_private as admin and absence as public. Confirm dry run preview
    privacy and zero matching marker bugs after rejected/dry-run invocation.
-3. Extend 10 with file/stdin description and empty override readback, literal inline
+3. Extend 10 with file/stdin description readback and empty-override preview, literal inline
    dash and conflict/error/dry-run no-write checks. Clean only newly created fixtures
    with existing harness cleanup; no keyring/real credentials or server faults.
+4. Keep the seven added no-source skips visible; update only the runner fixture's
+   explanatory comment and both expected skip totals from11 to18 before `make lint`.
 
 Acceptance: synthetic real-container private visibility and stdin bodies verified;
 subprocess tests bite on changed implementation. Run focused tests, functional IDs,
@@ -143,7 +143,8 @@ Verification:
 - Mode: focused-test; schema version pin `mutation_schema_version` expects4.0.6;
   red current4.0.5, green `make test-one T=mutation_schema_version`. Functional
   pins are covered by mandatory `make functional-test`.
-Implementation: update documented flags, literal/file dash distinction, explicit
+Implementation: update documented flags, command-specific literal/file dash distinction
+(including the general stdin summary), explicit
 separate description requirement and private example; regenerate via cargo build.
 Run `make skills-test`, `make check-commit`, `make lint`, mandatory functional tier.
 Record exact commits/inputs, duration and results privately. Independent whole-branch
