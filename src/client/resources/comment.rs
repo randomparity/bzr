@@ -1,7 +1,8 @@
 use serde::Deserialize;
 
-use crate::client::{encode_rest_identifier, BugzillaClient};
+use crate::client::BugzillaClient;
 use crate::error::Result;
+use crate::server_url::encode_rest_identifier;
 use crate::types::comment::{AddCommentParams, Comment, UpdateCommentTagsParams};
 
 #[derive(Deserialize)]

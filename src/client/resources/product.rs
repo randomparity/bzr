@@ -1,8 +1,9 @@
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 
-use crate::client::{encode_rest_identifier, BugzillaClient};
+use crate::client::BugzillaClient;
 use crate::error::{BzrError, Result};
+use crate::server_url::encode_rest_identifier;
 use crate::types::deserialization::u64_from_number_or_string;
 use crate::types::product::{CreateProductParams, Product, ProductListType, UpdateProductParams};
 

@@ -61,7 +61,7 @@ pub(super) async fn detect_valid_login_auth(
     key_header: &HeaderValue,
     login: &str,
 ) -> ValidLoginOutcome {
-    let url = format!("{base}/rest/valid_login");
+    let url = crate::server_url::rest(base, "valid_login");
 
     let probes: [(_, _, _); 2] = [
         // Probe: header-based auth
@@ -107,7 +107,7 @@ pub(in crate::client) async fn prove_valid_login_current_method(
     login: &str,
     auth: &PreparedAuth,
 ) -> crate::error::Result<()> {
-    let url = format!("{base}/rest/valid_login");
+    let url = crate::server_url::rest(base, "valid_login");
     let request = http.get(url).query(&[("login", login)]);
     let request = match auth {
         PreparedAuth::Header(key) => request.header(AUTH_HEADER_NAME, key.clone()),
@@ -328,7 +328,7 @@ pub(super) async fn verify_header_auth_via_rest(
     tls_error_policy: crate::tls::TlsErrorPolicy,
 ) -> crate::error::Result<bool> {
     let (api_key, key_header) = credential;
-    let url = format!("{base}/rest/user");
+    let url = crate::server_url::rest(base, "user");
     // Built once so the re-check below is the same request as the first
     // anonymous leg by construction: if the two ever drifted apart, the re-check
     // would be comparing different requests and would prove nothing.

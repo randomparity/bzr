@@ -3,9 +3,9 @@
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::client::encode_path;
 use crate::client::test_helpers::test_client;
 use crate::error::BzrError;
+use crate::server_url::encode_path;
 use crate::types::resolve_field_alias;
 
 #[test]

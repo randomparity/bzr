@@ -4,7 +4,8 @@ use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::client::test_helpers::{test_client, test_client_hybrid};
-use crate::client::{encode_path, UserDetailLevel, USER_FIELDS_DETAILED};
+use crate::client::{UserDetailLevel, USER_FIELDS_DETAILED};
+use crate::server_url::encode_path;
 use crate::types::{CreateUserParams, UpdateUserParams};
 
 #[tokio::test]

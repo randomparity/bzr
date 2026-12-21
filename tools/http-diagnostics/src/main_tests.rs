@@ -178,6 +178,7 @@ impl Fixture {
         for path in [
             "src/bugzilla_auth.rs",
             "src/http.rs",
+            "src/server_url.rs",
             "src/types/user.rs",
             "src/error.rs",
         ] {
@@ -380,4 +381,26 @@ fn crlf_source_has_identical_facts_and_preserves_escaped_text() {
     }
     let facts = super::collect("fixture.rs", escaped).unwrap_or_else(|error| panic!("{error}"));
     assert!(facts.iter().any(|fact| fact.tokens.contains(r"\\r\\n")));
+}
+
+#[test]
+fn server_url_diagnostics_require_reviewed_classification() {
+    let fixture = Fixture::new();
+    let path = "src/server_url.rs";
+    let source = "fn endpoint(){\n tracing::warn!(\"{synthetic_value}\");\n}\n";
+    fixture.write(path, source);
+    let error = super::run(&fixture.0, false).err().unwrap_or_default();
+    assert!(
+        error.contains("src/server_url.rs:2: unclassified diagnostic"),
+        "{error}"
+    );
+    let facts = super::collect(path, source).unwrap_or_else(|error| panic!("{error}"));
+    let mut policy = "# reviewed synthetic fixture\n".to_owned();
+    for fact in facts {
+        policy.push_str("1\t");
+        policy.push_str(&fact.key(path));
+        policy.push_str("\tintentional output: synthetic fixture\n");
+    }
+    fixture.write("tools/http-diagnostics/policy.tsv", &policy);
+    assert!(super::run(&fixture.0, false).is_ok());
 }

@@ -5,8 +5,8 @@ Run `make check-http-diagnostics` before submitting request-field or diagnostic 
 locked Rust 1.89 tool's format, Clippy, synthetic fixtures and live source check.
 
 The checker recursively reads production Rust in `src/client/` and `src/xmlrpc/`,
-plus `src/bugzilla_auth.rs` and `src/http.rs`. It excludes sibling `*_tests.rs` and
-`test_helpers.rs`. The direct read dependencies are `CreateUserParams` in
+plus `src/bugzilla_auth.rs`, `src/http.rs` and `src/server_url.rs`. It excludes sibling
+`*_tests.rs` and `test_helpers.rs`. The direct read dependencies are `CreateUserParams` in
 `src/types/user.rs` and the existing `HttpStatus` Display attribute in `src/error.rs`.
 It changes no runtime policy or CLI output.
 

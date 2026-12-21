@@ -61,27 +61,6 @@ fn safe_base_url(base: &str) -> crate::http::SafeDiagnosticUrl {
     )
 }
 
-pub(super) fn encode_path(segment: &str) -> String {
-    use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
-    utf8_percent_encode(segment, NON_ALPHANUMERIC).to_string()
-}
-
-/// Encode an exact REST resource identifier as a single path segment.
-fn encode_rest_identifier(identifier: &str, resource: &str) -> Result<String> {
-    // The URL parser normalizes whole dot segments even when percent encoded.
-    match identifier {
-        "" | "." | ".." => Err(BzrError::input_field(
-            format!(
-                "{resource} identifier {identifier:?} cannot be used in a REST path. \
-                 Supply a different identifier."
-            ),
-            resource,
-            Some(identifier.to_owned()),
-        )),
-        _ => Ok(encode_path(identifier)),
-    }
-}
-
 pub(crate) fn parse_adjacency_numeric(requested: &str) -> Option<i64> {
     (!requested.is_empty() && requested.bytes().all(|byte| byte.is_ascii_digit()))
         .then(|| requested.parse::<i64>().ok())
@@ -372,7 +351,7 @@ impl BugzillaClient {
     }
 
     pub(super) fn url(&self, path: &str) -> String {
-        format!("{}/rest/{}", self.base_url, path.trim_start_matches('/'))
+        crate::server_url::rest(&self.base_url, path)
     }
 
     pub(super) fn xmlrpc_client(&self) -> &XmlRpcClient {

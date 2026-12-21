@@ -1,7 +1,8 @@
 use serde::{Deserialize, Deserializer};
 
-use crate::client::{encode_path, BugzillaClient};
+use crate::client::BugzillaClient;
 use crate::error::{BzrError, Result};
+use crate::server_url::encode_path;
 use crate::types::deserialization::u64_from_number_or_string;
 use crate::types::{resolve_field_alias, FieldValue};
 

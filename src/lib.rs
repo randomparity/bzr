@@ -42,6 +42,7 @@ pub mod error;
 pub(crate) mod http;
 #[expect(clippy::expect_used)]
 pub mod output;
+mod server_url;
 /// Internal implementation for the `skills` command.
 ///
 /// This module is deliberately absent from the normal downstream API:
