@@ -1010,8 +1010,9 @@ missing-file or empty-comment typo never files an unfinishable bug.
 
 Use `--with-comment-file - --with-comment-private` to pipe a private follow-up
 while supplying `--description` or `--description-file` separately. Inline
-`--with-comment -` stays literal. Competing stdin selectors, including an implicit
-piped description, fail with exit 7 before reading. Private dry runs include
+`--with-comment -` stays literal. Mutually exclusive flags fail during parsing
+with exit 2. Otherwise compatible stdin selectors, including an implicit piped
+description, fail with exit 7 before reading. Private dry runs include
 `changes.comment_private: true`; public previews omit it. With a follow-up present,
 the extra bug-field key `comment_private` is reserved (exit 7 in flag or JSON mode).
 For JSON arrays, explicit CLI description input is read once and applies uniformly.

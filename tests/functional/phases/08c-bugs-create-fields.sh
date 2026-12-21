@@ -319,7 +319,7 @@ if assert_success; then
     'any(.[]; .text == $body and .is_private == true)' "$BZR_STDOUT" >/dev/null; then
     run_bzr_raw --json --server public comment list "$_BI_ID"
     if assert_success && jq -e --arg body "$_BI_MARK" \
-      'all(.[]; .text != $body)' "$BZR_STDOUT" >/dev/null; then
+      'any(.[]; .text == "d") and all(.[]; .text != $body)' "$BZR_STDOUT" >/dev/null; then
       test_pass
     else
       test_fail "private follow-up was visible to the public fixture"
