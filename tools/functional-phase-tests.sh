@@ -19,7 +19,7 @@ cp "$root"/tests/functional/{run-tests,lib,container-env,test-ids}.sh "$runner/"
 for phase in "$root"/tests/functional/phases/*.sh; do
   printf ':\n' >"$runner/phases/${phase##*/}"
 done
-# All ten clone/compound checks should skip when BUG3 is absent. An inherited CLONE_ID
+# All seventeen clone/compound checks should skip when BUG3 is absent. An inherited CLONE_ID
 # must never cause a lookup against a caller's unrelated fixture.
 cp "$root/tests/functional/phases/10-bug-clone.sh" "$runner/phases/"
 export CLONE_ID=9876
@@ -134,11 +134,11 @@ run_case() {
 }
 
 run_case isolation 0
-grep -Eq 'PASSED: 2 +FAILED: 0 +SKIPPED: 11' "$workspace/out"
+grep -Eq 'PASSED: 2 +FAILED: 0 +SKIPPED: 18' "$workspace/out"
 run_case noclobber 0
 run_case counted 1
 [[ $(grep -c 'FAIL  (' "$workspace/out") == 2 ]]
-grep -Eq 'PASSED: 2 +FAILED: 2 +SKIPPED: 11' "$workspace/out"
+grep -Eq 'PASSED: 2 +FAILED: 2 +SKIPPED: 18' "$workspace/out"
 run_case fatal 23
 [[ $(sort "$TRACE") == $'child-cleanup\nparent-cleanup\nredhat-cleanup' ]] || exit 1
 [[ $(tail -n 1 "$TRACE") == parent-cleanup ]] || exit 1

@@ -55,6 +55,7 @@ fn clone_args(id: &str) -> crate::cli::CloneArgs {
         component: None,
         version: None,
         description: None,
+        description_file: None,
         priority: None,
         severity: None,
         assignee: None,

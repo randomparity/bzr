@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use crate::cli::UpdateArgs;
+use crate::commands::runtime::shared::body_file_uses_stdin;
 use crate::error::{BzrError, Result};
 
 use super::BugUpdateDraft;
@@ -49,7 +50,7 @@ pub(super) fn validate_args(args: &UpdateArgs) -> Result<()> {
             ("--comment -", dash(args.comment.as_deref())),
             (
                 "--comment-file -",
-                args.comment_file.as_deref() == Some(std::path::Path::new("-")),
+                body_file_uses_stdin(args.comment_file.as_deref()),
             ),
         ],
     )?;

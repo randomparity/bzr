@@ -4449,3 +4449,6 @@ async fn validation_field_review_real_comment_file_sources() {
     assert_eq!(std::fs::read_to_string(&config).unwrap(), "");
     assert_eq!(std::fs::read_to_string(&comment_file).unwrap(), " \t\n");
 }
+
+#[path = "integration/bug_input_sources.rs"]
+mod bug_input_sources;

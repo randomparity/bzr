@@ -10,6 +10,75 @@ CLONE_ID=''
 # ══════════════════════════════════════════════════════════════════════
 echo "── Phase 10: Bug Clone ───────────────────────────────────────"
 
+_BI_CLONE_FILE=$(mktemp "$FUNC_CONFIG_DIR/clone-description.XXXXXX")
+printf 'clone description from file' >"$_BI_CLONE_FILE"
+for _BI_SOURCE in file stdin; do
+  _BI_PATH=$_BI_CLONE_FILE
+  if [[ $_BI_SOURCE == stdin ]]; then
+    test_begin "body-inputs-clone-stdin" "clone description from stdin"
+    _BI_PATH=-
+  else
+    test_begin "body-inputs-clone-file" "clone description from file"
+  fi
+  if [[ -z "$BUG3" ]]; then
+    test_skip "no BUG3"
+    continue
+  fi
+  run_bzr bug clone "$BUG3" --description-file "$_BI_PATH" --no-comment <"$_BI_CLONE_FILE"
+  if assert_success; then
+    _BI_CLONE_ID=$(jq -r '.id' "$BZR_STDOUT")
+    run_bzr comment list "$_BI_CLONE_ID"
+    if assert_json '.[0].text' 'clone description from file'; then test_pass; fi
+  fi
+done
+test_begin "body-inputs-clone-literal-dash" "clone inline dash remains literal"
+if [[ -n "$BUG3" ]]; then
+  run_bzr bug clone "$BUG3" --description - --no-comment
+  if assert_success; then
+    _BI_CLONE_ID=$(jq -r '.id' "$BZR_STDOUT")
+    run_bzr comment list "$_BI_CLONE_ID"
+    if assert_json '.[0].text' '-'; then test_pass; fi
+  fi
+else test_skip "no BUG3"; fi
+test_begin "body-inputs-clone-empty-preview" "empty clone description overrides source"
+: >"$_BI_CLONE_FILE"
+if [[ -n "$BUG3" ]]; then
+  run_bzr bug clone "$BUG3" --description-file "$_BI_CLONE_FILE" --dry-run
+  if assert_success && assert_json '.changes.description' ''; then test_pass; fi
+else test_skip "no BUG3"; fi
+test_begin "body-inputs-clone-preview" "clone file preview creates no bug"
+_BI_CLONE_MARK=$(unique_name clone-body)
+printf 'clone description from file' >"$_BI_CLONE_FILE"
+if [[ -n "$BUG3" ]]; then
+  run_bzr bug clone "$BUG3" --description-file "$_BI_CLONE_FILE" --whiteboard "$_BI_CLONE_MARK" --dry-run
+  if assert_success && assert_json '.changes.description' 'clone description from file'; then
+    run_bzr bug list --whiteboard "$_BI_CLONE_MARK"
+    if assert_success && assert_json_array_length '.' 0; then test_pass; fi
+  fi
+else test_skip "no BUG3"; fi
+test_begin "body-inputs-clone-conflict" "clone description sources conflict before writing"
+if [[ -n "$BUG3" ]]; then
+  run_bzr bug clone "$BUG3" --description literal --description-file - \
+    --whiteboard "$_BI_CLONE_MARK" <"$_BI_CLONE_FILE"
+  if assert_exit_code 2; then
+    run_bzr bug list --whiteboard "$_BI_CLONE_MARK"
+    if assert_success && assert_json_array_length '.' 0; then test_pass; fi
+  fi
+else test_skip "no BUG3"; fi
+test_begin "body-inputs-clone-missing" "clone missing file fails before writing"
+if [[ -n "$BUG3" ]]; then
+  run_bzr bug clone "$BUG3" --description-file "${_BI_CLONE_FILE}.missing" \
+    --whiteboard "$_BI_CLONE_MARK"
+  if assert_exit_code 7; then
+    run_bzr bug clone "$BUG3" --description-file=-/ --whiteboard "$_BI_CLONE_MARK" <"$_BI_CLONE_FILE"
+    if assert_exit_code 7; then
+      run_bzr bug list --whiteboard "$_BI_CLONE_MARK"
+      if assert_success && assert_json_array_length '.' 0; then test_pass; fi
+    fi
+  fi
+else test_skip "no BUG3"; fi
+unlink "$_BI_CLONE_FILE"
+unset _BI_CLONE_FILE _BI_SOURCE _BI_PATH _BI_CLONE_ID _BI_CLONE_MARK
 test_begin "bug-clone-defaults" "bug clone (defaults)"
 if [[ -n "$BUG3" ]]; then
   run_bzr bug clone "$BUG3"

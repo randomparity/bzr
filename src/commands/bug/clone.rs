@@ -25,6 +25,7 @@ pub(super) async fn handle(
         component,
         version,
         description,
+        description_file,
         priority,
         severity,
         assignee,
@@ -38,6 +39,8 @@ pub(super) async fn handle(
         no_keywords,
     } = args;
 
+    let description =
+        resolve_description_override(description.as_deref(), description_file.as_deref())?;
     let flags = parse_flags(&create_fields.flag)?;
     let deadline = parse_optional_date_only(create_fields.deadline.as_deref(), "--deadline")?;
     let client = crate::commands::runtime::shared::connect_and_configure(ctx).await?;
@@ -144,6 +147,22 @@ fn write_clone_result(
         w.out,
     );
     Ok(())
+}
+
+fn resolve_description_override(
+    description: Option<&str>,
+    file: Option<&std::path::Path>,
+) -> Result<Option<String>> {
+    use crate::commands::runtime::shared::{
+        classify_body_source, materialize_body_source, BodySource,
+    };
+    let source = match (description, file) {
+        (Some(text), None) => BodySource::Literal(text.to_string()),
+        (inline, file) => {
+            classify_body_source(inline, file, "--description", "--description-file")?
+        }
+    };
+    materialize_body_source(source, "--description-file")
 }
 
 async fn resolve_source_description(

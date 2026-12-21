@@ -19,11 +19,18 @@ skip copying those lists; `--cc` and `--keywords` replace the
 copied lists. `--groups` and `--flag` are explicit additions
 for the new bug and are not copied from the source.
 
+Use `--description-file PATH` for a UTF-8 file, or
+`--description-file -` for stdin. It conflicts with
+`--description`, whose `-` value remains literal text.
+An empty explicit description overrides the source;
+omitting both options inherits the source description.
+
 Examples:
 
   bzr bug clone 12345
   bzr bug clone 12345 --summary "Backport to RHEL 9" \
     --version "RHEL 9.4" --add-depends-on
+  bzr bug clone 12345 --description-file replacement.txt
 
 See bzr-bug-create(1) for filing a brand-new bug."#;
 
@@ -48,9 +55,12 @@ pub(crate) struct CloneArgs {
     /// Override version
     #[arg(long)]
     pub version: Option<String>,
-    /// Override description
-    #[arg(long)]
+    /// Override description with literal text (`-` stays literal)
+    #[arg(long, conflicts_with = "description_file")]
     pub description: Option<String>,
+    /// Override description from a UTF-8 file (`-` reads stdin).
+    #[arg(long, value_name = "PATH", conflicts_with = "description")]
+    pub description_file: Option<std::path::PathBuf>,
     /// Override priority
     #[arg(long)]
     pub priority: Option<String>,

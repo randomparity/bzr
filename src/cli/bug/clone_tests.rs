@@ -166,3 +166,21 @@ fn clone_requires_source_id() {
         ErrorKind::MissingRequiredArgument
     );
 }
+
+#[test]
+fn body_inputs_clone_sources_conflict() {
+    clone_args(&["bzr", "bug", "clone", "100", "--description-file", "-"]);
+    assert_eq!(
+        parse_error_kind(&[
+            "bzr",
+            "bug",
+            "clone",
+            "100",
+            "--description",
+            "text",
+            "--description-file",
+            "-"
+        ]),
+        ErrorKind::ArgumentConflict
+    );
+}

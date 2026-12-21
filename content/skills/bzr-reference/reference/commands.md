@@ -35,8 +35,8 @@ Operate on bugs.
   - Field parity with update in one call: `--alias --url --whiteboard
     --target-milestone --deadline --cc --keywords --groups --flag`.
   - Compound create — file the bug, its first comment, and attachments in one
-    operation: `--with-comment <body>` / `--with-comment-file <path>` (a real
-    path only — this one does not read `-`/stdin),
+    operation: literal `--with-comment <body>` / `--with-comment-file <path|->`
+    (`-` reads stdin; supply a separate description), `--with-comment-private`,
     `--with-attachment <path>` (repeatable), and `--attachment-description
     <text>` (the Nth applies to the Nth attachment). On a post-create sub-step
     failure it prints the new bug ID and exits 11, so the ID is never lost —
@@ -45,6 +45,9 @@ Operate on bugs.
     description); requires a description from any source, or it's exit 7.
   - `bzr bug create --from-json <path|->`   # one object = one bug; an array batches
 - `bzr bug clone 12345`
+  - `--description-file <path|->` overrides from a UTF-8 file or stdin;
+    conflicts with literal `--description` (whose `-` remains literal).
+    Empty input overrides; omission inherits source comment #0.
   - Override create fields on the clone: `--summary --product --component
     --version --description --priority --severity --assignee --op-sys
     --platform --url --whiteboard --target-milestone --deadline --cc
@@ -90,7 +93,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.5` envelope with `.data.requests` and
+    sections. JSON is the `4.0.6` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and
@@ -103,8 +106,9 @@ Operate on bugs.
     --severity --created-since --changed-since --whiteboard --target-milestone
     --version --op-sys --platform --resolution --qa-contact --url`, plus
     `--count`, `--fields`, sorting, paging, and `--all`/`--created`/`--cc`.
-- A `-` value for `--description`/`--description-file`/`--comment-file`/`--from-json`
-  reads from stdin.
+- For `bug create`, `--description -` reads stdin. Clone keeps `--description -`
+  literal; use `--description-file -` there. File body flags and `--from-json -`
+  read stdin where supported.
 
 ## comment
 - `bzr comment list 12345 [--since <date>] [--json]`

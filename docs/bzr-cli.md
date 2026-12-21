@@ -218,10 +218,10 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   │          [--cc <C>...] [--keywords <K>...] [--groups <G>...] [--flag <F>...]
 │   │          [--comment-tag <TAG>...]
 │   │          [--field <KEY=VALUE>...] [--field-json <PATH>]
-│   │          [--with-comment <TEXT> | --with-comment-file <PATH>]
+│   │          [--with-comment <TEXT> | --with-comment-file <PATH>] [--with-comment-private]
 │   │          [--with-attachment <PATH>...] [--attachment-description <TEXT>...]
 │   ├── clone <ID> [--summary <S>] [--product <P>] [--component <C>] [--version <V>]
-│   │              [--description <D>] [--priority <P>] [--severity <S>] [--assignee <A>]
+│   │              [--description <D> | --description-file <PATH>] [--priority <P>] [--severity <S>] [--assignee <A>]
 │   │              [--op-sys <OS>] [--platform <PLAT>]
 │   │              [--url <U>] [--whiteboard <W>] [--target-milestone <T>] [--deadline <DATE>]
 │   │              [--cc <C>...] [--keywords <K>...] [--groups <G>...] [--flag <F>...]
@@ -767,11 +767,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.5` envelope contains a closed result object:
+Under `--json`, the usual `4.0.6` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.5",
+  "schema_version": "4.0.6",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -964,7 +964,8 @@ bzr bug create --from-json bugs.json
 | `--field-json <PATH>` | No | | Set declared fields from a JSON object of names to values (`-` reads stdin); values keep their JSON type. See [Arbitrary declared fields](#arbitrary-declared-fields---field----field-json). |
 | `--comment-tag <TAG>` | No | | Tag the bug's first comment (the description) with this tag (repeatable). Requires a description from any source; using it without one is a usage error (exit 7). `Bug.create` has no `comment_tags` parameter, so this is a post-create sub-step (see [Compound create](#compound-create-comment--attachments)); a failed tag PUT does not roll back the created bug. |
 | `--with-comment <TEXT>` | No | | Post a first comment after the bug is created (compound create). Literal text; no `-`/stdin. Mutually exclusive with `--with-comment-file` and `--from-json`. See [Compound create](#compound-create-comment--attachments). |
-| `--with-comment-file <PATH>` | No | | Post a first comment read from a UTF-8 file. Mutually exclusive with `--with-comment` and `--from-json`. |
+| `--with-comment-file <PATH>` | No | | Post a follow-up from a UTF-8 file; `-` reads stdin. Supply the description separately. Mutually exclusive with `--with-comment` and `--from-json`. |
+| `--with-comment-private` | No | | Mark the follow-up private; requires `--with-comment` or `--with-comment-file` (otherwise exit 2). Conflicts with `--from-json`. |
 | `--with-attachment <PATH>` | No | | Upload an attachment after the bug is created (repeatable). Content type guessed from the extension. Mutually exclusive with `--from-json`. |
 | `--attachment-description <TEXT>` | No | | Summary for the same-position `--with-attachment` (repeatable, index-paired). Undescribed attachments default to the filename. Requires `--with-attachment` (exit 2 if absent); excess descriptions with files present exit 7. Mutually exclusive with `--from-json`. |
 
@@ -1006,6 +1007,15 @@ attachment's summary (index-paired). Undescribed attachments default their
 summary to the filename. The comment and attachment files are validated (files
 read, empty comment body rejected) **before** the bug is created, so a
 missing-file or empty-comment typo never files an unfinishable bug.
+
+Use `--with-comment-file - --with-comment-private` to pipe a private follow-up
+while supplying `--description` or `--description-file` separately. Inline
+`--with-comment -` stays literal. Mutually exclusive flags fail during parsing
+with exit 2. Otherwise compatible stdin selectors, including an implicit piped
+description, fail with exit 7 before reading. Private dry runs include
+`changes.comment_private: true`; public previews omit it. With a follow-up present,
+the extra bug-field key `comment_private` is reserved (exit 7 in flag or JSON mode).
+For JSON arrays, explicit CLI description input is read once and applies uniformly.
 
 **Partial-failure contract:** the bug is created first, then the comment, then
 each attachment, in order. If any *post-create* sub-step fails, the new bug is
@@ -1120,7 +1130,8 @@ bzr bug clone 12345 --no-comment --no-cc --no-keywords
 | `--product <P>` | No | Override product |
 | `--component <C>` | No | Override component |
 | `--version <V>` | No | Override version (copies from source if omitted) |
-| `--description <D>` | No | Override description (copies comment #0 from source if omitted) |
+| `--description <D>` | No | Override description with literal text (`-` stays literal); mutually exclusive with `--description-file` |
+| `--description-file <PATH>` | No | Override from a UTF-8 file (`-` reads stdin). Empty input overrides with an empty description; omitting both description options copies source comment #0. |
 | `--priority <P>` | No | Override priority |
 | `--severity <S>` | No | Override severity |
 | `--assignee <A>` | No | Override assignee |
@@ -3086,7 +3097,7 @@ Every pretty `--json` response is wrapped in a stable envelope:
 
 ```json
 {
-  "schema_version": "4.0.5",
+  "schema_version": "4.0.6",
   "data": <the command's payload>
 }
 ```
@@ -3104,7 +3115,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.5",
+  "schema_version": "4.0.6",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",

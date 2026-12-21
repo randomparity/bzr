@@ -33,6 +33,10 @@ impl CommentBodyRequirement<'_> {
     }
 }
 
+pub(crate) fn body_file_uses_stdin(path: Option<&std::path::Path>) -> bool {
+    path.is_some_and(|path| path.as_os_str() == "-")
+}
+
 /// Classify an inline flag value and/or a `--*-file` path into a
 /// [`BodySource`], honouring the `-` = stdin convention for both. The two
 /// sources are mutually exclusive; clap `conflicts_with` makes the
@@ -54,7 +58,7 @@ pub(crate) fn classify_body_source(
         }),
         (Some(s), None) => Ok(BodySource::Literal(s.to_string())),
         (None, Some(path)) => {
-            if path == std::path::Path::new("-") {
+            if body_file_uses_stdin(Some(path)) {
                 Ok(BodySource::Stdin {
                     flag: file_flag.to_string(),
                 })

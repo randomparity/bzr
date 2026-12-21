@@ -95,3 +95,16 @@ fn validate_args_accepts_valid_single_bug_update() {
     };
     validate_args(&args).unwrap();
 }
+
+#[test]
+fn body_inputs_update_preflight_uses_exact_file_dash() {
+    for (file, conflict) in [("-", true), ("-/", false), ("-/.", false), ("./-", false)] {
+        let args = UpdateArgs {
+            ids: vec![1],
+            field_json: Some("-".into()),
+            comment_file: Some(file.into()),
+            ..Default::default()
+        };
+        assert_eq!(validate_args(&args).is_err(), conflict, "{file}");
+    }
+}
