@@ -58,6 +58,21 @@ records the migrated owners and justified exceptions; campaign owns ADR index.
 - Mitigation/proof: shared JSON cases and sibling caller regressions; isolated
   CLI tests and existing live phases; local guardrails and full live matrix.
 
+### Threat model
+
+- Boundaries: operator/config/import URL strings enter the URL parser; imported
+  host metadata influences server selection; resolved URLs bind discovery, auth
+  and TLS state; aliases enter browser query strings. No new or widened boundary.
+- Actors: local operator/config author and authors of copied search URLs. Trust
+  the operator's selected destination and existing credential configuration.
+- Controls: existing URL parser host/scheme access; inline web validates HTTP(S),
+  host and absent query/fragment; endpoint keys retain lexical identity when
+  persisting captured state; encode_path escapes aliases. Commands retain existing
+  structured errors/fallbacks, without new credential disclosure.
+- Outside scope: malicious local modification of credential configuration and
+  redirect/display/embedded policy are unchanged and owned by existing controls
+  and #1428/#1429. No credentials or real keychain used in verification.
+
 ## Success
 
 The named C1–C4 consumers delegate to shared operations, obsolete independent
