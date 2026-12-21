@@ -164,11 +164,13 @@ impl JsonCreateBug {
             self.description.is_some(),
             "--comment-tag requires a description (set it in the JSON or via --description)",
         )?;
-        Ok(CompoundPlan {
+        let plan = CompoundPlan {
             comment,
             attachments,
             comment_tags,
-        })
+        };
+        plan.validate_extra_fields(&self.extra_fields)?;
+        Ok(plan)
     }
 
     /// Validate the merged fields and build the API params. `product`,
@@ -254,14 +256,13 @@ fn overlay_cli(
     mut json: JsonCreateBug,
     args: &CreateArgs,
     extra: &crate::types::bug::ExtraBugFields,
-) -> Result<JsonCreateBug> {
+    description: Option<&str>,
+) -> JsonCreateBug {
     let CreateArgs {
         product,
         component,
         summary,
         version,
-        description,
-        description_file,
         priority,
         severity,
         assignee,
@@ -290,8 +291,8 @@ fn overlay_cli(
         create_fields.target_milestone.as_deref(),
     );
     merge_set(&mut json.deadline, create_fields.deadline.as_deref());
-    if let Some(desc) = explicit_description(description.as_deref(), description_file.as_deref())? {
-        json.description = Some(desc);
+    if let Some(description) = description {
+        json.description = Some(description.to_string());
     }
     merge_vec(&mut json.cc, &create_fields.cc);
     merge_vec(&mut json.keywords, &create_fields.keywords);
@@ -307,7 +308,7 @@ fn overlay_cli(
     if !depends_on.is_empty() {
         json.depends_on.clone_from(depends_on);
     }
-    Ok(json)
+    json
 }
 
 /// Emit a batch-create result: a partial-failure object under `--json`, or a
@@ -429,13 +430,17 @@ pub(super) async fn handle(
     ctx: &CommandContext,
     w: &mut Writers<'_>,
 ) -> Result<()> {
+    let description = explicit_description(
+        args.description.as_deref(),
+        args.description_file.as_deref(),
+    )?;
     let extra = crate::commands::runtime::input::extra_fields::parse(
         &args.create_fields.field,
         args.create_fields.field_json.as_deref(),
     )?;
     match crate::commands::runtime::input::from_json::read_one_or_many::<JsonCreateBug>(arg)? {
         JsonOneOrMany::One(entry) => {
-            let mut merged = overlay_cli(*entry, args, &extra)?;
+            let mut merged = overlay_cli(*entry, args, &extra, description.as_deref());
             let plan = merged.take_plan().map_err(|mut error| {
                 if args.comment_tag.is_empty() {
                     if let crate::error::BzrError::InputValidation { field, .. } = &mut error {
@@ -466,7 +471,7 @@ pub(super) async fn handle(
             // aborts (exit 7) with zero bugs created.
             let mut prepared = Vec::with_capacity(entries.len());
             for entry in entries {
-                let mut merged = overlay_cli(entry, args, &extra)?;
+                let mut merged = overlay_cli(entry, args, &extra, description.as_deref());
                 let plan = merged.take_plan().map_err(|mut error| {
                     if args.comment_tag.is_empty() {
                         if let crate::error::BzrError::InputValidation { field, .. } = &mut error {

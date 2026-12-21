@@ -97,10 +97,18 @@ bzr bug create --product <P> --component <C> --summary "..." --description "..."
 attachment's summary. Files are read and the comment validated before the bug is
 created, so a missing-file typo never files an unfinishable bug.
 
+Use `--with-comment-file <path|->` for a UTF-8 file or explicit stdin, and
+`--with-comment-private` to mark that follow-up private. Supply the description
+separately when piping a follow-up; competing stdin consumers fail before reading.
+Inline `--with-comment -` stays literal. Private dry runs show
+`changes.comment_private: true`; the arbitrary bug-field key `comment_private`
+is reserved whenever a follow-up comment is present.
+
 ## Structured or batch filing
 
 For machine-generated reports, file from JSON instead of flags. A single object
 files one bug; an array files one per element (exit 11 if any element fails):
+Explicit CLI description overrides are read once and apply to each array entry.
 
 ```
 bzr bug create --from-json bug.json

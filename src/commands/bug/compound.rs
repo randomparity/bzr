@@ -37,6 +37,22 @@ pub(super) struct CompoundPlan {
 }
 
 impl CompoundPlan {
+    pub(super) fn validate_extra_fields(
+        &self,
+        extra: &crate::types::bug::ExtraBugFields,
+    ) -> Result<()> {
+        if self.comment.is_some() && extra.contains_key("comment_private") {
+            return Err(crate::error::BzrError::input_field(
+                "comment_private is reserved for follow-up privacy; use --with-comment-private \
+                 or JSON comment.is_private"
+                    .into(),
+                "--field",
+                Some("comment_private".into()),
+            ));
+        }
+        Ok(())
+    }
+
     /// True when there is no comment, attachment, or comment tag — the caller
     /// can use the plain single-create path with byte-identical output.
     pub fn is_empty(&self) -> bool {
@@ -181,6 +197,8 @@ pub(super) struct CompoundDryRunChanges<'a> {
     bug: &'a CreateBugParams,
     #[serde(skip_serializing_if = "Option::is_none")]
     comment: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comment_private: Option<bool>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     attachments: Vec<AttachmentDryRun<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -206,6 +224,7 @@ pub(super) fn dry_run_changes<'a>(
     CompoundDryRunChanges {
         bug: params,
         comment: plan.comment.as_ref().map(|c| c.text.as_str()),
+        comment_private: plan.comment.as_ref().filter(|c| c.is_private).map(|_| true),
         attachments: plan
             .attachments
             .iter()

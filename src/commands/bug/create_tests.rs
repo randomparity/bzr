@@ -29,6 +29,7 @@ fn create_action() -> BugAction {
         depends_on: vec![],
         with_comment: None,
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment: vec![],
         attachment_description: vec![],
@@ -141,6 +142,7 @@ async fn bug_create_sends_parity_fields_in_body() {
         depends_on: vec![],
         with_comment: None,
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment: vec![],
         attachment_description: vec![],
@@ -197,6 +199,7 @@ async fn bug_create_rejects_malformed_deadline() {
         depends_on: vec![],
         with_comment: None,
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment: vec![],
         attachment_description: vec![],
@@ -244,6 +247,7 @@ async fn bug_create_missing_product_returns_input_validation() {
         depends_on: vec![],
         with_comment: None,
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment: vec![],
         attachment_description: vec![],
@@ -287,6 +291,7 @@ async fn bug_create_missing_component_returns_input_validation() {
         depends_on: vec![],
         with_comment: None,
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment: vec![],
         attachment_description: vec![],
@@ -330,6 +335,7 @@ async fn bug_create_with_unknown_template_errors() {
         depends_on: vec![],
         with_comment: None,
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment: vec![],
         attachment_description: vec![],
@@ -409,6 +415,7 @@ async fn bug_create_with_template_fills_missing_fields() {
         depends_on: vec![],
         with_comment: None,
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment: vec![],
         attachment_description: vec![],
@@ -481,6 +488,7 @@ async fn bug_create_template_applies_create_metadata_defaults() {
         depends_on: vec![],
         with_comment: None,
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment: vec![],
         attachment_description: vec![],
@@ -560,6 +568,7 @@ async fn bug_create_cli_create_metadata_overrides_template() {
         depends_on: vec![],
         with_comment: None,
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment: vec![],
         attachment_description: vec![],
@@ -635,6 +644,7 @@ async fn bug_create_reads_description_from_file() {
         depends_on: vec![],
         with_comment: None,
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment: vec![],
         attachment_description: vec![],
@@ -675,6 +685,7 @@ async fn bug_create_description_file_missing_returns_input_validation() {
         depends_on: vec![],
         with_comment: None,
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment: vec![],
         attachment_description: vec![],
@@ -722,6 +733,7 @@ async fn bug_create_description_file_non_utf8_returns_input_validation() {
         depends_on: vec![],
         with_comment: None,
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment: vec![],
         attachment_description: vec![],
@@ -766,6 +778,7 @@ async fn bug_create_missing_summary_without_editor_flow_is_rejected() {
         depends_on: vec![],
         with_comment: None,
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment: vec![],
         attachment_description: vec![],
@@ -1110,6 +1123,7 @@ async fn bug_create_explicit_description_wins_over_template_body() {
         depends_on: vec![],
         with_comment: None,
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment: vec![],
         attachment_description: vec![],
@@ -1210,6 +1224,7 @@ fn from_json_action(path: &str) -> BugAction {
         depends_on: vec![],
         with_comment: None,
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment: vec![],
         attachment_description: vec![],
@@ -1728,6 +1743,7 @@ fn compound_args(
         depends_on: vec![],
         with_comment: with_comment.map(Into::into),
         with_comment_file: None,
+        with_comment_private: false,
         comment_tag: vec![],
         with_attachment,
         attachment_description: descriptions.into_iter().map(Into::into).collect(),
@@ -1851,4 +1867,25 @@ fn no_input_description_rejects_ambient_read_for_pipe_and_tty() {
             Some("explicit")
         );
     }
+}
+
+#[test]
+fn body_inputs_stdin_policy_boundaries() {
+    let mut args = compound_args(vec![], vec![], None);
+    args.description = None;
+    args.with_comment_file = Some("-".into());
+    assert!(super::validate_stdin_sources(&args, false, false).is_err());
+    assert!(super::validate_stdin_sources(&args, true, false).is_ok());
+    assert!(super::validate_stdin_sources(&args, false, true).is_ok());
+    args.from_json = Some("batch.json".into());
+    assert!(super::validate_stdin_sources(&args, false, false).is_ok());
+}
+
+#[test]
+fn body_inputs_direct_private_requires_comment() {
+    let mut args = compound_args(vec![], vec![], None);
+    args.with_comment_private = true;
+    let error = super::resolve_compound_comment(&args).unwrap_err();
+    assert_eq!(error.exit_code(), 7);
+    assert_eq!(error.structured_detail()["field"], "--with-comment-private");
 }

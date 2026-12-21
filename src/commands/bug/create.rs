@@ -379,6 +379,40 @@ pub(super) async fn create_and_report(
     Ok(())
 }
 
+fn validate_stdin_sources(args: &CreateArgs, stdin_is_tty: bool, no_input: bool) -> Result<()> {
+    let file_dash = |path: Option<&std::path::Path>| path == Some(std::path::Path::new("-"));
+    let implicit = args.from_json.is_none()
+        && args.description.is_none()
+        && args.description_file.is_none()
+        && !stdin_is_tty
+        && !no_input;
+    let sources = [
+        ("--from-json -", args.from_json.as_deref() == Some("-")),
+        ("--description -", args.description.as_deref() == Some("-")),
+        (
+            "--description-file -",
+            file_dash(args.description_file.as_deref()),
+        ),
+        (
+            "--with-comment-file -",
+            file_dash(args.with_comment_file.as_deref()),
+        ),
+        (
+            "--field-json -",
+            args.create_fields.field_json.as_deref() == Some("-"),
+        ),
+        ("implicit piped description", implicit),
+    ];
+    let mut selected = sources.into_iter().filter(|(_, reads)| *reads);
+    if let (Some((first, _)), Some((second, _))) = (selected.next(), selected.next()) {
+        return Err(crate::error::BzrError::input(format!(
+            "{first} cannot be combined with {second}: stdin can only be read once. \
+             Supply --description or --description-file separately and pass one source a file path."
+        )));
+    }
+    Ok(())
+}
+
 pub(super) async fn handle(
     args: &CreateArgs,
     ctx: &CommandContext,
@@ -397,18 +431,7 @@ pub(super) async fn handle(
         ..
     } = args;
 
-    let dash = |value: Option<&str>| value == Some("-");
-    crate::commands::runtime::input::extra_fields::reject_stdin_conflict(
-        create_fields.field_json.as_deref(),
-        &[
-            ("--from-json -", dash(from_json.as_deref())),
-            ("--description -", dash(description.as_deref())),
-            (
-                "--description-file -",
-                description_file.as_deref() == Some(std::path::Path::new("-")),
-            ),
-        ],
-    )?;
+    validate_stdin_sources(args, std::io::stdin().is_terminal(), ctx.no_input())?;
 
     if let Some(arg) = from_json {
         return super::create_json::handle(args, arg, ctx, w).await;
@@ -486,6 +509,7 @@ pub(super) async fn handle(
     // *before* the bug is created, so a bad input never files an unfinishable
     // bug. An empty plan keeps the byte-identical plain single-create path.
     let plan = build_compound_plan(args, comment_tags)?;
+    plan.validate_extra_fields(&params.extra_fields)?;
     if plan.is_empty() {
         create_and_report(&params, ctx, w).await
     } else {
@@ -513,28 +537,33 @@ fn build_compound_plan(
 fn resolve_compound_comment(
     args: &CreateArgs,
 ) -> Result<Option<crate::types::comment::AddCommentParams>> {
-    let text = match (&args.with_comment, &args.with_comment_file) {
-        (Some(text), _) => text.clone(),
-        (None, Some(path)) => {
-            crate::commands::runtime::shared::read_file_with_context(path, "--with-comment-file")?
-        }
-        (None, None) => return Ok(None),
+    use crate::commands::runtime::shared::{
+        classify_body_source, materialize_comment_body, BodySource, CommentBodyRequirement,
     };
-    if text.trim().is_empty() {
-        let field = if args.with_comment.is_some() {
-            "--with-comment"
-        } else {
-            "--with-comment-file"
-        };
+    let source = match (&args.with_comment, &args.with_comment_file) {
+        (Some(text), None) => BodySource::Literal(text.clone()),
+        (inline, file) => classify_body_source(
+            inline.as_deref(),
+            file.as_deref(),
+            "--with-comment",
+            "--with-comment-file",
+        )?,
+    };
+    let text = materialize_comment_body(
+        source,
+        "--with-comment-file",
+        CommentBodyRequirement::Optional,
+    )?;
+    if args.with_comment_private && text.is_none() {
         return Err(crate::error::BzrError::input_field(
-            "--with-comment: empty comment body".into(),
-            field,
+            "--with-comment-private requires --with-comment or --with-comment-file".into(),
+            "--with-comment-private",
             None,
         ));
     }
-    Ok(Some(crate::types::comment::AddCommentParams {
+    Ok(text.map(|text| crate::types::comment::AddCommentParams {
         text,
-        is_private: false,
+        is_private: args.with_comment_private,
     }))
 }
 

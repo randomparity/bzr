@@ -413,3 +413,21 @@ fn cli_alias_constraints_attachment_description() {
     args.extend(["--with-attachment", "fixture.txt"]);
     assert!(Cli::try_parse_from(&args).is_ok());
 }
+
+#[test]
+fn body_inputs_private_comment_requires_source() {
+    assert_eq!(
+        parse_error_kind(&["bzr", "bug", "create", "--with-comment-private"]),
+        ErrorKind::MissingRequiredArgument
+    );
+    for source in ["--with-comment", "--with-comment-file"] {
+        create_args(&[
+            "bzr",
+            "bug",
+            "create",
+            source,
+            "-",
+            "--with-comment-private",
+        ]);
+    }
+}

@@ -299,6 +299,112 @@ if assert_exit_code 11 &&
   assert_json '.failed[0].error_type' "api" &&
   assert_json '.failed[0].exit_code' "4" &&
   assert_json '.failed[0] | has("step")' "false"; then test_pass; fi
+_BI_MARK=$(unique_name body-inputs)
+printf '%s' "$_BI_MARK" >"$_FJ/comment.txt"
+test_begin "body-inputs-create-comment-file" "create follows up from a file"
+run_bzr bug create "${_CF[@]}" --summary "body file" --with-comment-file "$_FJ/comment.txt"
+if assert_success; then
+  _BI_ID=$(jq -r '.id' "$BZR_STDOUT")
+  run_bzr comment list "$_BI_ID"
+  if assert_json_contains '[.[].text] | join("\n")' "$_BI_MARK"; then test_pass; fi
+fi
+
+test_begin "body-inputs-create-private-stdin" "private stdin follow-up is hidden from public"
+run_bzr bug create "${_CF[@]}" --summary "private body" \
+  --with-comment-file - --with-comment-private <"$_FJ/comment.txt"
+if assert_success; then
+  _BI_ID=$(jq -r '.id' "$BZR_STDOUT")
+  run_bzr comment list "$_BI_ID"
+  if assert_success && jq -e --arg body "$_BI_MARK" \
+    'any(.[]; .text == $body and .is_private == true)' "$BZR_STDOUT" >/dev/null; then
+    run_bzr_raw --json --server public comment list "$_BI_ID"
+    if assert_success && jq -e --arg body "$_BI_MARK" \
+      'all(.[]; .text != $body)' "$BZR_STDOUT" >/dev/null; then
+      test_pass
+    else
+      test_fail "private follow-up was visible to the public fixture"
+    fi
+  else
+    test_fail "admin fixture did not observe the private follow-up"
+  fi
+fi
+
+test_begin "body-inputs-create-private-preview" "private preview resolves stdin without creating"
+run_bzr bug create "${_CF[@]}" --summary "preview body" --whiteboard "$_BI_MARK" \
+  --with-comment-file - --with-comment-private --dry-run <"$_FJ/comment.txt"
+if assert_success && assert_json '.changes.comment_private' true &&
+  assert_json '.changes.comment' "$_BI_MARK"; then
+  run_bzr bug list --whiteboard "$_BI_MARK"
+  if assert_success && assert_json_array_length '.' 0; then test_pass; fi
+fi
+
+printf ' \n' >"$_FJ/empty.txt"
+for _BI_CASE in empty missing double implicit conflict reserved; do
+  _BI_ARGS=("${_CF[@]}" --summary "invalid body" --whiteboard "$_BI_MARK")
+  _BI_EXIT=7
+  case $_BI_CASE in
+  empty)
+    test_begin "body-inputs-create-reject-empty" "empty follow-up writes nothing"
+    _BI_ARGS+=(--with-comment-file "$_FJ/empty.txt")
+    ;;
+  missing)
+    test_begin "body-inputs-create-reject-missing" "missing follow-up writes nothing"
+    _BI_ARGS+=(--with-comment-file "$_FJ/missing.txt")
+    ;;
+  double)
+    test_begin "body-inputs-create-reject-double" "double stdin writes nothing"
+    _BI_ARGS=(--product FuncTestProd --component Backend --summary invalid
+      --whiteboard "$_BI_MARK" --description - --with-comment-file -)
+    ;;
+  implicit)
+    test_begin "body-inputs-create-reject-implicit" "implicit competing stdin writes nothing"
+    _BI_ARGS=(--product FuncTestProd --component Backend --summary invalid
+      --whiteboard "$_BI_MARK" --with-comment-file -)
+    ;;
+  conflict)
+    test_begin "body-inputs-create-reject-conflict" "conflicting comment sources write nothing"
+    _BI_ARGS+=(--with-comment note --with-comment-file "$_FJ/comment.txt")
+    _BI_EXIT=2
+    ;;
+  reserved)
+    test_begin "body-inputs-create-reject-reserved" "reserved privacy key writes nothing"
+    _BI_ARGS+=(--with-comment note --field comment_private=true)
+    ;;
+  esac
+  run_bzr bug create "${_BI_ARGS[@]}" <"$_FJ/comment.txt"
+  if assert_exit_code "$_BI_EXIT"; then
+    run_bzr bug list --whiteboard "$_BI_MARK"
+    if assert_success && assert_json_array_length '.' 0; then test_pass; fi
+  fi
+done
+for _BI_SOURCE in inline-stdin file-stdin file; do
+  case $_BI_SOURCE in
+  inline-stdin)
+    test_begin "body-inputs-batch-inline-stdin" "batch reads inline-selected stdin once"
+    _BI_ARGS=(--description -)
+    ;;
+  file-stdin)
+    test_begin "body-inputs-batch-file-stdin" "batch reads file-selected stdin once"
+    _BI_ARGS=(--description-file -)
+    ;;
+  file)
+    test_begin "body-inputs-batch-file" "batch applies one description file uniformly"
+    _BI_ARGS=(--description-file "$_FJ/comment.txt")
+    ;;
+  esac
+  run_bzr bug create --from-json "$_FJ/arr.json" "${_BI_ARGS[@]}" <"$_FJ/comment.txt"
+  if assert_success && assert_json '.created | length' 2; then
+    jq -r '.created[]' "$BZR_STDOUT" >"$_FJ/batch-ids"
+    _BI_BATCH_OK=1
+    while IFS= read -r _BI_ID; do
+      run_bzr comment list "$_BI_ID"
+      if ! assert_success || ! assert_json '.[0].text' "$_BI_MARK"; then _BI_BATCH_OK=0; fi
+    done <"$_FJ/batch-ids"
+    if [[ $_BI_BATCH_OK -eq 1 ]]; then test_pass; fi
+  fi
+done
+unset _BI_SOURCE _BI_BATCH_OK
+unset _BI_MARK _BI_ID _BI_CASE _BI_ARGS _BI_EXIT
 rm -r "$_FJ"
 unset _CF _FJ _WB _GROUP_WB CFID FID OID MID GID CCID JCID _CA_FILE _CA_MARK TID
 

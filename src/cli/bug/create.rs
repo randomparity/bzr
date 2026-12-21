@@ -1,4 +1,4 @@
-use clap::Args;
+use clap::{ArgGroup, Args};
 
 use crate::cli::bug::CreateFieldArgs;
 
@@ -33,6 +33,13 @@ content from informational field reminders.
 comment (the description); it requires a description from
 any source.
 
+Follow-up comments use literal `--with-comment TEXT` or
+`--with-comment-file PATH` (`-` reads stdin). Add
+`--with-comment-private` to mark the follow-up private.
+Supply the description separately when stdin holds the
+follow-up. Competing stdin sources fail before reading.
+The inline follow-up value `-` stays literal.
+
 On success, prints the new bug ID, alias (if assigned), and
 URL to stdout. With `--json`, the same fields are emitted as
 a JSON object suitable for piping into scripts.
@@ -48,6 +55,8 @@ Examples:
     # opens $EDITOR; first non-empty line of the buffer
     # becomes the summary
   bzr bug create --template security-bug --summary "XSS in login"
+  bzr bug create --product P --component C --summary S \
+    --description D --with-comment-file - --with-comment-private
 
 Field flags shared with `bug update` set the new bug's metadata
 in the same `Bug.create` call (no follow-up update): `--alias`,
@@ -75,6 +84,7 @@ values."#;
 
 /// Arguments for `bug create`.
 #[derive(Args, Debug)]
+#[command(group(ArgGroup::new("follow_up_comment").args(["with_comment", "with_comment_file"])))]
 pub(crate) struct CreateArgs {
     /// Create one or more bugs from a JSON object or array.
     ///
@@ -165,16 +175,19 @@ pub(crate) struct CreateArgs {
     pub comment_tag: Vec<String>,
     /// Post a first comment on the new bug in the same operation.
     ///
-    /// Literal text (no `-`/stdin: the description already consumes piped
-    /// stdin). An empty body is rejected. The comment is public; use
-    /// `--from-json` for a private first comment. If the comment POST fails
+    /// Literal text (`-` stays literal). An empty body is rejected. Use
+    /// `--with-comment-private` for a private follow-up. If the comment POST fails
     /// after the bug is created, the new bug ID is printed and the command
     /// exits 11 (`BatchPartialFailure`) rather than losing the ID.
     #[arg(long, conflicts_with_all = ["from_json", "with_comment_file"])]
     pub with_comment: Option<String>,
-    /// Post a first comment read from a UTF-8 file (path; no `-`/stdin).
+    /// Post a first comment read from a UTF-8 file (`-` reads stdin).
+    /// Supply the description separately when stdin holds the follow-up.
     #[arg(long, value_name = "PATH", conflicts_with = "from_json")]
     pub with_comment_file: Option<std::path::PathBuf>,
+    /// Mark the follow-up comment private; requires a comment source.
+    #[arg(long, requires = "follow_up_comment", conflicts_with = "from_json")]
+    pub with_comment_private: bool,
     /// Upload an attachment to the new bug after create (repeatable).
     ///
     /// Each occurrence uploads one file; its content type is guessed from the
