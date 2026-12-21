@@ -53,7 +53,8 @@ PY
   done
   [[ -s $directory/port ]] || return 1
   port=$(<"$directory/port")
-  RUST_LOG=bzr=trace run_bzr_raw --no-color --output "$format" --api "$api" \
+  NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost \
+    RUST_LOG=bzr=trace run_bzr_raw --no-color --output "$format" --api "$api" \
     --retry 1 --timeout 5 --server-url "http://127.0.0.1:$port" bug view 42
   [[ $BZR_EXIT == 5 ]] || return 1
   [[ ! -s $BZR_STDOUT_RAW ]] || return 1
