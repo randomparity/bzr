@@ -264,7 +264,8 @@ impl<'ast> Visit<'ast> for Collector {
 }
 
 fn collect(file: &str, source: &str) -> Result<Vec<Fact>, String> {
-    let ast = syn::parse_file(source).map_err(|error| {
+    let source = source.replace("\r\n", "\n");
+    let ast = syn::parse_file(&source).map_err(|error| {
         format!(
             "{file}:{}: cannot parse Rust: {error}; repair source before checking policy",
             error.span().start().line

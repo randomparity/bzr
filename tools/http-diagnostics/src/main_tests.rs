@@ -353,3 +353,31 @@ fn query_source_rule_is_independent_of_argument_form() {
         }
     }
 }
+
+#[test]
+fn crlf_source_has_identical_facts_and_preserves_escaped_text() {
+    let continued = r#"fn request() {
+    tracing::debug!("continued \
+        {raw}");
+}
+"#;
+    let escaped = r#"fn request() {
+    tracing::debug!("escaped \r\n {raw}");
+}
+"#;
+    for source in [continued, escaped] {
+        let crlf = source.replace('\n', "\r\n");
+        assert!(crlf.contains("\r\n"));
+        assert!(!rejected(source, &crlf));
+        let lf_facts =
+            super::collect("fixture.rs", source).unwrap_or_else(|error| panic!("{error}"));
+        let crlf_facts =
+            super::collect("fixture.rs", &crlf).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            lf_facts.iter().map(|fact| fact.line).collect::<Vec<_>>(),
+            crlf_facts.iter().map(|fact| fact.line).collect::<Vec<_>>()
+        );
+    }
+    let facts = super::collect("fixture.rs", escaped).unwrap_or_else(|error| panic!("{error}"));
+    assert!(facts.iter().any(|fact| fact.tokens.contains(r"\\r\\n")));
+}
