@@ -2,6 +2,9 @@
 
 ## Status
 
+> **Search execution fallback superseded by [0230](0230-environment-server-selection.md)**
+> (2026-12-21); query imports retain this decision.
+
 Accepted
 
 ## Context
