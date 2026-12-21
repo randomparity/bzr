@@ -9,7 +9,7 @@
 echo "── Phase 6: Users ──────────────────────────────────────────"
 
 test_begin "user-create" "user create"
-run_bzr user create --email testuser@test.bzr --full-name "Test User" --password "TestPass1!"
+run_bzr user create --email testuser@test.bzr --real-name "Test User" --password "TestPass1!"
 if [[ $BZR_EXIT -eq 0 ]]; then
   test_pass
 elif grep -q "already" "$BZR_STDERR" 2>/dev/null; then
@@ -35,7 +35,7 @@ if assert_success; then test_pass; fi
 
 test_begin "user-update-real-name-bz52" "user update real name uses full_name on bz52"
 if [[ "$BZ_VERSION" == "bz52" ]]; then
-  run_bzr user update testuser@test.bzr --real-name "Test User Updated"
+  run_bzr user update testuser@test.bzr --full-name "Test User Updated"
   if assert_success; then
     run_bzr user search testuser@test.bzr --details
     if assert_success &&
@@ -131,3 +131,14 @@ rm -r "$_UJSON_DIR"
 unset _UJSON_DIR _UJ_LOGIN
 
 echo ""
+
+test_begin "user-name-aliases-credentialless-preview" "user name spellings preview without credentials"
+_USER_NAMES_OK=1
+for _UN_FLAG in --full-name --real-name; do
+  run_bzr --server-url "$BZ_URL" --dry-run user create --email alias@test.bzr "$_UN_FLAG" "Alias User"
+  if ! { assert_success && assert_json '.changes.full_name' "Alias User"; }; then _USER_NAMES_OK=0; fi
+  run_bzr --server-url "$BZ_URL" --dry-run user update alias@test.bzr "$_UN_FLAG" "Alias Updated"
+  if ! { assert_success && assert_json '.changes.real_name' "Alias Updated"; }; then _USER_NAMES_OK=0; fi
+done
+if [[ $_USER_NAMES_OK -eq 1 ]]; then test_pass; fi
+unset _UN_FLAG _USER_NAMES_OK

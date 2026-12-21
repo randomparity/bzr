@@ -195,3 +195,31 @@ fn template_fields_detect_each_supplied_update_flag() {
         );
     }
 }
+
+#[test]
+fn cli_alias_constraints_template_platform() {
+    for action in ["save", "update"] {
+        for flag in ["--rep-platform", "--platform"] {
+            let fields = match template_action(&["bzr", "template", action, "t", flag, "PC"]) {
+                TemplateAction::Save { fields, .. } => fields,
+                TemplateAction::Update(args) => args.fields,
+                _ => panic!("expected template mutation"),
+            };
+            assert_eq!(fields.rep_platform.as_deref(), Some("PC"));
+            assert_eq!(fields.to_template().rep_platform.as_deref(), Some("PC"));
+        }
+        assert_eq!(
+            parse_error_kind(&[
+                "bzr",
+                "template",
+                action,
+                "t",
+                "--rep-platform",
+                "PC",
+                "--platform",
+                "All"
+            ]),
+            ErrorKind::ArgumentConflict
+        );
+    }
+}

@@ -11,7 +11,7 @@ TMPL_BUG=''
 echo "── Phase 13: Templates ───────────────────────────────────────"
 
 test_begin "template-save" "template save"
-run_bzr template save func-tmpl --product FuncTestProd --component Backend --priority Normal --severity normal
+run_bzr template save func-tmpl --product FuncTestProd --component Backend --priority Normal --severity normal --platform PC
 if assert_success; then test_pass; fi
 
 test_begin "template-list" "template list"
@@ -24,7 +24,7 @@ if assert_success && assert_json '.product' "FuncTestProd"; then test_pass; fi
 
 test_begin "bug-create-template" "bug create --template"
 run_bzr bug create --template func-tmpl --summary "Bug from template" \
-    --description "Description from template test" --op-sys All --platform All
+    --description "Description from template test" --op-sys All
 if assert_success && assert_json_exists '.id'; then
     TMPL_BUG=$(jq -r '.id' "$BZR_STDOUT")
     test_pass
@@ -33,7 +33,7 @@ fi
 test_begin "bug-view-verify-template-fields" "bug view (verify template fields)"
 if [[ -n "$TMPL_BUG" ]]; then
     run_bzr bug view "$TMPL_BUG"
-    if assert_success && assert_json '.product' "FuncTestProd" && assert_json '.component[0]' "Backend" && assert_json '.priority' "Normal"; then
+    if assert_success && assert_json '.product' "FuncTestProd" && assert_json '.component[0]' "Backend" && assert_json '.priority' "Normal" && assert_json '.platform' "PC"; then
         test_pass
     fi
 else test_skip "no TMPL_BUG"; fi
@@ -137,3 +137,19 @@ run_bzr template show func-tmpl
 if assert_failure; then test_pass; fi
 
 echo ""
+
+test_begin "template-platform-aliases-stored-key" "template platform spellings preserve stored key without credentials"
+_PLATFORM_CONFIG="$FUNC_CONFIG_DIR/platform-alias.toml"
+run_bzr --config "$_PLATFORM_CONFIG" template save platform-alias --platform PC
+if assert_success; then
+  run_bzr --config "$_PLATFORM_CONFIG" template update platform-alias --rep-platform All
+  if assert_success; then
+    run_bzr --config "$_PLATFORM_CONFIG" template update platform-alias --platform PC
+    if assert_success && grep -q '^rep_platform = "PC"$' "$_PLATFORM_CONFIG" &&
+      ! grep -q '^platform =' "$_PLATFORM_CONFIG"; then
+      run_bzr --config "$_PLATFORM_CONFIG" template show platform-alias
+      if assert_success && assert_json '.rep_platform' "PC"; then test_pass; fi
+    fi
+  fi
+fi
+unset _PLATFORM_CONFIG

@@ -583,3 +583,33 @@ fn credential_command_rejects_other_source_and_clear_flags() {
         assert!(Cli::try_parse_from(args).is_err());
     }
 }
+
+#[test]
+fn cli_alias_constraints_key_sources() {
+    let sources = [
+        ("--api-key", "synthetic"),
+        ("--api-key-env", "SYNTHETIC_KEY"),
+        ("--api-key-command", "[\"synthetic-helper\"]"),
+    ];
+    let base = [
+        "bzr",
+        "config",
+        "set-server",
+        "t",
+        "--url",
+        "https://example.invalid",
+    ];
+    for (flag, value) in sources {
+        let mut args = base.to_vec();
+        args.extend([flag, value]);
+        assert!(Cli::try_parse_from(&args).is_ok());
+        for (other, other_value) in sources {
+            if other == flag {
+                continue;
+            }
+            let mut pair = args.clone();
+            pair.extend([other, other_value]);
+            assert_eq!(parse_error_kind(&pair), ErrorKind::ArgumentConflict);
+        }
+    }
+}

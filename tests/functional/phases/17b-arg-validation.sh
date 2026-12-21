@@ -367,3 +367,43 @@ if _assert_validation_metadata json; then test_pass; fi
 test_begin "validation-field-attribution-ndjson" "NDJSON validation preserves source and privacy"
 if _assert_validation_metadata ndjson; then test_pass; fi
 unset -f _assert_validation_metadata
+
+_cli_order_requires_sort() {
+  run_bzr "$@" --order asc
+  assert_exit_code 2 && assert_stderr_contains '--sort' || return 1
+  run_bzr --server-url "$BZ_URL" "$@" --order desc
+  assert_exit_code 2 && assert_stderr_contains '--sort'
+}
+test_begin "explicit-order-requires-sort-consumers" "explicit order requires sort on six consumers"
+if _cli_order_requires_sort bug list && _cli_order_requires_sort bug search term &&
+  _cli_order_requires_sort bug my && _cli_order_requires_sort query save q &&
+  _cli_order_requires_sort query update q && _cli_order_requires_sort query run q; then test_pass; fi
+unset -f _cli_order_requires_sort
+
+test_begin "explicit-sort-order-valid" "explicit sort and order still query the real server"
+run_bzr bug list --sort id --order desc --limit 1
+if assert_success; then test_pass; fi
+
+test_begin "attachment-description-requires-file" "attachment descriptions require files before credentials"
+run_bzr --server-url "$BZ_URL" bug create --summary S --description D --attachment-description note
+if assert_exit_code 2 && assert_stderr_contains '--with-attachment'; then test_pass; fi
+
+test_begin "attachment-description-excess-stays-input-validation" "excess descriptions with files retain exit 7"
+run_bzr bug create --product FuncTestProd --component Backend --summary S --description D --with-attachment "$FUNC_ATTACH_FILE" --attachment-description one --attachment-description two
+if assert_exit_code 7 && assert_stderr_contains 'descriptions pair with attachments'; then test_pass; fi
+
+test_begin "reset-assignee-conflict-credentialless" "reset and explicit assignee conflict without credentials"
+run_bzr --server-url "$BZ_URL" bug update 1 --reset-assigned-to --assignee synthetic@test.bzr
+if assert_exit_code 2 && assert_stderr_contains 'cannot be used with'; then test_pass; fi
+
+test_begin "key-sources-pairwise-conflicts" "synthetic key sources conflict before helper execution"
+_KEY_PAIRS_OK=1
+for _KS in --api-key --api-key-env --api-key-command; do
+  for _KO in --api-key --api-key-env --api-key-command; do
+    if [[ "$_KS" == "$_KO" ]]; then continue; fi
+    run_bzr config set-server synthetic --url "$BZ_URL" "$_KS" synthetic "$_KO" synthetic
+    if ! assert_exit_code 2; then _KEY_PAIRS_OK=0; fi
+  done
+done
+if [[ $_KEY_PAIRS_OK -eq 1 ]]; then test_pass; fi
+unset _KS _KO _KEY_PAIRS_OK

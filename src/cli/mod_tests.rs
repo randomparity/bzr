@@ -3288,3 +3288,87 @@ fn no_input_secret_selectors_are_mutually_exclusive() {
         );
     }
 }
+
+#[test]
+fn cli_alias_constraints_help_and_example() {
+    for (resource, action, alias) in [
+        ("user", "create", "--real-name"),
+        ("user", "update", "--full-name"),
+        ("template", "save", "--platform"),
+        ("template", "update", "--platform"),
+    ] {
+        let err = Cli::try_parse_from(["bzr", resource, action, "--help"])
+            .err()
+            .unwrap();
+        assert_eq!(err.kind(), clap::error::ErrorKind::DisplayHelp);
+        assert!(
+            err.to_string().contains(alias),
+            "{resource} {action} missing {alias}"
+        );
+    }
+    let mut command = Cli::command();
+    let user = command.find_subcommand_mut("user").unwrap();
+    let help = user.render_long_help().to_string();
+    assert!(help.contains("--full-name \"Alice\""));
+    assert!(Cli::try_parse_from([
+        "bzr",
+        "user",
+        "create",
+        "--email",
+        "alice@example.com",
+        "--full-name",
+        "Alice",
+        "--password",
+        "..."
+    ])
+    .is_ok());
+}
+
+#[test]
+fn cli_alias_constraints_sort_consumers() {
+    for command in [
+        vec!["bug", "list"],
+        vec!["bug", "search", "query"],
+        vec!["bug", "my"],
+        vec!["query", "save", "q"],
+        vec!["query", "update", "q"],
+        vec!["query", "run", "q"],
+    ] {
+        let mut args = vec!["bzr"];
+        args.extend(command);
+        let parsed = Cli::try_parse_from(&args).unwrap();
+        let sort_args = match parsed.command {
+            Commands::Bug {
+                action: BugAction::List(a),
+            } => a.sort_args,
+            Commands::Bug {
+                action: BugAction::Search(a),
+            } => a.sort_args,
+            Commands::Bug {
+                action: BugAction::My(a),
+            } => a.sort_args,
+            Commands::Query {
+                action: QueryAction::Save(a),
+            } => a.sort_args,
+            Commands::Query {
+                action: QueryAction::Update(a),
+            } => a.sort_args,
+            Commands::Query {
+                action: QueryAction::Run(a),
+            } => a.sort_args,
+            _ => panic!("expected sort consumer"),
+        };
+        assert!(sort_args.sort.is_none());
+        assert_eq!(sort_args.order, crate::types::output::SortDirection::Asc);
+        for direction in ["asc", "desc"] {
+            let mut explicit = args.clone();
+            explicit.extend(["--order", direction]);
+            let err = Cli::try_parse_from(&explicit).err().unwrap();
+            assert_eq!(err.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+            explicit.extend(["--sort", "id"]);
+            assert!(Cli::try_parse_from(&explicit).is_ok());
+        }
+        args.extend(["--sort", "id"]);
+        assert!(Cli::try_parse_from(&args).is_ok());
+    }
+}

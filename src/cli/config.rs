@@ -68,7 +68,7 @@ pub(crate) enum ConfigAction {
         /// for anything beyond a throwaway test setup.
         #[arg(
             long,
-            conflicts_with_all = ["api_key_env", "tls_pin_clear"],
+            conflicts_with_all = ["api_key_env", "api_key_command", "tls_pin_clear"],
         )]
         api_key: Option<String>,
         /// Name of an environment variable that holds the API key.
@@ -80,7 +80,7 @@ pub(crate) enum ConfigAction {
         /// the config file; the secret itself is not.
         #[arg(
             long,
-            conflicts_with_all = ["api_key", "tls_pin_clear"],
+            conflicts_with_all = ["api_key", "api_key_command", "tls_pin_clear"],
         )]
         api_key_env: Option<String>,
         /// API-key helper argv as a JSON array, for example `["op","read","op://Vault/Bug/key"]`.

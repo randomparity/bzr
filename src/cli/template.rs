@@ -28,7 +28,7 @@ pub(crate) struct TemplateFields {
     #[arg(long)]
     pub op_sys: Option<String>,
     /// Default hardware platform
-    #[arg(long)]
+    #[arg(long, visible_alias = "platform")]
     pub rep_platform: Option<String>,
     /// Default description
     #[arg(long)]

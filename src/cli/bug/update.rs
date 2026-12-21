@@ -121,8 +121,8 @@ pub(crate) struct UpdateArgs {
     /// Add work time in hours for this update.
     #[arg(long, value_name = "HOURS")]
     pub work_time: Option<f64>,
-    /// Reset assignee to the component default.
-    #[arg(long)]
+    /// Reset assignee to the component default; conflicts with --assignee.
+    #[arg(long, conflicts_with = "assignee")]
     pub reset_assigned_to: bool,
     /// Reset QA contact to the component default.
     #[arg(long)]

@@ -559,7 +559,7 @@ pub(crate) enum Commands {
     /// Examples:
     ///
     ///   bzr user search alice
-    ///   bzr user create --email alice@example.com --name "Alice" \
+    ///   bzr user create --email alice@example.com --full-name "Alice" \
     ///     --password '...'
     ///
     /// See bzr-user-search(1), bzr-user-create(1), and bzr-user-update(1)

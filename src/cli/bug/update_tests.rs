@@ -288,3 +288,22 @@ fn parse_update_field_requires_a_value() {
         ErrorKind::InvalidValue
     );
 }
+
+#[test]
+fn cli_alias_constraints_reset_assignee() {
+    for flags in [
+        vec!["--reset-assigned-to", "--assignee", "a@example.com"],
+        vec!["--assignee", "a@example.com", "--reset-assigned-to"],
+    ] {
+        let mut args = vec!["bzr", "bug", "update", "1"];
+        args.extend(flags);
+        assert_eq!(parse_error_kind(&args), ErrorKind::ArgumentConflict);
+    }
+    assert!(update_args(&["bzr", "bug", "update", "1", "--reset-assigned-to"]).reset_assigned_to);
+    assert_eq!(
+        update_args(&["bzr", "bug", "update", "1", "--assignee", "a@example.com"])
+            .assignee
+            .as_deref(),
+        Some("a@example.com")
+    );
+}
