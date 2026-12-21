@@ -1135,7 +1135,7 @@ async fn saved_search_machine_output() {
 }
 
 #[test]
-fn environment_server_inline_search_warning_preserves_hostname_rules() {
+fn environment_server_search_warning_preserves_hostname_rules() {
     use crate::commands::runtime::invocation::{CommandContext, InlineServer};
     for (url, warning) in [
         ("http://imported.example.test:9443", false),
@@ -1159,4 +1159,12 @@ fn environment_server_inline_search_warning_preserves_hostname_rules() {
         assert_eq!(capture.output().contains("using inline server"), warning);
         assert!(!capture.output().contains("using default server"));
     }
+    let config =
+        toml::from_str("default_server='work'\n[servers.work]\nurl='https://work.example.test'\n")
+            .unwrap();
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::WARN);
+    let ctx = CommandContext::new(None, OutputFormat::Json, None);
+    super::warn_search_destination("unmatched.example.test", &config, &ctx).unwrap();
+    assert!(capture.output().contains("unmatched.example.test"));
+    assert!(capture.output().contains("using default server"));
 }

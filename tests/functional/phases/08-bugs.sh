@@ -937,3 +937,100 @@ for _WEB_SERVER in test public; do
   done
 done
 if [[ $_WEB_MACHINE_OK -eq 1 ]]; then test_pass; fi
+
+# Selection fixtures are credentialless and deliberately avoid duplicate hostnames.
+_ENV_CONFIG="$FUNC_CONFIG_DIR/environment-server.toml"
+_ENV_UNMATCHED_URL='https://unmatched.example.test/buglist.cgi?product=FuncTestProd&limit=1'
+_ENV_SELECTED_OK=1
+test_begin "server-environment-selection" "environment selection, inference and explicit overrides"
+for _ENV_DEFAULT in none decoy; do
+  : >"$_ENV_CONFIG"
+  if [[ $_ENV_DEFAULT == decoy ]]; then printf 'default_server="decoy"\n' >"$_ENV_CONFIG"; fi
+  cat >>"$_ENV_CONFIG" <<EOF_ENV
+[servers.decoy]
+url="http://127.0.0.2:1"
+api_mode="rest"
+[servers.work]
+url="$BZ_URL"
+api_mode="rest"
+[queries.bound]
+server="work"
+product=["FuncTestProd"]
+limit=1
+[queries.unbound]
+product=["FuncTestProd"]
+limit=1
+EOF_ENV
+  BZR_SERVER=work run_bzr --config "$_ENV_CONFIG" bug list --product FuncTestProd --limit 1
+  if ! assert_success; then _ENV_SELECTED_OK=0; fi
+  BZR_SERVER=work run_bzr --config "$_ENV_CONFIG" query run unbound
+  if ! assert_success; then _ENV_SELECTED_OK=0; fi
+  for _ENV_FALLBACK in unknown $'\xff'; do
+    BZR_SERVER="$_ENV_FALLBACK" run_bzr --config "$_ENV_CONFIG" query run bound
+    if ! assert_success; then _ENV_SELECTED_OK=0; fi
+    BZR_SERVER="$_ENV_FALLBACK" run_bzr --config "$_ENV_CONFIG" bug search \
+      --from-url "$BZ_URL/buglist.cgi?product=FuncTestProd&limit=1"
+    if ! assert_success || ! assert_stderr_not_contains "does not match"; then
+      _ENV_SELECTED_OK=0
+    fi
+    BZR_SERVER="$_ENV_FALLBACK" run_bzr --config "$_ENV_CONFIG" --server work \
+      bug search --from-url "$_ENV_UNMATCHED_URL"
+    if ! assert_success || ! assert_stderr_contains "unmatched.example.test" ||
+      ! assert_stderr_contains "selected server 'work'" ||
+      ! assert_stderr_not_contains "using default server"; then
+      _ENV_SELECTED_OK=0
+    fi
+    BZR_SERVER="$_ENV_FALLBACK" run_bzr --config "$_ENV_CONFIG" --server-url "$BZ_URL" \
+      --api rest bug search --from-url "$_ENV_UNMATCHED_URL"
+    if ! assert_success || ! assert_stderr_contains "unmatched.example.test" ||
+      ! assert_stderr_contains "using inline server" ||
+      ! assert_stderr_not_contains "using default server"; then
+      _ENV_SELECTED_OK=0
+    fi
+  done
+  BZR_SERVER=work run_bzr --config "$_ENV_CONFIG" bug search --from-url "$_ENV_UNMATCHED_URL"
+  if ! assert_success || ! assert_stderr_contains "unmatched.example.test" ||
+    ! assert_stderr_contains "selected server 'work'" ||
+    ! assert_stderr_not_contains "using default server"; then
+    _ENV_SELECTED_OK=0
+  fi
+  BZR_SERVER=unknown run_bzr --config "$_ENV_CONFIG" bug list --limit 1
+  if ! assert_exit_code 3; then _ENV_SELECTED_OK=0; fi
+  BZR_SERVER=$'\xff' run_bzr --config "$_ENV_CONFIG" bug view --web "$BUG1"
+  if ! assert_exit_code 7 || ! assert_stderr_contains BZR_SERVER; then _ENV_SELECTED_OK=0; fi
+  BZR_SERVER='' run_bzr --config "$_ENV_CONFIG" bug view --web "$BUG1"
+  if [[ $_ENV_DEFAULT == decoy ]]; then
+    if ! assert_success ||
+      ! assert_json '.[0].url' "http://127.0.0.2:1/show_bug.cgi?id=$BUG1"; then
+      _ENV_SELECTED_OK=0
+    fi
+  elif ! assert_exit_code 3; then _ENV_SELECTED_OK=0; fi
+done
+if [[ $_ENV_SELECTED_OK -eq 1 ]]; then test_pass; fi
+
+test_begin "server-inline-web-profile-bypass" "inline web bypasses profile and environment"
+_ENV_WEB_CONFIG="$FUNC_CONFIG_DIR/inline-web-missing.toml"
+_ENV_WEB_OK=1
+for _ENV_PROFILE in missing broken; do
+  if [[ $_ENV_PROFILE == broken ]]; then printf '[broken\n' >"$_ENV_WEB_CONFIG"; fi
+  BZR_SERVER=unknown run_bzr --config "$_ENV_WEB_CONFIG" --server-url "$BZ_URL" \
+    --server-api-key-env ABSENT_WEB_KEY bug view --web 'alias&value' "$BUG1" 'alias&value'
+  if ! assert_success || ! assert_json '.[0].url' "$BZ_URL/show_bug.cgi?id=alias%26value" ||
+    ! assert_json '.[1].id' "$BUG1" || ! assert_json '.[2].id' 'alias&value'; then
+    _ENV_WEB_OK=0
+  fi
+  if [[ $_ENV_PROFILE == missing && -e $_ENV_WEB_CONFIG ]]; then
+    test_fail "inline web created a profile"
+    _ENV_WEB_OK=0
+  fi
+done
+if [[ $_ENV_WEB_OK -eq 1 ]]; then test_pass; fi
+
+test_begin "server-environment-serverless" "malformed fallback does not reject serverless commands"
+BZR_SERVER=$'\xff' run_bzr --config "$_ENV_CONFIG" schema bug
+if assert_success; then test_pass; fi
+
+test_begin "server-environment-help" "root help exposes environment settings"
+run_bzr_raw --help
+if assert_success && assert_stdout_contains BZR_SERVER && assert_stdout_contains BZR_OUTPUT &&
+  assert_stdout_contains BZR_CONFIG && assert_stdout_contains BZR_TIMEOUT; then test_pass; fi

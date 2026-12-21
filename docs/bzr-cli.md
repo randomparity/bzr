@@ -36,7 +36,7 @@ For installation and quick start, see [README.md](../README.md).
 
 | Option | Description |
 |--------|-------------|
-| `--server <NAME>` | Use a specific server from config instead of the default |
+| `--server <NAME>` | Select a named server explicitly, ahead of inference, `BZR_SERVER` and the configured default. Mutually exclusive with `--server-url`. |
 | `--server-url <URL>` | Connect to an ad-hoc server by URL, without using config. Defines an ephemeral server for this one invocation: nothing is read from or written to the config file. `--server-api-key-env` is optional for read-only commands and required for writes and identity-derived commands; conflicts with `--server`. Pairs with `--config` for sandboxed throwaway runs. |
 | `--server-api-key-env <ENV>` | Environment variable holding the API key for `--server-url`. The key is read from this variable, never passed as a literal flag, so the secret stays out of the process argument list. Only meaningful with `--server-url`. |
 | `--server-email <EMAIL>` | Login email for `--server-url`, for the Bugzilla 5.0/5.2 whoami fallback. Bugzilla 5.3+/BMO-derived servers use native `whoami`. Optional; only meaningful with `--server-url`. |
@@ -85,6 +85,7 @@ Agent note: at an interactive TTY, `bzr` defaults to table output. For agent wor
 
 | Variable | Description |
 |----------|-------------|
+| `BZR_SERVER` | Named server fallback after explicit `--server`/`--server-url` and saved-query or URL-inferred selection, before the configured default. Empty is absent. Selected non-Unicode input exits 7; higher-priority choices and commands that select no server ignore it. Unknown names retain the config error. |
 | `BZR_OUTPUT` | Default output format (`table`, `json`, or `ndjson`). Overridden by `--output` or `--json`. |
 | `BZR_TABLE_WIDTH` | Explicit table width in display cells (decimal 1 through 65,535). Overrides detected stdout width, including when stdout is redirected. Applies only to table output; json and ndjson ignore it. Invalid values warn and fall back to stdout width detection. Tables may exceed the requested width to preserve their structural minimum. |
 | `BZR_CONFIG` | Full path to an alternate `config.toml`. Overrides the default config directory; overridden by `--config`. |
@@ -563,7 +564,7 @@ bzr bug view my-alias --fields id,summary,assigned_to
 | Option | Required | Description |
 |--------|----------|-------------|
 | `<IDS>...` | Yes | One or more bug IDs or aliases. Aliases and numeric IDs may be mixed. |
-| `--web` | No | In table mode, open each bug's web page (`show_bug.cgi?id=<ID>`) on the active server in the default browser instead of printing its record. Resolves the URL from local config — no network call or authentication, so it works before credentials are set. When stdout is not a terminal or no display is available (headless / SSH without X), the URL is printed to stdout and the command exits 0 instead of opening a browser. With `--quiet`, the URL is resolved silently and the browser stays closed. `--fields` and `--permissive` are ignored with `--web`. |
+| `--web` | No | In table mode, open each bug's web page (`show_bug.cgi?id=<ID>`) on the active server in the default browser instead of printing its record. Uses an explicit inline URL first, otherwise the selected named/default profile — no network call or authentication, so it works before credentials are set. The inline path reads no profile. When stdout is not a terminal or no display is available (headless / SSH without X), the URL is printed to stdout and the command exits 0 instead of opening a browser. With `--quiet`, the URL is resolved silently and the browser stays closed. `--fields` and `--permissive` are ignored with `--web`. |
 | `--permissive` | No | Multi-ID only. Continue past per-bug failures, surfacing them as `Bug #N — UNAVAILABLE` placeholder rows (table) or entries in `failed` (JSON). Exit 0 even if some bugs fail. Has no effect on session-wide failures (transport, auth, security) — those still bail. Setting `--permissive` with a single ID returns input-validation error (exit 7). |
 | `--fields <F>` | No | Comma-separated built-in fields or Bugzilla custom fields named `cf_*` requested from the server; in table output, selects which detail rows to show. Under `--json`, the object contains only the selected fields (gh-style; `id` is included only when requested). |
 | `--exclude-fields <F>` | No | Comma-separated fields dropped from the server request; in table output, removes those detail rows. Under `--json`, the object omits the dropped fields (including custom `cf_*` fields and `id`, when excluded). |
@@ -2887,7 +2888,7 @@ bzr query run recent-firefox --changed-since 2026-05-01
 | `--count` | No | Print only the count of matching bugs — an integer (table) or `{"count": N}` (JSON). Fetches ids only and lifts the row limit, so the count reflects all matches (bounded by the server's max-results setting). Ignores saved and per-run `--fields` and `--limit`; sort settings do not affect the count output. |
 | `--fields <F>` | No | Comma-separated built-in fields or Bugzilla custom fields named `cf_*` requested from the server; in table output, selects which columns to show (in order). Under `--json`, the object contains only the selected fields (gh-style; `id` is included only when requested). |
 | `--exclude-fields <F>` | No | Comma-separated fields dropped from the server request; in table output, removes those columns. Under `--json`, the object omits the dropped fields (including custom `cf_*` fields and `id`, when excluded). |
-| `--server <NAME>` | No | Use the global server selection to override the server stored in the saved query. May appear before or after the subcommand; omitted selection falls back to the saved server, then the configured default. |
+| `--server <NAME>` | No | Use the global server selection to override the server stored in the saved query. May appear before or after the subcommand; omitted selection falls back to the saved server, then `BZR_SERVER`, then the configured default. |
 | `--created-since <DATE>` | No | Override the saved `creation_time` filter for this run. Same accepted forms as [`bzr bug list --created-since`](#date-format). |
 | `--changed-since <DATE>` | No | Override the saved `last_change_time` filter for this run. Same accepted forms as [`bzr bug list --changed-since`](#date-format). |
 

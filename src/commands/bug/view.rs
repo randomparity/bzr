@@ -130,9 +130,9 @@ pub(super) fn handle_web(
 }
 
 /// Build the `show_bug.cgi?id=<ID>` URL for each ID against the active server's
-/// base URL. Pure local config read — no network, no auth. Uses the
-/// unvalidated config so opening a bug page never depends on credentials being
-/// set (here or on any other server entry); only the server's URL is needed.
+/// base URL, using inline input before reading a profile. Named selection reads
+/// unvalidated config so opening a page does not depend on configured credentials;
+/// only the server's URL is needed.
 fn resolve_bug_urls(ids: &[String], ctx: &CommandContext) -> Result<Vec<BugWebUrl>> {
     let config;
     let base = if let Some(inline) = ctx.inline_server() {

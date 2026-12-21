@@ -5,7 +5,7 @@ Architecture: invocation context owns explicit/inferred selection plus a capture
 OS-string fallback; fallible selected_server resolves that fallback lazily.
 The existing connector and local consumers keep config/default/error ownership.
 Tech stack: Rust, clap, Tokio, existing shell functional harness; no new dependencies.
-Expected implementation size: 350–700 changed lines (M) — context/callers 70–110, help/guides 30–50, sibling/integration tests 170–350, functional fixtures 80–190.
+Expected implementation size: 700–1000 changed lines (M) — shared routing/help consumers, isolated process/helper tests and functional companions mapped below.
 
 ## Global Constraints
 
@@ -28,9 +28,14 @@ Tasks are coupled through the same selection contract and execute directly in or
   dispatch with the existing public dispatch signature, forwarding None.
   src/lib_tests.rs, tests/integration.rs and tests/credential_command.rs use it,
   retaining inference/default semantics without global environment mutation.
-- src/lib_tests.rs and an isolated
-  integration subprocess test under tests/: dispatch capture and root help proof.
+- tests/environment_server.rs: isolated dispatch capture, precedence and root help proof.
 - src/commands/query/run.rs and src/commands/bug/search.rs: migrate inference callers.
+- src/commands/query/mod.rs and src/lib.rs cfg(fuzzing) wrapper: migrate imports to
+  parse_bugzilla_url(url_str: &str, config: &Config) -> Result<ParsedUrl>.
+- src/commands/runtime/search/execution_tests.rs and src/commands/schema_tests.rs:
+  migrate their in-process dispatch calls through the test-only façade.
+- tests/no_input.rs and tests/integration/bug_input_sources.rs: clear ambient
+  BZR_SERVER in default-dependent child builders.
 - src/commands/runtime/input/url_parser.rs and url_parser_tests.rs: extract shared
   URL-to-query parsing; keep query-import destination policy in its existing entry
   point and add a search-only entry point that defers destination validation.
@@ -40,17 +45,22 @@ Tasks are coupled through the same selection contract and execute directly in or
   governs the search-only exception approved by D183.
 - src/commands/runtime/shared/connection/target.rs and target_tests.rs: selected
   name before credential loading, reusing name through trusted helper validation.
-- src/commands/auth.rs and auth_tests.rs: selected name before auth's config lookup.
+  Existing target_tests.rs remains regression coverage; environment cases live in
+  tests/environment_server.rs and tests/credential_command.rs.
+- src/commands/auth.rs: selected name before auth's config lookup; new auth cases
+  in tests/environment_server.rs, with auth_tests.rs retained as regression coverage.
 - src/commands/bug/update/execute.rs and sibling tests: best-effort cache lookup
   uses selected name; actual connection remains authoritative for selection failure.
 - src/commands/bug/view.rs and existing view web sibling tests: inline before profile;
-  named path uses fallible resolver. Existing URL/output/browser functions retained.
-- src/cli/mod.rs and CLI sibling tests: literal env help annotations.
+  named path uses fallible resolver. Existing URL/output/browser functions and
+  view_tests.rs regressions retained; new inline web cases use tests/environment_server.rs.
+- src/cli/mod.rs: literal env help annotations, tested in tests/environment_server.rs;
+  existing CLI siblings retain parser regression coverage.
 - docs/bzr-cli.md, content/skills/bzr-reference/SKILL.md and
   content/skills/bzr-setup/SKILL.md: selection and environment guidance.
 - tests/functional/run-tests.sh, tools/functional-runtime-env-tests.sh: ambient
   BZR_SERVER isolation and fixture proving explicit per-phase override.
-- tests/functional/phases/: extend existing config/search/query/web phases for
+- tests/functional/phases/08-bugs.sh: extend config/search/query/web coverage for
   named/env/inline precedence and public reads against real Bugzilla.
 
 ## Task 1: Shared selection and consumers
@@ -63,17 +73,17 @@ verify_inferred_server and InlineServer. Change with_server_selection to
 Public server() retains its explicit/inferred meaning; no persisted model changes.
 
 Verification inventory:
-- Selection matrix and malformed input: Mode: focused-test; context_tests.rs
-  environment_server cases; red missing method/incorrect precedence; green
+- Selection matrix and malformed input: Mode: focused-test; context_tests.rs and
+  tests/environment_server.rs environment_server cases; red missing method/incorrect precedence; green
   make test-one T=environment_server.
 - Inferred provenance including saved None: Mode: focused-test; context_tests.rs
-  environment_server_inference cases; red env compares as inferred name or helper
+  environment_server_selection_preserves_provenance case; red env compares as inferred name or helper
   mapping drift passes; green make test-one T=environment_server.
 - Local inline web independence and established ordering/encoding: Mode: focused-test;
-  web sibling tests environment_server cases; red broken profile is read or wrong
+  tests/environment_server.rs inline web cases; red broken profile is read or wrong
   URL emitted; green make test-one T=environment_server and make test-one T=web.
 - Actual dispatch/auth/connection selection: Mode: focused-test; subprocess
-  integration environment_server cases and synthetic auth/target tests; red env
+  tests/environment_server.rs and tests/credential_command.rs helper case; red env
   ignored, malformed value falls through, or explicit choice loses; green
   make test-one T=environment_server.
 
@@ -128,7 +138,8 @@ Verification inventory:
 Steps:
 1. Extend help/integration cases and runner fixture; observe intended red outcomes.
 2. Add literal env annotations to server/output/config/timeout help without clap env
-   attributes. Extend the two embedded guides and CLI guide with precedence and
+   attributes. Reconcile the root configuration paragraph and saved-query/web
+   reference passages so the configured default is described as the last fallback. Extend the two embedded guides and CLI guide with precedence and
    lazy malformed/empty behavior. Preserve existing manual resolution code.
 3. Add unset BZR_SERVER beside runner's existing BZR_CONFIG/BZR_NO_INPUT cleanup;
    existing default-dependent subprocess fixtures remove BZR_SERVER. Verify them

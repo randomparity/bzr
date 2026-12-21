@@ -158,7 +158,6 @@ async fn resolve_client_and_params(args: &SearchArgs, ctx: &CommandContext) -> R
     Ok((client, params, save_info))
 }
 
-/// Handles bug search — builds its own client (unlike other handlers) because
 fn warn_search_destination(
     hostname: &str,
     config: &crate::config::Config,
@@ -196,7 +195,7 @@ fn warn_search_destination(
     Ok(())
 }
 
-/// `--from-url` may resolve a different server from the URL hostname.
+/// Handles bug search with its own client because `--from-url` may select a server.
 pub(super) async fn handle(
     args: &SearchArgs,
     ctx: &CommandContext,

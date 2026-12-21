@@ -42,11 +42,19 @@ export LINKS_PHASE="$ROOT/tests/functional/phases/09c-bug-links.sh"
 cat >"$RUNNER/phases/00-build.sh" <<'SH'
 # shellcheck shell=bash
 # Emit a trace only when the expected filter reaches each invocation.
+[[ -z ${BZR_SERVER+x} ]] || {
+    echo 'inherited BZR_SERVER reached ordinary phase' >&2
+    exit 101
+}
 [[ -z ${BZR_NO_INPUT+x} ]] || {
     echo 'inherited BZR_NO_INPUT reached ordinary phase' >&2
     exit 99
 }
 trace_bzr() {
+    if [[ $1 == --help && ${BZR_SERVER-} != phase-server ]]; then
+        echo 'phase BZR_SERVER override lost' >&2
+        return 102
+    fi
     if [[ $1 == --version && ${BZR_NO_INPUT-} != ON ]]; then
         echo 'phase BZR_NO_INPUT override lost' >&2
         return 99
@@ -60,6 +68,8 @@ run_bzr_raw -vv
 observe_bzr_transport || { echo 'inherited RUST_LOG masked -vv' >&2; exit 97; }
 RUST_LOG=bzr=debug run_bzr --server auto whoami
 observe_bzr_transport || { echo 'phase RUST_LOG override lost' >&2; exit 98; }
+BZR_SERVER=phase-server run_bzr_raw --help
+[[ $BZR_EXIT == 0 ]] || { echo 'phase BZR_SERVER override lost' >&2; exit 102; }
 BZR_NO_INPUT=ON run_bzr_raw --version
 [[ $BZR_EXIT == 0 ]] || { echo 'phase BZR_NO_INPUT override lost' >&2; exit 100; }
 
@@ -106,7 +116,7 @@ run_case() (
   export EXPECT_XDG_SET=${XDG_CONFIG_HOME+x} EXPECT_XDG=${XDG_CONFIG_HOME-}
   : >"$RUNTIME_TRACE"
   local rc=0
-  BZR_NO_INPUT=1 RUST_LOG=error BZR_FUNC_PORT=1234 \
+  BZR_SERVER=ambient-server BZR_NO_INPUT=1 RUST_LOG=error BZR_FUNC_PORT=1234 \
     BZR_FUNC_CONTAINER='fixture-container' BZR_FUNC_KEEP='' \
     bash "$RUNNER/run-tests.sh" >"$FIXTURES/out" 2>"$FIXTURES/err" || rc=$?
   if [[ $rc != 23 ]]; then

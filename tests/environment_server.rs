@@ -197,7 +197,18 @@ async fn environment_server_query_and_url_precedence_without_default() {
             args.extend(action);
             let output = run(&mut command(&config, Some(OsStr::new(env)), &args)).await;
             success(&output);
-            assert!(!String::from_utf8_lossy(&output.stderr).contains("using default server"));
+            let warning = String::from_utf8_lossy(&output.stderr);
+            assert!(!warning.contains("using default server"));
+            if args.last().copied() == Some(unmatched) {
+                assert!(warning.contains("unmatched.example.test"));
+                if args.contains(&"--server-url") {
+                    assert!(warning.contains("using inline server"));
+                } else {
+                    assert!(warning.contains("selected server 'work'"));
+                }
+            } else if args.last().copied() == Some(matched.as_str()) {
+                assert!(!warning.contains("does not match"));
+            }
         }
     }
     assert_eq!(
@@ -298,4 +309,47 @@ async fn environment_server_auth_uses_selected_named_profile() {
     .await;
     assert_eq!(output.status.code(), Some(3));
     assert!(String::from_utf8_lossy(&output.stderr).contains("already has an API-key credential"));
+}
+
+#[tokio::test]
+async fn environment_server_help_and_existing_precedence() {
+    let root = tempfile::TempDir::new().unwrap();
+    let config = fixture(&root, "https://work.example.test", true);
+    for flag in ["-h", "--help"] {
+        let output = run(&mut command(
+            &config,
+            Some(OsStr::new("ambient-marker")),
+            &[flag],
+        ))
+        .await;
+        success(&output);
+        let help = String::from_utf8(output.stdout).unwrap();
+        for variable in ["BZR_OUTPUT", "BZR_CONFIG", "BZR_TIMEOUT", "BZR_SERVER"] {
+            assert!(help.contains(variable), "{flag} omitted {variable}");
+        }
+        assert!(!help.contains("ambient-marker"));
+    }
+    for explicit_timeout in [false, true] {
+        let mut args = vec!["--json", "--output", "ndjson"];
+        if explicit_timeout {
+            args.extend(["--timeout", "2"]);
+        }
+        args.extend(["bug", "view", "--web", "42"]);
+        let output = run(command(&config, Some(OsStr::new("work")), &args)
+            .env("BZR_CONFIG", root.path().join("absent.toml"))
+            .env("BZR_OUTPUT", "table")
+            .env("BZR_TIMEOUT", "invalid"))
+        .await;
+        success(&output);
+        let data =
+            bzr::test_helpers::json_envelope_data(std::str::from_utf8(&output.stdout).unwrap());
+        assert_eq!(
+            data[0]["url"],
+            "https://work.example.test/show_bug.cgi?id=42"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr).contains("invalid BZR_TIMEOUT"),
+            !explicit_timeout
+        );
+    }
 }
