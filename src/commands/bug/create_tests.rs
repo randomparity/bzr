@@ -1877,6 +1877,11 @@ fn body_inputs_stdin_policy_boundaries() {
     assert!(super::validate_stdin_sources(&args, false, false).is_err());
     assert!(super::validate_stdin_sources(&args, true, false).is_ok());
     assert!(super::validate_stdin_sources(&args, false, true).is_ok());
+    for file in ["-/", "-/.", "./-"] {
+        args.with_comment_file = Some(file.into());
+        assert!(super::validate_stdin_sources(&args, false, false).is_ok());
+    }
+    args.with_comment_file = Some("-".into());
     args.from_json = Some("batch.json".into());
     assert!(super::validate_stdin_sources(&args, false, false).is_ok());
 }

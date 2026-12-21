@@ -70,8 +70,11 @@ if [[ -n "$BUG3" ]]; then
   run_bzr bug clone "$BUG3" --description-file "${_BI_CLONE_FILE}.missing" \
     --whiteboard "$_BI_CLONE_MARK"
   if assert_exit_code 7; then
-    run_bzr bug list --whiteboard "$_BI_CLONE_MARK"
-    if assert_success && assert_json_array_length '.' 0; then test_pass; fi
+    run_bzr bug clone "$BUG3" --description-file=-/ --whiteboard "$_BI_CLONE_MARK" <"$_BI_CLONE_FILE"
+    if assert_exit_code 7; then
+      run_bzr bug list --whiteboard "$_BI_CLONE_MARK"
+      if assert_success && assert_json_array_length '.' 0; then test_pass; fi
+    fi
   fi
 else test_skip "no BUG3"; fi
 unlink "$_BI_CLONE_FILE"

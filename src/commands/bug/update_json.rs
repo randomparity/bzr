@@ -4,6 +4,7 @@ use crate::cli::UpdateArgs;
 use crate::client::BugzillaClient;
 use crate::commands::runtime::input::from_json::JsonOneOrMany;
 use crate::commands::runtime::invocation::CommandContext;
+use crate::commands::runtime::shared::body_file_uses_stdin;
 use crate::error::Result;
 use crate::output::resources::bug::{BatchFailure, BatchResult};
 use crate::output::result_types::{write_result, DryRunResult, ResourceKind};
@@ -24,8 +25,8 @@ fn reject_json_comment_file_stdin(
     entry: &super::update::BugUpdateDraft,
     args: &UpdateArgs,
 ) -> Result<()> {
-    let cli_comment_file_stdin = args.comment_file.as_deref() == Some(std::path::Path::new("-"));
-    if entry.comment_file.as_deref() == Some(std::path::Path::new("-")) && !cli_comment_file_stdin {
+    let cli_comment_file_stdin = body_file_uses_stdin(args.comment_file.as_deref());
+    if body_file_uses_stdin(entry.comment_file.as_deref()) && !cli_comment_file_stdin {
         return Err(crate::error::BzrError::input_field(
             "--from-json comment_file cannot read from stdin; use comment text in JSON instead"
                 .into(),
@@ -37,8 +38,7 @@ fn reject_json_comment_file_stdin(
 }
 
 fn cli_comment_uses_stdin(args: &UpdateArgs) -> bool {
-    args.comment.as_deref() == Some("-")
-        || args.comment_file.as_deref() == Some(std::path::Path::new("-"))
+    args.comment.as_deref() == Some("-") || body_file_uses_stdin(args.comment_file.as_deref())
 }
 
 #[derive(Clone, Copy)]

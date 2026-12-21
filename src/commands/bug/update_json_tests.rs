@@ -339,6 +339,34 @@ fn cli_comment_uses_stdin_returns_false_when_no_stdin_source() {
     );
 }
 
+#[test]
+fn body_inputs_update_json_uses_exact_file_dash() {
+    for (file, stdin) in [("-", true), ("-/", false), ("-/.", false), ("./-", false)] {
+        let args = crate::cli::UpdateArgs {
+            comment_file: Some(file.into()),
+            ..Default::default()
+        };
+        let entry = BugUpdateDraft {
+            comment_file: Some(file.into()),
+            ..Default::default()
+        };
+        assert_eq!(super::cli_comment_uses_stdin(&args), stdin, "{file}");
+        assert_eq!(
+            super::reject_cli_stdin_comment_source(&args, super::JsonUpdateInputSource::FileArray)
+                .is_err(),
+            stdin,
+            "{file}"
+        );
+        assert_eq!(
+            super::reject_json_comment_file_stdin(&entry, &crate::cli::UpdateArgs::default())
+                .is_err(),
+            stdin,
+            "{file}"
+        );
+        super::reject_json_comment_file_stdin(&entry, &args).unwrap();
+    }
+}
+
 // ── reject_cli_stdin_comment_source (→ Ok(())) ──────────────────────────────
 //
 // Mutant line 48: replace function body with Ok(()) — the first test must fail

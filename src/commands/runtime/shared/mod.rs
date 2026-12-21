@@ -7,7 +7,7 @@ mod field_catalogue;
 mod merge;
 
 pub(crate) use body_source::{
-    classify_body_source, materialize_body_source, materialize_comment_body,
+    body_file_uses_stdin, classify_body_source, materialize_body_source, materialize_comment_body,
     materialize_optional_comment_body, read_file_with_context, read_stdin_to_string,
     read_to_string_from, BodySource, CommentBodyRequirement,
 };

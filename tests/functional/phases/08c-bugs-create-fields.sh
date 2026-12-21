@@ -339,7 +339,7 @@ if assert_success && assert_json '.changes.comment_private' true &&
 fi
 
 printf ' \n' >"$_FJ/empty.txt"
-for _BI_CASE in empty missing double implicit conflict reserved; do
+for _BI_CASE in empty missing dash-path double implicit conflict reserved; do
   _BI_ARGS=("${_CF[@]}" --summary "invalid body" --whiteboard "$_BI_MARK")
   _BI_EXIT=7
   case $_BI_CASE in
@@ -350,6 +350,10 @@ for _BI_CASE in empty missing double implicit conflict reserved; do
   missing)
     test_begin "body-inputs-create-reject-missing" "missing follow-up writes nothing"
     _BI_ARGS+=(--with-comment-file "$_FJ/missing.txt")
+    ;;
+  dash-path)
+    test_begin "body-inputs-create-reject-dash-path" "dash directory path writes nothing"
+    _BI_ARGS+=(--with-comment-file=-/)
     ;;
   double)
     test_begin "body-inputs-create-reject-double" "double stdin writes nothing"
@@ -377,6 +381,24 @@ for _BI_CASE in empty missing double implicit conflict reserved; do
     if assert_success && assert_json_array_length '.' 0; then test_pass; fi
   fi
 done
+printf '%s' '[{"id":100}]' >"$_FJ/update-body.json"
+printf '%s' '{}' >"$_FJ/update-fields.json"
+for _BI_UPDATE in array fields; do
+  case $_BI_UPDATE in
+  array)
+    test_begin "body-inputs-update-array-dash-path" "array update treats dash directory as a file"
+    _BI_ARGS=(--from-json "$_FJ/update-body.json" --comment-file=-/)
+    ;;
+  fields)
+    test_begin "body-inputs-update-fields-dash-path" "update fields stdin has no false file conflict"
+    _BI_ARGS=(100 --field-json - --comment-file=-/.)
+    ;;
+  esac
+  run_bzr bug update "${_BI_ARGS[@]}" <"$_FJ/update-fields.json"
+  if assert_exit_code 7 && assert_stderr_contains 'could not be read' &&
+    assert_stderr_not_contains 'stdin'; then test_pass; fi
+done
+unset _BI_UPDATE
 for _BI_SOURCE in inline-stdin file-stdin file; do
   case $_BI_SOURCE in
   inline-stdin)

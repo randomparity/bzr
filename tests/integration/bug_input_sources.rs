@@ -19,6 +19,7 @@ async fn process(config: &Path, args: &[&str], input: Option<&[u8]>) -> Output {
     }
     command
         .env("HOME", config.parent().unwrap())
+        .current_dir(config.parent().unwrap())
         .env("RUST_LOG", "off")
         .arg("--config")
         .arg(config)
@@ -90,9 +91,11 @@ async fn body_inputs_process_comment_sources_and_private_preview() {
     let (mock, tmp, config) = bzr::test_helpers::setup_isolated_env().await;
     let file = tmp.path().join("comment.txt");
     std::fs::write(&file, "note").unwrap();
+    std::fs::write(config.parent().unwrap().join("-"), "note").unwrap();
     for (flag, value, input) in [
         ("--with-comment", "-", None),
         ("--with-comment-file", file.to_str().unwrap(), None),
+        ("--with-comment-file", "./-", None),
         ("--with-comment-file", "-", Some(b"note".as_slice())),
     ] {
         let output = process(
@@ -283,7 +286,12 @@ async fn body_inputs_process_clone_file_stdin_literal_and_empty() {
     let file = tmp.path().join("description.txt");
     for text in ["replacement", ""] {
         std::fs::write(&file, text).unwrap();
-        for (value, input) in [(file.to_str().unwrap(), None), ("-", Some(text.as_bytes()))] {
+        std::fs::write(config.parent().unwrap().join("-"), text).unwrap();
+        for (value, input) in [
+            (file.to_str().unwrap(), None),
+            ("./-", None),
+            ("-", Some(text.as_bytes())),
+        ] {
             let output = process(
                 &config,
                 &[
@@ -326,8 +334,10 @@ async fn body_inputs_process_bad_local_inputs_do_not_connect() {
         tmp.path().join("missing"),
         invalid,
         tmp.path().to_path_buf(),
+        std::path::PathBuf::from("-/"),
+        std::path::PathBuf::from("-/."),
     ] {
-        for command in ["create", "clone"] {
+        for command in ["create", "clone", "update"] {
             let mut args = if command == "create" {
                 vec![
                     "bug",
@@ -342,10 +352,13 @@ async fn body_inputs_process_bad_local_inputs_do_not_connect() {
                     "D",
                     "--with-comment-file",
                 ]
-            } else {
+            } else if command == "clone" {
                 vec!["bug", "clone", "100", "--description-file"]
+            } else {
+                vec!["bug", "update", "100", "--comment-file"]
             };
-            args.push(file.to_str().unwrap());
+            let file_flag = format!("{}={}", args.pop().unwrap(), file.to_str().unwrap());
+            args.push(&file_flag);
             error(&process(&config, &args, None).await, 7);
         }
     }

@@ -380,7 +380,8 @@ pub(super) async fn create_and_report(
 }
 
 fn validate_stdin_sources(args: &CreateArgs, stdin_is_tty: bool, no_input: bool) -> Result<()> {
-    let file_dash = |path: Option<&std::path::Path>| path == Some(std::path::Path::new("-"));
+    use crate::commands::runtime::shared::body_file_uses_stdin;
+
     let implicit = args.from_json.is_none()
         && args.description.is_none()
         && args.description_file.is_none()
@@ -391,11 +392,11 @@ fn validate_stdin_sources(args: &CreateArgs, stdin_is_tty: bool, no_input: bool)
         ("--description -", args.description.as_deref() == Some("-")),
         (
             "--description-file -",
-            file_dash(args.description_file.as_deref()),
+            body_file_uses_stdin(args.description_file.as_deref()),
         ),
         (
             "--with-comment-file -",
-            file_dash(args.with_comment_file.as_deref()),
+            body_file_uses_stdin(args.with_comment_file.as_deref()),
         ),
         (
             "--field-json -",

@@ -44,6 +44,20 @@ fn classify_file_path() {
 }
 
 #[test]
+fn classify_dash_paths_are_files() {
+    for path in ["-/", "-/.", "./-"] {
+        let got = classify_body_source(
+            None,
+            Some(std::path::Path::new(path)),
+            "--body",
+            "--body-file",
+        )
+        .unwrap();
+        assert_eq!(got, BodySource::File(path.into()));
+    }
+}
+
+#[test]
 fn classify_file_dash_is_stdin() {
     let got = classify_body_source(
         None,
