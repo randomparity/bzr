@@ -17,7 +17,9 @@ macros and error sinks, query/header/map keys and uniform two-element tuple cand
 CreateUserParams serde fields and src/error.rs HttpStatus display attribute. Every covered request-key expression needs explicit
 sensitive/nonsecret classification: unfamiliar spelling cannot bypass classification.
 Bind query/body constants to the shared declaration and password to its existing serde
-wire field; classify sensitive auth headers separately. Every query-source expression requires review (D163); no array exemption or secrecy inference.
+wire field; classify sensitive auth headers separately. Whole query arguments passed to
+`query` and `get_json_query` require classification without array exemptions.
+`extend_pairs` has visible pair-key coverage only (D166); no secrecy inference.
 
 A reviewed site-scoped inventory records existing expressions, occurrence counts and reasons
 for intentional raw or ordinary values, including explicit non-key tuple exceptions. Normalize Rust tokens so comments, whitespace and line movement do
