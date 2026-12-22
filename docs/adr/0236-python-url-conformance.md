@@ -11,8 +11,8 @@ Use finite Python AST candidates with exact counted TSV exceptions. Reject ambig
 urllib.parse aliases and wildcard imports. Keep existing HTTP diagnostics under the shared target.
 
 ## Consequences
-No scanned script executes. The check detects syntactic drift; dynamic semantics remain outside
-its bounded coverage. Reviewers explicitly approve specialized operations and remove stale rows.
+The AST scanner parses scripts without executing them. The shared target separately runs the
+collector test. The check detects syntactic drift; dynamic semantics remain outside its coverage. Reviewers explicitly approve specialized operations and remove stale rows.
 
 ## Considered & rejected
 - Text search: judgment: less precise about comments, syntax and imported parser identity.
