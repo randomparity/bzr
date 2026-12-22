@@ -1,9 +1,9 @@
 # Bugzilla URL consumers
 
-This inventory accompanies #1426 at base 4eaae1c9. The request construction migration
-uses the existing url 2.5.9 and percent-encoding 2.3.2 dependencies. Follow-on owners are
-#1427 (profiles, imports and web links), #1428 (origins and display), and #1429
-(embedded tools, reconciliation and enforcement).
+This inventory reconciles #1426–1428 runtime consumers and #1429 static enforcement
+through #1436. Request construction uses the existing url 2.5.9 and percent-encoding
+2.3.2 dependencies. #1434 owns embedded shared cases and installed/live proof; #1435
+owns the embedded Python guard; #1436 owns Rust approvals and this reconciliation.
 
 ## Request destinations and identifiers (#1426)
 
@@ -54,7 +54,7 @@ uses the existing url 2.5.9 and percent-encoding 2.3.2 dependencies. Follow-on o
 | src/client/transport.rs | Consumes safe display; auth-query removal already uses library query pairs and retains its specialized auth policy. |
 | src/bugzilla_auth.rs | Host-specific Bearer policy; existing policy retained, hostname reuse considered by shared by server_url. |
 | src/error/recovery.rs | Existing inline retry-eligibility predicate; specialized policy retained rather than generalized endpoint equality. |
-| content/skills/bzr-dependency-analysis/scripts/collect.py | Embedded custom-URL validation and query classification; #1429. |
+| content/skills/bzr-dependency-analysis/scripts/collect.py and server_url.py | Embedded custom-URL validation and query classification; shared fixture cases under #1434 and Python ownership guard under #1435. |
 
 Hostname selection, endpoint identity and redirect origin are intentionally distinct.
 Changing one to another can change server selection, credential routing or discovery binding.
@@ -89,8 +89,8 @@ validates advisory links; neither is a Bugzilla server URL consumer. tools/recor
 uses a controlled localhost fixture's version endpoint as harness plumbing. Functional and
 unit fixture servers similarly construct test destinations; they are not production policy.
 Embedded skill instructions invoke the CLI rather than implementing another Rust URL parser.
-#1429 reconciles this inventory and documents any further justified exceptions when it adds
-the enforcement gate; this change does not create a competing enforcement implementation.
+The Rust guard below classifies specialized operations without changing their runtime
+policy; the inventory also records delegated consumers that need no independent approval.
 
 D196 preserves diagnostic conformance for the moved validation error by adding
 src/server_url.rs to tools/http-diagnostics source coverage. Its existing roots remain;
@@ -130,3 +130,66 @@ redirects. HTTP keeps its typed diagnostic facade, capability keeps label slash 
 and client keeps its invalid-parse fallback. None of these display strings build requests.
 Shared base rows now include literal origin/display expectations; origin pairs are consumed
 by shared mechanics and the TLS adapter tests. ADR0233 records this boundary.
+
+
+## Rust ownership gate (#1436)
+
+`make check-server-urls` runs the HTTP diagnostic gate, the embedded Python guard/tests,
+the collector shared-case test and the Rust URL mode. CI and local lint invoke that same
+Make target. Run the Rust mode directly with:
+
+```sh
+cargo run --locked --quiet --manifest-path tools/http-diagnostics/Cargo.toml -- --server-urls
+```
+
+Append `--inventory` to print candidate rows. This output is a review aid: a row ending in
+`REVIEW REQUIRED` is not an approval. `tools/http-diagnostics/server-urls.tsv` records exact
+counts, kind, repository-relative file, lexical owner, normalized expression and reviewed
+rationale. URL method owners include normalized impl self type and implemented trait when
+present: `impl[BugzillaClient]::new` differs from `impl[XmlRpcClient]::new`. Moving identical
+expressions between types leaves a stale old approval and an unclassified new expression.
+Line movement alone does not change identity. A count mismatch names matching source lines,
+observed/approved counts and the shared-helper or specialized-review remedy. Stale approvals
+name their inventory row. HTTP approvals remain in their existing separate policy file.
+
+The production scan covers `src/`, excluding sibling `*_tests.rs`, `test_helpers.rs` and
+explicit `#[cfg(test)]` free functions, impl methods, impls and inline modules. Parse/read
+failures fail the gate. Source search alongside the generated inventory reconciled 67
+reviewed expression keys (70 occurrences). Shared helper delegates in the tables above do
+not implement independent rules; data models, raw profile display, test fixtures and release
+URL tooling retain the responsibilities described above.
+
+Supported candidate syntax is bounded:
+
+- Url-qualified calls (including renamed imports and direct Url type aliases) and renamed
+  utf8_percent_encode/percent_decode_str calls. Alias discovery is a file-wide lexical
+  approximation, not Rust name resolution; test-only functions/modules/impls are skipped.
+- host_str, scheme, origin, fragment, set_path/set_query/set_fragment, query_pairs and
+  query_pairs_mut, port and port_or_known_default methods, and argument-free query reads.
+- join/path/username/password/set_username/set_password when receivers have URL evidence:
+  lexical Url/url/base/base_url tokens, recognized aliases, explicit Url parameters/locals
+  or supported initializer expressions. Explicit Path/PathBuf bindings override lexical
+  names. Parentheses/references retain binding evidence. Free functions and impl methods
+  have isolated bindings; blocks restore the enclosing bindings. Shadowing initializers
+  are visited under the previous binding before the new declaration takes effect.
+- Slash-bearing trim_end_matches/trim_start_matches/trim_matches and whitespace-free
+  literals containing rest/, /rest, xmlrpc.cgi, show_bug.cgi or buglist.cgi.
+- Parsed expression arguments of format!, format_args!, write!, writeln! and vec!,
+  including vec repetition. Attributes and prose diagnostic strings are not URL mechanics;
+  the literal second argument of read_body_bounded remains a diagnostic endpoint label.
+
+Human review still owns arbitrary dataflow, semantic inference, scoped alias resolution and
+macro expansion beyond those forms. Default trait bodies have no implementing-type identity
+and require manual ownership review. New independent implementations outside these forms can
+require inventory/documentation changes even when the static gate finds no candidate.
+
+Two existing scheme checks remain explicitly manual because matches! token trees are not
+expanded by this visitor:
+
+| Consumer | Manual responsibility |
+| --- | --- |
+| src/client/mod.rs:292 | allow_rest_read_auth_alternate uses matches!(url.scheme(), "http" &#124; "https") under ADR0139, alongside query/fragment checks; auth eligibility is not endpoint equality. |
+| src/commands/config/import_bugzillarc.rs:236 | explicit_section_url uses matches!(parsed.scheme(), "http" &#124; "https") in its specialized authority grammar; imported aliases retain exact-string matching. |
+
+This gate does not merge hostname selection, lexical endpoint equality, tuple-origin
+redirect authorization or the stricter raw-URL credential command-cache identity.

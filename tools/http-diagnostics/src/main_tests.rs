@@ -405,3 +405,39 @@ fn server_url_diagnostics_require_reviewed_classification() {
     fixture.write("tools/http-diagnostics/policy.tsv", &policy);
     assert!(super::run(&fixture.0, false).is_ok());
 }
+
+#[test]
+fn rust_url_check_reports_earlier_duplicate_and_stale_type_owner() {
+    let fixture = Fixture::new();
+    let file = "src/client/request.rs";
+    fixture.write(
+        file,
+        "impl First { fn f() {\nUrl::parse(base);\nUrl::parse(base);\n} }",
+    );
+    let policy =
+        "1\turl\tsrc/client/request.rs\timpl[First]::f\tUrl :: parse (base)\treviewed fixture\n";
+    fixture.write("tools/http-diagnostics/server-urls.tsv", policy);
+    let error = super::server_urls::run(&fixture.0, false)
+        .err()
+        .unwrap_or_default();
+    for expected in [
+        "src/client/request.rs:2",
+        "src/client/request.rs:3",
+        "observed 2, approved 1",
+    ] {
+        assert!(error.contains(expected), "{error}");
+    }
+    fixture.write(file, "impl First { fn f() { Url::parse(base); } }");
+    assert!(super::server_urls::run(&fixture.0, false).is_ok());
+    fixture.write(file, "impl Second { fn f() { Url::parse(base); } }");
+    let error = super::server_urls::run(&fixture.0, false)
+        .err()
+        .unwrap_or_default();
+    for expected in [
+        "impl[Second]::f",
+        "server-urls.tsv:1: stale",
+        "use crate::server_url",
+    ] {
+        assert!(error.contains(expected), "{error}");
+    }
+}

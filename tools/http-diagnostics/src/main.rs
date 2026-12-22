@@ -1,3 +1,5 @@
+mod server_urls;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -330,7 +332,7 @@ fn policy_path(path: &Path) -> String {
 fn collect_sources(
     root: &Path,
     actual: &mut BTreeMap<String, usize>,
-    locations: &mut BTreeMap<String, usize>,
+    locations: &mut BTreeMap<String, Vec<usize>>,
 ) -> Result<(), String> {
     for path in sources(root)? {
         let file = policy_path(path.strip_prefix(root).map_err(|error| error.to_string())?);
@@ -345,27 +347,30 @@ fn collect_sources(
             facts.retain(|fact| fact.kind == "serde");
         }
         for fact in &facts {
-            locations.insert(fact.key(&file), fact.line);
+            locations
+                .entry(fact.key(&file))
+                .or_default()
+                .push(fact.line);
         }
         actual.extend(counts(&file, &facts));
     }
     Ok(())
 }
 
-fn parse_row(line: &str, index: usize) -> Result<(String, usize), String> {
+fn parse_row(line: &str, index: usize, label: &str) -> Result<(String, usize), String> {
     let parts: Vec<_> = line.split('\t').collect();
     if parts.len() != 6 || parts[5].is_empty() || parts[5] == "REVIEW REQUIRED" {
         return Err(format!(
-            "policy.tsv:{index}: invalid classification; \
+            "{label}:{index}: invalid classification; \
             supply count, site, tokens and review rationale"
         ));
     }
-    let count: usize = parts[0].parse().map_err(|_| {
-        format!("policy.tsv:{index}: invalid inventory count; use a positive integer")
-    })?;
+    let count: usize = parts[0]
+        .parse()
+        .map_err(|_| format!("{label}:{index}: invalid inventory count; use a positive integer"))?;
     if count == 0 {
         return Err(format!(
-            "policy.tsv:{index}: empty classification; use a positive count"
+            "{label}:{index}: empty classification; use a positive count"
         ));
     }
     Ok((parts[1..5].join("\t"), count))
@@ -377,12 +382,16 @@ struct Approved {
 }
 
 fn parse_policy(policy: &str) -> Result<BTreeMap<String, Approved>, String> {
+    parse_policy_for(policy, "tools/http-diagnostics/policy.tsv")
+}
+
+fn parse_policy_for(policy: &str, label: &str) -> Result<BTreeMap<String, Approved>, String> {
     let mut approved = BTreeMap::new();
     for (index, line) in policy.lines().enumerate() {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let (key, count) = parse_row(line, index + 1)?;
+        let (key, count) = parse_row(line, index + 1, label)?;
         if approved
             .insert(
                 key,
@@ -394,7 +403,7 @@ fn parse_policy(policy: &str) -> Result<BTreeMap<String, Approved>, String> {
             .is_some()
         {
             return Err(format!(
-                "policy.tsv:{}: duplicate classification; \
+                "{label}:{}: duplicate classification; \
                 consolidate reviewed occurrences",
                 index + 1
             ));
@@ -405,17 +414,40 @@ fn parse_policy(policy: &str) -> Result<BTreeMap<String, Approved>, String> {
 
 fn check_classifications(
     actual: &BTreeMap<String, usize>,
-    locations: &BTreeMap<String, usize>,
+    locations: &BTreeMap<String, Vec<usize>>,
     approved: &BTreeMap<String, Approved>,
+) -> Result<(), String> {
+    check_classifications_for(
+        actual,
+        locations,
+        approved,
+        "tools/http-diagnostics/policy.tsv",
+        "use shared credential constants/safe formatters, or review a site-specific \
+         classification in tools/http-diagnostics/policy.tsv",
+    )
+}
+
+fn check_classifications_for(
+    actual: &BTreeMap<String, usize>,
+    locations: &BTreeMap<String, Vec<usize>>,
+    approved: &BTreeMap<String, Approved>,
+    label: &str,
+    remedy: &str,
 ) -> Result<(), String> {
     let mut errors = Vec::new();
     for (key, count) in actual {
         if approved.get(key).is_none_or(|entry| entry.count != *count) {
             let parts: Vec<_> = key.split('\t').collect();
+            let observed = locations[key]
+                .iter()
+                .map(|line| format!("{}:{line}", parts[1]))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let approved_count = approved.get(key).map_or(0, |entry| entry.count);
             errors.push(format!(
-                "{}:{}: unclassified {} at {}; use shared credential constants/safe formatters, \
-                or review a site-specific classification in tools/http-diagnostics/policy.tsv",
-                parts[1], locations[key], parts[0], parts[2]
+                "{}:{}: unclassified {} at {}; observed {count}, approved {approved_count}; \
+                matching locations: {observed}; {remedy}",
+                parts[1], locations[key][0], parts[0], parts[2]
             ));
         }
     }
@@ -423,7 +455,7 @@ fn check_classifications(
         if !actual.contains_key(key) {
             let parts: Vec<_> = key.split('\t').collect();
             errors.push(format!(
-                "tools/http-diagnostics/policy.tsv:{}: stale {} classification for {}:{}; \
+                "{label}:{}: stale {} classification for {}:{}; \
                 review changed source and replace obsolete policy entry",
                 entry.row, parts[0], parts[1], parts[2]
             ));
@@ -458,13 +490,20 @@ fn run(root: &Path, inventory: bool) -> Result<(), String> {
 
 fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let inventory = args.first().is_some_and(|arg| arg == "--inventory");
-    if args.len() > usize::from(inventory) {
-        eprintln!("usage: http-diagnostics [--inventory] (prints candidates for human review)");
+    let server_urls = args.first().is_some_and(|arg| arg == "--server-urls");
+    let remaining = &args[usize::from(server_urls)..];
+    let inventory = remaining.first().is_some_and(|arg| arg == "--inventory");
+    if remaining.len() > usize::from(inventory) {
+        eprintln!("usage: http-diagnostics [--server-urls] [--inventory]");
         return std::process::ExitCode::FAILURE;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    match run(&root, inventory) {
+    let result = if server_urls {
+        server_urls::run(&root, inventory)
+    } else {
+        run(&root, inventory)
+    };
+    match result {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
