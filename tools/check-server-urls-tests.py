@@ -186,6 +186,13 @@ class GuardTests(unittest.TestCase):
         lint = next(line for line in makefile.splitlines() if line.startswith("lint:"))
         self.assertIn("check-server-urls", lint.split())
         self.assertIn("check-server-urls: check-http-diagnostics", makefile)
+        target = makefile.split("check-server-urls:", 1)[1].partition("\n")[2]
+        recipe = []
+        for line in target.splitlines():
+            if line and not line.startswith(("\t", "#")):
+                break
+            recipe.append(line)
+        self.assertIn("\tpython3 -B tools/check-server-urls.py", recipe)
         workflow = (root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         commands = [line.strip() for line in workflow.splitlines()]
         self.assertTrue(
