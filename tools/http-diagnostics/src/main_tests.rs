@@ -288,9 +288,10 @@ fn canonical_guard_is_wired_to_local_lint_and_ci() {
         .unwrap_or_default();
     assert!(lint
         .split_whitespace()
-        .any(|word| word == "check-http-diagnostics"));
-    assert!(include_str!("../../../.github/workflows/ci.yml")
-        .contains("- run: make check-http-diagnostics"));
+        .any(|word| word == "check-server-urls"));
+    assert!(
+        include_str!("../../../.github/workflows/ci.yml").contains("- run: make check-server-urls")
+    );
 }
 
 #[test]
