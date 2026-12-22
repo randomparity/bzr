@@ -1,0 +1,68 @@
+# count	kind	file	site	normalized expression	reviewed URL responsibility
+1	url	src/client/auth/mod.rs	detect_auth_method_inner	base_url . trim_end_matches (\'/\')	auth probes preserve input normalization before shared REST delegates; no new endpoint equality
+1	url	src/client/auth/mod.rs	detect_version_with_auth_method	url . trim_end_matches (\'/\')	authenticated selected-method probe: only the plaintext-auth warning receives slash-trimmed spelling; version detection receives the original URL
+1	url	src/client/auth/mod.rs	detect_version_with_auth_method_no_input	url . trim_end_matches (\'/\')	authenticated no-input probe: only the plaintext-auth warning receives slash-trimmed spelling; version detection receives the original URL
+1	url	src/client/mod.rs	impl[BugzillaClient]::allow_rest_read_auth_alternate	reqwest :: Url :: parse (& self . base_url)	ADR0139 auth eligibility inspects query/fragment; does not define endpoint identity
+1	url	src/client/mod.rs	impl[BugzillaClient]::allow_rest_read_auth_alternate	url . fragment ()	ADR0139 auth eligibility inspects query/fragment; does not define endpoint identity
+1	url	src/client/mod.rs	impl[BugzillaClient]::allow_rest_read_auth_alternate	url . query ()	ADR0139 auth eligibility inspects query/fragment; does not define endpoint identity
+1	url	src/client/mod.rs	impl[BugzillaClient]::new	base_url . trim_end_matches (\'/\')	client captures legacy slash-trimmed base spelling before shared request construction
+1	url	src/client/mod.rs	safe_base_url	reqwest :: Url :: parse (base)	client retains invalid-URL display fallback and delegates safe parsed display
+1	url	src/client/transport.rs	strip_auth_query_param	url . query_pairs ()	transport-owned auth query removal via library pairs preserves existing auth policy
+1	url	src/client/transport.rs	strip_auth_query_param	url . query_pairs_mut ()	transport-owned auth query removal via library pairs preserves existing auth policy
+1	url	src/client/transport.rs	strip_auth_query_param	url . set_query (None)	transport-owned auth query removal via library pairs preserves existing auth policy
+1	url	src/commands/config/import_bugzillarc.rs	explicit_section_url	parsed . host_str ()	bugzillarc specialized authority/userinfo grammar; profile aliases retain exact-string reuse
+1	url	src/commands/config/import_bugzillarc.rs	explicit_section_url	parsed . password ()	bugzillarc specialized authority/userinfo grammar; profile aliases retain exact-string reuse
+1	url	src/commands/config/import_bugzillarc.rs	explicit_section_url	parsed . username ()	bugzillarc specialized authority/userinfo grammar; profile aliases retain exact-string reuse
+1	url	src/commands/config/import_bugzillarc.rs	explicit_section_url	url :: Url :: parse (section)	bugzillarc specialized authority/userinfo grammar; profile aliases retain exact-string reuse
+1	url	src/commands/config/import_bugzillarc.rs	resolved_servers	url :: Url :: parse (& url)	bugzillarc parsing validates imported profile under specialized existing grammar
+1	url	src/commands/runtime/input/url_parser.rs	parse_buglist_url	Url :: parse (& cleaned)	search importer retains CGI path validation and shell escape handling, not installation validation
+1	url	src/commands/runtime/input/url_parser.rs	parse_buglist_url	\"buglist.cgi\"	importer owns custom-search CGI path validation; preserves metadata and raw URL forwarding to existing CLI
+1	url	src/commands/runtime/input/url_parser.rs	parse_buglist_url	url . path ()	search importer retains CGI path validation and shell escape handling, not installation validation
+1	url	src/commands/runtime/input/url_parser.rs	parse_query	url . query_pairs ()	search importer owns decoded query classification and saved metadata
+1	url	src/commands/runtime/input/url_parser.rs	sanitize_url	sanitized . query_pairs ()	search importer removes credential userinfo/query from saved source metadata
+1	url	src/commands/runtime/input/url_parser.rs	sanitize_url	sanitized . query_pairs_mut ()	search importer removes credential userinfo/query from saved source metadata
+1	url	src/commands/runtime/input/url_parser.rs	sanitize_url	sanitized . set_password (None)	search importer removes credential userinfo/query from saved source metadata
+1	url	src/commands/runtime/input/url_parser.rs	sanitize_url	sanitized . set_query (None)	search importer removes credential userinfo/query from saved source metadata
+1	url	src/commands/runtime/input/url_parser.rs	sanitize_url	sanitized . set_username (\"\")	search importer removes credential userinfo/query from saved source metadata
+1	url	src/commands/runtime/input/url_parser.rs	url_hostname	url . host_str ()	importer reuses already parsed borrowed host and existing missing-host error
+1	url	src/commands/runtime/shared/capability.rs	server_label	crate :: http :: safe_url (& url) . as_str () . trim_end_matches (\'/\')	capability label retains safe display facade and local display-only slash trimming
+1	url	src/commands/runtime/shared/capability.rs	server_label	reqwest :: Url :: parse (& inline . url)	capability label retains safe display facade and local display-only slash trimming
+1	url	src/error/recovery.rs	has_known_inline_route	base . fragment ()	inline retry eligibility is existing HTTP(S)/query/fragment policy, not endpoint equality
+1	url	src/error/recovery.rs	has_known_inline_route	base . query ()	inline retry eligibility is existing HTTP(S)/query/fragment policy, not endpoint equality
+2	url	src/error/recovery.rs	has_known_inline_route	base . scheme ()	inline retry eligibility is existing HTTP(S)/query/fragment policy, not endpoint equality
+1	url	src/error/recovery.rs	has_known_inline_route	reqwest :: Url :: parse (base)	inline retry eligibility is existing HTTP(S)/query/fragment policy, not endpoint equality
+1	url	src/server_url.rs	bug_web_url	\"{}/show_bug.cgi?id={}\"	shared raw named-profile browser joining with exact identifier encoding (ADR0232)
+1	url	src/server_url.rs	diagnostic_display	url . path ()	shared origin/path display behind typed safe diagnostic facade (ADR0233)
+1	url	src/server_url.rs	encode_path	utf8_percent_encode (segment , NON_ALPHANUMERIC)	shared exact NON_ALPHANUMERIC encoder retains raw identifier escaping
+1	url	src/server_url.rs	endpoint	base . trim_end_matches (\'/\')	shared prepared-base joining preserves legacy URL serialization/fallback (ADR0231)
+1	url	src/server_url.rs	endpoint	url . fragment ()	shared prepared-base joining preserves legacy URL serialization/fallback (ADR0231)
+1	url	src/server_url.rs	endpoint	url . path ()	shared prepared-base joining preserves legacy URL serialization/fallback (ADR0231)
+1	url	src/server_url.rs	endpoint	url . query ()	shared prepared-base joining preserves legacy URL serialization/fallback (ADR0231)
+2	url	src/server_url.rs	endpoint	url . scheme ()	shared prepared-base joining preserves legacy URL serialization/fallback (ADR0231)
+1	url	src/server_url.rs	endpoint	url . set_path (& format ! (\"{}{suffix}\" , url . path ()))	shared prepared-base joining preserves legacy URL serialization/fallback (ADR0231)
+1	url	src/server_url.rs	endpoint	url :: Url :: parse (& prepared)	shared prepared-base joining preserves legacy URL serialization/fallback (ADR0231)
+1	url	src/server_url.rs	endpoint_key	base . trim_end_matches (\'/\')	shared lexical discovery key ignores only trailing literal slashes (ADR0232)
+1	url	src/server_url.rs	hostname	url :: Url :: parse (base)	shared parsed hostname selection; independent of endpoint/origin identity (ADR0232)
+1	url	src/server_url.rs	hostname	url :: Url :: parse (base) . ok () ?. host_str ()	shared parsed hostname selection; independent of endpoint/origin identity (ADR0232)
+1	url	src/server_url.rs	inline_web_base	url . fragment ()	shared inline-only HTTP(S), host, query and fragment eligibility (ADR0230/0232)
+1	url	src/server_url.rs	inline_web_base	url . host_str ()	shared inline-only HTTP(S), host, query and fragment eligibility (ADR0230/0232)
+1	url	src/server_url.rs	inline_web_base	url . query ()	shared inline-only HTTP(S), host, query and fragment eligibility (ADR0230/0232)
+2	url	src/server_url.rs	inline_web_base	url . scheme ()	shared inline-only HTTP(S), host, query and fragment eligibility (ADR0230/0232)
+1	url	src/server_url.rs	inline_web_base	url :: Url :: parse (base)	shared inline-only HTTP(S), host, query and fragment eligibility (ADR0230/0232)
+1	url	src/server_url.rs	origin_display	url . origin ()	shared origin serialization for diagnostics, not request construction (ADR0233)
+1	url	src/server_url.rs	rest	\"rest/{}\"	shared REST suffix construction and preserved raw identifier contract (ADR0231)
+1	url	src/server_url.rs	rest	encoded_path . trim_start_matches (\'/\')	shared REST suffix construction and preserved raw identifier contract (ADR0231)
+1	url	src/server_url.rs	same_tuple_origin	left . origin ()	shared tuple origin equality, opaque origin cannot authorize (ADR0233)
+1	url	src/server_url.rs	same_tuple_origin	right . origin ()	shared tuple origin equality, opaque origin cannot authorize (ADR0233)
+1	url	src/server_url.rs	scheme	url . scheme ()	shared parsed scheme; caller retains trust-probe eligibility
+1	url	src/server_url.rs	scheme	url :: Url :: parse (base)	shared parsed scheme; caller retains trust-probe eligibility
+1	url	src/server_url.rs	xmlrpc	\"xmlrpc.cgi\"	shared XML-RPC endpoint suffix (ADR0231)
+1	url	src/tls/mod.rs	validate_redirect	initial . host_str ()	TLS retains HTTP-upgrade host/port guidance and redirect limits; authorization delegates tuple origin
+1	url	src/tls/mod.rs	validate_redirect	initial . port ()	TLS retains HTTP-upgrade host/port guidance and redirect limits; authorization delegates tuple origin
+1	url	src/tls/mod.rs	validate_redirect	initial . port_or_known_default ()	TLS retains HTTP-upgrade host/port guidance and redirect limits; authorization delegates tuple origin
+1	url	src/tls/mod.rs	validate_redirect	initial . scheme ()	TLS retains HTTP-upgrade host/port guidance and redirect limits; authorization delegates tuple origin
+1	url	src/tls/mod.rs	validate_redirect	target . host_str ()	TLS retains HTTP-upgrade host/port guidance and redirect limits; authorization delegates tuple origin
+1	url	src/tls/mod.rs	validate_redirect	target . port ()	TLS retains HTTP-upgrade host/port guidance and redirect limits; authorization delegates tuple origin
+1	url	src/tls/mod.rs	validate_redirect	target . port_or_known_default ()	TLS retains HTTP-upgrade host/port guidance and redirect limits; authorization delegates tuple origin
+1	url	src/tls/mod.rs	validate_redirect	target . scheme ()	TLS retains HTTP-upgrade host/port guidance and redirect limits; authorization delegates tuple origin
+1	url	src/xmlrpc/protocol/client.rs	impl[XmlRpcClient]::new	base_url . trim_end_matches (\'/\')	XML-RPC captures legacy slash-trimmed base before shared xmlrpc destination delegate
