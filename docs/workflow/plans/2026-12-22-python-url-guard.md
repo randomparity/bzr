@@ -1,8 +1,8 @@
 # Python URL guard implementation (#1435)
 
 Branch: feat/python-url-guard-1435. BASE_BRANCH: main @ 68ccb42561a175e1446e00a4a45f822e56a4e15b.
-Expected implementation size: 520–570 changed lines (M).
-Basis: 489 candidate Python/policy lines plus UTF-8 tests, shared target and wiring, and docs.
+Expected implementation size: 550–610 changed lines (M).
+Basis: 489 candidate Python/policy lines plus UTF-8, policy-location/literal tests, shared target/wiring and docs.
 The fixed design denominator remains 250 from the live #1435 conformance slice.
 Execute as one coupled Cast unit; no delegated implementers. No deferrals.
 
@@ -15,7 +15,8 @@ Tests import only this guard; production scripts are parsed as data.
 Verification (Mode: focused-test): GuardTests candidates/identity/aliases/wildcard/exact policy,
 missing source/read/traversal, UTF-8 and stale/count cases. Red: tests cannot import absent guard;
 UTF-8 tests fail when UnicodeError handling is temporarily removed. Green:
-uv run --python 3.13 python tools/check-server-urls-tests.py (all pass), then
+uv run --python 3.13 python tools/check-server-urls-tests.py (all non-wiring cases pass;
+test_local_and_ci_entrypoints deliberately remains red until Task 2), then
 python3 tools/check-server-urls.py (exit 0). Deliberate new urlparse call must exit nonzero with
 location and review remedy; restore source before proceeding. Inventory is not approval.
 Implementation follows; policy reasons preserve reviewed collector responsibilities.
@@ -62,9 +63,17 @@ def canonical(node, aliases):
         return [type(node).__name__, fields]
     if isinstance(node, list):
         return [canonical(value, aliases) for value in node]
-    if isinstance(node, bytes):
-        return ["bytes", node.hex()]
-    return node
+    return canonical_literal(node)
+
+
+def canonical_literal(value):
+    if isinstance(value, bytes):
+        return ["bytes", value.hex()]
+    if isinstance(value, complex):
+        return ["complex", value.real, value.imag]
+    if value is Ellipsis:
+        return ["ellipsis"]
+    return value
 
 
 def parser_aliases(tree, path):
@@ -197,7 +206,7 @@ def parse_row(fields, location):
 
 
 def load_policy(path):
-    approved = {}
+    approved, policy_locations = {}, {}
     for number, fields in policy_rows(path):
         key, count = parse_row(fields, f"{path.name}:{number}")
         if key in approved:
@@ -205,21 +214,28 @@ def load_policy(path):
                 f"{path.name}:{number}: duplicate policy; consolidate reviewed occurrences"
             )
         approved[key] = count
-    return approved
+        policy_locations[key] = number
+    return approved, policy_locations
 
 
-def compare(actual, locations, approved):
+def compare(actual, locations, approved, policy_locations):
     errors = []
     for key, count in actual.items():
-        if approved.get(key) != count:
+        if count > approved.get(key, 0):
             path, scope, _ = json.loads(key)
             errors.append(
                 f"{path}:{locations[key]}: independent URL mechanics in {scope}; "
                 "use CLI/shared owner or review a specialized exception"
             )
-    for key in approved.keys() - actual.keys():
+        elif count < approved[key]:
+            errors.append(
+                f"server-urls-python.tsv:{policy_locations[key]}: stale URL count; "
+                "reduce the reviewed occurrence count to match covered source"
+            )
+    for key in sorted(approved.keys() - actual.keys()):
         errors.append(
-            f"server-urls-python.tsv: stale URL exception {key}; remove obsolete reviewed entry"
+            f"server-urls-python.tsv:{policy_locations[key]}: stale URL exception {key}; "
+            "remove obsolete reviewed entry"
         )
     if errors:
         raise ValueError("\n".join(errors))
@@ -234,7 +250,8 @@ def check(root, inventory=False):
         for key, count in sorted(actual.items()):
             print(f"{count}\t{key}\tREVIEW REQUIRED")
         return
-    compare(actual, locations, load_policy(root / "tools/server-urls-python.tsv"))
+    approved, policy_locations = load_policy(root / "tools/server-urls-python.tsv")
+    compare(actual, locations, approved, policy_locations)
 
 
 if __name__ == "__main__":
@@ -288,6 +305,22 @@ class GuardTests(unittest.TestCase):
                 ],
             ],
         )
+
+    def test_non_json_literals_have_stable_distinct_keys(self):
+        for source in [
+            "parse_qs(...)",
+            "urlparse(urls[..., 0])",
+            "urlencode({'size': 2j})",
+        ]:
+            with self.subTest(source=source):
+                facts = GUARD.collect("fixture.py", source)
+                key, line = facts[0]
+                self.assertEqual(facts, GUARD.collect("fixture.py", source))
+                self.assertNotEqual(
+                    key, GUARD.collect("fixture.py", "parse_qs(None)")[0][0]
+                )
+                json.loads(key)
+                GUARD.compare({key: 1}, {key: line}, {key: 1}, {key: 2})
 
     def test_candidates_and_shared_use(self):
         for source in [
@@ -371,7 +404,7 @@ class GuardTests(unittest.TestCase):
         changed = source.replace("import urlparse", "import urlsplit as urlparse")
         changed_key, line = GUARD.collect("fixture.py", changed)[0]
         with self.assertRaisesRegex(ValueError, "independent URL mechanics"):
-            GUARD.compare({changed_key: 1}, {changed_key: line}, {key: 1})
+            GUARD.compare({changed_key: 1}, {changed_key: line}, {key: 1}, {key: 1})
 
     def test_conflicting_imports_fail_with_remedy(self):
         for first, second in [
@@ -514,8 +547,11 @@ class GuardTests(unittest.TestCase):
                 ):
                     GUARD.check(root)
             policy.write_text(row, encoding="utf-8")
+            policy.write_text("# reviewed fixture\n" + row, encoding="utf-8")
             source.write_text("", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "stale"):
+            with self.assertRaisesRegex(
+                ValueError, "server-urls-python.tsv:2:.*remove obsolete reviewed entry"
+            ):
                 GUARD.check(root)
             source.write_text(
                 "from urllib.parse import urlparse\nurlparse(base)\nurlparse(base)",

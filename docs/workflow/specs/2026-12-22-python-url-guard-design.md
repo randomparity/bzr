@@ -23,7 +23,9 @@ This is finite syntax conformance, not Python semantic analysis or vulnerability
 Canonical JSON facts contain relative path, lexical function/class scope, and AST expression.
 Ignore positions and ctx; include urllib operation identity for direct imported names.
 Count equal facts. TSV rows carry positive ASCII count, fact, and reviewed non-placeholder reason.
-New/mismatched counts and stale approvals fail with file/location and review/remove remedy.
+New/increased counts fail at source with review remedy. Removed facts and reduced counts
+fail at their TSV row with remove/reduce remedy. Bytes, complex and Ellipsis literals
+have tagged JSON representations; ordinary position changes do not alter approvals.
 Syntax, IO, missing source root, traversal errors and invalid UTF-8 fail with file and remedy.
 Inventory mode prints unapproved candidate rows for review, never auto-approves.
 Current exceptions preserve specialized collector validation/query-name classification;
