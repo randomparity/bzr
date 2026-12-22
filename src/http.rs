@@ -168,11 +168,7 @@ impl std::fmt::Debug for SafeDiagnosticUrl {
     }
 }
 pub(crate) fn safe_url(url: &reqwest::Url) -> SafeDiagnosticUrl {
-    SafeDiagnosticUrl(format!(
-        "{}{}",
-        url.origin().ascii_serialization(),
-        url.path()
-    ))
+    SafeDiagnosticUrl(crate::server_url::diagnostic_display(url))
 }
 
 pub(crate) struct SafeDiagnosticText(String);

@@ -504,3 +504,16 @@ async fn recovery_tls_pin_and_issuer_refusals_keep_false_flags() {
         assert_eq!(detail["retryable"], false, "{marker}");
     }
 }
+
+#[test]
+fn safe_base_url_preserves_display_and_invalid_fallback() {
+    for (base, expected) in [
+        ("not a URL", "<invalid URL>"),
+        (
+            "https://user:synthetic-password@[::1]:8443/bz%20one/?Bugzilla_api_key=synthetic#part",
+            "https://[::1]:8443/bz%20one/",
+        ),
+    ] {
+        assert_eq!(super::safe_base_url(base).as_str(), expected);
+    }
+}

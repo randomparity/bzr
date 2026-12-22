@@ -150,7 +150,8 @@ for _redirect in same scheme port; do
   if [[ "$_redirect" == same ]]; then
     if assert_success && assert_json_exists '.version'; then test_pass; fi
   elif assert_failure && assert_stderr_contains 'cross-origin redirect' &&
-    assert_stderr_not_contains 'redirect-probe'; then
+    assert_stderr_not_contains 'redirect-probe' &&
+    assert_stderr_contains 'refusing to follow cross-origin redirect to https?://'; then
     test_pass
   fi
 done

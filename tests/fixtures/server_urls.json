@@ -3,7 +3,9 @@
     {
       "base": "https://example.test",
       "rest": "https://example.test/rest/bug",
-      "xmlrpc": "https://example.test/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/xmlrpc.cgi",
+      "origin": "https://example.test",
+      "display": "https://example.test/"
     },
     {
       "base": "https://example.test/",
@@ -13,12 +15,16 @@
     {
       "base": "https://example.test///",
       "rest": "https://example.test/rest/bug",
-      "xmlrpc": "https://example.test/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/xmlrpc.cgi",
+      "origin": "https://example.test",
+      "display": "https://example.test///"
     },
     {
       "base": "https://example.test:8443",
       "rest": "https://example.test:8443/rest/bug",
-      "xmlrpc": "https://example.test:8443/xmlrpc.cgi"
+      "xmlrpc": "https://example.test:8443/xmlrpc.cgi",
+      "origin": "https://example.test:8443",
+      "display": "https://example.test:8443/"
     },
     {
       "base": "https://example.test:8443 ",
@@ -43,7 +49,9 @@
     {
       "base": "https://[::1]:8443/bz%20one/",
       "rest": "https://[::1]:8443/bz%20one/rest/bug",
-      "xmlrpc": "https://[::1]:8443/bz%20one/xmlrpc.cgi"
+      "xmlrpc": "https://[::1]:8443/bz%20one/xmlrpc.cgi",
+      "origin": "https://[::1]:8443",
+      "display": "https://[::1]:8443/bz%20one/"
     },
     {
       "base": "https://example.test/bz",
@@ -103,7 +111,9 @@
     {
       "base": "https://example.test/bz%2f",
       "rest": "https://example.test/bz%2f/rest/bug",
-      "xmlrpc": "https://example.test/bz%2f/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/bz%2f/xmlrpc.cgi",
+      "origin": "https://example.test",
+      "display": "https://example.test/bz%2f"
     },
     {
       "base": "https://example.test/bz%20one/",
@@ -118,22 +128,30 @@
     {
       "base": "http://example.test:80/bz",
       "rest": "http://example.test/bz/rest/bug",
-      "xmlrpc": "http://example.test/bz/xmlrpc.cgi"
+      "xmlrpc": "http://example.test/bz/xmlrpc.cgi",
+      "origin": "http://example.test",
+      "display": "http://example.test/bz"
     },
     {
       "base": "https://user:pass@example.test/bz",
       "rest": "https://user:pass@example.test/bz/rest/bug",
-      "xmlrpc": "https://user:pass@example.test/bz/xmlrpc.cgi"
+      "xmlrpc": "https://user:pass@example.test/bz/xmlrpc.cgi",
+      "origin": "https://example.test",
+      "display": "https://example.test/bz"
     },
     {
       "base": "https://example.test/bz?x=1",
       "rest": "https://example.test/bz?x=1/rest/bug",
-      "xmlrpc": "https://example.test/bz?x=1/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/bz?x=1/xmlrpc.cgi",
+      "origin": "https://example.test",
+      "display": "https://example.test/bz"
     },
     {
       "base": "https://example.test/bz#part",
       "rest": "https://example.test/bz#part/rest/bug",
-      "xmlrpc": "https://example.test/bz#part/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/bz#part/xmlrpc.cgi",
+      "origin": "https://example.test",
+      "display": "https://example.test/bz"
     },
     {
       "base": "not a url",
@@ -143,7 +161,9 @@
     {
       "base": "file:///bz/",
       "rest": "file:///bz/rest/bug",
-      "xmlrpc": "file:///bz/xmlrpc.cgi"
+      "xmlrpc": "file:///bz/xmlrpc.cgi",
+      "origin": "null",
+      "display": "null/bz/"
     },
     {
       "base": "mailto:example@test",
@@ -403,6 +423,48 @@
       "base": "https://example.test/bz ",
       "id": "42",
       "url": "https://example.test/bz /show_bug.cgi?id=42"
+    }
+  ],
+  "origins": [
+    {
+      "initial": "https://example.test/bz",
+      "target": "https://example.test:443/other",
+      "same": true
+    },
+    {
+      "initial": "http://example.test:80/bz",
+      "target": "http://EXAMPLE.test/other",
+      "same": true
+    },
+    {
+      "initial": "https://[::1]:8443/bz",
+      "target": "https://[::1]:8443/other",
+      "same": true
+    },
+    {
+      "initial": "https://user:pass@example.test/bz?x=1",
+      "target": "https://example.test/bz#part",
+      "same": true
+    },
+    {
+      "initial": "http://example.test/bz",
+      "target": "https://example.test/bz",
+      "same": false
+    },
+    {
+      "initial": "https://example.test:8443/bz",
+      "target": "https://example.test/bz",
+      "same": false
+    },
+    {
+      "initial": "https://example.test/bz",
+      "target": "https://other.test/bz",
+      "same": false
+    },
+    {
+      "initial": "data:text/plain,a",
+      "target": "data:text/plain,a",
+      "same": false
     }
   ]
 }
