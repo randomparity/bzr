@@ -89,7 +89,7 @@ Dry-run uses read_unvalidated_at, applies the pure patch, then Config::validate 
 preview repairs under the same post-edit validation as the locked write path.
 The shared server_url::certificate_probe_origin(&str) -> Result<String> helper owns capture
 origin validation/serialization using established URL-library operations. Register its concrete
-operations in tools/http-diagnostics/server-urls.tsv and describe the consumer in
+operations in tools/http-diagnostics/server-urls.tsv and tools/http-diagnostics/policy.tsv and describe the consumer in
 docs/development/url-consumers.md. Do not widen existing URL equality/diagnostic helpers.
 The live capture result is data passed to the final patch, never an unvalidated config source.
 

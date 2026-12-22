@@ -34,7 +34,7 @@ No secret-store deletion, helper execution, credential resolution or token revoc
 - Version-only: README.md, content/skills/bzr-reference/reference/json-recipes.md,
   tests/functional/phases/{08-bugs,08e-bugs-restricted-access,18a-json-envelope,
   18d-dependency-analysis}.sh. Replace exact 4.0.6 references with 4.0.7.
-- src/server_url.rs and server_url_tests.rs; tools/http-diagnostics/server-urls.tsv;
+- src/server_url.rs and server_url_tests.rs; tools/http-diagnostics/server-urls.tsv and tools/http-diagnostics/policy.tsv;
   docs/development/url-consumers.md: D221 capture-origin helper, tests and reviewed operations.
 - Spec and ADR0238 remain; archive and retire this plan after Forge before branch review.
 
