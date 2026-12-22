@@ -163,6 +163,24 @@ jq -n \
     }
   }' >"$_DA_POLICY"
 
+_DA_CUSTOM_POLICY="$FUNC_CONFIG_DIR/dependency-custom-search.policy.json"
+_DA_CUSTOM_COLLECTION="$FUNC_CONFIG_DIR/dependency-custom-search.collection.json"
+jq --arg url "$BZ_URL/buglist.cgi?bug_id=$_DA_ROOT" \
+  '.scopes = [.scopes[] | {kind:"custom-search",server:.server,url:$url,parameter_names:[]}]' \
+  "$_DA_POLICY" >"$_DA_CUSTOM_POLICY"
+_DA_CUSTOM_OK=1
+python3 "$_DA_COLLECT" --policy "$_DA_CUSTOM_POLICY" --output "$_DA_CUSTOM_COLLECTION" || _DA_CUSTOM_OK=0
+test_begin "installed-custom-search-preserves-public-and-authenticated-root-identities" "installed custom search preserves public and authenticated root identities"
+if [[ $_DA_CUSTOM_OK -eq 1 ]] && jq -e --argjson root "$_DA_ROOT" \
+  '.status == "complete" and
+    ([.roots[] | [.server,.id]] | sort) == [["public",$root],["test",$root]] and
+    ([.nodes[] | select(.id == $root and .depth == 0 and .state == "known") | .server] | sort)
+      == ["public","test"]' \
+  "$_DA_CUSTOM_COLLECTION" >/dev/null; then
+  test_pass
+else
+  test_fail "installed custom search lost configured server identity or public retrieval"
+fi
 _DA_PIPELINE_OK=1
 python3 "$_DA_COLLECT" --policy "$_DA_POLICY" --output "$_DA_COLLECTION" ||
   _DA_PIPELINE_OK=0

@@ -529,3 +529,24 @@ fn environment_server_search_parsing_defers_destination_and_retains_metadata() {
     assert!(!parsed.query.source_url.unwrap().contains("synthetic"));
     assert!(parse_bugzilla_url(url, &empty_config()).is_err());
 }
+
+#[test]
+fn shared_custom_search_examples_preserve_specialized_inputs() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../tests/fixtures/server_urls.json")).unwrap();
+    for case in fixture["custom_search"].as_array().unwrap() {
+        let parsed = parse_bugzilla_search_url(case["url"].as_str().unwrap(), &empty_config());
+        assert_eq!(
+            parsed.is_ok(),
+            case["importer_accepted"].as_bool().unwrap(),
+            "{case}"
+        );
+        if let Ok(parsed) = parsed {
+            assert_eq!(Some(parsed.hostname.as_str()), case["hostname"].as_str());
+            assert_eq!(
+                serde_json::to_value(parsed.query.product).unwrap(),
+                case["products"]
+            );
+        }
+    }
+}

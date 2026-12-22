@@ -531,3 +531,115 @@ text=$'\n=value'
 bash "$TEST_ROOT/reporting-input-test.sh" "$weekly"
 bash "$TEST_ROOT/reporting-review-test.sh" "$weekly"
 printf 'installed-runtime: dependency pipeline and weekly validation passed outside checkout\n'
+
+# The installed helper must not borrow fixtures from the source checkout.
+python3 -I - "$WORK/bzr" "$dependency" "$WORK" <<'PYTHON'
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+binary, scripts, work = sys.argv[1:]
+requests = []
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        url = urlsplit(self.path)
+        requests.append((url.path, parse_qs(url.query)))
+        if url.path == "/bz%20one/rest/version":
+            data = {"version": "5.2"}
+        elif url.path == "/bz%20one/rest/bug":
+            offset = int(parse_qs(url.query).get("offset", ["0"])[0])
+            data = {"bugs": [{"id": 1}] if offset == 0 else []}
+        elif url.path == "/bz%20one/rest/bug/1":
+            data = {
+                "bugs": [
+                    {
+                        "id": 1,
+                        "summary": "Installed search",
+                        "status": "NEW",
+                        "resolution": "",
+                        "assigned_to": "owner@example.test",
+                        "last_change_time": "2026-08-27T12:00:00Z",
+                        "blocks": [],
+                        "depends_on": [],
+                    }
+                ]
+            }
+        else:
+            self.send_error(500, "unexpected fixture path")
+            return
+        payload = json.dumps(data).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, format, *args):
+        pass
+
+
+server = HTTPServer(("127.0.0.1", 0), Handler)
+thread = threading.Thread(target=server.serve_forever, daemon=True)
+thread.start()
+try:
+    config = Path(work) / "custom.toml"
+    base = f"http://127.0.0.1:{server.server_port}/bz%20one"
+    config.write_text(
+        f'default_server="fixture"\n[servers.fixture]\nurl="{base}"\napi_mode="rest"\n',
+        encoding="utf-8",
+    )
+    policy = json.loads((Path(work) / "policy.json").read_text(encoding="utf-8"))
+    policy.update(
+        bzr=binary,
+        servers=["fixture"],
+        scopes=[
+            {
+                "kind": "custom-search",
+                "server": "fixture",
+                "url": base + "/buglist.cgi?product=One%20Two",
+                "parameter_names": ["product"],
+            }
+        ],
+    )
+    policy_path = Path(work) / "custom.policy.json"
+    policy_path.write_text(json.dumps(policy), encoding="utf-8")
+    output = Path(work) / "custom.collection.json"
+    environment = os.environ.copy()
+    environment["BZR_CONFIG"] = str(config)
+    subprocess.run(
+        [
+            sys.executable,
+            "-E",
+            "-s",
+            str(Path(scripts) / "collect.py"),
+            "--policy",
+            str(policy_path),
+            "--output",
+            str(output),
+            "--analysis-timestamp",
+            "2026-08-28T12:00:00Z",
+        ],
+        check=True,
+        env=environment,
+        timeout=60,
+    )
+    result = json.loads(output.read_text(encoding="utf-8"))
+    assert result["status"] == "complete", result
+    assert [(r["server"], r["id"]) for r in result["roots"]] == [("fixture", 1)]
+    assert any(path == "/bz%20one/rest/bug/1" for path, _ in requests), requests
+    search = [query for path, query in requests if path == "/bz%20one/rest/bug"]
+    assert search and all(query.get("product") == ["One Two"] for query in search), (
+        requests
+    )
+finally:
+    server.shutdown()
+    thread.join()
+    server.server_close()
+PYTHON
