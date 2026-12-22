@@ -513,7 +513,8 @@ async fn update_server_capture_revalidates_each_trust_field_and_endpoint() {
             || Ok(true),
         )
         .await;
-        assert!(result.is_err(), "{field}");
+        let expected_code = if field == "removed" { 2 } else { 3 };
+        assert_eq!(result.unwrap_err().exit_code(), expected_code, "{field}");
         assert_eq!(std::fs::read(&path).unwrap(), changed_bytes, "{field}");
     }
 }

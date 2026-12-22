@@ -3,8 +3,8 @@
 ## Authority and problem
 
 Issue [#1339](https://github.com/randomparity/bzr/issues/1339) needs partial server edits.
-The [frozen charter](https://github.com/randomparity/bzr/issues/1339#issuecomment-7968946142)
-records D30–34, D217–224 and the permitted surface. `set-server` continues replacing entries.
+The [frozen charter](https://github.com/randomparity/bzr/issues/1339#issuecomment-7971205780)
+records D30–34, D217–225 and the permitted surface. `set-server` continues replacing entries.
 [ADR0238](../../adr/0238-safe-server-profile-updates.md) records the new public policy.
 
 ## Global constraints
@@ -55,7 +55,8 @@ No secret-store deletion, helper execution, credential resolution or token revoc
    Do not display issuer text. The generic yes/no prompt remains owned by that helper.
    Then compare the observed original endpoint and TLS
    state (insecure, acknowledgement, CA path, pin, issuer DN and DER) under the lock.
-   A changed/removed target or changed TLS state refuses persistence with a retry remedy.
+   A changed endpoint or TLS state refuses persistence with a retry remedy. A removed profile
+   returns NotFound (exit 2) without persisting the capture.
    Rebuild and validate the patch against that latest profile before saving the capture.
    Capture errors, cancellation and relevant concurrent changes leave configuration untouched.
 9. `--dry-run` reads without creating configuration/lock files, validates the proposed config,
