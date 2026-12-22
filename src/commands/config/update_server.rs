@@ -224,6 +224,7 @@ impl UpdateServerArgs<'_> {
     }
 
     fn apply_tls(&self, server: &mut ServerConfig, changed: bool, pin: Option<&CapturedPin>) {
+        let was_insecure = server.tls_insecure;
         if self.new_tls() {
             server.tls_insecure = self.tls_insecure;
             server.tls_ca_cert = self.tls_ca_cert.map(PathBuf::from);
@@ -246,7 +247,7 @@ impl UpdateServerArgs<'_> {
         if changed {
             clear_issuer(server);
         }
-        if changed || !server.tls_insecure {
+        if changed || self.clearing("tls-insecure") || was_insecure != server.tls_insecure {
             server.tls_insecure_acknowledged = false;
         }
         if self.tls_insecure_acknowledged {

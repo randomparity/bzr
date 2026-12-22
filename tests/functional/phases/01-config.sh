@@ -319,6 +319,53 @@ test_begin "config-update-server-missing-exit-two" "missing profile returns NotF
 run_bzr --config "$_UPDATE_CONFIG" config update-server missing --email missing@example.test
 if assert_exit_code 2; then test_pass; fi
 
+_UPDATE_ACK_CONFIG="$_CFG_SBX/update-ack.toml"
+cat >"$_UPDATE_ACK_CONFIG" <<EOF
+[servers.test]
+url = "$BZ_URL"
+tls_insecure_acknowledged = true
+EOF
+cp "$_UPDATE_ACK_CONFIG" "$_CFG_SBX/update-ack-before.toml"
+
+test_begin "config-update-server-invalid-ack-omission" "omitted invalid acknowledgment stays invalid"
+run_bzr --config "$_UPDATE_ACK_CONFIG" --dry-run config update-server test --email new@example.test
+if assert_exit_code 3; then
+  run_bzr --config "$_UPDATE_ACK_CONFIG" config update-server test --email new@example.test
+  if assert_exit_code 3 && cmp -s "$_UPDATE_ACK_CONFIG" "$_CFG_SBX/update-ack-before.toml"; then
+    test_pass
+  fi
+fi
+
+test_begin "config-update-server-explicit-ack-repair" "clear repairs invalid acknowledgment"
+run_bzr --config "$_UPDATE_ACK_CONFIG" config update-server test --clear tls-insecure-acknowledged
+if assert_success; then
+  run_bzr --config "$_UPDATE_ACK_CONFIG" config show
+  if assert_success; then
+    if awk '$1 == "tls_insecure_acknowledged" {found=1} END {exit found}' "$_UPDATE_ACK_CONFIG"; then
+      test_pass
+    else
+      test_fail "explicit clear retained a saved acknowledgment"
+    fi
+  fi
+fi
+
+cp "$_CFG_SBX/update-ack-before.toml" "$_UPDATE_ACK_CONFIG"
+test_begin "config-update-server-requires-fresh-ack" "insecure mode drops latent acknowledgment"
+run_bzr --config "$_UPDATE_ACK_CONFIG" --dry-run config update-server test --tls-insecure
+if assert_success && cmp -s "$_UPDATE_ACK_CONFIG" "$_CFG_SBX/update-ack-before.toml"; then
+  run_bzr --config "$_UPDATE_ACK_CONFIG" config update-server test --tls-insecure
+  if assert_success; then
+    run_bzr --config "$_UPDATE_ACK_CONFIG" config show
+    if assert_success && assert_json '.servers.test.tls_insecure' true; then
+      if awk '$1 == "tls_insecure_acknowledged" {found=1} END {exit found}' "$_UPDATE_ACK_CONFIG"; then
+        test_pass
+      else
+        test_fail "insecure mode activated a stale acknowledgment"
+      fi
+    fi
+  fi
+fi
+
 run_bzr --config "$_UPDATE_CONFIG" config set-server capture --url https://capture.example.invalid/team
 
 test_begin "config-update-server-pending-pin-offline" "pin dry-run is offline pending intent"

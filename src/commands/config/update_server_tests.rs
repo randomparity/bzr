@@ -241,6 +241,52 @@ async fn update_server_slash_identity_and_insecure_restatement_keep_acknowledgem
 }
 
 #[tokio::test]
+async fn update_server_invalid_acknowledgement_needs_explicit_repair() {
+    for dry in [true, false] {
+        let (_tmp, path) = fixture(ServerConfig {
+            tls_insecure_acknowledged: true,
+            ..server()
+        });
+        let before = std::fs::read(&path).unwrap();
+        assert!(run(&path, &["--email", "new@example.test"], dry)
+            .await
+            .0
+            .is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        for field in ["tls-insecure-acknowledged", "tls-insecure"] {
+            run(&path, &["--clear", field], true).await.0.unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+        run(&path, &["--clear", "tls-insecure-acknowledged"], false)
+            .await
+            .0
+            .unwrap();
+        assert!(!read(&path).tls_insecure_acknowledged);
+    }
+}
+
+#[tokio::test]
+async fn update_server_enabling_insecure_requires_fresh_acknowledgement() {
+    for acknowledged in [false, true] {
+        let (_tmp, path) = fixture(ServerConfig {
+            tls_insecure_acknowledged: true,
+            ..server()
+        });
+        let before = std::fs::read(&path).unwrap();
+        let mut flags = vec!["--tls-insecure"];
+        if acknowledged {
+            flags.push("--tls-insecure-acknowledged");
+        }
+        run(&path, &flags, true).await.0.unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        run(&path, &flags, false).await.0.unwrap();
+        let saved = read(&path);
+        assert!(saved.tls_insecure);
+        assert_eq!(saved.tls_insecure_acknowledged, acknowledged);
+    }
+}
+
+#[tokio::test]
 async fn update_server_auth_method_persistence_preserves_detection_underneath() {
     let mut s = server();
     let url = s.url.clone();
