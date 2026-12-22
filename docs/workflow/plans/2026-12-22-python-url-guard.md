@@ -527,6 +527,14 @@ class GuardTests(unittest.TestCase):
             )
             policy.write_text(row, encoding="utf-8")
             GUARD.check(root)
+            policy.write_text(
+                "# reviewed fixture\n" + row.replace("1\t", "2\t", 1), encoding="utf-8"
+            )
+            with self.assertRaisesRegex(
+                ValueError, "server-urls-python.tsv:2:.*reduce the reviewed occurrence count"
+            ):
+                GUARD.check(root)
+            policy.write_text(row, encoding="utf-8")
 
             def broken_walk(path, onerror):
                 onerror(OSError(13, "synthetic scan denial", str(path / "new/scripts")))
