@@ -18,6 +18,7 @@ No secret-store deletion, helper execution, credential resolution or token revoc
 
 ## File map and contracts
 
+- src/cli/mod.rs: only the D222 Config help paragraph, explaining explicit capture/offline preview.
 - src/cli/config.rs, config_tests.rs: add inline UpdateServer fields and constrained clear strings; old action intact.
 - src/commands/config/mod.rs and new update_server.rs/update_server_tests.rs: local dispatch,
   patch, preview and capture guard; reuse Config/ServerConfig validation, no resolver duplication.
@@ -27,8 +28,10 @@ No secret-store deletion, helper execution, credential resolution or token revoc
   reused with is_update=true; normal result retains its shape. Preview type is local to handler.
 - schemas/config-result.json, dry-run-result.json; src/commands/schema_tests.rs: document update
   and validate preview without narrowing pre-existing generic changes objects.
-- tests/functional/phases/01-config.sh: isolated profile update and real-container readback;
-  existing credentialed test and credentialless public server remain usable afterward.
+- tests/functional/phases/01-config.sh: local update/config readback, clear, preview and error cases;
+  preserve its offline-isolation contract. tests/functional/phases/02-server-auth.sh: isolated
+  credentialed/credentialless profile edits followed by real server reads, runner-owned cleanup.
+  No skip or new fixture gate (D223).
 - docs/bzr-cli.md and content/skills/bzr-setup/SKILL.md, bzr-reference/reference/commands.md:
   new CLI syntax, scope and acknowledgement-consent boundary, remove hand-edit workaround.
 - Version-only: README.md, content/skills/bzr-reference/reference/json-recipes.md,
@@ -133,10 +136,11 @@ No later tasks depend on a new public Rust API.
 6. Extend schema tests using the normal serializer/result and published schemas; keep the shared
    schema permissive for old resources. Bump 4.0.6→4.0.7 in output constant and approved references.
    Verify actual payload fields/array contents and rejection or acceptance properties, not prose.
-7. Extend phase01 using isolated temp configs and named synthetic profiles. Apply email edit to
-   an existing authenticated profile and prove a real server read still works; exercise a
-   credentialless profile; compare config bytes before/after dry-run, and test clear/missing/
-   endpoint rejection. Keep main harness profile/default restored. Run expected-failure CLI
+7. Keep phase01 local using isolated temp configs and config readback; compare bytes before/after
+   dry-run and test clear/missing/endpoint rejection. Add isolated profile edits and real
+   authenticated/credentialless server reads in existing phase02, with runner-owned temp cleanup
+   on normal and early exit. Verify make test-one T=functional_runner_isolates_inherited_config
+   first, then the full native guards and matrix. Keep main harness profile/default restored. Run expected-failure CLI
    case before implementation where it can be done without a container.
 8. Update CLI and embedded setup/reference prose. Evaluate spec cases once in a fresh worker;
    correct defensible instruction findings, at most one confirming evaluation. No prose snapshots.
