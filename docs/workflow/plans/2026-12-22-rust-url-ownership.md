@@ -64,8 +64,9 @@ CLI developer mode becomes `http-diagnostics [--server-urls] [--inventory]`.
 
 1. Fresh baseline: make setup, make check-commit, make lint in detached base checkout.
    Capture exact base, environment, exits and CI evidence. Stop on unresolved failures.
-2. Write ownership regression first in a synthetic visitor fixture; observe red before
-   implementing impl identity. Existing retained tests define the supported bounded syntax.
+2. Stage shared policy helpers, module registration and the matching location type first.
+   Install the retained visitor/tests, then add the ownership regression and observe the
+   exact assert_ne red failure before implementing impl identity. A compile failure is not proof.
 3. Reuse the preserved URL visitor/tests; use a separate impl scope component containing
    normalized node.self_ty and node.trait_ path. Traverse impl only when not cfg(test).
    Update lexical bindings only after visiting each initializer. Preserve block/function
@@ -74,12 +75,13 @@ CLI developer mode becomes `http-diagnostics [--server-urls] [--inventory]`.
    Store URL occurrence lines as a vector per key; report observed/approved counts and each
    matching file:line on mismatch, plus policy row for stale records. Add synthetic tests
    for duplicate earlier/later lines, malformed policies and identical moved methods.
-5. Inventory using `cargo run --locked --quiet --manifest-path
+5. Add the new Rust mode Make invocation before creating server-urls.tsv; run
+   `make check-server-urls` and require failure naming the missing URL inventory. Inventory using `cargo run --locked --quiet --manifest-path
    tools/http-diagnostics/Cargo.toml -- --server-urls --inventory`.
    Review each candidate against current source before writing rationale. Compare retained
    approvals to newly type-qualified sites; retain only live, correctly owned expressions.
-6. Add the Rust mode invocation to check-server-urls without removing any existing recipe.
-   Reconcile production inventory and document unsupported syntax, both manual checks and
+6. Keep existing Make recipe checks intact; write reviewed inventory and run the same
+   Make command green. Reconcile production inventory and document unsupported syntax, both manual checks and
    unchanged hostname/endpoint/origin/raw-cache distinctions.
 7. Run focused tests and make check-server-urls; expect all pass. Format standalone package,
    run make check-commit and make lint; inspect diff and commit logical implementation.
@@ -109,7 +111,7 @@ fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
     }
     let owner = normalized(node.self_ty.span());
     let owner = match &node.trait_ {
-        Some((_, path, _)) => format!("{} for {owner}", normalized(path.span())),
+        Some((path, _)) => format!("{} for {owner}", normalized(path.span())),
         None => owner,
     };
     self.scope.push(format!("impl[{owner}]"));

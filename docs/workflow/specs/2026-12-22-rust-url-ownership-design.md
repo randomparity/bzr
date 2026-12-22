@@ -25,6 +25,8 @@ Use `impl[<self type>]` and `impl[<trait> for <self type>]` site components.
 
 Scan the production `src/` tree using existing deterministic source discovery, excluding
 `*_tests.rs`, `test_helpers.rs` and explicit `#[cfg(test)]` functions/modules/impls.
+Function-local scoping and cfg exclusions cover free functions and impl methods. Default trait
+bodies require manual ownership review; implemented-trait identity does not cover declarations.
 Tests are not production policy. Parse errors, unreadable sources, missing inventory,
 malformed rows, duplicates, zero counts and absent review rationale fail with a remedy.
 Unknown candidates or count mismatches report the source file, all matching occurrence
