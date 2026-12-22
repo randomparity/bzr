@@ -2,8 +2,8 @@
 
 Global (place before the subcommand): `--json` (force JSON; long form
 `--output json`), `--output ndjson` (one compact record per line, for `jq -c`),
-`--dry-run` (preview a bug mutation, no write), `-y`/`--yes` (skip the batch
-confirmation prompt), `--timeout <secs>`, `--retry <n>`, `--config <path>`
+`--dry-run` (preview supported mutations or config update-server, no write),
+`-y`/`--yes` (skip the batch confirmation prompt), `--timeout <secs>`, `--retry <n>`, `--config <path>`
 (alternate config.toml), and stateless inline server flags:
 `--server-url <url>` (credentials optional for public read-only commands),
 `--server-api-key-env <env>`, `--server-email <email>`, and one of the inline
