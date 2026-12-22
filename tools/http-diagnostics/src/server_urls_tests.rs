@@ -441,3 +441,35 @@ fn reviewed_filesystem_constructor_shadows_url_names() {
         assert!(!found.iter().any(|fact| fact.tokens.contains("file")));
     }
 }
+
+#[test]
+fn direct_borrow_retains_known_filesystem_evidence() {
+    assert!(
+        facts("fn f(base: std::path::PathBuf) { let base = &base; base.join(\"file\"); }")
+            .is_empty()
+    );
+}
+
+#[test]
+fn bound_receiver_evidence_survives_wrappers_and_shadowing() {
+    let mut failures = Vec::new();
+    for name in ["target", "base", "url", "base_url"] {
+        for (ty, expected) in [("std::path::PathBuf", 0), ("&url::Url", 1)] {
+            for wrapper in [
+                name.to_owned(),
+                format!("({name})"),
+                format!("&{name}"),
+                format!("(&({name}))"),
+            ] {
+                let source = format!(
+                    "fn f({name}: {ty}) {{ let {name} = {wrapper}; {name}.join(\"next\"); }}"
+                );
+                let found = facts(&source);
+                if found.len() != expected {
+                    failures.push(format!("{source}: {found:?}"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

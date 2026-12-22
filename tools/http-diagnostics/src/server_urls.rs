@@ -12,25 +12,6 @@ struct Collector {
     bindings: BTreeMap<String, bool>,
 }
 impl Collector {
-    fn url_receiver(&self, expr: &syn::Expr) -> bool {
-        if let Some(is_url) = self.constructor_kind(expr) {
-            return is_url;
-        }
-        if let syn::Expr::Path(path) = expr {
-            if let Some(name) = path.path.get_ident() {
-                if let Some(is_url) = self.bindings.get(&name.to_string()) {
-                    return *is_url;
-                }
-            }
-        }
-        if let syn::Expr::Paren(paren) = expr {
-            return self.url_receiver(&paren.expr);
-        }
-        if let syn::Expr::Reference(reference) = expr {
-            return self.url_receiver(&reference.expr);
-        }
-        self.url_text(&normalized(expr.span()))
-    }
     fn path_kind(&self, path: &syn::Path) -> Option<bool> {
         if path
             .segments
@@ -55,14 +36,19 @@ impl Collector {
         }
     }
 
-    fn constructor_kind(&self, expr: &syn::Expr) -> Option<bool> {
-        match expr {
-            syn::Expr::Paren(value) => self.constructor_kind(&value.expr),
-            syn::Expr::Reference(value) => self.constructor_kind(&value.expr),
-            syn::Expr::Try(value) => self.constructor_kind(&value.expr),
+    fn receiver_kind(&self, expr: &syn::Expr) -> Option<bool> {
+        let known = match expr {
+            syn::Expr::Path(path) => path
+                .path
+                .get_ident()
+                .and_then(|name| self.bindings.get(&name.to_string()).copied()),
+            syn::Expr::Paren(value) => self.receiver_kind(&value.expr),
+            syn::Expr::Reference(value) => self.receiver_kind(&value.expr),
+            syn::Expr::Try(value) => self.receiver_kind(&value.expr),
             syn::Expr::Call(call) => self.call_kind(call),
             _ => None,
-        }
+        };
+        known.or_else(|| self.url_text(&normalized(expr.span())).then_some(true))
     }
 
     fn typed_binding(&mut self, pattern: &syn::Pat, ty: &syn::Type) {
@@ -207,10 +193,10 @@ impl<'ast> Visit<'ast> for Collector {
         if let syn::Pat::Type(typed) = &node.pat {
             self.typed_binding(&typed.pat, &typed.ty);
         } else if let syn::Pat::Ident(binding) = &node.pat {
-            let signal = node.init.as_ref().and_then(|init| {
-                self.constructor_kind(&init.expr)
-                    .or_else(|| self.url_receiver(&init.expr).then_some(true))
-            });
+            let signal = node
+                .init
+                .as_ref()
+                .and_then(|init| self.receiver_kind(&init.expr));
             self.bindings.remove(&binding.ident.to_string());
             if let Some(is_url) = signal {
                 self.bindings.insert(binding.ident.to_string(), is_url);
@@ -254,7 +240,7 @@ impl<'ast> Visit<'ast> for Collector {
                 "set_password",
             ]
             .contains(&name.as_str())
-                && self.url_receiver(&node.receiver))
+                && self.receiver_kind(&node.receiver).unwrap_or(false))
             || (["trim_end_matches", "trim_start_matches", "trim_matches"].contains(&name.as_str())
                 && normalized(node.span()).contains('/'))
         {

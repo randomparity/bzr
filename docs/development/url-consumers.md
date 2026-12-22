@@ -174,7 +174,9 @@ Supported candidate syntax is bounded:
   are visited under the previous binding before the new declaration takes effect. Direct
   Url/Path/PathBuf constructor evidence, including qualified type paths and ?/parenthesis/
   reference wrappers, takes precedence over words inside argument literals. Known filesystem
-  evidence survives URL-like local names; arbitrary return-type inference remains manual.
+  evidence survives URL-like local names, direct local copies and borrowed/parenthesized
+  bindings. Name hints apply only when structural or binding evidence is unknown; arbitrary
+  return-type inference remains manual.
 - Slash-bearing trim_end_matches/trim_start_matches/trim_matches and whitespace-free
   literals containing rest/, /rest, xmlrpc.cgi, show_bug.cgi or buglist.cgi.
 - Parsed expression arguments of format!, format_args!, write!, writeln! and vec!,
