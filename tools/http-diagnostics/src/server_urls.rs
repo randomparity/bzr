@@ -13,6 +13,9 @@ struct Collector {
 }
 impl Collector {
     fn url_receiver(&self, expr: &syn::Expr) -> bool {
+        if let Some(is_url) = self.constructor_kind(expr) {
+            return is_url;
+        }
         if let syn::Expr::Path(path) = expr {
             if let Some(name) = path.path.get_ident() {
                 if let Some(is_url) = self.bindings.get(&name.to_string()) {
@@ -28,6 +31,40 @@ impl Collector {
         }
         self.url_text(&normalized(expr.span()))
     }
+    fn path_kind(&self, path: &syn::Path) -> Option<bool> {
+        if path
+            .segments
+            .iter()
+            .any(|part| part.ident == "Path" || part.ident == "PathBuf")
+        {
+            return Some(false);
+        }
+        path.segments
+            .iter()
+            .any(|part| part.ident == "Url" || self.aliases.contains(&part.ident.to_string()))
+            .then_some(true)
+    }
+
+    fn call_kind(&self, call: &syn::ExprCall) -> Option<bool> {
+        let syn::Expr::Path(path) = call.func.as_ref() else {
+            return None;
+        };
+        match path.qself.as_ref().map(|qself| qself.ty.as_ref()) {
+            Some(syn::Type::Path(ty)) => self.path_kind(&ty.path),
+            _ => self.path_kind(&path.path),
+        }
+    }
+
+    fn constructor_kind(&self, expr: &syn::Expr) -> Option<bool> {
+        match expr {
+            syn::Expr::Paren(value) => self.constructor_kind(&value.expr),
+            syn::Expr::Reference(value) => self.constructor_kind(&value.expr),
+            syn::Expr::Try(value) => self.constructor_kind(&value.expr),
+            syn::Expr::Call(call) => self.call_kind(call),
+            _ => None,
+        }
+    }
+
     fn typed_binding(&mut self, pattern: &syn::Pat, ty: &syn::Type) {
         let syn::Pat::Ident(binding) = pattern else {
             return;
@@ -69,7 +106,7 @@ impl Collector {
             let name = part.ident.to_string();
             ["Url", "url", "utf8_percent_encode", "percent_decode_str"].contains(&name.as_str())
                 || self.aliases.contains(&name)
-        })
+        }) || self.call_kind(call) == Some(true)
     }
     fn record(&mut self, span: proc_macro2::Span) {
         self.facts.push(Fact {
@@ -170,13 +207,13 @@ impl<'ast> Visit<'ast> for Collector {
         if let syn::Pat::Type(typed) = &node.pat {
             self.typed_binding(&typed.pat, &typed.ty);
         } else if let syn::Pat::Ident(binding) = &node.pat {
-            let is_url = node
-                .init
-                .as_ref()
-                .is_some_and(|init| self.url_receiver(&init.expr));
+            let signal = node.init.as_ref().and_then(|init| {
+                self.constructor_kind(&init.expr)
+                    .or_else(|| self.url_receiver(&init.expr).then_some(true))
+            });
             self.bindings.remove(&binding.ident.to_string());
-            if is_url {
-                self.bindings.insert(binding.ident.to_string(), true);
+            if let Some(is_url) = signal {
+                self.bindings.insert(binding.ident.to_string(), is_url);
             }
         }
     }

@@ -171,7 +171,10 @@ Supported candidate syntax is bounded:
   or supported initializer expressions. Explicit Path/PathBuf bindings override lexical
   names. Parentheses/references retain binding evidence. Free functions and impl methods
   have isolated bindings; blocks restore the enclosing bindings. Shadowing initializers
-  are visited under the previous binding before the new declaration takes effect.
+  are visited under the previous binding before the new declaration takes effect. Direct
+  Url/Path/PathBuf constructor evidence, including qualified type paths and ?/parenthesis/
+  reference wrappers, takes precedence over words inside argument literals. Known filesystem
+  evidence survives URL-like local names; arbitrary return-type inference remains manual.
 - Slash-bearing trim_end_matches/trim_start_matches/trim_matches and whitespace-free
   literals containing rest/, /rest, xmlrpc.cgi, show_bug.cgi or buglist.cgi.
 - Parsed expression arguments of format!, format_args!, write!, writeln! and vec!,

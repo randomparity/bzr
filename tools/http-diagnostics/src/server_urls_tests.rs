@@ -404,3 +404,40 @@ fn url_rationale_validation_preserves_http_approval_semantics() {
         assert!(parse_policy(&row, "urls.tsv").is_err());
     }
 }
+
+#[test]
+fn reviewed_qualified_url_types_are_calls() {
+    for source in [
+        "fn f() { <url::Url>::parse(text); }",
+        "use url::Url as Other; fn f() { <Other>::parse(text); }",
+    ] {
+        assert_eq!(facts(source).len(), 1, "{source}");
+    }
+    assert!(facts("fn f() { <Other>::parse(text); }").is_empty());
+}
+
+#[test]
+fn reviewed_constructor_evidence_ignores_argument_words() {
+    for segment in ["Path", "PathBuf"] {
+        let source = format!(
+            "fn f() {{ let target = url::Url::parse(\"https://example.org/{segment}\")?; target.join(\"next\"); }}"
+        );
+        let found = facts(&source);
+        assert_eq!(found.len(), 2, "{source}: {found:?}");
+        assert!(found
+            .iter()
+            .any(|fact| fact.tokens.starts_with("target . join")));
+    }
+}
+
+#[test]
+fn reviewed_filesystem_constructor_shadows_url_names() {
+    for receiver in ["target", "base", "url", "base_url"] {
+        let source = format!(
+            "fn f({receiver}: &url::Url) {{ let {receiver} = std::path::PathBuf::from({receiver}.join(\"next\")?.path()); {receiver}.join(\"file\"); }}"
+        );
+        let found = facts(&source);
+        assert_eq!(found.len(), 2, "{source}: {found:?}");
+        assert!(!found.iter().any(|fact| fact.tokens.contains("file")));
+    }
+}
