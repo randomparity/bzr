@@ -25,7 +25,7 @@ owns the embedded Python guard; #1436 owns Rust approvals and this reconciliatio
 | src/client/resources/component.rs and server.rs | Resource operations consume the shared request helpers; no separate base join. |
 | src/client/auth/whoami.rs | Shared REST whoami endpoint, existing header/query probe order. |
 | src/client/auth/valid_login.rs | Shared valid_login proof/probes and differential user lookup endpoint. |
-| src/client/auth/mod.rs | Existing base normalization and auth selection delegate to the probe builders. |
+| src/client/auth/mod.rs | Existing probe-base normalization and auth selection delegate to probe builders. warn_plaintext_auth retains a literal, case-sensitive https:// prefix check. Both selected-method paths trim only the warning URL; version detection receives the original URL with credentials, including the authenticated no-input variant. |
 | src/client/version.rs | Shared REST version endpoint; existing authenticated/anonymous discovery policy. |
 | src/xmlrpc/protocol/client.rs | Shared xmlrpc.cgi endpoint; existing body credentials and transport policy. |
 | src/xmlrpc/resources/ | Protocol/resource adapters call XmlRpcClient; no separate URL construction. |

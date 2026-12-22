@@ -1,7 +1,7 @@
 # count	kind	file	site	normalized expression	reviewed URL responsibility
 1	url	src/client/auth/mod.rs	detect_auth_method_inner	base_url . trim_end_matches (\'/\')	auth probes preserve input normalization before shared REST delegates; no new endpoint equality
-1	url	src/client/auth/mod.rs	detect_version_with_auth_method	url . trim_end_matches (\'/\')	auth probe base spelling normalization retained before shared endpoint delegate
-1	url	src/client/auth/mod.rs	detect_version_with_auth_method_no_input	url . trim_end_matches (\'/\')	anonymous auth probe normalization retained before shared endpoint delegate
+1	url	src/client/auth/mod.rs	detect_version_with_auth_method	url . trim_end_matches (\'/\')	authenticated selected-method probe: only the plaintext-auth warning receives slash-trimmed spelling; version detection receives the original URL
+1	url	src/client/auth/mod.rs	detect_version_with_auth_method_no_input	url . trim_end_matches (\'/\')	authenticated no-input probe: only the plaintext-auth warning receives slash-trimmed spelling; version detection receives the original URL
 1	url	src/client/mod.rs	impl[BugzillaClient]::allow_rest_read_auth_alternate	reqwest :: Url :: parse (& self . base_url)	ADR0139 auth eligibility inspects query/fragment; does not define endpoint identity
 1	url	src/client/mod.rs	impl[BugzillaClient]::allow_rest_read_auth_alternate	url . fragment ()	ADR0139 auth eligibility inspects query/fragment; does not define endpoint identity
 1	url	src/client/mod.rs	impl[BugzillaClient]::allow_rest_read_auth_alternate	url . query ()	ADR0139 auth eligibility inspects query/fragment; does not define endpoint identity
