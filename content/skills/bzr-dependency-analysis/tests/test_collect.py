@@ -373,6 +373,51 @@ class CollectorTestCase(unittest.TestCase):
         )
         self.assertNotIn(b"token=secret", first)
 
+    def test_shared_base_urls(self):
+        shared = SKILL_ROOT.parents[2] / "tests/fixtures/server_urls.json"
+        fixture = json.loads(shared.read_text(encoding="utf-8"))
+        for case in fixture["bases"]:
+            if "embedded_accepted" not in case:
+                self.assertIn("embedded_skip_reason", case)
+                continue
+            with self.subTest(base=case["base"]):
+                self.assertIsInstance(case["embedded_accepted"], bool)
+                if case["embedded_accepted"]:
+                    self.assertEqual(
+                        COLLECTOR.validate_custom_url(case["base"], "scope"), case["base"]
+                    )
+                else:
+                    with self.assertRaises(COLLECTOR.PolicyError):
+                        COLLECTOR.validate_custom_url(case["base"], "scope")
+
+    def test_shared_custom_search_urls(self):
+        shared = SKILL_ROOT.parents[2] / "tests/fixtures/server_urls.json"
+        fixture = json.loads(shared.read_text(encoding="utf-8"))
+        for case in fixture["custom_search"]:
+            with self.subTest(url=case["url"], parameter_names=case["parameter_names"]):
+                if case["collector_accepted"]:
+                    self.assertEqual(
+                        COLLECTOR.validate_custom_url(case["url"], "scope"), case["url"]
+                    )
+                    scope = {
+                        "kind": "custom-search",
+                        "server": "primary",
+                        "url": case["url"],
+                        "parameter_names": case["parameter_names"],
+                    }
+                    if not case.get("collector_scope_accepted", True):
+                        with self.assertRaisesRegex(
+                            COLLECTOR.PolicyError,
+                            "parameter_names must match the URL's allowlisted names",
+                        ):
+                            COLLECTOR.validate_scope(scope, ["primary"], 0)
+                        continue
+                    validated = COLLECTOR.validate_scope(scope, ["primary"], 0)
+                    self.assertEqual(validated["url"], case["url"])
+                else:
+                    with self.assertRaises(COLLECTOR.PolicyError):
+                        COLLECTOR.validate_custom_url(case["url"], "scope")
+
     def test_custom_search_credentials_are_rejected_without_disclosure(self):
         secret = "DoNotExposeThisValue"
         urls = (

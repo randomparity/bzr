@@ -5,175 +5,206 @@
       "rest": "https://example.test/rest/bug",
       "xmlrpc": "https://example.test/xmlrpc.cgi",
       "origin": "https://example.test",
-      "display": "https://example.test/"
+      "display": "https://example.test/",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test/",
       "rest": "https://example.test/rest/bug",
-      "xmlrpc": "https://example.test/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/xmlrpc.cgi",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test///",
       "rest": "https://example.test/rest/bug",
       "xmlrpc": "https://example.test/xmlrpc.cgi",
       "origin": "https://example.test",
-      "display": "https://example.test///"
+      "display": "https://example.test///",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test:8443",
       "rest": "https://example.test:8443/rest/bug",
       "xmlrpc": "https://example.test:8443/xmlrpc.cgi",
       "origin": "https://example.test:8443",
-      "display": "https://example.test:8443/"
+      "display": "https://example.test:8443/",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test:8443 ",
       "rest": null,
-      "xmlrpc": null
+      "xmlrpc": null,
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test ",
       "rest": null,
-      "xmlrpc": null
+      "xmlrpc": null,
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test:443 ",
       "rest": null,
-      "xmlrpc": null
+      "xmlrpc": null,
+      "embedded_accepted": true
     },
     {
       "base": "https://[::1]:8443 ",
       "rest": null,
-      "xmlrpc": null
+      "xmlrpc": null,
+      "embedded_accepted": true
     },
     {
       "base": "https://[::1]:8443/bz%20one/",
       "rest": "https://[::1]:8443/bz%20one/rest/bug",
       "xmlrpc": "https://[::1]:8443/bz%20one/xmlrpc.cgi",
       "origin": "https://[::1]:8443",
-      "display": "https://[::1]:8443/bz%20one/"
+      "display": "https://[::1]:8443/bz%20one/",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test/bz",
       "rest": "https://example.test/bz/rest/bug",
-      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/bz/xmlrpc.cgi",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test/bz/",
       "rest": "https://example.test/bz/rest/bug",
-      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/bz/xmlrpc.cgi",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test/bz///",
       "rest": "https://example.test/bz/rest/bug",
-      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/bz/xmlrpc.cgi",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test/bz ",
       "rest": "https://example.test/bz%20/rest/bug",
-      "xmlrpc": "https://example.test/bz%20/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/bz%20/xmlrpc.cgi",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test/bz\n",
       "rest": "https://example.test/bz/rest/bug",
-      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/bz/xmlrpc.cgi",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test/bz\\",
       "rest": "https://example.test/bz//rest/bug",
-      "xmlrpc": "https://example.test/bz//xmlrpc.cgi"
+      "xmlrpc": "https://example.test/bz//xmlrpc.cgi",
+      "embedded_accepted": true
     },
     {
       "base": " HTTPS://EXAMPLE.TEST:443/bz ",
       "rest": "https://example.test/bz%20/rest/bug",
-      "xmlrpc": "https://example.test/bz%20/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/bz%20/xmlrpc.cgi",
+      "embedded_skip_reason": "Leading-space scheme recognition differs between supported Python parsers; not a common validation case."
     },
     {
       "base": "https://example.test/bz/.",
       "rest": "https://example.test/bz/rest/bug",
-      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/bz/xmlrpc.cgi",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test/bz/..",
       "rest": "https://example.test/rest/bug",
-      "xmlrpc": "https://example.test/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/xmlrpc.cgi",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test/bz/%2e",
       "rest": "https://example.test/bz/rest/bug",
-      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/bz/xmlrpc.cgi",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test/bz/%2e%2e",
       "rest": "https://example.test/rest/bug",
-      "xmlrpc": "https://example.test/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/xmlrpc.cgi",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test/bz%2f",
       "rest": "https://example.test/bz%2f/rest/bug",
       "xmlrpc": "https://example.test/bz%2f/xmlrpc.cgi",
       "origin": "https://example.test",
-      "display": "https://example.test/bz%2f"
+      "display": "https://example.test/bz%2f",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test/bz%20one/",
       "rest": "https://example.test/bz%20one/rest/bug",
-      "xmlrpc": "https://example.test/bz%20one/xmlrpc.cgi"
+      "xmlrpc": "https://example.test/bz%20one/xmlrpc.cgi",
+      "embedded_accepted": true
     },
     {
       "base": "http:example.test/bz",
       "rest": "http://example.test/bz/rest/bug",
-      "xmlrpc": "http://example.test/bz/xmlrpc.cgi"
+      "xmlrpc": "http://example.test/bz/xmlrpc.cgi",
+      "embedded_accepted": false
     },
     {
       "base": "http://example.test:80/bz",
       "rest": "http://example.test/bz/rest/bug",
       "xmlrpc": "http://example.test/bz/xmlrpc.cgi",
       "origin": "http://example.test",
-      "display": "http://example.test/bz"
+      "display": "http://example.test/bz",
+      "embedded_accepted": true
     },
     {
       "base": "https://user:pass@example.test/bz",
       "rest": "https://user:pass@example.test/bz/rest/bug",
       "xmlrpc": "https://user:pass@example.test/bz/xmlrpc.cgi",
       "origin": "https://example.test",
-      "display": "https://example.test/bz"
+      "display": "https://example.test/bz",
+      "embedded_accepted": false
     },
     {
       "base": "https://example.test/bz?x=1",
       "rest": "https://example.test/bz?x=1/rest/bug",
       "xmlrpc": "https://example.test/bz?x=1/xmlrpc.cgi",
       "origin": "https://example.test",
-      "display": "https://example.test/bz"
+      "display": "https://example.test/bz",
+      "embedded_accepted": true
     },
     {
       "base": "https://example.test/bz#part",
       "rest": "https://example.test/bz#part/rest/bug",
       "xmlrpc": "https://example.test/bz#part/xmlrpc.cgi",
       "origin": "https://example.test",
-      "display": "https://example.test/bz"
+      "display": "https://example.test/bz",
+      "embedded_accepted": true
     },
     {
       "base": "not a url",
       "rest": null,
-      "xmlrpc": null
+      "xmlrpc": null,
+      "embedded_accepted": false
     },
     {
       "base": "file:///bz/",
       "rest": "file:///bz/rest/bug",
       "xmlrpc": "file:///bz/xmlrpc.cgi",
       "origin": "null",
-      "display": "null/bz/"
+      "display": "null/bz/",
+      "embedded_accepted": false
     },
     {
       "base": "mailto:example@test",
       "rest": "mailto:example@test/rest/bug",
-      "xmlrpc": "mailto:example@test/xmlrpc.cgi"
+      "xmlrpc": "mailto:example@test/xmlrpc.cgi",
+      "embedded_accepted": false
     },
     {
       "base": "ftp://example.test/bz/",
       "rest": "ftp://example.test/bz/rest/bug",
-      "xmlrpc": "ftp://example.test/bz/xmlrpc.cgi"
+      "xmlrpc": "ftp://example.test/bz/xmlrpc.cgi",
+      "embedded_accepted": false
     }
   ],
   "identifiers": [
@@ -465,6 +496,138 @@
       "initial": "data:text/plain,a",
       "target": "data:text/plain,a",
       "same": false
+    }
+  ],
+  "custom_search": [
+    {
+      "url": "https://example.test/bz/buglist.cgi?product=One%20Two",
+      "collector_accepted": true,
+      "importer_accepted": true,
+      "hostname": "example.test",
+      "products": [
+        "One Two"
+      ],
+      "parameter_names": [
+        "product"
+      ]
+    },
+    {
+      "url": "https://example.test:8443/bz%20one/buglist.cgi?product=A&product=&product=A#part",
+      "collector_accepted": true,
+      "importer_accepted": true,
+      "hostname": "example.test",
+      "products": [
+        "A",
+        "",
+        "A"
+      ],
+      "parameter_names": [
+        "product"
+      ]
+    },
+    {
+      "url": "http://[::1]:8080/buglist.cgi?product=%C3%BC",
+      "collector_accepted": true,
+      "importer_accepted": true,
+      "hostname": "[::1]",
+      "products": [
+        "ü"
+      ],
+      "parameter_names": [
+        "product"
+      ]
+    },
+    {
+      "url": "https://example.test/other?product=A",
+      "collector_accepted": true,
+      "importer_accepted": false,
+      "hostname": "example.test",
+      "products": [],
+      "parameter_names": [
+        "product"
+      ]
+    },
+    {
+      "url": "https://user:synthetic@example.test/buglist.cgi?product=A",
+      "collector_accepted": false,
+      "importer_accepted": true,
+      "hostname": "example.test",
+      "products": [
+        "A"
+      ],
+      "parameter_names": [
+        "product"
+      ]
+    },
+    {
+      "url": "https://example.test/buglist.cgi?product=A&ToKeN=synthetic",
+      "collector_accepted": false,
+      "importer_accepted": true,
+      "hostname": "example.test",
+      "products": [
+        "A"
+      ],
+      "parameter_names": [
+        "product"
+      ]
+    },
+    {
+      "url": "not a URL",
+      "collector_accepted": false,
+      "importer_accepted": false,
+      "hostname": null,
+      "products": [],
+      "parameter_names": []
+    },
+    {
+      "url": "ftp://example.test/buglist.cgi?product=A",
+      "collector_accepted": false,
+      "importer_accepted": true,
+      "hostname": "example.test",
+      "products": [
+        "A"
+      ],
+      "parameter_names": [
+        "product"
+      ]
+    },
+    {
+      "url": "https://example.test/buglist.cgi?product=A",
+      "collector_accepted": true,
+      "collector_scope_accepted": false,
+      "importer_accepted": true,
+      "hostname": "example.test",
+      "products": [
+        "A"
+      ],
+      "parameter_names": []
+    },
+    {
+      "url": "https://example.test/buglist.cgi?product=A",
+      "collector_accepted": true,
+      "collector_scope_accepted": false,
+      "importer_accepted": true,
+      "hostname": "example.test",
+      "products": [
+        "A"
+      ],
+      "parameter_names": [
+        "component"
+      ]
+    },
+    {
+      "url": "https://example.test/buglist.cgi?product=A",
+      "collector_accepted": true,
+      "collector_scope_accepted": false,
+      "importer_accepted": true,
+      "hostname": "example.test",
+      "products": [
+        "A"
+      ],
+      "parameter_names": [
+        "component",
+        "product"
+      ]
     }
   ]
 }
