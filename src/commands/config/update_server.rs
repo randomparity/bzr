@@ -86,35 +86,7 @@ impl UpdateServerArgs<'_> {
                 "no changes specified: provide a field or --clear FIELD".into(),
             ));
         }
-        for field in self.clear {
-            if ![
-                "credentials",
-                "email",
-                "auth-method",
-                "tls-insecure",
-                "tls-insecure-acknowledged",
-                "tls-ca-cert",
-                "tls-pin-sha256",
-            ]
-            .contains(&field.as_str())
-            {
-                return Err(BzrError::input(
-                    "unknown --clear field; use update-server --help".into(),
-                ));
-            }
-            let conflict = if field == "credentials" {
-                self.new_credentials()
-            } else if field == "tls-pin-sha256" {
-                self.tls_pin_sha256.is_some() || self.tls_pin_now
-            } else {
-                setters.contains(&field.as_str())
-            };
-            if conflict {
-                return Err(BzrError::input(format!(
-                    "cannot set and clear {field}; choose one operation"
-                )));
-            }
-        }
+        self.validate_clear_fields(&setters)?;
         if [self.api_key, self.api_key_env, self.api_key_command]
             .into_iter()
             .flatten()
@@ -144,6 +116,39 @@ impl UpdateServerArgs<'_> {
             .map_err(|_| {
                 BzrError::input("--api-key-command requires a JSON array of strings".into())
             })
+    }
+
+    fn validate_clear_fields(&self, setters: &[&str]) -> Result<()> {
+        for field in self.clear {
+            if ![
+                "credentials",
+                "email",
+                "auth-method",
+                "tls-insecure",
+                "tls-insecure-acknowledged",
+                "tls-ca-cert",
+                "tls-pin-sha256",
+            ]
+            .contains(&field.as_str())
+            {
+                return Err(BzrError::input(
+                    "unknown --clear field; use update-server --help".into(),
+                ));
+            }
+            let conflict = if field == "credentials" {
+                self.new_credentials()
+            } else if field == "tls-pin-sha256" {
+                self.tls_pin_sha256.is_some() || self.tls_pin_now
+            } else {
+                setters.contains(&field.as_str())
+            };
+            if conflict {
+                return Err(BzrError::input(format!(
+                    "cannot set and clear {field}; choose one operation"
+                )));
+            }
+        }
+        Ok(())
     }
 
     fn check_endpoint_change(&self, old: &ServerConfig, changed: bool) -> Result<()> {
@@ -241,22 +246,31 @@ impl UpdateServerArgs<'_> {
             server.tls_pin_sha256 = None;
             clear_issuer(server);
         }
-        if self.clearing("tls-insecure-acknowledged") {
-            server.tls_insecure_acknowledged = false;
-        }
         if changed {
             clear_issuer(server);
+        }
+        self.apply_insecure_acknowledgement(server, changed, was_insecure);
+        if let Some((fingerprint, issuer, issuer_der)) = pin {
+            server.tls_pin_sha256 = Some(fingerprint.clone());
+            server.tls_pin_issuer = Some(issuer.clone());
+            server.tls_pin_issuer_der.clone_from(issuer_der);
+        }
+    }
+
+    fn apply_insecure_acknowledgement(
+        &self,
+        server: &mut ServerConfig,
+        changed: bool,
+        was_insecure: bool,
+    ) {
+        if self.clearing("tls-insecure-acknowledged") {
+            server.tls_insecure_acknowledged = false;
         }
         if changed || self.clearing("tls-insecure") || was_insecure != server.tls_insecure {
             server.tls_insecure_acknowledged = false;
         }
         if self.tls_insecure_acknowledged {
             server.tls_insecure_acknowledged = true;
-        }
-        if let Some((fingerprint, issuer, issuer_der)) = pin {
-            server.tls_pin_sha256 = Some(fingerprint.clone());
-            server.tls_pin_issuer = Some(issuer.clone());
-            server.tls_pin_issuer_der.clone_from(issuer_der);
         }
     }
 }

@@ -327,7 +327,7 @@ tls_insecure_acknowledged = true
 EOF
 cp "$_UPDATE_ACK_CONFIG" "$_CFG_SBX/update-ack-before.toml"
 
-test_begin "config-update-server-invalid-ack-omission" "omitted invalid acknowledgment stays invalid"
+test_begin "config-update-server-invalid-ack-omission" "reject invalid omitted acknowledgment"
 run_bzr --config "$_UPDATE_ACK_CONFIG" --dry-run config update-server test --email new@example.test
 if assert_exit_code 3; then
   run_bzr --config "$_UPDATE_ACK_CONFIG" config update-server test --email new@example.test
@@ -341,7 +341,8 @@ run_bzr --config "$_UPDATE_ACK_CONFIG" config update-server test --clear tls-ins
 if assert_success; then
   run_bzr --config "$_UPDATE_ACK_CONFIG" config show
   if assert_success; then
-    if awk '$1 == "tls_insecure_acknowledged" {found=1} END {exit found}' "$_UPDATE_ACK_CONFIG"; then
+    if awk '$1 == "tls_insecure_acknowledged" {found=1} END {exit found}' \
+      "$_UPDATE_ACK_CONFIG"; then
       test_pass
     else
       test_fail "explicit clear retained a saved acknowledgment"
@@ -357,7 +358,8 @@ if assert_success && cmp -s "$_UPDATE_ACK_CONFIG" "$_CFG_SBX/update-ack-before.t
   if assert_success; then
     run_bzr --config "$_UPDATE_ACK_CONFIG" config show
     if assert_success && assert_json '.servers.test.tls_insecure' true; then
-      if awk '$1 == "tls_insecure_acknowledged" {found=1} END {exit found}' "$_UPDATE_ACK_CONFIG"; then
+      if awk '$1 == "tls_insecure_acknowledged" {found=1} END {exit found}' \
+        "$_UPDATE_ACK_CONFIG"; then
         test_pass
       else
         test_fail "insecure mode activated a stale acknowledgment"
