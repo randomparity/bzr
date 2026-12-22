@@ -75,9 +75,6 @@ diff --git a/agent-skills/tests/installed-runtime-test.sh b/agent-skills/tests/i
 index a5c62e1f..c0dd05a8 100644
 --- a/agent-skills/tests/installed-runtime-test.sh
 +++ b/agent-skills/tests/installed-runtime-test.sh
-@@ -60 +60 @@ grep -F 'Installed &lt;runtime&gt;' "$WORK/graph.mmd" >/dev/null
--python3 - "$WORK/bzr" "$WORK/projection.toml" "$weekly" <<'PYTHON'
-+python3 -I - "$WORK/bzr" "$WORK/projection.toml" "$weekly" <<'PYTHON'
 @@ -533,0 +534,69 @@ printf 'installed-runtime: dependency pipeline and weekly validation passed outs
 +
 +# The installed helper must not borrow fixtures from the source checkout.
