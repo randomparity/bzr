@@ -41,7 +41,7 @@ uses the existing url 2.5.9 and percent-encoding 2.3.2 dependencies. Follow-on o
 | src/commands/auth.rs | Captured endpoint identity before storing auth state; shared by server_url. |
 | src/commands/runtime/shared/connection/detect.rs | Detection persists only into discovery matching the captured connection URL; shared by server_url. |
 | src/commands/runtime/shared/field_catalogue.rs and src/commands/bug/update/execute.rs | Consume endpoint-bound discovery; shared by server_url. |
-| src/commands/runtime/shared/capability.rs | Endpoint-bound persistence #1427; inline safe display #1428. |
+| src/commands/runtime/shared/capability.rs | Endpoint-bound persistence #1427; inline safe display uses HTTP safe_url with local trailing-slash trimming. |
 | src/commands/runtime/shared/connection/tls_trust.rs | Shared parsed scheme and target hostname for existing trust decisions. |
 | src/commands/config/import_bugzillarc.rs | Imported URL parsing/host naming and exact-string existing-profile matching with specialized input rules; shared by server_url. |
 | src/commands/config/keyring.rs and migrate.rs | Retain raw profile URL reporting reads from each command’s existing loaded or updated config; no endpoint comparison is introduced. |
@@ -49,8 +49,8 @@ uses the existing url 2.5.9 and percent-encoding 2.3.2 dependencies. Follow-on o
 | src/commands/runtime/input/url_parser.rs and src/commands/query/mod.rs | Search URL import, saved-query delegation and hostname metadata; shared by server_url. |
 | src/commands/bug/search.rs | Compare imported and resolved destination hostnames; shared by server_url. |
 | src/commands/bug/view.rs | Named/inline web links, with ADR0230's inline-only validation; shared by server_url. |
-| src/tls/mod.rs | Redirect same-origin policy uses scheme/host/effective port; #1428. |
-| src/http.rs, src/client/mod.rs::safe_base_url and src/client/response.rs | Redacted diagnostic origin/path rather than request URL; response parsing delegates to these safe producers; #1428. |
+| src/tls/mod.rs | Shared tuple-origin comparison and origin display; retains redirect authorization, upgrade guidance and history limit. |
+| src/http.rs, src/client/mod.rs::safe_base_url and src/client/response.rs | Shared origin/path mechanics behind HTTP SafeDiagnosticUrl; client retains invalid-input fallback and response parsing consumes safe display. |
 | src/client/transport.rs | Consumes safe display; auth-query removal already uses library query pairs and retains its specialized auth policy. |
 | src/bugzilla_auth.rs | Host-specific Bearer policy; existing policy retained, hostname reuse considered by shared by server_url. |
 | src/error/recovery.rs | Existing inline retry-eligibility predicate; specialized policy retained rather than generalized endpoint equality. |
@@ -120,3 +120,13 @@ uses the shared hostname. Credential command caching receives server.url verbati
 (src/credentials/mod.rs) and compares it exactly (src/credentials/command.rs).
 No endpoint helper is used at that boundary. Shared profile_bases, endpoints and
 web_links cases distinguish these operations independently of request joining.
+
+Origin/display mechanics in src/server_url.rs compare parsed tuple origins, not hostname
+selection or lexical endpoint identity. TLS intentionally retains its HTTP-to-HTTPS upgrade
+predicate: its host/port guidance rule differs from same-origin redirect authorization.
+It also retains initial-history selection and the ten-entry limit. Diagnostic formatting
+preserves the library's opaque-origin serialization; opaque origins still cannot authorize
+redirects. HTTP keeps its typed diagnostic facade, capability keeps label slash trimming,
+and client keeps its invalid-parse fallback. None of these display strings build requests.
+Shared base rows now include literal origin/display expectations; origin pairs are consumed
+by shared mechanics and the TLS adapter tests. ADR0233 records this boundary.

@@ -8,6 +8,7 @@ use url::Url;
 struct Cases {
     bases: Vec<BaseCase>,
     identifiers: Vec<IdentifierCase>,
+    origins: Vec<OriginCase>,
 }
 
 #[derive(Deserialize)]
@@ -15,6 +16,8 @@ struct BaseCase {
     base: String,
     rest: Option<String>,
     xmlrpc: Option<String>,
+    origin: Option<String>,
+    display: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -437,5 +440,34 @@ fn server_url_scheme_cases() {
             case["scheme"].as_str(),
             "{base:?}"
         );
+    }
+}
+
+#[derive(Deserialize)]
+struct OriginCase {
+    initial: String,
+    target: String,
+    same: bool,
+}
+
+#[test]
+fn server_url_shared_origins_preserve_tuple_identity() {
+    for case in cases().origins {
+        let initial = Url::parse(&case.initial).unwrap();
+        let target = Url::parse(&case.target).unwrap();
+        assert_eq!(super::same_tuple_origin(&initial, &target), case.same);
+    }
+}
+
+#[test]
+fn server_url_shared_display_preserves_diagnostic_facade() {
+    for case in cases().bases {
+        let Some(display) = case.display else {
+            continue;
+        };
+        let url = Url::parse(&case.base).unwrap();
+        assert_eq!(super::origin_display(&url), case.origin.unwrap());
+        assert_eq!(super::diagnostic_display(&url), display);
+        assert_eq!(crate::http::safe_url(&url).as_str(), display);
     }
 }

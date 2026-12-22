@@ -140,9 +140,11 @@ for _redirect in same scheme port; do
     ;;
   scheme)
     test_begin "tls-redirect-rejects-scheme-change" "TLS redirect rejects scheme change"
+    _redirect_origin="${TLS_URL/https:/http:}"
     ;;
   port)
     test_begin "tls-redirect-rejects-port-change" "TLS redirect rejects port change"
+    _redirect_origin="${BZ_URL/http:/https:}"
     ;;
   esac
   run_bzr_raw --json --api rest --server-url "${TLS_URL}/redirect-${_redirect}" \
@@ -151,7 +153,13 @@ for _redirect in same scheme port; do
     if assert_success && assert_json_exists '.version'; then test_pass; fi
   elif assert_failure && assert_stderr_contains 'cross-origin redirect' &&
     assert_stderr_not_contains 'redirect-probe'; then
-    test_pass
+    if grep -Fq -- \
+      "refusing to follow cross-origin redirect to $_redirect_origin (would leak credentials)" \
+      "$BZR_STDERR"; then
+      test_pass
+    else
+      test_fail "redirect diagnostic does not name the expected fixture origin"
+    fi
   fi
 done
 

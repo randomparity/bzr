@@ -105,7 +105,11 @@ fi
 test_begin "inline-server-url-bug-search-saved-search-refused" "inline --server-url bug search --saved-search refused"
 run_bzr --server-url "$BZ_URL" bug search --saved-search "$_SS_NAME"
 if assert_exit_code 15 && assert_stderr_contains 'unsupported_server_capability'; then
-    test_pass
+    if grep -Fq -- "at ${BZ_URL%/}" "$BZR_STDERR"; then
+        test_pass
+    else
+        test_fail "capability diagnostic does not name the expected inline endpoint"
+    fi
 fi
 
 test_begin "bug-search-saved-search-rejects-query" "bug search rejects --saved-search with a query"

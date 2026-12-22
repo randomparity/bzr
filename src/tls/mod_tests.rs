@@ -324,3 +324,18 @@ fn redirect_upgrade_diagnostic() {
         );
     }
 }
+
+#[test]
+fn redirect_shared_origin_cases() {
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("../../tests/fixtures/server_urls.json")).unwrap();
+    for case in cases["origins"].as_array().unwrap() {
+        let previous = [reqwest::Url::parse(case["initial"].as_str().unwrap()).unwrap()];
+        let target = reqwest::Url::parse(case["target"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            validate_redirect(&previous, &target).is_ok(),
+            case["same"].as_bool().unwrap(),
+            "{case}"
+        );
+    }
+}

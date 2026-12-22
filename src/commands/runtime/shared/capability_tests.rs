@@ -755,3 +755,27 @@ async fn no_input_tls_capability_preserves_refusal_before_undetermined_mapping()
         assert_eq!(std::fs::read(config_path).unwrap(), before);
     }
 }
+
+#[test]
+fn capability_server_label_preserves_named_inline_and_invalid_display() {
+    use crate::commands::runtime::invocation::{InlineServer, InlineTlsOptions};
+    let client = crate::client::test_helpers::test_client("https://example.test");
+    let ctx = CommandContext::new(None, OutputFormat::Json, None);
+    assert_eq!(super::server_label(&ctx, &client), "'test'");
+    for (url, expected) in [
+        (
+            "https://user:synthetic@[::1]:8443/bz%20one///?Bugzilla_api_key=synthetic#part",
+            "at https://[::1]:8443/bz%20one",
+        ),
+        ("https://example.test:443/", "at https://example.test"),
+        ("not a URL", "(unresolved server)"),
+    ] {
+        let ctx = ctx.clone().with_inline_server(Some(InlineServer {
+            url: url.to_owned(),
+            api_key_env: None,
+            email: None,
+            tls: InlineTlsOptions::default(),
+        }));
+        assert_eq!(super::server_label(&ctx, &client), expected);
+    }
+}

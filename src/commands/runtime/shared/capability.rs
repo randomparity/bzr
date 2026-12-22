@@ -87,9 +87,8 @@ fn server_label(ctx: &CommandContext, client: &BugzillaClient) -> String {
         // parameter, and this string reaches stderr and the JSON error body.
         return match reqwest::Url::parse(&inline.url) {
             Ok(url) => format!(
-                "at {}{}",
-                url.origin().ascii_serialization(),
-                url.path().trim_end_matches('/')
+                "at {}",
+                crate::http::safe_url(&url).as_str().trim_end_matches('/')
             ),
             Err(_) => UNKNOWN_SERVER_LABEL.to_string(),
         };

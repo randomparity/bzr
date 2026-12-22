@@ -73,8 +73,10 @@ impl Verification {
 const MAX_REDIRECTS: usize = 10;
 
 fn validate_redirect(previous: &[reqwest::Url], target: &reqwest::Url) -> Result<(), String> {
-    let origin = previous.first().map(reqwest::Url::origin);
-    if !origin.as_ref().is_some_and(url::Origin::is_tuple) || origin != Some(target.origin()) {
+    if !previous
+        .first()
+        .is_some_and(|initial| crate::server_url::same_tuple_origin(initial, target))
+    {
         if previous.first().is_some_and(|initial| {
             initial.scheme() == "http"
                 && target.scheme() == "https"
@@ -82,13 +84,13 @@ fn validate_redirect(previous: &[reqwest::Url], target: &reqwest::Url) -> Result
                 && (initial.port() == target.port()
                     || initial.port_or_known_default() == target.port_or_known_default())
         }) {
-            let target = target.origin().ascii_serialization();
+            let target = crate::server_url::origin_display(target);
             return Err(format!(
                 "refusing to follow redirect to {target}: server redirects to HTTPS; \
                  configure the server URL with https:// to avoid sending credentials over HTTP"
             ));
         }
-        let target = target.origin().ascii_serialization();
+        let target = crate::server_url::origin_display(target);
         return Err(format!(
             "refusing to follow cross-origin redirect to {target} (would leak credentials)"
         ));

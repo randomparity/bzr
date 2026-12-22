@@ -84,6 +84,21 @@ pub(crate) fn scheme(base: &str) -> Option<String> {
         .map(|url| url.scheme().to_owned())
 }
 
+/// Redirect identity requires a tuple origin; opaque URLs never share one.
+pub(crate) fn same_tuple_origin(left: &url::Url, right: &url::Url) -> bool {
+    let origin = left.origin();
+    origin.is_tuple() && origin == right.origin()
+}
+
+pub(crate) fn origin_display(url: &url::Url) -> String {
+    url.origin().ascii_serialization()
+}
+
+/// Diagnostic components only; this is not a request destination.
+pub(crate) fn diagnostic_display(url: &url::Url) -> String {
+    format!("{}{}", origin_display(url), url.path())
+}
+
 #[cfg(test)]
 #[path = "server_url_tests.rs"]
 mod tests;
