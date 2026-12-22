@@ -37,18 +37,18 @@ Phase18d consumes _DA_ROOT, BZ_URL, public/test configuration and test_begin/pas
   Red: in a temporary imported module only, bypass the names != derived_names comparison;
   the missing/wrong/extra shared cases must fail expected PolicyError assertions.
   Green: python3 -B -m unittest discover -s content/skills/bzr-dependency-analysis/tests
-  -p test_collect.py. Also flip a collector_accepted field to prove base-reader assertions.
+  -p test_collect.py. Also flip embedded_accepted on the first base to prove base-reader assertions.
 - Mode: focused-test — installed encoded path, product query and root identity.
   Red: change only the installed expected root to 2; BZR_BIN="$PWD/target/debug/bzr"
   bash agent-skills/tests/installed-runtime-test.sh must fail. Restore; same command passes.
-- Mode: focused-test — phase18d public/auth roots and depth-zero known nodes.
+- Mode: focused-test — phase18d roots under public/test configurations and depth-zero known nodes.
   Red: run the exact new jq predicate on a valid-shaped collection with one identity wrong;
   it must fail. Green: controller-assigned image and BZR_BIN="$PWD/target/release/bzr"
   make functional-test-bz50, then analogous bz52 and bz53; three matrix passes expected.
 
 ### Steps
 
-1. Apply the complete candidate patch below, reviewed as proposed test content. Add the
+1. Apply the complete candidate patch below with git apply --unidiff-zero. Add the
    declaration cases and conditional scope assertion specified after it. No other source
    from the candidate commit is authorized. Run the controlled red observations above;
    restore after each, recording the first real command results in the private ledger.
@@ -75,19 +75,10 @@ diff --git a/agent-skills/tests/installed-runtime-test.sh b/agent-skills/tests/i
 index a5c62e1f..c0dd05a8 100644
 --- a/agent-skills/tests/installed-runtime-test.sh
 +++ b/agent-skills/tests/installed-runtime-test.sh
-@@ -57,7 +57,7 @@ grep -F '```text' "$WORK/report.md" >/dev/null
- grep -F 'Installed &lt;runtime&gt;' "$WORK/graph.mmd" >/dev/null
- 
- # Exercise the copied CLI projection; only the HTTP boundary is mocked.
+@@ -60 +60 @@ grep -F 'Installed &lt;runtime&gt;' "$WORK/graph.mmd" >/dev/null
 -python3 - "$WORK/bzr" "$WORK/projection.toml" "$weekly" <<'PYTHON'
 +python3 -I - "$WORK/bzr" "$WORK/projection.toml" "$weekly" <<'PYTHON'
- import json
- import subprocess
- import sys
-@@ -531,3 +531,72 @@ text=$'\n=value'
- bash "$TEST_ROOT/reporting-input-test.sh" "$weekly"
- bash "$TEST_ROOT/reporting-review-test.sh" "$weekly"
- printf 'installed-runtime: dependency pipeline and weekly validation passed outside checkout\n'
+@@ -533,0 +534,69 @@ printf 'installed-runtime: dependency pipeline and weekly validation passed outs
 +
 +# The installed helper must not borrow fixtures from the source checkout.
 +python3 -I - "$WORK/bzr" "$dependency" "$WORK" <<'PYTHON'
@@ -161,10 +152,7 @@ diff --git a/content/skills/bzr-dependency-analysis/tests/test_collect.py b/cont
 index c44669dd..6d8de0ec 100644
 --- a/content/skills/bzr-dependency-analysis/tests/test_collect.py
 +++ b/content/skills/bzr-dependency-analysis/tests/test_collect.py
-@@ -373,6 +373,42 @@ class CollectorTestCase(unittest.TestCase):
-         )
-         self.assertNotIn(b"token=secret", first)
- 
+@@ -375,0 +376,36 @@ class CollectorTestCase(unittest.TestCase):
 +    def test_shared_custom_search_urls(self):
 +        shared = SKILL_ROOT.parents[2] / "tests/fixtures/server_urls.json"
 +        fixture = json.loads(shared.read_text(encoding="utf-8"))
@@ -201,17 +189,11 @@ index c44669dd..6d8de0ec 100644
 +                    with self.assertRaises(COLLECTOR.PolicyError):
 +                        COLLECTOR.validate_custom_url(case["url"], "scope")
 +
-     def test_custom_search_credentials_are_rejected_without_disclosure(self):
-         secret = "DoNotExposeThisValue"
-         urls = (
 diff --git a/src/commands/runtime/input/url_parser_tests.rs b/src/commands/runtime/input/url_parser_tests.rs
 index 102b8656..0e80007f 100644
 --- a/src/commands/runtime/input/url_parser_tests.rs
 +++ b/src/commands/runtime/input/url_parser_tests.rs
-@@ -529,3 +529,24 @@ fn environment_server_search_parsing_defers_destination_and_retains_metadata() {
-     assert!(!parsed.query.source_url.unwrap().contains("synthetic"));
-     assert!(parse_bugzilla_url(url, &empty_config()).is_err());
- }
+@@ -531,0 +532,21 @@ fn environment_server_search_parsing_defers_destination_and_retains_metadata() {
 +
 +#[test]
 +fn shared_custom_search_examples_preserve_specialized_inputs() {
@@ -237,248 +219,131 @@ diff --git a/tests/fixtures/server_urls.json b/tests/fixtures/server_urls.json
 index 8d727fb6..2382edef 100644
 --- a/tests/fixtures/server_urls.json
 +++ b/tests/fixtures/server_urls.json
-@@ -5,175 +5,206 @@
-       "rest": "https://example.test/rest/bug",
-       "xmlrpc": "https://example.test/xmlrpc.cgi",
-       "origin": "https://example.test",
+@@ -8 +8,2 @@
 -      "display": "https://example.test/"
 +      "display": "https://example.test/",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test/",
-       "rest": "https://example.test/rest/bug",
+@@ -13 +14,2 @@
 -      "xmlrpc": "https://example.test/xmlrpc.cgi"
 +      "xmlrpc": "https://example.test/xmlrpc.cgi",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test///",
-       "rest": "https://example.test/rest/bug",
-       "xmlrpc": "https://example.test/xmlrpc.cgi",
-       "origin": "https://example.test",
+@@ -20 +22,2 @@
 -      "display": "https://example.test///"
 +      "display": "https://example.test///",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test:8443",
-       "rest": "https://example.test:8443/rest/bug",
-       "xmlrpc": "https://example.test:8443/xmlrpc.cgi",
-       "origin": "https://example.test:8443",
+@@ -27 +30,2 @@
 -      "display": "https://example.test:8443/"
 +      "display": "https://example.test:8443/",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test:8443 ",
-       "rest": null,
+@@ -32 +36,2 @@
 -      "xmlrpc": null
 +      "xmlrpc": null,
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test ",
-       "rest": null,
+@@ -37 +42,2 @@
 -      "xmlrpc": null
 +      "xmlrpc": null,
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test:443 ",
-       "rest": null,
+@@ -42 +48,2 @@
 -      "xmlrpc": null
 +      "xmlrpc": null,
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://[::1]:8443 ",
-       "rest": null,
+@@ -47 +54,2 @@
 -      "xmlrpc": null
 +      "xmlrpc": null,
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://[::1]:8443/bz%20one/",
-       "rest": "https://[::1]:8443/bz%20one/rest/bug",
-       "xmlrpc": "https://[::1]:8443/bz%20one/xmlrpc.cgi",
-       "origin": "https://[::1]:8443",
+@@ -54 +62,2 @@
 -      "display": "https://[::1]:8443/bz%20one/"
 +      "display": "https://[::1]:8443/bz%20one/",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test/bz",
-       "rest": "https://example.test/bz/rest/bug",
+@@ -59 +68,2 @@
 -      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
 +      "xmlrpc": "https://example.test/bz/xmlrpc.cgi",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test/bz/",
-       "rest": "https://example.test/bz/rest/bug",
+@@ -64 +74,2 @@
 -      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
 +      "xmlrpc": "https://example.test/bz/xmlrpc.cgi",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test/bz///",
-       "rest": "https://example.test/bz/rest/bug",
+@@ -69 +80,2 @@
 -      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
 +      "xmlrpc": "https://example.test/bz/xmlrpc.cgi",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test/bz ",
-       "rest": "https://example.test/bz%20/rest/bug",
+@@ -74 +86,2 @@
 -      "xmlrpc": "https://example.test/bz%20/xmlrpc.cgi"
 +      "xmlrpc": "https://example.test/bz%20/xmlrpc.cgi",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test/bz\n",
-       "rest": "https://example.test/bz/rest/bug",
+@@ -79 +92,2 @@
 -      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
 +      "xmlrpc": "https://example.test/bz/xmlrpc.cgi",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test/bz\\",
-       "rest": "https://example.test/bz//rest/bug",
+@@ -84 +98,2 @@
 -      "xmlrpc": "https://example.test/bz//xmlrpc.cgi"
 +      "xmlrpc": "https://example.test/bz//xmlrpc.cgi",
 +      "embedded_accepted": true
-     },
-     {
-       "base": " HTTPS://EXAMPLE.TEST:443/bz ",
-       "rest": "https://example.test/bz%20/rest/bug",
+@@ -89 +104,2 @@
 -      "xmlrpc": "https://example.test/bz%20/xmlrpc.cgi"
 +      "xmlrpc": "https://example.test/bz%20/xmlrpc.cgi",
 +      "embedded_skip_reason": "Leading-space scheme recognition differs between supported Python parsers; not a common validation case."
-     },
-     {
-       "base": "https://example.test/bz/.",
-       "rest": "https://example.test/bz/rest/bug",
+@@ -94 +110,2 @@
 -      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
 +      "xmlrpc": "https://example.test/bz/xmlrpc.cgi",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test/bz/..",
-       "rest": "https://example.test/rest/bug",
+@@ -99 +116,2 @@
 -      "xmlrpc": "https://example.test/xmlrpc.cgi"
 +      "xmlrpc": "https://example.test/xmlrpc.cgi",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test/bz/%2e",
-       "rest": "https://example.test/bz/rest/bug",
+@@ -104 +122,2 @@
 -      "xmlrpc": "https://example.test/bz/xmlrpc.cgi"
 +      "xmlrpc": "https://example.test/bz/xmlrpc.cgi",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test/bz/%2e%2e",
-       "rest": "https://example.test/rest/bug",
+@@ -109 +128,2 @@
 -      "xmlrpc": "https://example.test/xmlrpc.cgi"
 +      "xmlrpc": "https://example.test/xmlrpc.cgi",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test/bz%2f",
-       "rest": "https://example.test/bz%2f/rest/bug",
-       "xmlrpc": "https://example.test/bz%2f/xmlrpc.cgi",
-       "origin": "https://example.test",
+@@ -116 +136,2 @@
 -      "display": "https://example.test/bz%2f"
 +      "display": "https://example.test/bz%2f",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test/bz%20one/",
-       "rest": "https://example.test/bz%20one/rest/bug",
+@@ -121 +142,2 @@
 -      "xmlrpc": "https://example.test/bz%20one/xmlrpc.cgi"
 +      "xmlrpc": "https://example.test/bz%20one/xmlrpc.cgi",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "http:example.test/bz",
-       "rest": "http://example.test/bz/rest/bug",
+@@ -126 +148,2 @@
 -      "xmlrpc": "http://example.test/bz/xmlrpc.cgi"
 +      "xmlrpc": "http://example.test/bz/xmlrpc.cgi",
 +      "embedded_accepted": false
-     },
-     {
-       "base": "http://example.test:80/bz",
-       "rest": "http://example.test/bz/rest/bug",
-       "xmlrpc": "http://example.test/bz/xmlrpc.cgi",
-       "origin": "http://example.test",
+@@ -133 +156,2 @@
 -      "display": "http://example.test/bz"
 +      "display": "http://example.test/bz",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://user:pass@example.test/bz",
-       "rest": "https://user:pass@example.test/bz/rest/bug",
-       "xmlrpc": "https://user:pass@example.test/bz/xmlrpc.cgi",
-       "origin": "https://example.test",
+@@ -140 +164,2 @@
 -      "display": "https://example.test/bz"
 +      "display": "https://example.test/bz",
 +      "embedded_accepted": false
-     },
-     {
-       "base": "https://example.test/bz?x=1",
-       "rest": "https://example.test/bz?x=1/rest/bug",
-       "xmlrpc": "https://example.test/bz?x=1/xmlrpc.cgi",
-       "origin": "https://example.test",
+@@ -147 +172,2 @@
 -      "display": "https://example.test/bz"
 +      "display": "https://example.test/bz",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "https://example.test/bz#part",
-       "rest": "https://example.test/bz#part/rest/bug",
-       "xmlrpc": "https://example.test/bz#part/xmlrpc.cgi",
-       "origin": "https://example.test",
+@@ -154 +180,2 @@
 -      "display": "https://example.test/bz"
 +      "display": "https://example.test/bz",
 +      "embedded_accepted": true
-     },
-     {
-       "base": "not a url",
-       "rest": null,
+@@ -159 +186,2 @@
 -      "xmlrpc": null
 +      "xmlrpc": null,
 +      "embedded_accepted": false
-     },
-     {
-       "base": "file:///bz/",
-       "rest": "file:///bz/rest/bug",
-       "xmlrpc": "file:///bz/xmlrpc.cgi",
-       "origin": "null",
+@@ -166 +194,2 @@
 -      "display": "null/bz/"
 +      "display": "null/bz/",
 +      "embedded_accepted": false
-     },
-     {
-       "base": "mailto:example@test",
-       "rest": "mailto:example@test/rest/bug",
+@@ -171 +200,2 @@
 -      "xmlrpc": "mailto:example@test/xmlrpc.cgi"
 +      "xmlrpc": "mailto:example@test/xmlrpc.cgi",
 +      "embedded_accepted": false
-     },
-     {
-       "base": "ftp://example.test/bz/",
-       "rest": "ftp://example.test/bz/rest/bug",
+@@ -176 +206,2 @@
 -      "xmlrpc": "ftp://example.test/bz/xmlrpc.cgi"
 +      "xmlrpc": "ftp://example.test/bz/xmlrpc.cgi",
 +      "embedded_accepted": false
-     }
-   ],
-   "identifiers": [
-@@ -466,5 +497,99 @@
-       "target": "data:text/plain,a",
-       "same": false
-     }
+@@ -468,0 +500,94 @@
 +  ],
 +  "custom_search": [
 +    {
@@ -573,16 +438,11 @@ index 8d727fb6..2382edef 100644
 +        "product"
 +      ]
 +    }
-   ]
- }
 diff --git a/tests/functional/phases/18d-dependency-analysis.sh b/tests/functional/phases/18d-dependency-analysis.sh
 index a63c00dc..224835ae 100644
 --- a/tests/functional/phases/18d-dependency-analysis.sh
 +++ b/tests/functional/phases/18d-dependency-analysis.sh
-@@ -163,6 +163,24 @@ jq -n \
-     }
-   }' >"$_DA_POLICY"
- 
+@@ -165,0 +166,18 @@ jq -n \
 +_DA_CUSTOM_POLICY="$FUNC_CONFIG_DIR/dependency-custom-search.policy.json"
 +_DA_CUSTOM_COLLECTION="$FUNC_CONFIG_DIR/dependency-custom-search.collection.json"
 +jq --arg url "$BZ_URL/buglist.cgi?bug_id=$_DA_ROOT" \
@@ -601,9 +461,6 @@ index a63c00dc..224835ae 100644
 +else
 +  test_fail "installed custom search lost configured server identity or public retrieval"
 +fi
- _DA_PIPELINE_OK=1
- python3 "$_DA_COLLECT" --policy "$_DA_POLICY" --output "$_DA_COLLECTION" ||
-   _DA_PIPELINE_OK=0
 
 ```
 
