@@ -198,7 +198,9 @@ def compare(actual, locations, approved, policy_locations):
         if count > approved.get(key, 0):
             path, scope, _ = json.loads(key)
             errors.append(
-                f"{path}:{locations[key]}: independent URL mechanics in {scope}; "
+                f"{path}:{locations[key][0]}: independent URL mechanics in {scope}; "
+                f"occurrences at lines {', '.join(str(line) for line in locations[key])} "
+                f"(actual {count}, reviewed {approved.get(key, 0)}); "
                 "use CLI/shared owner or review a specialized exception"
             )
         elif count < approved[key]:
@@ -219,7 +221,7 @@ def check(root, inventory=False):
     actual, locations = Counter(), {}
     for key, line in source_facts(root):
         actual[key] += 1
-        locations[key] = line
+        locations.setdefault(key, []).append(line)
     if inventory:
         for key, count in sorted(actual.items()):
             print(f"{count}\t{key}\tREVIEW REQUIRED")

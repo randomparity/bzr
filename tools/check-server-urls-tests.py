@@ -52,7 +52,7 @@ class GuardTests(unittest.TestCase):
                     key, GUARD.collect("fixture.py", "parse_qs(None)")[0][0]
                 )
                 json.loads(key)
-                GUARD.compare({key: 1}, {key: line}, {key: 1}, {key: 2})
+                GUARD.compare({key: 1}, {key: [line]}, {key: 1}, {key: 2})
 
     def test_candidates_and_shared_use(self):
         for source in [
@@ -136,7 +136,7 @@ class GuardTests(unittest.TestCase):
         changed = source.replace("import urlparse", "import urlsplit as urlparse")
         changed_key, line = GUARD.collect("fixture.py", changed)[0]
         with self.assertRaisesRegex(ValueError, "independent URL mechanics"):
-            GUARD.compare({changed_key: 1}, {changed_key: line}, {key: 1}, {key: 1})
+            GUARD.compare({changed_key: 1}, {changed_key: [line]}, {key: 1}, {key: 1})
 
     def test_conflicting_imports_fail_with_remedy(self):
         for first, second in [
@@ -297,7 +297,9 @@ class GuardTests(unittest.TestCase):
                 "from urllib.parse import urlparse\nurlparse(base)\nurlparse(base)",
                 encoding="utf-8",
             )
-            with self.assertRaisesRegex(ValueError, "independent URL mechanics"):
+            with self.assertRaisesRegex(
+                ValueError, "collect.py:2:.*lines 2, 3.*actual 2, reviewed 1"
+            ):
                 GUARD.check(root)
 
 
