@@ -32,6 +32,8 @@ No secret-store deletion, helper execution, credential resolution or token revoc
   preserve its offline-isolation contract. tests/functional/phases/02-server-auth.sh: isolated
   credentialed/credentialless profile edits followed by real server reads, runner-owned cleanup.
   No skip or new fixture gate (D223).
+- content/skills/bzr-reference/reference/commands.yml: D224 update-server token in config row
+  only; existing verb/flag/skills checks remain unchanged.
 - docs/bzr-cli.md and content/skills/bzr-setup/SKILL.md, bzr-reference/reference/commands.md:
   new CLI syntax, scope and acknowledgement-consent boundary, remove hand-edit workaround.
 - Version-only: README.md, content/skills/bzr-reference/reference/json-recipes.md,
@@ -142,7 +144,8 @@ No later tasks depend on a new public Rust API.
    on normal and early exit. Verify make test-one T=functional_runner_isolates_inherited_config
    first, then the full native guards and matrix. Keep main harness profile/default restored. Run expected-failure CLI
    case before implementation where it can be done without a container.
-8. Update CLI and embedded setup/reference prose. Evaluate spec cases once in a fresh worker;
+8. Update CLI and embedded setup/reference prose, exact Command Tree flags and the approved
+   commands.yml token. Reconcile the existing verb/flag/skills consumer checklist once. Evaluate spec cases once in a fresh worker;
    correct defensible instruction findings, at most one confirming evaluation. No prose snapshots.
 9. Run scoped tests, cargo fmt -- --check and applicable lint. Deliberately remove an endpoint
    credential guard and observe the matching test fail, then restore; remove the capture stale

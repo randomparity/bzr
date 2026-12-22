@@ -261,6 +261,75 @@ if assert_exit_code 12 && assert_stderr_contains "referenced by a configured ser
         assert_json '.servers.destination' "null"; then test_pass; fi
 fi
 
+# Partial edits use an isolated config; credentials below belong to the test container.
+_UPDATE_CONFIG="$_CFG_SBX/update.toml"
+run_bzr --config "$_UPDATE_CONFIG" config set-server editable --url "$BZ_URL" \
+  --api-key "$API_KEY" --auth-method query_param
+run_bzr --config "$_UPDATE_CONFIG" config set-server public --url "$BZ_URL"
+
+test_begin "config-update-server-preserves-credential" "partial edit preserves credentials"
+run_bzr --config "$_UPDATE_CONFIG" config update-server editable --email "$ADMIN_EMAIL"
+if assert_success && assert_json '.action' updated && assert_json '.resource' server; then
+    run_bzr --config "$_UPDATE_CONFIG" config show
+    if assert_success && assert_json '.servers.editable.email' "$ADMIN_EMAIL" &&
+        assert_json '.servers.editable.api_key_source' inline &&
+        assert_json '.default_server' editable; then test_pass; fi
+fi
+
+test_begin "config-update-server-credentialless" "partial edit supports credentialless profile"
+run_bzr --config "$_UPDATE_CONFIG" config update-server public --email public@example.test
+if assert_success; then
+    run_bzr --config "$_UPDATE_CONFIG" config show
+    if assert_success && assert_json '.servers.public.email' public@example.test &&
+        assert_json '.servers.public.api_key_source' none; then test_pass; fi
+fi
+
+test_begin "config-update-server-dry-run-unchanged" "preview preserves config bytes"
+cp "$_UPDATE_CONFIG" "$_CFG_SBX/update-before.toml"
+run_bzr --config "$_UPDATE_CONFIG" --dry-run config update-server editable --clear credentials \
+  --email preview@example.test
+if assert_success && assert_json '.action' dry-run && assert_json '.changes.updated_fields[0]' email &&
+    assert_json '.changes.cleared_fields[0]' credentials; then
+    if cmp -s "$_UPDATE_CONFIG" "$_CFG_SBX/update-before.toml"; then
+        test_pass
+    else
+        test_fail "dry-run changed configuration bytes"
+    fi
+fi
+
+test_begin "config-update-server-endpoint-refuses-retained-credential" "endpoint disposition"
+run_bzr --config "$_UPDATE_CONFIG" config update-server editable --url https://new.example.test
+if assert_exit_code 7 && assert_stderr_contains "credentials"; then
+    if cmp -s "$_UPDATE_CONFIG" "$_CFG_SBX/update-before.toml"; then
+        test_pass
+    else
+        test_fail "rejected endpoint edit changed configuration bytes"
+    fi
+fi
+
+test_begin "config-update-server-clear-local-credentials" "clear local credentials only"
+run_bzr --config "$_UPDATE_CONFIG" config update-server editable --clear credentials
+if assert_success; then
+    run_bzr --config "$_UPDATE_CONFIG" config show
+    if assert_success && assert_json '.servers.editable.api_key_source' none &&
+        assert_json '.servers.editable.email' "$ADMIN_EMAIL"; then test_pass; fi
+fi
+
+test_begin "config-update-server-missing-exit-two" "missing profile returns NotFound"
+run_bzr --config "$_UPDATE_CONFIG" config update-server missing --email missing@example.test
+if assert_exit_code 2; then test_pass; fi
+
+run_bzr --config "$_UPDATE_CONFIG" config set-server capture --url https://capture.example.invalid/team
+
+test_begin "config-update-server-pending-pin-offline" "pin dry-run is offline pending intent"
+run_bzr --config "$_UPDATE_CONFIG" --no-input --dry-run config update-server capture --tls-pin-now
+if assert_success && assert_json '.changes.pending_pin_capture' true &&
+    assert_json '.changes.updated_fields[0]' tls-pin-now; then test_pass; fi
+
+test_begin "config-update-server-pin-no-input" "live pin refuses no-input before probing"
+run_bzr --config "$_UPDATE_CONFIG" --no-input config update-server capture --tls-pin-now
+if assert_exit_code 7 && assert_stderr_contains "interactive confirmation"; then test_pass; fi
+
 rm -rf "$_CFG_SBX"
 unset _CFG_FILE _CFG_SHARED_FILE _CFG_SBX
 

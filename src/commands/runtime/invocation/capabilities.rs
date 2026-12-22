@@ -43,17 +43,21 @@ impl CommandCapabilities {
 
 // Each declaration supplies both the dispatch capability and its advertised name.
 macro_rules! dry_run_capabilities {
-    ($first:ident = $first_name:literal, $($command:ident = $name:literal),+ $(,)?) => {
+    ($local:ident = $local_name:literal; $first:ident = $first_name:literal, $($command:ident = $name:literal),+ $(,)?) => {
         impl CommandCapabilities {
+            pub(crate) const $local: Self = Self {
+                supports_dry_run: true, credential_requirement: None,
+            };
             pub(crate) const $first: Self = Self::dry_run_mutation($first_name);
             $(pub(crate) const $command: Self = Self::dry_run_mutation($name);)+
         }
 
-        pub(crate) const DRY_RUN_COMMANDS: &str = concat!($first_name, $(", ", $name),+);
+        pub(crate) const DRY_RUN_COMMANDS: &str = concat!($first_name, $(", ", $name),+, ", ", $local_name);
     };
 }
 
 dry_run_capabilities! {
+    CONFIG_UPDATE_SERVER = "config update-server";
     BUG_CREATE = "bug create",
     BUG_CLONE = "bug clone",
     BUG_UPDATE = "bug update",

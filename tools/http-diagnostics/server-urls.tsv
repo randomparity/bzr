@@ -66,3 +66,9 @@
 1	url	src/tls/mod.rs	validate_redirect	target . port_or_known_default ()	TLS retains HTTP-upgrade host/port guidance and redirect limits; authorization delegates tuple origin
 1	url	src/tls/mod.rs	validate_redirect	target . scheme ()	TLS retains HTTP-upgrade host/port guidance and redirect limits; authorization delegates tuple origin
 1	url	src/xmlrpc/protocol/client.rs	impl[XmlRpcClient]::new	base_url . trim_end_matches (\'/\')	XML-RPC captures legacy slash-trimmed base before shared xmlrpc destination delegate
+1	url	src/server_url.rs	certificate_probe_origin	url :: Url :: parse (base)	ADR0238/D221 validates proposed HTTPS capture origin without changing saved URL
+1	url	src/server_url.rs	certificate_probe_origin	url . scheme ()	ADR0238/D221 HTTPS-only certificate capture eligibility
+1	url	src/server_url.rs	certificate_probe_origin	url . host_str ()	ADR0238/D221 capture requires a host
+1	url	src/server_url.rs	certificate_probe_origin	url . origin ()	ADR0238/D221 capture strips userinfo/path/query/fragment with library tuple-origin serialization
+1	url	src/commands/config/update_server.rs	write_preview	changes . cleared_fields . join (\", \")	non-URL rendering of validated explicit CLI field names; no destination construction
+1	url	src/commands/config/update_server.rs	write_preview	changes . updated_fields . join (\", \")	non-URL rendering of validated explicit CLI field names; no destination construction

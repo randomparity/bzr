@@ -352,3 +352,4 @@
 1	serde	src/types/user.rs	CreateUserParams	# [serde (skip_serializing_if = \"Option::is_none\")] pub login : Option < String >	public model: canonical CreateUserParams # [serde (skip_serializing_if = \"Option::is_none\")] pub login : Option < String >; serializer shape changes require review
 1	serde	src/types/user.rs	CreateUserParams	# [serde (skip_serializing_if = \"Option::is_none\")] pub password : Option < String >	sensitive: canonical CreateUserParams.password wire field under D155; field/container changes require review
 1	serde	src/types/user.rs	CreateUserParams	pub email : String	public model: canonical CreateUserParams pub email : String; serializer shape changes require review
+1	diagnostic	src/server_url.rs	certificate_probe_origin	BzrError :: input_field (message . into () , \"--tls-pin-now\" , None)	constant HTTPS eligibility remedy only; no raw profile URL or credential value

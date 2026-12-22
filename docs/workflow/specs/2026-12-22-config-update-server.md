@@ -3,8 +3,8 @@
 ## Authority and problem
 
 Issue [#1339](https://github.com/randomparity/bzr/issues/1339) needs partial server edits.
-The [frozen charter](https://github.com/randomparity/bzr/issues/1339#issuecomment-7966563549)
-records D30–34, D217–223 and the permitted surface. `set-server` continues replacing entries.
+The [frozen charter](https://github.com/randomparity/bzr/issues/1339#issuecomment-7968946142)
+records D30–34, D217–224 and the permitted surface. `set-server` continues replacing entries.
 [ADR0238](../../adr/0238-safe-server-profile-updates.md) records the new public policy.
 
 ## Global constraints
@@ -76,7 +76,9 @@ No secret-store deletion, helper execution, credential resolution or token revoc
     guidance retains the requirement for user authorization before acknowledging insecure TLS.
     Add native, schema and real-container coverage, including credentialless profiles. Phase01
     remains local/offline; live authenticated/credentialless reads belong to phase02 with isolated
-    profiles in runner-owned temporary storage (D223).
+    profiles in runner-owned temporary storage (D223). The existing machine inventory
+    commands.yml gains only update-server in its config row; reconcile command/flag/skills
+    checks without changing their grammar or gates (D224).
 
 ## Architecture and ownership
 

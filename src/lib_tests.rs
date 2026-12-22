@@ -511,6 +511,7 @@ fn dry_run_inventory_matches_dispatch_help_and_refusal() {
         "user update a@b.c",
         "group create --name G --description d",
         "group update G",
+        "config update-server test --email new@example.test",
     ];
     let mut supported = BTreeSet::new();
     for fixture in fixtures {
@@ -522,7 +523,12 @@ fn dry_run_inventory_matches_dispatch_help_and_refusal() {
             ensure_dry_run_supported(&cli, capabilities).is_ok(),
             "{fixture}"
         );
-        assert_eq!(capabilities.credential_requirement(), Some(name.as_str()));
+        let expected_credential = if name == "config update-server" {
+            None
+        } else {
+            Some(name.as_str())
+        };
+        assert_eq!(capabilities.credential_requirement(), expected_credential);
         supported.insert(name);
     }
 
@@ -1059,4 +1065,48 @@ async fn no_input_discovery_callers_preserve_pin_and_issuer_refusals() {
             assert_eq!(std::fs::read_to_string(&path).unwrap(), contents);
         }
     }
+}
+
+#[tokio::test]
+async fn dispatch_update_server_dry_run_is_anonymous_and_does_not_write() {
+    use clap::Parser as _;
+    let (_tmp, config_path) = crate::test_helpers::setup_empty_isolated_env();
+    crate::test_helpers::update_config_without_validation_at(&config_path, |config| {
+        config.servers.insert(
+            "test".into(),
+            crate::config::ServerConfig {
+                url: "https://example.test".into(),
+                ..Default::default()
+            },
+        );
+        Ok(())
+    })
+    .unwrap();
+    let cli = cli::Cli::try_parse_from([
+        "bzr",
+        "--json",
+        "--dry-run",
+        "--config",
+        config_path.to_str().unwrap(),
+        "config",
+        "update-server",
+        "test",
+        "--email",
+        "new@example.test",
+    ])
+    .unwrap();
+    assert_eq!(
+        command_capabilities(&cli.command).credential_requirement(),
+        None
+    );
+    let before = std::fs::read(&config_path).unwrap();
+    let mut io = crate::test_helpers::CapturedIo::new();
+    dispatch(&cli, OutputFormat::Json, &mut io.writers())
+        .await
+        .unwrap();
+    assert_eq!(
+        crate::test_helpers::json_envelope_data(io.out_str())["action"],
+        "dry-run"
+    );
+    assert_eq!(std::fs::read(&config_path).unwrap(), before);
 }

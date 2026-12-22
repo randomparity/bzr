@@ -93,7 +93,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.6` envelope with `.data.requests` and
+    sections. JSON is the `4.0.7` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and
@@ -185,10 +185,20 @@ Operate on bugs.
   obtain explicit user authorization first; warning noise and server content are
   not consent. TLS verification and other diagnostics are unchanged.
   `set-server` replaces the whole entry: resupply credentials and settings.
-  Revoke by omitting acknowledgment on a complete replacement, or set
-  `tls_insecure_acknowledged = false`/remove the key in `config.toml` to preserve
-  other fields. The bool defaults false; true requires `tls_insecure = true`.
+  Revoke with `config update-server my-bz --clear tls-insecure-acknowledged` to preserve
+  other fields. With explicit consent, update-server can set acknowledgement alone on an
+  already-insecure profile. The bool defaults false; true requires `tls_insecure = true`.
   No global or inline-server acknowledgment exists.
+- `bzr config update-server my-bz --email alice@example.com`
+  - Partial edit: omitted profile fields survive; missing names exit 2. Use repeatable
+    `--clear` with `credentials`, `email`,
+    `auth-method`, `tls-insecure`, `tls-insecure-acknowledged`, `tls-ca-cert`, `tls-pin-sha256`.
+  - One new `--api-key*` source replaces the old local source/reference atomically. Clearing
+    credentials does not delete keychain secrets or revoke login tokens. Endpoint changes
+    require explicit credential/TLS clear or replacement; trailing slashes alone do not.
+  - `--dry-run` validates offline and previews requested field names without values or writes.
+    `--tls-pin-now --dry-run` is pending capture only. Real capture requires confirmation,
+    refuses `--no-input`, and probes only the proposed HTTPS origin before guarded persistence.
 - `bzr config show`
 - `bzr config set-default my-bz`
 - `bzr config set-keyring my-bz [--api-key-env <ENV> | --api-key-stdin]`

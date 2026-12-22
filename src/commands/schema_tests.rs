@@ -1112,7 +1112,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.6");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.7");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -1815,4 +1815,46 @@ fn batch_error_details_upload_schema_rejects_unattempted_identity() {
     );
     value["failed"][0].as_object_mut().unwrap().remove("step");
     assert!(schema_accepts(schema, &value), "direct attempted failure");
+}
+
+#[tokio::test]
+async fn config_update_server_preview_has_published_intent_schema() {
+    let (_tmp, config) = crate::test_helpers::setup_empty_isolated_env();
+    crate::test_helpers::update_config_without_validation_at(&config, |c| {
+        c.servers.insert(
+            "test".into(),
+            crate::config::ServerConfig {
+                url: "https://example.test".into(),
+                ..Default::default()
+            },
+        );
+        Ok(())
+    })
+    .unwrap();
+    let data = mutation_data(
+        &config,
+        &[
+            "--dry-run",
+            "config",
+            "update-server",
+            "test",
+            "--email",
+            "new@example.test",
+        ],
+    )
+    .await;
+    assert_conforms("dry-run-result", &data);
+    let mut schema = schema_for("dry-run-result");
+    assert!(
+        schema["$defs"]["server_update_changes"].is_object(),
+        "missing server preview definition"
+    );
+    schema = json!({"$defs": schema["$defs"], "$ref": "#/$defs/server_update_changes"});
+    assert!(accepts(&schema, &data["changes"]));
+    let mut leaking = data["changes"].clone();
+    leaking["api_key"] = json!("synthetic");
+    assert!(!accepts(&schema, &leaking));
+    let legacy =
+        json!({"resource":"server", "action":"dry-run", "ids":[], "changes":{"older":true}});
+    assert!(schema_accepts("dry-run-result", &legacy));
 }

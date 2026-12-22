@@ -302,6 +302,9 @@ fn command_capabilities(
         cli::Commands::Whoami => {
             commands::runtime::invocation::CommandCapabilities::authenticated("whoami")
         }
+        cli::Commands::Config {
+            action: cli::ConfigAction::UpdateServer { .. },
+        } => commands::runtime::invocation::CommandCapabilities::CONFIG_UPDATE_SERVER,
         cli::Commands::Config { .. }
         | cli::Commands::Field { .. }
         | cli::Commands::Server { .. }

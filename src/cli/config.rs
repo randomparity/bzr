@@ -210,6 +210,56 @@ pub(crate) enum ConfigAction {
         )]
         tls_pin_clear: bool,
     },
+    /// Change supplied fields of an existing server; omitted fields are preserved.
+    ///
+    /// One new credential source replaces the old local source or reference.
+    /// Changing endpoints requires explicit credential and TLS clear/replacement.
+    /// --dry-run validates offline and previews field names without saving.
+    UpdateServer {
+        /// Existing server alias.
+        name: String,
+        /// Replace the saved URL.
+        #[arg(long)]
+        url: Option<String>,
+        /// Replace credentials with an inline API key; prefer environment indirection.
+        #[arg(long, conflicts_with_all = ["api_key_env", "api_key_command"])]
+        api_key: Option<String>,
+        /// Replace credentials with an environment-variable reference; does not resolve it.
+        #[arg(long, conflicts_with_all = ["api_key", "api_key_command"])]
+        api_key_env: Option<String>,
+        /// Replace credentials with helper argv encoded as JSON; does not execute it.
+        #[arg(long, conflicts_with_all = ["api_key", "api_key_env"])]
+        api_key_command: Option<String>,
+        /// Replace the login email.
+        #[arg(long)]
+        email: Option<String>,
+        /// Pin an explicit API-key transport method.
+        #[arg(long)]
+        auth_method: Option<AuthMethod>,
+        /// Replace TLS trust with disabled certificate verification.
+        #[arg(long, conflicts_with_all = ["tls_ca_cert", "tls_pin_sha256", "tls_pin_now"])]
+        tls_insecure: bool,
+        /// Acknowledge the insecure warning; requires an insecure resulting profile.
+        /// Agents must obtain explicit operator authorization first.
+        #[arg(long)]
+        tls_insecure_acknowledged: bool,
+        /// Replace TLS trust with a custom CA file.
+        #[arg(long, conflicts_with_all = ["tls_insecure", "tls_pin_sha256", "tls_pin_now"])]
+        tls_ca_cert: Option<String>,
+        /// Replace TLS trust with a sha256// certificate fingerprint.
+        #[arg(long, conflicts_with_all = ["tls_insecure", "tls_ca_cert", "tls_pin_now"])]
+        tls_pin_sha256: Option<String>,
+        /// Capture the proposed HTTPS origin certificate and confirm outside the config lock.
+        /// Dry-run previews pending capture offline. Real capture refuses --no-input.
+        #[arg(long, conflicts_with_all = ["tls_insecure", "tls_ca_cert", "tls_pin_sha256"])]
+        tls_pin_now: bool,
+        /// Clear one optional field (repeatable); credentials removes only local references.
+        #[arg(long, value_name = "FIELD", value_parser = [
+            "credentials", "email", "auth-method", "tls-insecure",
+            "tls-insecure-acknowledged", "tls-ca-cert", "tls-pin-sha256",
+        ])]
+        clear: Vec<String>,
+    },
     /// Pick which server is used when `--server` is not specified.
     ///
     /// The default server is used by every command that doesn't

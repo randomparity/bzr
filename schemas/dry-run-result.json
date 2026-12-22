@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/randomparity/bzr/schemas/dry-run-result.json",
   "title": "DryRunResult",
-  "description": "Preview emitted by `--dry-run` mutations. An `external_bug` preview carries exactly one target bug ID and a closed, operation-tagged `changes` object.",
+  "description": "Preview emitted by `--dry-run` mutations. An `external_bug` preview carries exactly one target bug ID and a closed, operation-tagged `changes` object. Server profile updates preview explicit field names and pending certificate-capture intent without values.",
   "type": "object",
   "properties": {
     "resource": {
@@ -48,6 +48,61 @@
     }
   ],
   "$defs": {
+    "server_update_changes": {
+      "description": "config update-server requested operations; implicit state cleanup is not listed. Endpoint changes invalidate discovery even when no cache exists.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "updated_fields": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "url",
+              "api-key",
+              "api-key-env",
+              "api-key-command",
+              "email",
+              "auth-method",
+              "tls-insecure",
+              "tls-insecure-acknowledged",
+              "tls-ca-cert",
+              "tls-pin-sha256",
+              "tls-pin-now"
+            ]
+          }
+        },
+        "cleared_fields": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "credentials",
+              "email",
+              "auth-method",
+              "tls-insecure",
+              "tls-insecure-acknowledged",
+              "tls-ca-cert",
+              "tls-pin-sha256"
+            ]
+          }
+        },
+        "discovery_invalidated": {
+          "type": "boolean"
+        },
+        "pending_pin_capture": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "updated_fields",
+        "cleared_fields",
+        "discovery_invalidated",
+        "pending_pin_capture"
+      ],
+      "additionalProperties": false
+    },
     "external_bug_changes": {
       "description": "Requested ExternalBugs operation and its decoded CLI values (not the XML-RPC request body).",
       "oneOf": [
