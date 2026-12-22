@@ -192,8 +192,8 @@ pub(crate) enum ConfigAction {
         /// mutually exclusive with `--api-key`, `--api-key-env`,
         /// `--email`, `--auth-method`, `--tls-insecure`,
         /// `--tls-ca-cert`, `--tls-pin-sha256`, and `--tls-pin-now`.
-        /// To rotate a credential and drop a pin, run two
-        /// `set-server` calls.
+        /// To rotate a credential and drop a pin on an existing profile, use
+        /// `bzr config update-server NAME --api-key-env NEW_KEY --clear tls-pin-sha256`.
         #[arg(
             long,
             conflicts_with_all = [

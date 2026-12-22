@@ -115,6 +115,31 @@ async fn update_server_atomically_replaces_five_credential_sources() {
 }
 
 #[tokio::test]
+async fn update_server_combined_edit_preserves_explicit_api_mode() {
+    let (_tmp, path) = fixture(ServerConfig {
+        api_key: Some("old-synthetic".into()),
+        tls_pin_sha256: Some(PIN.into()),
+        api_mode: Some(crate::types::transport::ApiMode::XmlRpc),
+        ..server()
+    });
+    run(
+        &path,
+        &["--api-key-env", "NEW_KEY", "--clear", "tls-pin-sha256"],
+        false,
+    )
+    .await
+    .0
+    .unwrap();
+    let saved = read(&path);
+    assert_eq!(saved.api_key_env.as_deref(), Some("NEW_KEY"));
+    assert!(saved.api_key.is_none() && saved.tls_pin_sha256.is_none());
+    assert_eq!(
+        saved.api_mode,
+        Some(crate::types::transport::ApiMode::XmlRpc)
+    );
+}
+
+#[tokio::test]
 async fn update_server_rejects_invalid_changes_without_writes() {
     for flags in [
         vec![],
