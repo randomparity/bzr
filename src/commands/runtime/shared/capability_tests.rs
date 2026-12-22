@@ -761,10 +761,7 @@ fn capability_server_label_preserves_named_inline_and_invalid_display() {
     use crate::commands::runtime::invocation::{InlineServer, InlineTlsOptions};
     let client = crate::client::test_helpers::test_client("https://example.test");
     let ctx = CommandContext::new(None, OutputFormat::Json, None);
-    assert_eq!(
-        super::server_label(&ctx, &client),
-        format!("'{}'", client.server_name())
-    );
+    assert_eq!(super::server_label(&ctx, &client), "'test'");
     for (url, expected) in [
         (
             "https://user:synthetic@[::1]:8443/bz%20one///?Bugzilla_api_key=synthetic#part",
