@@ -330,9 +330,17 @@ cp "$_UPDATE_ACK_CONFIG" "$_CFG_SBX/update-ack-before.toml"
 test_begin "config-update-server-invalid-ack-omission" "reject invalid omitted acknowledgment"
 run_bzr --config "$_UPDATE_ACK_CONFIG" --dry-run config update-server test --email new@example.test
 if assert_exit_code 3; then
-  run_bzr --config "$_UPDATE_ACK_CONFIG" config update-server test --email new@example.test
-  if assert_exit_code 3 && cmp -s "$_UPDATE_ACK_CONFIG" "$_CFG_SBX/update-ack-before.toml"; then
-    test_pass
+  if cmp -s "$_UPDATE_ACK_CONFIG" "$_CFG_SBX/update-ack-before.toml"; then
+    run_bzr --config "$_UPDATE_ACK_CONFIG" config update-server test --email new@example.test
+    if assert_exit_code 3; then
+      if cmp -s "$_UPDATE_ACK_CONFIG" "$_CFG_SBX/update-ack-before.toml"; then
+        test_pass
+      else
+        test_fail "rejected edit changed configuration bytes"
+      fi
+    fi
+  else
+    test_fail "rejected preview changed configuration bytes"
   fi
 fi
 
@@ -353,18 +361,22 @@ fi
 cp "$_CFG_SBX/update-ack-before.toml" "$_UPDATE_ACK_CONFIG"
 test_begin "config-update-server-requires-fresh-ack" "insecure mode drops latent acknowledgment"
 run_bzr --config "$_UPDATE_ACK_CONFIG" --dry-run config update-server test --tls-insecure
-if assert_success && cmp -s "$_UPDATE_ACK_CONFIG" "$_CFG_SBX/update-ack-before.toml"; then
-  run_bzr --config "$_UPDATE_ACK_CONFIG" config update-server test --tls-insecure
-  if assert_success; then
-    run_bzr --config "$_UPDATE_ACK_CONFIG" config show
-    if assert_success && assert_json '.servers.test.tls_insecure' true; then
-      if awk '$1 == "tls_insecure_acknowledged" {found=1} END {exit found}' \
-        "$_UPDATE_ACK_CONFIG"; then
-        test_pass
-      else
-        test_fail "insecure mode activated a stale acknowledgment"
+if assert_success; then
+  if cmp -s "$_UPDATE_ACK_CONFIG" "$_CFG_SBX/update-ack-before.toml"; then
+    run_bzr --config "$_UPDATE_ACK_CONFIG" config update-server test --tls-insecure
+    if assert_success; then
+      run_bzr --config "$_UPDATE_ACK_CONFIG" config show
+      if assert_success && assert_json '.servers.test.tls_insecure' true; then
+        if awk '$1 == "tls_insecure_acknowledged" {found=1} END {exit found}' \
+          "$_UPDATE_ACK_CONFIG"; then
+          test_pass
+        else
+          test_fail "insecure mode activated a stale acknowledgment"
+        fi
       fi
     fi
+  else
+    test_fail "dry-run changed configuration bytes"
   fi
 fi
 
