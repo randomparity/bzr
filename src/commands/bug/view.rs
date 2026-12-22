@@ -1,7 +1,5 @@
 use std::io::IsTerminal;
 
-use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
-
 use crate::cli::{FieldArgs, ViewArgs};
 use crate::client::BugzillaClient;
 use crate::commands::runtime::invocation::CommandContext;
@@ -14,6 +12,7 @@ use crate::output::resources::bug::{
 };
 use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
+use crate::server_url::bug_web_url;
 use crate::types::bug::Bug;
 use crate::types::output::OutputFormat;
 
@@ -154,32 +153,15 @@ fn resolve_bug_urls(ids: &[String], ctx: &CommandContext) -> Result<Vec<BugWebUr
 }
 
 fn parse_inline_web_base(base: &str) -> Result<url::Url> {
-    url::Url::parse(base)
-        .ok()
-        .filter(|url| {
-            (url.scheme() == "http" || url.scheme() == "https")
-                && url.host_str().is_some()
-                && url.query().is_none()
-                && url.fragment().is_none()
-        })
-        .ok_or_else(|| {
-            BzrError::input_field(
-                "invalid --server-url for bug view --web; provide an absolute HTTP(S) base URL \
+    crate::server_url::inline_web_base(base).ok_or_else(|| {
+        BzrError::input_field(
+            "invalid --server-url for bug view --web; provide an absolute HTTP(S) base URL \
              with a host and no query or fragment"
-                    .into(),
-                "--server-url",
-                None,
-            )
-        })
-}
-
-/// Construct a bug's web page URL. Trailing slashes on `base` are trimmed so
-/// the result has exactly one separator; the ID is percent-encoded so an alias
-/// with reserved characters stays a valid query value.
-fn bug_web_url(base: &str, id: &str) -> String {
-    let base = base.trim_end_matches('/');
-    let encoded = utf8_percent_encode(id, NON_ALPHANUMERIC);
-    format!("{base}/show_bug.cgi?id={encoded}")
+                .into(),
+            "--server-url",
+            None,
+        )
+    })
 }
 
 /// Whether a graphical display is available to open a browser. GUI platforms

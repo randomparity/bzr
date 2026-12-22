@@ -49,7 +49,7 @@ pub(crate) async fn execute(
                         "server '{name}' was removed while login was running"
                     ))
                 })?;
-                if server.url.trim_end_matches('/') != client.base_url() {
+                if !server.matches_endpoint(client.base_url()) {
                     return Err(BzrError::config(format!(
                         "server '{name}' URL changed while login was running; retry auth login"
                     )));

@@ -9,9 +9,7 @@ pub(crate) const RED_HAT_BUGZILLA_HOST: &str = "bugzilla.redhat.com";
 /// Whether a resolved REST base URL is the one documented Red Hat production
 /// endpoint. This parses the URL instead of trusting a substring in user input.
 pub(crate) fn uses_red_hat_bearer_auth(base_url: &str) -> bool {
-    reqwest::Url::parse(base_url)
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_owned))
+    crate::server_url::hostname(base_url)
         .is_some_and(|host| host.eq_ignore_ascii_case(RED_HAT_BUGZILLA_HOST))
 }
 

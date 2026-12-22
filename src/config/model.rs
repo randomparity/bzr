@@ -256,8 +256,8 @@ impl Config {
         self.servers
             .iter()
             .filter_map(|(name, server)| {
-                let url = url::Url::parse(&server.url).ok()?;
-                (url.host_str() == Some(hostname)).then_some(name.as_str())
+                let host = crate::server_url::hostname(&server.url)?;
+                (host == hostname).then_some(name.as_str())
             })
             .min()
     }

@@ -370,3 +370,72 @@ async fn server_url_valid_login_user_probes_and_current_proof_keep_paths_and_que
             .any(|(name, value)| name == "names" && value == login));
     }
 }
+
+fn profile_cases() -> serde_json::Value {
+    serde_json::from_str(include_str!("../tests/fixtures/server_urls.json")).unwrap()
+}
+
+#[test]
+fn server_url_profile_cases() {
+    for case in profile_cases()["profile_bases"].as_array().unwrap() {
+        let base = case["base"].as_str().unwrap();
+        assert_eq!(
+            super::hostname(base).as_deref(),
+            case["hostname"].as_str(),
+            "{base:?}"
+        );
+    }
+}
+
+#[test]
+fn server_url_endpoint_cases() {
+    for case in profile_cases()["endpoints"].as_array().unwrap() {
+        let left = case["left"].as_str().unwrap();
+        let right = case["right"].as_str().unwrap();
+        assert_eq!(
+            super::same_endpoint(left, right),
+            case["equal"].as_bool().unwrap(),
+            "{case}"
+        );
+    }
+    for (base, key) in [
+        (
+            "https://EXAMPLE.test:443/bz///",
+            "https://EXAMPLE.test:443/bz",
+        ),
+        ("not a URL/", "not a URL"),
+        ("https://example.test/bz?x=/", "https://example.test/bz?x="),
+    ] {
+        assert_eq!(super::endpoint_key(base), key);
+    }
+}
+
+#[test]
+fn server_url_web_cases() {
+    for case in profile_cases()["profile_bases"].as_array().unwrap() {
+        let base = case["base"].as_str().unwrap();
+        assert_eq!(
+            super::inline_web_base(base).as_ref().map(Url::as_str),
+            case["inline_web_base"].as_str(),
+            "{base:?}"
+        );
+    }
+    for case in profile_cases()["web_links"].as_array().unwrap() {
+        assert_eq!(
+            super::bug_web_url(case["base"].as_str().unwrap(), case["id"].as_str().unwrap()),
+            case["url"].as_str().unwrap()
+        );
+    }
+}
+
+#[test]
+fn server_url_scheme_cases() {
+    for case in profile_cases()["profile_bases"].as_array().unwrap() {
+        let base = case["base"].as_str().unwrap();
+        assert_eq!(
+            super::scheme(base).as_deref(),
+            case["scheme"].as_str(),
+            "{base:?}"
+        );
+    }
+}

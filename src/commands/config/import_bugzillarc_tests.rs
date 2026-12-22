@@ -386,6 +386,10 @@ fn matching_existing_url_updates_its_existing_alias() {
         server_name(&config, "https://bugs.example.test"),
         "old-name"
     );
+    assert_eq!(
+        server_name(&config, "https://bugs.example.test/"),
+        "bugs-example-test"
+    );
 }
 
 #[test]

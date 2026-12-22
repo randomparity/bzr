@@ -281,10 +281,7 @@ fn server_name(config: &Config, url: &str) -> String {
     {
         return name.clone();
     }
-    let host = url::Url::parse(url)
-        .ok()
-        .and_then(|parsed| parsed.host_str().map(str::to_owned))
-        .unwrap_or_else(|| "imported".into());
+    let host = crate::server_url::hostname(url).unwrap_or_else(|| "imported".into());
     let base: String = host
         .chars()
         .map(|character| {
