@@ -4,7 +4,7 @@
 
 Issue [#1339](https://github.com/randomparity/bzr/issues/1339) needs partial server edits.
 The [frozen charter](https://github.com/randomparity/bzr/issues/1339#issuecomment-7964832988)
-records D30–34, D217–220 and the permitted surface. `set-server` continues replacing entries.
+records D30–34, D217–221 and the permitted surface. `set-server` continues replacing entries.
 [ADR0238](../../adr/0238-safe-server-profile-updates.md) records the new public policy.
 
 ## Global constraints
@@ -25,12 +25,15 @@ No secret-store deletion, helper execution, credential resolution or token revoc
    `tls-insecure-acknowledged`, `tls-ca-cert`, `tls-pin-sha256`. Clear/set on the same field,
    unknown fields, empty requests and multiple new credential sources fail without writing.
    Missing names return NotFound/exit 2. Repeating an identical supplied value is a valid edit.
+   Setting auth-method also sets AUTH_METHOD_SOURCE_PINNED; clearing it removes the explicit
+   method and provenance together. Existing same-endpoint detected auth remains available.
 3. One new credential source replaces existing inline, environment, helper, keyring-reference
    and login-token fields together. Clearing credentials only removes those local fields.
    It does not require their underlying values to be available. No keyring/token setters.
 4. One new TLS mode replaces the previous exclusive mode. Clear insecure also clears its
    acknowledgement; clear or replace pin clears old issuer metadata. Acknowledgement alone
    is permitted when the resulting profile remains insecure; merged TLS validation governs it.
+   Restating insecure at the same endpoint preserves an omitted acknowledgement.
    A mode change away from insecure clears its acknowledgement. No API-mode setter is added.
 5. Endpoint identity uses `ServerConfig::matches_endpoint`: only trailing slashes are ignored.
    Changing an endpoint with credentials requires explicit clear/replacement of credentials.
@@ -43,8 +46,14 @@ No secret-store deletion, helper execution, credential resolution or token revoc
    or helper argv. Existing named-profile URL spelling/validation semantics remain unchanged.
 7. Non-probe writes reload and patch under `Config::update_locked_at`; no interactive I/O
    occurs while holding its lock. Concurrent changes to unrelated fields survive.
-8. Live `--tls-pin-now` prevalidates, refuses `--no-input`, calls existing certificate capture
-   and confirmation outside the lock, then compares the observed original endpoint and TLS
+8. Live `--tls-pin-now` derives a validated HTTPS scheme/host/port-only capture origin from the
+   proposed profile URL, stripping userinfo, path, query and fragment only for capture (D221).
+   Reject non-HTTPS, missing-host or unparsable origins offline, including during dry-run. Save
+   the original proposed profile URL spelling unchanged; existing set-server is unchanged.
+   Prevalidate, refuse `--no-input`, probe that proposed origin and display its escaped origin
+   and escaped fingerprint before calling the existing confirmation helper outside the lock.
+   Do not display issuer text. The generic yes/no prompt remains owned by that helper.
+   Then compare the observed original endpoint and TLS
    state (insecure, acknowledgement, CA path, pin, issuer DN and DER) under the lock.
    A changed/removed target or changed TLS state refuses persistence with a retry remedy.
    Rebuild and validate the patch against that latest profile before saving the capture.
@@ -52,9 +61,16 @@ No secret-store deletion, helper execution, credential resolution or token revoc
 9. `--dry-run` reads without creating configuration/lock files, validates the proposed config,
    and emits `DryRunResult` with server/dry-run, ids `[]`, and changes containing `name`,
    `updated_fields`, `cleared_fields`, `discovery_invalidated`, `pending_pin_capture`.
-   Field lists contain field names, not proposed values. Pin capture is pending intent:
+   updated_fields lists explicitly supplied setter names using hyphenated CLI spelling,
+   including tls-pin-now; cleared_fields lists explicit --clear names. Both arrays are unique
+   and sorted lexically. They describe requested operations, not implicit metadata removals.
+   discovery_invalidated is true exactly when endpoint identity changes, even with no cache.
+   Example token→api-key-env: updated_fields=[api-key-env], cleared_fields=[]. An uncached
+   repoint has updated_fields=[url], discovery_invalidated=true. Pending_pin_capture is true
+   exactly when tls-pin-now is requested. Lists contain no proposed values. Capture is pending intent:
    offline and noninteractive; it cannot validate a not-yet-observed certificate.
-   Normal output uses existing `ConfigResult` with action updated. All output uses Writers.
+   Normal output uses existing `ConfigResult` with action updated. Command-owned output uses
+   Writers; the existing confirmation helper owns its terminal yes/no prompt.
 10. CLI/reference guidance teaches partial edits and explicit endpoint disposition. Embedded
     guidance retains the requirement for user authorization before acknowledging insecure TLS.
     Add native, schema and real-container coverage, including credentialless profiles.
@@ -63,12 +79,18 @@ No secret-store deletion, helper execution, credential resolution or token revoc
 
 Keep config/model and its existing validators as policy owners. The new config command owns
 an immutable parsed edit description, a pure patch function over a cloned ServerConfig,
-preview field-name accounting, and orchestration. New CLI args belong in cli/config.rs;
-commands/config/mod.rs dispatches them. No schema migration or duplicated credential resolver.
+preview field-name accounting, and orchestration. Inline ConfigAction::UpdateServer fields belong in cli/config.rs; commands/config/mod.rs
+destructures them into command-owned borrowed arguments, following SetServerArgs. Clear names
+are constrained strings shared through the action; no inaccessible CLI argument type is named
+across modules and no cli/mod.rs re-export is required. No schema migration or duplicated credential resolver.
 For live capture, a local snapshot struct compares the named endpoint and TLS fields only;
 it introduces no persisted generation. Revalidation reapplies credential/endpoint rules too.
 Dry-run uses read_unvalidated_at, applies the pure patch, then Config::validate so it can
 preview repairs under the same post-edit validation as the locked write path.
+The shared server_url::certificate_probe_origin(&str) -> Result<String> helper owns capture
+origin validation/serialization using established URL-library operations. Register its concrete
+operations in tools/http-diagnostics/server-urls.tsv and describe the consumer in
+docs/development/url-consumers.md. Do not widen existing URL equality/diagnostic helpers.
 The live capture result is data passed to the final patch, never an unvalidated config source.
 
 The global dispatch currently marks every config command anonymous and unsupported for dry-run.
@@ -117,8 +139,10 @@ contract is deliberately retained under the issue requirement.
 - Actors: operator-controlled argv/config and cooperating local processes are trusted for intent;
   certificate server content is untrusted. No authorization is inferred from server responses.
 - Controls: clap and explicit edit conflicts; existing credential/TLS validation; secret-free field
-  previews and errors; endpoint/trust checks inside lock; Writers for output and escaping.
-  Capture uses existing no-auth, no-redirect probe and explicit confirmation outside the lock.
+  previews and errors; endpoint/trust checks inside lock; escape_terminal_controls at command interpolation sites
+  for the origin and fingerprint. Writers provides testable streams, not automatic escaping.
+  Capture passes only the sanitized proposed HTTPS origin to the existing no-redirect probe,
+  without profile credentials, URL userinfo or query. Confirmation remains outside the lock.
 - Out of scope: hostile local account takeover and changes to certificate-validation algorithms;
   existing platform permissions and TLS implementation own those controls. Tests are synthetic.
 

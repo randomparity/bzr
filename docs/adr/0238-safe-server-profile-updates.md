@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for implementation under #1339 decisions D30–34 and D217–220 (2026-12-22).
+Accepted for implementation under #1339 decisions D30–34 and D217–221 (2026-12-22).
 
 ## Context
 
@@ -19,7 +19,9 @@ credential/trust disposition and invalidate discovery, issuer metadata and stale
 Trailing slashes alone do not change endpoint identity. Existing explicit transport overrides stay.
 Apply and validate partial edits under the existing configuration lock. Live pin capture confirms
 outside the lock and rechecks endpoint and TLS state inside it before applying to the latest
-profile. Dry-run validates an offline patch and previews field names, with capture marked pending.
+profile. Capture contacts only the proposed HTTPS scheme/host/port origin, safely displays
+that destination and fingerprint before confirmation, and saves the original profile URL unchanged.
+Restating insecure at the same endpoint retains omitted acknowledgement. Dry-run validates an offline patch and previews field names, with capture marked pending.
 
 ## Consequences
 

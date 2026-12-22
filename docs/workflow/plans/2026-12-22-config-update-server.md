@@ -18,7 +18,7 @@ No secret-store deletion, helper execution, credential resolution or token revoc
 
 ## File map and contracts
 
-- src/cli/config.rs, config_tests.rs: add UpdateServer args and clear-field enum; old action intact.
+- src/cli/config.rs, config_tests.rs: add inline UpdateServer fields and constrained clear strings; old action intact.
 - src/commands/config/mod.rs and new update_server.rs/update_server_tests.rs: local dispatch,
   patch, preview and capture guard; reuse Config/ServerConfig validation, no resolver duplication.
 - src/lib.rs, lib_tests.rs; src/commands/runtime/invocation/capabilities.rs: anonymous local
@@ -34,6 +34,8 @@ No secret-store deletion, helper execution, credential resolution or token revoc
 - Version-only: README.md, content/skills/bzr-reference/reference/json-recipes.md,
   tests/functional/phases/{08-bugs,08e-bugs-restricted-access,18a-json-envelope,
   18d-dependency-analysis}.sh. Replace exact 4.0.6 references with 4.0.7.
+- src/server_url.rs and server_url_tests.rs; tools/http-diagnostics/server-urls.tsv;
+  docs/development/url-consumers.md: D221 capture-origin helper, tests and reviewed operations.
 - Spec and ADR0238 remain; archive and retire this plan after Forge before branch review.
 
 No ownership moves, compatibility shims, alternate persisted formats or index changes.
@@ -50,8 +52,11 @@ Config::update_locked_at(Option<&Path>, impl FnOnce(&mut Config) -> Result<()>) 
 Config::validate(), ServerConfig::validate(&str), ServerConfig::matches_endpoint(&str),
 tls::tofu::probe_server_cert(&str, Duration) -> Result<(String,String,Option<String>)>,
 tls::tofu::confirm_pin() -> Result<bool>, and ConfigResult::configured(...,true).
-New CLI UpdateServerArgs is owned and borrowed by handle; pure patch consumes &args and
-&ServerConfig and returns a validated proposed ServerConfig. Optional capture is separately
+New command-owned UpdateServerArgs borrows destructured inline ConfigAction::UpdateServer
+fields through the same mapping as SetServerArgs; no cli/mod.rs export is needed. Its clear
+member borrows validated strings. Pure patch consumes &UpdateServerArgs and &ServerConfig and
+returns a validated proposed ServerConfig. Consume the new shared
+server_url::certificate_probe_origin(&str) -> Result<String> for D221 capture targeting. Optional capture is separately
 injected as data; snapshot check compares original endpoint/TLS values with the latest profile.
 No later tasks depend on a new public Rust API.
 
@@ -71,6 +76,9 @@ No later tasks depend on a new public Rust API.
 - Capture success/cancel/error/no-input and concurrent endpoint/trust changes vs unrelated edits —
   Mode: focused-test; update_server_tests.rs injected async capture/confirmation boundary;
   red stale commit accepted or missing command, green make test-one T=update_server.
+- Capture URL/display and HTTPS-only eligibility — Mode: focused-test; server_url_tests.rs
+  plus injected update_server_tests.rs; red missing helper/incorrect raw target or display,
+  green make test-one T=certificate_probe_origin and make test-one T=update_server.
 - Global anonymous dry-run dispatch and inventory — Mode: focused-test; src/lib_tests.rs;
   red global refusal, green make test-one T=dry_run.
 - New preview schema and unchanged success shape — Mode: focused-test; schema_tests.rs;
@@ -87,20 +95,35 @@ No later tasks depend on a new public Rust API.
 
 ### Ordered execution
 
-1. Add owned CLI args/clear enum and parser/command/dispatch tests first. Keep options explicit;
+1. Add inline CLI variant fields/constrained clear strings and command-owned borrowed arguments and parser/command/dispatch tests first. Keep options explicit;
    no Debug derivation on secret-bearing args. Demonstrate focused test failures before routing
    and pure patch implementation. Use sibling test modules and isolated config paths.
 2. Implement structural conflict validation and parse helper JSON without resolving credentials.
    For each field: omitted retains; set replaces; clear resets. Check endpoint preconditions
    against old values before clearing. Source replacement clears five fields; TLS replacement
-   clears three exclusive modes and stale metadata/ack before setting the requested mode.
+   clears three exclusive modes and stale issuer metadata before setting the requested mode.
+   Clear acknowledgement on changed endpoint, clear insecure or leaving insecure; retain an
+   omitted acknowledgement when merely restating insecure at the same endpoint (including
+   slash-only URL edits). Apply explicit acknowledgement afterward. Set/clear auth method and
+   its pinned provenance together; clearing the explicit override retains same-endpoint
+   detected auth. Test save/reload with a different detected method underneath.
    Preserve explicit overrides; clear discovery only on changed endpoint. Validate proposed data.
 3. Route real non-capture updates through update_locked_at and produce existing ConfigResult.
    Build dry-run from read_unvalidated_at plus identical patch and Config::validate, without
-   calling the store update helper. Emit only field names and the two boolean intent markers.
+   calling the store update helper. Emit sorted unique explicit setter names (tls-pin-now stays
+   tls-pin-now) and explicit clear names only; omit implicit metadata removals from arrays.
+   Endpoint change alone sets discovery_invalidated even without cache. Pin-now sets
+   pending_pin_capture. Assert exact token→api-key-env and cache-free repoint examples.
 4. Add a small testable capture boundary around the existing async probe and confirmation.
-   Prevalidate before probing; on no-input return InputValidation first. Copy endpoint and six
-   trust fields for comparison. After capture/confirmation, under the existing lock require
+   Add certificate_probe_origin in server_url using URL parsing, HTTPS+host eligibility and
+   tuple-origin serialization only. Test userinfo/path/query/fragment removal, port and IPv6
+   retention, invalid and non-HTTPS refusal; register operations and document the consumer.
+   Prevalidate and derive the proposed origin offline (including dry-run); on no-input return
+   InputValidation before probe/confirmation. Probe the proposed origin B, while copying the
+   original endpoint A and six trust fields for the under-lock comparison. Before confirmation
+   write escaped origin and escaped fingerprint through Writers, omitting issuer text; the
+   existing helper owns its generic terminal prompt. Verify the injected B argument and
+   displayed destination, synthetic control-bearing issuer omission, and A→C stale refusal. After capture/confirmation, under the existing lock require
    matching snapshot, reapply patch, add captured pin/issuer fields, validate and persist.
    Use synthetic injected capture results/errors/cancellation to test orchestration and race
    outcomes without changing public interfaces, accessing secrets or contacting real servers.
