@@ -131,7 +131,14 @@ check-commit: ## Check formatting, lint and tests before committing
 	$(MAKE) clippy
 	$(MAKE) test
 
-lint: fmt clippy check-http-diagnostics check-build-script check-test-layout check-functional-test-ids check-no-spawn check-release-security-notes check-release-workflow check-shell ## Run all linters
+lint: fmt clippy check-server-urls check-build-script check-test-layout check-functional-test-ids check-no-spawn check-release-security-notes check-release-workflow check-shell ## Run all linters
+
+.PHONY: check-server-urls
+check-server-urls: check-http-diagnostics ## Check reviewed embedded Python URL operations
+	python3 -B tools/check-server-urls-tests.py
+	python3 -B tools/check-server-urls.py
+	cd content/skills/bzr-dependency-analysis/tests && \
+	  python3 -B -m unittest test_collect.CollectorTestCase.test_shared_custom_search_urls
 
 .PHONY: check-http-diagnostics
 check-http-diagnostics: ## Check credential classification and HTTP diagnostics
