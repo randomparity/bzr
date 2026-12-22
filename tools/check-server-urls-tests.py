@@ -199,12 +199,13 @@ class GuardTests(unittest.TestCase):
             "- run: make check-server-urls" in commands,
             "CI must invoke the canonical URL guard",
         )
-        collector = (
-            "cd content/skills/bzr-dependency-analysis/tests && "
-            "python3 -B -m unittest test_collect.CollectorTestCase.test_shared_custom_search_urls"
+        collector = [
+            "\tcd content/skills/bzr-dependency-analysis/tests && \\",
+            "\t  python3 -B -m unittest test_collect.CollectorTestCase.test_shared_custom_search_urls",
+        ]
+        self.assertIn(
+            collector, [recipe[index : index + 2] for index in range(len(recipe) - 1)]
         )
-        active_recipe = " ".join("\n".join(recipe).replace("\\\n", " ").split())
-        self.assertIn(collector, active_recipe)
 
     def test_missing_policy_and_covered_source_errors(self):
         with tempfile.TemporaryDirectory() as directory:
