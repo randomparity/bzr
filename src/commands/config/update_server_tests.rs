@@ -8,6 +8,7 @@ use crate::test_helpers::{
 };
 use crate::types::{transport::AuthMethod, OutputFormat};
 use clap::Parser as _;
+use std::io::{self, Write};
 use std::path::Path;
 
 fn fixture(server: ServerConfig) -> (tempfile::TempDir, std::path::PathBuf) {
@@ -725,4 +726,74 @@ async fn update_server_preview_sorts_unique_operations_and_marks_uncached_repoin
     assert_eq!(data["changes"]["discovery_invalidated"], true);
     assert_eq!(data["changes"]["pending_pin_capture"], false);
     assert!(!io.out_str().contains("https://b.example.test"));
+}
+
+#[derive(PartialEq, Eq)]
+enum DisplayFailure {
+    Origin,
+    Fingerprint,
+    Flush,
+}
+
+struct FailingDisplay {
+    failure: DisplayFailure,
+    bytes: Vec<u8>,
+}
+
+impl Write for FailingDisplay {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.failure == DisplayFailure::Origin
+            || (self.failure == DisplayFailure::Fingerprint && self.bytes.contains(&b'\n'))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "synthetic display failure",
+            ));
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if self.failure == DisplayFailure::Flush {
+            return Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "synthetic flush failure",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn update_server_capture_display_failure_prevents_confirmation_and_write() {
+    for failure in [
+        DisplayFailure::Origin,
+        DisplayFailure::Fingerprint,
+        DisplayFailure::Flush,
+    ] {
+        let (_tmp, path) = fixture(server());
+        let before = std::fs::read(&path).unwrap();
+        let confirmed = std::cell::Cell::new(false);
+        let mut out = Vec::new();
+        let mut err = FailingDisplay {
+            failure,
+            bytes: Vec::new(),
+        };
+        let result = super::handle_with_capture(
+            &pin_args(None),
+            &context(&path),
+            &mut crate::output::writers::Writers::new(&mut out, &mut err),
+            |_, _| async { Ok((PIN.into(), "issuer".into(), None)) },
+            || {
+                confirmed.set(true);
+                Ok(true)
+            },
+        )
+        .await;
+        assert_eq!(result.unwrap_err().exit_code(), 6);
+        assert!(!confirmed.get());
+        assert!(out.is_empty());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
 }

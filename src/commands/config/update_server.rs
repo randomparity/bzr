@@ -370,16 +370,17 @@ where
             ));
         }
         let pin = capture(origin.clone(), ctx.request_timeout()).await?;
-        let _ = writeln!(
+        writeln!(
             w.err,
             "Certificate destination: {}",
             escape_terminal_controls(&origin)
-        );
-        let _ = writeln!(
+        )?;
+        writeln!(
             w.err,
             "Certificate fingerprint: {}",
             escape_terminal_controls(&pin.0)
-        );
+        )?;
+        w.err.flush()?;
         if !confirm()? {
             return Err(BzrError::config("certificate pinning cancelled by user"));
         }
