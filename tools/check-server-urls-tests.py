@@ -199,10 +199,12 @@ class GuardTests(unittest.TestCase):
             "- run: make check-server-urls" in commands,
             "CI must invoke the canonical URL guard",
         )
-        self.assertTrue(
-            "test_collect.CollectorTestCase.test_shared_custom_search_urls" in makefile,
-            "guard must run the shared collector case",
+        collector = (
+            "cd content/skills/bzr-dependency-analysis/tests && "
+            "python3 -B -m unittest test_collect.CollectorTestCase.test_shared_custom_search_urls"
         )
+        active_recipe = " ".join("\n".join(recipe).replace("\\\n", " ").split())
+        self.assertIn(collector, active_recipe)
 
     def test_missing_policy_and_covered_source_errors(self):
         with tempfile.TemporaryDirectory() as directory:
