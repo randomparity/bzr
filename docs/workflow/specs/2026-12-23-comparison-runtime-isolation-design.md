@@ -54,14 +54,18 @@ capture, exit-status and envelope behavior stays intact.
 `BZR_HOST_CONFIG_DIR`, `FUNC_CONFIG_DIR` and `COMPARE_EXCHANGE_DIR` without changing
 parent `HOME`, `XDG_CONFIG_HOME` or `BZR_CONFIG`. Setup fails before sidecar
 ownership on a directory creation or resolution error. Existing callers supply
-an owned private root created with umask 077.
+an owned private root created with umask 077. Comparison setup clears the legacy
+ordinary-runner snapshot selector so inherited snapshot variables cannot redirect SQL.
 
 The stock runner removes its now-unnecessary environment snapshot and runtime
 restoration wrappers. Runtime commands, Python artifact staging and cleanup then
-inherit the operator's environment directly. Its early EXIT trap, foreign-sidecar
+inherit the operator's environment directly. Resolve `_pair_stage` physically after
+its selection branches join, including a matrix-provided stage; retain its existing
+cleanup owner. Its early EXIT trap, foreign-sidecar
 check and ownership order stay unchanged. RHBZ adopts the same directory setup.
-The auth comparison's cached-token fixture writes directly to the explicit host
-config path. Neither runner exports the internal path as a user setting.
+The auth comparison's cached-token fixture and its container-test directory setup
+and checks use the explicit host config path. Staging-failure injection compares
+the physical destination and proves its distinct injected failure. Neither runner exports the internal path as a user setting.
 
 The real-runner regression fixture verifies isolated config writes, explicit
 config override, both JSON/raw launch paths, original runtime environment at

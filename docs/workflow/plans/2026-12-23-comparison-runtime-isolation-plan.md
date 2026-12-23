@@ -49,7 +49,8 @@ share the config boundary; splitting them would leave a broken comparison runner
 - Existing `run_bzr [ARGS...]` and `run_bzr_raw [ARGS...]`: signatures, capture
   semantics and handled command errors unchanged.
 - Existing `with_runtime_environment COMMAND [ARGS...]`: unchanged for ordinary
-  functional runners and SQL helpers; stock comparisons no longer need its snapshot.
+  functional runners and SQL helpers; comparison setup unsets FUNC_HOME_ORIG_SET and FUNC_XDG_ORIG_SET
+  so inherited ordinary-runner snapshots cannot select restoration.
 
 ### Verification
 
@@ -121,6 +122,7 @@ share the config boundary; splitting them would leave a broken comparison runner
        BZR_HOST_CONFIG_DIR="$root/host"
        FUNC_CONFIG_DIR="$root/work"
        COMPARE_EXCHANGE_DIR="$FUNC_CONFIG_DIR/compare"
+       unset FUNC_HOME_ORIG_SET FUNC_XDG_ORIG_SET
    }
    ```
 
@@ -131,8 +133,15 @@ share the config boundary; splitting them would leave a broken comparison runner
    preserving arguments, KEEP logic, error propagation and early EXIT trap.
    RHBZ uses the same setup and retains its ownership/cleanup behavior. Set the
    cached-token fixture's config_file to `$BZR_HOST_CONFIG_DIR/bzr/config.toml`.
+   After the _pair_stage branches join, assign `_pair_stage=$(cd "$_pair_stage" && pwd -P)`;
+   preserve _compare_private_stage and matrix cleanup ownership. Test a symlinked
+   stage with spaces and the default macOS binary requiring the Linux build.
 7. Remove prepare_container_directories' function-local XDG_CONFIG_HOME/BZR_CONFIG
-   workaround; set fixture_host_dir from BZR_HOST_CONFIG_DIR. Keep its original
+   workaround; set fixture_host_dir from BZR_HOST_CONFIG_DIR. Also change the auth
+   fixture mkdir and check_host_login_fixture host_config to BZR_HOST_CONFIG_DIR.
+   Verify unset XDG and a disposable caller sentinel. Match adapter-staging failure
+   injection against COMPARE_EXCHANGE_DIR, assert injected status42 and a marker.
+   Test SQL through its runtime stub with stale exported snapshot selectors. Keep its original
    runtime-environment assertions and extend them to physical roots/spaces.
    Existing container mount fixture must still prove private host config absent
    and bidirectional work bytes present.
@@ -145,8 +154,9 @@ share the config boundary; splitting them would leave a broken comparison runner
    warnings, all unit/integration tests passing and all shell/skill guards green.
    Commit this logical change only after those pass.
 10. On the exact committed candidate run the sidecar fixture, functional matrix,
-    stock comparison and RHBZ comparison using normal macOS Podman, checkout-private
-    images and the tested binary. Record commit/binary identity and results. Verify
+    stock comparison (BZR_COMPARE_BIN unset) and RHBZ comparison using normal macOS
+    Podman, checkout-private server images/containers, the unchanged shared
+    digest-tagged sidecar image, and the tested binary. Record commit/binary identity and results. Verify
     Linux through the separately authorized host and retain its exact results;
     do not change runtime connection or path defaults to bypass this requirement.
 
