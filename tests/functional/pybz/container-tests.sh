@@ -4320,7 +4320,7 @@ run_failed_sidecar_start_fixture() (
 
 # Rebuild a throwaway server image with the real setup script and runtime.
 run_replaced_image_fixture() (
-    local runtime checkout image other holder root base replaced untagged state
+    local runtime checkout image other holder root base replaced layer state
     runtime=$(container_runtime)
     checkout=$(bugzilla_checkout_id)
     image="localhost/bzr-func-fixture-${checkout}:latest"
@@ -4346,19 +4346,20 @@ run_replaced_image_fixture() (
             "$root/tests/functional/setup-bugzilla.sh" build >/dev/null 2>"$root/build-log"
     }
     image_id() { "$runtime" image inspect --format '{{.Id}}' "$1" 2>/dev/null; }
-    untagged_images() {
-        "$runtime" images --quiet --no-trunc --filter dangling=true | sort
-    }
 
-    untagged=$(untagged_images)
     rebuild one
     replaced=$(image_id "$image")
+    # Docker with the containerd image store reports no parent and lists no build layers.
+    layer=$("$runtime" image inspect --format '{{.Parent}}' "$replaced" 2>/dev/null) || layer=""
     rebuild two
     if image_id "$replaced"; then
         printf 'a rebuild left the image it replaced\n' >&2
         return 1
     fi
-    assert_equals "$untagged" "$(untagged_images)" "untagged images after a rebuild"
+    if [[ -n $layer ]] && image_id "$layer"; then
+        printf 'a rebuild left a build layer of the image it replaced\n' >&2
+        return 1
+    fi
     image_id "$base" >/dev/null
 
     replaced=$(image_id "$image")
