@@ -3,9 +3,10 @@ use crate::client::BugzillaClient;
 use crate::commands::runtime::search::fields::ColumnSpec;
 use crate::commands::runtime::search::policy::{count_search_params, ensure_no_paging_with_count};
 use crate::commands::runtime::search::setup::{
-    build_base_search_params, write_bug_page, BaseSearchInputs, PageWindow,
+    build_base_search_params, write_bug_page, BaseSearchInputs,
 };
 use crate::error::Result;
+use crate::output::pagination::{PageMetadata, ResultMetadata};
 use crate::output::writers::Writers;
 use crate::types::output::{OutputFormat, ProgressFormat};
 
@@ -67,10 +68,11 @@ pub(super) async fn handle(
     write_bug_page(
         &page,
         spec,
-        PageWindow {
-            limit: params.limit,
-            offset: *offset,
-        },
+        &ResultMetadata::Search(PageMetadata::new(
+            page.truncated,
+            params.limit,
+            params.offset,
+        )),
         format,
         w,
     );

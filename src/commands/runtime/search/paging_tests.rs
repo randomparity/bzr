@@ -391,8 +391,9 @@ fn truncation_note_table_goes_to_stdout() {
     let mut io = crate::test_helpers::CapturedIo::new();
     write_truncation_note(
         &page_of(50, true),
-        Some(50),
-        None,
+        &crate::output::pagination::ResultMetadata::Search(
+            crate::output::pagination::PageMetadata::new(true, Some(50), None),
+        ),
         OutputFormat::Table,
         &mut io.writers(),
     );
@@ -408,8 +409,9 @@ fn truncation_note_json_goes_to_stderr() {
     let mut io = crate::test_helpers::CapturedIo::new();
     write_truncation_note(
         &page_of(25, true),
-        Some(25),
-        Some(50),
+        &crate::output::pagination::ResultMetadata::Search(
+            crate::output::pagination::PageMetadata::new(true, Some(25), Some(50)),
+        ),
         OutputFormat::Json,
         &mut io.writers(),
     );
@@ -426,8 +428,9 @@ fn truncation_note_noop_when_not_truncated() {
     let mut io = crate::test_helpers::CapturedIo::new();
     write_truncation_note(
         &page_of(50, false),
-        Some(50),
-        None,
+        &crate::output::pagination::ResultMetadata::Search(
+            crate::output::pagination::PageMetadata::new(false, Some(50), None),
+        ),
         OutputFormat::Table,
         &mut io.writers(),
     );

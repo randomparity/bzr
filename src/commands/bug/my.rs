@@ -3,9 +3,10 @@ use crate::client::BugzillaClient;
 use crate::commands::runtime::search::fields::ColumnSpec;
 use crate::commands::runtime::search::policy::{count_search_params, ensure_no_paging_with_count};
 use crate::commands::runtime::search::setup::{
-    build_base_search_params, write_bug_page, BaseSearchInputs, PageWindow,
+    build_base_search_params, write_bug_page, BaseSearchInputs,
 };
 use crate::error::{BzrError, Result};
+use crate::output::pagination::{PageMetadata, ResultMetadata};
 use crate::output::writers::Writers;
 use crate::types::bug::Bug;
 use crate::types::output::OutputFormat;
@@ -52,24 +53,25 @@ pub(super) async fn handle(
     if args.all || (!args.created && !args.cc) {
         let mut p = base.clone();
         p.assigned_to = vec![email.clone()];
-        searches.push(p);
+        searches.push(("assigned", p));
     }
     if args.all || args.created {
         let mut p = base.clone();
         p.creator = vec![email.clone()];
-        searches.push(p);
+        searches.push(("created", p));
     }
     if args.all || args.cc {
         let mut p = base;
         p.cc = Some(email.clone());
-        searches.push(p);
+        searches.push(("cc", p));
     }
 
     // Page each category independently (a single global offset can't span the
     // overlapping assigned/created/cc sets); the result is the deduped union.
     // `truncated` means at least one category had more rows than `--limit`.
     let mut truncated = false;
-    for params in &searches {
+    let mut categories = std::collections::BTreeMap::new();
+    for (category, params) in &searches {
         // `bug my` is out of the `--progress` scope (issue #462): its
         // multi-category loop would emit several `done` events. Pass `None` so
         // it stays silent regardless of the flag.
@@ -77,6 +79,10 @@ pub(super) async fn handle(
             crate::commands::runtime::search::paging::fetch_page(client, params, paginate, None, w)
                 .await?;
         truncated |= page.truncated;
+        categories.insert(
+            *category,
+            PageMetadata::new(page.truncated, params.limit, params.offset),
+        );
         for bug in page.bugs {
             // When counting, only the deduped id set matters — don't retain rows.
             if seen_ids.insert(bug.id) && !args.count {
@@ -94,16 +100,15 @@ pub(super) async fn handle(
         bugs: all_bugs,
         truncated,
     };
-    write_bug_page(
-        &page,
-        spec,
-        PageWindow {
-            limit: Some(args.limit),
-            offset,
-        },
-        format,
-        w,
-    );
+    let metadata = if searches.len() == 1 {
+        ResultMetadata::Search(PageMetadata::new(truncated, Some(args.limit), offset))
+    } else {
+        ResultMetadata::Categories {
+            truncated,
+            categories,
+        }
+    };
+    write_bug_page(&page, spec, &metadata, format, w);
     Ok(())
 }
 

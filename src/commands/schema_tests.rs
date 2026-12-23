@@ -1112,7 +1112,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.8");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.9");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -1885,5 +1885,45 @@ fn component_update_input_schema_admits_partial_nullable_objects() {
         json!({"is_active":"false"}),
     ] {
         assert!(!schema_accepts(name, &value), "accepted {value}");
+    }
+}
+
+#[test]
+fn envelope_metadata_accepts_only_closed_applicable_shapes() {
+    for meta in [
+        json!({"truncated":false,"offset":0}),
+        json!({"truncated":false,"limit":0,"offset":0}),
+        json!({"truncated":true,"limit":2,"offset":10,"next_offset":12}),
+        json!({"truncated":false,"limit":1000}),
+        json!({"truncated":true,"categories":{"created":{"truncated":false,"limit":2,"offset":0},"cc":{"truncated":true,"limit":2,"offset":0,"next_offset":2}}}),
+    ] {
+        assert!(
+            schema_accepts(
+                "envelope",
+                &json!({"schema_version":"4.0.9","data":[],"meta":meta})
+            ),
+            "{meta}"
+        );
+    }
+    for meta in [
+        json!(null),
+        json!({}),
+        json!({"truncated":"false","offset":0}),
+        json!({"truncated":false,"offset":-1}),
+        json!({"truncated":false,"offset":true}),
+        json!({"truncated":false,"offset":0,"next_offset":1}),
+        json!({"truncated":true,"offset":0,"limit":2}),
+        json!({"truncated":true,"offset":0,"limit":0,"next_offset":0}),
+        json!({"truncated":false,"limit":1000,"next_offset":1}),
+        json!({"truncated":false,"categories":{"other":{"truncated":false,"offset":0}}}),
+        json!({"truncated":false,"categories":{},"next_offset":1}),
+    ] {
+        assert!(
+            !schema_accepts(
+                "envelope",
+                &json!({"schema_version":"4.0.9","data":[],"meta":meta})
+            ),
+            "{meta}"
+        );
     }
 }

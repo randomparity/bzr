@@ -69,3 +69,17 @@ fn none_mode_writes_nothing() {
     super::error_event(None, &mut buf, "io", 6);
     assert!(buf.is_empty(), "None mode must emit nothing");
 }
+
+#[test]
+fn truncated_metadata_event_is_automatic() {
+    use crate::output::pagination::{PageMetadata, ResultMetadata};
+    let mut bytes = Vec::new();
+    let meta = ResultMetadata::Search(PageMetadata::new(true, Some(2), Some(10)));
+    super::truncated_event(&meta, &mut bytes);
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({"event":"truncated","truncated":true,"limit":2,"offset":10,"next_offset":12})
+    );
+    assert_eq!(String::from_utf8(bytes).unwrap().lines().count(), 1);
+}

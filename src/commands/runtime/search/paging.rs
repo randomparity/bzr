@@ -16,6 +16,7 @@
 
 use crate::client::BugzillaClient;
 use crate::error::{BzrError, Result};
+use crate::output::pagination::ResultMetadata;
 use crate::output::writers::Writers;
 use crate::types::bug::{Bug, SearchParams};
 use crate::types::output::{OutputFormat, ProgressFormat};
@@ -180,37 +181,45 @@ async fn fetch_all_pages_with_cap(
     Ok(all)
 }
 
-/// Emit a truncation footer when a window was truncated: a visible footer line
-/// on stdout for table output, or a note on stderr for JSON (so stdout stays a
-/// clean, parseable document). No-op when nothing was truncated.
+/// Report observed truncation without mixing notices into NDJSON records.
 pub(crate) fn write_truncation_note(
     page: &Page,
-    limit: Option<u32>,
-    offset: Option<u32>,
+    metadata: &ResultMetadata,
     format: OutputFormat,
     w: &mut Writers<'_>,
 ) {
-    if !page.truncated {
+    if !metadata.truncated() {
         return;
     }
-    let Some(limit) = limit else { return };
-    let Some(next) = offset.unwrap_or(0).checked_add(limit) else {
+    if format == OutputFormat::Ndjson {
+        crate::output::progress::truncated_event(metadata, w.err);
         return;
+    }
+    let next = match metadata {
+        ResultMetadata::Search(window) => window.next_offset,
+        ResultMetadata::Categories { .. } | ResultMetadata::Links { .. } => None,
+    };
+    let continuation = next.map_or_else(
+        || "use --paginate for all.".to_string(),
+        |next| format!("use --paginate for all, or --offset {next} for the next page."),
+    );
+    let prefix = if next.is_some() {
+        "Showing first"
+    } else {
+        "Showing"
     };
     let msg = format!(
-        "Showing first {} result(s); more available — use --paginate for all, \
-         or --offset {next} for the next page.",
+        "{prefix} {} result(s); more available — {continuation}",
         page.bugs.len()
     );
     match format {
         OutputFormat::Table => {
             let _ = writeln!(w.out, "{msg}");
         }
-        // For machine output the note goes to stderr so stdout stays a clean,
-        // parseable document (pretty JSON or one NDJSON record per line).
-        OutputFormat::Json | OutputFormat::Ndjson => {
+        OutputFormat::Json => {
             let _ = writeln!(w.err, "{msg}");
         }
+        OutputFormat::Ndjson => {}
     }
 }
 

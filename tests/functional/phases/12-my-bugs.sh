@@ -37,6 +37,28 @@ if [[ -n $_MY_CREATED && -n $_MY_BOTH && -n $_MY_CC && -n $_MY_ASSIGNED ]]; then
 else
   test_fail "could not create all four role fixtures"
 fi
+test_begin "bug-my-category-metadata" "combined my retains independent category cursors"
+run_bzr --server restricted bug my --created --cc --whiteboard "$_MY_UNION_MARK" --limit 1
+if assert_success && assert_raw_json '.meta.truncated' true &&
+  assert_raw_json '.meta | has("next_offset")' false &&
+  assert_raw_json '.meta.categories | keys | join(",")' 'cc,created' &&
+  assert_raw_json '.meta.categories.created.next_offset' 1 &&
+  assert_raw_json '.meta.categories.cc.next_offset' 1; then test_pass; fi
+
+test_begin "bug-my-all-category-metadata" "my all includes three category observations"
+run_bzr --server restricted bug my --all --whiteboard "$_MY_UNION_MARK" --limit 1
+if assert_success && assert_raw_json '.meta.categories | keys | join(",")' 'assigned,cc,created' &&
+  assert_raw_json '.meta.categories.assigned.truncated' false &&
+  assert_raw_json '.meta | has("offset")' false; then test_pass; fi
+
+test_begin "bug-my-ndjson-category-notice" "combined my NDJSON emits one category notice"
+run_bzr_raw --server restricted --output ndjson bug my --created --cc --whiteboard "$_MY_UNION_MARK" --limit 1
+if assert_success && assert_stderr_json '.event' truncated &&
+  assert_stderr_json '.truncated' true && assert_stderr_json '.categories.cc.next_offset' 1 &&
+  assert_stderr_json '.categories.created.next_offset' 1 &&
+  assert_stderr_json 'has("next_offset")' false &&
+  assert_raw_json 'has("id") and (has("data") | not) and (has("event") | not)' $'true\ntrue'; then test_pass; fi
+
 unset _MY_MEMBER _MY_UNION_MARK _MY_UNION_ARGS _MY_CREATED _MY_BOTH _MY_CC _MY_ASSIGNED
 
 test_begin "bug-my-all" "bug my --all"

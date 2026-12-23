@@ -1262,3 +1262,43 @@ async fn from_url_mismatch_warning_survives_failed_connection_setup() {
     }
     assert!(mock.received_requests().await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn search_metadata_uses_imported_offset_and_cli_override() {
+    for override_offset in [None, Some(5)] {
+        let (mock, _tmp, config_path) = setup_isolated_env().await;
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"bugs":[{"id":1},{"id":2},{"id":3}]})),
+            )
+            .mount(&mock)
+            .await;
+        let mut action = from_url_action(
+            format!("{}/buglist.cgi?product=P&offset=10&limit=2", mock.uri()),
+            None,
+        );
+        if let BugAction::Search(args) = &mut action {
+            args.page_args.offset = override_offset;
+        }
+        let mut io = crate::test_helpers::CapturedIo::new();
+        crate::commands::bug::execute(
+            &action,
+            &crate::commands::runtime::invocation::CommandContext::new(
+                None,
+                OutputFormat::Json,
+                None,
+            )
+            .with_config_path_override(Some(config_path)),
+            &mut io.writers(),
+        )
+        .await
+        .unwrap();
+        let result: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
+        assert_eq!(
+            result["meta"],
+            serde_json::json!({"truncated":true,"limit":2,"offset":override_offset.unwrap_or(10),"next_offset":override_offset.unwrap_or(10)+2})
+        );
+    }
+}

@@ -7,9 +7,10 @@ use serde_json::Value;
 
 use crate::output::formatting::{
     disable_color_for_tests, escape_terminal_controls, render_flags_inline, shorten_email,
-    truncate, write_divider, write_field, write_formatted, write_json_family, write_status_field,
-    write_table_records, SUMMARY_TRUNCATE_WIDTH,
+    truncate, write_divider, write_field, write_formatted, write_json_family,
+    write_json_with_metadata, write_status_field, write_table_records, SUMMARY_TRUNCATE_WIDTH,
 };
+use crate::output::pagination::ResultMetadata;
 use crate::output::resources::batch_error::BatchErrorDetails;
 use crate::output::result_types::{ActionKind, ResourceKind};
 use crate::types::bug::{
@@ -167,6 +168,7 @@ fn render_builtin_field(field: BugField, bug: &Bug) -> String {
 )]
 pub fn write_bugs<W: Write + ?Sized, E: Write + ?Sized>(
     bugs: &[Bug],
+    metadata: &ResultMetadata,
     spec: ColumnSpec<'_>,
     format: OutputFormat,
     width: Option<usize>,
@@ -175,9 +177,10 @@ pub fn write_bugs<W: Write + ?Sized, E: Write + ?Sized>(
 ) {
     disable_color_for_tests();
     match format {
-        OutputFormat::Json | OutputFormat::Ndjson => {
-            write_json_family(&bugs_to_json(bugs, spec), format, out);
+        OutputFormat::Json => {
+            write_json_with_metadata(&bugs_to_json(bugs, spec), Some(metadata), out);
         }
+        OutputFormat::Ndjson => write_json_family(&bugs_to_json(bugs, spec), format, out),
         OutputFormat::Table => {
             if bugs.is_empty() {
                 let _ = writeln!(out, "No bugs found.");
@@ -479,15 +482,20 @@ pub fn write_history_json<W: Write + ?Sized>(
 }
 
 /// Render relationship records (`bug links`). JSON/ndjson serialize the slice;
-/// table mode prints a fixed six-column grid. An empty slice renders nothing in
-/// every mode — the command prints the "no related bugs" line so it can name the
-/// root id.
+/// table mode prints a fixed six-column grid. JSON includes metadata even for
+/// an empty slice; empty tables/NDJSON have no rows. The command supplies the
+/// empty-table message so it can name the root id.
 pub fn write_bug_links<W: Write + ?Sized>(
     links: &[BugLink],
+    metadata: &ResultMetadata,
     format: OutputFormat,
     width: Option<usize>,
     out: &mut W,
 ) {
+    if format == OutputFormat::Json {
+        write_json_with_metadata(links, Some(metadata), out);
+        return;
+    }
     write_formatted(links, format, out, |links, out| {
         if links.is_empty() {
             return;

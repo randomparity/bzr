@@ -518,6 +518,111 @@ class CollectorTestCase(unittest.TestCase):
         expected = list_argv("restricted", 1, 0, "bug", "list", "--product", "Widget")
         self.assertEqual(COLLECTOR.preflight_argv(input_policy, "restricted"), expected)
 
+    def test_search_metadata_preflight_accepts_complete_and_truncated(self):
+        for meta in (
+            {"truncated": False, "limit": 1, "offset": 0},
+            {"truncated": True, "limit": 1, "offset": 3, "next_offset": 4},
+        ):
+            with self.subTest(meta=meta):
+                envelope = {
+                    "schema_version": "4.0.9",
+                    "data": [{"id": 1}],
+                    "meta": meta,
+                }
+                result = subprocess.CompletedProcess([], 0, json.dumps(envelope), "")
+                runner = COLLECTOR.CommandRunner("bzr")
+                with mock.patch.object(
+                    COLLECTOR.subprocess, "run", return_value=result
+                ):
+                    runner.preflight("primary", ["bug", "list"])
+                self.assertEqual(runner.preflighted_servers, {"primary"})
+
+    def test_search_metadata_rejects_malformed_and_unrelated_envelopes(self):
+        invalid = [
+            None,
+            {},
+            {"truncated": "false", "offset": 0},
+            {"truncated": False, "offset": True},
+            {"truncated": False, "offset": -1},
+            {"truncated": False, "offset": 2**32},
+            {"truncated": False, "offset": 0, "limit": -1},
+            {"truncated": False, "offset": 0, "next_offset": 1},
+            {"truncated": True, "offset": 0, "limit": 0, "next_offset": 0},
+            {"truncated": True, "offset": 0, "limit": 1},
+            {"truncated": True, "offset": 0, "limit": 1, "next_offset": 2},
+            {"truncated": False, "offset": 0, "unknown": 1},
+        ]
+        for meta in invalid:
+            with self.subTest(meta=meta):
+                envelope = {
+                    "schema_version": "4.0.9",
+                    "data": [{"id": 1}],
+                    "meta": meta,
+                }
+                result = subprocess.CompletedProcess([], 0, json.dumps(envelope), "")
+                with mock.patch.object(
+                    COLLECTOR.subprocess, "run", return_value=result
+                ):
+                    with self.assertRaises(COLLECTOR.FatalCollection) as raised:
+                        COLLECTOR.CommandRunner("bzr").preflight(
+                            "primary", ["bug", "list"]
+                        )
+                self.assertEqual(
+                    raised.exception.limitation, "collection-malformed-output"
+                )
+        for envelope, code, output in (
+            (
+                {
+                    "schema_version": "4.0.9",
+                    "data": {},
+                    "meta": {"truncated": False, "offset": 0},
+                },
+                0,
+                "stdout",
+            ),
+            ({"schema_version": "4.0.9", "data": [], "other": {}}, 0, "stdout"),
+            (
+                {
+                    "schema_version": "4.0.9",
+                    "error": {"type": "http", "exit_code": 5, "message": "x"},
+                    "meta": {},
+                },
+                5,
+                "stderr",
+            ),
+        ):
+            with self.subTest(envelope=envelope):
+                streams = {"stdout": "", "stderr": ""}
+                streams[output] = json.dumps(envelope)
+                result = subprocess.CompletedProcess([], code, **streams)
+                with mock.patch.object(
+                    COLLECTOR.subprocess, "run", return_value=result
+                ):
+                    with self.assertRaises(COLLECTOR.FatalCollection):
+                        COLLECTOR.CommandRunner("bzr").run_json(["bug", "view", "1"])
+
+    def test_search_metadata_false_does_not_change_collector_paging(self):
+        scope = {"kind": "saved-query", "server": "primary", "name": "delivery"}
+        first = list_argv("primary", 5, 0, "query", "run", "delivery")
+        probe = list_argv("primary", 4, 1, "query", "run", "delivery")
+        responses = [
+            ok(first, [{"id": 1}]),
+            ok(probe, []),
+            ok(view_argv("primary", 1), bug(1)),
+        ]
+        for response, limit, offset in ((responses[0], 5, 0), (responses[1], 4, 1)):
+            response["stdout"]["meta"] = {
+                "truncated": False,
+                "limit": limit,
+                "offset": offset,
+            }
+        result, output, log = self.run_collector(
+            policy([scope], max_nodes=4), responses
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(log[:2], [first, probe])
+        self.assertEqual([node["id"] for node in self.parse(output)["nodes"]], [1])
+
     def test_child_runner_disables_tracing_and_preserves_other_environment(self):
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory) / "structured_failure.py"

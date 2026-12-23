@@ -548,3 +548,133 @@ async fn bug_my_order_reaches_server() {
     .await;
     assert!(result.is_ok(), "my with --sort failed: {result:?}");
 }
+
+#[tokio::test]
+async fn my_metadata_keeps_independent_category_cursors() {
+    for all in [false, true] {
+        for format in [
+            OutputFormat::Json,
+            OutputFormat::Ndjson,
+            OutputFormat::Table,
+        ] {
+            let (mock, _tmp, config_path) = setup_isolated_env().await;
+            mount_whoami(&mock).await;
+            for (field, ids) in [
+                ("assigned_to", vec![1, 2, 3]),
+                ("creator", vec![1]),
+                ("cc", vec![1, 4, 5]),
+            ] {
+                let bugs: Vec<_> = ids
+                    .into_iter()
+                    .map(|id| serde_json::json!({"id":id}))
+                    .collect();
+                Mock::given(method("GET"))
+                    .and(path("/rest/bug"))
+                    .and(query_param(field, "dev@test.com"))
+                    .respond_with(
+                        ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs":bugs})),
+                    )
+                    .mount(&mock)
+                    .await;
+            }
+            let action = BugAction::My(crate::cli::MyArgs {
+                all,
+                created: !all,
+                cc: !all,
+                limit: 2,
+                page_args: crate::cli::PageArgs {
+                    offset: Some(7),
+                    paginate: false,
+                },
+                ..Default::default()
+            });
+            let mut io = crate::test_helpers::CapturedIo::new();
+            crate::commands::bug::execute(
+                &action,
+                &crate::commands::runtime::invocation::CommandContext::new(None, format, None)
+                    .with_config_path_override(Some(config_path)),
+                &mut io.writers(),
+            )
+            .await
+            .expect("my succeeds");
+            if format == OutputFormat::Table {
+                assert!(io.out_str().contains("--paginate"));
+                assert!(!io.out_str().contains("--offset"));
+                continue;
+            }
+            let document: serde_json::Value =
+                serde_json::from_str(if format == OutputFormat::Json {
+                    io.out_str()
+                } else {
+                    io.err_str()
+                })
+                .expect("structured result");
+            let meta = if format == OutputFormat::Json {
+                &document["meta"]
+            } else {
+                &document
+            };
+            assert_eq!(meta["truncated"], true);
+            assert!(meta.get("next_offset").is_none() && meta.get("offset").is_none());
+            let categories = &meta["categories"];
+            assert_eq!(
+                categories["created"],
+                serde_json::json!({"truncated":false,"limit":2,"offset":7})
+            );
+            assert_eq!(
+                categories["cc"],
+                serde_json::json!({"truncated":true,"limit":2,"offset":7,"next_offset":9})
+            );
+            assert_eq!(
+                categories.as_object().expect("categories").len(),
+                if all { 3 } else { 2 }
+            );
+            if all {
+                assert_eq!(categories["assigned"], categories["cc"]);
+            }
+            if format == OutputFormat::Ndjson {
+                assert_eq!(document["event"], "truncated");
+                for line in io.out_str().lines() {
+                    let row: serde_json::Value = serde_json::from_str(line).expect("bug row");
+                    assert!(row.get("id").is_some() && row.get("event").is_none());
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn my_metadata_complete_union_has_false_categories_without_cursors() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    mount_whoami(&mock).await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs":[{"id":1}]})),
+        )
+        .mount(&mock)
+        .await;
+    let mut io = crate::test_helpers::CapturedIo::new();
+    crate::commands::bug::execute(
+        &BugAction::My(crate::cli::MyArgs {
+            all: true,
+            limit: 2,
+            ..Default::default()
+        }),
+        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
+            .with_config_path_override(Some(config_path)),
+        &mut io.writers(),
+    )
+    .await
+    .expect("my succeeds");
+    let value: serde_json::Value = serde_json::from_str(io.out_str()).expect("JSON");
+    assert_eq!(value["data"].as_array().expect("rows").len(), 1);
+    assert_eq!(value["meta"]["truncated"], false);
+    for name in ["assigned", "created", "cc"] {
+        assert_eq!(
+            value["meta"]["categories"][name],
+            serde_json::json!({"truncated":false,"limit":2,"offset":0})
+        );
+    }
+    assert!(io.err_str().is_empty());
+}

@@ -4,8 +4,9 @@ use crate::commands::runtime::search::fields::{
     validate_json_field_selection, validate_table_columns, warn_unknown_fields, ColumnSpec,
 };
 use crate::commands::runtime::search::policy::count_search_params;
+use crate::commands::runtime::search::setup::write_bug_page;
 use crate::error::Result;
-use crate::output::resources::bug::write_bugs;
+use crate::output::pagination::{PageMetadata, ResultMetadata};
 use crate::output::resources::query::write_query_saved;
 use crate::output::writers::Writers;
 use crate::types::bug::SearchParams;
@@ -51,7 +52,6 @@ pub(crate) struct SearchExecutionPlan<'a> {
     pub(crate) columns: SearchColumns,
     pub(crate) count: bool,
     pub(crate) paginate: bool,
-    pub(crate) offset: Option<u32>,
     pub(crate) field_preflight: FieldPreflight,
     pub(crate) save: Option<SearchSaveAction>,
 }
@@ -83,14 +83,12 @@ pub(crate) async fn execute(
         w,
     )
     .await?;
-    write_bugs(&page.bugs, spec, format, w.table_width(), w.out, w.err);
-    crate::commands::runtime::search::paging::write_truncation_note(
-        &page,
+    let metadata = ResultMetadata::Search(PageMetadata::new(
+        page.truncated,
         plan.params.limit,
-        plan.offset,
-        format,
-        w,
-    );
+        plan.params.offset,
+    ));
+    write_bug_page(&page, spec, &metadata, format, w);
 
     // Persist the saved query (a fallible local config write) before the
     // terminal `done`: a save failure must surface as `error` with no preceding

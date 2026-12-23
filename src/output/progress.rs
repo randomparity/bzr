@@ -1,16 +1,21 @@
-//! Structured progress events (`--progress ndjson`). Each emit function is a
-//! no-op when the mode is `None`; otherwise it writes one compact JSON line to
-//! the supplied stderr writer. Events are discriminated by the `event` key.
+//! Structured opt-in progress and automatic NDJSON result notices on stderr.
+//! Events are discriminated by `event`; ordinary progress is silent without
+//! its selected mode, while truncated NDJSON results emit their notice automatically.
 
 use std::io::Write;
 
 use serde::Serialize;
 
+use crate::output::pagination::ResultMetadata;
 use crate::types::ProgressFormat;
 
 #[derive(Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 enum ProgressEvent<'a> {
+    Truncated {
+        #[serde(flatten)]
+        metadata: &'a ResultMetadata,
+    },
     Page {
         n: u32,
         fetched: usize,
@@ -89,6 +94,15 @@ pub fn error_event(
             error_type,
             exit_code,
         },
+    );
+}
+
+/// Automatic result notice; unlike opt-in progress this describes omitted rows.
+pub(crate) fn truncated_event(metadata: &ResultMetadata, err: &mut dyn Write) {
+    emit(
+        Some(ProgressFormat::Ndjson),
+        err,
+        &ProgressEvent::Truncated { metadata },
     );
 }
 

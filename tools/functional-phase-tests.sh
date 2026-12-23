@@ -421,6 +421,8 @@ assert_success() { :; }
 assert_failure() { :; }
 assert_exit_code() { :; }
 assert_json() { :; }
+assert_raw_json() { :; }
+assert_stderr_empty() { :; }
 assert_json_exists() { :; }
 assert_json_array_length() { :; }
 assert_count() { :; }

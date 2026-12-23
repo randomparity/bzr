@@ -83,6 +83,16 @@ if assert_success && assert_json '.action' "saved"; then
     run_bzr query run count-bugs --count
     if assert_success && assert_count 2; then test_pass; fi
 fi
+test_begin "query-run-truncation-metadata" "saved query exposes structured continuation"
+run_bzr query run count-bugs --limit 1
+if assert_success && assert_raw_json '.meta.truncated' true &&
+    assert_raw_json '.meta.offset' 0 && assert_raw_json '.meta.next_offset' 1; then test_pass; fi
+
+test_begin "query-run-public-complete-metadata" "credentialless query pagination reports complete"
+run_bzr --server public query run count-bugs --limit 1 --paginate
+if assert_success && assert_json_array_length '.' 2 &&
+    assert_raw_json '.meta.truncated' false && assert_raw_json '.meta | has("next_offset")' false; then test_pass; fi
+
 unset _QCOUNT_MARK
 
 test_begin "query-update-from-url" "query update --from-url"
