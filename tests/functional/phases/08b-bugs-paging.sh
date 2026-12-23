@@ -191,7 +191,11 @@ test_begin "bug-list-truncation-metadata" "list reports observed continuation me
 run_bzr bug list --whiteboard "$_PGMARK" --limit 1 --offset 1
 if assert_success && assert_json_array_length '.' 1 &&
     assert_raw_json '.meta.truncated' true && assert_raw_json '.meta.limit' 1 &&
-    assert_raw_json '.meta.offset' 1 && assert_raw_json '.meta.next_offset' 2; then test_pass; fi
+    assert_raw_json '.meta.offset' 1 && assert_raw_json '.meta.next_offset' 2 &&
+    assert_stderr_contains 'Showing 1 result(s)' &&
+    assert_stderr_contains 'use --paginate from the start for all matches' &&
+    assert_stderr_contains 'remove --offset and any saved or URL offset' &&
+    assert_stderr_contains '--offset 2 for the next page'; then test_pass; fi
 
 test_begin "bug-list-complete-metadata" "complete list reports false without next cursor"
 run_bzr --server public bug list --whiteboard "$_PGMARK" --limit 2 --offset 2

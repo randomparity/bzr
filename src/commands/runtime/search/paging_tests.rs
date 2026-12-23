@@ -416,7 +416,13 @@ fn truncation_note_json_goes_to_stderr() {
         &mut io.writers(),
     );
     assert!(io.out_str().is_empty(), "stdout stays clean JSON");
-    assert!(io.err_str().contains("Showing first 25"));
+    assert!(io.err_str().contains("Showing 25 result(s)"));
+    assert!(io
+        .err_str()
+        .contains("use --paginate from the start for all matches"));
+    assert!(io
+        .err_str()
+        .contains("remove --offset and any saved or URL offset"));
     assert!(
         io.err_str().contains("--offset 75"),
         "next offset = 50 + 25"

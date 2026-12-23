@@ -195,15 +195,20 @@ pub(crate) fn write_truncation_note(
         crate::output::progress::truncated_event(metadata, w.err);
         return;
     }
-    let next = match metadata {
-        ResultMetadata::Search(window) => window.next_offset,
-        ResultMetadata::Categories { .. } | ResultMetadata::Links { .. } => None,
+    let (next, retained_offset) = match metadata {
+        ResultMetadata::Search(window) => (window.next_offset, window.offset > 0),
+        ResultMetadata::Categories { .. } | ResultMetadata::Links { .. } => (None, false),
+    };
+    let paginate = if retained_offset {
+        "use --paginate from the start for all matches (remove --offset and any saved or URL offset)"
+    } else {
+        "use --paginate for all"
     };
     let continuation = next.map_or_else(
-        || "use --paginate for all.".to_string(),
-        |next| format!("use --paginate for all, or --offset {next} for the next page."),
+        || format!("{paginate}."),
+        |next| format!("{paginate}, or --offset {next} for the next page."),
     );
-    let prefix = if next.is_some() {
+    let prefix = if next.is_some() && !retained_offset {
         "Showing first"
     } else {
         "Showing"

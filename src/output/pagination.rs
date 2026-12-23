@@ -9,7 +9,7 @@ pub(crate) struct PageMetadata {
     pub(crate) truncated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     limit: Option<u32>,
-    offset: u32,
+    pub(crate) offset: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next_offset: Option<u32>,
 }

@@ -500,6 +500,12 @@ async fn bug_my_offset_reaches_server() {
     )
     .await;
     assert!(result.is_ok(), "my --offset failed: {result:?}");
+    let envelope: serde_json::Value =
+        serde_json::from_str(io.out_str()).expect("my returns a JSON envelope");
+    assert_eq!(
+        envelope["meta"],
+        serde_json::json!({"truncated": false, "limit": 50, "offset": 5})
+    );
 }
 
 // ---- delete field order from SearchParams in build_base_search_params ----
