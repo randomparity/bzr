@@ -4580,7 +4580,7 @@ run_container_fixture() (
     local fixture_image
     local donor
     local fixture_root fixture_host_dir fixture_source_dir physical_root
-    local donor_owned=0 sidecar_owned=0 fixture_status start_status
+    local donor_owned=0 sidecar_owned=0 fixture_status
     local sidecar
     local sidecar_id
     local collision_error
@@ -4596,6 +4596,7 @@ run_container_fixture() (
     donor="bzr-pybz-fixture-${checkout_id}"
     fixture_root=$(mktemp -d /tmp/bzr-pybz-fixture.XXXXXX)
     trap 'fixture_status=$?
+        if [[ -n $PYBZ_RUNTIME ]]; then sidecar_owned=1; fi
         cleanup_container_fixture "$runtime" "$donor" "$fixture_root" \
             "$donor_owned" "$sidecar_owned" "$fixture_status" || fixture_status=$?
         exit "$fixture_status"' EXIT
@@ -4619,13 +4620,8 @@ run_container_fixture() (
     donor_owned=1
     "$runtime" run -d --name "$donor" "$fixture_image" >/dev/null
     run_failed_sidecar_start_fixture "$runtime" "$donor"
-    if pybz_sidecar_start "$runtime" "$donor"; then
-        sidecar_owned=1
-    else
-        start_status=$?
-        [[ -z $PYBZ_RUNTIME ]] || sidecar_owned=1
-        return "$start_status"
-    fi
+    pybz_sidecar_start "$runtime" "$donor"
+    sidecar_owned=1
 
     sidecar=$(pybz_sidecar_name)
     sidecar_id=$("$runtime" container inspect --format '{{.Id}}' "$sidecar")
