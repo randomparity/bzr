@@ -4227,6 +4227,43 @@ run_fixture_cleanup_checks() (
     done
 )
 
+check_fixture_donor_receipt() {
+    local parent="$1" fixture_path="$2" runtime_log="$3" row label receipt
+    local create_status start_status expected expected_removals status
+    local expected_id
+    expected_id=$(printf '%064d' 1)
+    fixture_runtime() {
+        case "$1:${2:-}" in
+        image:inspect) printf 'fixture-image\n' ;;
+        image:rm) return 0 ;;
+        run:--rm) printf '3.3.0\n' ;;
+        create:--name) printf '%s\n' "$receipt"; return "$create_status" ;;
+        start:*) [[ $2 == "$expected_id" ]] || return 75; return "$start_status" ;;
+        rm:-f) printf '%s\n' "${*: -1}" >>"$runtime_log" ;;
+        *) return 73 ;;
+        esac
+    }
+    for row in "collision $expected_id 73 0 73 0" \
+        "failed-start $expected_id 0 74 74 1" 'invalid-id invalid 0 0 1 0'; do
+        read -r label receipt create_status start_status expected expected_removals <<<"$row"
+        : >"$runtime_log"
+        set +e
+        (set -e; run_container_fixture) >"$parent/$label" 2>&1
+        status=$?
+        set -e
+        assert_equals "$expected" "$status" "$label donor status"
+        assert_equals "$expected_removals" "$(awk 'END {print NR}' "$runtime_log")" \
+            "$label donor removals"
+        [[ ! -e $fixture_path ]]
+        if [[ $expected_removals == 1 ]]; then
+            assert_equals "$expected_id" "$(<"$runtime_log")" "owned donor removal ID"
+        fi
+        if [[ $label == invalid-id ]]; then
+            grep -Fq 'fixture donor creation returned invalid ID' "$parent/$label"
+        fi
+    done
+}
+
 run_fixture_staging_failure_check() (
     local parent fixture_path runtime_log marker status row operation expected
     parent=$(command mktemp -d)
@@ -4285,25 +4322,7 @@ run_fixture_staging_failure_check() (
         [[ -f $marker && ! -e $fixture_path && ! -s $runtime_log ]]
     done
     unset -f cd mkdir cp chmod
-    fixture_runtime() {
-        case "$1:${2:-}" in
-        image:inspect) printf 'fixture-image\n' ;;
-        image:rm|container:inspect) return 0 ;;
-        run:--rm)
-            if [[ $* == *'python -c'* || $* == *'bugzilla --version'* ]]; then
-                printf '3.3.0\n'
-            fi
-            ;;
-        *) printf '%s\n' "$*" >>"$runtime_log"; return 125 ;;
-        esac
-    }
-    set +e
-    (set -e; run_container_fixture) >"$parent/refusal" 2>&1
-    status=$?
-    set -e
-    assert_equals 1 "$status" "foreign donor refusal"
-    grep -Fq 'fixture donor already exists:' "$parent/refusal"
-    [[ ! -e $fixture_path && ! -s $runtime_log ]]
+    check_fixture_donor_receipt "$parent" "$fixture_path" "$runtime_log"
 )
 
 cleanup_container_fixture() {
@@ -4703,11 +4722,19 @@ run_container_image_checks() {
 
 }
 
+create_fixture_donor() {
+    local runtime="$1" name="$2" image="$3" id
+    id=$("$runtime" create --name "$name" "$image") || return
+    if [[ ! $id =~ ^[0-9a-f]{64}$ ]]; then
+        printf 'fixture donor creation returned invalid ID; inspect %s before rerunning\n' \
+            "$name" >&2
+        return 1
+    fi
+    printf '%s\n' "$id"
+}
+
 run_container_fixture() (
-    local runtime
-    local checkout_id
-    local fixture_image
-    local donor
+    local runtime checkout_id fixture_image donor_name donor=''
     local fixture_root fixture_host_dir fixture_source_dir physical_root
     local donor_owned=0 sidecar_owned=0 fixture_status
     local sidecar
@@ -4722,7 +4749,7 @@ run_container_fixture() (
     }
     checkout_id=$(bugzilla_checkout_id)
     fixture_image=$(pybz_image_name)
-    donor="bzr-pybz-fixture-${checkout_id}"
+    donor_name="bzr-pybz-fixture-${checkout_id}"
     fixture_root=$(mktemp -d /tmp/bzr-pybz-fixture.XXXXXX)
     trap 'fixture_status=$?
         if [[ -n $PYBZ_RUNTIME ]]; then sidecar_owned=1; fi
@@ -4742,12 +4769,9 @@ run_container_fixture() (
     run_shared_image_fixture "$runtime"
     run_container_image_checks "$runtime" "$fixture_image" "$fixture_source_dir"
 
-    if "$runtime" container inspect "$donor" >/dev/null 2>&1; then
-        printf 'fixture donor already exists: %s; finish its owner before rerunning\n' "$donor" >&2
-        return 1
-    fi
+    donor=$(create_fixture_donor "$runtime" "$donor_name" "$fixture_image") || return
     donor_owned=1
-    "$runtime" run -d --name "$donor" "$fixture_image" >/dev/null
+    "$runtime" start "$donor" >/dev/null || return
     run_failed_sidecar_start_fixture "$runtime" "$donor"
     pybz_sidecar_start "$runtime" "$donor"
     sidecar_owned=1

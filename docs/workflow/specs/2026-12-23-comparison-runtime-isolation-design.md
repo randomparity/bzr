@@ -95,8 +95,15 @@ guest shares or production sidecar mount change.
 Copy only the five literal asset names from the trusted checkout, with mode0600.
 A failed directory creation or copy returns before a runtime container is started;
 root cleanup is armed immediately with donor and sidecar ownership false. Cleanup
-makes zero runtime calls until fixture acquisition. Refuse an existing donor before
-arming its creation ownership. Sidecar ownership follows the existing PYBZ_RUNTIME
+makes zero runtime calls until fixture acquisition. Create the donor using the
+runtime's atomic name refusal, validate its returned ID, then acquire that ID before
+starting it. Start and cleanup use the acquired ID, so a failed creation cannot grant
+ownership of an existing name and a failed start still cleans up the created donor.
+A small receipt helper owns ID validation; lookup errors are not evidence of absence.
+Controlled collision, invalid-receipt and failed-start checks preserve the original
+status, remove the owned root and prove zero unacquired donor removals. D271 approved
+“Use the returned ID and verify both fixtures”; rerun the full macOS and Linux fixtures.
+Sidecar ownership follows the existing PYBZ_RUNTIME
 acquisition signal after collision refusal, including a failed create. Retain the
 fixture-owned sidecar flag through the intentional collision test, independently
 of its temporary PYBZ_RUNTIME reset. The failed-start helper cleans up only the
@@ -168,7 +175,7 @@ results may be reused only after proving their source inputs and runtime unchang
   runtime configuration. Sidecar writes are confined to its existing exchange tree.
 - **Controls:** initialize comparison selection locally; scope CLI environment in
   a subshell; keep host config outside `/work`; quote physical mount paths; retain
-  sidecar collision checks and ownership-before-create cleanup.
+  sidecar collision checks and its ownership-before-create cleanup.
 - **Out of scope:** a malicious host operator, compromised runtime or filesystem,
   and active replacement of the owned private root; these are outside the trusted
   local fixture deployment. Logging is owned by #1448.
