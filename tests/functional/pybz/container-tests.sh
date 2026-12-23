@@ -4050,22 +4050,160 @@ run_rhbz_externalbugs_fixture() (
     fi
 )
 
-cleanup_container_fixture() {
-    local runtime="$1"
-    local donor="$2"
-    local config_dir="$3"
+run_fixture_cleanup_checks() (
+    local parent case_root runtime_log row label donor_owned sidecar_owned initial
+    local remove_fail root_fail expected expected_calls status
+    parent=$(mktemp -d)
+    trap 'command rm -r -- "$parent"' EXIT
+    runtime_log="$parent/runtime"
+    fixture_runtime() {
+        if [[ $1 == container && $2 == inspect ]]; then
+            printf 'inspect\n' >>"$runtime_log"
+            return 0
+        fi
+        printf 'remove\n' >>"$runtime_log"
+        [[ $remove_fail == 0 ]]
+    }
+    pybz_sidecar_stop() {
+        printf 'sidecar\n' >>"$runtime_log"
+        [[ $remove_fail == 0 ]]
+    }
+    rm() {
+        if [[ ${1:-} == -rf && ${3:-} == "$case_root" && $root_fail == 1 ]]; then
+            command rm "$@"
+            return 7
+        fi
+        command rm "$@"
+    }
+    for row in \
+        'unowned 0 0 0 0 0 0 0' \
+        'primary 0 0 42 0 0 42 0' \
+        'owned 1 1 0 0 0 0 3' \
+        'owned-primary 1 1 42 0 0 42 3' \
+        'cleanup-error 1 1 0 1 0 1 3' \
+        'primary-cleanup 1 1 42 1 0 42 3' \
+        'root-error 0 0 0 0 1 1 0' \
+        'primary-root 0 0 42 0 1 42 0'; do
+        read -r label donor_owned sidecar_owned initial remove_fail root_fail \
+            expected expected_calls <<<"$row"
+        case_root="$parent/$label"
+        mkdir "$case_root"
+        : >"$runtime_log"
+        set +e
+        cleanup_container_fixture fixture_runtime fixture-donor "$case_root" \
+            "$donor_owned" "$sidecar_owned" "$initial"
+        status=$?
+        set -e
+        assert_equals "$expected" "$status" "$label cleanup status"
+        assert_equals "$expected_calls" "$(awk 'END { print NR }' "$runtime_log")" \
+            "$label runtime calls"
+        [[ ! -e $case_root ]]
+    done
+)
 
-    pybz_sidecar_stop "$runtime"
-    if "$runtime" container inspect "$donor" >/dev/null 2>&1; then
-        "$runtime" rm -f "$donor" >/dev/null
+run_fixture_staging_failure_check() (
+    local parent fixture_path runtime_log marker status row operation expected
+    parent=$(command mktemp -d)
+    trap 'command rm -r -- "$parent"' EXIT
+    fixture_path="$parent/fixture root"
+    runtime_log="$parent/runtime"
+    marker="$parent/injected"
+    container_runtime() { printf 'fixture_runtime\n'; }
+    fixture_runtime() {
+        printf '%s\n' "$*" >>"$runtime_log"
+        return 125
+    }
+    mktemp() {
+        if [[ $* == '-d /tmp/bzr-pybz-fixture.XXXXXX' ]]; then
+            command mkdir "$fixture_path"
+            printf '%s\n' "$fixture_path"
+        else
+            command mktemp "$@"
+        fi
+    }
+    cd() {
+        if [[ $operation == resolve && $1 == "$fixture_path" ]]; then
+            : >"$marker"; return 45
+        fi
+        builtin cd "$@"
+    }
+    mkdir() {
+        if [[ $operation == mkdir && $1 == "$fixture_source_dir" ]]; then
+            : >"$marker"; return 44
+        fi
+        command mkdir "$@"
+    }
+    cp() {
+        if [[ $operation == copy && ${2:-} == */'fixture sources/container-env.sh' ]]; then
+            assert_equals 600 "$(file_mode "$fixture_source_dir/lib.sh")" "partial copy mode"
+            : >"$marker"; return 42
+        fi
+        command cp "$@"
+    }
+    chmod() {
+        if [[ $operation == mode && ${2:-} == */'fixture sources/container-env.sh' ]]; then
+            assert_equals 600 "$(file_mode "$fixture_source_dir/lib.sh")" "partial mode"
+            : >"$marker"; return 43
+        fi
+        command chmod "$@"
+    }
+    for row in 'resolve 45' 'mkdir 44' 'copy 42' 'mode 43'; do
+        read -r operation expected <<<"$row"
+        : >"$runtime_log"
+        command rm -f -- "$marker"
+        set +e
+        (set -e; run_container_fixture) >"$parent/output" 2>&1
+        status=$?
+        set -e
+        assert_equals "$expected" "$status" "$operation source staging status"
+        [[ -f $marker && ! -e $fixture_path && ! -s $runtime_log ]]
+    done
+    unset -f cd mkdir cp chmod
+    fixture_runtime() {
+        case "$1:${2:-}" in
+        image:inspect) printf 'fixture-image\n' ;;
+        image:rm|container:inspect) return 0 ;;
+        run:--rm)
+            if [[ $* == *'python -c'* || $* == *'bugzilla --version'* ]]; then
+                printf '3.3.0\n'
+            fi
+            ;;
+        *) printf '%s\n' "$*" >>"$runtime_log"; return 125 ;;
+        esac
+    }
+    set +e
+    (set -e; run_container_fixture) >"$parent/refusal" 2>&1
+    status=$?
+    set -e
+    assert_equals 1 "$status" "foreign donor refusal"
+    [[ ! -e $fixture_path && ! -s $runtime_log ]]
+)
+
+cleanup_container_fixture() {
+    local runtime="$1" donor="$2" config_dir="$3"
+    local donor_owned="$4" sidecar_owned="$5" original_status="$6" cleanup_status=0
+
+    if [[ $sidecar_owned == 1 ]] && ! pybz_sidecar_stop "$runtime"; then
+        cleanup_status=1
     fi
-    rm -rf "$config_dir"
-    return 0
+    if [[ $donor_owned == 1 ]] &&
+        "$runtime" container inspect "$donor" >/dev/null 2>&1; then
+        "$runtime" rm -f "$donor" >/dev/null || cleanup_status=1
+    fi
+    if ! rm -rf -- "$config_dir" || [[ -e $config_dir ]]; then
+        printf 'fixture cleanup failed for owned root %s; remove its residue before rerunning\n' \
+            "$config_dir" >&2
+        cleanup_status=1
+    fi
+    if [[ $original_status -ne 0 ]]; then
+        return "$original_status"
+    fi
+    return "$cleanup_status"
 }
 
 pybz_fixture_source_volume() {
     local runtime="$1"
-    local volume="$PYBZ_DIR/..:/work:ro"
+    local volume="$2:/work:ro"
 
     if [[ $runtime == podman ]]; then
         volume+=',z'
@@ -4074,11 +4212,12 @@ pybz_fixture_source_volume() {
 }
 
 run_pybz_fixture_source_volume_fixture() {
-    local volume="$PYBZ_DIR/..:/work:ro"
+    local source_dir="$PYBZ_DIR/../fixture sources"
+    local volume="$source_dir:/work:ro"
 
-    assert_equals "$volume,z" "$(pybz_fixture_source_volume podman)" \
+    assert_equals "$volume,z" "$(pybz_fixture_source_volume podman "$source_dir")" \
         "Podman fixture source volume"
-    assert_equals "$volume" "$(pybz_fixture_source_volume docker)" \
+    assert_equals "$volume" "$(pybz_fixture_source_volume docker "$source_dir")" \
         "Docker fixture source volume"
     return 0
 }
@@ -4296,7 +4435,13 @@ run_shared_image_fixture() (
 # A container whose command cannot start stays behind in the created state, so
 # the run has to own the sidecar before it creates it.
 run_failed_sidecar_start_fixture() (
-    local real_runtime="$1" donor="$2" sidecar
+    local real_runtime="$1" donor="$2" sidecar status
+    PYBZ_RUNTIME=''
+    trap 'status=$?
+        if [[ -n $PYBZ_RUNTIME ]] && ! pybz_sidecar_stop "$real_runtime"; then
+            [[ $status -ne 0 ]] || status=1
+        fi
+        exit "$status"' EXIT
     sidecar=$(pybz_sidecar_name)
     unstartable_runtime() {
         if [[ $1 == run ]]; then
@@ -4380,44 +4525,38 @@ run_replaced_image_fixture() (
     assert_equals "true $replaced" "$state" "container on a replaced image"
 )
 
-run_container_fixture() (
-    local runtime
-    local checkout_id
-    local fixture_image
-    local donor
-    local fixture_root fixture_host_dir
-    local package_version
-    local cli_version
-    local sidecar
-    local sidecar_id
-    local collision_error
-    local collision_status
-    local replacement_id
+stage_container_fixture_sources() {
+    local destination="$1" file
+    mkdir "$destination" || return
+    for file in lib.sh container-env.sh test-ids.sh tls-proxy.py redhat-shape-proxy.py; do
+        cp "$PYBZ_DIR/../$file" "$destination/$file" || return
+        chmod 600 "$destination/$file" || return
+    done
+}
 
-    runtime=$(container_runtime) || {
-        printf 'no container runtime available\n' >&2
-        return 1
-    }
-    checkout_id=$(bugzilla_checkout_id)
-    fixture_image=$(pybz_image_name)
-    donor="bzr-pybz-fixture-${checkout_id}"
-    fixture_root=$(mktemp -d)
-    trap 'cleanup_container_fixture "$runtime" "$donor" "$fixture_root"' EXIT
-    BZ_VERSION="bz50"
-    mkdir "$fixture_root/physical space"
-    ln -s "$fixture_root/physical space" "$fixture_root/logical space"
-    prepare_container_directories "$fixture_root/logical space"
-
-    pybz_image_ensure "$runtime"
-    run_shared_image_fixture "$runtime"
-    # Exercise the same records with the sidecar's Linux awk as with the host's awk.
-    "$runtime" run --rm --volume "$(pybz_fixture_source_volume "$runtime")" "$fixture_image" bash -euc "
+run_container_image_checks() {
+    local runtime="$1" fixture_image="$2" source_dir="$3" package_version cli_version
+    # shellcheck disable=SC2016 # Expansions belong to the container shell.
+    local readonly_checks='
         source /work/lib.sh
+        shopt -s dotglob nullglob
+        assets=(/work/*)
+        [[ ${#assets[@]} == 5 ]]
+        for asset in lib.sh container-env.sh test-ids.sh tls-proxy.py redhat-shape-proxy.py; do
+            [[ -f /work/$asset && ! -L /work/$asset ]]
+        done
+        if touch /work/readonly-proof 2>/dev/null; then
+            printf "fixture source mount accepted a write\n" >&2
+            exit 1
+        fi'
+    # Exercise the same records with the sidecar's Linux awk as with the host's awk.
+    "$runtime" run --rm --volume "$(pybz_fixture_source_volume "$runtime" "$source_dir")" "$fixture_image" bash -euc "
+        $readonly_checks
         $(declare -f assert_equals run_transport_observation_fixture)
         run_transport_observation_fixture
     "
     # No unrelated listeners can claim a released port in this network namespace.
-    "$runtime" run --rm --network none --volume "$(pybz_fixture_source_volume "$runtime")" \
+    "$runtime" run --rm --network none --volume "$(pybz_fixture_source_volume "$runtime" "$source_dir")" \
         "$fixture_image" bash -euc "
         source /work/lib.sh
         $(declare -f run_controlled_proxy_reuse run_controlled_proxy_rollback)
@@ -4433,12 +4572,60 @@ run_container_fixture() (
         return 1
     fi
 
+}
+
+run_container_fixture() (
+    local runtime
+    local checkout_id
+    local fixture_image
+    local donor
+    local fixture_root fixture_host_dir fixture_source_dir physical_root
+    local donor_owned=0 sidecar_owned=0 fixture_status start_status
+    local sidecar
+    local sidecar_id
+    local collision_error
+    local collision_status
+    local replacement_id
+
+    runtime=$(container_runtime) || {
+        printf 'no container runtime available\n' >&2
+        return 1
+    }
+    checkout_id=$(bugzilla_checkout_id)
+    fixture_image=$(pybz_image_name)
+    donor="bzr-pybz-fixture-${checkout_id}"
+    fixture_root=$(mktemp -d /tmp/bzr-pybz-fixture.XXXXXX)
+    trap 'fixture_status=$?
+        cleanup_container_fixture "$runtime" "$donor" "$fixture_root" \
+            "$donor_owned" "$sidecar_owned" "$fixture_status" || fixture_status=$?
+        exit "$fixture_status"' EXIT
+    physical_root=$(cd "$fixture_root" && pwd -P) || return
+    fixture_root="$physical_root"
+    fixture_source_dir="$fixture_root/fixture sources"
+    stage_container_fixture_sources "$fixture_source_dir" || return
+    BZ_VERSION="bz50"
+    mkdir "$fixture_root/physical space"
+    ln -s "$fixture_root/physical space" "$fixture_root/logical space"
+    prepare_container_directories "$fixture_root/logical space"
+
+    pybz_image_ensure "$runtime"
+    run_shared_image_fixture "$runtime"
+    run_container_image_checks "$runtime" "$fixture_image" "$fixture_source_dir"
+
     if "$runtime" container inspect "$donor" >/dev/null 2>&1; then
-        "$runtime" rm -f "$donor" >/dev/null
+        printf 'fixture donor already exists: %s; finish its owner before rerunning\n' "$donor" >&2
+        return 1
     fi
+    donor_owned=1
     "$runtime" run -d --name "$donor" "$fixture_image" >/dev/null
     run_failed_sidecar_start_fixture "$runtime" "$donor"
-    pybz_sidecar_start "$runtime" "$donor"
+    if pybz_sidecar_start "$runtime" "$donor"; then
+        sidecar_owned=1
+    else
+        start_status=$?
+        [[ -z $PYBZ_RUNTIME ]] || sidecar_owned=1
+        return "$start_status"
+    fi
 
     sidecar=$(pybz_sidecar_name)
     sidecar_id=$("$runtime" container inspect --format '{{.Id}}' "$sidecar")
@@ -4453,6 +4640,7 @@ run_container_fixture() (
         "$("$runtime" container inspect --format '{{.Id}}' "$sidecar")" \
         "running sidecar identity"
     assert_equals '' "$PYBZ_RUNTIME" "running sidecar ownership"
+    assert_equals 1 "$sidecar_owned" "fixture ownership through collision"
     if ! grep -Fq "sidecar is already running: $sidecar" "$collision_error"; then
         printf 'running sidecar collision omitted its actionable diagnostic\n' >&2
         return 1
@@ -4548,5 +4736,7 @@ run_rhbz_core_fixture
 run_rhbz_fields_fixture
 run_rhbz_externalbugs_fixture
 run_pybz_fixture_source_volume_fixture
+run_fixture_cleanup_checks
+run_fixture_staging_failure_check
 run_replaced_image_fixture
 run_container_fixture
