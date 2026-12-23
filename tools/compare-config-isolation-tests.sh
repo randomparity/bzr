@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Exercise both real host entrypoints and resource_init without external services.
+# SC2030/SC2031: the ordinary-launch fixture selects a synthetic binary locally;
+# subsequent runner fixtures deliberately retain the real outer binary.
+# shellcheck disable=SC2030,SC2031
 set -euo pipefail
 
 command -v jq >/dev/null || {
@@ -41,7 +44,8 @@ CHECKSUM_NATIVE=$(
   fixture_tool_path "$provider"
 )
 export FIXTURE_CAPTURE_DIR="$FIXTURES/captures"
-mkdir -p "$FIXTURE_CAPTURE_DIR"
+mkdir -p "$FIXTURE_CAPTURE_DIR/physical temp"
+ln -s "$FIXTURE_CAPTURE_DIR/physical temp" "$FIXTURE_CAPTURE_DIR/logical temp"
 : "${BZR_BIN:?Run via make test-one T=comparison_runners_isolate_inherited_config}"
 ln -s "$BZR_BIN" "$FIXTURES/selected\binary"
 BZR_BIN="$FIXTURES/selected\binary"
@@ -50,6 +54,38 @@ export CALLER_EXPECTED="$FIXTURES/expected.toml"
 printf '# Caller sentinel: preserve exact bytes.\n[servers.caller]\nurl = "http://caller.invalid"\n' \
   >"$CALLER_CONFIG"
 cp "$CALLER_CONFIG" "$CALLER_EXPECTED"
+
+# Ordinary launches must not adopt an inherited comparison selector.
+cat >"$FIXTURES/environment-binary" <<'ENV_BINARY'
+#!/bin/bash
+jq -n --arg xdg "${XDG_CONFIG_HOME-unset}" --arg config "${BZR_CONFIG-unset}" \
+    '{xdg:$xdg,config:$config}'
+ENV_BINARY
+chmod +x "$FIXTURES/environment-binary"
+check_ordinary_environment() (
+  local BZR_BIN
+  for state in unset empty value; do
+    case "$state" in
+    unset) unset XDG_CONFIG_HOME BZR_CONFIG ;;
+    empty) export XDG_CONFIG_HOME='' BZR_CONFIG='' ;;
+    value) export XDG_CONFIG_HOME=/fixture-xdg BZR_CONFIG=/fixture-config ;;
+    esac
+    expected_xdg=${XDG_CONFIG_HOME-unset}
+    expected_config=${BZR_CONFIG-unset}
+    export BZR_HOST_CONFIG_DIR=/inherited-comparison-selector
+    # shellcheck disable=SC1091 # Real library is exercised in an isolated fixture.
+    source "$ROOT/tests/functional/lib.sh"
+    BZR_BIN="$FIXTURES/environment-binary"
+    for launch in run_bzr run_bzr_raw; do
+      "$launch"
+      [[ $BZR_EXIT == 0 ]]
+      jq -e --arg xdg "$expected_xdg" --arg config "$expected_config" \
+        '.xdg == $xdg and .config == $config' "$BZR_STDOUT" >/dev/null
+    done
+    _cleanup_tmpfiles
+  done
+)
+check_ordinary_environment
 
 RUNNER="$FIXTURES/checkout/tests/functional"
 mkdir -p "$RUNNER/compare/rhbz" "$RUNNER/pybz"
@@ -61,6 +97,28 @@ done
 cp "$ROOT/tests/functional/compare/python-bugzilla-adapter.py" "$RUNNER/compare/"
 # Keep real config writes and CLI execution; replace container/proxy boundaries only.
 cat >>"$RUNNER/lib.sh" <<'LIB'
+# Remember only fixture input state, before runner directory setup.
+export FIXTURE_RUNTIME_HOME="${HOME-}" FIXTURE_RUNTIME_HOME_SET="${HOME+x}"
+export FIXTURE_RUNTIME_XDG="${XDG_CONFIG_HOME-}" FIXTURE_RUNTIME_XDG_SET="${XDG_CONFIG_HOME+x}"
+export FIXTURE_RUNTIME_CONFIG="${BZR_CONFIG-}" FIXTURE_RUNTIME_CONFIG_SET="${BZR_CONFIG+x}"
+fixture_runtime_check() {
+    [[ ${HOME+x} == "$FIXTURE_RUNTIME_HOME_SET" && ${HOME-} == "$FIXTURE_RUNTIME_HOME" &&
+        ${XDG_CONFIG_HOME+x} == "$FIXTURE_RUNTIME_XDG_SET" && ${XDG_CONFIG_HOME-} == "$FIXTURE_RUNTIME_XDG" &&
+        ${BZR_CONFIG+x} == "$FIXTURE_RUNTIME_CONFIG_SET" && ${BZR_CONFIG-} == "$FIXTURE_RUNTIME_CONFIG" ]] || {
+        echo 'comparison changed the runtime environment' >&2
+        return 1
+    }
+}
+export -f fixture_runtime_check
+export FUNC_HOME_ORIG_SET=x FUNC_HOME_ORIG=/stale-home
+export FUNC_XDG_ORIG_SET=x FUNC_XDG_ORIG=/stale-xdg
+mktemp() {
+    case "$*" in
+    '-d /tmp/bzr-compare-config.XXXXXX'|'-d /tmp/bzr-rhbz-compare-config.XXXXXX'|'-d /tmp/bzr-compare-pair.XXXXXX')
+        command mktemp -d "$FIXTURE_CAPTURE_DIR/logical temp/root.XXXXXX" ;;
+    *) command mktemp "$@" ;;
+    esac
+}
 # Rehome real CLI captures so the outer fixture owns cleanup on every exit.
 _cleanup_tmpfiles
 BZR_STDOUT="$FIXTURE_CAPTURE_DIR/stdout"
@@ -101,16 +159,18 @@ LIB
 # compare-lib.sh is sourced after lib.sh, so its stubs must follow its definitions.
 cat >>"$RUNNER/compare-lib.sh" <<'COMPARE_LIB'
 pybz_sidecar_start() {
+    fixture_runtime_check || return 1
     [[ ${FIXTURE_FOREIGN_SIDECAR:-0} == 0 ]] || return 1
     PYBZ_RUNTIME=unused-container-runtime
 }
-pybz_sidecar_stop() { return "${FIXTURE_CLEANUP_FAILURE:-0}"; }
+pybz_sidecar_stop() { fixture_runtime_check || return 1; return "${FIXTURE_CLEANUP_FAILURE:-0}"; }
 pybz_stage_proxy() { :; }
 resource_membership_cleanup() { :; }
 COMPARE_LIB
 # Record each container stop with the runtime configuration it was given.
 cat >"$RUNNER/setup-bugzilla.sh" <<'LIFECYCLE'
 #!/bin/bash
+fixture_runtime_check || exit 1
 printf '%s %s %s\n' "$BZR_BZ_VERSION" "$1" "${XDG_CONFIG_HOME-unset}" \
   >>"$FIXTURE_CAPTURE_DIR/lifecycle"
 exit "${FIXTURE_STOP_FAILURE:-0}"
@@ -123,6 +183,7 @@ ln -s "$(python3 -c 'import sys; print(sys.executable)')" "$FIXTURES/bin/python3
 cat >"$FIXTURES/bin/unused-container-runtime" <<'RUNTIME'
 #!/usr/bin/env bash
 set -euo pipefail
+fixture_runtime_check
 # The sidecar receives executable bytes and the probe on stdin, never a host path.
 if [[ ${1:-} == exec && ${2:-} == -i && ${4:-} == sh ]]; then
   cat >"$FIXTURE_CAPTURE_DIR/sidecar-bzr"
@@ -182,25 +243,35 @@ cmp "$CALLER_CONFIG" "$CALLER_EXPECTED" || {
     echo 'inherited BZR_CONFIG caller sentinel was changed by resource_init' >&2
     exit 1
 }
-if [[ $XDG_CONFIG_HOME == "$FUNC_CONFIG_DIR" || $XDG_CONFIG_HOME == "$FUNC_CONFIG_DIR/"* ]]; then
+printf 'SELECT 1;\n' >"$COMPARE_EXCHANGE_DIR/runtime.sql"
+run_bugzilla_sql_file "$COMPARE_EXCHANGE_DIR/runtime.sql" >/dev/null
+if [[ -n ${_pair_stage:-} ]]; then
+    [[ $_pair_stage == "$(cd "$_pair_stage" && pwd -P)" ]] || exit 1
+fi
+physical=$(cd "$COMPARE_ROOT" && pwd -P)
+[[ $BZR_HOST_CONFIG_DIR == "$physical/host" && $FUNC_CONFIG_DIR == "$physical/work" &&
+    $COMPARE_EXCHANGE_DIR == "$physical/work/compare" ]] || exit 1
+if [[ $BZR_HOST_CONFIG_DIR == "$FUNC_CONFIG_DIR" || $BZR_HOST_CONFIG_DIR == "$FUNC_CONFIG_DIR/"* ]]; then
     echo 'host config is inside the sidecar mount' >&2
     exit 1
 fi
-[[ -f "$XDG_CONFIG_HOME/bzr/config.toml" ]] || {
+[[ -f "$BZR_HOST_CONFIG_DIR/bzr/config.toml" ]] || {
     echo 'resource_init did not create the harness config' >&2
     exit 1
 }
-run_bzr --config "$XDG_CONFIG_HOME/bzr/config.toml" config show
+run_bzr_raw --json config show
 assert_success && assert_json '.servers["compare-resource"].url' "$BZ_URL" || exit 1
-cp "$XDG_CONFIG_HOME/bzr/config.toml" "$XDG_CONFIG_HOME/harness-before.toml"
-explicit_config="$XDG_CONFIG_HOME/explicit config.toml"
+run_bzr --config "$BZR_HOST_CONFIG_DIR/bzr/config.toml" config show
+assert_success && assert_json '.servers["compare-resource"].url' "$BZ_URL" || exit 1
+cp "$BZR_HOST_CONFIG_DIR/bzr/config.toml" "$BZR_HOST_CONFIG_DIR/harness-before.toml"
+explicit_config="$BZR_HOST_CONFIG_DIR/explicit config.toml"
 run_bzr --config "$explicit_config" config set-server explicit --url "$BZ_URL"
 assert_success || exit 1
 [[ -f "$explicit_config" ]] || {
     echo 'explicit --config did not create the requested disposable file' >&2
     exit 1
 }
-cmp "$XDG_CONFIG_HOME/bzr/config.toml" "$XDG_CONFIG_HOME/harness-before.toml"
+cmp "$BZR_HOST_CONFIG_DIR/bzr/config.toml" "$BZR_HOST_CONFIG_DIR/harness-before.toml"
 run_bzr --config "$explicit_config" config show
 assert_success && assert_json '.servers.explicit.url' "$BZ_URL" || exit 1
 cmp "$CALLER_CONFIG" "$CALLER_EXPECTED"

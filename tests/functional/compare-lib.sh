@@ -110,11 +110,14 @@ pybz_sidecar_running() {
 }
 
 comparison_directories() {
-    FUNC_CONFIG_DIR="$1/work"
+    local root
+    mkdir -p "$1/host" "$1/work/compare" || return 1
+    root=$(cd "$1" && pwd -P) || return 1
+    # shellcheck disable=SC2034 # Read by lib.sh host CLI invocation and auth fixtures.
+    BZR_HOST_CONFIG_DIR="$root/host"
+    FUNC_CONFIG_DIR="$root/work"
     COMPARE_EXCHANGE_DIR="$FUNC_CONFIG_DIR/compare"
-    export XDG_CONFIG_HOME="$1/host"
-    unset BZR_CONFIG
-    mkdir -p "$XDG_CONFIG_HOME" "$COMPARE_EXCHANGE_DIR"
+    unset FUNC_HOME_ORIG_SET FUNC_XDG_ORIG_SET
 }
 
 pybz_sidecar_start() {

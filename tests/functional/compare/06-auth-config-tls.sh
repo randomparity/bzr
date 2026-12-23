@@ -302,7 +302,7 @@ r11_bzr_token_control() {
             "$BZ_URL/rest/login" | jq --raw-output '.token // empty'
     ) || return 1
     [[ -n $token ]] || return 1
-    config_file="$XDG_CONFIG_HOME/bzr/config.toml"
+    config_file="$BZR_HOST_CONFIG_DIR/bzr/config.toml"
     printf '\n[servers.r11-token]\nurl = "%s"\nemail = "%s"\ntoken = "%s"\n' \
         "$BZ_URL" "$COMPARE_ADMIN_EMAIL" "$token" >>"$config_file"
     run_bzr --server r11-token whoami

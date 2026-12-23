@@ -1298,7 +1298,7 @@ run_sidecar_stop_failure_fixture() (
 )
 
 check_host_login_fixture() (
-    local file host_config="$XDG_CONFIG_HOME/bzr/config.toml"
+    local file host_config="$BZR_HOST_CONFIG_DIR/bzr/config.toml"
     grep -Fxq 'token = "fixture-token"' "$host_config"
     shopt -s dotglob nullglob
     for file in "$COMPARE_EXCHANGE_DIR"/*; do
@@ -1338,7 +1338,7 @@ run_auth_config_tls_phase_fixture() (
     BZ_URL=http://127.0.0.1:8080
     BZR_STDOUT="$fixture_root/bzr.stdout" BZR_STDERR="$fixture_root/bzr.stderr"
     BZR_STDOUT_RAW="$fixture_root/bzr.stdout.raw"
-    mkdir -p "$XDG_CONFIG_HOME/bzr"
+    mkdir -p "$BZR_HOST_CONFIG_DIR/bzr"
     r11_api_key_control() { return 0; }
     r11_login_control() { return 0; }
     r11_cached_control() { [[ ${R11_FIXTURE_CACHED_FAIL:-0} -eq 0 ]]; }
@@ -1740,8 +1740,9 @@ run_adapter_staging_cleanup_fixture() (
         printf '%s\n' "$path"
     }
     cp() {
-        if [[ ${2:-} == "$residue/work/compare/python-bugzilla-adapter.py" ]]; then
-            return 1
+        if [[ ${2:-} == "$COMPARE_EXCHANGE_DIR/python-bugzilla-adapter.py" ]]; then
+            : >"$fixture_root/injected"
+            return 42
         fi
         command cp "$@"
     }
@@ -1755,7 +1756,8 @@ run_adapter_staging_cleanup_fixture() (
     )
     status=$?
     set -e
-    assert_equals 1 "$status" "adapter staging failure status"
+    assert_equals 42 "$status" "adapter staging failure status"
+    [[ -f $fixture_root/injected ]]
     if [[ -e $residue ]]; then
         printf 'adapter staging failure left exchange residue: %s\n' "$residue" >&2
         return 1
@@ -4246,10 +4248,8 @@ PYPROBE
 )
 
 prepare_container_directories() {
-    # Podman needs the caller’s XDG settings to find its machine connection.
-    local XDG_CONFIG_HOME BZR_CONFIG
     comparison_directories "$1"
-    fixture_host_dir="$XDG_CONFIG_HOME"
+    fixture_host_dir="$BZR_HOST_CONFIG_DIR"
 }
 
 run_mount_fixture() {
@@ -4281,7 +4281,7 @@ run_shared_image_fixture() (
     cp "$PYBZ_DIR/Containerfile" "$root/pybz/"
     SCRIPT_DIR="$root"
     assert_equals "$image" "$(pybz_image_name)" "image shared by identical inputs"
-    printf '# different input\n' >>"$root/pybz/Containerfile"
+    printf '# different input %s\n' "${root##*/}" >>"$root/pybz/Containerfile"
     other=$(pybz_image_name)
     if [[ $other == "$image" ]]; then
         printf 'different image inputs share a tag\n' >&2
@@ -4404,7 +4404,9 @@ run_container_fixture() (
     fixture_root=$(mktemp -d)
     trap 'cleanup_container_fixture "$runtime" "$donor" "$fixture_root"' EXIT
     BZ_VERSION="bz50"
-    prepare_container_directories "$fixture_root"
+    mkdir "$fixture_root/physical space"
+    ln -s "$fixture_root/physical space" "$fixture_root/logical space"
+    prepare_container_directories "$fixture_root/logical space"
 
     pybz_image_ensure "$runtime"
     run_shared_image_fixture "$runtime"
@@ -4485,8 +4487,12 @@ run_container_environment_fixture() (
     local root fixture_host_dir
     root=$(mktemp -d)
     trap 'rm -r "$root"' EXIT
+    mkdir "$root/physical space"
+    ln -s "$root/physical space" "$root/logical space"
     check_build_environment() {
-        prepare_container_directories "$root"
+        prepare_container_directories "$root/logical space"
+        assert_equals "$(cd "$root/physical space" && pwd -P)/work" \
+            "$FUNC_CONFIG_DIR" "physical exchange parent"
         local observed
         observed=$(
             bash -eu <<'ENV'
@@ -4514,7 +4520,17 @@ run_lifecycle_assert_helpers_fixture
 run_saved_search_seed_fixture
 run_lifecycle_phase_fixture
 run_api_key_identity_request_fixture
-run_auth_config_tls_phase_fixture
+(unset XDG_CONFIG_HOME; run_auth_config_tls_phase_fixture)
+(
+    caller_root=$(mktemp -d)
+    trap 'rm -r "$caller_root"' EXIT
+    mkdir "$caller_root/bzr"
+    printf 'caller-only\n' >"$caller_root/bzr/config.toml"
+    cp "$caller_root/bzr/config.toml" "$caller_root/expected"
+    export XDG_CONFIG_HOME="$caller_root"
+    run_auth_config_tls_phase_fixture
+    cmp "$caller_root/expected" "$caller_root/bzr/config.toml"
+)
 run_parity_report_fixture
 run_sidecar_stop_failure_fixture
 run_namespace_proxy_helper_fixture

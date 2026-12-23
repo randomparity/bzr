@@ -11,11 +11,6 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 source "$SCRIPT_DIR/lib.sh"
 source "$SCRIPT_DIR/compare-lib.sh"
 
-# comparison_directories isolates XDG_CONFIG_HOME; the runtime needs the caller's.
-FUNC_XDG_ORIG="${XDG_CONFIG_HOME:-}"
-FUNC_HOME_ORIG="${HOME:-}"
-FUNC_XDG_ORIG_SET="${XDG_CONFIG_HOME+x}"
-FUNC_HOME_ORIG_SET="${HOME+x}"
 # cleanup deletes these directories, so never take their names from the caller.
 COMPARE_ROOT=""
 _compare_private_stage=""
@@ -26,12 +21,12 @@ reclaim_bugzilla() {
     local owned="$1" runtime
     [[ -z ${BZR_FUNC_KEEP:-} ]] || return 0
     if [[ -z $owned ]] && runtime=$(container_runtime) &&
-        with_runtime_environment pybz_sidecar_running "$runtime"; then
+        pybz_sidecar_running "$runtime"; then
         echo "Leaving the Bugzilla container: another comparison's sidecar is running." >&2
         return 0
     fi
     BZR_BZ_VERSION="$BZ_VERSION" \
-        with_runtime_environment "$SCRIPT_DIR/setup-bugzilla.sh" stop
+        "$SCRIPT_DIR/setup-bugzilla.sh" stop
 }
 
 cleanup() {
@@ -168,6 +163,7 @@ else
     _compare_private_stage=$(mktemp -d /tmp/bzr-compare-pair.XXXXXX)
     _pair_stage=$_compare_private_stage
 fi
+_pair_stage=$(cd "$_pair_stage" && pwd -P)
 _compare_sidecar=$(pybz_sidecar_name)
 if ! python3 "$SCRIPT_DIR/pybz/comparison_artifacts.py" "$_compare_runtime" "$_compare_sidecar" \
     "$_pair_stage" "$BZR_BIN"; then
