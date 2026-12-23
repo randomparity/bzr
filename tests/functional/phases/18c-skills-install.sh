@@ -47,7 +47,7 @@ HOME="$_SK_LIST_ROOT/missing-home" XDG_CONFIG_HOME="$_SK_LIST_ROOT/missing-home"
   run_bzr --config "$_SK_LIST_CONFIG" --server-url http://127.0.0.1:9 skills list
 if assert_success && assert_stderr_empty &&
   assert_raw_json '.schema_version' "4.0.11" &&
-  python3 - "$REPO_ROOT/content/skills" "$BZR_STDOUT" <<'INVENTORY'
+  python3 -I - "$REPO_ROOT/content/skills" "$BZR_STDOUT" <<'INVENTORY'
 import hashlib
 import json
 from pathlib import Path
@@ -55,7 +55,7 @@ import struct
 import sys
 
 root = Path(sys.argv[1])
-records = json.loads(Path(sys.argv[2]).read_text())
+records = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
 names = sorted(path.name for path in root.iterdir() if (path / "SKILL.md").is_file())
 assert [record["name"] for record in records] == names
 for record in records:
@@ -69,11 +69,11 @@ for record in records:
         if (not path.is_file() or "__pycache__" in parts[:-1]
                 or (len(parts) > 2 and parts[1] == "tests") or path.name.endswith(".pyc")):
             continue
-        for value in (relative.as_posix().encode(), path.read_bytes()):
+        for value in (relative.as_posix().encode("utf-8"), path.read_bytes()):
             framed.extend(struct.pack(">Q", len(value)))
             framed.extend(value)
     assert record["sha256"] == hashlib.sha256(framed).hexdigest(), record["name"]
-    frontmatter = (root / record["name"] / "SKILL.md").read_text().split("---", 2)[1]
+    frontmatter = (root / record["name"] / "SKILL.md").read_text(encoding="utf-8").split("---", 2)[1]
     descriptions = [line[len("description: "):] for line in frontmatter.splitlines()
                     if line.startswith("description: ")]
     assert descriptions == [record["description"]]
