@@ -779,15 +779,17 @@ pub(crate) enum Commands {
         name: Option<String>,
     },
 
-    /// Install bzr's bundled agent skills for a named coding agent.
+    /// List or install bzr's bundled agent skills.
     ///
     /// The bundled skills teach supported coding agents how to work with bzr.
-    /// Choose exactly one destination scope: `--global` installs into your
+    /// `list` shows bundled metadata and hashes without resolving installation roots.
+    /// For `install`, choose exactly one destination scope. `--global` installs into your
     /// agent-wide skills directory, while `--project <PATH>` installs beneath
     /// an existing project directory. The command never guesses a scope.
     ///
     /// Examples:
     ///
+    ///   bzr --json skills list
     ///   bzr skills install --agent codex --global
     ///   bzr skills install --agent all --project .
     ///

@@ -70,3 +70,17 @@ fn skills_install_rejects_global_and_project_together() {
     };
     assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
 }
+
+#[test]
+fn skills_list_accepts_no_scope_and_rejects_inspection_arguments() {
+    assert!(Cli::try_parse_from(["bzr", "skills", "list"]).is_ok());
+    for arguments in [
+        vec!["--global"],
+        vec!["--project", "."],
+        vec!["--agent", "codex"],
+    ] {
+        let mut command = vec!["bzr", "skills", "list"];
+        command.extend(arguments);
+        assert!(Cli::try_parse_from(command).is_err());
+    }
+}

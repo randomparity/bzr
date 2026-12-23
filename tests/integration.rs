@@ -4559,3 +4559,68 @@ fn component_update_json_cli_file_and_stdin_contracts() {
         }
     }
 }
+
+#[tokio::test]
+async fn skills_list_binary_is_offline_and_preserves_isolated_roots() {
+    let temporary = tempfile::TempDir::new().unwrap();
+    let config = temporary.path().join("malformed.toml");
+    let malformed = b"not = [valid toml\n";
+    std::fs::write(&config, malformed).unwrap();
+    let home = temporary.path().join("absent-home");
+    let mut expected = None;
+    for format in ["json", "ndjson", "table"] {
+        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"));
+        command
+            .env_clear()
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .env("XDG_CONFIG_HOME", &home)
+            .env("BZR_CONFIG", &config)
+            .current_dir(temporary.path())
+            .args([
+                "--server-url",
+                "http://127.0.0.1:9",
+                "--output",
+                format,
+                "skills",
+                "list",
+            ]);
+        if let Some(profile_file) = std::env::var_os("LLVM_PROFILE_FILE") {
+            command.env("LLVM_PROFILE_FILE", profile_file);
+        }
+        let output = command.output().await.unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.stderr.is_empty());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        if format == "json" {
+            let value: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+            assert_eq!(value["schema_version"], bzr::output::SCHEMA_VERSION);
+            let records = value["data"].as_array().unwrap();
+            assert!(!records.is_empty());
+            for record in records {
+                assert_eq!(record.as_object().unwrap().len(), 5);
+                assert!(!record["description"].as_str().unwrap().is_empty());
+                assert_eq!(record["source_version"], env!("CARGO_PKG_VERSION"));
+            }
+            expected = Some(value["data"].clone());
+        } else if format == "ndjson" {
+            let records: Vec<serde_json::Value> = stdout
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            assert_eq!(
+                serde_json::to_value(records).unwrap(),
+                expected.clone().unwrap()
+            );
+        } else {
+            assert!(stdout.contains("SHA-256") && stdout.contains("bzr-reference"));
+        }
+        assert_eq!(std::fs::read(&config).unwrap(), malformed);
+        assert!(!home.exists());
+        assert_eq!(std::fs::read_dir(temporary.path()).unwrap().count(), 1);
+    }
+}
