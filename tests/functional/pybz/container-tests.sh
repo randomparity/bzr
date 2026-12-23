@@ -1322,6 +1322,109 @@ check_host_login_fixture() (
     fi
 )
 
+check_auth_request_removal_failures() {
+    local fixture_root="$1" result_case expected observed malformed_status=0
+    printf 'not-json\n' >"$fixture_root/malformed"
+    jq -e true "$fixture_root/malformed" >/dev/null 2>"$fixture_root/parser-error" ||
+        malformed_status=$?
+    [[ $malformed_status -gt 1 ]]
+    for result_case in '0 1 1' "1 0 $malformed_status" "1 1 $malformed_status"; do
+        read -r adapter_bad removal_fail expected <<<"$result_case"
+        observed=0
+        r11_auth_control login true 2>"$fixture_root/error" || observed=$?
+        assert_equals "$expected" "$observed" "auth cleanup status"
+        if [[ $removal_fail == 1 ]]; then
+            [[ -f $mock_input ]]
+            command rm "$mock_input"
+        else
+            [[ ! -e $mock_input ]]
+        fi
+    done
+}
+
+check_auth_request_write_failures() {
+    local fixture_root="$1" input observed
+    adapter_bad=0 removal_fail=0 temp_fail=1 observed=0
+    r11_write_auth_request invalid >"$fixture_root/path" || observed=$?
+    assert_equals 2 "$observed" "invalid auth operation before allocation"
+    observed=0
+    r11_write_auth_request login >"$fixture_root/path" || observed=$?
+    assert_equals 43 "$observed" "auth input allocation failure"
+    temp_fail=0 writer_fail=1 observed=0
+    r11_write_auth_request login >"$fixture_root/path" || observed=$?
+    assert_equals 42 "$observed" "partial auth writer status"
+    [[ -f $fixture_root/writer-hit ]]
+    for input in "$COMPARE_EXCHANGE_DIR"/r11-login.input.*; do [[ ! -e $input ]]; done
+}
+
+run_auth_request_files_fixture() (
+    local fixture_root input attempt names mock_input='' adapter_bad=0 removal_fail=0
+    local before writer_fail=0 temp_fail=0
+    fixture_root=$(mktemp -d)
+    trap 'command rm -r -- "$fixture_root"' EXIT
+    comparison_directories "$fixture_root"
+    names="$fixture_root/names"
+    : >"$names"
+    COMPARE_ADMIN_EMAIL=fixture@test.invalid COMPARE_ADMIN_PASSWORD=fixture-password
+    sed '/^test_begin /,$d' "$PYBZ_DIR/../compare/06-auth-config-tls.sh" \
+        >"$fixture_root/auth-helpers.sh"
+    # shellcheck disable=SC1091 # Load actual helpers without executing phase cases.
+    source "$fixture_root/auth-helpers.sh"
+    run_pybz_adapter() {
+        local output="$COMPARE_EXCHANGE_DIR/${3##*/}"
+        mock_input="$COMPARE_EXCHANGE_DIR/${2##*/}"
+        BZR_EXIT=9
+        printf '%s\n' "${2##*/}" >>"$names"
+        assert_equals 600 "$(file_mode "$mock_input")" "auth request mode" || return
+        jq -e --arg operation "$1" '
+            . == ({url:"http://127.0.0.1",username:"fixture@test.invalid"} +
+                (if $operation == "login" then
+                    {password:"fixture-password",restrict_login:true} else {} end))' \
+            "$mock_input" >/dev/null || return
+        if [[ $adapter_bad == 1 ]]; then
+            printf 'not-json\n' >"$output"
+        else
+            printf '%s\n' '{"transport":"REST","result":{"authenticated":true,"cache_used":true}}' \
+                >"$output"
+        fi
+        BZR_EXIT=0
+    }
+    rm() {
+        local path="${*: -1}"
+        if [[ $removal_fail == 1 && $path == "$mock_input" ]]; then return 44; fi
+        command rm "$@"
+    }
+    mktemp() {
+        [[ $temp_fail == 0 ]] || return 43
+        command mktemp "$@"
+    }
+    printf() {
+        if [[ $writer_fail == 1 && $1 == '{"url":'* ]]; then
+            builtin printf 'partial'
+            builtin printf 'hit\n' >"$fixture_root/writer-hit"
+            return 42
+        fi
+        # shellcheck disable=SC2059 # Forward the intercepted printf argv unchanged.
+        builtin printf "$@"
+    }
+    for attempt in 1 2 3; do
+        r11_auth_control login true
+        [[ ! -e $mock_input ]]
+    done
+    assert_equals 3 "$(sort -u "$names" | awk 'END {print NR}')" "distinct auth inputs"
+    input=$(mktemp "$COMPARE_EXCHANGE_DIR/r11-login.input.XXXXXX")
+    before=$(wc -l <"$names")
+    if r11_cached_control; then
+        printf 'cached login accepted a leftover input\n' >&2
+        return 1
+    fi
+    assert_equals "$before" "$(wc -l <"$names")" "cached guard adapter calls"
+    command rm "$input"
+    r11_cached_control
+    check_auth_request_removal_failures "$fixture_root"
+    check_auth_request_write_failures "$fixture_root"
+)
+
 run_auth_config_tls_phase_fixture() (
     local phase="$PYBZ_DIR/../compare/06-auth-config-tls.sh" fixture_root fixture_output
     fixture_root=$(mktemp -d)
@@ -2168,6 +2271,29 @@ assert_adapter_rejection() {
         return 1
     fi
 }
+
+run_auth_request_mount_fixture() (
+    local runtime="$1" sidecar="$2" fixture_root="$3" operation input
+    sed '/^test_begin /,$d' "$PYBZ_DIR/../compare/06-auth-config-tls.sh" \
+        >"$fixture_root/auth-helpers.sh"
+    # shellcheck disable=SC1091 # Actual host writer; helper file is outside all mounts.
+    source "$fixture_root/auth-helpers.sh"
+    COMPARE_ADMIN_EMAIL=fixture@test.invalid COMPARE_ADMIN_PASSWORD=fixture-password
+    for operation in login cached_auth logout login cached_auth logout login cached_auth logout; do
+        input=$(r11_write_auth_request "$operation")
+        "$runtime" exec "$sidecar" python -c '
+import pathlib, runpy, sys
+module = runpy.run_path("/work/compare/python-bugzilla-adapter.py")
+request = module["_load_request"](pathlib.Path(sys.argv[1]))
+expected = {"url":"http://127.0.0.1", "username":"fixture@test.invalid"}
+if sys.argv[2] == "login":
+    expected.update(password="fixture-password", restrict_login=True)
+assert request == expected
+' "/work/compare/${input##*/}" "$operation"
+        rm -f -- "$input"
+        [[ ! -e $input ]]
+    done
+)
 
 run_adapter_fixture() {
     local runtime="$1"
@@ -4662,6 +4788,7 @@ run_container_fixture() (
 
     run_mount_fixture "$runtime" "$sidecar" "$fixture_host_dir"
     run_adapter_fixture "$runtime" "$sidecar" "$FUNC_CONFIG_DIR"
+    run_auth_request_mount_fixture "$runtime" "$sidecar" "$fixture_root"
     pybz_auth_cache_clear
     # shellcheck disable=SC2016 # HOME expands in the sidecar shell.
     "$runtime" exec "$sidecar" sh -c \
@@ -4707,6 +4834,7 @@ run_lifecycle_assert_helpers_fixture
 run_saved_search_seed_fixture
 run_lifecycle_phase_fixture
 run_api_key_identity_request_fixture
+run_auth_request_files_fixture
 (unset XDG_CONFIG_HOME; run_auth_config_tls_phase_fixture)
 (
     caller_root=$(mktemp -d)
