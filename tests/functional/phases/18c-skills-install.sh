@@ -1,6 +1,6 @@
 # 18c-skills-install
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
-# orchestrator preamble. Exercises the offline bundled-skill installer.
+# orchestrator preamble. Exercises bundled inventory and offline installation.
 # shellcheck shell=bash
 
 echo "── Phase 18c: Bundled skill installation ────────────────"
@@ -33,6 +33,91 @@ SKILLS_EXPECTED=(
   bzr-triage-bug
   bzr-weekly-status
 )
+
+# The inventory path is credentialless and has no installation scope.
+_SK_LIST_ROOT="$FUNC_CONFIG_DIR/skills-list-offline"
+_SK_LIST_CONFIG="$_SK_LIST_ROOT/config.toml"
+_SK_LIST_EXPECTED="$FUNC_CONFIG_DIR/skills-list-expected.json"
+mkdir "$_SK_LIST_ROOT"
+printf 'not = [valid toml\n' >"$_SK_LIST_CONFIG"
+cp "$_SK_LIST_CONFIG" "$FUNC_CONFIG_DIR/skills-list-config-before"
+
+test_begin "skills-list-offline-json-matches-embedded-payload" "skills list hashes bundled bytes"
+HOME="$_SK_LIST_ROOT/missing-home" XDG_CONFIG_HOME="$_SK_LIST_ROOT/missing-home" BZR_API_KEY='' \
+  run_bzr --config "$_SK_LIST_CONFIG" --server-url http://127.0.0.1:9 skills list
+if assert_success && assert_stderr_empty &&
+  assert_raw_json '.schema_version' "4.0.11" &&
+  python3 -I - "$REPO_ROOT/content/skills" "$BZR_STDOUT" <<'INVENTORY'
+import hashlib
+import json
+from pathlib import Path
+import struct
+import sys
+
+root = Path(sys.argv[1])
+records = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+names = sorted(path.name for path in root.iterdir() if (path / "SKILL.md").is_file())
+assert [record["name"] for record in records] == names
+for record in records:
+    assert set(record) == {"name", "description", "source_version", "source_commit", "sha256"}
+    framed = bytearray()
+    paths = sorted((root / record["name"]).rglob("*"),
+                   key=lambda path: path.relative_to(root).as_posix())
+    for path in paths:
+        relative = path.relative_to(root)
+        parts = relative.parts
+        if (not path.is_file() or "__pycache__" in parts[:-1]
+                or (len(parts) > 2 and parts[1] == "tests") or path.name.endswith(".pyc")):
+            continue
+        for value in (relative.as_posix().encode("utf-8"), path.read_bytes()):
+            framed.extend(struct.pack(">Q", len(value)))
+            framed.extend(value)
+    assert record["sha256"] == hashlib.sha256(framed).hexdigest(), record["name"]
+    frontmatter = (root / record["name"] / "SKILL.md").read_text(encoding="utf-8").split("\n")
+    assert frontmatter[0] == "---"
+    end = frontmatter.index("---", 1)
+    descriptions = [line[len("description: "):] for line in frontmatter[1:end]
+                    if line.startswith("description: ")]
+    assert descriptions == [record["description"]]
+INVENTORY
+then
+  cp "$BZR_STDOUT" "$_SK_LIST_EXPECTED"
+  test_pass
+else
+  test_fail "bundled inventory differs from the independently framed payload"
+fi
+
+test_begin "skills-list-ndjson-preserves-records" "skills list NDJSON emits bare inventory records"
+HOME="$_SK_LIST_ROOT/missing-home" BZR_API_KEY='' \
+  run_bzr_raw --output ndjson --config "$_SK_LIST_CONFIG" skills list
+if assert_success && assert_stderr_empty &&
+  jq -se --slurpfile expected "$_SK_LIST_EXPECTED" '. == $expected[0]' "$BZR_STDOUT_RAW"; then
+  test_pass
+else
+  test_fail "NDJSON differs from the bundled JSON inventory"
+fi
+
+test_begin "skills-list-table-preserves-offline-roots" "skills list preserves offline roots"
+HOME="$_SK_LIST_ROOT/missing-home" BZR_API_KEY='' \
+  run_bzr_raw --output table --config "$_SK_LIST_CONFIG" skills list
+if assert_success && assert_stderr_empty &&
+  grep -q 'SHA-256' "$BZR_STDOUT" && grep -q 'bzr-reference' "$BZR_STDOUT" &&
+  cmp "$_SK_LIST_CONFIG" "$FUNC_CONFIG_DIR/skills-list-config-before" &&
+  [[ $(find "$_SK_LIST_ROOT" -mindepth 1 | wc -l) -eq 1 ]]; then
+  test_pass
+else
+  test_fail "listing changed an isolated root or omitted table fields"
+fi
+
+test_begin "skills-list-schema-published-credentialless" "skills list publishes schema"
+run_bzr_raw --config "$_SK_LIST_CONFIG" schema skills-list
+if assert_success && assert_stderr_empty &&
+  cmp "$BZR_STDOUT_RAW" "$REPO_ROOT/schemas/skills-list.json"; then
+  test_pass
+else
+  test_fail "published bundled-skill schema differs from its document"
+fi
+unset _SK_LIST_ROOT _SK_LIST_CONFIG _SK_LIST_EXPECTED
 
 DEPENDENCY_ANALYSIS_PAYLOAD=(
   SKILL.md

@@ -547,3 +547,26 @@ fn validation_field_global_home_is_not_a_cli_project() {
     assert!(!error.structured_detail().contains_key("value"));
     assert_eq!(error.exit_code(), 7);
 }
+
+#[test]
+fn skills_list_never_calls_installation_or_root_resolvers() {
+    let context =
+        crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None);
+    let mut io = crate::test_helpers::CapturedIo::new();
+    super::execute_with_resolvers(
+        &crate::cli::SkillsAction::List,
+        &context,
+        &mut io.writers(),
+        |_| panic!("list must not install"),
+        (
+            || panic!("list must not resolve current directory"),
+            || panic!("list must not resolve home"),
+        ),
+    )
+    .unwrap();
+    assert!(!crate::test_helpers::json_envelope_data(io.out_str())
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert!(io.err_str().is_empty());
+}

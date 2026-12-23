@@ -1,7 +1,7 @@
 # bzr --json + jq recipes
 
 All read paths support `--json`. Output is wrapped in a versioned envelope —
-`{"schema_version": "4.0.10", "data": <payload>}` — so read fields under `.data`.
+`{"schema_version": "4.0.11", "data": <payload>}` — so read fields under `.data`.
 Pipe to `jq`. (`--output ndjson` records stay bare; see below.)
 
 **Pipeline trap:** every recipe below is `bzr ... | jq ...`. `$?` after a
@@ -144,3 +144,14 @@ yields an empty `{}` object and exits **0**, with a one-line warning on
 stderr — `bug list`, `bug my`, `bug search`, and `query run` still exit 7 for
 the same case. Check stderr, not just the exit code, before assuming a `{}`
 result means the bug has no matching fields.
+
+### Inspect bundled skills without installing
+
+```bash
+bzr --json skills list | jq '.data[] | {name, source_version, source_commit, sha256}'
+bzr --output ndjson skills list
+bzr schema skills-list
+```
+
+Listing reads the compiled payload without resolving a home or installation root.
+`skills-list` describes one record; the JSON envelope contains an array of those records.

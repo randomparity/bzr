@@ -1,4 +1,4 @@
-//! Command-layer orchestration for bundled skill installation.
+//! Command-layer orchestration for bundled skill listing and installation.
 
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -7,7 +7,7 @@ use crate::cli::{AgentTarget, InstallArgs, SkillsAction};
 use crate::commands::runtime::invocation::CommandContext;
 use crate::error::{BzrError, Result};
 use crate::output::resources::skills::{
-    write_skills_install, SkillsDestinationResult, SkillsInstallResult,
+    write_skills_install, write_skills_list, SkillsDestinationResult, SkillsInstallResult,
 };
 use crate::output::writers::Writers;
 use crate::skills::installer::{self, InstallOutcome, InstallRequest};
@@ -56,14 +56,37 @@ pub(crate) async fn execute(
     ctx: &CommandContext,
     w: &mut Writers<'_>,
 ) -> Result<()> {
-    let SkillsAction::Install(args) = action;
-    execute_install_with_resolvers(
-        args,
+    execute_with_resolvers(
+        action,
         ctx,
         w,
         installer::install,
         (std::env::current_dir, dirs::home_dir),
     )
+}
+
+fn execute_with_resolvers<F, C, H>(
+    action: &SkillsAction,
+    ctx: &CommandContext,
+    w: &mut Writers<'_>,
+    installer_fn: F,
+    resolvers: (C, H),
+) -> Result<()>
+where
+    F: FnOnce(InstallRequest) -> Result<InstallOutcome>,
+    C: FnOnce() -> std::io::Result<PathBuf>,
+    H: FnOnce() -> Option<PathBuf>,
+{
+    match action {
+        SkillsAction::List => {
+            let records = crate::skills::inventory::inventory()?;
+            write_skills_list(&records, ctx.format(), w.table_width(), w.out);
+            Ok(())
+        }
+        SkillsAction::Install(args) => {
+            execute_install_with_resolvers(args, ctx, w, installer_fn, resolvers)
+        }
+    }
 }
 
 #[cfg(test)]

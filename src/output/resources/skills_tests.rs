@@ -171,3 +171,59 @@ fn mutation_marker_contract_skills_install() {
         }
     }
 }
+
+#[test]
+fn skills_list_formats_preserve_the_bundled_record_contract() {
+    let records: Vec<_> = ["bzr-a", "bzr-b"]
+        .into_iter()
+        .map(|name| super::SkillRecord {
+            name: name.into(),
+            description: "Example".into(),
+            source_version: "0.11.1-dev".into(),
+            source_commit: "unknown".into(),
+            sha256: "a".repeat(64),
+        })
+        .collect();
+    for format in [
+        OutputFormat::Json,
+        OutputFormat::Ndjson,
+        OutputFormat::Table,
+    ] {
+        let mut out = Vec::new();
+        super::write_skills_list(&records, format, None, &mut out);
+        let out = String::from_utf8(out).unwrap();
+        match format {
+            OutputFormat::Json => assert_eq!(
+                crate::test_helpers::json_envelope_data(&out),
+                serde_json::to_value(&records).unwrap()
+            ),
+            OutputFormat::Ndjson => {
+                let values: Vec<serde_json::Value> = out
+                    .lines()
+                    .map(|line| serde_json::from_str(line).unwrap())
+                    .collect();
+                assert_eq!(
+                    serde_json::to_value(values).unwrap(),
+                    serde_json::to_value(&records).unwrap()
+                );
+            }
+            OutputFormat::Table => {
+                for value in [
+                    "Skill",
+                    "Description",
+                    "Version",
+                    "Commit",
+                    "SHA-256",
+                    "bzr-a",
+                    "bzr-b",
+                    "Example",
+                    "0.11.1-dev",
+                    "unknown",
+                    &"a".repeat(64),
+                ] {
+                    assert!(out.contains(value), "{out}");
+                }
+            }
+        }
+    }
+}
