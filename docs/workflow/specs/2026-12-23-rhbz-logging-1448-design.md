@@ -44,12 +44,13 @@ configuration file is overwritten and no upstream Perl source is patched.
 
 The existing post-ready helper in `setup-bugzilla.sh` stays unchanged. Its
 normal logger initialization now opens the fixture-owned configuration file.
-Creation, ownership, mode, or JSON-update failures stop the entrypoint under
-its existing `set -euo pipefail`; errors retain their ordinary diagnostics.
+Nonzero creation, ownership, mode, or JSON-update exits stop the entrypoint
+under its existing `set -euo pipefail`; errors retain ordinary diagnostics.
 
 Extend the RHBZ smoke phase with a logging check that runs fresh Perl processes
-as root and apache. The root process performs the same QA update as the
-post-ready helper. Each process verifies initialization and `data/bz.log`,
+as root and apache. First observe the persisted QA setting; the root process
+then repeats the post-ready helper's QA update. Each process verifies
+initialization and `data/bz.log`,
 emits a unique marker through the configured appender, and reads that marker
 back from a file whose size increased. Reject a nonzero exit, stderr output,
 or a missing success token. Preserve stderr for failed-check diagnostics.
