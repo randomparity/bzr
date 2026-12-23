@@ -203,9 +203,13 @@ if assert_success && assert_raw_json '.meta.truncated' false &&
     assert_raw_json '.meta.offset' 2 && assert_raw_json '.meta | has("next_offset")' false; then test_pass; fi
 
 test_begin "bug-search-truncation-metadata" "search shares structured paging metadata"
-run_bzr bug search --from-url "$BZ_URL/buglist.cgi?status_whiteboard=$_PGMARK" --limit 2
+run_bzr bug search --from-url "$BZ_URL/buglist.cgi?status_whiteboard=$_PGMARK&offset=2" \
+    --limit 2 --offset 0
 if assert_success && assert_raw_json '.meta.truncated' true &&
-    assert_raw_json '.meta.next_offset' 2; then test_pass; fi
+    assert_raw_json '.meta.offset' 0 && assert_raw_json '.meta.next_offset' 2 &&
+    assert_stderr_contains 'Showing first 2 result(s)' &&
+    assert_stderr_contains 'remove --offset and any saved or URL offset' &&
+    assert_stderr_contains '--offset 2 for the next page'; then test_pass; fi
 
 test_begin "bug-list-ndjson-truncation-event" "NDJSON keeps bare rows and one automatic notice"
 run_bzr_raw --server public --output ndjson bug list --whiteboard "$_PGMARK" --limit 1 --offset 1

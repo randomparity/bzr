@@ -195,14 +195,16 @@ pub(crate) fn write_truncation_note(
         crate::output::progress::truncated_event(metadata, w.err);
         return;
     }
-    let (next, retained_offset) = match metadata {
-        ResultMetadata::Search(window) => (window.next_offset, window.offset > 0),
-        ResultMetadata::Categories { .. } | ResultMetadata::Links { .. } => (None, false),
-    };
-    let paginate = if retained_offset {
-        "use --paginate from the start for all matches (remove --offset and any saved or URL offset)"
-    } else {
-        "use --paginate for all"
+    let (next, retained_offset, paginate) = match metadata {
+        ResultMetadata::Search(window) => (
+            window.next_offset,
+            window.offset > 0,
+            "use --paginate from the start for all matches \
+             (remove --offset and any saved or URL offset)",
+        ),
+        ResultMetadata::Categories { .. } | ResultMetadata::Links { .. } => {
+            (None, false, "use --paginate for all")
+        }
     };
     let continuation = next.map_or_else(
         || format!("{paginate}."),

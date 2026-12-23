@@ -1251,7 +1251,7 @@ async fn query_run_rejects_invalid_overridden_filters_before_search() {
 
 #[tokio::test]
 async fn query_metadata_uses_saved_offset_and_cli_override() {
-    for override_offset in [None, Some(5)] {
+    for override_offset in [None, Some(5), Some(0)] {
         let (mock, _tmp, config_path) = setup_isolated_env().await;
         update_config_at(&config_path, |config| {
             config.queries.insert(
@@ -1295,5 +1295,12 @@ async fn query_metadata_uses_saved_offset_and_cli_override() {
             result["meta"],
             serde_json::json!({"truncated":true,"limit":2,"offset":override_offset.unwrap_or(10),"next_offset":override_offset.unwrap_or(10)+2})
         );
+        assert!(io
+            .err_str()
+            .contains("remove --offset and any saved or URL offset"));
+        if override_offset == Some(0) {
+            assert!(io.err_str().contains("Showing first 2 result(s)"));
+            assert!(io.err_str().contains("--offset 2 for the next page"));
+        }
     }
 }

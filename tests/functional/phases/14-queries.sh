@@ -84,9 +84,19 @@ if assert_success && assert_json '.action' "saved"; then
     if assert_success && assert_count 2; then test_pass; fi
 fi
 test_begin "query-run-truncation-metadata" "saved query exposes structured continuation"
-run_bzr query run count-bugs --limit 1
-if assert_success && assert_raw_json '.meta.truncated' true &&
-    assert_raw_json '.meta.offset' 0 && assert_raw_json '.meta.next_offset' 1; then test_pass; fi
+run_bzr query save count-bugs \
+    --from-url "$BZ_URL/buglist.cgi?product=FuncTestProd&status_whiteboard=$_QCOUNT_MARK&offset=1" \
+    --limit 1
+if assert_success; then
+    run_bzr query run count-bugs --limit 1 --offset 0
+    if assert_success && assert_raw_json '.meta.truncated' true &&
+        assert_raw_json '.meta.offset' 0 && assert_raw_json '.meta.next_offset' 1 &&
+        assert_stderr_contains 'Showing first 1 result(s)' &&
+        assert_stderr_contains 'remove --offset and any saved or URL offset' &&
+        assert_stderr_contains '--offset 1 for the next page'; then test_pass; fi
+fi
+run_bzr query save count-bugs --product FuncTestProd --whiteboard "$_QCOUNT_MARK" --limit 1
+[[ "$BZR_EXIT" -eq 0 ]] || test_fail "query offset fixture restore failed"
 
 test_begin "query-run-public-complete-metadata" "credentialless query pagination reports complete"
 run_bzr --server public query run count-bugs --limit 1 --paginate
