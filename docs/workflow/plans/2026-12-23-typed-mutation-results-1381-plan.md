@@ -57,8 +57,9 @@ No unrelated public API migration or accepted architecture decision changes.
 Interfaces consumed/produced within this coupled task:
 - Existing write_result(value: &impl Serialize, human_message: &str, format: OutputFormat,
   out: &mut W) remains unchanged.
-- write_saved(name: &str, verb: &str, resource: ResourceKind, human_message: &str,
-  format: OutputFormat, out: &mut W); its template/query wrappers pass their resource.
+- SavedResult::new(name: &str, verb: &str, resource: ResourceKind) returns SavedResult<'_>.
+  write_saved(result: &SavedResult<'_>, human_message: &str, format: OutputFormat,
+  out: &mut W); its template/query wrappers construct their respective typed resource.
 - AuthResult::logged_in(server: &str) and logged_out(server: &str) return AuthResult<'_>.
 - BugTagResult::new(bug_id: u64, added: &[String], removed: &[String]) returns
   BugTagResult<'_>; ExternalBugResult::new(bug_id: u64, tracker_id: u64,

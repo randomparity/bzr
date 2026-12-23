@@ -74,8 +74,9 @@ ordinary marker fields and derived Serialize. Preserve the public API by keeping
 types behind their existing crate-private modules; no custom serializer or compatibility
 path is needed.
 
-The shared write_saved helper builds a typed SavedResult, accepting the resource from
-its two direct template/query callers while preserving verb.to_lowercase().
+The two template/query wrappers construct a shared SavedResult with their resource,
+preserving verb.to_lowercase(); write_saved renders that typed value and human message.
+This groups the payload into one argument within the repository's five-argument lint.
 No broader result envelope or generic mutation abstraction is added.
 
 The viable smaller alternative is leaving inline JSON and only inserting markers. It
