@@ -5,9 +5,7 @@ use std::path::Path;
 use wiremock::matchers::{method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, ResponseTemplate};
 
-use crate::cli::{
-    BugActorFilterArgs, BugFilterArgs, QueryAction, QueryRunFilterArgs, RunArgs, SaveArgs,
-};
+use crate::cli::{BugActorFilterArgs, BugFilterArgs, QueryAction, RunArgs, SaveArgs};
 use crate::error::Result;
 use crate::test_helpers::{setup_isolated_env, update_config_at};
 use crate::types::OutputFormat;
@@ -89,20 +87,11 @@ fn run_action(name: &str) -> QueryAction {
         name: name.into(),
         count: false,
         limit: None,
-        fields: None,
-        exclude_fields: None,
+        field_args: crate::cli::FieldArgs::default(),
         created_since: None,
         changed_since: None,
-        filters: QueryRunFilterArgs {
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-        },
-        url: vec![],
+        actor_filters: BugActorFilterArgs::default(),
+        filters: BugFilterArgs::default(),
         sort_args: crate::cli::SortArgs::default(),
     })
 }
@@ -315,12 +304,14 @@ async fn query_run_count_rejects_offset_and_paginate() {
             name: "count-conflict-test".into(),
             count: true,
             limit: None,
-            fields: None,
-            exclude_fields: None,
+            field_args: crate::cli::FieldArgs {
+                fields: None,
+                exclude_fields: None,
+            },
             created_since: None,
             changed_since: None,
-            filters: QueryRunFilterArgs::default(),
-            url: vec![],
+            actor_filters: BugActorFilterArgs::default(),
+            filters: BugFilterArgs::default(),
             sort_args: crate::cli::SortArgs::default(),
         });
         let mut run_io = crate::test_helpers::CapturedIo::new();
@@ -467,20 +458,11 @@ async fn query_run_with_limit_override() {
         name: "override-test".into(),
         count: false,
         limit: Some(5),
-        fields: None,
-        exclude_fields: None,
+        field_args: crate::cli::FieldArgs::default(),
         created_since: None,
         changed_since: None,
-        filters: QueryRunFilterArgs {
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-        },
-        url: vec![],
+        actor_filters: BugActorFilterArgs::default(),
+        filters: BugFilterArgs::default(),
         sort_args: crate::cli::SortArgs::default(),
     });
     let mut __io_a10 = crate::test_helpers::CapturedIo::new();
@@ -556,20 +538,14 @@ async fn query_run_applies_field_overrides() {
         name: "fields-test".into(),
         count: false,
         limit: None,
-        fields: Some("id,summary".into()),
-        exclude_fields: Some("comments".into()),
+        field_args: crate::cli::FieldArgs {
+            fields: Some("id,summary".into()),
+            exclude_fields: Some("comments".into()),
+        },
         created_since: None,
         changed_since: None,
-        filters: QueryRunFilterArgs {
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-        },
-        url: vec![],
+        actor_filters: BugActorFilterArgs::default(),
+        filters: BugFilterArgs::default(),
         sort_args: crate::cli::SortArgs::default(),
     });
     let mut __io_a14 = crate::test_helpers::CapturedIo::new();
@@ -644,20 +620,11 @@ async fn query_run_with_server_override() {
         name: "server-test".into(),
         count: false,
         limit: None,
-        fields: None,
-        exclude_fields: None,
+        field_args: crate::cli::FieldArgs::default(),
         created_since: None,
         changed_since: None,
-        filters: QueryRunFilterArgs {
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-        },
-        url: vec![],
+        actor_filters: BugActorFilterArgs::default(),
+        filters: BugFilterArgs::default(),
         sort_args: crate::cli::SortArgs::default(),
     });
     let mut __io_a16 = crate::test_helpers::CapturedIo::new();
@@ -705,20 +672,11 @@ async fn query_run_rejects_malformed_created_since_override() {
         name: "recent".into(),
         count: false,
         limit: None,
-        fields: None,
-        exclude_fields: None,
+        field_args: crate::cli::FieldArgs::default(),
         created_since: Some("not-a-date".into()),
         changed_since: None,
-        filters: QueryRunFilterArgs {
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-        },
-        url: vec![],
+        actor_filters: BugActorFilterArgs::default(),
+        filters: BugFilterArgs::default(),
         sort_args: crate::cli::SortArgs::default(),
     });
     let result = crate::commands::query::execute(
@@ -796,20 +754,15 @@ async fn query_run_overrides_replace_saved_field_filters() {
         name: "field-override-test".into(),
         count: false,
         limit: None,
-        fields: None,
-        exclude_fields: None,
+        field_args: crate::cli::FieldArgs::default(),
         created_since: None,
         changed_since: None,
-        filters: QueryRunFilterArgs {
+        actor_filters: BugActorFilterArgs::default(),
+        filters: BugFilterArgs {
             whiteboard: vec!["overridden".into()],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
             resolution: vec!["WONTFIX".into()],
-            qa_contact: vec![],
+            ..BugFilterArgs::default()
         },
-        url: vec![],
         sort_args: crate::cli::SortArgs::default(),
     });
     let mut __io_a21 = crate::test_helpers::CapturedIo::new();
@@ -1068,4 +1021,218 @@ async fn query_run_saved_server_overrides_default() {
     run_q(&run_action("saved-server"), &config_path)
         .await
         .unwrap();
+}
+
+const RUN_FILTER_FLAGS: [(&str, &str); 16] = [
+    ("--product", "product"),
+    ("--component", "component"),
+    ("--status", "status"),
+    ("--assignee", "assigned_to"),
+    ("--creator", "creator"),
+    ("--priority", "priority"),
+    ("--severity", "severity"),
+    ("--whiteboard", "whiteboard"),
+    ("--target-milestone", "target_milestone"),
+    ("--version", "version"),
+    ("--op-sys", "op_sys"),
+    ("--platform", "platform"),
+    ("--resolution", "resolution"),
+    ("--qa-contact", "qa_contact"),
+    ("--url", "url"),
+    ("--tag", "tags"),
+];
+
+fn parsed_run_action(flags: &[&str]) -> QueryAction {
+    use clap::Parser;
+    let cli = crate::cli::Cli::try_parse_from(
+        ["bzr", "query", "run", "overrides"]
+            .into_iter()
+            .chain(flags.iter().copied()),
+    )
+    .unwrap();
+    let crate::cli::Commands::Query { action } = cli.command else {
+        unreachable!()
+    };
+    action
+}
+
+fn override_fixture(kind: crate::types::query::QueryKind) -> crate::types::SavedQuery {
+    use crate::types::query::QueryKind;
+    let mut saved = crate::types::SavedQuery {
+        fields: Some("id,summary".into()),
+        exclude_fields: Some("priority".into()),
+        server: Some("test".into()),
+        ..Default::default()
+    };
+    if kind != QueryKind::Search {
+        for mapping in crate::types::bug::FIELD_MAPPINGS {
+            *saved.get_field_mut(mapping.field) = vec!["saved".into()];
+        }
+    }
+    match kind {
+        QueryKind::List => {}
+        QueryKind::Search => saved.quicksearch = Some("saved text".into()),
+        QueryKind::Url => {
+            saved.source_url = Some("https://bugzilla.example.test/buglist.cgi".into());
+            saved.raw_params = vec![
+                ("status".into(), "raw status".into()),
+                ("creator".into(), "raw creator".into()),
+                ("severity".into(), "raw severity".into()),
+                ("chfield".into(), "priority".into()),
+                ("f1".into(), "component".into()),
+                ("o1".into(), "equals".into()),
+                ("v1".into(), "retained chart".into()),
+            ];
+        }
+    }
+    assert_eq!(saved.kind(), kind);
+    saved
+}
+
+fn request_values(request: &wiremock::Request, key: &str) -> Vec<String> {
+    let mut values = Vec::new();
+    for (name, value) in request.url.query_pairs() {
+        if name == key {
+            values.push(value.into_owned());
+        }
+    }
+    values
+}
+
+fn expected_filter_values(
+    kind: crate::types::query::QueryKind,
+    supplied: bool,
+    key: &str,
+) -> Vec<String> {
+    use crate::types::query::QueryKind;
+    if supplied {
+        return vec!["first".into(), "second".into(), "first".into()];
+    }
+    let mut expected = Vec::new();
+    if kind != QueryKind::Search {
+        expected.push("saved".into());
+        if kind == QueryKind::Url && ["status", "creator", "severity"].contains(&key) {
+            expected.push(format!("raw {key}"));
+        }
+    }
+    expected
+}
+
+#[tokio::test]
+async fn query_run_replaces_shared_filters_on_requests_for_each_saved_kind() {
+    use crate::types::query::QueryKind;
+    for kind in [QueryKind::List, QueryKind::Search, QueryKind::Url] {
+        let (mock, _tmp, config_path) = setup_isolated_env().await;
+        let saved = override_fixture(kind);
+        let original = toml::to_string(&saved).unwrap();
+        update_config_at(&config_path, |config| {
+            config.queries.insert("overrides".into(), saved);
+            Ok(())
+        })
+        .unwrap();
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs": []})))
+            .expect(3)
+            .mount(&mock)
+            .await;
+        let mut all_flags = Vec::new();
+        for (flag, _) in RUN_FILTER_FLAGS {
+            all_flags.extend([flag, "first", flag, "second", flag, "first"]);
+        }
+        let modes: [&[&str]; 3] = [
+            &[],
+            &[
+                "--product",
+                "first",
+                "--product",
+                "second",
+                "--product",
+                "first",
+            ],
+            &all_flags,
+        ];
+        for flags in modes {
+            run_q(&parsed_run_action(flags), &config_path)
+                .await
+                .unwrap();
+            let request = mock
+                .received_requests()
+                .await
+                .unwrap()
+                .into_iter()
+                .rev()
+                .find(|request| request.url.path() == "/rest/bug")
+                .unwrap();
+            for (flag, key) in RUN_FILTER_FLAGS {
+                let expected = expected_filter_values(kind, flags.contains(&flag), key);
+                assert_eq!(request_values(&request, key), expected, "{kind:?}, {flag}");
+            }
+            assert_eq!(request_values(&request, "include_fields"), ["id,summary"]);
+            assert_eq!(request_values(&request, "exclude_fields"), ["priority"]);
+            if kind == QueryKind::Search {
+                assert_eq!(request_values(&request, "quicksearch"), ["saved text"]);
+            }
+            if kind == QueryKind::Url {
+                assert_eq!(request_values(&request, "chfield"), ["priority"]);
+                assert_eq!(request_values(&request, "f1"), ["component"]);
+                assert_eq!(request_values(&request, "o1"), ["equals"]);
+                assert_eq!(request_values(&request, "v1"), ["retained chart"]);
+            }
+            let config = crate::test_helpers::load_config_at(&config_path);
+            assert_eq!(
+                toml::to_string(&config.queries["overrides"]).unwrap(),
+                original
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn query_run_rejects_invalid_overridden_filters_before_search() {
+    use crate::types::query::QueryKind;
+    for (kind, flag, value, message) in [
+        (
+            QueryKind::List,
+            "--assignee",
+            "!",
+            "must contain a role substring",
+        ),
+        (
+            QueryKind::Search,
+            "--creator",
+            "!",
+            "must contain a role substring",
+        ),
+        (
+            QueryKind::Url,
+            "--qa-contact",
+            "!",
+            "must contain a role substring",
+        ),
+        (
+            QueryKind::Url,
+            "--status",
+            "!CLOSED",
+            "cannot combine negated filters",
+        ),
+    ] {
+        let (mock, _tmp, config_path) = setup_isolated_env().await;
+        update_config_at(&config_path, |config| {
+            config
+                .queries
+                .insert("overrides".into(), override_fixture(kind));
+            Ok(())
+        })
+        .unwrap();
+        let error = run_q(&parsed_run_action(&[flag, value]), &config_path)
+            .await
+            .unwrap_err();
+        assert_eq!(error.exit_code(), 7);
+        assert!(error.to_string().contains(message), "{error}");
+        let requests = mock.received_requests().await.unwrap();
+        assert!(requests
+            .iter()
+            .all(|request| request.url.path() != "/rest/bug"));
+    }
 }
