@@ -25,57 +25,6 @@ const FILTER_FLAG_ARGS: [&str; 16] = [
     "tag",
 ];
 
-/// Per-run overrides for the saved-query filters that `query run` supports.
-#[derive(Debug, Default, Args)]
-pub(crate) struct QueryRunFilterArgs {
-    /// Override the saved Whiteboard filter for this run.
-    #[arg(long)]
-    pub whiteboard: Vec<String>,
-    /// Override the saved Target Milestone filter.
-    #[arg(long)]
-    pub target_milestone: Vec<String>,
-    /// Override the saved Version filter.
-    #[arg(long)]
-    pub version: Vec<String>,
-    /// Override the saved Operating System filter.
-    #[arg(long)]
-    pub op_sys: Vec<String>,
-    /// Override the saved Platform filter.
-    #[arg(long)]
-    pub platform: Vec<String>,
-    /// Override the saved Resolution filter.
-    #[arg(long)]
-    pub resolution: Vec<String>,
-    /// Override the saved QA Contact login-substring filter.
-    /// Prefix with ! to exclude substring matches; ! alone is invalid.
-    #[arg(long)]
-    pub qa_contact: Vec<String>,
-}
-
-impl QueryRunFilterArgs {
-    fn slice_override(values: &[String]) -> Option<&[String]> {
-        if values.is_empty() {
-            None
-        } else {
-            Some(values)
-        }
-    }
-
-    pub(crate) fn overrides<'a>(&'a self, url: &'a [String]) -> Overrides<'a> {
-        Overrides {
-            whiteboard: Self::slice_override(&self.whiteboard),
-            target_milestone: Self::slice_override(&self.target_milestone),
-            version: Self::slice_override(&self.version),
-            op_sys: Self::slice_override(&self.op_sys),
-            platform: Self::slice_override(&self.platform),
-            resolution: Self::slice_override(&self.resolution),
-            qa_contact: Self::slice_override(&self.qa_contact),
-            url: Self::slice_override(url),
-            ..Overrides::default()
-        }
-    }
-}
-
 /// Arguments for `query save`.
 #[derive(Debug, Args)]
 pub(crate) struct SaveArgs {
@@ -197,17 +146,8 @@ pub(crate) struct RunArgs {
     /// with `--offset` or `--paginate`.
     #[arg(long)]
     pub count: bool,
-    /// Fields to request from the server (comma-separated). Table:
-    /// selects which columns to show (in order). --json: the JSON object
-    /// contains only the selected fields (id is included only if requested).
-    /// Built-in fields and Bugzilla custom fields named `cf_*` are valid.
-    #[arg(long)]
-    pub fields: Option<String>,
-    /// Fields to drop from the server request (comma-separated). Table:
-    /// removes those columns. --json: the JSON object omits the dropped
-    /// fields (including custom `cf_*` fields and id, if excluded).
-    #[arg(long)]
-    pub exclude_fields: Option<String>,
+    #[command(flatten)]
+    pub field_args: crate::cli::FieldArgs,
     /// Override the saved `creation_time` filter for this run.
     ///
     /// Same accepted forms as `bzr bug list --created-since`.
@@ -219,14 +159,40 @@ pub(crate) struct RunArgs {
     #[arg(long, value_name = "DATE")]
     pub changed_since: Option<String>,
     #[command(flatten)]
-    pub filters: QueryRunFilterArgs,
-    /// Override the saved URL filter.
-    #[arg(long)]
-    pub url: Vec<String>,
+    pub filters: crate::cli::BugFilterArgs,
+    #[command(flatten)]
+    pub actor_filters: crate::cli::BugActorFilterArgs,
     #[command(flatten)]
     pub sort_args: crate::cli::SortArgs,
     #[command(flatten)]
     pub page_args: crate::cli::PageArgs,
+}
+
+impl RunArgs {
+    pub(crate) fn filter_overrides(&self) -> Overrides<'_> {
+        fn supplied(values: &[String]) -> Option<&[String]> {
+            (!values.is_empty()).then_some(values)
+        }
+        Overrides {
+            product: supplied(&self.filters.product),
+            component: supplied(&self.filters.component),
+            status: supplied(&self.filters.status),
+            priority: supplied(&self.filters.priority),
+            severity: supplied(&self.filters.severity),
+            whiteboard: supplied(&self.filters.whiteboard),
+            target_milestone: supplied(&self.filters.target_milestone),
+            version: supplied(&self.filters.version),
+            op_sys: supplied(&self.filters.op_sys),
+            platform: supplied(&self.filters.platform),
+            resolution: supplied(&self.filters.resolution),
+            qa_contact: supplied(&self.filters.qa_contact),
+            url: supplied(&self.filters.url),
+            tags: supplied(&self.filters.tag),
+            assigned_to: supplied(&self.actor_filters.assignee),
+            creator: supplied(&self.actor_filters.creator),
+            ..Overrides::default()
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -369,7 +335,7 @@ pub(crate) enum QueryAction {
     /// nothing (`None` keeps the saved value), matching the
     /// existing `--limit` / `--fields` override convention.
     ///
-    /// All eight bzl-parity field filters from `bzr bug list` are
+    /// All sixteen shared filters from `bzr bug list` are
     /// also overrideable here. Passing a flag replaces the saved
     /// list for that field; omitting it keeps the saved value.
     /// These overrides apply to this run only — to change a saved
@@ -380,6 +346,7 @@ pub(crate) enum QueryAction {
     ///
     ///   bzr query run firefox-new
     ///   bzr query run firefox-new --limit 10
+    ///   bzr query run firefox-new --status ASSIGNED --tag triage
     ///   bzr query run firefox-new --server staging
     ///   bzr query run recent-firefox --changed-since 2026-05-01
     ///

@@ -385,3 +385,94 @@ fn saved_search_is_a_filter_but_not_a_structured_filter() {
     assert!(params.has_filters());
     assert!(!params.has_structured_filters());
 }
+
+#[test]
+fn apply_overrides_replaces_colliding_raw_filter_only_when_supplied() {
+    let mut params = SearchParams {
+        whiteboard: vec!["saved".into()],
+        raw_params: vec![
+            ("whiteboard".into(), "raw saved".into()),
+            ("status".into(), "retained".into()),
+            ("f1".into(), "component".into()),
+        ],
+        ..Default::default()
+    };
+    let original = params.raw_params.clone();
+    params.apply_overrides(Overrides::default());
+    assert_eq!(params.raw_params, original);
+    params.apply_overrides(Overrides {
+        whiteboard: Some(&["first".into(), "second".into()]),
+        ..Default::default()
+    });
+    assert_eq!(params.whiteboard, ["first", "second"]);
+    assert_eq!(params.raw_params, original[1..]);
+}
+
+#[test]
+fn apply_overrides_shared_lists_retain_replace_and_clear() {
+    let mut params = SearchParams::default();
+    for mapping in FIELD_MAPPINGS {
+        *params.get_field_mut(mapping.field) = vec!["saved".into()];
+        params
+            .raw_params
+            .push((mapping.struct_field.into(), "raw saved".into()));
+    }
+    params
+        .raw_params
+        .push(("unrelated".into(), "retained".into()));
+    let original = params.raw_params.clone();
+    params.apply_overrides(Overrides::default());
+    assert_eq!(params.raw_params, original);
+    for mapping in FIELD_MAPPINGS {
+        assert_eq!(params.get_field(mapping.field), ["saved"]);
+    }
+    let values = ["first".into(), "second".into(), "first".into()];
+    params.apply_overrides(Overrides {
+        product: Some(&values),
+        component: Some(&values),
+        status: Some(&values),
+        assigned_to: Some(&values),
+        creator: Some(&values),
+        priority: Some(&values),
+        severity: Some(&values),
+        whiteboard: Some(&values),
+        target_milestone: Some(&values),
+        version: Some(&values),
+        op_sys: Some(&values),
+        platform: Some(&values),
+        resolution: Some(&values),
+        qa_contact: Some(&values),
+        url: Some(&values),
+        tags: Some(&values),
+        ..Default::default()
+    });
+    for mapping in FIELD_MAPPINGS {
+        assert_eq!(params.get_field(mapping.field), values);
+        params
+            .raw_params
+            .push((mapping.struct_field.into(), "raw saved".into()));
+    }
+    params.apply_overrides(Overrides {
+        product: Some(&[]),
+        component: Some(&[]),
+        status: Some(&[]),
+        assigned_to: Some(&[]),
+        creator: Some(&[]),
+        priority: Some(&[]),
+        severity: Some(&[]),
+        whiteboard: Some(&[]),
+        target_milestone: Some(&[]),
+        version: Some(&[]),
+        op_sys: Some(&[]),
+        platform: Some(&[]),
+        resolution: Some(&[]),
+        qa_contact: Some(&[]),
+        url: Some(&[]),
+        tags: Some(&[]),
+        ..Default::default()
+    });
+    for mapping in FIELD_MAPPINGS {
+        assert!(params.get_field(mapping.field).is_empty());
+    }
+    assert_eq!(params.raw_params, [("unrelated".into(), "retained".into())]);
+}
