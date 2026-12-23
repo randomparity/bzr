@@ -7,7 +7,7 @@ boundary scopes comparison config to host CLI children. Runtime children inherit
 operator environment. Tech stack: Bash, existing Rust CLI integration wrapper, Python
 artifact staging and existing Podman/Docker fixtures; no new dependencies.
 
-Expected implementation size: 160–240 changed lines (M) — seven shell files with one launch helper, physical path setup and focused runtime/config fixtures
+Expected implementation size: 200–300 changed lines (M) — six shell files with scoped launches, physical paths, five-file read-only fixture staging and regression coverage
 
 ## Global Constraints
 
@@ -18,6 +18,9 @@ Expected implementation size: 160–240 changed lines (M) — seven shell files 
 - Preserve ADR 0246's image identity, sidecar ownership and cleanup behavior.
 - No new user environment setting or global Podman configuration changes.
 
+- Stage only lib.sh, container-env.sh, test-ids.sh, tls-proxy.py and
+  redhat-shape-proxy.py for the read-only fixture source mount.
+
 ## File map
 
 | Path | Current owner | Intended change |
@@ -27,7 +30,7 @@ Expected implementation size: 160–240 changed lines (M) — seven shell files 
 | `tests/functional/run-compare.sh` | Stock orchestration/cleanup | Remove comparison-only snapshot/restoration paths |
 | `tests/functional/run-rhbz-compare.sh` | RHBZ orchestration/cleanup | Consume shared physical directory setup |
 | `tests/functional/compare/06-auth-config-tls.sh` | Auth fixture | Address explicit host config directory |
-| `tests/functional/pybz/container-tests.sh` | Real sidecar fixtures | Remove local-env workaround, test physical paths and mount boundary |
+| `tests/functional/pybz/container-tests.sh` | Real sidecar fixtures | Remove workaround; stage five public source assets, test physical paths/mounts/cleanup |
 | `tools/compare-config-isolation-tests.sh` | Both real-runner regression | Runtime/config sentinels, both launch paths, physical roots/spaces |
 
 No files move. Remove the stock runner's obsolete FUNC_*_ORIG snapshot and
@@ -78,6 +81,13 @@ share the config boundary; splitting them would leave a broken comparison runner
 - **Design explanation — Mode: task-test-not-applicable.** The spec/plan are
   human-readable design records, with no executable prose consumer. Review their
   consistency and links; do not add text snapshots.
+
+- **Fixture source mount and cleanup — Mode: focused-test.** Extend existing
+  container-tests.sh fixtures to use an explicit staged source path, assert the
+  five-file allowlist, read-only behavior and root removal; inject copy failure
+  before any runtime operation. Red: current real macOS run exits125 because its
+  source checkout is unshared. Green: `bash tests/functional/pybz/container-tests.sh`
+  from the Mac checkout and the exact committed Linux guest checkout.
 
 ### Steps
 
@@ -145,19 +155,55 @@ share the config boundary; splitting them would leave a broken comparison runner
    runtime-environment assertions and extend them to physical roots/spaces.
    Existing container mount fixture must still prove private host config absent
    and bidirectional work bytes present.
-8. Run the focused integration command and shell syntax/lint on the seven touched
+8. In run_container_fixture, allocate with
+   `fixture_root=$(mktemp -d /tmp/bzr-pybz-fixture.XXXXXX)`. Install its existing
+   owned cleanup trap immediately, adding an assertion that the root is absent
+   after cleanup. Resolve into a separate variable before replacing fixture_root,
+   so a resolution failure retains the original path for cleanup. Before the
+   runtime image calls, stage the fixed public assets:
+
+   ```bash
+   fixture_source_dir="$fixture_root/fixture sources"
+   mkdir "$fixture_source_dir" || return
+   for file in lib.sh container-env.sh test-ids.sh tls-proxy.py redhat-shape-proxy.py; do
+       cp "$PYBZ_DIR/../$file" "$fixture_source_dir/$file" || return
+       chmod 600 "$fixture_source_dir/$file" || return
+   done
+   ```
+
+   Change only the existing formatter signature to
+   `pybz_fixture_source_volume RUNTIME SOURCE_DIR`, with this complete body:
+
+   ```bash
+   local runtime="$1"
+   local volume="$2:/work:ro"
+   if [[ $runtime == podman ]]; then
+       volume+=',z'
+   fi
+   printf '%s\n' "$volume"
+   ```
+
+   Pass the explicit staged path at both real calls; use a path with spaces in
+   formatter fixtures. Before sourcing /work/lib.sh, the real Linux child checks
+   exactly the five allowed regular files and that a write under /work fails.
+   Add a synthetic stage-copy failure fixture: use an owned known temporary root,
+   mock only the runtime boundary and cp of staged lib.sh, inject status42 and a
+   marker outside that root, and assert status42, marker presence and removed root.
+   This runs without real resources and prevents a later runtime error masking
+   an ineffective injection. Keep existing image identity and root cleanup owners.
+9. Run the focused integration command and shell syntax/lint on the seven touched
    files. Expect exit zero and the integration test passing. Deliberately restore
    the old global XDG mutation, confirm focused failure, then restore the fix.
    Deliberately restore a logical directory path, confirm physical-path failure,
    then restore the fix. Retain first-red and green evidence privately.
-9. Run `make check-commit`, `make lint`, `make skills-test` sequentially. Expect no
+10. Run `make check-commit`, `make lint`, `make skills-test` sequentially. Expect no
    warnings, all unit/integration tests passing and all shell/skill guards green.
    Commit this logical change only after those pass.
-10. On the exact committed candidate run the sidecar fixture, functional matrix,
+11. On the exact committed candidate run the sidecar fixture, functional matrix,
     stock comparison (BZR_COMPARE_BIN unset) and RHBZ comparison using normal macOS
     Podman, checkout-private server images/containers, the unchanged shared
     digest-tagged sidecar image, and the tested binary. Record commit/binary identity and results. Verify
-    Linux through the separately authorized host and retain its exact results;
+    Linux through the separately authorized guest checkout and retain its exact results;
     do not change runtime connection or path defaults to bypass this requirement.
 
 ### Acceptance and cleanup

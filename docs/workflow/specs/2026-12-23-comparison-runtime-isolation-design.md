@@ -30,6 +30,10 @@ and cleanup do not change. No new architecture or ADR is needed.
 Excluded: logging (#1448), production CLI config behavior, broader mounts, global
 Podman configuration, or replacement of another checkout's resources.
 
+The operator also approved “Include the fixture mount fix in #1447” after the
+first macOS fixture run showed that its checkout path is outside the guest share.
+The full fixture suite is required by `make functional-compare-all`.
+
 ## Global Constraints
 
 - Rust/Cargo 1.89.0 stays pinned; no dependency or toolchain changes.
@@ -38,6 +42,9 @@ Podman configuration, or replacement of another checkout's resources.
 - Preserve ADR 0158's sibling config/work layout and existing `/work` mount.
 - Preserve ADR 0246's image identity, sidecar ownership and cleanup behavior.
 - No new user environment setting or global Podman configuration changes.
+
+- Stage only lib.sh, container-env.sh, test-ids.sh, tls-proxy.py and
+  redhat-shape-proxy.py for the read-only fixture source mount.
 
 ## Design
 
@@ -73,6 +80,30 @@ startup and cleanup, symlinked roots with spaces, and preserved failure cleanup.
 The sidecar fixture removes its function-local workaround and checks the same
 normal setup plus mounted exchange bytes and hidden host config.
 
+## Comparison-fixture source mounting
+
+The existing fixture source bind points at the checkout under `/Volumes`, which
+this macOS guest does not share. `run_container_fixture` owns a private root created
+with `/tmp/bzr-pybz-fixture.XXXXXX`, resolves it physically and installs cleanup
+before resolution or copying. It stages the five allowed files in a sibling
+`fixture sources` directory, outside the host config and the writable exchange.
+The existing volume formatter takes this explicit owned source directory as its
+second argument and preserves `/work:ro` plus Podman's existing `z` label option.
+Its two real callers and formatter fixtures migrate together. No runtime settings,
+guest shares or production sidecar mount change.
+
+Copy only the five literal asset names from the trusted checkout, with mode0600.
+A failed directory creation or copy returns before a runtime container is started;
+the owned root trap removes partial staging. The Linux fixture verifies the exact
+five regular files and rejects a write through the read-only mount. After cleanup,
+the fixture checks its root is absent. A synthetic staging failure proves its
+specific status and root removal, without invoking a real runtime.
+
+Verify the corrected fixture directly from the Mac checkout and from an exact
+committed Linux guest checkout. Retain the original macOS limitation as evidence,
+and verify owned checkout/root cleanup. This narrows the existing read-only
+fixture input; ADR0158's private config and writable work boundary remains intact.
+
 ## Failure model
 
 1. **Actors and deployments**
@@ -94,7 +125,8 @@ normal setup plus mounted exchange bytes and hidden host config.
 ## Threat model
 
 - **Boundary inventory:** existing host CLI/config and host/sidecar mount boundaries;
-  no added or widened boundary. Runtime connection lookup stays in the caller scope.
+  no widened boundary. The fixture stages five public inputs on an existing shared
+  physical path and mounts them read-only. Runtime lookup stays in the caller scope.
 - **Actor model:** trust the invoking developer, repository scripts and existing
   runtime configuration. Sidecar writes are confined to its existing exchange tree.
 - **Controls:** initialize comparison selection locally; scope CLI environment in
