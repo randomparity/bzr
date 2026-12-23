@@ -73,7 +73,7 @@ for record in records:
             framed.extend(struct.pack(">Q", len(value)))
             framed.extend(value)
     assert record["sha256"] == hashlib.sha256(framed).hexdigest(), record["name"]
-    frontmatter = (root / record["name"] / "SKILL.md").read_text(encoding="utf-8").splitlines()
+    frontmatter = (root / record["name"] / "SKILL.md").read_text(encoding="utf-8").split("\n")
     assert frontmatter[0] == "---"
     end = frontmatter.index("---", 1)
     descriptions = [line[len("description: "):] for line in frontmatter[1:end]
