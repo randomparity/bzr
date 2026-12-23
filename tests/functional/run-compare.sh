@@ -10,7 +10,68 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 source "$SCRIPT_DIR/lib.sh"
 source "$SCRIPT_DIR/compare-lib.sh"
-source "$SCRIPT_DIR/compare-sha256.sh"
+
+# comparison_directories isolates XDG_CONFIG_HOME; the runtime needs the caller's.
+FUNC_XDG_ORIG="${XDG_CONFIG_HOME:-}"
+FUNC_HOME_ORIG="${HOME:-}"
+FUNC_XDG_ORIG_SET="${XDG_CONFIG_HOME+x}"
+FUNC_HOME_ORIG_SET="${HOME+x}"
+# cleanup deletes these directories, so never take their names from the caller.
+COMPARE_ROOT=""
+_compare_private_stage=""
+
+# reclaim_bugzilla <owned-runtime> — stop the server container unless the caller
+# keeps it or a sidecar that this run does not own is running (ADR 0246).
+reclaim_bugzilla() {
+    local owned="$1" runtime
+    [[ -z ${BZR_FUNC_KEEP:-} ]] || return 0
+    if [[ -z $owned ]] && runtime=$(container_runtime) &&
+        with_runtime_environment pybz_sidecar_running "$runtime"; then
+        echo "Leaving the Bugzilla container: another comparison's sidecar is running." >&2
+        return 0
+    fi
+    BZR_BZ_VERSION="$BZ_VERSION" \
+        with_runtime_environment "$SCRIPT_DIR/setup-bugzilla.sh" stop
+}
+
+cleanup() {
+    local status=$? owned="$PYBZ_RUNTIME"
+
+    if ! redhat_shape_stop; then
+        [[ $status -ne 0 ]] || status=1
+    fi
+    if ! _tls_cleanup; then
+        [[ $status -ne 0 ]] || status=1
+    fi
+    if ! resource_membership_cleanup; then
+        [[ $status -ne 0 ]] || status=1
+    fi
+    if [[ -n $owned ]]; then
+        if ! pybz_proxy_stop tls; then
+            [[ $status -ne 0 ]] || status=1
+        fi
+        if ! pybz_proxy_stop redhat; then
+            [[ $status -ne 0 ]] || status=1
+        fi
+        if ! pybz_sidecar_stop "$owned"; then
+            [[ $status -ne 0 ]] || status=1
+        fi
+    fi
+    if ! reclaim_bugzilla "$owned"; then
+        [[ $status -ne 0 ]] || status=1
+    fi
+    [[ -z $COMPARE_ROOT ]] || rm -rf "$COMPARE_ROOT" || true
+    [[ -z $_compare_private_stage ]] || rm -rf "$_compare_private_stage" || true
+    _cleanup_tmpfiles || true
+    trap - EXIT
+    exit "$status"
+}
+# `make functional-compare` has already created the container, so every later
+# exit reclaims it, including a failed executable or port lookup.
+trap cleanup EXIT
+# As in run-tests.sh: a TERM to this PID alone waits for the active command.
+trap 'exit 143' TERM
+
 comparison_sha256_tool >/dev/null
 
 TEST_ID_PREFIX=compare
@@ -65,40 +126,8 @@ seed_server_saved_search() {
         "$login" "$name" "$query" <"$helper"
 }
 
-cleanup() {
-    local status=$?
-
-    if ! redhat_shape_stop; then
-        [[ $status -ne 0 ]] || status=1
-    fi
-    _tls_cleanup
-    if ! resource_membership_cleanup; then
-        [[ $status -ne 0 ]] || status=1
-    fi
-    if [[ -n "${PYBZ_RUNTIME:-}" ]]; then
-        if ! pybz_proxy_stop tls; then
-            [[ $status -ne 0 ]] || status=1
-        fi
-        if ! pybz_proxy_stop redhat; then
-            [[ $status -ne 0 ]] || status=1
-        fi
-        if ! pybz_auth_cache_clear; then
-            [[ $status -ne 0 ]] || status=1
-        fi
-        if ! pybz_sidecar_stop "${_compare_runtime:-}"; then
-            [[ $status -ne 0 ]] || status=1
-        fi
-    fi
-    rm -rf "$COMPARE_ROOT" || true
-    [[ -z ${_compare_private_stage:-} ]] || rm -rf "$_compare_private_stage" || true
-    _cleanup_tmpfiles || true
-    trap - EXIT
-    exit "$status"
-}
-
 umask 077
 COMPARE_ROOT=$(mktemp -d /tmp/bzr-compare-config.XXXXXX)
-trap cleanup EXIT
 comparison_directories "$COMPARE_ROOT"
 COMPARE_ADMIN_EMAIL="admin@test.bzr"
 COMPARE_ADMIN_PASSWORD="FuncTest1!"

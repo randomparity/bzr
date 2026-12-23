@@ -30,8 +30,8 @@ make functional-test-all
 # Run the isolated RHBZ catalogue and core-behavior comparison.
 make functional-compare-rhbz
 
-# Reclaim a container the runner did not: one started by hand, one kept with
-# BZR_FUNC_KEEP, or one left by make functional-compare
+# Reclaim a container the runner did not: one started by hand or one kept with
+# BZR_FUNC_KEEP
 make functional-stop
 ```
 
@@ -73,7 +73,7 @@ tests/functional/setup-bugzilla.sh stop
 | `BZR_FUNC_CONTAINER` | `bzr-func-test-<version>-<checkout-id>` | Container name. The runner force-removes this container when it exits, unless `BZR_FUNC_KEEP` is set |
 | `BZR_FUNC_IMAGE` | `localhost/bzr-func-<version>:latest` | Image name |
 | `BZR_FUNC_TIMEOUT` | `90` (`240` for bz52/bz53) | Health check timeout in seconds |
-| `BZR_FUNC_KEEP` | `(unset)` | Any non-empty value keeps the container after `run-tests.sh` exits; the full version matrix requires verified teardown |
+| `BZR_FUNC_KEEP` | `(unset)` | Any non-empty value keeps the container after `run-tests.sh` or `run-compare.sh` exits; the full version matrices stop their containers regardless |
 | `BZR_BIN` | `target/release/bzr` | Pre-built checkout release binary; see path requirement below (skips cargo build) |
 | `BZR_FUNC_TLS_PORT` | (listener-assigned) | Host port for the ad-hoc TLS proxy |
 | `BZR_FUNC_REDHAT_PORT` | (listener-assigned) | Host port for the Red Hat response-shape profile |
@@ -212,6 +212,14 @@ new volumes. Reclaim them with `docker volume rm NAME-target NAME-registry` (or
 `docker volume ls --filter name=bzr-compare-`. The runner removes its staging
 directory and snapshot.
 
+`make functional-compare` removes its sidecar and its Bugzilla container when it ends,
+whether it passed or failed. `BZR_FUNC_KEEP=1` keeps the Bugzilla container only. A
+container that cannot be removed fails the comparison. Every checkout with the same
+`pybz/Containerfile` shares one python-bugzilla image, `localhost/bzr-pybz:<sha256>`,
+which is built once and then reused. Remove it to pick up a newer Python base image, and
+remove tags of older Containerfiles when you no longer need them:
+`podman images localhost/bzr-pybz` (or `docker`) lists them.
+
 ## RHBZ Core Comparison
 
 `make functional-compare-rhbz` builds the pinned RHBZ image, runs the isolated
@@ -247,10 +255,41 @@ Container names are checkout-scoped, so a container started from a worktree
 or clone that no longer exists is not discoverable by any make target or
 `setup-bugzilla.sh` invocation. Find them with `podman ps -a --filter
 name=bzr-func-test-` (or `docker`) and remove with `podman rm -f <name>`
-(or `docker`). Since ADR 0067 the runner reclaims its own container on exit,
-so this applies to containers left by runs predating that change, by runs with
-`BZR_FUNC_KEEP` set, or by `make functional-compare`, whose runner does not
-reclaim its container.
+(or `docker`). The runners reclaim their own container on exit (ADR 0067,
+ADR 0246), so this applies to containers left by runs predating that, by runs
+with `BZR_FUNC_KEEP` set, or by a runner that was killed.
+
+**Other leftovers from before ADR 0246 (one-time cleanup):**
+Earlier comparisons left an image and a home volume per checkout, and image
+rebuilds left the replaced image untagged. Current runs create none of these.
+Stop any comparison still running from an older checkout, then, with `podman`
+or `docker`:
+
+```bash
+# Per-checkout python-bugzilla images. The shared image is named localhost/bzr-pybz.
+podman images --filter 'reference=localhost/bzr-pybz-*'
+podman image rm <repository>:<tag>
+
+# Per-checkout home volumes
+podman volume ls --filter name=bzr-pybz-home-
+podman volume rm <name>
+
+# Untagged server images. Podman records the name each one used to have.
+podman images --filter dangling=true --format '{{.ID}} {{.History}}' | grep localhost/bzr-func-
+podman image rm <id>
+```
+
+Docker keeps no former name. Check an untagged image with `docker history <id>`
+before removing it. Do not add `--force`: a refusal means something still uses
+the image or volume. `image rm` also removes untagged parents, which can include
+an old base image; the next build that needs it pulls it again.
+
+**`sidecar is already running`, or a container `survived removal`:**
+Another comparison is active in this checkout, or a runner was killed (or the
+machine stopped) before it could clean up. In the second case find the sidecar with `podman ps -a --filter
+name=bzr-pybz-` (or `docker`), remove the one for this checkout with
+`podman rm -f <sidecar>`, and run the comparison again. Its name ends in the same
+number as the Bugzilla container's.
 
 **Tests fail after image rebuild:**
 The container starts fresh each time. If tests fail, check `tests/functional/setup-bugzilla.sh logs` for Bugzilla errors — the run reclaims its container on exit, so re-run it as `BZR_FUNC_KEEP=1 make functional-test` first to keep the container available for that inspection.
