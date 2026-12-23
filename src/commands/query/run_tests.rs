@@ -1106,7 +1106,11 @@ fn expected_filter_values(
 ) -> Vec<String> {
     use crate::types::query::QueryKind;
     if supplied {
-        return vec!["first".into(), "second".into(), "first".into()];
+        return vec![
+            format!("{key}-first"),
+            format!("{key}-second"),
+            format!("{key}-first"),
+        ];
     }
     let mut expected = Vec::new();
     if kind != QueryKind::Search {
@@ -1137,18 +1141,26 @@ async fn query_run_replaces_shared_filters_on_requests_for_each_saved_kind() {
             .mount(&mock)
             .await;
         let mut all_flags = Vec::new();
-        for (flag, _) in RUN_FILTER_FLAGS {
-            all_flags.extend([flag, "first", flag, "second", flag, "first"]);
+        for (flag, key) in RUN_FILTER_FLAGS {
+            all_flags.extend([
+                flag.to_owned(),
+                format!("{key}-first"),
+                flag.to_owned(),
+                format!("{key}-second"),
+                flag.to_owned(),
+                format!("{key}-first"),
+            ]);
         }
+        let all_flags: Vec<_> = all_flags.iter().map(String::as_str).collect();
         let modes: [&[&str]; 3] = [
             &[],
             &[
                 "--product",
-                "first",
+                "product-first",
                 "--product",
-                "second",
+                "product-second",
                 "--product",
-                "first",
+                "product-first",
             ],
             &all_flags,
         ];
