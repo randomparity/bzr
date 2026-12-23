@@ -52,7 +52,10 @@
                   "$ref": "#/$defs/page"
                 }
               },
-              "required": [],
+              "required": [
+                "created",
+                "cc"
+              ],
               "additionalProperties": false
             }
           },

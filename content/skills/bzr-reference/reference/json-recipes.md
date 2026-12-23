@@ -76,8 +76,10 @@ Search/list/my/query-run and links JSON include `.meta.truncated` as true or fal
 For a single bounded search, `.meta.next_offset` appears only when an extra match
 was observed; `.meta.offset` is the initial effective window. Combined `bug my`
 uses `.meta.categories.assigned|created|cc` with independent cursors and no union
-cursor. Use `--paginate` for complete enumeration with a positive limit: false
-cannot detect a server cap hiding the probe row. Links has a cap and flag only.
+cursor. `--paginate` with a positive limit exhausts matches from the effective
+initial offset. For all matches, use a saved query or URL without a retained
+nonzero offset and check `.meta.offset`. False cannot detect a server cap hiding
+the probe row. Links has a cap and flag only.
 
 ```bash
 bzr bug list --product Foo --limit 50 --json | jq '{meta, ids: [.data[].id]}'

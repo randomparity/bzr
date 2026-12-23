@@ -1917,6 +1917,9 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         json!({"truncated":false,"limit":1000,"next_offset":1}),
         json!({"truncated":false,"categories":{"other":{"truncated":false,"offset":0}}}),
         json!({"truncated":false,"categories":{},"next_offset":1}),
+        json!({"truncated":false,"categories":{}}),
+        json!({"truncated":false,"categories":{"created":{"truncated":false,"offset":0}}}),
+        json!({"truncated":false,"categories":{"cc":{"truncated":false,"offset":0}}}),
     ] {
         assert!(
             !schema_accepts(

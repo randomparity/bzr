@@ -22,6 +22,17 @@ if assert_success &&
     assert_raw_json '.data | type' "array" &&
     assert_schema_list_contains "envelope"; then test_pass; fi
 
+test_begin "schema-requires-combined-category-metadata" "combined metadata requires created and cc"
+run_bzr schema envelope
+if assert_success &&
+  assert_raw_json '.properties.meta.oneOf[2].properties.categories.required | sort | join(",")' "cc,created"; then test_pass; fi
+
+test_begin "progress-help-explains-automatic-truncation" "progress help explains automatic NDJSON notices"
+run_bzr_raw --help
+if assert_success &&
+  assert_stdout_contains "progress events require this flag" &&
+  assert_stdout_contains 'Truncated NDJSON results automatically emit a `truncated` notice without this flag'; then test_pass; fi
+
 # An authenticated read wraps its payload in the versioned envelope.
 test_begin "read-output-is-enveloped" "read output is enveloped"
 run_bzr bug list --limit 1

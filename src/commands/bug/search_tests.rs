@@ -918,6 +918,12 @@ async fn from_url_offset_with_paginate_sends_single_offset_per_page() {
     .await;
     assert!(result.is_ok(), "{result:?}");
 
+    let envelope: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
+    assert_eq!(
+        envelope["meta"],
+        serde_json::json!({"truncated":false,"limit":2,"offset":10})
+    );
+
     let requests = mock.received_requests().await.unwrap();
     for req in requests.iter().filter(|r| r.url.path() == "/rest/bug") {
         let n = req.url.query_pairs().filter(|(k, _)| k == "offset").count();

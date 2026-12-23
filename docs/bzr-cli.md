@@ -463,9 +463,11 @@ The two are mutually exclusive, and neither may be combined with `--count`
 **Truncation signal.** Bugzilla's search API returns no total-match count, so
 bzr detects additional matches by requesting one row past a positive `--limit`.
 `truncated: false` means no truncation was observed. A server cap can hide the
-extra probe row, even for a bounded request. For complete enumeration use
-`--paginate` with a positive limit; it advances through server-clamped pages until
-an empty page. Unbounded requests can also be silently capped by the server.
+extra probe row, even for a bounded request. `--paginate` with a positive limit
+exhausts matches from the effective initial offset, advancing through server-clamped
+pages until an empty page. For all matches, use a saved query or URL without a
+retained nonzero offset and check `meta.offset`. Unbounded requests can also be
+silently capped by the server.
 
 - **JSON** results include top-level `meta` alongside unchanged `data`:
   `{"truncated":true,"limit":50,"offset":0,"next_offset":50}`. The flag is
