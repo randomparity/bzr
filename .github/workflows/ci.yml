@@ -254,6 +254,59 @@ jobs:
         run: cargo check --locked --target aarch64-pc-windows-msvc
       - name: Compile native library tests
         run: cargo test --locked --features test-helpers --lib --no-run
+      - name: Test native read-only skill inspection
+        shell: pwsh
+        run: |
+          $listed = cargo test --locked --features test-helpers --lib -- --list
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $expected = @(
+            "skills::reader::tests::reader_reads_bounded_payload_from_physical_root",
+            "skills::reader::tests::reader_propagates_os_read_error",
+            "skills::reader::tests::reader_enumeration_failure_is_not_absence",
+            "skills::reader::tests::reader_windows_missing_lookup_errors_are_specific",
+            "skills::reader::tests::reader_windows_inventory_continues_after_reparse",
+            "skills::reader::tests::reader_windows_rejects_reparse_and_replacement",
+            "skills::reader::tests::reader_windows_held_root_ignores_in_place_reparse",
+            "skills::reader::tests::reader_windows_rejects_malformed_directory_records",
+            "skills::inventory::tests::installed_inventory_compares_names_bytes_and_not_provenance",
+            "skills::inventory::tests::installed_inventory_windows_share_error_surfaces",
+            "skills::inventory::tests::installed_inventory_os_read_error_has_path_context"
+          )
+          foreach ($test in $expected) {
+            if ($listed -cnotcontains "${test}: test") {
+              throw "Missing read-only skill inspection test: $test"
+            }
+          }
+          $source = Join-Path $PWD "src/skills/reader.rs"
+          $original = [IO.File]::ReadAllText($source)
+          $anchor = "code == Some(ERROR_PATH_NOT_FOUND.cast_signed())"
+          $mutated = $original.Replace($anchor, "$anchor || code == Some(53)")
+          if ($mutated -eq $original) { throw "Missing lookup-classifier mutation anchor" }
+          $proofOut = Join-Path $env:RUNNER_TEMP "bzr-reader-mutation.out"
+          $proofErr = Join-Path $env:RUNNER_TEMP "bzr-reader-mutation.err"
+          $proofArgs = @(
+            "test", "--locked", "--features", "test-helpers", "--lib",
+            "skills::reader::tests::reader_windows_missing_lookup_errors_are_specific",
+            "--quiet", "--", "--exact", "--include-ignored"
+          )
+          try {
+            [IO.File]::WriteAllText($source, $mutated, [Text.UTF8Encoding]::new($false))
+            $proof = Start-Process -FilePath (Get-Command cargo).Source `
+              -ArgumentList $proofArgs -WorkingDirectory $PWD.Path -NoNewWindow `
+              -Wait -PassThru -RedirectStandardOutput $proofOut -RedirectStandardError $proofErr
+          } finally {
+            [IO.File]::WriteAllText($source, $original, [Text.UTF8Encoding]::new($false))
+          }
+          $proofText = [IO.File]::ReadAllText($proofOut)
+          $failedCase = "reader_windows_missing_lookup_errors_are_specific --- FAILED"
+          if ($proof.ExitCode -ne 101 -or -not $proofText.Contains($failedCase)) {
+            throw "Windows raw-error test did not reject the controlled classification mutation"
+          }
+          Write-Output "Windows raw-error regression test rejected the controlled mutation"
+          cargo test --locked --features test-helpers --lib skills::reader --quiet -- --include-ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --features test-helpers --lib skills::inventory --quiet -- --include-ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test native editor fixtures
         shell: pwsh
         run: |

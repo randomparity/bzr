@@ -46,6 +46,33 @@ pub(crate) fn write_skills_install<W: Write + ?Sized>(
     });
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum InstallationStatus {
+    Installed,
+    Outdated,
+    Missing,
+    Foreign,
+}
+
+impl InstallationStatus {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Installed => "installed",
+            Self::Outdated => "outdated",
+            Self::Missing => "missing",
+            Self::Foreign => "foreign",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct InstallationRecord {
+    pub layout: String,
+    pub path: String,
+    pub status: InstallationStatus,
+}
+
 /// One skill compiled into the running binary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct SkillRecord {
@@ -54,6 +81,7 @@ pub(crate) struct SkillRecord {
     pub source_version: String,
     pub source_commit: String,
     pub sha256: String,
+    pub installations: Vec<InstallationRecord>,
 }
 
 /// Write the bundled inventory using the shared JSON/NDJSON conventions.
@@ -64,21 +92,47 @@ pub(crate) fn write_skills_list<W: Write + ?Sized>(
     out: &mut W,
 ) {
     write_formatted(records, format, out, |records, out| {
-        let rows = records.iter().map(|record| {
-            vec![
+        let scoped = records
+            .iter()
+            .any(|record| !record.installations.is_empty());
+        let mut rows = Vec::new();
+        for record in records {
+            let fields = vec![
                 record.name.clone(),
                 record.description.clone(),
                 record.source_version.clone(),
                 record.source_commit.clone(),
                 record.sha256.clone(),
+            ];
+            if scoped {
+                for installation in &record.installations {
+                    let mut row = fields.clone();
+                    row.extend([
+                        installation.layout.clone(),
+                        installation.path.clone(),
+                        installation.status.as_str().into(),
+                    ]);
+                    rows.push(row);
+                }
+            } else {
+                rows.push(fields);
+            }
+        }
+        let headers = if scoped {
+            vec![
+                "Skill",
+                "Description",
+                "Version",
+                "Commit",
+                "SHA-256",
+                "Layout",
+                "Destination",
+                "Status",
             ]
-        });
-        write_table_records(
-            &["Skill", "Description", "Version", "Commit", "SHA-256"],
-            rows,
-            table_width,
-            out,
-        );
+        } else {
+            vec!["Skill", "Description", "Version", "Commit", "SHA-256"]
+        };
+        write_table_records(&headers, rows, table_width, out);
     });
 }
 

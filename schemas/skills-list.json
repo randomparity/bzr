@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/randomparity/bzr/schemas/skills-list.json",
   "title": "SkillRecord",
-  "description": "One bundled skill; JSON wraps an array and NDJSON emits bare records.",
+  "description": "One bundled skill and optional read-only installation observations; JSON wraps an array and NDJSON emits bare records.",
   "type": "object",
   "properties": {
     "name": {
@@ -24,6 +24,40 @@
     "sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+    },
+    "installations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "layout": {
+            "type": "string",
+            "enum": [
+              "agents",
+              "claude"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "installed",
+              "outdated",
+              "missing",
+              "foreign"
+            ]
+          }
+        },
+        "required": [
+          "layout",
+          "path",
+          "status"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
@@ -31,7 +65,8 @@
     "description",
     "source_version",
     "source_commit",
-    "sha256"
+    "sha256",
+    "installations"
   ],
   "additionalProperties": false
 }

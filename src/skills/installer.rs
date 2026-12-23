@@ -19,10 +19,10 @@ use crate::commands::skills::InstallScope;
 use crate::error::{BzrError, Result};
 use crate::skills::embedded;
 
-const SENTINEL: &str = ".bzr-skill-managed";
+pub(crate) const SENTINEL: &str = ".bzr-skill-managed";
 // Four current fields need under 1 KiB. 16 KiB leaves ample forward-compatible
 // metadata room while bounding reads of an untrusted ownership claim.
-const SENTINEL_MAX_BYTES: usize = 16 * 1024;
+pub(crate) const SENTINEL_MAX_BYTES: usize = 16 * 1024;
 const LOCK_DIRECTORY: &str = ".bzr-skill.lock";
 // A u32 PID needs at most ten decimal digits plus the trailing newline we write.
 const PID_MARKER_MAX_BYTES: usize = 11;
@@ -49,9 +49,9 @@ pub(crate) struct InstallOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct ResolvedDestination {
-    layout: &'static str,
-    path: PathBuf,
+pub(crate) struct ResolvedDestination {
+    pub(crate) layout: &'static str,
+    pub(crate) path: PathBuf,
 }
 
 #[cfg(windows)]
@@ -186,7 +186,10 @@ fn install_with_ops<O: FileOperations>(
     })
 }
 
-fn selected_root<'a>(scope: &'a InstallScope, home: Option<&'a Path>) -> Result<&'a Path> {
+pub(crate) fn selected_root<'a>(
+    scope: &'a InstallScope,
+    home: Option<&'a Path>,
+) -> Result<&'a Path> {
     match scope {
         InstallScope::Global => home.ok_or_else(|| {
             BzrError::input(
@@ -197,7 +200,7 @@ fn selected_root<'a>(scope: &'a InstallScope, home: Option<&'a Path>) -> Result<
     }
 }
 
-fn destinations_for(
+pub(crate) fn destinations_for(
     agent: AgentTarget,
     scope: &InstallScope,
     home: Option<&Path>,
@@ -477,7 +480,7 @@ fn has_valid_sentinel(target: &Path, skill: &str, ops: &mut impl FileOperations)
     Ok(bytes.len() <= SENTINEL_MAX_BYTES && parse_sentinel(&bytes, skill))
 }
 
-fn parse_sentinel(bytes: &[u8], skill: &str) -> bool {
+pub(crate) fn parse_sentinel(bytes: &[u8], skill: &str) -> bool {
     let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes);
     let Ok(text) = std::str::from_utf8(bytes) else {
         return false;

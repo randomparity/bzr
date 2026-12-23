@@ -33,20 +33,49 @@ pub(crate) struct InstallArgs {
     pub project: Option<PathBuf>,
 }
 
+#[derive(Debug, Default, Args)]
+pub(crate) struct SkillsListArgs {
+    /// Inspect this agent layout; requires one explicit scope.
+    #[arg(long, value_enum, requires = "list_scope")]
+    pub agent: Option<AgentTarget>,
+    /// Inspect global installations without creating directories.
+    #[arg(
+        long,
+        requires = "agent",
+        conflicts_with = "project",
+        group = "list_scope"
+    )]
+    pub global: bool,
+    /// Inspect installations below this project without following links.
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "agent",
+        conflicts_with = "global",
+        group = "list_scope"
+    )]
+    pub project: Option<PathBuf>,
+}
+
 /// Manage bzr's bundled coding-agent skills.
 #[derive(Debug, Subcommand)]
 pub(crate) enum SkillsAction {
-    /// List bundled skill metadata and SHA-256 hashes without installing.
+    /// List bundled skills, optionally inspecting installed content without writes.
     ///
-    /// Works offline without configuration or installation roots.
+    /// Unscoped listing works offline without resolving installation roots.
+    /// Inspection requires --agent and exactly one of --global or --project PATH.
+    /// It reports installed, outdated, missing or foreign from actual content.
+    /// It never follows links or reparse points, writes or locks; concurrent
+    /// changes can yield a mixed observation.
     ///
     /// Examples:
     ///
     ///   bzr skills list
     ///   bzr --json skills list
     ///   bzr --output ndjson skills list
+    ///   bzr skills list --agent all --project .
     #[command(verbatim_doc_comment)]
-    List,
+    List(SkillsListArgs),
 
     /// Install every bundled bzr skill for one agent layout.
     ///

@@ -361,7 +361,8 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │                  [--url <U>...] [--tag <TAG>...]
 │                  [--created-since <D>] [--changed-since <D>] [--sort <FIELD>] [--order asc|desc]
 ├── skills
-│   ├── list
+│   ├── list [--agent <standard|bob|codex|claude|all>
+│   │         (--global | --project <PATH>)]
 │   └── install --agent <standard|bob|codex|claude|all>
 │               (--global | --project <PATH>)
 ├── completion <bash|zsh|fish|powershell>
@@ -829,11 +830,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.11` envelope contains a closed result object:
+Under `--json`, the usual `4.0.12` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.11",
+  "schema_version": "4.0.12",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -3053,12 +3054,33 @@ bzr skills install --agent codex --global
 bzr skills install --agent all --project .
 ```
 
-`skills list` takes no installation selectors. Each record contains `name`,
-`description`, `source_version`, `source_commit`, and `sha256`, sorted by name.
-Table output shows those five fields, JSON wraps an array under `.data`, and
-NDJSON emits one bare record per line. `bzr schema skills-list` publishes the
-record schema. `source_commit` can be `unknown` when checkout metadata was unavailable.
-Listing does not resolve a home or project root, inspect installed copies, or write files.
+`skills list` records contain `name`, `description`, `source_version`,
+`source_commit`, `sha256` and `installations`, sorted by name. Without selectors,
+`installations` is empty and listing resolves no home/project root or installed file.
+The unscoped table keeps its five metadata columns. JSON wraps the record array
+under `.data`; NDJSON emits one bare record per line. `bzr schema skills-list`
+publishes the record schema. `source_commit` can be `unknown` when checkout metadata
+was unavailable.
+
+To inspect copies, supply `--agent <standard|bob|codex|claude|all>` and exactly one
+of `--global` or `--project <PATH>`:
+
+```bash
+bzr skills list --agent all --project .
+bzr --json skills list --agent codex --global
+```
+
+Each installation entry has `layout`, target `path` and `status`; the scoped table
+adds those columns. Standard, Bob and Codex use `.agents/skills`; Claude uses
+`.claude/skills`; `all` reports agents then claude. Managed copies whose payload
+names and bytes match are `installed`; managed differences are `outdated`; absent
+targets are `missing`; unverifiable ownership, links/reparse points or unsupported
+entries are `foreign`. Source version/commit differences alone are not drift.
+Listing continues past foreign entries and reports genuine filesystem errors.
+Inspection does not canonicalize roots or follow links/reparse points. It writes
+nothing, takes no lock and makes no atomic snapshot promise: concurrent changes
+can yield a mixed observation. It never reads Bugzilla configuration or credentials
+or contacts a Bugzilla server. Listing never installs, repairs or removes skills.
 
 The digest hashes each skill's embedded files sorted by full relative path, including
 the skill directory. For each file, hash the unsigned 64-bit big-endian byte length
@@ -3255,7 +3277,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.11",
+  "schema_version": "4.0.12",
   "data": <the command's payload>
 }
 ```
@@ -3273,7 +3295,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.11",
+  "schema_version": "4.0.12",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",

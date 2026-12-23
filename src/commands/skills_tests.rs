@@ -554,7 +554,7 @@ fn skills_list_never_calls_installation_or_root_resolvers() {
         crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None);
     let mut io = crate::test_helpers::CapturedIo::new();
     super::execute_with_resolvers(
-        &crate::cli::SkillsAction::List,
+        &crate::cli::SkillsAction::List(crate::cli::SkillsListArgs::default()),
         &context,
         &mut io.writers(),
         |_| panic!("list must not install"),
@@ -569,4 +569,155 @@ fn skills_list_never_calls_installation_or_root_resolvers() {
         .unwrap()
         .is_empty());
     assert!(io.err_str().is_empty());
+}
+
+#[test]
+fn skills_list_resolves_only_selected_root() {
+    use crate::cli::{SkillsAction, SkillsListArgs};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let context =
+        crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None);
+    let mut io = crate::test_helpers::CapturedIo::new();
+    let absolute = SkillsListArgs {
+        agent: Some(AgentTarget::All),
+        global: false,
+        project: Some(root.clone()),
+    };
+    super::execute_with_resolvers(
+        &SkillsAction::List(absolute),
+        &context,
+        &mut io.writers(),
+        |_| panic!("list must not install"),
+        (
+            || panic!("absolute project must not resolve cwd"),
+            || panic!("project must not resolve home"),
+        ),
+    )
+    .unwrap();
+    let records = crate::test_helpers::json_envelope_data(io.out_str());
+    assert!(records[0]["installations"][0]["path"]
+        .as_str()
+        .unwrap()
+        .starts_with(root.to_str().unwrap()));
+    let global = SkillsListArgs {
+        agent: Some(AgentTarget::Codex),
+        global: true,
+        project: None,
+    };
+    let mut io = crate::test_helpers::CapturedIo::new();
+    super::execute_with_resolvers(
+        &SkillsAction::List(global),
+        &context,
+        &mut io.writers(),
+        |_| panic!("list must not install"),
+        (
+            || panic!("global must not resolve cwd"),
+            || Some(root.clone()),
+        ),
+    )
+    .unwrap();
+    let relative = SkillsListArgs {
+        agent: Some(AgentTarget::Codex),
+        global: false,
+        project: Some(PathBuf::from("missing-project")),
+    };
+    let mut io = crate::test_helpers::CapturedIo::new();
+    super::execute_with_resolvers(
+        &SkillsAction::List(relative),
+        &context,
+        &mut io.writers(),
+        |_| panic!("list must not install"),
+        (
+            || Ok(root.clone()),
+            || panic!("project must not resolve home"),
+        ),
+    )
+    .unwrap();
+    let records = crate::test_helpers::json_envelope_data(io.out_str());
+    assert_eq!(records[0]["installations"][0]["status"], "missing");
+    assert!(!root.join("missing-project").exists());
+}
+
+#[test]
+fn skills_list_input_errors_preserve_roots_and_context() {
+    use crate::cli::{SkillsAction, SkillsListArgs};
+    let context =
+        crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None);
+    for args in [
+        SkillsListArgs {
+            agent: None,
+            global: true,
+            project: None,
+        },
+        SkillsListArgs {
+            agent: Some(AgentTarget::All),
+            global: false,
+            project: None,
+        },
+        SkillsListArgs {
+            agent: Some(AgentTarget::All),
+            global: true,
+            project: Some(PathBuf::from("project")),
+        },
+    ] {
+        let mut io = crate::test_helpers::CapturedIo::new();
+        let error = super::execute_with_resolvers(
+            &SkillsAction::List(args),
+            &context,
+            &mut io.writers(),
+            |_| panic!("must not install"),
+            (
+                || panic!("invalid selectors must not resolve cwd"),
+                || panic!("invalid selectors must not resolve home"),
+            ),
+        )
+        .unwrap_err();
+        assert_eq!(error.error_type(), "input");
+        assert!(io.out_str().is_empty() && io.err_str().is_empty());
+    }
+    for home in [None, Some(PathBuf::from("relative-home"))] {
+        let mut io = crate::test_helpers::CapturedIo::new();
+        let args = SkillsListArgs {
+            agent: Some(AgentTarget::All),
+            global: true,
+            project: None,
+        };
+        let error = super::execute_with_resolvers(
+            &SkillsAction::List(args),
+            &context,
+            &mut io.writers(),
+            |_| panic!("must not install"),
+            (|| panic!("global must not resolve cwd"), || home),
+        )
+        .unwrap_err();
+        assert_eq!(error.error_type(), "input");
+    }
+    let mut io = crate::test_helpers::CapturedIo::new();
+    let args = SkillsListArgs {
+        agent: Some(AgentTarget::All),
+        global: false,
+        project: Some(PathBuf::from("relative-project")),
+    };
+    let error = super::execute_with_resolvers(
+        &SkillsAction::List(args),
+        &context,
+        &mut io.writers(),
+        |_| panic!("must not install"),
+        (
+            || {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "fixture cwd error",
+                ))
+            },
+            || panic!("project must not resolve home"),
+        ),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("relative-project") && error.contains("absolute --project"),
+        "{error}"
+    );
 }

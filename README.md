@@ -401,7 +401,7 @@ bzr group add-user --group testers --user alice@example.com
 
 All list and view commands support `--output json` for scripting and piping to
 tools like `jq`. Output is wrapped in a versioned envelope —
-`{"schema_version": "4.0.11", "data": <payload>}` — so read fields under `.data`
+`{"schema_version": "4.0.12", "data": <payload>}` — so read fields under `.data`
 (`--output ndjson` records stay bare).
 Search and `bug links` results also include top-level `meta.truncated` (true or false),
 with applicable paging fields. Truncated NDJSON sends an automatic structured
@@ -560,6 +560,9 @@ explicitly. Inspect the bundled metadata and content hashes before installation:
 
 ```bash
 bzr --json skills list
+
+# Inspect installed copies without writes or following links
+bzr skills list --agent all --project .
 bzr skills install --agent all --global
 bzr skills install --agent all --project .
 ```
