@@ -32,6 +32,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../schemas/attachment-upload-batch-result.json"),
     ),
     (
+        "auth-result",
+        include_str!("../../schemas/auth-result.json"),
+    ),
+    (
         "batch-bug-dry-run-result",
         include_str!("../../schemas/batch-bug-dry-run-result.json"),
     ),
@@ -51,6 +55,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
     (
         "bug-create-input",
         include_str!("../../schemas/bug-create-input.json"),
+    ),
+    (
+        "bug-tag-result",
+        include_str!("../../schemas/bug-tag-result.json"),
     ),
     (
         "bug-update-input",
@@ -89,6 +97,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
     (
         "compound-update-result",
         include_str!("../../schemas/compound-update-result.json"),
+    ),
+    (
+        "config-import-result",
+        include_str!("../../schemas/config-import-result.json"),
     ),
     (
         "config-result",
@@ -145,12 +157,20 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../schemas/product-update-input.json"),
     ),
     (
+        "saved-result",
+        include_str!("../../schemas/saved-result.json"),
+    ),
+    (
         "search-result",
         include_str!("../../schemas/search-result.json"),
     ),
     (
         "server-capabilities",
         include_str!("../../schemas/server-capabilities.json"),
+    ),
+    (
+        "skills-install-result",
+        include_str!("../../schemas/skills-install-result.json"),
     ),
     ("tag-result", include_str!("../../schemas/tag-result.json")),
     (

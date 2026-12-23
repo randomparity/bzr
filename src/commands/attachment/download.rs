@@ -242,6 +242,8 @@ async fn download_batch(
 
     let summary = BatchSummary::from_results(&bug_results, &attachment_results);
     let result = AttachmentBatchResult {
+        resource: crate::output::result_types::ResourceKind::Attachment,
+        action: crate::output::result_types::ActionKind::Downloaded,
         out_dir: targets.out_dir.to_string(),
         bug_results,
         attachment_results,

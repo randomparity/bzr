@@ -154,3 +154,38 @@ if assert_success && assert_file_contains "$_PLATFORM_CONFIG" 'rep_platform = "P
   fi
 fi
 unset _PLATFORM_CONFIG
+
+_check_template_mutation_results() {
+    local format config operation
+    for format in json ndjson; do
+        config="$FUNC_CONFIG_DIR/template-marker-$format.toml"
+        for operation in saved updated deleted; do
+            case "$operation" in
+            saved)
+                run_bzr_raw --config "$config" --output "$format" \
+                    template save marker-contract --product FuncTestProd
+                ;;
+            updated)
+                run_bzr_raw --config "$config" --output "$format" \
+                    template update marker-contract --description changed
+                ;;
+            deleted)
+                run_bzr_raw --config "$config" --output "$format" \
+                    template delete marker-contract
+                ;;
+            esac
+            assert_success || return 1
+            assert_json '.resource' template || return 1
+            assert_json '.action' "$operation" || return 1
+            assert_json '.name' marker-contract || return 1
+            assert_json 'keys | sort | join(",")' action,name,resource || return 1
+            if [[ "$format" == ndjson ]]; then
+                assert_ndjson_line_count 1 || return 1
+                assert_raw_json 'has("schema_version")' false || return 1
+            fi
+        done
+    done
+}
+test_begin "template-mutation-results-credentialless" "credentialless template result formats"
+if _check_template_mutation_results; then test_pass; fi
+unset -f _check_template_mutation_results

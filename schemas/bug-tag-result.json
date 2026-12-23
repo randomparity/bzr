@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/bug-tag-result.json",
+  "title": "BugTagResult",
+  "description": "Requested bug-tag additions and removals, not the resulting tag set.",
+  "type": "object",
+  "properties": {
+    "bug_id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "added": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "removed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "resource": {
+      "const": "bug"
+    },
+    "action": {
+      "const": "updated"
+    }
+  },
+  "required": [
+    "bug_id",
+    "added",
+    "removed",
+    "resource",
+    "action"
+  ],
+  "additionalProperties": false
+}

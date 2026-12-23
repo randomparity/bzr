@@ -53,8 +53,11 @@ pub fn write_query_saved<W: Write + ?Sized>(
     out: &mut W,
 ) {
     crate::output::result_types::write_saved(
-        name,
-        verb,
+        &crate::output::result_types::SavedResult::new(
+            name,
+            verb,
+            crate::output::result_types::ResourceKind::Query,
+        ),
         &query_saved_message(name, verb),
         format,
         out,

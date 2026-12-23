@@ -5,6 +5,8 @@
   "description": "Result of `attachment download` in bulk mode: one or more `--bug <ID>` targets, one or more positional attachment-ID targets, or both. Single-target download emits `download-result` instead. `bug_results[]` covers each `--bug <ID>`; `attachment_results[]` covers each positional attachment ID. A bug entry's `status: \"error\"` can still carry partial `files[]` when some of that bug's attachments were written before the failure. `summary` aggregates both lists.",
   "type": "object",
   "properties": {
+    "resource": { "const": "attachment" },
+    "action": { "const": "downloaded" },
     "out_dir": {
       "type": "string"
     },
@@ -24,7 +26,7 @@
       "$ref": "#/$defs/batchSummary"
     }
   },
-  "required": ["out_dir", "bug_results", "attachment_results", "summary"],
+  "required": ["resource", "action", "out_dir", "bug_results", "attachment_results", "summary"],
   "additionalProperties": false,
   "$defs": {
     "targetStatus": {

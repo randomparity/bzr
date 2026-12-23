@@ -407,3 +407,11 @@ for _KS in --api-key --api-key-env --api-key-command; do
 done
 if [[ $_KEY_PAIRS_OK -eq 1 ]]; then test_pass; fi
 unset _KS _KO _KEY_PAIRS_OK
+
+test_begin "external-bug-stock-capability-refused" "stock server refuses external mutation"
+run_bzr_raw bug external-bug add 1 --tracker 7 --external-id marker \
+    --status NEW --description "must not be sent"
+if assert_exit_code 15 &&
+    assert_stderr_contains "does not implement the Bugzilla 'ExternalBugs' extension"; then
+    test_pass
+fi

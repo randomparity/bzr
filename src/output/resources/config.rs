@@ -227,6 +227,35 @@ pub fn write_config<W: Write + ?Sized>(view: &ConfigView, format: OutputFormat, 
     });
 }
 
+/// Import counts and destination, excluding imported credential material.
+#[derive(Debug, Serialize)]
+pub(crate) struct ImportResult<'a> {
+    imported: usize,
+    unsupported_password_credentials: usize,
+    unsupported_certificates: usize,
+    config_file: &'a str,
+    resource: ResourceKind,
+    action: ActionKind,
+}
+
+impl<'a> ImportResult<'a> {
+    pub(crate) fn new(
+        imported: usize,
+        unsupported_password_credentials: usize,
+        unsupported_certificates: usize,
+        config_file: &'a str,
+    ) -> Self {
+        Self {
+            imported,
+            unsupported_password_credentials,
+            unsupported_certificates,
+            config_file,
+            resource: ResourceKind::Config,
+            action: ActionKind::Imported,
+        }
+    }
+}
+
 /// Typed result payload for config operations.
 #[derive(Debug, Serialize)]
 #[non_exhaustive]

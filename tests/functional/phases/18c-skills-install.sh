@@ -60,6 +60,7 @@ PROJECT_MANAGER_REPORTING_PAYLOAD=(
 test_begin "skills-install-populates-both-project-layouts" "skills install populates both project layouts"
 run_bzr skills install --agent all --project "$SKILLS_PROJECT"
 if assert_success &&
+  assert_json '.resource' "skills" &&
   assert_json '.action' "install" &&
   assert_json '.agent' "all" &&
   assert_json '.scope' "project" &&
@@ -295,6 +296,7 @@ mkdir "$SKILLS_NDJSON"
 SKILLS_NDJSON_CANONICAL=$(cd "$SKILLS_NDJSON" && pwd -P)
 jq -n --arg project "$SKILLS_NDJSON_CANONICAL" --args '
   {
+    resource: "skills",
     action: "install",
     agent: "all",
     scope: "project",

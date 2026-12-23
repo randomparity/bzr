@@ -933,3 +933,37 @@ test_begin "diagnostic-policy-xmlrpc-credentialless" "XML-RPC credentialless pay
 RUST_LOG=bzr=debug run_bzr --server-url "$BZ_URL" --api xmlrpc server info
 if assert_success && assert_json_exists '.version' &&
   assert_stderr_contains "XML-RPC call"; then test_pass; fi
+
+_check_auth_mutation_results() {
+    local format config
+    for format in json ndjson; do
+        config="$FUNC_CONFIG_DIR/auth-marker-$format.toml"
+        run_bzr --config "$config" config set-server result-auth --url "$BZ_URL"
+        assert_success || return 1
+        run_bzr_raw --config "$config" --server result-auth --api rest --output "$format" \
+            auth login --email "$ADMIN_EMAIL" --password "$ADMIN_PASSWORD"
+        assert_success || return 1
+        assert_json '.resource' auth || return 1
+        assert_json '.action' logged-in || return 1
+        assert_json '.server' result-auth || return 1
+        assert_json 'keys | sort | join(",")' action,resource,server || return 1
+        if [[ "$format" == ndjson ]]; then
+            assert_ndjson_line_count 1 || return 1
+            assert_raw_json 'has("schema_version")' false || return 1
+        fi
+        run_bzr_raw --config "$config" --server result-auth --api rest --output "$format" \
+            auth logout
+        assert_success || return 1
+        assert_json '.resource' auth || return 1
+        assert_json '.action' logged-out || return 1
+        assert_json '.server' result-auth || return 1
+        assert_json 'keys | sort | join(",")' action,resource,server || return 1
+        if [[ "$format" == ndjson ]]; then
+            assert_ndjson_line_count 1 || return 1
+            assert_raw_json 'has("schema_version")' false || return 1
+        fi
+    done
+}
+test_begin "auth-mutation-results-no-credentials" "auth result formats exclude credentials"
+if _check_auth_mutation_results; then test_pass; fi
+unset -f _check_auth_mutation_results

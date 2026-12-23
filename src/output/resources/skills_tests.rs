@@ -6,6 +6,7 @@ use crate::types::OutputFormat;
 
 fn install_result(project: Option<&str>) -> SkillsInstallResult {
     SkillsInstallResult {
+        resource: crate::output::result_types::ResourceKind::Skills,
         action: "install".into(),
         agent: AgentTarget::All,
         scope: if project.is_some() {
@@ -71,6 +72,7 @@ fn json_wraps_exact_project_install_data() {
     assert_eq!(
         data,
         serde_json::json!({
+            "resource": "skills",
             "action": "install",
             "agent": "all",
             "scope": "project",
@@ -148,4 +150,24 @@ fn skills_writer_table_escapes_terminal_controls() {
         &render(&result, OutputFormat::Table),
         "write_skills_install",
     );
+}
+
+#[test]
+fn mutation_marker_contract_skills_install() {
+    for project in [Some("/canonical/project"), None] {
+        for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+            let output = render(&install_result(project), format);
+            let value = if format == OutputFormat::Json {
+                crate::test_helpers::json_envelope_data(&output)
+            } else {
+                assert_eq!(output.lines().count(), 1);
+                serde_json::from_str(&output).unwrap()
+            };
+            assert_eq!(value["resource"], "skills");
+            assert_eq!(value["action"], "install");
+            assert_eq!(value["agent"], "all");
+            assert_eq!(value["project"], serde_json::json!(project));
+            assert_eq!(value["destinations"].as_array().unwrap().len(), 2);
+        }
+    }
 }

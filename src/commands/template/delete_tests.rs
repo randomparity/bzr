@@ -116,7 +116,9 @@ async fn template_delete_json_matches_domain_mutation_output() {
     let parsed = crate::test_helpers::json_envelope_data(delete_io.out_str());
     assert_eq!(
         parsed,
-        serde_json::json!({"name": "delete-json-shape", "action": "deleted"})
+        serde_json::json!({
+            "name": "delete-json-shape", "action": "deleted", "resource": "template"
+        })
     );
 }
 

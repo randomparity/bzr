@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/saved-result.json",
+  "title": "SavedResult",
+  "description": "Saved template or query mutation, preserving the existing lowercased verb.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "action": {
+      "enum": [
+        "saved",
+        "updated",
+        "deleted"
+      ]
+    },
+    "resource": {
+      "enum": [
+        "template",
+        "query"
+      ]
+    }
+  },
+  "required": [
+    "name",
+    "action",
+    "resource"
+  ],
+  "additionalProperties": false
+}

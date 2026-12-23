@@ -380,7 +380,9 @@ test_begin "bug-tag-xmlrpc-round-trip" "bug tag XML-RPC mutation, projection, an
 if [[ -n "$BUG1" ]]; then
     _BUG_TAG="functional-tag-${BUG1}"
     run_bzr --api xmlrpc bug tag "$BUG1" --add "$_BUG_TAG"
-    if assert_success; then
+    if assert_success && assert_json '.resource' bug && assert_json '.action' updated &&
+        assert_json '.bug_id' "$BUG1" && assert_json '.added | length' 1 &&
+        assert_json '.removed | length' 0; then
         run_bzr --api xmlrpc bug view "$BUG1" --fields tags
         if assert_success &&
             jq -e --arg tag "$_BUG_TAG" '.tags | index($tag) != null' "$BZR_STDOUT" >/dev/null; then
@@ -388,7 +390,9 @@ if [[ -n "$BUG1" ]]; then
             if assert_success &&
                 [[ "$(jq --argjson id "$BUG1" '[.[] | select(.id == $id)] | length' "$BZR_STDOUT")" == 1 ]]; then
                 run_bzr --api xmlrpc bug tag "$BUG1" --remove "$_BUG_TAG"
-                if assert_success; then test_pass; fi
+                if assert_success && assert_json '.resource' bug &&
+                    assert_json '.action' updated && assert_json '.added | length' 0 &&
+                    assert_json '.removed | length' 1; then test_pass; fi
             else
                 test_fail "tag filter did not return the tagged bug"
             fi
@@ -923,7 +927,7 @@ for _WEB_SERVER in test public; do
       _WEB_MACHINE_OK=0
     elif ! jq -e -s --arg format "$_WEB_FORMAT" --arg base "$BZ_URL" --arg id "$BUG1" '
       (if $format == "json" then
-        if length == 1 and .[0].schema_version == "4.0.8" then .[0].data else null end
+        if length == 1 and .[0].schema_version == "4.0.9" then .[0].data else null end
        else . end) == [
         {id:"alias&value",url:($base+"/show_bug.cgi?id=alias%26value")},
         {id:$id,url:($base+"/show_bug.cgi?id="+$id)},

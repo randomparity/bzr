@@ -1,14 +1,70 @@
 use std::io::Write;
 
 use colored::Colorize;
+use serde::Serialize;
 
 use crate::output::formatting::{
     escape_terminal_controls, opt_yes_no, truncate, write_field, write_formatted_projected,
     write_optional_field, write_records_or_empty, TableSpec, DESCRIPTION_TRUNCATE_WIDTH,
 };
-use crate::types::component::Component;
+use crate::output::result_types::{ActionKind, ResourceKind};
+use crate::types::component::{Component, UpdateComponentParams};
 use crate::types::output::OutputFormat;
 use crate::validation::fields::FieldProjection;
+
+/// Component identity after a successful update.
+#[derive(Debug, Serialize)]
+pub(crate) struct ComponentUpdateResult<'a> {
+    resource: ResourceKind,
+    action: ActionKind,
+    product: &'a str,
+    component: &'a str,
+}
+
+impl<'a> ComponentUpdateResult<'a> {
+    pub(crate) fn new(product: &'a str, component: &'a str) -> Self {
+        Self {
+            resource: ResourceKind::Component,
+            action: ActionKind::Updated,
+            product,
+            component,
+        }
+    }
+}
+
+/// Nullable requested fields, retaining nulls for unspecified values.
+#[derive(Debug, Serialize)]
+struct ComponentUpdateChanges<'a> {
+    description: Option<&'a str>,
+    default_assignee: Option<&'a str>,
+    is_active: Option<bool>,
+}
+
+/// Preview of a component update without a network mutation.
+#[derive(Debug, Serialize)]
+pub(crate) struct ComponentUpdateDryRunResult<'a> {
+    resource: ResourceKind,
+    action: ActionKind,
+    product: &'a str,
+    component: &'a str,
+    changes: ComponentUpdateChanges<'a>,
+}
+
+impl<'a> ComponentUpdateDryRunResult<'a> {
+    pub(crate) fn new(params: &UpdateComponentParams<'a>) -> Self {
+        Self {
+            resource: ResourceKind::Component,
+            action: ActionKind::DryRun,
+            product: params.product,
+            component: params.component,
+            changes: ComponentUpdateChanges {
+                description: params.description,
+                default_assignee: params.default_assignee,
+                is_active: params.is_active,
+            },
+        }
+    }
+}
 
 const COMPONENT_HEADERS: &[&str] = &["ID", "NAME", "DESCRIPTION", "ASSIGNEE", "ACTIVE"];
 
