@@ -3251,6 +3251,8 @@ Schema 4.0.9 adds compatible discriminators to these existing result payloads:
 | bulk attachment download | attachment | downloaded | attachment-download-batch-result |
 | skills install | skills | install | skills-install-result |
 
+Template and query `save` emit `saved` for a new name and `updated` when replacing an existing name.
+
 Existing names, counts, paths, destination lists and nested statuses remain present.
 Authentication results contain only server (the configured alias), resource and action.
 The bulk attachment wrapper remains one result record, including partial failures and
