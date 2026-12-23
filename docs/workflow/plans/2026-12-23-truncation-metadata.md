@@ -5,7 +5,7 @@ Architecture: output formatting owns the optional envelope field; typed metadata
 owns the three permitted shapes. Shared search output consumes paging evidence;
 my aggregates categories, links provides traversal-cap evidence.
 Stack: existing Rust, serde, serde_json, wiremock and shell functional harness.
-Expected implementation size: 950–1350 changed lines (L) — typed output and caller migrations plus regression/schema/functional coverage and required documentation.
+Expected implementation size: 950–1400 changed lines (L) — typed output and caller migrations plus regression/schema/functional coverage and required documentation.
 
 ## Global Constraints
 
@@ -41,6 +41,8 @@ No new dependencies. Follow Writers and sibling test conventions. No actual keyc
 - Modify tests/functional/phases/{08b-bugs-paging,09c-bug-links,12-my-bugs,14-queries,
   18a-json-envelope,08-bugs,08e-bugs-restricted-access,18d-dependency-analysis}.sh
   as required by changed assertion contracts; no unrelated harness change.
+- Modify tools/functional-phase-tests.sh: add the missing raw-JSON and empty-stderr
+  assertion doubles in its removal-only fixture; real phase assertions use existing helpers.
 - ADR0244 and specification remain; this newly created plan is archived privately and
   removed after implementation before whole-branch review. No link may target the removed plan.
 
@@ -164,7 +166,8 @@ Do not alter existing iteration; metadata is validated and ignored by enumeratio
    shapes and version references. Run envelope filter; expect zero failures.
 6. Add collector tests, observe old strict reader rejecting metadata; implement
    explicitly opted-in validation without changing paging/version declaration. Update
-   any remaining integration coverage. Run the named metadata/envelope/saved-search
+   any remaining integration coverage. Extend only removal-only fixture assertion
+   doubles for new existing helpers; keep fixture-removal assertions unchanged. Run the named metadata/envelope/saved-search
    filters and complete collector suite. Add failed-save regression and verify its
    controlled ordering violation bites before restoring. Update human and embedded reference docs and functional phase assertions to exercise
    JSON metadata, bare NDJSON and parsed stderr events without --progress. Include
