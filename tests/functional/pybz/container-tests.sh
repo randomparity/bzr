@@ -1680,8 +1680,8 @@ run_comparison_library_boundary_fixture() {
     local comparison_defined
     local -a moved=(
         PYBZ_RUNTIME RESOURCE_GAP_ELIGIBLE RESOURCE_GAP_FILE RESOURCE_SERVER
-        RESOURCE_MEMBERSHIPS expect_gap run_bzr_in_pybz pybz_image_name pybz_sidecar_name
-        pybz_home_volume_name pybz_sidecar_start pybz_auth_cache_clear pybz_sidecar_stop
+        RESOURCE_MEMBERSHIPS expect_gap run_bzr_in_pybz pybz_image_name pybz_image_ensure
+        pybz_sidecar_name pybz_sidecar_running pybz_sidecar_start pybz_auth_cache_clear pybz_sidecar_stop
         pybz_stage_proxy _pybz_proxy_pid_alive pybz_proxy_start pybz_proxy_stop
         pybz_redhat_alias_install _run_pybz_command run_pybz run_pybz_adapter
         pybz_write_api_key_identity_request resource_init resource_membership_record
@@ -1748,7 +1748,8 @@ run_adapter_staging_cleanup_fixture() (
 
     set +e
     (
-        BZR_COMPARE_BIN="$executable" BZR_FUNC_PORT=1
+        # Keep this checkout's own Bugzilla container out of the runner's cleanup.
+        BZR_COMPARE_BIN="$executable" BZR_FUNC_PORT=1 BZR_FUNC_KEEP=1
         # shellcheck source=tests/functional/run-compare.sh
         source "$PYBZ_DIR/../run-compare.sh"
     )
@@ -4269,6 +4270,109 @@ run_mount_fixture() {
     assert_equals exchange-proof "$(<"$FUNC_CONFIG_DIR/proof")" "bind-mount bytes"
 }
 
+# Identical inputs share an image; different inputs leave it alone.
+run_shared_image_fixture() (
+    local runtime="$1" root image image_id other
+    image=$(pybz_image_name)
+    image_id=$("$runtime" image inspect --format '{{.Id}}' "$image")
+    root=$(mktemp -d)
+    trap 'rm -r "$root"' EXIT
+    mkdir "$root/pybz"
+    cp "$PYBZ_DIR/Containerfile" "$root/pybz/"
+    SCRIPT_DIR="$root"
+    assert_equals "$image" "$(pybz_image_name)" "image shared by identical inputs"
+    printf '# different input\n' >>"$root/pybz/Containerfile"
+    other=$(pybz_image_name)
+    if [[ $other == "$image" ]]; then
+        printf 'different image inputs share a tag\n' >&2
+        return 1
+    fi
+    pybz_image_ensure "$runtime"
+    "$runtime" image rm "$other" >/dev/null
+    assert_equals "$image_id" "$("$runtime" image inspect --format '{{.Id}}' "$image")" \
+        "image after another input was built"
+)
+
+# A container whose command cannot start stays behind in the created state, so
+# the run has to own the sidecar before it creates it.
+run_failed_sidecar_start_fixture() (
+    local real_runtime="$1" donor="$2" sidecar
+    sidecar=$(pybz_sidecar_name)
+    unstartable_runtime() {
+        if [[ $1 == run ]]; then
+            "$real_runtime" "$@" /nonexistent-command
+        else
+            "$real_runtime" "$@"
+        fi
+    }
+    if pybz_sidecar_start unstartable_runtime "$donor" 2>/dev/null; then
+        printf 'sidecar started with a missing command\n' >&2
+        return 1
+    fi
+    "$real_runtime" container inspect "$sidecar" >/dev/null
+    assert_equals unstartable_runtime "$PYBZ_RUNTIME" "failed sidecar ownership"
+    pybz_sidecar_stop "$PYBZ_RUNTIME"
+    if "$real_runtime" container inspect "$sidecar" >/dev/null 2>&1; then
+        printf 'failed sidecar start left a container\n' >&2
+        return 1
+    fi
+)
+
+# Rebuild a throwaway server image with the real setup script and runtime.
+run_replaced_image_fixture() (
+    local runtime checkout image other holder root base replaced untagged state
+    runtime=$(container_runtime)
+    checkout=$(bugzilla_checkout_id)
+    image="localhost/bzr-func-fixture-${checkout}:latest"
+    other="localhost/bzr-func-fixture-${checkout}:other"
+    holder="bzr-func-fixture-${checkout}"
+    pybz_image_ensure "$runtime"
+    base=$(pybz_image_name)
+    root=$(mktemp -d)
+    replaced=""
+    cleanup_replaced_image_fixture() {
+        "$runtime" rm -f "$holder" >/dev/null 2>&1 || :
+        "$runtime" image rm "$image" "$other" >/dev/null 2>&1 || :
+        [[ -z $replaced ]] || "$runtime" image rm "$replaced" >/dev/null 2>&1 || :
+        rm -r "$root"
+    }
+    trap cleanup_replaced_image_fixture EXIT
+    mkdir -p "$root/tests/functional/versions/bz50"
+    cp "$PYBZ_DIR/../setup-bugzilla.sh" "$PYBZ_DIR/../container-env.sh" "$root/tests/functional/"
+    rebuild() {
+        printf 'FROM %s\nRUN echo %s >/first\nRUN echo %s >/second\n' "$base" "$1" "$1" \
+            >"$root/tests/functional/versions/bz50/Containerfile"
+        BZR_BZ_VERSION=bz50 BZR_FUNC_IMAGE="$image" \
+            "$root/tests/functional/setup-bugzilla.sh" build >/dev/null 2>"$root/build-log"
+    }
+    image_id() { "$runtime" image inspect --format '{{.Id}}' "$1" 2>/dev/null; }
+    untagged_images() {
+        "$runtime" images --quiet --no-trunc --filter dangling=true | sort
+    }
+
+    untagged=$(untagged_images)
+    rebuild one
+    replaced=$(image_id "$image")
+    rebuild two
+    if image_id "$replaced"; then
+        printf 'a rebuild left the image it replaced\n' >&2
+        return 1
+    fi
+    assert_equals "$untagged" "$(untagged_images)" "untagged images after a rebuild"
+    image_id "$base" >/dev/null
+
+    replaced=$(image_id "$image")
+    "$runtime" tag "$image" "$other"
+    rebuild three
+    assert_equals "$replaced" "$(image_id "$other")" "replaced image with another tag"
+
+    replaced=$(image_id "$image")
+    "$runtime" run -d --name "$holder" "$image" >/dev/null
+    rebuild four
+    state=$("$runtime" container inspect --format '{{.State.Running}} {{.Image}}' "$holder")
+    assert_equals "true $replaced" "$state" "container on a replaced image"
+)
+
 run_container_fixture() (
     local runtime
     local checkout_id
@@ -4288,14 +4392,15 @@ run_container_fixture() (
         return 1
     }
     checkout_id=$(bugzilla_checkout_id)
-    fixture_image="localhost/bzr-pybz-fixture-${checkout_id}:3.3.0"
+    fixture_image=$(pybz_image_name)
     donor="bzr-pybz-fixture-${checkout_id}"
     fixture_root=$(mktemp -d)
     trap 'cleanup_container_fixture "$runtime" "$donor" "$fixture_root"' EXIT
     BZ_VERSION="bz50"
     prepare_container_directories "$fixture_root"
 
-    "$runtime" build -t "$fixture_image" -f "$PYBZ_DIR/Containerfile" "$PYBZ_DIR"
+    pybz_image_ensure "$runtime"
+    run_shared_image_fixture "$runtime"
     # Exercise the same records with the sidecar's Linux awk as with the host's awk.
     "$runtime" run --rm --volume "$(pybz_fixture_source_volume "$runtime")" "$fixture_image" bash -euc "
         source /work/lib.sh
@@ -4323,6 +4428,7 @@ run_container_fixture() (
         "$runtime" rm -f "$donor" >/dev/null
     fi
     "$runtime" run -d --name "$donor" "$fixture_image" >/dev/null
+    run_failed_sidecar_start_fixture "$runtime" "$donor"
     pybz_sidecar_start "$runtime" "$donor"
 
     sidecar=$(pybz_sidecar_name)
@@ -4419,4 +4525,5 @@ run_rhbz_core_fixture
 run_rhbz_fields_fixture
 run_rhbz_externalbugs_fixture
 run_pybz_fixture_source_volume_fixture
+run_replaced_image_fixture
 run_container_fixture

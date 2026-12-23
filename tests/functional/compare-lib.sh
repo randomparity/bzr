@@ -1,6 +1,8 @@
 #!/bin/bash
 # Comparison helpers for the python-bugzilla sidecar runners.
 # Source after lib.sh, which owns SCRIPT_DIR, capture state and the test lifecycle.
+# shellcheck source=tests/functional/compare-sha256.sh
+source "${BASH_SOURCE[0]%/*}/compare-sha256.sh"
 
 PYBZ_RUNTIME=""
 
@@ -69,12 +71,25 @@ run_bzr_in_pybz() {
     return 0
 }
 
+# The tag is the image's only input, so checkouts with the same Containerfile
+# share one image and a different Containerfile cannot move their tag (ADR 0246).
 pybz_image_name() {
-    local checkout_id
+    local digest
 
-    checkout_id=$(bugzilla_checkout_id) || return 1
-    printf 'localhost/bzr-pybz-%s:3.3.0' "$checkout_id"
+    digest=$(comparison_sha256 "$SCRIPT_DIR/pybz/Containerfile") || return 1
+    printf 'localhost/bzr-pybz:%s' "$digest"
     return 0
+}
+
+pybz_image_ensure() {
+    local runtime="$1" image
+
+    image=$(pybz_image_name) || return 1
+    if "$runtime" image inspect "$image" >/dev/null 2>&1; then
+        return 0
+    fi
+    # Without a build context, a COPY fails instead of adding an unhashed input.
+    "$runtime" build -t "$image" - <"$SCRIPT_DIR/pybz/Containerfile"
 }
 
 pybz_sidecar_name() {
@@ -85,12 +100,13 @@ pybz_sidecar_name() {
     return 0
 }
 
-pybz_home_volume_name() {
-    local checkout_id
+pybz_sidecar_running() {
+    local runtime="$1" sidecar state
 
-    checkout_id=$(bugzilla_checkout_id) || return 1
-    printf 'bzr-pybz-home-%s-%s' "$BZ_VERSION" "$checkout_id"
-    return 0
+    sidecar=$(pybz_sidecar_name) || return 1
+    state=$("$runtime" container inspect --format '{{.State.Running}}' "$sidecar" 2>/dev/null) ||
+        return 1
+    [[ $state == true ]]
 }
 
 comparison_directories() {
@@ -115,33 +131,30 @@ pybz_sidecar_start() {
     local bugzilla_container="$2"
     local image
     local sidecar
-    local home_volume
 
     image=$(pybz_image_name) || return 1
     sidecar=$(pybz_sidecar_name) || return 1
-    home_volume=$(pybz_home_volume_name) || return 1
     if ! "$runtime" container inspect "$bugzilla_container" >/dev/null 2>&1; then
         printf 'pybz_sidecar_start: Bugzilla container not found: %s\n' "$bugzilla_container" >&2
         return 1
     fi
-    "$runtime" build -t "$image" -f "$SCRIPT_DIR/pybz/Containerfile" "$SCRIPT_DIR/pybz"
+    if pybz_sidecar_running "$runtime"; then
+        printf 'pybz_sidecar_start: sidecar is already running: %s; stop the active comparison first\n' \
+            "$sidecar" >&2
+        return 1
+    fi
+    pybz_image_ensure "$runtime" || return 1
     if "$runtime" container inspect "$sidecar" >/dev/null 2>&1; then
-        if [[ $("$runtime" container inspect --format '{{.State.Running}}' "$sidecar") == true ]]; then
-            printf 'pybz_sidecar_start: sidecar is already running: %s; stop the active comparison first\n' \
-                "$sidecar" >&2
-            return 1
-        fi
-        "$runtime" rm "$sidecar" >/dev/null
+        "$runtime" rm "$sidecar" >/dev/null || return 1
     fi
 
+    # Own the sidecar before creating it: a failed run can leave a container behind.
+    PYBZ_RUNTIME="$runtime"
     "$runtime" run -d \
         --name "$sidecar" \
         --network "container:${bugzilla_container}" \
         --volume "${FUNC_CONFIG_DIR}:/work:Z" \
-        --volume "${home_volume}:/home/pybz" \
-        --env HOME=/home/pybz \
-        "$image" >/dev/null
-    PYBZ_RUNTIME="$runtime"
+        "$image" >/dev/null || return 1
     return 0
 }
 
