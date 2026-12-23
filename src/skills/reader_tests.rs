@@ -291,3 +291,72 @@ fn reader_windows_inventory_continues_after_reparse() {
     assert_eq!(fs::read(root.join("outside/marker")).unwrap(), b"keep");
     assert!(!root.join(".claude").exists());
 }
+
+#[cfg(windows)]
+fn managed_windows_reference(root: &std::path::Path) -> std::path::PathBuf {
+    for layout in [".agents", ".claude"] {
+        let target = root.join(layout).join("skills/bzr-reference");
+        fs::create_dir_all(&target).unwrap();
+        for file in crate::skills::embedded::files() {
+            let Some(relative) = file.relative_path.strip_prefix("bzr-reference/") else {
+                continue;
+            };
+            let path = target.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, file.bytes).unwrap();
+        }
+        fs::write(target.join(crate::skills::installer::SENTINEL),
+            b"managed-by: bzr-skill\ninstalled-skill: bzr-reference\nsource-version: old\nsource-commit: old\n"
+        ).unwrap();
+    }
+    root.join(".agents/skills/bzr-reference")
+}
+
+#[cfg(windows)]
+fn windows_reference_statuses(
+    root: &std::path::Path,
+) -> Vec<crate::output::resources::skills::InstallationStatus> {
+    let records = crate::skills::inventory::inventory_for(
+        crate::cli::AgentTarget::All,
+        &crate::commands::skills::InstallScope::Project(root.to_path_buf()),
+        None,
+    )
+    .unwrap();
+    let record = records
+        .iter()
+        .find(|record| record.name == "bzr-reference")
+        .unwrap();
+    record
+        .installations
+        .iter()
+        .map(|installation| installation.status)
+        .collect()
+}
+
+#[cfg(windows)]
+#[test]
+fn reader_windows_managed_reparse_is_foreign() {
+    use crate::output::resources::skills::InstallationStatus::{Foreign, Installed};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let target = managed_windows_reference(&root);
+    assert_eq!(windows_reference_statuses(&root), [Installed, Installed]);
+    let outside = root.join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("marker"), b"keep").unwrap();
+    let payload = target.join("reference");
+    let original = root.join("original-reference");
+    fs::rename(&payload, &original).unwrap();
+    fs::create_dir(&payload).unwrap();
+    set_junction(&outside, &payload);
+    assert_eq!(windows_reference_statuses(&root), [Foreign, Installed]);
+    assert_eq!(fs::read(outside.join("marker")).unwrap(), b"keep");
+    fs::remove_dir(&payload).unwrap();
+    fs::rename(&original, &payload).unwrap();
+    let sentinel = target.join(crate::skills::installer::SENTINEL);
+    fs::remove_file(&sentinel).unwrap();
+    fs::create_dir(&sentinel).unwrap();
+    set_junction(&outside, &sentinel);
+    assert_eq!(windows_reference_statuses(&root), [Foreign, Installed]);
+    assert_eq!(fs::read(outside.join("marker")).unwrap(), b"keep");
+}

@@ -309,8 +309,9 @@ Operate on bugs.
   Select an agent and exactly one scope (`--global` or `--project PATH`); statuses are
   installed, outdated, missing or foreign. Listing compares actual content without
   following links, writing or locking; concurrent changes can yield mixed observations.
-  Listing is offline and does not inspect installation roots. `bzr schema skills-list`
-  publishes the record schema.
+  This project example reads the selected layouts beneath the current directory.
+  Without selectors, listing reads only the compiled payload and inspects no
+  installation root. `bzr schema skills-list` publishes the record schema.
 - `bzr skills install --agent codex --global`
 - `bzr skills install --agent all --project .`
   - The binary installs its bundled skills offline. `standard`, `bob`, and

@@ -265,6 +265,7 @@ jobs:
             "skills::reader::tests::reader_enumeration_failure_is_not_absence",
             "skills::reader::tests::reader_windows_missing_lookup_errors_are_specific",
             "skills::reader::tests::reader_windows_inventory_continues_after_reparse",
+            "skills::reader::tests::reader_windows_managed_reparse_is_foreign",
             "skills::reader::tests::reader_windows_rejects_reparse_and_replacement",
             "skills::reader::tests::reader_windows_held_root_ignores_in_place_reparse",
             "skills::reader::tests::reader_windows_rejects_malformed_directory_records",
@@ -277,32 +278,48 @@ jobs:
               throw "Missing read-only skill inspection test: $test"
             }
           }
-          $source = Join-Path $PWD "src/skills/reader.rs"
-          $original = [IO.File]::ReadAllText($source)
-          $anchor = "code == Some(ERROR_PATH_NOT_FOUND.cast_signed())"
-          $mutated = $original.Replace($anchor, "$anchor || code == Some(53)")
-          if ($mutated -eq $original) { throw "Missing lookup-classifier mutation anchor" }
-          $proofOut = Join-Path $env:RUNNER_TEMP "bzr-reader-mutation.out"
-          $proofErr = Join-Path $env:RUNNER_TEMP "bzr-reader-mutation.err"
-          $proofArgs = @(
-            "test", "--locked", "--features", "test-helpers", "--lib",
-            "skills::reader::tests::reader_windows_missing_lookup_errors_are_specific",
-            "--quiet", "--", "--exact", "--include-ignored"
+          $proofCases = @(
+            @{
+              Source = "src/skills/reader.rs"
+              Anchor = "code == Some(ERROR_PATH_NOT_FOUND.cast_signed())"
+              Replacement = "code == Some(ERROR_PATH_NOT_FOUND.cast_signed()) || code == Some(53)"
+              Test = "skills::reader::tests::reader_windows_missing_lookup_errors_are_specific"
+            },
+            @{
+              Source = "src/skills/inventory.rs"
+              Anchor = "self.foreign = true;"
+              Replacement = "self.different = true;"
+              Test = "skills::reader::tests::reader_windows_managed_reparse_is_foreign"
+            }
           )
-          try {
-            [IO.File]::WriteAllText($source, $mutated, [Text.UTF8Encoding]::new($false))
-            $proof = Start-Process -FilePath (Get-Command cargo).Source `
-              -ArgumentList $proofArgs -WorkingDirectory $PWD.Path -NoNewWindow `
-              -Wait -PassThru -RedirectStandardOutput $proofOut -RedirectStandardError $proofErr
-          } finally {
-            [IO.File]::WriteAllText($source, $original, [Text.UTF8Encoding]::new($false))
+          $proofIndex = 0
+          foreach ($case in $proofCases) {
+            $source = Join-Path $PWD $case.Source
+            $original = [IO.File]::ReadAllText($source)
+            $mutated = $original.Replace($case.Anchor, $case.Replacement)
+            if ($mutated -eq $original) { throw "Missing inspection mutation anchor" }
+            $proofOut = Join-Path $env:RUNNER_TEMP "bzr-reader-$proofIndex.out"
+            $proofErr = Join-Path $env:RUNNER_TEMP "bzr-reader-$proofIndex.err"
+            $testName = $case.Test
+            $proofArgs = @(
+              "test", "--locked", "--features", "test-helpers", "--lib",
+              $testName, "--quiet", "--", "--exact", "--include-ignored"
+            )
+            try {
+              [IO.File]::WriteAllText($source, $mutated, [Text.UTF8Encoding]::new($false))
+              $proof = Start-Process -FilePath (Get-Command cargo).Source `
+                -ArgumentList $proofArgs -WorkingDirectory $PWD.Path -NoNewWindow `
+                -Wait -PassThru -RedirectStandardOutput $proofOut -RedirectStandardError $proofErr
+            } finally {
+              [IO.File]::WriteAllText($source, $original, [Text.UTF8Encoding]::new($false))
+            }
+            $proofText = [IO.File]::ReadAllText($proofOut)
+            if ($proof.ExitCode -ne 101 -or -not $proofText.Contains("$testName --- FAILED")) {
+              throw "Inspection test did not reject its controlled mutation: $testName"
+            }
+            Write-Output "Inspection regression test rejected its controlled mutation: $testName"
+            $proofIndex += 1
           }
-          $proofText = [IO.File]::ReadAllText($proofOut)
-          $failedCase = "reader_windows_missing_lookup_errors_are_specific --- FAILED"
-          if ($proof.ExitCode -ne 101 -or -not $proofText.Contains($failedCase)) {
-            throw "Windows raw-error test did not reject the controlled classification mutation"
-          }
-          Write-Output "Windows raw-error regression test rejected the controlled mutation"
           cargo test --locked --features test-helpers --lib skills::reader --quiet -- --include-ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --features test-helpers --lib skills::inventory --quiet -- --include-ignored

@@ -2,8 +2,8 @@
 
 Expected implementation size: 1900–2200 changed lines (L).
 Fixed design denominator: 1000, live #1444/source assessment in frozen WORK:SCOPE.
-File map: the measured implementation and required companions contain1915 changed
-lines:773 product/Cargo,1045 tests/CI and97 documentation/schema. Platform readers,
+File map: the measured implementation and required companions contain2010 changed
+lines:773 product/Cargo,1131 tests/CI and106 documentation/schema. Platform readers,
 actual-content comparison, explicit error/no-write coverage, native Windows proof
 and direct consumer companions account for the corrected range. Design artifacts
 are excluded. The fixed denominator and4000-line Forge checkpoint are unchanged.
@@ -1306,6 +1306,7 @@ The complete native Windows step added after native library test compilation is:
             "skills::reader::tests::reader_enumeration_failure_is_not_absence",
             "skills::reader::tests::reader_windows_missing_lookup_errors_are_specific",
             "skills::reader::tests::reader_windows_inventory_continues_after_reparse",
+            "skills::reader::tests::reader_windows_managed_reparse_is_foreign",
             "skills::reader::tests::reader_windows_rejects_reparse_and_replacement",
             "skills::reader::tests::reader_windows_held_root_ignores_in_place_reparse",
             "skills::reader::tests::reader_windows_rejects_malformed_directory_records",
@@ -1318,32 +1319,48 @@ The complete native Windows step added after native library test compilation is:
               throw "Missing read-only skill inspection test: $test"
             }
           }
-          $source = Join-Path $PWD "src/skills/reader.rs"
-          $original = [IO.File]::ReadAllText($source)
-          $anchor = "code == Some(ERROR_PATH_NOT_FOUND.cast_signed())"
-          $mutated = $original.Replace($anchor, "$anchor || code == Some(53)")
-          if ($mutated -eq $original) { throw "Missing lookup-classifier mutation anchor" }
-          $proofOut = Join-Path $env:RUNNER_TEMP "bzr-reader-mutation.out"
-          $proofErr = Join-Path $env:RUNNER_TEMP "bzr-reader-mutation.err"
-          $proofArgs = @(
-            "test", "--locked", "--features", "test-helpers", "--lib",
-            "skills::reader::tests::reader_windows_missing_lookup_errors_are_specific",
-            "--quiet", "--", "--exact", "--include-ignored"
+          $proofCases = @(
+            @{
+              Source = "src/skills/reader.rs"
+              Anchor = "code == Some(ERROR_PATH_NOT_FOUND.cast_signed())"
+              Replacement = "code == Some(ERROR_PATH_NOT_FOUND.cast_signed()) || code == Some(53)"
+              Test = "skills::reader::tests::reader_windows_missing_lookup_errors_are_specific"
+            },
+            @{
+              Source = "src/skills/inventory.rs"
+              Anchor = "self.foreign = true;"
+              Replacement = "self.different = true;"
+              Test = "skills::reader::tests::reader_windows_managed_reparse_is_foreign"
+            }
           )
-          try {
-            [IO.File]::WriteAllText($source, $mutated, [Text.UTF8Encoding]::new($false))
-            $proof = Start-Process -FilePath (Get-Command cargo).Source `
-              -ArgumentList $proofArgs -WorkingDirectory $PWD.Path -NoNewWindow `
-              -Wait -PassThru -RedirectStandardOutput $proofOut -RedirectStandardError $proofErr
-          } finally {
-            [IO.File]::WriteAllText($source, $original, [Text.UTF8Encoding]::new($false))
+          $proofIndex = 0
+          foreach ($case in $proofCases) {
+            $source = Join-Path $PWD $case.Source
+            $original = [IO.File]::ReadAllText($source)
+            $mutated = $original.Replace($case.Anchor, $case.Replacement)
+            if ($mutated -eq $original) { throw "Missing inspection mutation anchor" }
+            $proofOut = Join-Path $env:RUNNER_TEMP "bzr-reader-$proofIndex.out"
+            $proofErr = Join-Path $env:RUNNER_TEMP "bzr-reader-$proofIndex.err"
+            $testName = $case.Test
+            $proofArgs = @(
+              "test", "--locked", "--features", "test-helpers", "--lib",
+              $testName, "--quiet", "--", "--exact", "--include-ignored"
+            )
+            try {
+              [IO.File]::WriteAllText($source, $mutated, [Text.UTF8Encoding]::new($false))
+              $proof = Start-Process -FilePath (Get-Command cargo).Source `
+                -ArgumentList $proofArgs -WorkingDirectory $PWD.Path -NoNewWindow `
+                -Wait -PassThru -RedirectStandardOutput $proofOut -RedirectStandardError $proofErr
+            } finally {
+              [IO.File]::WriteAllText($source, $original, [Text.UTF8Encoding]::new($false))
+            }
+            $proofText = [IO.File]::ReadAllText($proofOut)
+            if ($proof.ExitCode -ne 101 -or -not $proofText.Contains("$testName --- FAILED")) {
+              throw "Inspection test did not reject its controlled mutation: $testName"
+            }
+            Write-Output "Inspection regression test rejected its controlled mutation: $testName"
+            $proofIndex += 1
           }
-          $proofText = [IO.File]::ReadAllText($proofOut)
-          $failedCase = "reader_windows_missing_lookup_errors_are_specific --- FAILED"
-          if ($proof.ExitCode -ne 101 -or -not $proofText.Contains($failedCase)) {
-            throw "Windows raw-error test did not reject the controlled classification mutation"
-          }
-          Write-Output "Windows raw-error regression test rejected the controlled mutation"
           cargo test --locked --features test-helpers --lib skills::reader --quiet -- --include-ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --features test-helpers --lib skills::inventory --quiet -- --include-ignored
@@ -2083,6 +2100,75 @@ fn reader_windows_inventory_continues_after_reparse() {
             && record.installations[1].status == Missing));
     assert_eq!(fs::read(root.join("outside/marker")).unwrap(), b"keep");
     assert!(!root.join(".claude").exists());
+}
+
+#[cfg(windows)]
+fn managed_windows_reference(root: &std::path::Path) -> std::path::PathBuf {
+    for layout in [".agents", ".claude"] {
+        let target = root.join(layout).join("skills/bzr-reference");
+        fs::create_dir_all(&target).unwrap();
+        for file in crate::skills::embedded::files() {
+            let Some(relative) = file.relative_path.strip_prefix("bzr-reference/") else {
+                continue;
+            };
+            let path = target.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, file.bytes).unwrap();
+        }
+        fs::write(target.join(crate::skills::installer::SENTINEL),
+            b"managed-by: bzr-skill\ninstalled-skill: bzr-reference\nsource-version: old\nsource-commit: old\n"
+        ).unwrap();
+    }
+    root.join(".agents/skills/bzr-reference")
+}
+
+#[cfg(windows)]
+fn windows_reference_statuses(
+    root: &std::path::Path,
+) -> Vec<crate::output::resources::skills::InstallationStatus> {
+    let records = crate::skills::inventory::inventory_for(
+        crate::cli::AgentTarget::All,
+        &crate::commands::skills::InstallScope::Project(root.to_path_buf()),
+        None,
+    )
+    .unwrap();
+    let record = records
+        .iter()
+        .find(|record| record.name == "bzr-reference")
+        .unwrap();
+    record
+        .installations
+        .iter()
+        .map(|installation| installation.status)
+        .collect()
+}
+
+#[cfg(windows)]
+#[test]
+fn reader_windows_managed_reparse_is_foreign() {
+    use crate::output::resources::skills::InstallationStatus::{Foreign, Installed};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let target = managed_windows_reference(&root);
+    assert_eq!(windows_reference_statuses(&root), [Installed, Installed]);
+    let outside = root.join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("marker"), b"keep").unwrap();
+    let payload = target.join("reference");
+    let original = root.join("original-reference");
+    fs::rename(&payload, &original).unwrap();
+    fs::create_dir(&payload).unwrap();
+    set_junction(&outside, &payload);
+    assert_eq!(windows_reference_statuses(&root), [Foreign, Installed]);
+    assert_eq!(fs::read(outside.join("marker")).unwrap(), b"keep");
+    fs::remove_dir(&payload).unwrap();
+    fs::rename(&original, &payload).unwrap();
+    let sentinel = target.join(crate::skills::installer::SENTINEL);
+    fs::remove_file(&sentinel).unwrap();
+    fs::create_dir(&sentinel).unwrap();
+    set_junction(&outside, &sentinel);
+    assert_eq!(windows_reference_statuses(&root), [Foreign, Installed]);
+    assert_eq!(fs::read(outside.join("marker")).unwrap(), b"keep");
 }
 ```
 

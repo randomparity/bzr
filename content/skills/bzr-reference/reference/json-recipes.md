@@ -154,5 +154,7 @@ bzr --output ndjson skills list
 bzr schema skills-list
 ```
 
-Listing reads the compiled payload without resolving a home or installation root.
+Without selectors, listing reads the compiled payload without resolving a home
+or installation root. The scoped project example reads the selected layouts beneath
+that project and reports their installation observations.
 `skills-list` describes one record; the JSON envelope contains an array of those records.
