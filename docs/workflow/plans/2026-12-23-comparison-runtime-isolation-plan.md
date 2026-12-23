@@ -7,7 +7,7 @@ boundary scopes comparison config to host CLI children. Runtime children inherit
 operator environment. Tech stack: Bash, existing Rust CLI integration wrapper, Python
 artifact staging and existing Podman/Docker fixtures; no new dependencies.
 
-Expected implementation size: 200–300 changed lines (M) — six shell files with scoped launches, physical paths, five-file read-only fixture staging and regression coverage
+Expected implementation size: 260–380 changed lines (M) — six shell files including fixture acquisition, cleanup status, partial-staging and read-only proofs
 
 ## Global Constraints
 
@@ -20,6 +20,9 @@ Expected implementation size: 200–300 changed lines (M) — six shell files wi
 
 - Stage only lib.sh, container-env.sh, test-ids.sh, tls-proxy.py and
   redhat-shape-proxy.py for the read-only fixture source mount.
+
+The range includes the approved test-only ownership and status correction in
+container-tests.sh; the fixed M250 design denominator remains unchanged.
 
 ## File map
 
@@ -157,9 +160,18 @@ share the config boundary; splitting them would leave a broken comparison runner
    and bidirectional work bytes present.
 8. In run_container_fixture, allocate with
    `fixture_root=$(mktemp -d /tmp/bzr-pybz-fixture.XXXXXX)`. Install its existing
-   owned cleanup trap immediately, adding an assertion that the root is absent
-   after cleanup. Preserve the original failure status; a residual root changes
-   only a previously successful status to failure. Resolve into a separate variable
+   root-only cleanup trap immediately: donor_owned and sidecar_owned start false.
+   Extend cleanup_container_fixture with explicit donor/sidecar ownership and
+   incoming status arguments. When both ownership flags are false, make zero runtime
+   calls; remove only the owned root. Guard owned removals and root removal so every
+   applicable cleanup is attempted; verify root absence. Return the original failure
+   when nonzero, otherwise fail on cleanup error. Keep production helpers unchanged.
+   Refuse an existing donor instead of deleting by matching name; arm its creation
+   only after that refusal check. Set sidecar ownership from a successful start or
+   PYBZ_RUNTIME's failed-create signal after collision refusal. Keep that flag through
+   the intentional collision test, independently of its PYBZ_RUNTIME reset. Give
+   run_failed_sidecar_start_fixture a local EXIT cleanup gated by its own acquisition
+   signal, preserving status on error. Resolve the root into a separate variable
    before replacing fixture_root,
    so a resolution failure retains the original path for cleanup. Before the
    runtime image calls, stage the fixed public assets:
@@ -189,8 +201,13 @@ share the config boundary; splitting them would leave a broken comparison runner
    formatter fixtures. Before sourcing /work/lib.sh, the real Linux child checks
    exactly the five allowed regular files and that a write under /work fails.
    Add a synthetic stage-copy failure fixture: use an owned known temporary root,
-   mock only the runtime boundary and cp of staged lib.sh, inject status42 and a
-   marker outside that root, and assert status42, marker presence and removed root.
+   mock only the runtime boundary and cp of the second staged asset, after asserting
+   lib.sh exists with mode0600. Inject status42 and a marker outside that root;
+   assert status42, marker, removed root and zero runtime calls. Add cleanup cases
+   for no ownership, owned resources, failed owned removal and failed root removal,
+   proving root cleanup still runs and primary42 survives while an otherwise clean
+   status becomes failure. Prove foreign collision refusal never acquires ownership,
+   and an already-owned sidecar stays owned through the intentional reset.
    This runs without real resources and prevents a later runtime error masking
    an ineffective injection. Keep existing image identity and root cleanup owners.
 9. Run the focused integration command and shell syntax/lint on the seven touched

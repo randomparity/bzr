@@ -94,11 +94,20 @@ guest shares or production sidecar mount change.
 
 Copy only the five literal asset names from the trusted checkout, with mode0600.
 A failed directory creation or copy returns before a runtime container is started;
-the owned root trap removes partial staging. The Linux fixture verifies the exact
+root cleanup is armed immediately with donor and sidecar ownership false. Cleanup
+makes zero runtime calls until fixture acquisition. Refuse an existing donor before
+arming its creation ownership. Sidecar ownership follows the existing PYBZ_RUNTIME
+acquisition signal after collision refusal, including a failed create. Retain the
+fixture-owned sidecar flag through the intentional collision test, independently
+of its temporary PYBZ_RUNTIME reset. The failed-start helper cleans up only the
+sidecar its own invocation acquired. Guard owned cleanup operations so a removal
+failure does not prevent another cleanup or root removal. Preserve the incoming
+failure status; a cleanup error fails a previously clean fixture. The Linux fixture verifies the exact
 five regular files and rejects a write through the read-only mount. After cleanup,
 the fixture checks its root is absent. Preserve an existing failure status; a
-residual root turns a successful fixture into failure. A synthetic staging failure proves its
-specific status and root removal, without invoking a real runtime.
+residual root turns a successful fixture into failure. A synthetic failure on the second asset copy proves mode0600 partial staging,
+its specific status, zero runtime calls and root removal. Synthetic cleanup cases
+prove ownership gating and failure precedence.
 
 Verify the corrected fixture directly from the Mac checkout and from an exact
 committed Linux guest checkout. Retain the original macOS limitation as evidence,
