@@ -22,13 +22,14 @@ start. That guarantee has to survive.
   `localhost/bzr-pybz:<SHA-256 of the Containerfile>`, and the container fixture uses the same
   image. An existing tag is reused without a build. The build reads the Containerfile from
   standard input with no context, so a future `COPY` fails instead of becoming an unhashed input.
-- **The home volume lives as long as the sidecar.** `pybz_sidecar_stop` removes both and reports
-  either failure. A run owns them from just before it creates the sidecar, so a failed creation is
-  cleaned up too. A run refused because a sidecar is already running owns nothing.
+- **There is no home volume.** The client state lives in the sidecar's own filesystem and goes
+  with it. A run owns the sidecar from just before it creates it, so a failed creation is cleaned
+  up too. A run refused because a sidecar is already running owns nothing.
 - **`run-compare.sh` reclaims its Bugzilla container** from its EXIT trap, after the sidecar,
   unless `BZR_FUNC_KEEP` is non-empty. The trap is installed before executable selection and the
   port lookup, because `make functional-compare` has already created the container by then. It
-  leaves the container alone while a sidecar this run does not own is running against it.
+  leaves the container alone while this checkout and version has a running sidecar that the run
+  does not own.
 - **A failed reclaim fails a comparison that otherwise passed.** This is the comparison tier's
   existing convention for its sidecar and for the RHBZ container. `run-tests.sh` keeps ADR 0067's
   warning-only policy.
@@ -41,6 +42,11 @@ start. That guarantee has to survive.
 
 - A changed Containerfile leaves the previous content tag behind, once per distinct input rather
   than once per checkout. `podman images localhost/bzr-pybz` lists them.
+- Removing a replaced server image also removes its untagged parents that nothing else uses, on
+  both runtimes. Those are its build layers, and its old base image if a later pull took the base's
+  tag. Keeping parents (`--no-prune`) would leave the build layers behind untagged on Podman.
+- A replaced image that a container still uses stays after that container is gone, because the next
+  build no longer knows its ID. The warning prints the ID for manual removal.
 - Reuse means a moved `python` base tag no longer reaches an existing image. Remove the image to
   pick it up. Scheduled CI starts without one and always builds.
 - Two worktrees that both build a missing image at the same moment can leave one untagged copy.
@@ -51,6 +57,10 @@ start. That guarantee has to survive.
 
 ## Considered & rejected
 
+- **Do nothing and document manual cleanup.** judgment: after a worktree is deleted its leftovers
+  cannot be told from live ones, so the manual task never ends.
+- **Keep the home volume and remove it with the sidecar.** judgment: with no reuse between runs, a
+  volume adds a removal step and a leak that the sidecar's filesystem does not have.
 - **Keep the per-checkout tag and remove the image after each run.** judgment: every comparison
   would pay for an image build, and a killed run would still leak an unnameable tag.
 - **Rebuild on every run and rely on the layer cache.** judgment: when the cache is cold or the

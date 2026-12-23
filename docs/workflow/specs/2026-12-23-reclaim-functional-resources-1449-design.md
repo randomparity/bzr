@@ -11,7 +11,7 @@ its leftovers unnameable.
 
 ## Design
 
-Owners do not change: `compare-lib.sh` owns the sidecar, its image and its volume;
+Owners do not change: `compare-lib.sh` owns the sidecar and its image;
 `setup-bugzilla.sh` owns the server image and container; each runner's EXIT trap decides when.
 
 - **`compare-lib.sh`** sources `compare-sha256.sh`. `pybz_image_name` prints
@@ -19,16 +19,15 @@ Owners do not change: `compare-lib.sh` owns the sidecar, its image and its volum
   absent, from standard input without a context. The container fixture calls both instead of
   keeping its own tag.
 - **`pybz_sidecar_start`** uses a new `pybz_sidecar_running RUNTIME` for its refusal, and sets
-  `PYBZ_RUNTIME` immediately before `run` instead of after it.
-- **`pybz_sidecar_stop`** removes the sidecar, then the volume if it exists, without force. Either
-  failure prints a diagnostic, returns 1 and leaves `PYBZ_RUNTIME` set.
+  `PYBZ_RUNTIME` immediately before `run` instead of after it. The named volume, its `HOME`
+  override and `pybz_home_volume_name` are deleted; the image's own `/root` is the home.
 - **`run-compare.sh`** installs its trap directly after sourcing the libraries. After sidecar
-  cleanup it calls `setup-bugzilla.sh stop` with the caller's `XDG_CONFIG_HOME`, unless
+  cleanup it calls `setup-bugzilla.sh stop` with the caller's runtime configuration, unless
   `BZR_FUNC_KEEP` is set or a sidecar this run does not own is running. A failed stop turns a
   passing status into 1 and never replaces a failing one. A failing TLS-proxy cleanup no longer
-  aborts the trap. It adds the `TERM` trap `run-tests.sh` has, so a signal to the runner alone
+  aborts the trap, and the trap no longer clears a token cache that dies with the sidecar. It adds the `TERM` trap `run-tests.sh` has, so a signal to the runner alone
   waits for the active command.
-- **`run-rhbz-compare.sh`** gains volume removal and failed-start cleanup through the library. Its
+- **`run-rhbz-compare.sh`** gains failed-start cleanup through the library. Its
   recipe already stops the container.
 - **`run-compare-all.sh`** is unchanged. Without `BZR_FUNC_KEEP` each version is reclaimed as it
   finishes; with it, the matrix's own cleanup still stops them all.
@@ -41,11 +40,12 @@ Owners do not change: `compare-lib.sh` owns the sidecar, its image and its volum
 
 1. Two checkouts with identical Containerfiles resolve to one image, and the second run builds
    nothing. Different Containerfiles resolve to different tags.
-2. After a comparison that passes, fails, or fails to start its sidecar, neither the sidecar nor
-   its volume exists.
+2. After a comparison that passes, fails, or fails to start its sidecar, its sidecar does not
+   exist. No run creates a volume.
 3. `run-compare.sh` stops its container after success and after failure, including failures before
    the port lookup completes, and does not when `BZR_FUNC_KEEP` is set.
-4. A run refused by a running sidecar leaves that sidecar, its volume and the container in place.
+4. A direct `run-compare.sh` refused by a running sidecar leaves that sidecar and the container in
+   place. (`make functional-compare` resets the container before the runner can refuse.)
 5. A rebuild that changes the image removes the old one, and keeps it when it has another tag, when
    a container uses it, or when `BZR_FUNC_IMAGE` is outside `localhost/bzr-func-`.
 
@@ -56,8 +56,11 @@ Owners do not change: `compare-lib.sh` owns the sidecar, its image and its volum
 - **Invariants and assets at stake:** images, volumes and containers the harness did not create; a
   comparison running in another worktree; the exit status of a comparison.
 - **Accepted failure classes:**
-  - A runner killed before its trap fires (`SIGKILL`, power loss) leaves its resources. The next
-    run of that checkout and version reclaims them; a deleted worktree needs the README procedure.
+  - A runner killed before its trap fires leaves its containers. After power loss they are stopped
+    and the next run of that checkout and version replaces them. After `SIGKILL` the sidecar still
+    runs, so later runs are refused until the operator removes it; the README gives the command.
+  - Removing a replaced image also removes its unused untagged parents, which can include an old
+    base image that the harness did not pull. It can be pulled again.
   - Two runs at the same moment in one checkout can disturb each other. `CLAUDE.md` documents this
     as unsupported; only the sequential refusal in Success 4 is protected.
   - Two worktrees building the same missing image, or rebuilding one server version, at the same
