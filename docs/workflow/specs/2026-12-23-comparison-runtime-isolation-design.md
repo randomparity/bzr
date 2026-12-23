@@ -96,7 +96,8 @@ Copy only the five literal asset names from the trusted checkout, with mode0600.
 A failed directory creation or copy returns before a runtime container is started;
 the owned root trap removes partial staging. The Linux fixture verifies the exact
 five regular files and rejects a write through the read-only mount. After cleanup,
-the fixture checks its root is absent. A synthetic staging failure proves its
+the fixture checks its root is absent. Preserve an existing failure status; a
+residual root turns a successful fixture into failure. A synthetic staging failure proves its
 specific status and root removal, without invoking a real runtime.
 
 Verify the corrected fixture directly from the Mac checkout and from an exact

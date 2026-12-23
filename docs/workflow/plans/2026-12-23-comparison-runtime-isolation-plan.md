@@ -158,7 +158,9 @@ share the config boundary; splitting them would leave a broken comparison runner
 8. In run_container_fixture, allocate with
    `fixture_root=$(mktemp -d /tmp/bzr-pybz-fixture.XXXXXX)`. Install its existing
    owned cleanup trap immediately, adding an assertion that the root is absent
-   after cleanup. Resolve into a separate variable before replacing fixture_root,
+   after cleanup. Preserve the original failure status; a residual root changes
+   only a previously successful status to failure. Resolve into a separate variable
+   before replacing fixture_root,
    so a resolution failure retains the original path for cleanup. Before the
    runtime image calls, stage the fixed public assets:
 
