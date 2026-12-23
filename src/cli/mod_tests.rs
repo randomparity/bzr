@@ -2685,7 +2685,7 @@ fn query_run_parses_158_field_filter_overrides() {
     ])
     .unwrap();
     let Commands::Query {
-        action: QueryAction::Run(super::RunArgs { filters, url, .. }),
+        action: QueryAction::Run(super::RunArgs { filters, .. }),
     } = cli.command
     else {
         panic!("expected Query::Run variant");
@@ -2697,7 +2697,7 @@ fn query_run_parses_158_field_filter_overrides() {
     assert_eq!(filters.platform, vec!["arm64"]);
     assert_eq!(filters.resolution, vec!["WONTFIX"]);
     assert_eq!(filters.qa_contact, vec!["newqa@example.com"]);
-    assert_eq!(url, vec!["gitlab.com/x"]);
+    assert_eq!(filters.url, vec!["gitlab.com/x"]);
 }
 
 #[test]

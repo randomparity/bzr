@@ -29,7 +29,7 @@ fn query_run_help_describes_qa_contact_complement_and_zero_limit_window() {
         .unwrap();
     let help = run.render_long_help().to_string();
 
-    assert!(help.contains("QA Contact login-substring"), "{help}");
+    assert!(help.contains("QA Contact login substring"), "{help}");
     assert!(help.contains("! alone is invalid"), "{help}");
     assert!(help.contains("--limit 0"), "{help}");
     assert!(help.contains("nonzero offset"), "{help}");
@@ -294,9 +294,12 @@ fn parse_query_run_minimal_defaults() {
             name,
             limit,
             count,
-            fields,
-            exclude_fields,
-            url,
+            field_args:
+                crate::cli::FieldArgs {
+                    fields,
+                    exclude_fields,
+                },
+            filters,
             page_args,
             ..
         }) => {
@@ -305,7 +308,7 @@ fn parse_query_run_minimal_defaults() {
             assert!(!count);
             assert!(fields.is_none());
             assert!(exclude_fields.is_none());
-            assert!(url.is_empty());
+            assert!(filters.url.is_empty());
             assert!(page_args.offset.is_none());
             assert!(!page_args.paginate);
         }
@@ -327,9 +330,11 @@ fn parse_query_run_overrides() {
         "--fields",
         "id,status",
     ]) {
-        QueryAction::Run(RunArgs { limit, fields, .. }) => {
+        QueryAction::Run(RunArgs {
+            limit, field_args, ..
+        }) => {
             assert_eq!(limit, Some(10));
-            assert_eq!(fields.as_deref(), Some("id,status"));
+            assert_eq!(field_args.fields.as_deref(), Some("id,status"));
         }
         _ => panic!("expected Run"),
     }
@@ -357,9 +362,9 @@ fn parse_query_run_overrides_filters_and_url() {
         "--url",
         "http://hang",
     ]) {
-        QueryAction::Run(RunArgs { filters, url, .. }) => {
+        QueryAction::Run(RunArgs { filters, .. }) => {
             assert_eq!(filters.whiteboard, vec!["needs-triage"]);
-            assert_eq!(url, vec!["http://crash", "http://hang"]);
+            assert_eq!(filters.url, vec!["http://crash", "http://hang"]);
         }
         _ => panic!("expected Run"),
     }
@@ -397,102 +402,44 @@ fn parse_query_run_rejects_offset_with_paginate() {
     );
 }
 
-// ---- QueryRunFilterArgs::overrides() field-wiring tests ----
-// Each test sets exactly one filter flag and asserts the corresponding
-// Overrides field is Some(values), not None. A `delete field X` mutant
-// would leave that field at its Default (None) and fail the assertion.
-
-use super::QueryRunFilterArgs;
-use crate::types::bug::Overrides;
-
-fn filter_args_with(f: impl FnOnce(&mut QueryRunFilterArgs)) -> QueryRunFilterArgs {
-    let mut a = QueryRunFilterArgs::default();
-    f(&mut a);
-    a
-}
-
 #[test]
-fn overrides_target_milestone_is_some_when_set() {
-    let args = filter_args_with(|a| a.target_milestone = vec!["5.0".into()]);
-    let url: Vec<String> = vec![];
-    let ov: Overrides<'_> = args.overrides(&url);
-    assert_eq!(
-        ov.target_milestone,
-        Some(["5.0".to_string()].as_slice()),
-        "target_milestone field must be wired through overrides()"
-    );
-}
-
-#[test]
-fn overrides_version_is_some_when_set() {
-    let args = filter_args_with(|a| a.version = vec!["9.4".into()]);
-    let url: Vec<String> = vec![];
-    let ov: Overrides<'_> = args.overrides(&url);
-    assert_eq!(
-        ov.version,
-        Some(["9.4".to_string()].as_slice()),
-        "version field must be wired through overrides()"
-    );
-}
-
-#[test]
-fn overrides_op_sys_is_some_when_set() {
-    let args = filter_args_with(|a| a.op_sys = vec!["Linux".into()]);
-    let url: Vec<String> = vec![];
-    let ov: Overrides<'_> = args.overrides(&url);
-    assert_eq!(
-        ov.op_sys,
-        Some(["Linux".to_string()].as_slice()),
-        "op_sys field must be wired through overrides()"
-    );
-}
-
-#[test]
-fn overrides_platform_is_some_when_set() {
-    let args = filter_args_with(|a| a.platform = vec!["x86_64".into()]);
-    let url: Vec<String> = vec![];
-    let ov: Overrides<'_> = args.overrides(&url);
-    assert_eq!(
-        ov.platform,
-        Some(["x86_64".to_string()].as_slice()),
-        "platform field must be wired through overrides()"
-    );
-}
-
-#[test]
-fn overrides_qa_contact_is_some_when_set() {
-    let args = filter_args_with(|a| a.qa_contact = vec!["qa@example.com".into()]);
-    let url: Vec<String> = vec![];
-    let ov: Overrides<'_> = args.overrides(&url);
-    assert_eq!(
-        ov.qa_contact,
-        Some(["qa@example.com".to_string()].as_slice()),
-        "qa_contact field must be wired through overrides()"
-    );
-}
-
-#[test]
-fn overrides_url_is_some_when_set() {
-    let args = QueryRunFilterArgs::default();
-    let url = vec!["http://crash.example.com".into()];
-    let ov: Overrides<'_> = args.overrides(&url);
-    assert_eq!(
-        ov.url,
-        Some(["http://crash.example.com".to_string()].as_slice()),
-        "url field must be wired through overrides()"
-    );
-}
-
-#[test]
-fn overrides_none_when_field_empty() {
-    // Baseline: empty vecs produce None — confirms the real behavior is conditional.
-    let args = QueryRunFilterArgs::default();
-    let url: Vec<String> = vec![];
-    let ov: Overrides<'_> = args.overrides(&url);
-    assert!(ov.target_milestone.is_none());
-    assert!(ov.version.is_none());
-    assert!(ov.op_sys.is_none());
-    assert!(ov.platform.is_none());
-    assert!(ov.qa_contact.is_none());
-    assert!(ov.url.is_none());
+fn parse_query_run_accepts_repeated_shared_filters() {
+    for flag in [
+        "--product",
+        "--component",
+        "--status",
+        "--priority",
+        "--severity",
+        "--whiteboard",
+        "--target-milestone",
+        "--version",
+        "--op-sys",
+        "--platform",
+        "--resolution",
+        "--qa-contact",
+        "--url",
+        "--tag",
+        "--assignee",
+        "--creator",
+    ] {
+        let parsed = Cli::try_parse_from([
+            "bzr",
+            "query",
+            "run",
+            "saved",
+            flag,
+            "first",
+            flag,
+            "second",
+            "--fields",
+            "id,summary",
+            "--exclude-fields",
+            "priority",
+        ]);
+        assert!(
+            parsed.is_ok(),
+            "query run must accept {flag}: {:?}",
+            parsed.err()
+        );
+    }
 }

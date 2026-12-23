@@ -44,10 +44,6 @@ pub(crate) use product::ProductAction;
 pub(crate) use query::{
     DeleteArgs, QueryAction, RunArgs, SaveArgs, ShowArgs, UpdateArgs as QueryUpdateArgs,
 };
-// Referenced only by in-crate query parser tests (via
-// `crate::cli::QueryRunFilterArgs`); gated to avoid dead-code in non-test builds.
-#[cfg(test)]
-pub(crate) use query::QueryRunFilterArgs;
 pub(crate) use server::ServerAction;
 pub(crate) use skills::{AgentTarget, InstallArgs, SkillsAction};
 pub(crate) use template::{TemplateAction, TemplateFields, UpdateArgs as TemplateUpdateArgs};

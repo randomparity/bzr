@@ -354,8 +354,11 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── delete <NAME>
 │   └── run <NAME> [--limit <N>] [--offset <N>] [--paginate] [--count]
 │                  [--fields <F>] [--exclude-fields <F>] [--server <NAME>]
+│                  [--product <P>...] [--component <C>...] [--status <S>...]
+│                  [--priority <P>...] [--severity <S>...] [--assignee <A>...] [--creator <C>...]
 │                  [--resolution <R>...] [--version <V>...] [--op-sys <OS>...] [--platform <P>...]
-│                  [--whiteboard <W>] [--target-milestone <M>...] [--qa-contact <Q>...] [--url <U>]
+│                  [--whiteboard <W>...] [--target-milestone <M>...] [--qa-contact <Q>...]
+│                  [--url <U>...] [--tag <TAG>...]
 │                  [--created-since <D>] [--changed-since <D>] [--sort <FIELD>] [--order asc|desc]
 ├── skills
 │   └── install --agent <standard|bob|codex|claude|all>
@@ -2957,8 +2960,8 @@ bzr query delete firefox-new
 
 ### `bzr query run`
 
-Execute a saved query. Supports runtime overrides for limit, fields,
-exclude-fields, server, and count-only output.
+Execute a saved query. Supports runtime filter, limit, field and server
+overrides, plus count-only output.
 
 ```bash
 # Run a saved query
@@ -2977,6 +2980,9 @@ bzr query run firefox-new --fields id,summary,cf_release
 # Run against a different server
 bzr query run my-query --server other-server --limit 50
 
+# Replace saved status and actor filters for this run
+bzr query run firefox-new --status ASSIGNED --status REOPENED --assignee me@example.com
+
 # Run with a different date cutoff
 bzr query run recent-firefox --changed-since 2026-05-01
 ```
@@ -2994,12 +3000,19 @@ bzr query run recent-firefox --changed-since 2026-05-01
 | `--created-since <DATE>` | No | Override the saved `creation_time` filter for this run. Same accepted forms as [`bzr bug list --created-since`](#date-format). |
 | `--changed-since <DATE>` | No | Override the saved `last_change_time` filter for this run. Same accepted forms as [`bzr bug list --changed-since`](#date-format). |
 
-All eight `bzr bug list` field filters from #158 are also accepted
-as overrides. Passing a flag replaces the saved value for that
-field; omitting it keeps the saved value. These overrides apply to
-this run only — to change a saved field permanently use
+The sixteen shared `bzr bug list` filters are accepted: `--product`,
+`--component`, `--status`, `--priority`, `--severity`, `--whiteboard`,
+`--target-milestone`, `--version`, `--op-sys`, `--platform`, `--resolution`,
+`--qa-contact`, `--url`, `--tag`, `--assignee` and `--creator`. Passing a flag
+replaces that field's saved list; repeated flags supply the complete replacement
+list. Omitting a flag keeps the saved values. This applies to structured,
+free-text and imported URL queries, preserving free text and unrelated imported
+parameters. These overrides apply to this run only — to change a saved field
+permanently use
 [`bzr query update`](#bzr-query-update) (with `--clear <FIELD>` to
-reset one).
+reset one). Manual filter updates retain raw URL parameters. If an imported query
+has a colliding raw filter alias, persist its replacement by refreshing the
+corrected URL with `query update --from-url`.
 
 ---
 
