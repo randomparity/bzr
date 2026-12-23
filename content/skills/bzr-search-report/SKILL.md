@@ -62,8 +62,8 @@ stays unchanged; use `query update` to persist a change. Manual filter updates
 retain raw URL parameters. If an imported query has a colliding raw filter alias,
 persist its replacement with `query update --from-url` using the corrected URL.
 
-`query update --from-url` refreshes a saved Bugzilla URL import without losing
-allowed overrides such as `--limit`, `--fields`, date filters, and sort order.
+`query update --from-url` replaces the whole saved query. Supply limits, fields,
+date filters and sort order again when they are absent from the corrected URL.
 
 ## Your own bugs
 
