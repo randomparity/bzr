@@ -3,8 +3,9 @@
 ## Problem and authority
 
 [#1444](https://github.com/randomparity/bzr/issues/1444) extends the bundled-only
-listing from #1443. Authority is the complete [frozen charter](https://github.com/randomparity/bzr/issues/1444#issuecomment-8006990729).
+listing from #1443. Authority is the complete [frozen charter](https://github.com/randomparity/bzr/issues/1444#issuecomment-8007720690).
 Root approved: “Approve read-only installed skill inspection and schema 4.0.12”.
+D231 also approved: “Include the existing inventory integration assertion”.
 D37/D38 define content-based statuses and foreign continuation; D244/D250 approve
 held Unix/Windows readers, no lock/write, and observational concurrency.
 [ADR 0254](../../adr/0254-installed-skills-inspection.md) records the reader boundary.
@@ -66,7 +67,9 @@ Read expected files up to expected byte length plus one; bound sentinel reads to
 C5. Errors from actual open, metadata, enumeration and read operations propagate
 with the operation, offending target path and an inspection remedy. Missing
 payload during concurrent traversal is outdated; missing target is missing;
-unsafe nodes are foreign. Scan observed managed tree entries after a difference
+unsafe nodes are foreign. Only actual missing child lookups count as absence;
+Windows unavailable drive/share errors and metadata/read failures remain errors.
+Scan observed managed tree entries after a difference
 so a later foreign node or genuine error is not hidden by an earlier mismatch.
 No path-based follow-up opens, directory creation, lock acquisition, install,
 repair, removal, config loading, credential access or Bugzilla request occurs.
@@ -111,7 +114,8 @@ C4: native platform tests retain a renamed directory, reject component/sentinel/
 payload links and Windows reparse points, and verify handle-relative enumeration.
 C5: actual permission/share failures and a write-only fixture handle prove OS read
 error propagation with context; before/after filesystem snapshots prove no writes.
-Isolated child processes preserve LLVM_PROFILE_FILE and use only synthetic fixtures.
+The existing binary integration fixture requires six fields and empty installations,
+preserves LLVM_PROFILE_FILE and its strict directory proof, and uses synthetic roots.
 
 Run focused red-green checks before implementation, then check-commit, lint and
 skills-test sequentially. Existing Windows CI explicitly checks reader/inventory

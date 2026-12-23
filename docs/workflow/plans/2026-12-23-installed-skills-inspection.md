@@ -8,8 +8,9 @@ functional/help/reference/version companions ~180. Design artifacts excluded.
 
 Branch: feat/installed-skills-inspection-1444. BASE_BRANCH: main.
 Pinned base: 271ee69f9e30582d68e813f434e3151801b516ae.
-Authority: https://github.com/randomparity/bzr/issues/1444#issuecomment-8006990729.
+Authority: https://github.com/randomparity/bzr/issues/1444#issuecomment-8007720690.
 Root approval: “Approve read-only installed skill inspection and schema 4.0.12”.
+Required companion approval: “Include the existing inventory integration assertion”.
 Use the associated installed-skills-inspection specification and ADR0254.
 No exclusions or deferrals beyond the frozen charter. No new dependency/toolchain.
 
@@ -34,6 +35,7 @@ Interfaces: Reader::open(&Path)->io::Result<Reader> traverses absolute roots;
 child(&OsStr)->io::Result<Reader> opens one component; metadata()->io::Result<Metadata>;
 names()->io::Result<Vec<OsString>> enumerates held directories;
 read_limited(u64)->io::Result<Vec<u8>> reads a held regular file;
+is_missing(&io::Error)->bool identifies tagged actual missing child lookups;
 is_unsafe(&io::Error)->bool distinguishes unsafe nodes from genuine I/O failures.
 Inventory owns status/error presentation; only Reader uses platform syscalls.
 Existing rustix1.1.6 and windows-sys0.61.2 signatures were checked against registry
@@ -133,7 +135,8 @@ impl Reader {
         if !self.metadata()?.is_dir() {
             return Err(unsafe_entry());
         }
-        Self::checked(platform::child(&self.0, name)?)
+        let file = platform::child(&self.0, name).map_err(mark_missing_lookup)?;
+        Self::checked(file)
     }
 
     pub(super) fn metadata(&self) -> io::Result<Metadata> {
@@ -174,6 +177,40 @@ pub(super) fn is_unsafe(error: &io::Error) -> bool {
         return false;
     };
     cause.is::<UnsafeEntry>()
+}
+
+#[derive(Debug)]
+struct MissingEntry(io::Error);
+
+impl std::fmt::Display for MissingEntry {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.0, formatter)
+    }
+}
+impl std::error::Error for MissingEntry {}
+
+fn mark_missing_lookup(error: io::Error) -> io::Error {
+    #[cfg(unix)]
+    let missing = error.raw_os_error() == Some(rustix::io::Errno::NOENT.raw_os_error());
+    #[cfg(windows)]
+    let missing = {
+        use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
+        let code = error.raw_os_error();
+        code == Some(ERROR_FILE_NOT_FOUND.cast_signed())
+            || code == Some(ERROR_PATH_NOT_FOUND.cast_signed())
+    };
+    if missing {
+        io::Error::new(io::ErrorKind::NotFound, MissingEntry(error))
+    } else {
+        error
+    }
+}
+
+pub(super) fn is_missing(error: &io::Error) -> bool {
+    let Some(cause) = error.get_ref() else {
+        return false;
+    };
+    cause.is::<MissingEntry>()
 }
 
 #[cfg(test)]
@@ -440,9 +477,11 @@ fn reader_propagates_os_read_error() {
 }
 ```
 
-Run cargo fmt -- --check and make test-one T=skills::reader, then relevant clippy
-through make clippy. Expected no warnings or failed native tests. Windows execution
-waits for the native CI job; local source/format checks do not claim Windows runtime.
+Tasks1–3 are focused iterations of one coupled production commit. Write their tests
+first and observe expected red; implement the reader, collector, CLI call chain and
+closed schema together before the first warning-free Clippy/full gate. No dead-code
+suppression or intermediate shape mismatch is allowed. Focused reader checks run
+within that assembled unit; Windows execution waits for native CI, never a Unix claim.
 
 ## Task 2: inventory inspection and shared installer policy
 
@@ -501,7 +540,9 @@ pub(crate) fn inventory_for(
         let files: Vec<_> = embedded::files()
             .iter()
             .filter_map(|file| {
-                file.relative_path.strip_prefix(&prefix).map(|path| (path, file.bytes))
+                file.relative_path
+                    .strip_prefix(&prefix)
+                    .map(|path| (path, file.bytes))
             })
             .collect();
         for destination in &destinations {
@@ -521,29 +562,41 @@ fn inspect(
     name: &str,
     files: &[(&str, &[u8])],
 ) -> Result<crate::output::resources::skills::InstallationStatus> {
-    use crate::output::resources::skills::InstallationStatus::{Foreign, Missing};
     use super::reader::{self, Reader};
+    use crate::output::resources::skills::InstallationStatus::{Foreign, Missing};
     let directory = match Reader::open(path) {
         Ok(reader) => reader,
         Err(error) if reader::is_unsafe(&error) => return Ok(Foreign),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Missing),
+        Err(error) if reader::is_missing(&error) => return Ok(Missing),
         Err(error) => return Err(inspection_error("open installed skill", path, error)),
     };
-    if !directory.metadata().map_err(|error| {
-        inspection_error("read skill metadata", path, error)
-    })?.is_dir() {
+    if !directory
+        .metadata()
+        .map_err(|error| inspection_error("read skill metadata", path, error))?
+        .is_dir()
+    {
         return Ok(Foreign);
     }
     let sentinel_path = path.join(super::installer::SENTINEL);
-    let sentinel = match directory.child(std::ffi::OsStr::new(super::installer::SENTINEL))
-        .and_then(|file| file.read_limited(super::installer::SENTINEL_MAX_BYTES as u64 + 1)) {
+    let sentinel = match directory
+        .child(std::ffi::OsStr::new(super::installer::SENTINEL))
+        .and_then(|file| file.read_limited(super::installer::SENTINEL_MAX_BYTES as u64 + 1))
+    {
         Ok(bytes) => bytes,
-        Err(error) if reader::is_unsafe(&error)
-            || error.kind() == std::io::ErrorKind::NotFound => return Ok(Foreign),
-        Err(error) => return Err(inspection_error("read ownership sentinel", &sentinel_path, error)),
+        Err(error) if reader::is_unsafe(&error) || reader::is_missing(&error) => {
+            return Ok(Foreign)
+        }
+        Err(error) => {
+            return Err(inspection_error(
+                "read ownership sentinel",
+                &sentinel_path,
+                error,
+            ))
+        }
     };
     if sentinel.len() > super::installer::SENTINEL_MAX_BYTES
-        || !super::installer::parse_sentinel(&sentinel, name) {
+        || !super::installer::parse_sentinel(&sentinel, name)
+    {
         return Ok(Foreign);
     }
     compare(directory, path, files)
@@ -562,19 +615,24 @@ fn compare(
     path: &std::path::Path,
     files: &[(&str, &[u8])],
 ) -> Result<crate::output::resources::skills::InstallationStatus> {
-    use std::path::PathBuf;
     use crate::output::resources::skills::InstallationStatus::{Foreign, Installed, Outdated};
+    use std::path::PathBuf;
     let mut comparison = Comparison {
         root: path,
-        expected: files.iter().map(|(name, bytes)| (PathBuf::from(*name), *bytes)).collect(),
-        found: BTreeSet::new(), different: false, foreign: false,
+        expected: files
+            .iter()
+            .map(|(name, bytes)| (PathBuf::from(*name), *bytes))
+            .collect(),
+        found: BTreeSet::new(),
+        different: false,
+        foreign: false,
     };
     let mut pending = vec![(directory, PathBuf::new())];
     while let Some((directory, relative)) = pending.pop() {
         let parent_path = path.join(&relative);
-        let names = directory.names().map_err(|error| {
-            inspection_error("enumerate installed skill", &parent_path, error)
-        })?;
+        let names = directory
+            .names()
+            .map_err(|error| inspection_error("enumerate installed skill", &parent_path, error))?;
         for name in names {
             if relative.as_os_str().is_empty() && name == super::installer::SENTINEL {
                 continue;
@@ -582,10 +640,13 @@ fn compare(
             comparison.child(&directory, relative.join(&name), &mut pending)?;
         }
     }
-    Ok(if comparison.foreign { Foreign }
-        else if comparison.different || comparison.found.len() != comparison.expected.len() {
-            Outdated
-        } else { Installed })
+    Ok(if comparison.foreign {
+        Foreign
+    } else if comparison.different || comparison.found.len() != comparison.expected.len() {
+        Outdated
+    } else {
+        Installed
+    })
 }
 
 impl Comparison<'_> {
@@ -596,28 +657,32 @@ impl Comparison<'_> {
         pending: &mut Vec<(super::reader::Reader, std::path::PathBuf)>,
     ) -> Result<()> {
         let path = self.root.join(&relative);
-        let name = relative.file_name().ok_or_else(|| BzrError::DataIntegrity(
-            "inspect installed skill: directory enumeration returned an invalid child name".into()
-        ))?;
+        let name = relative.file_name().ok_or_else(|| {
+            BzrError::DataIntegrity(
+                "inspect installed skill: directory enumeration returned an invalid child name"
+                    .into(),
+            )
+        })?;
         let child = match directory.child(name) {
             Ok(child) => child,
             Err(error) if super::reader::is_unsafe(&error) => {
                 self.foreign = true;
                 return Ok(());
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(error) if super::reader::is_missing(&error) => {
                 self.different = true;
                 return Ok(());
             }
             Err(error) => return Err(inspection_error("open installed payload", &path, error)),
         };
-        let metadata = child.metadata().map_err(|error| {
-            inspection_error("read payload metadata", &path, error)
-        })?;
+        let metadata = child
+            .metadata()
+            .map_err(|error| inspection_error("read payload metadata", &path, error))?;
         if metadata.is_dir() {
-            self.different |= !self.expected.keys().any(|file| {
-                file != &relative && file.starts_with(&relative)
-            });
+            self.different |= !self
+                .expected
+                .keys()
+                .any(|file| file != &relative && file.starts_with(&relative));
             pending.push((child, relative));
         } else if let Some(bytes) = self.expected.get(&relative) {
             self.found.insert(relative);
@@ -634,15 +699,20 @@ fn compare_file(
     path: &std::path::Path,
     expected: &[u8],
 ) -> Result<bool> {
-    let actual = file.read_limited(expected.len() as u64 + 1)
+    let actual = file
+        .read_limited(expected.len() as u64 + 1)
         .map_err(|error| inspection_error("read installed payload", path, error))?;
     Ok(actual == expected)
 }
 
 fn inspection_error(operation: &str, path: &std::path::Path, error: std::io::Error) -> BzrError {
-    BzrError::Io(std::io::Error::new(error.kind(), format!(
-        "{operation} '{}': {error}; check filesystem access and retry inspection", path.display()
-    )))
+    BzrError::Io(std::io::Error::new(
+        error.kind(),
+        format!(
+            "{operation} '{}': {error}; check filesystem access and retry inspection",
+            path.display()
+        ),
+    ))
 }
 ```
 
@@ -654,13 +724,20 @@ No behavioral compatibility path is added. Output types are:
 ```rust
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub(crate) enum InstallationStatus { Installed, Outdated, Missing, Foreign }
+pub(crate) enum InstallationStatus {
+    Installed,
+    Outdated,
+    Missing,
+    Foreign,
+}
 
 impl InstallationStatus {
     const fn as_str(self) -> &'static str {
         match self {
-            Self::Installed => "installed", Self::Outdated => "outdated",
-            Self::Missing => "missing", Self::Foreign => "foreign",
+            Self::Installed => "installed",
+            Self::Outdated => "outdated",
+            Self::Missing => "missing",
+            Self::Foreign => "foreign",
         }
     }
 }
@@ -682,14 +759,15 @@ Commit, SHA-256, Layout, Destination, Status. No direct print macros.
 After focused green, deliberately replace one payload comparison with true,
 remove unsafe classification, and swallow read errors in separate temporary
 mutations; each named test must fail for its contract before restoring. Run
-make test-one T=skills and make clippy before this logical implementation commit.
+make test-one T=skills in the assembled Tasks1–3 unit. Do not commit until Task3
+callers, closed schema and binary integration assertions agree and Clippy is green.
 
 Complete inventory fixture additions (append to the existing sibling, preserving
 its bundled-only description/hash regression cases):
 
 ```rust
-use std::fs;
 use crate::output::resources::skills::InstallationStatus::{Foreign, Installed, Missing, Outdated};
+use std::fs;
 
 const INSPECTED: &[(&str, &[u8])] = &[("SKILL.md", ENTRY), ("reference/data", b"payload")];
 
@@ -710,15 +788,27 @@ fn installed_inventory_compares_names_bytes_and_not_provenance() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
     let target = managed_fixture(&root);
-    assert_eq!(super::inspect(&target, "bzr-example", INSPECTED).unwrap(), Installed);
+    assert_eq!(
+        super::inspect(&target, "bzr-example", INSPECTED).unwrap(),
+        Installed
+    );
     fs::write(target.join("reference/data"), b"changed").unwrap();
-    assert_eq!(super::inspect(&target, "bzr-example", INSPECTED).unwrap(), Outdated);
+    assert_eq!(
+        super::inspect(&target, "bzr-example", INSPECTED).unwrap(),
+        Outdated
+    );
     fs::write(target.join("reference/data"), b"payload").unwrap();
     fs::write(target.join("extra"), b"extra").unwrap();
-    assert_eq!(super::inspect(&target, "bzr-example", INSPECTED).unwrap(), Outdated);
+    assert_eq!(
+        super::inspect(&target, "bzr-example", INSPECTED).unwrap(),
+        Outdated
+    );
     fs::remove_file(target.join("extra")).unwrap();
     fs::remove_file(target.join("reference/data")).unwrap();
-    assert_eq!(super::inspect(&target, "bzr-example", INSPECTED).unwrap(), Outdated);
+    assert_eq!(
+        super::inspect(&target, "bzr-example", INSPECTED).unwrap(),
+        Outdated
+    );
 }
 
 #[test]
@@ -726,20 +816,41 @@ fn installed_inventory_classifies_missing_foreign_and_invalid_sentinel() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
     let missing = root.join("absent");
-    assert_eq!(super::inspect(&missing, "bzr-example", INSPECTED).unwrap(), Missing);
+    assert_eq!(
+        super::inspect(&missing, "bzr-example", INSPECTED).unwrap(),
+        Missing
+    );
     assert!(!missing.exists());
     let target = managed_fixture(&root);
-    for sentinel in [b"foreign".as_slice(),
-        b"managed-by: bzr-skill\ninstalled-skill: other\nsource-version: x\nsource-commit: x\n"] {
+    for sentinel in [
+        b"foreign".as_slice(),
+        b"managed-by: bzr-skill\ninstalled-skill: other\nsource-version: x\nsource-commit: x\n",
+    ] {
         fs::write(target.join(super::super::installer::SENTINEL), sentinel).unwrap();
-        assert_eq!(super::inspect(&target, "bzr-example", INSPECTED).unwrap(), Foreign);
+        assert_eq!(
+            super::inspect(&target, "bzr-example", INSPECTED).unwrap(),
+            Foreign
+        );
     }
-    fs::write(target.join(super::super::installer::SENTINEL), vec![b'x'; 16385]).unwrap();
-    assert_eq!(super::inspect(&target, "bzr-example", INSPECTED).unwrap(), Foreign);
+    fs::write(
+        target.join(super::super::installer::SENTINEL),
+        vec![b'x'; 16385],
+    )
+    .unwrap();
+    assert_eq!(
+        super::inspect(&target, "bzr-example", INSPECTED).unwrap(),
+        Foreign
+    );
     fs::remove_file(target.join(super::super::installer::SENTINEL)).unwrap();
-    assert_eq!(super::inspect(&target, "bzr-example", INSPECTED).unwrap(), Foreign);
+    assert_eq!(
+        super::inspect(&target, "bzr-example", INSPECTED).unwrap(),
+        Foreign
+    );
     fs::write(root.join("plain-file"), b"file").unwrap();
-    assert_eq!(super::inspect(&root.join("plain-file"), "bzr-example", INSPECTED).unwrap(), Foreign);
+    assert_eq!(
+        super::inspect(&root.join("plain-file"), "bzr-example", INSPECTED).unwrap(),
+        Foreign
+    );
 }
 
 #[test]
@@ -750,22 +861,36 @@ fn installed_inventory_layouts_continue_after_foreign_and_preserve_tree() {
     let root = temp.path().canonicalize().unwrap();
     let scope = InstallScope::Project(root.clone());
     let baseline = super::inventory_for(AgentTarget::All, &scope, None).unwrap();
-    assert!(baseline.iter().all(|r| r.installations.iter().all(|i| i.status == Missing)));
+    assert!(baseline
+        .iter()
+        .all(|r| r.installations.iter().all(|i| i.status == Missing)));
     assert!(!root.join(".agents").exists());
     assert!(!root.join(".claude").exists());
     let first = &baseline[0].name;
     let foreign = root.join(".agents/skills").join(first);
     fs::create_dir_all(&foreign).unwrap();
     fs::write(foreign.join("mine"), b"keep").unwrap();
-    let before = fs::metadata(foreign.join("mine")).unwrap().modified().unwrap();
+    let before = fs::metadata(foreign.join("mine"))
+        .unwrap()
+        .modified()
+        .unwrap();
     let actual = super::inventory_for(AgentTarget::All, &scope, None).unwrap();
     assert_eq!(actual[0].installations[0].layout, "agents");
     assert_eq!(actual[0].installations[0].status, Foreign);
     assert_eq!(actual[0].installations[1].layout, "claude");
     assert_eq!(actual[0].installations[1].status, Missing);
-    assert!(actual.iter().skip(1).all(|r| r.installations[0].status == Missing));
+    assert!(actual
+        .iter()
+        .skip(1)
+        .all(|r| r.installations[0].status == Missing));
     assert_eq!(fs::read(foreign.join("mine")).unwrap(), b"keep");
-    assert_eq!(fs::metadata(foreign.join("mine")).unwrap().modified().unwrap(), before);
+    assert_eq!(
+        fs::metadata(foreign.join("mine"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        before
+    );
     assert_eq!(fs::read_dir(foreign.parent().unwrap()).unwrap().count(), 1);
     assert!(!root.join(".claude").exists());
 }
@@ -794,14 +919,20 @@ fn installed_inventory_foreign_precedes_drift_and_errors_surface() {
     let target = managed_fixture(&root);
     fs::write(target.join("SKILL.md"), b"drift").unwrap();
     symlink(root.join("absent"), target.join("z-link")).unwrap();
-    assert_eq!(super::inspect(&target, "bzr-example", INSPECTED).unwrap(), Foreign);
+    assert_eq!(
+        super::inspect(&target, "bzr-example", INSPECTED).unwrap(),
+        Foreign
+    );
     fs::remove_file(target.join("z-link")).unwrap();
     let payload = target.join("reference/data");
     fs::set_permissions(&payload, fs::Permissions::from_mode(0)).unwrap();
     let result = super::inspect(&target, "bzr-example", INSPECTED);
     fs::set_permissions(&payload, fs::Permissions::from_mode(0o600)).unwrap();
     let error = result.unwrap_err().to_string();
-    assert!(error.contains("open installed payload") && error.contains("reference/data"), "{error}");
+    assert!(
+        error.contains("open installed payload") && error.contains("reference/data"),
+        "{error}"
+    );
 }
 
 #[cfg(windows)]
@@ -812,11 +943,18 @@ fn installed_inventory_windows_share_error_surfaces() {
     let root = temp.path().canonicalize().unwrap();
     let target = managed_fixture(&root);
     let payload = target.join("reference/data");
-    let held = fs::OpenOptions::new().read(true).share_mode(0).open(&payload).unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&payload)
+        .unwrap();
     let result = super::inspect(&target, "bzr-example", INSPECTED);
     drop(held);
     let error = result.unwrap_err().to_string();
-    assert!(error.contains("open installed payload") && error.contains("data"), "{error}");
+    assert!(
+        error.contains("open installed payload") && error.contains("data"),
+        "{error}"
+    );
 }
 ```
 
@@ -830,7 +968,7 @@ before assertions so fixture cleanup remains reliable after a failure.
 ## Task 3: command, parser, output and schema companions
 
 Modifies src/cli/{skills,mod,skills_tests}.rs, src/commands/{skills,skills_tests,
-schema_tests}.rs, src/output/{mod,resources/skills,resources/skills_tests}.rs,
+schema_tests}.rs, tests/integration.rs, src/output/{mod,resources/skills,resources/skills_tests}.rs,
 schemas/skills-list.json and the enumerated direct schema-version consumers.
 Covers C1/C2 and preserves #1443 unscoped isolation.
 
@@ -846,11 +984,21 @@ pub(crate) struct SkillsListArgs {
     #[arg(long, value_enum, requires = "list_scope")]
     pub agent: Option<AgentTarget>,
     /// Inspect global installations without creating directories.
-    #[arg(long, requires = "agent", conflicts_with = "project", group = "list_scope")]
+    #[arg(
+        long,
+        requires = "agent",
+        conflicts_with = "project",
+        group = "list_scope"
+    )]
     pub global: bool,
     /// Inspect installations below this project without following links.
-    #[arg(long, value_name = "PATH", requires = "agent",
-          conflicts_with = "global", group = "list_scope")]
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "agent",
+        conflicts_with = "global",
+        group = "list_scope"
+    )]
     pub project: Option<PathBuf>,
 }
 
@@ -860,7 +1008,10 @@ fn execute_list_with_resolvers<C, H>(
     w: &mut Writers<'_>,
     resolvers: (C, H),
 ) -> Result<()>
-where C: FnOnce() -> std::io::Result<PathBuf>, H: FnOnce() -> Option<PathBuf> {
+where
+    C: FnOnce() -> std::io::Result<PathBuf>,
+    H: FnOnce() -> Option<PathBuf>,
+{
     let records = if args.agent.is_none() && !args.global && args.project.is_none() {
         crate::skills::inventory::inventory()?
     } else {
@@ -870,18 +1021,30 @@ where C: FnOnce() -> std::io::Result<PathBuf>, H: FnOnce() -> Option<PathBuf> {
         }
         let (current_dir, home_dir) = resolvers;
         let home = if args.global {
-            Some(home_dir().ok_or_else(|| BzrError::input(
-                "global skill inspection requires a home directory; set HOME".into()
-            ))?)
-        } else { None };
-        let scope = if args.global { InstallScope::Global }
-        else {
+            Some(home_dir().ok_or_else(|| {
+                BzrError::input(
+                    "global skill inspection requires a home directory; set HOME".into(),
+                )
+            })?)
+        } else {
+            None
+        };
+        let scope = if args.global {
+            InstallScope::Global
+        } else {
             let project = args.project.as_ref().ok_or_else(invalid_list_scope)?;
-            let project = if project.is_absolute() { project.clone() }
-            else { current_dir().map_err(|error| BzrError::input(format!(
+            let project = if project.is_absolute() {
+                project.clone()
+            } else {
+                current_dir()
+                    .map_err(|error| {
+                        BzrError::input(format!(
                 "resolve skill-list project '{}': {error}; use an absolute --project path",
                 project.display()
-            )))?.join(project) };
+            ))
+                    })?
+                    .join(project)
+            };
             InstallScope::Project(project)
         };
         crate::skills::inventory::inventory_for(agent, &scope, home.as_deref())?
@@ -902,23 +1065,46 @@ The scoped table's complete writer closure is:
 
 ```rust
 write_formatted(records, format, out, |records, out| {
-    let scoped = records.iter().any(|record| !record.installations.is_empty());
+    let scoped = records
+        .iter()
+        .any(|record| !record.installations.is_empty());
     let mut rows = Vec::new();
     for record in records {
-        let fields = vec![record.name.clone(), record.description.clone(),
-            record.source_version.clone(), record.source_commit.clone(), record.sha256.clone()];
+        let fields = vec![
+            record.name.clone(),
+            record.description.clone(),
+            record.source_version.clone(),
+            record.source_commit.clone(),
+            record.sha256.clone(),
+        ];
         if scoped {
             for installation in &record.installations {
                 let mut row = fields.clone();
-                row.extend([installation.layout.clone(), installation.path.clone(),
-                    installation.status.as_str().into()]);
+                row.extend([
+                    installation.layout.clone(),
+                    installation.path.clone(),
+                    installation.status.as_str().into(),
+                ]);
                 rows.push(row);
             }
-        } else { rows.push(fields); }
+        } else {
+            rows.push(fields);
+        }
     }
     let headers = if scoped {
-        vec!["Skill", "Description", "Version", "Commit", "SHA-256", "Layout", "Destination", "Status"]
-    } else { vec!["Skill", "Description", "Version", "Commit", "SHA-256"] };
+        vec![
+            "Skill",
+            "Description",
+            "Version",
+            "Commit",
+            "SHA-256",
+            "Layout",
+            "Destination",
+            "Status",
+        ]
+    } else {
+        vec!["Skill", "Description", "Version", "Commit", "SHA-256"]
+    };
     write_table_records(&headers, rows, table_width, out);
 });
 ```
@@ -968,6 +1154,9 @@ Verification:
   README.md, docs/bzr-cli.md, reference/{commands.md,json-recipes.md}, functional
   phases08-bugs,08e-bugs-restricted-access,18a-json-envelope,18c-skills-install,
   18d-dependency-analysis. No historical specs/ADRs or unrelated versions change.
+  tests/integration.rs changes the existing unscoped assertion from five to six
+  fields and requires installations == []; preserve its exact LLVM_PROFILE_FILE
+  forwarding and strict directory snapshot. Focused green: make test-one T=skills_list_binary.
   Scope-specific structural proof is make test-one T=schema and phase18c.
 - Mode: task-test-not-applicable. Human-readable explanation of statuses,
   concurrency and read-only ownership in docs/bzr-cli.md/README.md/reference prose
@@ -1018,6 +1207,8 @@ The complete native Windows step added after native library test compilation is:
           $expected = @(
             "skills::reader::tests::reader_reads_bounded_payload_from_physical_root",
             "skills::reader::tests::reader_propagates_os_read_error",
+            "skills::reader::tests::reader_enumeration_failure_is_not_absence",
+            "skills::reader::tests::reader_windows_missing_lookup_errors_are_specific",
             "skills::reader::tests::reader_windows_rejects_reparse_and_replacement",
             "skills::reader::tests::reader_windows_held_root_ignores_in_place_reparse",
             "skills::reader::tests::reader_windows_rejects_malformed_directory_records",
@@ -1030,9 +1221,9 @@ The complete native Windows step added after native library test compilation is:
               throw "Missing read-only skill inspection test: $test"
             }
           }
-          cargo test --locked --features test-helpers --lib skills::reader --quiet
+          cargo test --locked --features test-helpers --lib skills::reader --quiet -- --include-ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked --features test-helpers --lib skills::inventory --quiet
+          cargo test --locked --features test-helpers --lib skills::inventory --quiet -- --include-ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 ```
 
@@ -1077,7 +1268,14 @@ fn reader_reads_bounded_payload_from_physical_root() {
     let reader = Reader::open(&root).unwrap();
     assert!(reader.metadata().unwrap().is_dir());
     assert_eq!(reader.names().unwrap(), vec![OsStr::new("payload")]);
-    assert_eq!(reader.child(OsStr::new("payload")).unwrap().read_limited(4).unwrap(), b"abcd");
+    assert_eq!(
+        reader
+            .child(OsStr::new("payload"))
+            .unwrap()
+            .read_limited(4)
+            .unwrap(),
+        b"abcd"
+    );
     assert!(is_unsafe(&reader.read_limited(1).unwrap_err()));
     assert!(reader.child(OsStr::new("two/components")).is_err());
     assert!(Reader::open(std::path::Path::new("relative")).is_err());
@@ -1088,8 +1286,10 @@ fn reader_errors_preserve_missing_paths() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
     let reader = Reader::open(&root).unwrap();
-    assert_eq!(reader.child(OsStr::new("missing")).err().unwrap().kind(),
-        std::io::ErrorKind::NotFound);
+    assert_eq!(
+        reader.child(OsStr::new("missing")).err().unwrap().kind(),
+        std::io::ErrorKind::NotFound
+    );
 }
 
 #[test]
@@ -1114,12 +1314,21 @@ fn reader_rejects_links_and_replacement() {
     fs::create_dir(root.join("other")).unwrap();
     fs::write(root.join("held/payload"), b"inside").unwrap();
     fs::write(root.join("other/payload"), b"outside").unwrap();
+    fs::write(root.join("other/outside-only"), b"outside").unwrap();
     let held = Reader::open(&root.join("held")).unwrap();
     fs::rename(root.join("held"), root.join("original")).unwrap();
     symlink(root.join("other"), root.join("held")).unwrap();
-    assert!(is_unsafe(&Reader::open(&root.join("held/payload")).err().unwrap()));
+    assert!(is_unsafe(
+        &Reader::open(&root.join("held/payload")).err().unwrap()
+    ));
     assert_eq!(held.names().unwrap(), vec![OsStr::new("payload")]);
-    assert_eq!(held.child(OsStr::new("payload")).unwrap().read_limited(8).unwrap(), b"inside");
+    assert_eq!(
+        held.child(OsStr::new("payload"))
+            .unwrap()
+            .read_limited(8)
+            .unwrap(),
+        b"inside"
+    );
     symlink(root.join("other/payload"), root.join("leaf")).unwrap();
     assert!(is_unsafe(&Reader::open(&root.join("leaf")).err().unwrap()));
 }
@@ -1127,13 +1336,27 @@ fn reader_rejects_links_and_replacement() {
 #[cfg(unix)]
 #[test]
 fn reader_rejects_special_entries_without_reading() {
-    use rustix::fs::{mkfifoat, Mode, CWD};
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt as _;
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
-    mkfifoat(CWD, root.join("fifo"), Mode::RUSR | Mode::WUSR).unwrap();
-    let socket = std::os::unix::net::UnixListener::bind(root.join("socket")).unwrap();
+    let fifo = CString::new(root.join("fifo").as_os_str().as_bytes()).unwrap();
+    // SAFETY: CString is NUL-terminated and lives through this local fixture call.
+    let result = unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) };
+    assert_eq!(
+        result,
+        0,
+        "FIFO fixture: {}",
+        std::io::Error::last_os_error()
+    );
+    let socket_path = root.join("s");
+    assert!(
+        socket_path.as_os_str().as_bytes().len() < 104,
+        "socket fixture requires a shorter TMPDIR"
+    );
+    let socket = std::os::unix::net::UnixListener::bind(socket_path).unwrap();
     let reader = Reader::open(&root).unwrap();
-    for name in ["fifo", "socket"] {
+    for name in ["fifo", "s"] {
         assert!(is_unsafe(&reader.child(OsStr::new(name)).err().unwrap()));
     }
     drop(socket);
@@ -1143,8 +1366,9 @@ fn reader_rejects_special_entries_without_reading() {
 fn set_junction(target: &std::path::Path, link: &std::path::Path) {
     use std::os::windows::ffi::OsStrExt as _;
     use std::os::windows::fs::OpenOptionsExt as _;
-    use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS,
-        FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_WRITE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_WRITE,
+    };
     let printed: Vec<u16> = target.as_os_str().encode_wide().collect();
     let suffix = printed.strip_prefix(&[92, 92, 63, 92]).unwrap_or(&printed);
     let mut substitute = vec![92, 63, 63, 92];
@@ -1155,15 +1379,24 @@ fn set_junction(target: &std::path::Path, link: &std::path::Path) {
     let data_length = 8 + print_offset + print_bytes + 2;
     let mut data = Vec::new();
     data.extend(0xa000_0003_u32.to_le_bytes());
-    for word in [data_length, 0, 0, substitute_bytes, print_offset, print_bytes] {
+    for word in [
+        data_length,
+        0,
+        0,
+        substitute_bytes,
+        print_offset,
+        print_bytes,
+    ] {
         data.extend(word.to_le_bytes());
     }
     for word in substitute.into_iter().chain([0]).chain(printed).chain([0]) {
         data.extend(word.to_le_bytes());
     }
-    let file = fs::OpenOptions::new().access_mode(FILE_GENERIC_WRITE)
+    let file = fs::OpenOptions::new()
+        .access_mode(FILE_GENERIC_WRITE)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(link).unwrap();
+        .open(link)
+        .unwrap();
     ioctl(&file, 0x0009_00a4, &data, &mut []);
 }
 
@@ -1173,12 +1406,23 @@ fn ioctl(file: &fs::File, control: u32, input: &[u8], output: &mut [u8]) -> u32 
     let mut written = 0;
     // SAFETY: initialized synchronous buffers remain alive for their checked lengths.
     let success = unsafe {
-        windows_sys::Win32::System::IO::DeviceIoControl(file.as_raw_handle(), control,
-            input.as_ptr().cast(), u32::try_from(input.len()).unwrap(),
-            output.as_mut_ptr().cast(), u32::try_from(output.len()).unwrap(),
-            &raw mut written, std::ptr::null_mut())
+        windows_sys::Win32::System::IO::DeviceIoControl(
+            file.as_raw_handle(),
+            control,
+            input.as_ptr().cast(),
+            u32::try_from(input.len()).unwrap(),
+            output.as_mut_ptr().cast(),
+            u32::try_from(output.len()).unwrap(),
+            &raw mut written,
+            std::ptr::null_mut(),
+        )
     };
-    assert_ne!(success, 0, "reparse fixture: {}", std::io::Error::last_os_error());
+    assert_ne!(
+        success,
+        0,
+        "reparse fixture: {}",
+        std::io::Error::last_os_error()
+    );
     written
 }
 
@@ -1192,13 +1436,22 @@ fn reader_windows_rejects_reparse_and_replacement() {
     fs::create_dir(root.join("other")).unwrap();
     fs::write(root.join("held/payload"), b"inside").unwrap();
     fs::write(root.join("other/payload"), b"outside").unwrap();
+    fs::write(root.join("other/outside-only"), b"outside").unwrap();
     let held = Reader::open(&root.join("held")).unwrap();
     fs::rename(root.join("held"), root.join("original")).unwrap();
     fs::create_dir(root.join("held")).unwrap();
     set_junction(&root.join("other"), &root.join("held"));
-    assert!(is_unsafe(&Reader::open(&root.join("held/payload")).err().unwrap()));
+    assert!(is_unsafe(
+        &Reader::open(&root.join("held/payload")).err().unwrap()
+    ));
     assert_eq!(held.names().unwrap(), vec![OsStr::new("payload")]);
-    assert_eq!(held.child(OsStr::new("payload")).unwrap().read_limited(8).unwrap(), b"inside");
+    assert_eq!(
+        held.child(OsStr::new("payload"))
+            .unwrap()
+            .read_limited(8)
+            .unwrap(),
+        b"inside"
+    );
 }
 
 #[cfg(windows)]
@@ -1209,6 +1462,7 @@ fn reader_windows_held_root_ignores_in_place_reparse() {
     fs::create_dir(root.join("held")).unwrap();
     fs::create_dir(root.join("other")).unwrap();
     fs::write(root.join("other/payload"), b"outside").unwrap();
+    fs::write(root.join("other/outside-only"), b"outside").unwrap();
     let held = Reader::open(&root.join("held")).unwrap();
     set_junction(&root.join("other"), &root.join("held"));
     assert!(held.names().unwrap().is_empty());
@@ -1229,7 +1483,12 @@ fn reader_windows_rejects_malformed_directory_records() {
         record.FileName[0] = u16::from(b'a');
         let mut buffer = vec![0u64; 32];
         // SAFETY: initialized aligned storage holds the complete fixture structure.
-        unsafe { buffer.as_mut_ptr().cast::<FILE_ID_BOTH_DIR_INFO>().write(record); }
+        unsafe {
+            buffer
+                .as_mut_ptr()
+                .cast::<FILE_ID_BOTH_DIR_INFO>()
+                .write(record);
+        }
         assert!(super::platform::directory_entry(&buffer, 0).is_err());
     }
 }
@@ -1252,8 +1511,17 @@ fn skills_list_accepts_paired_inspection_arguments() {
             assert!(Cli::try_parse_from(args).is_ok());
         }
     }
-    assert!(Cli::try_parse_from(["bzr", "skills", "list", "--agent", "all",
-        "--global", "--project", "."]).is_err());
+    assert!(Cli::try_parse_from([
+        "bzr",
+        "skills",
+        "list",
+        "--agent",
+        "all",
+        "--global",
+        "--project",
+        "."
+    ])
+    .is_err());
 }
 ```
 
@@ -1265,30 +1533,64 @@ fn skills_list_resolves_only_selected_root() {
     use crate::cli::{SkillsAction, SkillsListArgs};
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
-    let context = crate::commands::runtime::invocation::CommandContext::new(
-        None, OutputFormat::Json, None);
+    let context =
+        crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None);
     let mut io = crate::test_helpers::CapturedIo::new();
-    let absolute = SkillsListArgs { agent: Some(AgentTarget::All),
-        global: false, project: Some(root.clone()) };
-    super::execute_with_resolvers(&SkillsAction::List(absolute), &context,
-        &mut io.writers(), |_| panic!("list must not install"),
-        (|| panic!("absolute project must not resolve cwd"),
-         || panic!("project must not resolve home"))).unwrap();
+    let absolute = SkillsListArgs {
+        agent: Some(AgentTarget::All),
+        global: false,
+        project: Some(root.clone()),
+    };
+    super::execute_with_resolvers(
+        &SkillsAction::List(absolute),
+        &context,
+        &mut io.writers(),
+        |_| panic!("list must not install"),
+        (
+            || panic!("absolute project must not resolve cwd"),
+            || panic!("project must not resolve home"),
+        ),
+    )
+    .unwrap();
     let records = crate::test_helpers::json_envelope_data(io.out_str());
-    assert!(records[0]["installations"][0]["path"].as_str().unwrap()
+    assert!(records[0]["installations"][0]["path"]
+        .as_str()
+        .unwrap()
         .starts_with(root.to_str().unwrap()));
-    let global = SkillsListArgs { agent: Some(AgentTarget::Codex),
-        global: true, project: None };
+    let global = SkillsListArgs {
+        agent: Some(AgentTarget::Codex),
+        global: true,
+        project: None,
+    };
     let mut io = crate::test_helpers::CapturedIo::new();
-    super::execute_with_resolvers(&SkillsAction::List(global), &context,
-        &mut io.writers(), |_| panic!("list must not install"),
-        (|| panic!("global must not resolve cwd"), || Some(root.clone()))).unwrap();
-    let relative = SkillsListArgs { agent: Some(AgentTarget::Codex),
-        global: false, project: Some(PathBuf::from("missing-project")) };
+    super::execute_with_resolvers(
+        &SkillsAction::List(global),
+        &context,
+        &mut io.writers(),
+        |_| panic!("list must not install"),
+        (
+            || panic!("global must not resolve cwd"),
+            || Some(root.clone()),
+        ),
+    )
+    .unwrap();
+    let relative = SkillsListArgs {
+        agent: Some(AgentTarget::Codex),
+        global: false,
+        project: Some(PathBuf::from("missing-project")),
+    };
     let mut io = crate::test_helpers::CapturedIo::new();
-    super::execute_with_resolvers(&SkillsAction::List(relative), &context,
-        &mut io.writers(), |_| panic!("list must not install"),
-        (|| Ok(root.clone()), || panic!("project must not resolve home"))).unwrap();
+    super::execute_with_resolvers(
+        &SkillsAction::List(relative),
+        &context,
+        &mut io.writers(),
+        |_| panic!("list must not install"),
+        (
+            || Ok(root.clone()),
+            || panic!("project must not resolve home"),
+        ),
+    )
+    .unwrap();
     let records = crate::test_helpers::json_envelope_data(io.out_str());
     assert_eq!(records[0]["installations"][0]["status"], "missing");
     assert!(!root.join("missing-project").exists());
@@ -1300,30 +1602,58 @@ src/output/resources/skills_tests.rs:
 ```rust
 #[test]
 fn skills_list_scoped_formats_preserve_installations() {
-    use super::{InstallationRecord, InstallationStatus, SkillRecord, write_skills_list};
-    let records: Vec<_> = [InstallationStatus::Installed, InstallationStatus::Outdated,
-        InstallationStatus::Missing, InstallationStatus::Foreign].into_iter().map(|status| {
-        SkillRecord { name: "bzr-example".into(), description: "Example".into(),
-            source_version: "0.11.1-dev".into(), source_commit: "unknown".into(),
-            sha256: "a".repeat(64), installations: vec![InstallationRecord {
-                layout: "agents".into(), path: "/fixture/.agents/skills/bzr-example".into(), status }] }
-    }).collect();
+    use super::{write_skills_list, InstallationRecord, InstallationStatus, SkillRecord};
+    let records: Vec<_> = [
+        InstallationStatus::Installed,
+        InstallationStatus::Outdated,
+        InstallationStatus::Missing,
+        InstallationStatus::Foreign,
+    ]
+    .into_iter()
+    .map(|status| SkillRecord {
+        name: "bzr-example".into(),
+        description: "Example".into(),
+        source_version: "0.11.1-dev".into(),
+        source_commit: "unknown".into(),
+        sha256: "a".repeat(64),
+        installations: vec![InstallationRecord {
+            layout: "agents".into(),
+            path: "/fixture/.agents/skills/bzr-example".into(),
+            status,
+        }],
+    })
+    .collect();
     let mut json = Vec::new();
     write_skills_list(&records, OutputFormat::Json, None, &mut json);
-    assert_eq!(crate::test_helpers::json_envelope_data(&String::from_utf8(json).unwrap()),
-        serde_json::to_value(&records).unwrap());
+    assert_eq!(
+        crate::test_helpers::json_envelope_data(&String::from_utf8(json).unwrap()),
+        serde_json::to_value(&records).unwrap()
+    );
     let mut ndjson = Vec::new();
     write_skills_list(&records, OutputFormat::Ndjson, None, &mut ndjson);
     let ndjson = String::from_utf8(ndjson).unwrap();
-    let actual: Vec<serde_json::Value> = ndjson.lines().map(|line| {
-        serde_json::from_str(line).unwrap()
-    }).collect();
-    assert_eq!(serde_json::to_value(actual).unwrap(), serde_json::to_value(&records).unwrap());
+    let actual: Vec<serde_json::Value> = ndjson
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(
+        serde_json::to_value(actual).unwrap(),
+        serde_json::to_value(&records).unwrap()
+    );
     let mut table = Vec::new();
     write_skills_list(&records, OutputFormat::Table, None, &mut table);
     let table = String::from_utf8(table).unwrap();
-    for field in ["Layout", "Destination", "Status", "agents", "installed", "outdated",
-        "missing", "foreign", "/fixture/.agents/skills/bzr-example"] {
+    for field in [
+        "Layout",
+        "Destination",
+        "Status",
+        "agents",
+        "installed",
+        "outdated",
+        "missing",
+        "foreign",
+        "/fixture/.agents/skills/bzr-example",
+    ] {
         assert!(table.contains(field), "{table}");
     }
 }
@@ -1334,8 +1664,8 @@ src/commands/schema_tests.rs:
 ```rust
 #[test]
 fn skill_inventory_schema_enforces_installations() {
-    let mut record = serde_json::to_value(crate::skills::inventory::inventory()
-        .unwrap().remove(0)).unwrap();
+    let mut record =
+        serde_json::to_value(crate::skills::inventory::inventory().unwrap().remove(0)).unwrap();
     for layout in ["agents", "claude"] {
         for status in ["installed", "outdated", "missing", "foreign"] {
             record["installations"] = json!([{"layout":layout,"path":"/fixture/skill",
@@ -1343,15 +1673,23 @@ fn skill_inventory_schema_enforces_installations() {
             assert!(schema_accepts("skills-list", &record), "{record}");
         }
     }
-    for (field, bad) in [("layout", json!("codex")), ("path", json!("")),
-        ("status", json!("unknown")), ("status", json!(null)), ("extra", json!(true))] {
+    for (field, bad) in [
+        ("layout", json!("codex")),
+        ("path", json!("")),
+        ("status", json!("unknown")),
+        ("status", json!(null)),
+        ("extra", json!(true)),
+    ] {
         let mut invalid = record.clone();
         invalid["installations"][0][field] = bad;
         assert!(!schema_accepts("skills-list", &invalid), "{invalid}");
     }
     for field in ["layout", "path", "status"] {
         let mut invalid = record.clone();
-        invalid["installations"][0].as_object_mut().unwrap().remove(field);
+        invalid["installations"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove(field);
         assert!(!schema_accepts("skills-list", &invalid));
     }
     for value in [json!(null), json!({}), json!([null]), json!([1])] {
@@ -1370,6 +1708,7 @@ also requires the installations key and checks its value equals [].
 ```bash
 _SK_INSPECT="$FUNC_CONFIG_DIR/skills-inspect"
 mkdir "$_SK_INSPECT"
+_SK_INSPECT=$(cd "$_SK_INSPECT" && pwd -P)
 run_bzr skills install --agent all --project "$_SK_INSPECT"
 if ! assert_success; then
   test_fail "prepare isolated installed-skill inspection fixtures"
@@ -1467,3 +1806,66 @@ run_bzr helpers separate JSON envelope/data and status/output as confirmed in
 lib.sh; no server configuration, credentials or network setup is required by list.
 Formatting follows shfmt -i2. Functional IDs are unique and checked by the existing
 guard, not an added whitelist. Do not use the fixture install command as inspection.
+
+## Error-classification and enumeration regression additions
+
+Append these exact cases to reader_tests.rs. Only child lookup errors are tagged
+as absence; root open, metadata, enumeration and read errors remain genuine I/O.
+No live share is contacted by the Windows raw-code test.
+
+```rust
+#[test]
+fn reader_enumeration_failure_is_not_absence() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().canonicalize().unwrap().join("plain-file");
+    fs::write(&path, b"payload").unwrap();
+    let reader = Reader::open(&path).unwrap();
+    let error = reader.names().unwrap_err();
+    assert!(!super::is_missing(&error));
+    assert!(!is_unsafe(&error));
+    assert!(!super::is_missing(&std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        "metadata or read failure"
+    )));
+}
+
+#[cfg(windows)]
+#[test]
+fn reader_windows_missing_lookup_errors_are_specific() {
+    for code in [2, 3] {
+        let error = super::mark_missing_lookup(std::io::Error::from_raw_os_error(code));
+        assert!(super::is_missing(&error));
+    }
+    for code in [15, 53, 67] {
+        let error = super::mark_missing_lookup(std::io::Error::from_raw_os_error(code));
+        assert!(!super::is_missing(&error));
+        assert_eq!(error.raw_os_error(), Some(code));
+    }
+}
+```
+
+Append to inventory_tests.rs:
+
+```rust
+#[test]
+fn installed_inventory_enumeration_error_has_path_context() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().canonicalize().unwrap().join("plain-file");
+    fs::write(&path, b"payload").unwrap();
+    let reader = super::super::reader::Reader::open(&path).unwrap();
+    let error = super::compare(reader, &path, INSPECTED).unwrap_err();
+    assert_eq!(error.error_type(), "io");
+    let error = error.to_string();
+    assert!(error.contains("enumerate installed skill"), "{error}");
+    assert!(error.contains("plain-file"), "{error}");
+}
+```
+
+Verification: Mode focused-test; make test-one T=reader and make test-one
+T=installed_inventory. The raw-code test is also required in native Windows CI.
+Deliberately classify raw53 as missing and observe the specific Windows classifier
+case fail in the native gate. Temporarily replace names() error propagation with an
+empty successful list and observe the enumeration-error tests fail, then restore.
+Existing inventory integration case is mandatory: change its five-field assertion
+to six, assert record["installations"] == serde_json::json!([]), and otherwise leave
+its isolation, LLVM_PROFILE_FILE forwarding and strict directory proof intact.
