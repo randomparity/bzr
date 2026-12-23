@@ -75,6 +75,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../schemas/component-update-dry-run-result.json"),
     ),
     (
+        "component-update-input",
+        include_str!("../../schemas/component-update-input.json"),
+    ),
+    (
         "component-update-result",
         include_str!("../../schemas/component-update-result.json"),
     ),

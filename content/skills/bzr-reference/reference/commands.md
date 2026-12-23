@@ -93,7 +93,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.7` envelope with `.data.requests` and
+    sections. JSON is the `4.0.8` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and
@@ -256,6 +256,10 @@ Operate on bugs.
 - `bzr component view Fedora kernel [--json]`           # one component's detail
 - `bzr component create ...` (admin only)
 - `bzr component update --product <P> --component <C> ...` (RHBZ XML-RPC only)
+  - `--from-json <path|->` accepts a single object. Supply each target through
+    flags or JSON; repeated targets must agree. Editable flags override JSON,
+    including `--is-active false`; omitted/null fields preserve existing values.
+    Dry-run validates the same inputs without connecting.
 - `bzr product view <product>` also lists components inline.
 
 ## template
@@ -286,6 +290,7 @@ Operate on bugs.
 - `bzr schema bug`        # print one schema (draft 2020-12) for `--json` output
 - `bzr schema bug-create-input`  # `bug create --from-json` payload
 - `bzr schema bug-update-input`  # `bug update --from-json` payload
+- `bzr schema component-update-input`  # `component update --from-json` payload
 - `bzr schema error`      # common JSON/NDJSON error envelope
 - `bzr schema envelope`   # the `{schema_version, data}` wrapper itself
 - Also published: `history`, `whoami`, `server-capabilities`,

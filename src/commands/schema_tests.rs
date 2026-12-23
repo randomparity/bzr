@@ -1112,7 +1112,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.7");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.8");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -1639,7 +1639,7 @@ async fn execute_list_json_is_array_of_names() {
     assert!(names.iter().any(|n| n == "bug-create-input"));
     assert!(names.iter().any(|n| n == "bug-update-input"));
     assert!(names.iter().any(|n| n == "component-create-input"));
-    assert!(!names.iter().any(|n| n == "component-update-input"));
+    assert!(names.iter().any(|n| n == "component-update-input"));
     assert!(names.iter().any(|n| n == "error"));
     assert!(names.iter().any(|n| n == "group-create-input"));
     assert!(names.iter().any(|n| n == "group-update-input"));
@@ -1857,4 +1857,33 @@ async fn config_update_server_preview_has_published_intent_schema() {
     let legacy =
         json!({"resource":"server", "action":"dry-run", "ids":[], "changes":{"older":true}});
     assert!(schema_accepts("dry-run-result", &legacy));
+}
+
+#[test]
+fn component_update_input_schema_admits_partial_nullable_objects() {
+    let name = "component-update-input";
+    for value in [
+        json!({}),
+        json!({"product":"P","component":"C"}),
+        json!({"is_active":false}),
+        json!({"product":null,"component":null,"description":null,
+            "default_assignee":null,"is_active":null}),
+        json!({"product":"P","component":"C","description":"D",
+            "default_assignee":"owner@example.test","is_active":true}),
+    ] {
+        assert!(schema_accepts(name, &value), "rejected {value}");
+    }
+    for value in [
+        json!([]),
+        json!(null),
+        json!(false),
+        json!({"unknown":true}),
+        json!({"product":42}),
+        json!({"component":false}),
+        json!({"description":false}),
+        json!({"default_assignee":false}),
+        json!({"is_active":"false"}),
+    ] {
+        assert!(!schema_accepts(name, &value), "accepted {value}");
+    }
 }

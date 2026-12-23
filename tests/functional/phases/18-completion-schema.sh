@@ -46,7 +46,7 @@ if assert_success && assert_json_valid &&
     assert_schema_list_contains "product-create-input" &&
     assert_schema_list_contains "product-update-input" &&
     assert_schema_list_contains "component-create-input" &&
-    assert_stdout_not_contains "component-update-input" &&
+    assert_schema_list_contains "component-update-input" &&
     assert_schema_list_contains "user-create-input" &&
     assert_schema_list_contains "user-update-input" &&
     assert_schema_list_contains "group-create-input" &&
@@ -107,9 +107,14 @@ run_bzr schema product-create-input
 if assert_success && assert_json_valid &&
     assert_json '.["$schema"]' "https://json-schema.org/draft/2020-12/schema"; then test_pass; fi
 
-test_begin "schema-component-update-input-removed" "removed component update schema"
-run_bzr schema component-update-input
-if assert_exit_code 7 && assert_stderr_contains "unknown schema"; then test_pass; fi
+test_begin "schema-component-update-input" "component update input schema is closed"
+run_bzr --server public schema component-update-input
+if assert_success && assert_json_valid &&
+  assert_json '.["$schema"]' "https://json-schema.org/draft/2020-12/schema" &&
+  assert_json '.additionalProperties' false && assert_json '.properties | keys | length' 5 &&
+  assert_json '.required | length' 0 &&
+  assert_json '.properties.product.type | sort | join(",")' "null,string" &&
+  assert_json '.properties.is_active.type | sort | join(",")' "boolean,null"; then test_pass; fi
 
 test_begin "schema-user-update-input" "schema user-update-input"
 run_bzr schema user-update-input

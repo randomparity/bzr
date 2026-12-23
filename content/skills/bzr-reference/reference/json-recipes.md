@@ -1,7 +1,7 @@
 # bzr --json + jq recipes
 
 All read paths support `--json`. Output is wrapped in a versioned envelope —
-`{"schema_version": "4.0.7", "data": <payload>}` — so read fields under `.data`.
+`{"schema_version": "4.0.8", "data": <payload>}` — so read fields under `.data`.
 Pipe to `jq`. (`--output ndjson` records stay bare; see below.)
 
 **Pipeline trap:** every recipe below is `bzr ... | jq ...`. `$?` after a
@@ -32,6 +32,12 @@ bzr bug view 12345 --json | jq -r '.data.assigned_to, .data.status'
 
 # Attachment file names on a bug
 bzr attachment list 12345 --json | jq -r '.data[].file_name'
+
+# Component update input schema (RHBZ updates require an API key)
+bzr schema component-update-input
+# Targets may come from JSON or flags; repeated targets must agree.
+# CLI false overrides JSON true; omitted/null fields preserve existing values.
+bzr --dry-run component update --from-json update.json --is-active false
 
 # Component names of a product
 bzr product view Fedora --json | jq -r '.data.components[].name'
