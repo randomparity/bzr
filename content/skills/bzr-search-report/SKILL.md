@@ -58,7 +58,9 @@ For example, `bzr query run my-open --status ASSIGNED --tag triage --json` repla
 those saved filter lists for this invocation. Repeated flags form the replacement
 list; omitted filters remain. Structured, free-text and imported URL queries keep
 their other filters, free text and unrelated imported parameters. The saved query
-stays unchanged; use `query update` to persist a change.
+stays unchanged; use `query update` to persist a change. Manual filter updates
+retain raw URL parameters. If an imported query has a colliding raw filter alias,
+persist its replacement with `query update --from-url` using the corrected URL.
 
 `query update --from-url` refreshes a saved Bugzilla URL import without losing
 allowed overrides such as `--limit`, `--fields`, date filters, and sort order.

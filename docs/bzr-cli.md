@@ -2981,7 +2981,9 @@ free-text and imported URL queries, preserving free text and unrelated imported
 parameters. These overrides apply to this run only — to change a saved field
 permanently use
 [`bzr query update`](#bzr-query-update) (with `--clear <FIELD>` to
-reset one).
+reset one). Manual filter updates retain raw URL parameters. If an imported query
+has a colliding raw filter alias, persist its replacement by refreshing the
+corrected URL with `query update --from-url`.
 
 ---
 

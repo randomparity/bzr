@@ -89,7 +89,8 @@ aarch64-pc-windows-msvc. User output uses Writers. Unit tests use sibling files.
   Bugzilla controls responses. Ordinary local CLI/config trust remains unchanged.
 - Controls: clap handles argument shapes; existing normalization rejects bare actor
   negations and negation/raw-chart collisions; existing transport encodes values;
-  existing context resolves server/auth independently of filters and sanitizes logs.
+  existing context resolves server/auth independently of filters. Transport URL
+  diagnostics use existing URL sanitization; debug tracing can include filter values.
 - Explicitly out of scope: new search grammar, new auth/TLS behavior and hostile
   local configuration protection are owned by existing subsystems; no new controls
   or remote probing are introduced. Synthetic test fixtures use no actual credentials.
