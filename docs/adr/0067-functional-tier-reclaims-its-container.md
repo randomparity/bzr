@@ -4,6 +4,9 @@
 
 Accepted
 
+> **Extended by [0246](0246-comparison-resource-lifetime.md)** (2026-12-23) — `run-compare.sh` now
+> reclaims its Bugzilla container too, and a refused reclaim fails the comparison.
+
 ## Context
 
 Both functional entry points install an EXIT trap; only one stops a container. `cleanup_all`

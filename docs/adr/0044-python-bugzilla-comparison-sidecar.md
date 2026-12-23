@@ -4,6 +4,10 @@
 
 Accepted
 
+> **Amended by [0246](0246-comparison-resource-lifetime.md)** (2026-12-23) — the image tag is a
+> hash of the Containerfile instead of the checkout id, and the home volume is removed with the
+> sidecar.
+
 ## Context
 
 The functional suite already starts one real Bugzilla container per checkout and version, but a
