@@ -2101,6 +2101,9 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
 
 #[test]
 fn skill_inventory_schema_enforces_fields_hash_and_commit() {
+    for record in crate::skills::inventory::inventory().unwrap() {
+        assert_conforms("skills-list", &to_value(&record));
+    }
     let sample = json!({"name":"bzr-example", "description":"Example",
         "source_version":"0.11.1-dev", "source_commit":"unknown", "sha256":"a".repeat(64)});
     assert_conforms("skills-list", &sample);
