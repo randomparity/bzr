@@ -186,6 +186,8 @@ fn create_deadline_requires_a_calendar_date_or_null() {
 }
 
 const VERSION_PATTERN: &str = r"^\d+\.\d+\.\d+$";
+const SKILL_DIGEST_PATTERN: &str = r"^[0-9a-f]{64}(?![\s\S])";
+const SKILL_COMMIT_PATTERN: &str = r"^(unknown|[0-9a-fA-F]{8,})(?![\s\S])";
 
 /// Visit schema positions independently of which branches the fixtures exercise.
 /// Property names and literal objects inside examples, const and enum are data.
@@ -207,7 +209,12 @@ fn assert_supported_keywords(name: &str, schema: &Value) {
                 argument.is_boolean(),
                 "{name}: unsupported additionalProperties {argument}"
             ),
-            "pattern" => assert_eq!(argument, VERSION_PATTERN, "{name}: unsupported pattern"),
+            "pattern" => assert!(
+                [VERSION_PATTERN, SKILL_DIGEST_PATTERN, SKILL_COMMIT_PATTERN]
+                    .iter()
+                    .any(|pattern| argument == pattern),
+                "{name}: unsupported pattern {argument}",
+            ),
             "format" => assert_eq!(argument, "date", "{name}: unsupported format"),
             "$id" | "$schema" | "title" | "description" | "examples" | "$ref" | "type"
             | "const" | "enum" | "minimum" | "maximum" | "minLength" | "minItems" | "maxItems"
@@ -284,12 +291,27 @@ fn string_constraints_match(schema: &Value, text: &str) -> bool {
     if schema.get("format").is_some() && crate::validation::parse_date_only(text, "date").is_err() {
         return false;
     }
-    if schema.get("pattern").is_some() {
-        let mut parts = text.split('.');
-        let decimal = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-        if !(0..3).all(|_| parts.next().is_some_and(decimal)) || parts.next().is_some() {
-            return false;
+    let pattern_matches = match schema.get("pattern").and_then(Value::as_str) {
+        Some(VERSION_PATTERN) => {
+            let mut parts = text.split('.');
+            let decimal = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+            (0..3).all(|_| parts.next().is_some_and(decimal)) && parts.next().is_none()
         }
+        Some(SKILL_DIGEST_PATTERN) => {
+            text.len() == 64
+                && text
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        }
+        Some(SKILL_COMMIT_PATTERN) => {
+            text == "unknown"
+                || (text.len() >= 8 && text.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        }
+        Some(_) => false,
+        None => true,
+    };
+    if !pattern_matches {
+        return false;
     }
     schema
         .get("minLength")
@@ -1114,7 +1136,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.10");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.11");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -2046,7 +2068,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.10","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.11","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2070,9 +2092,67 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.10","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.11","data":[],"meta":meta})
             ),
             "{meta}"
         );
     }
+}
+
+#[test]
+fn skill_inventory_schema_enforces_fields_hash_and_commit() {
+    let sample = json!({"name":"bzr-example", "description":"Example",
+        "source_version":"0.11.1-dev", "source_commit":"unknown", "sha256":"a".repeat(64)});
+    assert_conforms("skills-list", &sample);
+    for commit in [
+        "unknown",
+        "aBcD0123",
+        "abcdef0123456789abcdef0123456789abcdef0123",
+    ] {
+        let mut record = sample.clone();
+        record["source_commit"] = json!(commit);
+        assert!(schema_accepts("skills-list", &record));
+    }
+    for (field, values) in [
+        (
+            "sha256",
+            vec![
+                json!("a".repeat(63)),
+                json!("a".repeat(65)),
+                json!("A".repeat(64)),
+                json!("g".repeat(64)),
+                json!(format!("{}\n", "a".repeat(64))),
+            ],
+        ),
+        (
+            "source_commit",
+            vec![
+                json!(""),
+                json!("1234567"),
+                json!("not-a-commit"),
+                json!("unknown\n"),
+                json!("abcdef01\n"),
+            ],
+        ),
+    ] {
+        for value in values {
+            let mut record = sample.clone();
+            record[field] = value;
+            assert!(!schema_accepts("skills-list", &record), "{record}");
+        }
+    }
+    for field in [
+        "name",
+        "description",
+        "source_version",
+        "source_commit",
+        "sha256",
+    ] {
+        let mut record = sample.clone();
+        record.as_object_mut().unwrap().remove(field);
+        assert!(!schema_accepts("skills-list", &record));
+    }
+    let mut extra = sample;
+    extra["installations"] = json!([]);
+    assert!(!schema_accepts("skills-list", &extra));
 }

@@ -1,4 +1,4 @@
-//! Command-line arguments for installing bzr's bundled agent skills.
+//! Command-line arguments for listing and installing bzr's bundled agent skills.
 
 use std::path::PathBuf;
 
@@ -36,6 +36,18 @@ pub(crate) struct InstallArgs {
 /// Manage bzr's bundled coding-agent skills.
 #[derive(Debug, Subcommand)]
 pub(crate) enum SkillsAction {
+    /// List bundled skill metadata and SHA-256 hashes without installing.
+    ///
+    /// Works offline without configuration or installation roots.
+    ///
+    /// Examples:
+    ///
+    ///   bzr skills list
+    ///   bzr --json skills list
+    ///   bzr --output ndjson skills list
+    #[command(verbatim_doc_comment)]
+    List,
+
     /// Install every bundled bzr skill for one agent layout.
     ///
     /// Select the agent with `--agent` and one scope with `--global` or

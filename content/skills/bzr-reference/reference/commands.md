@@ -98,7 +98,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.10` envelope with `.data.requests` and
+    sections. JSON is the `4.0.11` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and
@@ -303,6 +303,10 @@ Operate on bugs.
   `bzr schema` rather than trusting a list in prose.
 
 ## skills
+- `bzr skills list` — bundled names, descriptions, source version/commit and SHA-256.
+- `bzr --json skills list` — inventory under `.data`; NDJSON emits one bare record per skill.
+  Listing is offline and does not inspect installation roots. `bzr schema skills-list`
+  publishes the record schema.
 - `bzr skills install --agent codex --global`
 - `bzr skills install --agent all --project .`
   - The binary installs its bundled skills offline. `standard`, `bob`, and

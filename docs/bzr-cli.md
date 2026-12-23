@@ -828,11 +828,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.10` envelope contains a closed result object:
+Under `--json`, the usual `4.0.11` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.10",
+  "schema_version": "4.0.11",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -3035,11 +3035,16 @@ corrected URL with `query update --from-url`.
 
 ## `bzr skills` -- Bundled Agent Skills
 
-Install every agent skill embedded in the running `bzr` binary. The command is
+List or install the agent skills embedded in the running `bzr` binary. The command is
 offline: it does not read Bugzilla configuration or contact a server. The embedded
 payload matches the installed `bzr` release.
 
 ```bash
+# Inspect bundled metadata without installing
+bzr skills list
+bzr --json skills list
+bzr --output ndjson skills list
+
 # Install for Codex in the global ~/.agents/skills layout
 bzr skills install --agent codex --global
 
@@ -3047,7 +3052,22 @@ bzr skills install --agent codex --global
 bzr skills install --agent all --project .
 ```
 
-Exactly one scope is required. `--global` installs under the current user's home;
+`skills list` takes no installation selectors. Each record contains `name`,
+`description`, `source_version`, `source_commit`, and `sha256`, sorted by name.
+Table output shows those five fields, JSON wraps an array under `.data`, and
+NDJSON emits one bare record per line. `bzr schema skills-list` publishes the
+record schema. `source_commit` can be `unknown` when checkout metadata was unavailable.
+Listing does not resolve a home or project root, inspect installed copies, or write files.
+
+The digest hashes each skill's embedded files sorted by full relative path, including
+the skill directory. For each file, hash the unsigned 64-bit big-endian byte length
+of its UTF-8 path, path bytes, unsigned 64-bit big-endian content length, then exact
+content bytes. The result is lowercase SHA-256 hex; build provenance is not hashed.
+Repository test directories, Python caches and `.pyc` files are excluded by the build.
+Malformed embedded description metadata fails with the skill name and a rebuild remedy.
+
+For `skills install`, exactly one scope is required. `--global` installs under the current
+user's home;
 `--project <PATH>` requires an existing directory and uses its canonical absolute
 path. The command never guesses a repository root. Omitting both flags exits 7 with
 copyable examples in table mode. JSON/NDJSON suppresses the examples preamble and
@@ -3164,7 +3184,8 @@ emits the schema document verbatim. An unknown name exits 7 with the list of
 valid names.
 
 Available schemas: `bug`, `bug-adjacency`, `comment`, `attachment`, `product`, `component`,
-`classification`, `user`, `group`, `field-name`, `field-value`, `whoami` (read shapes); and the
+`classification`, `user`, `group`, `skills-list`, `field-name`, `field-value`, `whoami`
+(read shapes); and the
 mutation/result envelopes `action-result`, `batch-result`,
 `batch-create-result`, `compound-create-result`, `compound-update-result`,
 `multi-bug-view`, `bug-web-url`, `tag-result`, `bug-tag-result`,
@@ -3233,7 +3254,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.10",
+  "schema_version": "4.0.11",
   "data": <the command's payload>
 }
 ```
@@ -3251,7 +3272,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.10",
+  "schema_version": "4.0.11",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",

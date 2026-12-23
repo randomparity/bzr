@@ -17,4 +17,4 @@ template: save list show update delete
 query: save list show update delete run
 completion:
 schema:
-skills: install
+skills: list install

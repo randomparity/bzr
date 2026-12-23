@@ -1,4 +1,4 @@
-//! Presentation for bundled skill installation results.
+//! Presentation for bundled skill inventory and installation results.
 
 use std::io::Write;
 
@@ -43,6 +43,42 @@ pub(crate) fn write_skills_install<W: Write + ?Sized>(
             }
         }
         write_table_records(&["Skill", "Destination"], rows, table_width, out);
+    });
+}
+
+/// One skill compiled into the running binary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct SkillRecord {
+    pub name: String,
+    pub description: String,
+    pub source_version: String,
+    pub source_commit: String,
+    pub sha256: String,
+}
+
+/// Write the bundled inventory using the shared JSON/NDJSON conventions.
+pub(crate) fn write_skills_list<W: Write + ?Sized>(
+    records: &[SkillRecord],
+    format: OutputFormat,
+    table_width: Option<usize>,
+    out: &mut W,
+) {
+    write_formatted(records, format, out, |records, out| {
+        let rows = records.iter().map(|record| {
+            vec![
+                record.name.clone(),
+                record.description.clone(),
+                record.source_version.clone(),
+                record.source_commit.clone(),
+                record.sha256.clone(),
+            ]
+        });
+        write_table_records(
+            &["Skill", "Description", "Version", "Commit", "SHA-256"],
+            rows,
+            table_width,
+            out,
+        );
     });
 }
 

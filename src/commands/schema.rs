@@ -172,6 +172,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         "skills-install-result",
         include_str!("../../schemas/skills-install-result.json"),
     ),
+    (
+        "skills-list",
+        include_str!("../../schemas/skills-list.json"),
+    ),
     ("tag-result", include_str!("../../schemas/tag-result.json")),
     (
         "upload-result",
