@@ -97,30 +97,35 @@ declare -F r11_api_key_control >/dev/null || r11_api_key_control() {
     pybz_proxy_stop redhat || return 1
     [[ $host_ok -eq 1 && $pybz_ok -eq 1 ]]
 }
-r11_write_auth_request() {
-    local operation="$1" output="$COMPARE_EXCHANGE_DIR/r11-${1}.input.json"
-    [[ $COMPARE_ADMIN_EMAIL =~ ^[A-Za-z0-9@._+-]+$ &&
+r11_write_auth_request() (
+    local operation="$1" output status
+    [[ $operation =~ ^(login|cached_auth|logout)$ &&
+        $COMPARE_ADMIN_EMAIL =~ ^[A-Za-z0-9@._+-]+$ &&
         $COMPARE_ADMIN_PASSWORD =~ ^[A-Za-z0-9._!+-]+$ ]] || return 2
+    output=$(mktemp "$COMPARE_EXCHANGE_DIR/r11-${operation}.input.XXXXXX") || return
+    trap 'status=$?
+        [[ $status == 0 ]] || rm -f -- "$output"
+        exit "$status"' EXIT
     case "$operation" in
     login)
         printf '{"url":"http://127.0.0.1","username":"%s","password":"%s","restrict_login":true}\n' \
-            "$COMPARE_ADMIN_EMAIL" "$COMPARE_ADMIN_PASSWORD" >"$output"
+            "$COMPARE_ADMIN_EMAIL" "$COMPARE_ADMIN_PASSWORD"
         ;;
     cached_auth | logout)
-        printf '{"url":"http://127.0.0.1","username":"%s"}\n' \
-            "$COMPARE_ADMIN_EMAIL" >"$output"
+        printf '{"url":"http://127.0.0.1","username":"%s"}\n' "$COMPARE_ADMIN_EMAIL"
         ;;
-    *) return 2 ;;
-    esac
-    chmod 600 "$output"
+    esac >"$output" || return
     printf '%s\n' "$output"
-}
+)
+
 r11_auth_control() {
     local operation="$1" filter="$2" input status=0
     input=$(r11_write_auth_request "$operation") || return 1
     r11_adapter_result_is "$operation" "$input" \
         "$COMPARE_EXCHANGE_DIR/r11-${operation}.output.json" "$filter" || status=$?
-    rm -f "$input"
+    if ! rm -f -- "$input"; then
+        [[ $status -ne 0 ]] || status=1
+    fi
     return "$status"
 }
 declare -F r11_login_control >/dev/null || r11_login_control() {
@@ -132,7 +137,10 @@ declare -F r11_login_control >/dev/null || r11_login_control() {
     r11_auth_control login "$filter"
 }
 declare -F r11_cached_control >/dev/null || r11_cached_control() {
-    [[ ! -e $COMPARE_EXCHANGE_DIR/r11-login.input.json ]] || return 1
+    local input
+    for input in "$COMPARE_EXCHANGE_DIR"/r11-login.input.*; do
+        [[ ! -e $input ]] || return 1
+    done
     r11_auth_control cached_auth \
         '.transport == "REST" and .result == {authenticated:true,cache_used:true}'
 }
@@ -302,7 +310,7 @@ r11_bzr_token_control() {
             "$BZ_URL/rest/login" | jq --raw-output '.token // empty'
     ) || return 1
     [[ -n $token ]] || return 1
-    config_file="$XDG_CONFIG_HOME/bzr/config.toml"
+    config_file="$BZR_HOST_CONFIG_DIR/bzr/config.toml"
     printf '\n[servers.r11-token]\nurl = "%s"\nemail = "%s"\ntoken = "%s"\n' \
         "$BZ_URL" "$COMPARE_ADMIN_EMAIL" "$token" >>"$config_file"
     run_bzr --server r11-token whoami

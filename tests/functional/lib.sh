@@ -8,6 +8,10 @@ source "$SCRIPT_DIR/container-env.sh"
 # shellcheck source=tests/functional/test-ids.sh
 source "$SCRIPT_DIR/test-ids.sh"
 
+# An inherited comparison selector must not affect ordinary functional runs.
+unset BZR_HOST_CONFIG_DIR
+BZR_HOST_CONFIG_DIR=""
+
 # ── Version ──────────────────────────────────────────────────────────
 
 bz_version_num() {
@@ -373,9 +377,17 @@ _project_envelope() {
     fi
 }
 
+_invoke_bzr() (
+    if [[ -n $BZR_HOST_CONFIG_DIR ]]; then
+        export XDG_CONFIG_HOME="$BZR_HOST_CONFIG_DIR"
+        unset BZR_CONFIG
+    fi
+    "$BZR_BIN" "$@"
+)
+
 run_bzr() {
     set +e
-    "$BZR_BIN" --json "$@" >"$BZR_STDOUT_RAW" 2>"$BZR_STDERR"
+    _invoke_bzr --json "$@" >"$BZR_STDOUT_RAW" 2>"$BZR_STDERR"
     BZR_EXIT=$?
     set -e
     _project_envelope
@@ -386,7 +398,7 @@ run_bzr() {
 # Run bzr without --json (for table/quiet tests).
 run_bzr_raw() {
     set +e
-    "$BZR_BIN" "$@" >"$BZR_STDOUT_RAW" 2>"$BZR_STDERR"
+    _invoke_bzr "$@" >"$BZR_STDOUT_RAW" 2>"$BZR_STDERR"
     BZR_EXIT=$?
     set -e
     _project_envelope
