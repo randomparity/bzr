@@ -361,6 +361,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │                  [--url <U>...] [--tag <TAG>...]
 │                  [--created-since <D>] [--changed-since <D>] [--sort <FIELD>] [--order asc|desc]
 ├── skills
+│   ├── list
 │   └── install --agent <standard|bob|codex|claude|all>
 │               (--global | --project <PATH>)
 ├── completion <bash|zsh|fish|powershell>
