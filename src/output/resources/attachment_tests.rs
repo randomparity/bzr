@@ -214,6 +214,8 @@ fn write_attachments_does_not_emit_ansi_when_writing_to_buffer() {
 #[test]
 fn attachment_batch_result_json_shape() {
     let result = AttachmentBatchResult {
+        resource: crate::output::result_types::ResourceKind::Attachment,
+        action: crate::output::result_types::ActionKind::Downloaded,
         out_dir: "./attachments".into(),
         bug_results: vec![BugDownloadResult {
             bug_id: 12345,
@@ -246,6 +248,8 @@ fn attachment_batch_result_json_shape() {
 #[test]
 fn attachment_batch_result_omits_empty_optional_fields() {
     let result = AttachmentBatchResult {
+        resource: crate::output::result_types::ResourceKind::Attachment,
+        action: crate::output::result_types::ActionKind::Downloaded,
         out_dir: "./attachments".into(),
         bug_results: vec![BugDownloadResult {
             bug_id: 12345,
@@ -289,6 +293,8 @@ fn target_status_serializes_lowercase() {
 
 fn sample_batch_result() -> AttachmentBatchResult {
     AttachmentBatchResult {
+        resource: crate::output::result_types::ResourceKind::Attachment,
+        action: crate::output::result_types::ActionKind::Downloaded,
         out_dir: "./attachments".into(),
         bug_results: vec![BugDownloadResult {
             bug_id: 12345,
@@ -341,6 +347,8 @@ fn write_attachment_batch_json_emits_typed_payload() {
 #[test]
 fn write_attachment_batch_table_bug_error_writes_to_err() {
     let result = AttachmentBatchResult {
+        resource: crate::output::result_types::ResourceKind::Attachment,
+        action: crate::output::result_types::ActionKind::Downloaded,
         out_dir: "./attachments".into(),
         bug_results: vec![BugDownloadResult {
             bug_id: 99999,
@@ -370,6 +378,8 @@ fn write_attachment_batch_table_bug_error_writes_to_err() {
 #[test]
 fn write_attachment_batch_table_bug_error_with_partial_files() {
     let result = AttachmentBatchResult {
+        resource: crate::output::result_types::ResourceKind::Attachment,
+        action: crate::output::result_types::ActionKind::Downloaded,
         out_dir: "./attachments".into(),
         bug_results: vec![BugDownloadResult {
             bug_id: 12345,
@@ -406,6 +416,8 @@ fn write_attachment_batch_table_bug_error_with_partial_files() {
 #[test]
 fn write_attachment_batch_table_attachment_error_writes_to_err() {
     let result = AttachmentBatchResult {
+        resource: crate::output::result_types::ResourceKind::Attachment,
+        action: crate::output::result_types::ActionKind::Downloaded,
         out_dir: "./attachments".into(),
         bug_results: vec![],
         attachment_results: vec![AttachmentDownloadResult {
@@ -435,6 +447,8 @@ fn write_attachment_batch_table_attachment_error_writes_to_err() {
 #[test]
 fn write_attachment_batch_table_attachment_ok_writes_path_and_bytes() {
     let result = AttachmentBatchResult {
+        resource: crate::output::result_types::ResourceKind::Attachment,
+        action: crate::output::result_types::ActionKind::Downloaded,
         out_dir: "./attachments".into(),
         bug_results: vec![],
         attachment_results: vec![AttachmentDownloadResult {
@@ -573,4 +587,39 @@ fn download_result_json_shape() {
     assert_eq!(json["file"], "patch.diff");
     assert_eq!(json["resource"], "attachment");
     assert_eq!(json["action"], "downloaded");
+}
+
+#[test]
+fn mutation_marker_contract_attachment_batch() {
+    let mut result = sample_batch_result();
+    for empty in [false, true] {
+        if empty {
+            result.bug_results.clear();
+            result.attachment_results.clear();
+            result.summary = BatchSummary {
+                succeeded: 0,
+                failed: 0,
+                total_bytes: 0,
+            };
+        }
+        for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+            let (output, error) = capture_batch(format, &result);
+            assert!(error.is_empty());
+            let value = if format == OutputFormat::Json {
+                crate::test_helpers::json_envelope_data(&output)
+            } else {
+                assert_eq!(output.lines().count(), 1);
+                serde_json::from_str(&output).unwrap()
+            };
+            assert_eq!(value["resource"], "attachment");
+            assert_eq!(value["action"], "downloaded");
+            assert_eq!(value["out_dir"], "./attachments");
+            assert_eq!(
+                value["bug_results"].as_array().unwrap().len(),
+                usize::from(!empty)
+            );
+            assert!(value["attachment_results"].as_array().unwrap().is_empty());
+            assert_eq!(value["summary"]["failed"], 0);
+        }
+    }
 }

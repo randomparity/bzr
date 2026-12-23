@@ -207,3 +207,140 @@ _parser_query_server_selection() {
 test_begin "parser-query-global-server-and-fallback" "query run honors global selection over saved server and saved server over default"
 if _parser_query_server_selection; then test_pass; fi
 unset -f _parser_query_server_selection
+
+_check_query_mutation_results() {
+    local format config operation
+    for format in json ndjson; do
+        config="$FUNC_CONFIG_DIR/query-marker-$format.toml"
+        for operation in saved updated deleted; do
+            case "$operation" in
+            saved)
+                run_bzr_raw --config "$config" --output "$format" \
+                    query save marker-contract --product FuncTestProd
+                ;;
+            updated)
+                run_bzr_raw --config "$config" --output "$format" \
+                    query update marker-contract --limit 2
+                ;;
+            deleted)
+                run_bzr_raw --config "$config" --output "$format" \
+                    query delete marker-contract
+                ;;
+            esac
+            assert_success || return 1
+            assert_json '.resource' query || return 1
+            assert_json '.action' "$operation" || return 1
+            assert_json '.name' marker-contract || return 1
+            assert_json 'keys | sort | join(",")' action,name,resource || return 1
+            if [[ "$format" == ndjson ]]; then
+                assert_ndjson_line_count 1 || return 1
+                assert_raw_json 'has("schema_version")' false || return 1
+            fi
+        done
+    done
+}
+test_begin "query-mutation-results-credentialless" "credentialless query result formats"
+if _check_query_mutation_results; then test_pass; fi
+unset -f _check_query_mutation_results
+
+_query_override_fixtures() {
+  _Q_OVERRIDE_MARK=$(unique_name query-override)
+  _Q_OVERRIDE_TAG=$(unique_name query-tag)
+  _Q_OVERRIDE_CONFIRMED=$(make_bug --marker "$_Q_OVERRIDE_MARK" --product FuncTestProd \
+    --component Backend --summary "queryoverridekeep confirmed" --description d \
+    --op-sys Linux --platform PC --priority Normal --severity normal --assignee "$ADMIN_EMAIL")
+  _Q_OVERRIDE_KEEP=$(make_bug --marker "$_Q_OVERRIDE_MARK" --product FuncTestProd \
+    --component Backend --summary "queryoverridekeep in progress" --description d \
+    --op-sys Linux --platform PC --priority Normal --severity normal --assignee "$ADMIN_EMAIL")
+  _Q_OVERRIDE_OTHER=$(make_bug --marker "$_Q_OVERRIDE_MARK" --product FuncTestProd \
+    --component Backend --summary "queryoverridediscard in progress" --description d \
+    --op-sys Linux --platform PC --priority Normal --severity normal --assignee "$ADMIN_EMAIL")
+  [[ -n "$_Q_OVERRIDE_CONFIRMED" && -n "$_Q_OVERRIDE_KEEP" && -n "$_Q_OVERRIDE_OTHER" ]] || return 1
+  run_bzr bug update "$_Q_OVERRIDE_CONFIRMED" --status CONFIRMED
+  assert_success || return 1
+  run_bzr bug update "$_Q_OVERRIDE_KEEP" "$_Q_OVERRIDE_OTHER" --status IN_PROGRESS
+  assert_success || return 1
+  run_bzr bug tag "$_Q_OVERRIDE_KEEP" --add "$_Q_OVERRIDE_TAG"
+  assert_success
+}
+test_begin "query-run-shared-override-fixtures" "query override fixtures"
+if _query_override_fixtures; then test_pass; fi
+unset -f _query_override_fixtures
+
+_query_override_lists() {
+  run_bzr query save "$_Q_OVERRIDE_MARK-list" --product FuncTestProd --component Backend \
+    --whiteboard "$_Q_OVERRIDE_MARK" --status CONFIRMED --fields id,summary,status \
+    --exclude-fields priority
+  assert_success || return 1
+  run_bzr query show "$_Q_OVERRIDE_MARK-list"
+  assert_success || return 1
+  cp "$BZR_STDOUT" "$FUNC_CONFIG_DIR/query-override-before.json"
+  run_bzr query run "$_Q_OVERRIDE_MARK-list" --status IN_PROGRESS --status RESOLVED \
+    --fields id,summary --exclude-fields status
+  assert_success && assert_json_array_length '.' 2 &&
+    assert_json '.[0].id' "$_Q_OVERRIDE_KEEP" && assert_json '.[1].id' "$_Q_OVERRIDE_OTHER" &&
+    assert_json '.[0] | (keys | sort) == ["id","summary"]' true
+}
+test_begin "query-run-shared-override-lists" "replace lists and retain omitted filters"
+if _query_override_lists; then test_pass; fi
+unset -f _query_override_lists
+
+_query_override_actors_tags() {
+  run_bzr query save "$_Q_OVERRIDE_MARK-actors" --product FuncTestProd \
+    --whiteboard "$_Q_OVERRIDE_MARK" --assignee nobody --creator nobody --tag missing
+  assert_success || return 1
+  run_bzr query run "$_Q_OVERRIDE_MARK-actors" --product FuncTestProd --component Backend \
+    --priority Normal --severity normal --assignee "$ADMIN_EMAIL" --creator "$ADMIN_EMAIL" \
+    --tag missing --tag "$_Q_OVERRIDE_TAG" --fields id
+  assert_success && assert_json_array_length '.' 1 && assert_json '.[0].id' "$_Q_OVERRIDE_KEEP"
+}
+test_begin "query-run-shared-override-actors-tags" "replace actors and personal tags"
+if _query_override_actors_tags; then test_pass; fi
+unset -f _query_override_actors_tags
+
+_query_override_search() {
+  run_bzr query save "$_Q_OVERRIDE_MARK-search" --search queryoverridekeep
+  assert_success || return 1
+  run_bzr query run "$_Q_OVERRIDE_MARK-search" --product FuncTestProd \
+    --whiteboard "$_Q_OVERRIDE_MARK" --status IN_PROGRESS --fields id
+  assert_success && assert_json_array_length '.' 1 && assert_json '.[0].id' "$_Q_OVERRIDE_KEEP"
+}
+test_begin "query-run-shared-override-search" "preserve saved free text"
+if _query_override_search; then test_pass; fi
+unset -f _query_override_search
+
+_Q_OVERRIDE_URL="$BZ_URL/buglist.cgi?product=FuncTestProd&bug_status=CONFIRMED&status=CONFIRMED"
+_Q_OVERRIDE_URL="${_Q_OVERRIDE_URL}&short_desc=queryoverridekeep&short_desc_type=substring"
+_query_override_url() {
+  run_bzr query save "$_Q_OVERRIDE_MARK-url" --from-url "$_Q_OVERRIDE_URL"
+  assert_success || return 1
+  run_bzr query run "$_Q_OVERRIDE_MARK-url" --whiteboard "$_Q_OVERRIDE_MARK" \
+    --status IN_PROGRESS --fields id
+  assert_success && assert_json_array_length '.' 1 && assert_json '.[0].id' "$_Q_OVERRIDE_KEEP"
+}
+test_begin "query-run-shared-override-url" "replace URL aliases, retain other filters"
+if _query_override_url; then test_pass; fi
+unset -f _query_override_url
+
+_query_override_public() {
+  local config="$FUNC_CONFIG_DIR/query-override-public.toml"
+  run_bzr --config "$config" config set-server public --url "$BZ_URL"
+  assert_success || return 1
+  run_bzr --config "$config" query save anonymous --from-url "$_Q_OVERRIDE_URL"
+  assert_success || return 1
+  run_bzr --config "$config" query run anonymous --whiteboard "$_Q_OVERRIDE_MARK" \
+    --status IN_PROGRESS --fields id
+  assert_success && assert_json_array_length '.' 1 && assert_json '.[0].id' "$_Q_OVERRIDE_KEEP"
+}
+test_begin "query-run-shared-override-credentialless" "credentialless filter overrides"
+if _query_override_public; then test_pass; fi
+unset -f _query_override_public
+
+test_begin "query-run-shared-override-preserves-saved" "leave saved query unchanged"
+run_bzr query show "$_Q_OVERRIDE_MARK-list"
+if assert_success && assert_stdout_equals_file "$FUNC_CONFIG_DIR/query-override-before.json"; then
+  test_pass
+fi
+
+unset _Q_OVERRIDE_MARK _Q_OVERRIDE_TAG _Q_OVERRIDE_CONFIRMED _Q_OVERRIDE_KEEP \
+  _Q_OVERRIDE_OTHER _Q_OVERRIDE_URL

@@ -354,8 +354,11 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── delete <NAME>
 │   └── run <NAME> [--limit <N>] [--offset <N>] [--paginate] [--count]
 │                  [--fields <F>] [--exclude-fields <F>] [--server <NAME>]
+│                  [--product <P>...] [--component <C>...] [--status <S>...]
+│                  [--priority <P>...] [--severity <S>...] [--assignee <A>...] [--creator <C>...]
 │                  [--resolution <R>...] [--version <V>...] [--op-sys <OS>...] [--platform <P>...]
-│                  [--whiteboard <W>] [--target-milestone <M>...] [--qa-contact <Q>...] [--url <U>]
+│                  [--whiteboard <W>...] [--target-milestone <M>...] [--qa-contact <Q>...]
+│                  [--url <U>...] [--tag <TAG>...]
 │                  [--created-since <D>] [--changed-since <D>] [--sort <FIELD>] [--order asc|desc]
 ├── skills
 │   └── install --agent <standard|bob|codex|claude|all>
@@ -825,11 +828,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.9` envelope contains a closed result object:
+Under `--json`, the usual `4.0.10` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.9",
+  "schema_version": "4.0.10",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -2974,8 +2977,8 @@ bzr query delete firefox-new
 
 ### `bzr query run`
 
-Execute a saved query. Supports runtime overrides for limit, fields,
-exclude-fields, server, and count-only output.
+Execute a saved query. Supports runtime filter, limit, field and server
+overrides, plus count-only output.
 
 ```bash
 # Run a saved query
@@ -2994,6 +2997,9 @@ bzr query run firefox-new --fields id,summary,cf_release
 # Run against a different server
 bzr query run my-query --server other-server --limit 50
 
+# Replace saved status and actor filters for this run
+bzr query run firefox-new --status ASSIGNED --status REOPENED --assignee me@example.com
+
 # Run with a different date cutoff
 bzr query run recent-firefox --changed-since 2026-05-01
 ```
@@ -3011,12 +3017,19 @@ bzr query run recent-firefox --changed-since 2026-05-01
 | `--created-since <DATE>` | No | Override the saved `creation_time` filter for this run. Same accepted forms as [`bzr bug list --created-since`](#date-format). |
 | `--changed-since <DATE>` | No | Override the saved `last_change_time` filter for this run. Same accepted forms as [`bzr bug list --changed-since`](#date-format). |
 
-All eight `bzr bug list` field filters from #158 are also accepted
-as overrides. Passing a flag replaces the saved value for that
-field; omitting it keeps the saved value. These overrides apply to
-this run only — to change a saved field permanently use
+The sixteen shared `bzr bug list` filters are accepted: `--product`,
+`--component`, `--status`, `--priority`, `--severity`, `--whiteboard`,
+`--target-milestone`, `--version`, `--op-sys`, `--platform`, `--resolution`,
+`--qa-contact`, `--url`, `--tag`, `--assignee` and `--creator`. Passing a flag
+replaces that field's saved list; repeated flags supply the complete replacement
+list. Omitting a flag keeps the saved values. This applies to structured,
+free-text and imported URL queries, preserving free text and unrelated imported
+parameters. These overrides apply to this run only — to change a saved field
+permanently use
 [`bzr query update`](#bzr-query-update) (with `--clear <FIELD>` to
-reset one).
+reset one). Manual filter updates retain raw URL parameters. If an imported query
+has a colliding raw filter alias, persist its replacement by refreshing the
+corrected URL with `query update --from-url`.
 
 ---
 
@@ -3154,9 +3167,10 @@ Available schemas: `bug`, `bug-adjacency`, `comment`, `attachment`, `product`, `
 `classification`, `user`, `group`, `field-name`, `field-value`, `whoami` (read shapes); and the
 mutation/result envelopes `action-result`, `batch-result`,
 `batch-create-result`, `compound-create-result`, `compound-update-result`,
-`multi-bug-view`, `bug-web-url`, `tag-result`,
+`multi-bug-view`, `bug-web-url`, `tag-result`, `bug-tag-result`,
 `membership-result`, `count-result`, `download-result`, `upload-result`,
 `attachment-download-batch-result`, `attachment-upload-batch-result`,
+`auth-result`, `saved-result`, `config-import-result`, `skills-install-result`,
 `config-result`, `search-result`, `dry-run-result`, `batch-bug-dry-run-result`,
 `external-bug-result`, `component-update-result`, `component-update-dry-run-result`,
 `error` and the structured input contracts
@@ -3219,7 +3233,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.9",
+  "schema_version": "4.0.10",
   "data": <the command's payload>
 }
 ```
@@ -3237,7 +3251,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.9",
+  "schema_version": "4.0.10",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",
@@ -3255,6 +3269,33 @@ Two outputs are deliberately **not** enveloped:
   out of band via `bzr schema --json` (`.schema_version`) or `bzr --version`.
 - **`bzr schema <name>`** — prints the raw JSON-Schema document verbatim. Only the
   bare `bzr schema` *list* is enveloped.
+
+### Mutation result discriminators
+
+Schema 4.0.9 adds compatible discriminators to these existing result payloads:
+
+| Command family | resource | action | Schema |
+| --- | --- | --- | --- |
+| auth login/logout | auth | logged-in / logged-out | auth-result |
+| template save/update/delete | template | saved / updated / deleted | saved-result |
+| query save/update/delete | query | saved / updated / deleted | saved-result |
+| config import-bugzillarc | config | imported | config-import-result |
+| bulk attachment download | attachment | downloaded | attachment-download-batch-result |
+| skills install | skills | install | skills-install-result |
+
+Template and query `save` emit `saved` for a new name and `updated` when replacing an existing name.
+
+Existing names, counts, paths, destination lists and nested statuses remain present.
+Authentication results contain only server (the configured alias), resource and action.
+The bulk attachment wrapper remains one result record, including partial failures and
+empty collections. Skills keeps its existing install action. These mutations emit a
+versioned JSON payload or one bare NDJSON record, with the same field meanings.
+
+Bug tags retain requested added/removed lists under bug-tag-result; comment tags retain
+their resulting tags under tag-result. External-bug and component-update results keep
+their existing schemas and values, including nullable component-preview changes.
+Validate output using the schema matching its reported contract version; older closed
+schemas do not accept newly added properties.
 
 ### Structured error body
 
@@ -3473,8 +3514,8 @@ bare exactly as shown:
 Template mutations use `name` instead of `id`:
 
 ```json
-{"name":"security-bug","action":"saved"}
-{"name":"security-bug","action":"deleted"}
+{"name":"security-bug","action":"saved","resource":"template"}
+{"name":"security-bug","action":"deleted","resource":"template"}
 ```
 
 Server config mutations key on `name` and carry `config_file`; `rename-server` also includes `previous_name`:

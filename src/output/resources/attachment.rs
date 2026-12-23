@@ -104,6 +104,8 @@ pub fn write_attachment<W: Write + ?Sized>(a: &Attachment, format: OutputFormat,
 #[derive(Debug, Serialize)]
 #[non_exhaustive]
 pub struct AttachmentBatchResult {
+    pub resource: ResourceKind,
+    pub action: ActionKind,
     pub out_dir: String,
     pub bug_results: Vec<BugDownloadResult>,
     pub attachment_results: Vec<AttachmentDownloadResult>,

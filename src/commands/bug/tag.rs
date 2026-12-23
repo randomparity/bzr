@@ -1,6 +1,7 @@
 use crate::cli::TagArgs;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::error::{BzrError, Result};
+use crate::output::resources::bug::BugTagResult;
 use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
 
@@ -24,7 +25,7 @@ pub(super) async fn handle(
         .update_bug_tags(args.id, &args.add, &args.remove)
         .await?;
     write_result(
-        &serde_json::json!({"bug_id": args.id, "added": args.add, "removed": args.remove, "resource": "bug", "action": "updated"}),
+        &BugTagResult::new(args.id, &args.add, &args.remove),
         &format!("Updated tags on bug #{}", args.id),
         ctx.format(),
         w.out,

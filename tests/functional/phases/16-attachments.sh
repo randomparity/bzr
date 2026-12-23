@@ -659,3 +659,41 @@ unset _AC_ATTACH_BUG _AC_ATTACH_FILE _AC_ATTACH_DOWNLOAD _AC_ATTACH_BULK
 unset _AC_ATTACH_ID _AC_ATTACH_OK _AC_ATTACH_ROUTE _AC_BULK_FILE
 unset _AC_BODY_FETCH_BEFORE _AC_BODY_FETCH_AFTER
 echo ""
+
+_assert_attachment_mutation_results() {
+    local format="$1"
+    # shellcheck disable=SC2034 # Failure rendering reads this dynamically scoped context.
+    local BZR_ATTACHMENT_BATCH=1
+    assert_exit_code 11 || return 1
+    assert_json '[.resource, .action] | join(",")' attachment,downloaded || return 1
+    assert_json '[.summary.succeeded, .summary.failed] | join(",")' 1,1 || return 1
+    assert_json '[.attachment_results[].status] | sort | join(",")' error,ok || return 1
+    if [[ "$format" == ndjson ]]; then
+        assert_ndjson_line_count 1 || return 1
+        assert_raw_json 'has("schema_version")' false || return 1
+    fi
+}
+
+_check_attachment_mutation_results() {
+    local server format directory
+    for server in test public; do
+        for format in json ndjson; do
+            if ! directory=$(mktemp -d "$FUNC_CONFIG_DIR/attachment-markers.XXXXXX"); then
+                # shellcheck disable=SC2034 # Allocation has no current CLI capture to render.
+                local BZR_STDOUT="" BZR_STDERR="" BZR_ATTACHMENT_BATCH=0
+                test_fail "cannot create attachment test directory; check permissions and space"
+                return 1
+            fi
+            run_bzr_raw --server "$server" --output "$format" \
+                attachment download "$ATTACH_ID" 999999 --out-dir "$directory"
+            _assert_attachment_mutation_results "$format" || return 1
+        done
+    done
+}
+test_begin "attachment-mutation-results-partial-public" "bulk markers preserve partial results"
+if [[ -n "${ATTACH_ID:-}" && "$ATTACH_ID" != null ]]; then
+    if _check_attachment_mutation_results; then test_pass; fi
+else
+    test_fail "attachment fixture is required for mutation result coverage"
+fi
+unset -f _check_attachment_mutation_results _assert_attachment_mutation_results

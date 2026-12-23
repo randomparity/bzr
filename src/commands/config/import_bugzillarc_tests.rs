@@ -479,3 +479,32 @@ fn validation_field_review_import_source_guard() {
         }
     }
 }
+
+#[tokio::test]
+async fn mutation_marker_contract_config_import() {
+    for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+        let (temp, config_path) = setup_empty_isolated_env();
+        let path = temp.path().join("bugzillarc");
+        fs::write(&path, "[DEFAULT]\nurl=https://bugs.example.test\n").unwrap();
+        let mut io = CapturedIo::new();
+        execute(
+            &ConfigAction::ImportBugzillarc { path: Some(path) },
+            &ctx_at(&config_path, format),
+            &mut io.writers(),
+        )
+        .await
+        .unwrap();
+        let value: serde_json::Value = if format == OutputFormat::Json {
+            crate::test_helpers::json_envelope_data(io.out_str())
+        } else {
+            assert_eq!(io.out_str().lines().count(), 1);
+            serde_json::from_str(io.out_str()).unwrap()
+        };
+        assert_eq!(value["resource"], "config");
+        assert_eq!(value["action"], "imported");
+        assert_eq!(value["imported"], 1);
+        assert_eq!(value["unsupported_password_credentials"], 0);
+        assert_eq!(value["unsupported_certificates"], 0);
+        assert_eq!(value["config_file"], config_path.to_string_lossy().as_ref());
+    }
+}

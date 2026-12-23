@@ -6,6 +6,7 @@ use crate::commands::runtime::shared::{
     connect_and_configure, require_server_capability, RED_HAT_EXTENSION,
 };
 use crate::error::{BzrError, Result};
+use crate::output::resources::component::{ComponentUpdateDryRunResult, ComponentUpdateResult};
 use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
 use crate::types::component::UpdateComponentParams;
@@ -54,17 +55,7 @@ pub(super) async fn handle(
     };
     if ctx.dry_run() {
         write_result(
-            &serde_json::json!({
-                "resource": "component",
-                "action": "dry-run",
-                "product": params.product,
-                "component": params.component,
-                "changes": {
-                    "description": params.description,
-                    "default_assignee": params.default_assignee,
-                    "is_active": params.is_active,
-                },
-            }),
+            &ComponentUpdateDryRunResult::new(&params),
             &format!(
                 "Would update component '{}' in product '{}'",
                 params.component, params.product
@@ -84,12 +75,7 @@ pub(super) async fn handle(
     require_server_capability(ctx, &client, RED_HAT_EXTENSION, "component update").await?;
     client.update_component(params).await?;
     write_result(
-        &serde_json::json!({
-            "resource": "component",
-            "action": "updated",
-            "product": input.product,
-            "component": input.component,
-        }),
+        &ComponentUpdateResult::new(&input.product, &input.component),
         &format!(
             "Updated component '{}' in product '{}'",
             input.component, input.product

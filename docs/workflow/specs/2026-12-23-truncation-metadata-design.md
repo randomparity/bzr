@@ -14,7 +14,7 @@ Count output and unrelated commands retain their current shapes.
 
 The existing envelope retains `schema_version` and unchanged `data`; it gains
 optional top-level `meta`. These result-producing commands include `meta.truncated`
-for both true and false. The additive schema version is `4.0.9` per ADR0007.
+for both true and false. The additive schema version is `4.0.10` per ADR0007.
 
 Single search metadata is `{truncated, limit?, offset, next_offset?}`. Offset is the
 initial effective request offset, default 0. Limit is the effective request limit

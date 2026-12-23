@@ -40,7 +40,8 @@ printf '[DEFAULT]\nurl=%s\napi_key=%s\nuser=fixture-user\npassword=fixture-passw
 
 test_begin "config-import-bugzillarc-api-key-only" "config import-bugzillarc imports API key only"
 run_bzr --config "$_IMPORT_CONFIG" config import-bugzillarc --path "$_IMPORT_RC"
-if assert_success && assert_json '.imported' '1' &&
+if assert_success && assert_json '.resource' 'config' &&
+    assert_json '.action' 'imported' && assert_json '.imported' '1' &&
     assert_json '.unsupported_password_credentials' '1' &&
     assert_json '.unsupported_certificates' '1'; then
     run_bzr --config "$_IMPORT_CONFIG" config show
@@ -538,3 +539,16 @@ rm -rf "$_DIAG_DIR"
 unset _DIAG_DIR _DIAG_CONFIG
 
 echo ""
+
+test_begin "config-import-mutation-result-ndjson" "credentialless import NDJSON result"
+_IMPORT_MARKER_RC="$FUNC_CONFIG_DIR/import-marker.bugzillarc"
+printf '[DEFAULT]\nurl=%s\n' "$BZ_URL" >"$_IMPORT_MARKER_RC"
+run_bzr_raw --output ndjson --config "$FUNC_CONFIG_DIR/import-marker.toml" \
+    config import-bugzillarc --path "$_IMPORT_MARKER_RC"
+if assert_success && assert_ndjson_line_count 1 &&
+    assert_json '.resource' config && assert_json '.action' imported &&
+    assert_json '.imported' 1 &&
+    assert_json '.unsupported_password_credentials' 0 &&
+    assert_json '.unsupported_certificates' 0 &&
+    assert_raw_json 'has("schema_version")' false; then test_pass; fi
+unset _IMPORT_MARKER_RC

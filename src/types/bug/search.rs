@@ -160,9 +160,17 @@ pub struct Overrides<'a> {
     pub resolution: Option<&'a [String]>,
     pub qa_contact: Option<&'a [String]>,
     pub url: Option<&'a [String]>,
+    pub product: Option<&'a [String]>,
+    pub component: Option<&'a [String]>,
+    pub status: Option<&'a [String]>,
+    pub assigned_to: Option<&'a [String]>,
+    pub creator: Option<&'a [String]>,
+    pub priority: Option<&'a [String]>,
+    pub severity: Option<&'a [String]>,
+    pub tags: Option<&'a [String]>,
 }
 
-/// Map a [`FilterField`] to the matching multi-value `Vec<String>` on `$self`.
+/// Map a [`FilterField`] to the matching shared filter field on `$self`.
 ///
 /// Shared by `SearchParams` and saved queries, which carry identical filter
 /// fields except for the assignee column (`assigned_to` vs `assignee`) - the
@@ -191,6 +199,12 @@ macro_rules! filter_field_arm {
     };
 }
 
+impl<'a> Overrides<'a> {
+    fn filter(&self, field: FilterField) -> Option<&'a [String]> {
+        *filter_field_arm!(self, field, assigned_to)
+    }
+}
+
 impl SearchParams {
     /// Apply optional per-invocation overrides. `Some(_)` replaces;
     /// `None` keeps the saved value.
@@ -210,29 +224,12 @@ impl SearchParams {
         if let Some(lct) = o.last_change_time {
             self.last_change_time = Some(lct.to_string());
         }
-        if let Some(v) = o.whiteboard {
-            self.whiteboard = v.to_vec();
-        }
-        if let Some(v) = o.target_milestone {
-            self.target_milestone = v.to_vec();
-        }
-        if let Some(v) = o.version {
-            self.version = v.to_vec();
-        }
-        if let Some(v) = o.op_sys {
-            self.op_sys = v.to_vec();
-        }
-        if let Some(v) = o.platform {
-            self.platform = v.to_vec();
-        }
-        if let Some(v) = o.resolution {
-            self.resolution = v.to_vec();
-        }
-        if let Some(v) = o.qa_contact {
-            self.qa_contact = v.to_vec();
-        }
-        if let Some(v) = o.url {
-            self.url = v.to_vec();
+        for mapping in FIELD_MAPPINGS {
+            if let Some(values) = o.filter(mapping.field) {
+                *self.get_field_mut(mapping.field) = values.to_vec();
+                self.raw_params
+                    .retain(|(key, _)| key != mapping.struct_field);
+            }
         }
     }
 

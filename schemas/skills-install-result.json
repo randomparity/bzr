@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/skills-install-result.json",
+  "title": "SkillsInstallResult",
+  "description": "Complete bundled-skill installation result; preserves the install action and destination ordering.",
+  "type": "object",
+  "properties": {
+    "resource": {
+      "const": "skills"
+    },
+    "action": {
+      "const": "install"
+    },
+    "agent": {
+      "enum": [
+        "standard",
+        "bob",
+        "codex",
+        "claude",
+        "all"
+      ]
+    },
+    "scope": {
+      "enum": [
+        "global",
+        "project"
+      ]
+    },
+    "project": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "destinations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "layout": {
+            "enum": [
+              "agents",
+              "claude"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "installed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "layout",
+          "path",
+          "installed"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "resource",
+    "action",
+    "agent",
+    "scope",
+    "project",
+    "destinations"
+  ],
+  "additionalProperties": false
+}

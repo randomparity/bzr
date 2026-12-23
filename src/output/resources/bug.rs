@@ -21,6 +21,55 @@ use crate::types::bug::{
 };
 use crate::types::output::OutputFormat;
 
+/// Requested bug-tag delta; these lists are not the resulting tag set.
+#[derive(Debug, Serialize)]
+pub(crate) struct BugTagResult<'a> {
+    bug_id: u64,
+    added: &'a [String],
+    removed: &'a [String],
+    resource: ResourceKind,
+    action: ActionKind,
+}
+
+impl<'a> BugTagResult<'a> {
+    pub(crate) fn new(bug_id: u64, added: &'a [String], removed: &'a [String]) -> Self {
+        Self {
+            bug_id,
+            added,
+            removed,
+            resource: ResourceKind::Bug,
+            action: ActionKind::Updated,
+        }
+    }
+}
+
+/// Identity of an external link affected by one mutation.
+#[derive(Debug, Serialize)]
+pub(crate) struct ExternalBugResult<'a> {
+    bug_id: u64,
+    tracker_id: u64,
+    external_id: &'a str,
+    resource: ResourceKind,
+    action: ActionKind,
+}
+
+impl<'a> ExternalBugResult<'a> {
+    pub(crate) fn new(
+        bug_id: u64,
+        tracker_id: u64,
+        external_id: &'a str,
+        action: ActionKind,
+    ) -> Self {
+        Self {
+            bug_id,
+            tracker_id,
+            external_id,
+            resource: ResourceKind::ExternalBug,
+            action,
+        }
+    }
+}
+
 /// A web-view target retaining the original string ID or alias.
 #[derive(Debug, Serialize)]
 pub(crate) struct BugWebUrl {

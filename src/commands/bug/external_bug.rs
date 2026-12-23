@@ -7,7 +7,8 @@ use crate::commands::runtime::shared::{
     connect_and_configure, require_server_capability, EXTERNAL_BUGS_EXTENSION,
 };
 use crate::error::{BzrError, Result};
-use crate::output::result_types::{write_result, DryRunResult, ResourceKind};
+use crate::output::resources::bug::ExternalBugResult;
+use crate::output::result_types::{write_result, ActionKind, DryRunResult, ResourceKind};
 use crate::output::writers::Writers;
 use crate::types::bug::ExternalBugMutation;
 use serde::Serialize;
@@ -141,7 +142,7 @@ pub(super) async fn handle(
                 })
                 .await?;
             write_result(
-                &serde_json::json!({"bug_id": id, "tracker_id": tracker, "external_id": external_id, "resource": "external_bug", "action": "created"}),
+                &ExternalBugResult::new(*id, *tracker, external_id, ActionKind::Created),
                 &format!("Added external bug {external_id} to bug #{id}"),
                 ctx.format(),
                 w.out,
@@ -164,7 +165,7 @@ pub(super) async fn handle(
                 })
                 .await?;
             write_result(
-                &serde_json::json!({"bug_id": id, "tracker_id": tracker, "external_id": external_id, "resource": "external_bug", "action": "updated"}),
+                &ExternalBugResult::new(*id, *tracker, external_id, ActionKind::Updated),
                 &format!("Updated external bug {external_id} on bug #{id}"),
                 ctx.format(),
                 w.out,
@@ -185,7 +186,7 @@ pub(super) async fn handle(
                 })
                 .await?;
             write_result(
-                &serde_json::json!({"bug_id": id, "tracker_id": tracker, "external_id": external_id, "resource": "external_bug", "action": "removed"}),
+                &ExternalBugResult::new(*id, *tracker, external_id, ActionKind::Removed),
                 &format!("Removed external bug {external_id} from bug #{id}"),
                 ctx.format(),
                 w.out,

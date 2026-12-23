@@ -14,7 +14,7 @@ as prose. Combined my queries have independent overlapping category windows.
 ## Decision
 
 Add optional top-level `meta` beside unchanged JSON `data`; use schema version
-4.0.9 under ADR0007's additive patch policy. Search-backed results and bug links
+4.0.10 under ADR0007's additive patch policy. Search-backed results and bug links
 include boolean `truncated` on complete and incomplete JSON results. Searches
 include applicable effective request limit/offset and a next_offset only on
 truncation. Links include their cap, with no cursor. Combined my results include

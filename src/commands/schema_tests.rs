@@ -684,6 +684,8 @@ fn attachment_download_batch_result_conforms() {
     // enum values and the optional `files`/`error`/`bug_id`/`path`/`bytes`
     // fields.
     let result = AttachmentBatchResult {
+        resource: crate::output::result_types::ResourceKind::Attachment,
+        action: crate::output::result_types::ActionKind::Downloaded,
         out_dir: "/tmp/out".into(),
         bug_results: vec![
             BugDownloadResult {
@@ -1112,7 +1114,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.9");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.10");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -1888,6 +1890,150 @@ fn component_update_input_schema_admits_partial_nullable_objects() {
     }
 }
 
+fn assert_mutation_schema(schema: &str, value: &Value) {
+    assert_conforms(schema, value);
+    for field in ["resource", "action"] {
+        let mut missing = value.clone();
+        missing.as_object_mut().unwrap().remove(field);
+        assert!(
+            !schema_accepts(schema, &missing),
+            "{schema} accepts missing {field}"
+        );
+    }
+    for (field, invalid) in [
+        ("resource", json!("unknown")),
+        ("action", json!("unknown")),
+        ("extra", json!(true)),
+    ] {
+        let mut invalid_value = value.clone();
+        invalid_value[field] = invalid;
+        assert!(
+            !schema_accepts(schema, &invalid_value),
+            "{schema} accepts {field}"
+        );
+    }
+}
+
+#[test]
+fn mutation_schema_owned_results() {
+    use crate::output::resources::auth::AuthResult;
+    use crate::output::resources::bug::{BugTagResult, ExternalBugResult};
+    use crate::output::resources::component::{ComponentUpdateDryRunResult, ComponentUpdateResult};
+    use crate::output::resources::config::ImportResult;
+    use crate::output::result_types::{ActionKind, ResourceKind};
+    use crate::types::component::UpdateComponentParams;
+
+    let mut cases = vec![
+        ("auth-result", to_value(&AuthResult::logged_in("named"))),
+        ("auth-result", to_value(&AuthResult::logged_out("named"))),
+        (
+            "config-import-result",
+            to_value(&ImportResult::new(1, 2, 3, "config.toml")),
+        ),
+        (
+            "bug-tag-result",
+            to_value(&BugTagResult::new(42, &["new".into()], &["old".into()])),
+        ),
+        (
+            "bug-tag-result",
+            to_value(&BugTagResult::new(42, &[], &["old".into()])),
+        ),
+        (
+            "component-update-result",
+            to_value(&ComponentUpdateResult::new("Product", "Core")),
+        ),
+        (
+            "component-update-dry-run-result",
+            to_value(&ComponentUpdateDryRunResult::new(&UpdateComponentParams {
+                product: "Product",
+                component: "Core",
+                description: None,
+                default_assignee: None,
+                is_active: Some(false),
+            })),
+        ),
+        (
+            "attachment-download-batch-result",
+            to_value(&AttachmentBatchResult {
+                resource: ResourceKind::Attachment,
+                action: ActionKind::Downloaded,
+                out_dir: "out".into(),
+                bug_results: vec![],
+                attachment_results: vec![],
+                summary: BatchSummary {
+                    succeeded: 0,
+                    failed: 0,
+                    total_bytes: 0,
+                },
+            }),
+        ),
+    ];
+    for action in [
+        ActionKind::Created,
+        ActionKind::Updated,
+        ActionKind::Removed,
+    ] {
+        cases.push((
+            "external-bug-result",
+            to_value(&ExternalBugResult::new(42, 7, "EXT-1", action)),
+        ));
+    }
+    for (schema, value) in cases {
+        assert_mutation_schema(schema, &value);
+    }
+}
+
+#[test]
+fn mutation_schema_saved_results() {
+    use crate::output::result_types::{ResourceKind, SavedResult};
+
+    for resource in [ResourceKind::Template, ResourceKind::Query] {
+        for verb in ["Saved", "Updated", "Deleted"] {
+            let value = to_value(&SavedResult::new("named", verb, resource.clone()));
+            assert_mutation_schema("saved-result", &value);
+        }
+    }
+}
+
+#[test]
+fn mutation_schema_skills_results() {
+    use crate::cli::AgentTarget;
+    use crate::output::resources::skills::{SkillsDestinationResult, SkillsInstallResult};
+    use crate::output::result_types::ResourceKind;
+
+    for agent in [
+        AgentTarget::Standard,
+        AgentTarget::Bob,
+        AgentTarget::Codex,
+        AgentTarget::Claude,
+        AgentTarget::All,
+    ] {
+        for project in [None, Some("/project".to_string())] {
+            let result = SkillsInstallResult {
+                resource: ResourceKind::Skills,
+                action: "install".into(),
+                agent,
+                scope: if project.is_some() {
+                    "project"
+                } else {
+                    "global"
+                }
+                .into(),
+                project,
+                destinations: ["agents", "claude"]
+                    .into_iter()
+                    .map(|layout| SkillsDestinationResult {
+                        layout: layout.into(),
+                        path: "/destination".into(),
+                        installed: vec!["bzr-reference".into()],
+                    })
+                    .collect(),
+            };
+            assert_mutation_schema("skills-install-result", &to_value(&result));
+        }
+    }
+}
+
 #[test]
 fn envelope_metadata_accepts_only_closed_applicable_shapes() {
     for meta in [
@@ -1900,7 +2046,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.9","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.10","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -1924,7 +2070,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.9","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.10","data":[],"meta":meta})
             ),
             "{meta}"
         );

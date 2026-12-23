@@ -786,3 +786,118 @@ SH
   phase_proof_case positional-partial pass attachment
 )
 printf 'Attachment batch safe failure preview checks passed.\n'
+
+# Exercise the real mutation assertions and renderer without a live server.
+(
+  # shellcheck source=/dev/null
+  source "$root/tests/functional/lib.sh"
+  sed -n '/^_assert_attachment_mutation_results()/,/^}/p' \
+    "$root/tests/functional/phases/16-attachments.sh" >"$workspace/mutation-helper.sh"
+  sed -n '/^_check_attachment_mutation_results()/,/^}/p' \
+    "$root/tests/functional/phases/16-attachments.sh" >>"$workspace/mutation-helper.sh"
+  # shellcheck source=/dev/null
+  source "$workspace/mutation-helper.sh"
+  for required_helper in _assert_attachment_mutation_results _check_attachment_mutation_results; do
+    if ! declare -F "$required_helper" >/dev/null; then
+      printf 'missing mutation preview helper: %s; restore the phase helper\n' \
+        "$required_helper" >&2
+      exit 1
+    fi
+  done
+  export BATCH_PROOF_MODE BATCH_PROOF_CALLS="$workspace/mutation.calls"
+  export BATCH_PROOF_ALLOCATIONS="$workspace/mutation.allocations"
+  export BATCH_PROOF_GOOD="$workspace/mutation.good.json"
+  export BATCH_PROOF_BAD="$workspace/mutation.bad.json"
+  jq -n '{attachment_results:[
+    {path:"PAYLOAD",attachment_id:42,status:"ok"},
+    {error:("not found SENSITIVE"*100),attachment_id:999999,status:"error"}],
+    bug_results:[],resource:"attachment",action:"downloaded",
+    summary:{succeeded:1,failed:1,total_bytes:1}}' >"$BATCH_PROOF_GOOD"
+  jq '.attachment_results[0]={error:("not found SENSITIVE"*100),
+    attachment_id:42,status:"error"} | .summary.succeeded=0 | .summary.failed=2' \
+    "$BATCH_PROOF_GOOD" >"$BATCH_PROOF_BAD"
+  BZR_BIN="$workspace/mutation-bzr"
+  cat >"$BZR_BIN" <<'MOCK'
+#!/bin/bash
+set -euo pipefail
+printf 'CLI\n' >>"$BATCH_PROOF_CALLS"
+if [[ ${1:-} == ordinary ]]; then
+  printf 'ordinary-stdout\n'
+  printf 'ordinary-stderr\n' >&2
+  exit 1
+fi
+format=json
+while [[ $# -gt 0 ]]; do
+  if [[ $1 == --output ]]; then format=$2; shift; fi
+  shift
+done
+capture=$BATCH_PROOF_GOOD
+if [[ $BATCH_PROOF_MODE == json-failure ||
+  ( $BATCH_PROOF_MODE == ndjson-failure && $format == ndjson ) ]]; then
+  capture=$BATCH_PROOF_BAD
+fi
+if [[ $format == json ]]; then
+  jq '{schema_version:"4.0.9",data:.}' "$capture"
+else
+  jq -c . "$capture"
+fi
+printf 'SENSITIVE_STDERR\n' >&2
+exit 11
+MOCK
+  chmod +x "$BZR_BIN"
+  # shellcheck disable=SC2034 # Read by sourced test_begin.
+  CURRENT_TEST_GROUP=16-attachments
+  FUNC_CONFIG_DIR=$workspace
+  # shellcheck disable=SC2034 # Read by the sourced mutation helper.
+  ATTACH_ID=42
+  # shellcheck disable=SC2329 # Invoked by the sourced helper through command substitution.
+  mktemp() {
+    printf 'allocation\n' >>"$BATCH_PROOF_ALLOCATIONS"
+    if [[ $BATCH_PROOF_MODE == allocation &&
+      $(wc -l <"$BATCH_PROOF_ALLOCATIONS") -gt 1 ]]; then
+      return 1
+    fi
+    command mktemp "$@"
+  }
+  for BATCH_PROOF_MODE in json-failure ndjson-failure allocation ordinary; do
+    expected_calls=1
+    if [[ $BATCH_PROOF_MODE == ndjson-failure ]]; then expected_calls=2; fi
+    failures=$FAIL_COUNT
+    : >"$BATCH_PROOF_CALLS"
+    : >"$BATCH_PROOF_ALLOCATIONS"
+    test_begin "mutation-preview-$BATCH_PROOF_MODE" "mutation preview $BATCH_PROOF_MODE" \
+      >"$workspace/mutation.report"
+    if [[ $BATCH_PROOF_MODE == ordinary ]]; then
+      run_bzr_raw ordinary
+      test_fail 'ordinary failure' >>"$workspace/mutation.report"
+    elif _check_attachment_mutation_results >>"$workspace/mutation.report" 2>&1; then
+      printf 'mutation preview fixture unexpectedly passed: %s\n' "$BATCH_PROOF_MODE" >&2
+      exit 1
+    fi
+    _render_test_result >>"$workspace/mutation.report"
+    [[ $FAIL_COUNT == $((failures + 1)) && $BZR_ATTACHMENT_BATCH == 0 &&
+      $(wc -l <"$BATCH_PROOF_CALLS") -eq "$expected_calls" ]] || exit 1
+    if [[ $BATCH_PROOF_MODE == ordinary ]]; then
+      grep -Fq 'stdout: ordinary-stdout' "$workspace/mutation.report"
+      grep -Fq 'stderr: ordinary-stderr' "$workspace/mutation.report"
+    else
+      if grep -Eq 'SENSITIVE|PAYLOAD|stdout:|stderr:' "$workspace/mutation.report"; then
+        printf 'mutation preview disclosed captured data: %s\n' "$BATCH_PROOF_MODE" >&2
+        exit 1
+      fi
+      [[ $(wc -c <"$workspace/mutation.report") -lt 700 ]] || exit 1
+      if [[ $BATCH_PROOF_MODE == allocation ]]; then
+        grep -Fq 'cannot create attachment test directory' "$workspace/mutation.report"
+        [[ $(wc -l <"$BATCH_PROOF_ALLOCATIONS") -eq 2 ]] || exit 1
+        grep -Fq 'PAYLOAD' "$BZR_STDOUT"
+        grep -Fq 'SENSITIVE' "$BZR_STDERR"
+        if grep -Fq 'attachment 999999:' "$workspace/mutation.report"; then exit 1; fi
+      else
+        grep -Fq 'attachment 42: not found' "$workspace/mutation.report"
+        grep -Fq 'attachment 999999: not found' "$workspace/mutation.report"
+      fi
+    fi
+    printf 'mutation preview proof %s: PASS\n' "$BATCH_PROOF_MODE"
+  done
+)
+printf 'Mutation assertion preview scope checks passed.\n'

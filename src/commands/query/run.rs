@@ -19,12 +19,15 @@ pub(super) async fn handle(
         name,
         limit,
         count,
-        fields,
-        exclude_fields,
+        field_args:
+            crate::cli::FieldArgs {
+                fields,
+                exclude_fields,
+            },
         created_since,
         changed_since,
-        filters,
-        url,
+        filters: _,
+        actor_filters: _,
         sort_args,
         page_args: crate::cli::PageArgs { offset, paginate },
     } = args;
@@ -48,7 +51,7 @@ pub(super) async fn handle(
     );
 
     let mut params = saved.to_search_params();
-    let mut overrides = filters.overrides(url);
+    let mut overrides = args.filter_overrides();
     overrides.limit = *limit;
     overrides.fields = fields.as_deref();
     overrides.exclude_fields = exclude_fields.as_deref();

@@ -466,6 +466,7 @@ fn lock_cleanup_warning_emits_complete_json_and_exact_recovery_stderr() {
     assert_eq!(
         data,
         serde_json::json!({
+            "resource": "skills",
             "action": "install",
             "agent": "all",
             "scope": "project",

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/auth-result.json",
+  "title": "AuthResult",
+  "description": "Successful login or logout; contains no password, token or user credentials.",
+  "type": "object",
+  "properties": {
+    "server": {
+      "type": "string"
+    },
+    "resource": {
+      "const": "auth"
+    },
+    "action": {
+      "enum": [
+        "logged-in",
+        "logged-out"
+      ]
+    }
+  },
+  "required": [
+    "server",
+    "resource",
+    "action"
+  ],
+  "additionalProperties": false
+}
