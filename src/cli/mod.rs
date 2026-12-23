@@ -319,9 +319,9 @@ pub struct Cli {
     /// --paginate`, `query run --paginate`) and batch `--from-json`
     /// create/update emit newline-delimited JSON progress events
     /// (`page`/`batch`/`done`, and `error` on failure) to stderr, one per line.
-    /// stdout is unaffected. Only `ndjson` is supported. Absent the flag, stderr
-    /// stays silent (or carries `-v` logs). Intended for non-verbose runs, since
-    /// `-v` log lines interleave on the same stream.
+    /// stdout is unaffected. Only `ndjson` is supported. These progress events require this flag.
+    /// Truncated NDJSON results automatically emit a `truncated` notice without this flag.
+    /// Intended for non-verbose runs, since `-v` log lines interleave on the same stream.
     #[arg(long, value_name = "FORMAT", global = true)]
     pub progress: Option<crate::types::ProgressFormat>,
 

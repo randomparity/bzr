@@ -1,5 +1,7 @@
 #![expect(clippy::unwrap_used)]
 
+use crate::output::pagination::{PageMetadata, ResultMetadata};
+
 use super::*;
 use crate::commands::runtime::search::fields::{
     validate_json_field_selection, validate_table_columns, warn_unknown_fields,
@@ -9,6 +11,11 @@ use crate::types::bug::{
     ColumnSpec, LinkRelation, BUG_FIELDS,
 };
 use crate::types::{Bug, FieldChange, Flag, HistoryEntry};
+
+const COMPLETE_LINKS_METADATA: ResultMetadata = ResultMetadata::Links {
+    truncated: false,
+    limit: crate::types::bug::LINKS_MAX_NODES,
+};
 
 fn review_flag(status: &str, requestee: Option<&str>) -> Flag {
     Flag {
@@ -138,7 +145,15 @@ fn capture_bugs(format: OutputFormat, bugs: &[Bug]) -> String {
 fn capture_bugs_spec(format: OutputFormat, bugs: &[Bug], spec: ColumnSpec<'_>) -> (String, String) {
     let mut out = Vec::new();
     let mut err = Vec::new();
-    write_bugs(bugs, spec, format, None, &mut out, &mut err);
+    write_bugs(
+        bugs,
+        &ResultMetadata::Search(PageMetadata::new(false, None, None)),
+        spec,
+        format,
+        None,
+        &mut out,
+        &mut err,
+    );
     (
         String::from_utf8(out).unwrap(),
         String::from_utf8(err).unwrap(),
@@ -514,6 +529,7 @@ fn bug_table_width_list_wraps_to_the_injected_width() {
 
     write_bugs(
         &bugs,
+        &ResultMetadata::Search(PageMetadata::new(false, None, None)),
         ColumnSpec::default(),
         OutputFormat::Table,
         Some(40),
@@ -1768,7 +1784,13 @@ fn sample_links() -> Vec<BugLink> {
 #[test]
 fn write_bug_links_ndjson_is_one_object_per_line() {
     let mut buf = Vec::new();
-    write_bug_links(&sample_links(), OutputFormat::Ndjson, None, &mut buf);
+    write_bug_links(
+        &sample_links(),
+        &COMPLETE_LINKS_METADATA,
+        OutputFormat::Ndjson,
+        None,
+        &mut buf,
+    );
     let s = String::from_utf8(buf).unwrap();
     assert_eq!(s.lines().count(), 1);
     assert!(s.contains(r#""relation":"depends_on""#) && s.contains(r#""direction":"out""#));
@@ -1777,7 +1799,13 @@ fn write_bug_links_ndjson_is_one_object_per_line() {
 #[test]
 fn write_bug_links_json_is_array() {
     let mut buf = Vec::new();
-    write_bug_links(&sample_links(), OutputFormat::Json, None, &mut buf);
+    write_bug_links(
+        &sample_links(),
+        &COMPLETE_LINKS_METADATA,
+        OutputFormat::Json,
+        None,
+        &mut buf,
+    );
     let v: serde_json::Value =
         crate::test_helpers::json_envelope_data(std::str::from_utf8(&buf).unwrap());
     assert!(v.is_array());
@@ -1787,7 +1815,13 @@ fn write_bug_links_json_is_array() {
 #[test]
 fn write_bug_links_table_has_headers_and_row() {
     let mut buf = Vec::new();
-    write_bug_links(&sample_links(), OutputFormat::Table, None, &mut buf);
+    write_bug_links(
+        &sample_links(),
+        &COMPLETE_LINKS_METADATA,
+        OutputFormat::Table,
+        None,
+        &mut buf,
+    );
     let s = String::from_utf8(buf).unwrap();
     assert!(s.contains("RELATION") && s.contains("DEPTH"));
     assert!(s.contains("depends_on") && s.contains('2'));
@@ -1801,7 +1835,13 @@ fn bug_table_width_links_wrap_to_the_injected_width() {
     }];
     let mut buf = Vec::new();
 
-    write_bug_links(&links, OutputFormat::Table, Some(40), &mut buf);
+    write_bug_links(
+        &links,
+        &COMPLETE_LINKS_METADATA,
+        OutputFormat::Table,
+        Some(40),
+        &mut buf,
+    );
 
     let output = String::from_utf8(buf).unwrap();
     assert!(output.contains("ID") && output.contains('2') && output.contains("NEW"));
@@ -1816,10 +1856,34 @@ fn write_bug_links_json_override_preserves_structured_values() {
     let mut ndjson_unbounded = Vec::new();
     let mut ndjson_bounded = Vec::new();
 
-    write_bug_links(&links, OutputFormat::Json, None, &mut json_unbounded);
-    write_bug_links(&links, OutputFormat::Json, Some(40), &mut json_bounded);
-    write_bug_links(&links, OutputFormat::Ndjson, None, &mut ndjson_unbounded);
-    write_bug_links(&links, OutputFormat::Ndjson, Some(40), &mut ndjson_bounded);
+    write_bug_links(
+        &links,
+        &COMPLETE_LINKS_METADATA,
+        OutputFormat::Json,
+        None,
+        &mut json_unbounded,
+    );
+    write_bug_links(
+        &links,
+        &COMPLETE_LINKS_METADATA,
+        OutputFormat::Json,
+        Some(40),
+        &mut json_bounded,
+    );
+    write_bug_links(
+        &links,
+        &COMPLETE_LINKS_METADATA,
+        OutputFormat::Ndjson,
+        None,
+        &mut ndjson_unbounded,
+    );
+    write_bug_links(
+        &links,
+        &COMPLETE_LINKS_METADATA,
+        OutputFormat::Ndjson,
+        Some(40),
+        &mut ndjson_bounded,
+    );
 
     assert_eq!(
         crate::test_helpers::json_envelope_data(std::str::from_utf8(&json_unbounded).unwrap()),
@@ -1895,7 +1959,13 @@ fn bug_writers_table_escapes_terminal_controls() {
         status: Some(HOSTILE.into()),
     }];
     let mut buf = Vec::new();
-    write_bug_links(&links, OutputFormat::Table, None, &mut buf);
+    write_bug_links(
+        &links,
+        &COMPLETE_LINKS_METADATA,
+        OutputFormat::Table,
+        None,
+        &mut buf,
+    );
     assert_escaped(&String::from_utf8(buf).unwrap(), "write_bug_links");
 
     let mut adjacency = sample_adjacency();

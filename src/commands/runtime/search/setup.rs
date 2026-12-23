@@ -1,6 +1,6 @@
-//! Shared base setup for the bug listing commands (`bug list`, `bug my`).
+//! Shared base setup for bug listing commands and result rendering for searches.
 //!
-//! Both commands build the same `SearchParams` skeleton (limit/offset window,
+//! `bug list` and `bug my` build the same `SearchParams` skeleton (limit/offset window,
 //! canonical include/exclude field lists, parsed date filters, sort order) and
 //! render results through the same output seam (rows plus the truncation
 //! footer). Only the match criteria differ — `bug list` adds id/alias/summary
@@ -11,6 +11,7 @@
 use crate::commands::runtime::search::fields::{canonical_field_list, ColumnSpec};
 use crate::commands::runtime::search::paging::{write_truncation_note, Page};
 use crate::error::Result;
+use crate::output::pagination::ResultMetadata;
 use crate::output::resources::bug::write_bugs;
 use crate::output::writers::Writers;
 use crate::types::bug::SearchParams;
@@ -59,25 +60,24 @@ pub(crate) fn build_base_search_params(inputs: BaseSearchInputs<'_>) -> Result<S
     })
 }
 
-/// The `--limit` / `--offset` window used to phrase the truncation footer.
-#[derive(Clone, Copy)]
-pub(crate) struct PageWindow {
-    pub limit: Option<u32>,
-    pub offset: Option<u32>,
-}
-
-/// Write the bug rows followed by the shared truncation footer. The single
-/// output seam for `bug list` and `bug my`, so both render results and the
-/// "more available" note identically.
+/// Shared metadata, row and truncation-notice output for `bug list`, `bug my`, `bug search` and `query run`.
 pub(crate) fn write_bug_page(
     page: &Page,
     spec: ColumnSpec<'_>,
-    window: PageWindow,
+    metadata: &ResultMetadata,
     format: OutputFormat,
     w: &mut Writers<'_>,
 ) {
-    write_bugs(&page.bugs, spec, format, w.table_width(), w.out, w.err);
-    write_truncation_note(page, window.limit, window.offset, format, w);
+    write_bugs(
+        &page.bugs,
+        metadata,
+        spec,
+        format,
+        w.table_width(),
+        w.out,
+        w.err,
+    );
+    write_truncation_note(page, metadata, format, w);
 }
 
 #[cfg(test)]

@@ -3372,3 +3372,18 @@ fn cli_alias_constraints_sort_consumers() {
         assert!(Cli::try_parse_from(&args).is_ok());
     }
 }
+
+#[test]
+fn progress_help_distinguishes_automatic_truncation_notices() {
+    let help = Cli::command().render_long_help().to_string();
+    assert!(help.contains("progress events require this flag"), "{help}");
+    assert!(
+        help.contains("Truncated NDJSON results automatically emit"),
+        "{help}"
+    );
+    assert!(
+        help.contains("`truncated` notice without this flag"),
+        "{help}"
+    );
+    assert!(!help.contains("stays silent"), "{help}");
+}

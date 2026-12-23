@@ -14,6 +14,11 @@ TLS trust flags `--server-tls-ca-cert`, `--server-tls-pin-sha256`,
 ## bug
 Operate on bugs.
 - `bzr bug list --product Foo --status NEW`
+  - JSON search results include `.meta.truncated` true/false and applicable
+    limit/offset/next_offset. Combined `bug my` has independent `.meta.categories`;
+    use `--paginate` for its deduplicated union, not a global next_offset.
+    Links metadata has the traversal cap and flag without a cursor. Truncated
+    NDJSON automatically emits one `event: truncated` stderr object, keeping rows bare.
   - Sort/page: `--sort <field> --order asc|desc`, `--offset N`, `--paginate`
     (fetch all pages), `--count` (return just the match count).
   - Extra filters: `--resolution --version --op-sys --platform --whiteboard
@@ -93,7 +98,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.9` envelope with `.data.requests` and
+    sections. JSON is the `4.0.10` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and

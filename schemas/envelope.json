@@ -9,11 +9,127 @@
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+$"
     },
-    "data": {}
+    "data": {},
+    "meta": {
+      "description": "Observed result truncation. Search offsets are the initial request window; category cursors are independent. A false flag does not detect silent server caps.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/page"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "truncated": {
+              "type": "boolean"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "truncated",
+            "limit"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "truncated": {
+              "type": "boolean"
+            },
+            "categories": {
+              "type": "object",
+              "properties": {
+                "assigned": {
+                  "$ref": "#/$defs/page"
+                },
+                "created": {
+                  "$ref": "#/$defs/page"
+                },
+                "cc": {
+                  "$ref": "#/$defs/page"
+                }
+              },
+              "required": [
+                "created",
+                "cc"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "truncated",
+            "categories"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
   },
   "required": [
     "schema_version",
     "data"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "page": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "truncated": {
+              "const": false
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "truncated",
+            "offset"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "truncated": {
+              "const": true
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "next_offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "truncated",
+            "limit",
+            "offset",
+            "next_offset"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
 }

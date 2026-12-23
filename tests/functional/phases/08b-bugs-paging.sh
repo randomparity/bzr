@@ -186,5 +186,38 @@ if assert_success && assert_json_exists ".[] | select(.id==$VBA)" &&
 
 unset _SOMARK S1 S2 S3 _SO_DESC _SO_ASC _SO_IDS _SO_RUNTIME _SO_CONTAINER _SO_REMOTE \
     _SO_READY _SO_ARGS _so_actor
+# #1331: metadata is outside unchanged data, including credentialless reads.
+test_begin "bug-list-truncation-metadata" "list reports observed continuation metadata"
+run_bzr bug list --whiteboard "$_PGMARK" --limit 1 --offset 1
+if assert_success && assert_json_array_length '.' 1 &&
+    assert_raw_json '.meta.truncated' true && assert_raw_json '.meta.limit' 1 &&
+    assert_raw_json '.meta.offset' 1 && assert_raw_json '.meta.next_offset' 2 &&
+    assert_stderr_contains 'Showing 1 result(s)' &&
+    assert_stderr_contains 'use --paginate from the start for all matches' &&
+    assert_stderr_contains 'remove --offset and any saved or URL offset' &&
+    assert_stderr_contains '--offset 2 for the next page'; then test_pass; fi
+
+test_begin "bug-list-complete-metadata" "complete list reports false without next cursor"
+run_bzr --server public bug list --whiteboard "$_PGMARK" --limit 2 --offset 2
+if assert_success && assert_raw_json '.meta.truncated' false &&
+    assert_raw_json '.meta.offset' 2 && assert_raw_json '.meta | has("next_offset")' false; then test_pass; fi
+
+test_begin "bug-search-truncation-metadata" "search shares structured paging metadata"
+run_bzr bug search --from-url "$BZ_URL/buglist.cgi?status_whiteboard=$_PGMARK&offset=2" \
+    --limit 2 --offset 0
+if assert_success && assert_raw_json '.meta.truncated' true &&
+    assert_raw_json '.meta.offset' 0 && assert_raw_json '.meta.next_offset' 2 &&
+    assert_stderr_contains 'Showing first 2 result(s)' &&
+    assert_stderr_contains 'remove --offset and any saved or URL offset' &&
+    assert_stderr_contains '--offset 2 for the next page'; then test_pass; fi
+
+test_begin "bug-list-ndjson-truncation-event" "NDJSON keeps bare rows and one automatic notice"
+run_bzr_raw --server public --output ndjson bug list --whiteboard "$_PGMARK" --limit 1 --offset 1
+if assert_success &&
+    assert_raw_json 'has("id") and (has("data") | not) and (has("event") | not)' true &&
+    assert_stderr_json '.event' truncated && assert_stderr_json '.truncated' true &&
+    assert_stderr_json '.limit' 1 && assert_stderr_json '.offset' 1 &&
+    assert_stderr_json '.next_offset' 2; then test_pass; fi
+
 unset _PGMARK _PGOTHER _PG_CREATE _PG_PAGE_COUNT P1 P3 PX _VPA _VPB _VVA _VVB VBA VBB
 echo ""

@@ -216,7 +216,6 @@ pub(super) async fn handle(
             columns,
             count: args.count,
             paginate: args.page_args.paginate,
-            offset,
             field_preflight,
             save,
         },

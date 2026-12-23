@@ -284,3 +284,19 @@ fi
 unset _RH_RUNTIME _RH_CONTAINER _RH_FIXTURE _RH_REMOTE _RH_READY
 
 echo ""
+
+test_begin "bug-links-public-metadata" "links exposes its cap without a traversal cursor"
+run_bzr --server public bug links "$LINK_A"
+if assert_success && assert_raw_json '.meta.truncated' false &&
+    assert_raw_json '.meta.limit' 1000 && assert_raw_json '.meta | has("offset")' false &&
+    assert_raw_json '.meta | has("next_offset")' false; then test_pass; fi
+
+test_begin "bug-links-empty-metadata" "empty links still reports observed truncation"
+run_bzr bug links "$LINK_C" --relation depends_on
+if assert_success && assert_json_array_length '.' 0 &&
+    assert_raw_json '.meta.truncated' false; then test_pass; fi
+
+test_begin "bug-links-ndjson-bare-records" "complete links NDJSON has no notice"
+run_bzr_raw --server public --output ndjson bug links "$LINK_A"
+if assert_success && assert_stderr_empty &&
+    assert_raw_json '.relation' depends_on && assert_raw_json 'has("meta")' false; then test_pass; fi

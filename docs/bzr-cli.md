@@ -52,7 +52,7 @@ For installation and quick start, see [README.md](../README.md).
 | `--api <MODE>` | Override preferred API transport: `rest`, `xmlrpc`, or `hybrid`. Some operations use transport-specific exceptions when one Bugzilla API cannot provide equivalent behavior. Auto-detected from server version if not set. |
 | `--timeout <SECS>` | Per-request timeout in seconds (default 30). Takes precedence over `BZR_TIMEOUT`. The 10s connect timeout is unaffected. |
 | `--retry <N>` | For cloneable requests in the shared REST and XML-RPC retry loop, retry transient failures up to N times with exponential backoff honoring `Retry-After`. HTTP 429/5xx responses and read timeouts are retried only for safe reads — REST GET/HEAD and the XML-RPC read methods `Bug.get`, `Bug.search`, `Bug.comments`, `Bug.attachments`, `Group.get`, and `Bugzilla.extensions` — because a write may already have been applied. Connect failures may retry any request; a later redirect/auth hop failure does not prove the original write was never received. Default 0 (disabled); max 10. The final response keeps its usual error type and details. |
-| `--progress <FORMAT>` | Emit structured progress events on stderr for long operations. `ndjson` streams newline-delimited JSON (`page`/`batch`/`done`, and `error` on failure) during `bug list`/`search --paginate`, `query run --paginate`, and `bug create`/`update --from-json` array form. stdout is unaffected; absent the flag stderr stays silent (or `-v` logs). Only `ndjson` is supported. Intended for non-verbose runs, since `-v` log lines interleave on the same stream. |
+| `--progress <FORMAT>` | Emit structured progress events on stderr for long operations. `ndjson` streams newline-delimited JSON (`page`/`batch`/`done`, and `error` on failure) during `bug list`/`search --paginate`, `query run --paginate`, and `bug create`/`update --from-json` array form. stdout is unaffected; Without the flag no progress events are emitted; truncated NDJSON results still emit their automatic result notice. Only `ndjson` is supported. Intended for non-verbose runs, since `-v` log lines interleave on the same stream. |
 | `--dry-run` | Preview a supported mutation without writing. Resolves and validates the request without calling the write API. JSON output includes `"action":"dry-run"` and command-specific preview details. Exits 0 on a valid request. See `bzr --help` for the complete list of supported commands, including the `bug external-bug` subcommands. On any other command it exits 7. `bug clone` still reads the source bug to build the preview. |
 | `--no-input` | Disable prompts, editor launches and ambient stdin reads. Missing input exits 7 with explicit source flags; intentional `-` selectors and secret stdin flags still read stdin. Command-backed credentials are refused; use an environment-backed key. No implicit TLS trust or pin updates; `config set-server --tls-pin-now` exits 7. Pin/issuer refusals exit 13, other verification errors remain original. |
 | `-y, --yes` | Skip the confirmation prompt for a large batch mutation. A `bug update`/`resolve`/`close`/`reopen` or `attachment upload` targeting more than 10 bugs prompts for confirmation at an interactive terminal; `--yes` bypasses it. With `--no-input`, more than 10 targets require `--yes` regardless of terminal status, including JSON batch create; supported dry runs need no acknowledgement. Without `--no-input`, piped batch runs retain their automatic bypass. `config migrate-to-keyring` always requires `--yes` or `-y`, in any global-flag placement. |
@@ -464,21 +464,38 @@ The two are mutually exclusive, and neither may be combined with `--count`
 (which already reports the full total) — doing so exits 7.
 
 **Truncation signal.** Bugzilla's search API returns no total-match count, so
-bzr detects "more results exist" by over-fetching one row past `--limit`. When a
-window is truncated:
+bzr detects additional matches by requesting one row past a positive `--limit`.
+`truncated: false` means no truncation was observed. A server cap can hide the
+extra probe row, even for a bounded request. `--paginate` with a positive limit
+exhausts matches from the effective initial offset, advancing through server-clamped
+pages until an empty page. For all matches, use a saved query or URL without a
+retained nonzero offset and check `meta.offset`. Unbounded requests can also be
+silently capped by the server.
 
-The over-fetch detects truncation by `--limit`. It cannot detect truncation by
-the server's own `max-results` cap (the same limitation noted for `--count`): if
-`--limit` exceeds `max-results`, the server may withhold matches without a
-signal. When a window is truncated:
+- **JSON** results include top-level `meta` alongside unchanged `data`:
+  `{"truncated":true,"limit":50,"offset":0,"next_offset":50}`. The flag is
+  present as true or false. Limit is included when set (including zero); offset
+  is the effective initial request offset, default zero. `next_offset` appears
+  only when another page was observed, including imported/saved query windows.
+  A completed `--paginate` result reports false and its initial window.
+- **NDJSON** keeps stdout as bare bug records. Truncation emits one compact stderr
+  object such as `{"event":"truncated","truncated":true,"limit":50,"offset":0,"next_offset":50}`.
+  It replaces prose and is automatic, without `--progress`. A complete result
+  emits no truncation event. Explicit progress remains a separate opt-in channel.
+- **Table** output appends the existing footer with `--paginate` and the next
+  `--offset`. JSON retains the same human-readable stderr guidance.
 
-- **Table** output appends a footer: `Showing first N result(s); more
-  available — use --paginate for all, or --offset N for the next page.`
-- **JSON** output keeps stdout a clean array and writes the same note to
-  **stderr**, so a deterministic, in-band JSON truncation flag is not added to
-  the default array shape. For programmatic truncation detection, either use
-  `--paginate` (which continues through server-clamped pages) or page manually
-  with `--offset` until the server returns no rows.
+For combined `bug my --all` or `bug my --created --cc`, metadata is
+`{"truncated":true,"categories":{"created":{"truncated":false,"limit":2,"offset":0},"cc":{"truncated":true,"limit":2,"offset":0,"next_offset":2}}}`.
+Only queried categories appear; each has its own flag and applicable cursor.
+There is no aggregate offset/limit/next_offset for the deduplicated union, and
+human guidance recommends `--paginate`. A single-category invocation uses the
+ordinary search shape. Count results retain their existing shape without metadata.
+
+`bug links` JSON includes `meta: {"truncated":false,"limit":1000}` even for an
+empty traversal. The flag becomes true when the cap prevents visiting another
+distinct related bug; no traversal offset or next_offset exists. Truncated NDJSON
+links emits the same automatic `truncated` stderr event with these fields, leaving stdout records bare.
 
 #### Date format
 
@@ -768,10 +785,10 @@ yields the dependents/impact tree. `regressed_by`, `regressions`, and
 simply omit those records.
 
 Traversal is bounded: depth (`1`–`10`), per-request id chunking (≤100 ids per
-request), and a total cap of 1000 distinct related bugs. On hitting the cap,
-traversal stops, the records found so far are emitted, and a notice is written
-to stderr. Each bug is emitted once, at its first (minimal) depth; cycles are
-followed only once. A root id that cannot be fetched (nonexistent or no read
+request), and a total cap of 1000 distinct related bugs. When the cap prevents
+visiting another distinct related bug, traversal stops, the records found so far
+are emitted, and a truncation notice is written to stderr. Each bug is emitted
+once, at its first (minimal) depth; cycles are followed only once. A root id that cannot be fetched (nonexistent or no read
 permission) fails like `bzr bug view` — exit 2 when the server reports no such
 bug, exit 4 when it reports an access error; inaccessible related bugs are
 skipped silently. The root is read on Bugzilla's direct endpoint so that it can
@@ -811,11 +828,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.9` envelope contains a closed result object:
+Under `--json`, the usual `4.0.10` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.9",
+  "schema_version": "4.0.10",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -3210,11 +3227,13 @@ repeat `--flag` to set defaults with `bzr template save` and `bzr template updat
 
 ### The `schema_version` envelope
 
-Every pretty `--json` response is wrapped in a stable envelope:
+Every pretty `--json` response is wrapped in a stable envelope. Search-backed bug
+results and bug links additionally carry optional top-level `meta` as documented
+under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.9",
+  "schema_version": "4.0.10",
   "data": <the command's payload>
 }
 ```
@@ -3232,7 +3251,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.9",
+  "schema_version": "4.0.10",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",
@@ -3508,6 +3527,10 @@ Server config mutations key on `name` and carry `config_file`; `rename-server` a
 
 All mutation responses include `resource` and `action` fields. Most include `id` for the created/updated resource. Note: `comment tag` responses use `comment_id`, not `id`. Membership responses (`group_membership`) have no `id` field. Template responses use `name` instead of `id`. Server config responses (`remove-server`/`rename-server`) key on `name` (and `previous_name` for renames) with no `id`.
 
+Dependency-analysis users upgrading the binary should rerun `bzr skills install`
+with their existing agent and scope options to refresh previously installed
+collector scripts. Older extracted copies reject the new search metadata.
+
 ### NDJSON output
 
 `--output ndjson` (or `BZR_OUTPUT=ndjson`) emits newline-delimited JSON: each
@@ -3525,9 +3548,9 @@ bzr --output ndjson bug list --product Fedora --limit 500 | while read -r line; 
 done
 ```
 
-An empty list emits no lines. The truncation note for a capped `bug
-list`/`search` (see [Pagination and truncation](#pagination-and-truncation))
-goes to stderr under `ndjson`, keeping stdout one clean record per line.
+An empty list emits no stdout lines. A truncated search or links result emits
+one automatic structured `truncated` event on stderr (see
+[Pagination and truncation](#pagination-and-truncation)); stdout remains bare records.
 
 ### Published schemas
 

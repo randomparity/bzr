@@ -639,3 +639,19 @@ fn truncate_max_chars_below_ellipsis_width_does_not_panic() {
     assert_eq!(truncate("abcdefg", 2), "...");
     assert_eq!(truncate("abcdefg", 0), "...");
 }
+
+#[test]
+fn metadata_preserves_payload_and_plain_envelope_shape() {
+    let payload = serde_json::json!([{"id": 1}]);
+    let meta = serde_json::json!({"truncated": false, "offset": 0});
+    let mut bytes = Vec::new();
+    write_json_with_metadata(&payload, Some(&meta), &mut bytes);
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["data"], payload);
+    assert_eq!(value["meta"], meta);
+    bytes.clear();
+    write_json(&payload, &mut bytes);
+    let plain: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(plain.get("meta").is_none());
+    assert_eq!(plain["data"], payload);
+}
