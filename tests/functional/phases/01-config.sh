@@ -319,6 +319,34 @@ test_begin "config-update-server-missing-exit-two" "missing profile returns NotF
 run_bzr --config "$_UPDATE_CONFIG" config update-server missing --email missing@example.test
 if assert_exit_code 2; then test_pass; fi
 
+_UPDATE_PRIVATE_CONFIG="$_CFG_SBX/update-private.toml"
+cat >"$_UPDATE_PRIVATE_CONFIG" <<EOF
+[servers.private]
+url = "https://user:url-secret@output.example.invalid/team?token=query-secret"
+api_key = "old-synthetic"
+api_mode = "rest"
+tls_pin_sha256 = "sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+EOF
+
+test_begin "config-update-server-json-private-url" "JSON update omits the saved URL"
+run_bzr --config "$_UPDATE_PRIVATE_CONFIG" config update-server private \
+  --api-key-env NEW_KEY --clear tls-pin-sha256
+if assert_success && assert_json 'has("url")' false && assert_json '.action' updated; then
+  if grep -Eq '^api_mode[[:space:]]*=[[:space:]]*"rest"[[:space:]]*$' \
+    "$_UPDATE_PRIVATE_CONFIG"; then
+    test_pass
+  else
+    test_fail "combined edit dropped the explicit API mode"
+  fi
+fi
+
+test_begin "config-update-server-ndjson-private-url" "NDJSON update omits the saved URL"
+run_bzr_raw --output ndjson --config "$_UPDATE_PRIVATE_CONFIG" config update-server private \
+  --email new@example.test
+if assert_success && assert_json 'has("url")' false && assert_json '.action' updated &&
+  assert_json_not_contains 'tostring' url-secret &&
+  assert_json_not_contains 'tostring' query-secret; then test_pass; fi
+
 _UPDATE_ACK_CONFIG="$_CFG_SBX/update-ack.toml"
 cat >"$_UPDATE_ACK_CONFIG" <<EOF
 [servers.test]

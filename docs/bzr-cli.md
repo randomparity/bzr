@@ -2451,6 +2451,9 @@ One new TLS mode replaces the previous mode. Repeatable `--clear FIELD` accepts
 it neither deletes a keychain secret nor revokes a remote token. Empty requests, unknown clears,
 multiple sources, and setting/clearing the same field are rejected.
 
+Successful JSON and NDJSON results omit the optional `url` field so an unrelated edit does not
+echo credentials stored in the URL. The saved URL is preserved; `set-server` output is unchanged.
+
 An endpoint change requires explicit credential clear/replacement and explicit clearing or
 replacement of existing TLS overrides. Only trailing-slash differences count as the same
 endpoint. Repointing invalidates discovered state, stale issuer information and insecure-warning

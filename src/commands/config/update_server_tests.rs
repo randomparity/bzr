@@ -62,6 +62,47 @@ fn read(path: &Path) -> ServerConfig {
         .unwrap()
 }
 
+async fn assert_success_omits_saved_url(format: OutputFormat) {
+    let url = "https://user:url-secret@output.example.test/path?token=query-secret";
+    let (_tmp, path) = fixture(ServerConfig {
+        url: url.into(),
+        ..server()
+    });
+    let mut args = pin_args(None);
+    args.tls_pin_now = false;
+    args.email = Some("new@example.test");
+    let ctx = CommandContext::new(None, format, None)
+        .with_config_path_override(Some(path.clone()))
+        .with_no_input(true);
+    let mut io = CapturedIo::new();
+    super::handle(&args, &ctx, &mut io.writers()).await.unwrap();
+    let data = if format == OutputFormat::Json {
+        crate::test_helpers::json_envelope_data(io.out_str())
+    } else {
+        serde_json::from_str(io.out_str()).unwrap()
+    };
+    assert_eq!(data["name"], "test");
+    assert_eq!(data["resource"], "server");
+    assert_eq!(data["action"], "updated");
+    assert_eq!(data["is_default"], false);
+    assert_eq!(data["config_file"], path.to_str().unwrap());
+    assert!(data.get("url").is_none());
+    assert!(!io.out_str().contains("url-secret"));
+    assert!(!io.out_str().contains("query-secret"));
+    assert_eq!(read(&path).url, url);
+    assert_eq!(read(&path).email.as_deref(), Some("new@example.test"));
+}
+
+#[tokio::test]
+async fn update_server_success_json_omits_saved_url() {
+    assert_success_omits_saved_url(OutputFormat::Json).await;
+}
+
+#[tokio::test]
+async fn update_server_success_ndjson_omits_saved_url() {
+    assert_success_omits_saved_url(OutputFormat::Ndjson).await;
+}
+
 #[tokio::test]
 async fn update_server_preserves_omissions_and_other_profiles() {
     let (_tmp, path) = fixture(ServerConfig {

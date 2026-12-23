@@ -3,8 +3,8 @@
 ## Authority and problem
 
 Issue [#1339](https://github.com/randomparity/bzr/issues/1339) needs partial server edits.
-The [frozen charter](https://github.com/randomparity/bzr/issues/1339#issuecomment-7971205780)
-records D30–34, D217–225 and the permitted surface. `set-server` continues replacing entries.
+The [frozen charter](https://github.com/randomparity/bzr/issues/1339#issuecomment-7972346631)
+records D30–34, D217–227 and the permitted surface. `set-server` continues replacing entries.
 [ADR0238](../../adr/0238-safe-server-profile-updates.md) records the new public policy.
 
 ## Global constraints
@@ -70,8 +70,9 @@ No secret-store deletion, helper execution, credential resolution or token revoc
    repoint has updated_fields=[url], discovery_invalidated=true. Pending_pin_capture is true
    exactly when tls-pin-now is requested. Lists contain no proposed values. Capture is pending intent:
    offline and noninteractive; it cannot validate a not-yet-observed certificate.
-   Normal output uses existing `ConfigResult` with action updated. Command-owned output uses
-   Writers; the existing confirmation helper owns its terminal yes/no prompt.
+   Normal output uses existing `ConfigResult` with action updated, omitting its optional URL in
+   JSON/NDJSON (D227). Preserve the saved URL, other result metadata, set-server and current schema.
+   Command-owned output uses Writers; the existing confirmation helper owns its terminal prompt.
 10. Parent Config help names the certificate capture exception and offline update preview
     (D222); CLI/reference guidance teaches partial edits and explicit endpoint disposition. Embedded
     guidance retains the requirement for user authorization before acknowledging insecure TLS.
@@ -139,16 +140,18 @@ contract is deliberately retained under the issue requirement.
 
 ## Threat model
 
-- Added boundaries: local argv into patch intent; preview intent into output; new capture
-  orchestration into the existing remote certificate probe. Existing config-write boundary widens
+- Added boundaries: local argv into patch intent; preview intent and saved profile into output;
+  new capture orchestration into the existing remote certificate probe. Existing write boundary widens
   to accept a partial patch; the persistence format does not change.
 - Actors: operator-controlled argv/config and cooperating local processes are trusted for intent;
   certificate server content is untrusted. No authorization is inferred from server responses.
 - Controls: clap and explicit edit conflicts; existing credential/TLS validation; secret-free field
-  previews and errors; endpoint/trust checks inside lock; escape_terminal_controls at command interpolation sites
+  previews and errors; endpoint/trust checks inside lock; escape_terminal_controls at interpolation sites
   for the origin and fingerprint. Writers provides testable streams, not automatic escaping.
   Capture passes only the sanitized proposed HTTPS origin to the existing no-redirect probe,
   without profile credentials, URL userinfo or query. Confirmation remains outside the lock.
+  Successful partial edits omit the saved URL from JSON/NDJSON to avoid echoing stored userinfo
+  or query credentials; the existing set-server output contract is unchanged (D227).
 - Out of scope: hostile local account takeover and changes to certificate-validation algorithms;
   existing platform permissions and TLS implementation own those controls. Tests are synthetic.
 

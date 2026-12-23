@@ -419,18 +419,16 @@ where
     let path = Config::path_at(ctx.config_path_override())?;
     let server = &updated.servers[args.name];
     let human = format!("Server '{}' updated.", escape_terminal_controls(args.name));
-    write_result(
-        &ConfigResult::configured(
-            args.name,
-            &server.url,
-            updated.default_server.as_deref() == Some(args.name),
-            path.to_string_lossy(),
-            true,
-        ),
-        &human,
-        ctx.format(),
-        w.out,
+    let mut result = ConfigResult::configured(
+        args.name,
+        &server.url,
+        updated.default_server.as_deref() == Some(args.name),
+        path.to_string_lossy(),
+        true,
     );
+    // Partial edits must not echo credentials embedded in the saved URL.
+    result.url = None;
+    write_result(&result, &human, ctx.format(), w.out);
     Ok(())
 }
 
