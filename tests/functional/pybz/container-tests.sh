@@ -4057,11 +4057,8 @@ run_fixture_cleanup_checks() (
     trap 'command rm -r -- "$parent"' EXIT
     runtime_log="$parent/runtime"
     fixture_runtime() {
-        if [[ $1 == container && $2 == inspect ]]; then
-            printf 'inspect\n' >>"$runtime_log"
-            return 0
-        fi
-        printf 'remove\n' >>"$runtime_log"
+        printf '%s\n' "$1" >>"$runtime_log"
+        [[ $1 == rm && $2 == -f ]] || return 2
         [[ $remove_fail == 0 ]]
     }
     pybz_sidecar_stop() {
@@ -4078,10 +4075,10 @@ run_fixture_cleanup_checks() (
     for row in \
         'unowned 0 0 0 0 0 0 0' \
         'primary 0 0 42 0 0 42 0' \
-        'owned 1 1 0 0 0 0 3' \
-        'owned-primary 1 1 42 0 0 42 3' \
-        'cleanup-error 1 1 0 1 0 1 3' \
-        'primary-cleanup 1 1 42 1 0 42 3' \
+        'owned 1 1 0 0 0 0 2' \
+        'owned-primary 1 1 42 0 0 42 2' \
+        'cleanup-error 1 1 0 1 0 1 2' \
+        'primary-cleanup 1 1 42 1 0 42 2' \
         'root-error 0 0 0 0 1 1 0' \
         'primary-root 0 0 42 0 1 42 0'; do
         read -r label donor_owned sidecar_owned initial remove_fail root_fail \
@@ -4097,6 +4094,9 @@ run_fixture_cleanup_checks() (
         assert_equals "$expected" "$status" "$label cleanup status"
         assert_equals "$expected_calls" "$(awk 'END { print NR }' "$runtime_log")" \
             "$label runtime calls"
+        if [[ $expected_calls -ne 0 ]]; then
+            assert_equals $'sidecar\nrm' "$(<"$runtime_log")" "$label owned removals"
+        fi
         [[ ! -e $case_root ]]
     done
 )
@@ -4176,6 +4176,7 @@ run_fixture_staging_failure_check() (
     status=$?
     set -e
     assert_equals 1 "$status" "foreign donor refusal"
+    grep -Fq 'fixture donor already exists:' "$parent/refusal"
     [[ ! -e $fixture_path && ! -s $runtime_log ]]
 )
 
@@ -4186,8 +4187,7 @@ cleanup_container_fixture() {
     if [[ $sidecar_owned == 1 ]] && ! pybz_sidecar_stop "$runtime"; then
         cleanup_status=1
     fi
-    if [[ $donor_owned == 1 ]] &&
-        "$runtime" container inspect "$donor" >/dev/null 2>&1; then
+    if [[ $donor_owned == 1 ]]; then
         "$runtime" rm -f "$donor" >/dev/null || cleanup_status=1
     fi
     if ! rm -rf -- "$config_dir" || [[ -e $config_dir ]]; then
@@ -4550,13 +4550,16 @@ run_container_image_checks() {
             exit 1
         fi'
     # Exercise the same records with the sidecar's Linux awk as with the host's awk.
-    "$runtime" run --rm --volume "$(pybz_fixture_source_volume "$runtime" "$source_dir")" "$fixture_image" bash -euc "
+    "$runtime" run --rm \
+        --volume "$(pybz_fixture_source_volume "$runtime" "$source_dir")" \
+        "$fixture_image" bash -euc "
         $readonly_checks
         $(declare -f assert_equals run_transport_observation_fixture)
         run_transport_observation_fixture
     "
     # No unrelated listeners can claim a released port in this network namespace.
-    "$runtime" run --rm --network none --volume "$(pybz_fixture_source_volume "$runtime" "$source_dir")" \
+    "$runtime" run --rm --network none \
+        --volume "$(pybz_fixture_source_volume "$runtime" "$source_dir")" \
         "$fixture_image" bash -euc "
         source /work/lib.sh
         $(declare -f run_controlled_proxy_reuse run_controlled_proxy_rollback)

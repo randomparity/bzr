@@ -103,8 +103,10 @@ export FIXTURE_RUNTIME_XDG="${XDG_CONFIG_HOME-}" FIXTURE_RUNTIME_XDG_SET="${XDG_
 export FIXTURE_RUNTIME_CONFIG="${BZR_CONFIG-}" FIXTURE_RUNTIME_CONFIG_SET="${BZR_CONFIG+x}"
 fixture_runtime_check() {
     [[ ${HOME+x} == "$FIXTURE_RUNTIME_HOME_SET" && ${HOME-} == "$FIXTURE_RUNTIME_HOME" &&
-        ${XDG_CONFIG_HOME+x} == "$FIXTURE_RUNTIME_XDG_SET" && ${XDG_CONFIG_HOME-} == "$FIXTURE_RUNTIME_XDG" &&
-        ${BZR_CONFIG+x} == "$FIXTURE_RUNTIME_CONFIG_SET" && ${BZR_CONFIG-} == "$FIXTURE_RUNTIME_CONFIG" ]] || {
+        ${XDG_CONFIG_HOME+x} == "$FIXTURE_RUNTIME_XDG_SET" &&
+        ${XDG_CONFIG_HOME-} == "$FIXTURE_RUNTIME_XDG" &&
+        ${BZR_CONFIG+x} == "$FIXTURE_RUNTIME_CONFIG_SET" &&
+        ${BZR_CONFIG-} == "$FIXTURE_RUNTIME_CONFIG" ]] || {
         echo 'comparison changed the runtime environment' >&2
         return 1
     }
@@ -114,7 +116,9 @@ export FUNC_HOME_ORIG_SET=x FUNC_HOME_ORIG=/stale-home
 export FUNC_XDG_ORIG_SET=x FUNC_XDG_ORIG=/stale-xdg
 mktemp() {
     case "$*" in
-    '-d /tmp/bzr-compare-config.XXXXXX'|'-d /tmp/bzr-rhbz-compare-config.XXXXXX'|'-d /tmp/bzr-compare-pair.XXXXXX')
+    '-d /tmp/bzr-compare-config.XXXXXX' | \
+    '-d /tmp/bzr-rhbz-compare-config.XXXXXX' | \
+    '-d /tmp/bzr-compare-pair.XXXXXX')
         command mktemp -d "$FIXTURE_CAPTURE_DIR/logical temp/root.XXXXXX" ;;
     *) command mktemp "$@" ;;
     esac
@@ -251,7 +255,8 @@ fi
 physical=$(cd "$COMPARE_ROOT" && pwd -P)
 [[ $BZR_HOST_CONFIG_DIR == "$physical/host" && $FUNC_CONFIG_DIR == "$physical/work" &&
     $COMPARE_EXCHANGE_DIR == "$physical/work/compare" ]] || exit 1
-if [[ $BZR_HOST_CONFIG_DIR == "$FUNC_CONFIG_DIR" || $BZR_HOST_CONFIG_DIR == "$FUNC_CONFIG_DIR/"* ]]; then
+if [[ $BZR_HOST_CONFIG_DIR == "$FUNC_CONFIG_DIR" ||
+    $BZR_HOST_CONFIG_DIR == "$FUNC_CONFIG_DIR/"* ]]; then
     echo 'host config is inside the sidecar mount' >&2
     exit 1
 fi
