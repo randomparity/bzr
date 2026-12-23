@@ -3,7 +3,7 @@
 ## Status
 
 Accepted, 2026-12-23. Issue #1331; operator D21/D22/D23/D240 and its
-[approved scope](https://github.com/randomparity/bzr/issues/1331#issuecomment-7986574331).
+[approved scope](https://github.com/randomparity/bzr/issues/1331#issuecomment-7986875771).
 
 ## Context
 

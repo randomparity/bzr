@@ -3,7 +3,7 @@
 ## Authority and outcome
 
 [Issue #1331](https://github.com/randomparity/bzr/issues/1331) and its
-[approved charter](https://github.com/randomparity/bzr/issues/1331#issuecomment-7986574331)
+[approved charter](https://github.com/randomparity/bzr/issues/1331#issuecomment-7986875771)
 govern this change. JSON consumers of bug list/search/my, query run, and bug links
 can distinguish a complete result from a truncated result. NDJSON consumers receive
 an automatic structured truncation event on stderr. Combined my queries report
@@ -51,7 +51,9 @@ metadata. Existing plain `write_json` callers omit it. Add a focused
 The bug collection writers receive metadata; JSON uses it and NDJSON retains bare
 rows. Search callers construct metadata from `Page` and their effective request window;
 the shared output seam supplies the same value to its truncation event.
-`execution.rs` migrates its duplicate rendering path to that shared seam. My owns
+`execution.rs` migrates its duplicate rendering path to that shared seam. The
+resolved `plan.params.offset` is authoritative; remove the redundant CLI-only
+`SearchExecutionPlan.offset` and its search/query initializers. My owns
 category evidence and aggregation, links owns traversal evidence. No filtering or
 fetch ownership moves; no compatibility path or second envelope implementation.
 
@@ -60,6 +62,12 @@ traversal cursors and combined global offsets. An untagged enum with page,
 categories, and links variants expresses the approved shapes directly. A stderr-only
 channel cannot satisfy JSON metadata criteria. Wrapping NDJSON records changes their
 established stream contract. See [ADR0244](../../adr/0244-machine-readable-truncation.md).
+
+The embedded dependency collector accepts optional valid search success metadata
+only when its own constructed preflight/list-scope call explicitly admits it. Older
+two-key success envelopes remain accepted; bug detail success and error envelopes
+retain their strict keys. Metadata is validated but does not change collector paging
+or synchronize its supported-version declaration (owned by #1343).
 
 ## Failure model
 
@@ -78,10 +86,24 @@ established stream contract. See [ADR0244](../../adr/0244-machine-readable-trunc
    windows and infinite traversal defense; existing client/auth and TLS controls own
    remote access. The functional matrix owns real-server response interoperability.
 
-No new trust boundary is added or widened: metadata derives from existing booleans,
-counts and validated numeric windows; no new input, query construction, credential,
-network access, dependency or permission is introduced. Existing JSON escaping governs
-metadata serialization. Embedded reference edits describe these CLI contracts only.
+No new input, query construction, credential, network access, dependency or permission
+is introduced. Existing JSON escaping governs metadata serialization. Embedded
+reference edits describe these CLI contracts only.
+
+### Threat model
+
+- Boundary inventory: output serialization remains numeric/boolean evidence from
+  validated windows. The embedded collector existing subprocess-output parser widens
+  accepted search success records to optional metadata; no new subprocess is launched.
+- Actors: the local operator selects the bzr executable and server; remote Bugzilla
+  data remains untrusted. The collector does not trust arbitrary success key additions.
+- Controls: explicit call-site allowance admits search metadata only on collector
+  preflight/list-scope paths; validate closed keys, boolean truncated, integer windows
+  and truthful next_offset relation. Strict detail/error envelopes remain. Collector
+  existing bounded enumeration owns traversal. No secrets enter metadata.
+- Outside this change: a malicious executable can invent data in both old and new
+  envelopes; process trust remains with the operator. Existing CLI auth/TLS and
+  collector policy controls cover server access; this change preserves them.
 
 ## Success and validation
 
@@ -102,6 +124,11 @@ after each unit. Schema tests exercise the existing schema validator. Real-conta
 phases exercise credentialed and credentialless pagination, category aggregation,
 links metadata and query run, including bare NDJSON and stderr event parsing. Links'
 1000-node cap receives a synthetic bounded traversal fixture to avoid
-expensive bulk fixture creation; real links runs prove true/false metadata shape and
-NDJSON row homogeneity on ordinary traversals. Run make check-commit, make lint,
+expensive bulk fixture creation; real links runs prove false metadata shape and
+NDJSON row homogeneity on ordinary traversals. The synthetic over-cap fixture proves
+true and exactly one structured NDJSON truncation event. An imported/saved nonzero
+offset is tested with and without CLI override, and a successful paginated search
+followed by save failure proves no terminal done event. Embedded collector tests
+cover optional metadata, older envelopes, malformed/unknown metadata, disallowed
+detail metadata and unchanged strict errors/paging. Run make check-commit, make lint,
 make skills-test, and the full supported functional matrix before opening the PR.
