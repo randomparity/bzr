@@ -201,19 +201,19 @@ unset -f _parser_query_server_selection
 _query_override_fixtures() {
   _Q_OVERRIDE_MARK=$(unique_name query-override)
   _Q_OVERRIDE_TAG=$(unique_name query-tag)
-  _Q_OVERRIDE_NEW=$(make_bug --marker "$_Q_OVERRIDE_MARK" --product FuncTestProd \
-    --component Backend --summary "queryoverridekeep new" --description d \
+  _Q_OVERRIDE_CONFIRMED=$(make_bug --marker "$_Q_OVERRIDE_MARK" --product FuncTestProd \
+    --component Backend --summary "queryoverridekeep confirmed" --description d \
     --op-sys Linux --platform PC --priority Normal --severity normal --assignee "$ADMIN_EMAIL")
   _Q_OVERRIDE_KEEP=$(make_bug --marker "$_Q_OVERRIDE_MARK" --product FuncTestProd \
-    --component Backend --summary "queryoverridekeep assigned" --description d \
+    --component Backend --summary "queryoverridekeep in progress" --description d \
     --op-sys Linux --platform PC --priority Normal --severity normal --assignee "$ADMIN_EMAIL")
   _Q_OVERRIDE_OTHER=$(make_bug --marker "$_Q_OVERRIDE_MARK" --product FuncTestProd \
-    --component Backend --summary "queryoverridediscard assigned" --description d \
+    --component Backend --summary "queryoverridediscard in progress" --description d \
     --op-sys Linux --platform PC --priority Normal --severity normal --assignee "$ADMIN_EMAIL")
-  [[ -n "$_Q_OVERRIDE_NEW" && -n "$_Q_OVERRIDE_KEEP" && -n "$_Q_OVERRIDE_OTHER" ]] || return 1
-  run_bzr bug update "$_Q_OVERRIDE_NEW" --status NEW
+  [[ -n "$_Q_OVERRIDE_CONFIRMED" && -n "$_Q_OVERRIDE_KEEP" && -n "$_Q_OVERRIDE_OTHER" ]] || return 1
+  run_bzr bug update "$_Q_OVERRIDE_CONFIRMED" --status CONFIRMED
   assert_success || return 1
-  run_bzr bug update "$_Q_OVERRIDE_KEEP" "$_Q_OVERRIDE_OTHER" --status ASSIGNED
+  run_bzr bug update "$_Q_OVERRIDE_KEEP" "$_Q_OVERRIDE_OTHER" --status IN_PROGRESS
   assert_success || return 1
   run_bzr bug tag "$_Q_OVERRIDE_KEEP" --add "$_Q_OVERRIDE_TAG"
   assert_success
@@ -224,13 +224,13 @@ unset -f _query_override_fixtures
 
 _query_override_lists() {
   run_bzr query save "$_Q_OVERRIDE_MARK-list" --product FuncTestProd --component Backend \
-    --whiteboard "$_Q_OVERRIDE_MARK" --status NEW --fields id,summary,status \
+    --whiteboard "$_Q_OVERRIDE_MARK" --status CONFIRMED --fields id,summary,status \
     --exclude-fields priority
   assert_success || return 1
   run_bzr query show "$_Q_OVERRIDE_MARK-list"
   assert_success || return 1
   cp "$BZR_STDOUT" "$FUNC_CONFIG_DIR/query-override-before.json"
-  run_bzr query run "$_Q_OVERRIDE_MARK-list" --status ASSIGNED --status RESOLVED \
+  run_bzr query run "$_Q_OVERRIDE_MARK-list" --status IN_PROGRESS --status RESOLVED \
     --fields id,summary --exclude-fields status
   assert_success && assert_json_array_length '.' 2 &&
     assert_json '.[0].id' "$_Q_OVERRIDE_KEEP" && assert_json '.[1].id' "$_Q_OVERRIDE_OTHER" &&
@@ -257,20 +257,20 @@ _query_override_search() {
   run_bzr query save "$_Q_OVERRIDE_MARK-search" --search queryoverridekeep
   assert_success || return 1
   run_bzr query run "$_Q_OVERRIDE_MARK-search" --product FuncTestProd \
-    --whiteboard "$_Q_OVERRIDE_MARK" --status ASSIGNED --fields id
+    --whiteboard "$_Q_OVERRIDE_MARK" --status IN_PROGRESS --fields id
   assert_success && assert_json_array_length '.' 1 && assert_json '.[0].id' "$_Q_OVERRIDE_KEEP"
 }
 test_begin "query-run-shared-override-search" "preserve saved free text"
 if _query_override_search; then test_pass; fi
 unset -f _query_override_search
 
-_Q_OVERRIDE_URL="$BZ_URL/buglist.cgi?product=FuncTestProd&bug_status=NEW&status=NEW"
+_Q_OVERRIDE_URL="$BZ_URL/buglist.cgi?product=FuncTestProd&bug_status=CONFIRMED&status=CONFIRMED"
 _Q_OVERRIDE_URL="${_Q_OVERRIDE_URL}&short_desc=queryoverridekeep&short_desc_type=substring"
 _query_override_url() {
   run_bzr query save "$_Q_OVERRIDE_MARK-url" --from-url "$_Q_OVERRIDE_URL"
   assert_success || return 1
   run_bzr query run "$_Q_OVERRIDE_MARK-url" --whiteboard "$_Q_OVERRIDE_MARK" \
-    --status ASSIGNED --fields id
+    --status IN_PROGRESS --fields id
   assert_success && assert_json_array_length '.' 1 && assert_json '.[0].id' "$_Q_OVERRIDE_KEEP"
 }
 test_begin "query-run-shared-override-url" "replace URL aliases, retain other filters"
@@ -284,7 +284,7 @@ _query_override_public() {
   run_bzr --config "$config" query save anonymous --from-url "$_Q_OVERRIDE_URL"
   assert_success || return 1
   run_bzr --config "$config" query run anonymous --whiteboard "$_Q_OVERRIDE_MARK" \
-    --status ASSIGNED --fields id
+    --status IN_PROGRESS --fields id
   assert_success && assert_json_array_length '.' 1 && assert_json '.[0].id' "$_Q_OVERRIDE_KEEP"
 }
 test_begin "query-run-shared-override-credentialless" "credentialless filter overrides"
@@ -297,5 +297,5 @@ if assert_success && assert_stdout_equals_file "$FUNC_CONFIG_DIR/query-override-
   test_pass
 fi
 
-unset _Q_OVERRIDE_MARK _Q_OVERRIDE_TAG _Q_OVERRIDE_NEW _Q_OVERRIDE_KEEP \
+unset _Q_OVERRIDE_MARK _Q_OVERRIDE_TAG _Q_OVERRIDE_CONFIRMED _Q_OVERRIDE_KEEP \
   _Q_OVERRIDE_OTHER _Q_OVERRIDE_URL
