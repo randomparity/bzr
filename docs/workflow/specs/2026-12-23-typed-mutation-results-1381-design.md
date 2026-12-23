@@ -61,7 +61,7 @@ behavior changes are introduced.
 Extend the existing ResourceKind with Auth, Template, Query, Config and Skills and
 ActionKind with LoggedIn, LoggedOut and Imported. These enums and output resource modules
 are crate-private; inspection of output/mod.rs and reexports confirms no public exposure.
-Add Eq/PartialEq only as needed by existing derived skills-result equality.
+Add Clone/Eq/PartialEq as required by the existing skills-result derives.
 
 Resource-owned constructors build AuthResult, BugTagResult, ExternalBugResult,
 ComponentUpdateResult and ComponentUpdateDryRunResult using typed discriminators.
@@ -87,12 +87,15 @@ Extend the coherent output owners and remove the obsolete inline payload paths i
 
 - Actors and deployments: local CLI operators and automation consuming JSON/NDJSON on
   the declared release targets; isolated CI/unit fixtures and real stock Bugzilla 5.0,
-  5.2 and 5.3 containers; mocked XML-RPC extension fixtures for external/component success.
+  5.2 and 5.3 containers; mocked XML-RPC extension fixtures and the existing RHBZ comparison arm for
+  external/component success.
 - Invariants and assets: C1-C4 payload compatibility, local credential confidentiality,
   stable exit/status meanings and record counts, and functional-test fixture cleanup.
 - Accepted failure classes: extension-only successful writes are unavailable on stock
-  containers; mocked XML-RPC success tests plus live capability refusal and offline
-  preview tests cover the changed presentation without claiming live extension support.
+  containers; mocked XML-RPC success tests cover fields. Stock phases cover component refusal,
+  add external-bug refusal, and exercise offline previews. The separate existing
+  make functional-compare-rhbz arm exercises live extension successes; it is coordinated
+  separately and its availability/result is reported explicitly.
 - Covered elsewhere: next-major semantic normalization #1382; collector schema-version
   synchronization #1343; existing Writers and JSON encoding own terminal/bidi escaping;
   existing command/client code owns authentication, authorization and transport errors.
@@ -124,6 +127,8 @@ Exercise empty/mixed/failed bulk results and global/project skills results.
 Extend the existing relevant functional phases for the named outputs and schemas,
 including credentialless local operations/previews. Stock extension refusals and preview
 contracts remain real-container checks; XML-RPC fixtures prove extension success shapes.
+Account separately for make functional-compare-rhbz against its real extension fixture;
+stock functional-test-all does not include that arm.
 Run make check-commit, make lint and make skills-test, followed by the coordinated full
 make functional-test-all matrix before PR creation. Keep final candidate checks and
 independent branch/security review separate from baseline evidence.

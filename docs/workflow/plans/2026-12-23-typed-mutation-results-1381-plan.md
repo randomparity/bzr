@@ -91,7 +91,9 @@ Verification inventory:
   green make test-one T=schema; cover real serialized types and negative contracts.
 - Mode: focused-test approved existing functional phases for config/auth/component/bug/template/
   query/attachment/skills/schema/envelope; green make functional-test-all against stock
-  bz50/bz52/bz53, including credentialless paths and existing extension capability refusals.
+  bz50/bz52/bz53, including credentialless paths, component refusal and added external-bug capability
+  refusal. Account separately for make functional-compare-rhbz, whose existing catalogue
+  exercises successful external-bug and component mutations.
 - Mode: task-test-not-applicable explanatory documentation and version-example prose have no
   standalone behavioral test; real schema/envelope and packaged-skill checks verify the
   compiled artifacts. Do not snapshot prose.
@@ -101,6 +103,8 @@ Verification inventory:
 BASE_BRANCH main; pinned base a98f02bfbb0804296de928165145d597b0e5dba3.
 Run make check-commit, make lint, make skills-test; retain original background handles.
 Run make functional-test-all with dispatcher-coordinated private VM/image identities.
+Coordinate make functional-compare-rhbz separately; record a concrete prerequisite/blocker
+if this existing live extension arm cannot run, without crediting stock runs for it.
 Use red observations as the bite proof; if adding a later independent regression test,
 deliberately break its behavior, observe failure and restore.
 Review architecture/code/tests/performance and preserve bounded branch-review budget.
