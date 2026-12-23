@@ -55,7 +55,8 @@ fn description(name: &str, bytes: &[u8]) -> Result<String> {
         if line == "---" {
             return description.ok_or_else(invalid);
         }
-        if let Some(value) = line.strip_prefix("description: ") {
+        if let Some(value) = line.strip_prefix("description:") {
+            let value = value.strip_prefix(' ').ok_or_else(invalid)?;
             if value.trim().is_empty() || description.is_some() {
                 return Err(invalid());
             }

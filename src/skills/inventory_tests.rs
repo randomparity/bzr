@@ -90,6 +90,10 @@ fn bundled_inventory_rejects_malformed_metadata_with_skill_and_remedy() {
         b"---\ndescription: \n---\n",
         b"---\ndescription:  \t\n---\n",
         b"---\ndescription: x\ndescription: y\n---\n",
+        b"---\ndescription: Example\ndescription:\n---\n",
+        b"---\ndescription:\ndescription: Example\n---\n",
+        b"---\ndescription: Example\ndescription:missing-space\n---\n",
+        b"---\ndescription: Example\ndescription:\tmissing-space\n---\n",
     ];
     for bytes in invalid {
         let error = records_from_payload(&[EmbeddedFile {
