@@ -47,7 +47,8 @@ Owners do not change: `compare-lib.sh` owns the sidecar and its image;
 4. A direct `run-compare.sh` refused by a running sidecar leaves that sidecar and the container in
    place. (`make functional-compare` resets the container before the runner can refuse.)
 5. A rebuild that changes the image removes the old one, and keeps it when it has another tag, when
-   a container uses it, or when `BZR_FUNC_IMAGE` is outside `localhost/bzr-func-`.
+   a container uses it, or when `BZR_FUNC_IMAGE` is outside `localhost/bzr-func-`. The base image
+   stays even when it is untagged.
 
 ## Failure model
 
@@ -59,8 +60,6 @@ Owners do not change: `compare-lib.sh` owns the sidecar and its image;
   - A runner killed before its trap fires leaves its containers. After power loss they are stopped
     and the next run of that checkout and version replaces them. After `SIGKILL` the sidecar still
     runs, so later runs are refused until the operator removes it; the README gives the command.
-  - Removing a replaced image also removes its unused untagged parents, which can include an old
-    base image that the harness did not pull. It can be pulled again.
   - Two runs at the same moment in one checkout can disturb each other. `CLAUDE.md` documents this
     as unsupported; only the sequential refusal in Success 4 is protected.
   - Two worktrees building the same missing image, or rebuilding one server version, at the same
@@ -78,5 +77,6 @@ Owners do not change: `compare-lib.sh` owns the sidecar and its image;
   the exit-status rules.
 - `tests/functional/pybz/container-tests.sh` repeats Success 1, 2, 4 and 5 against the real
   runtime, on Podman and on Docker.
+- One passing, one failing and one `BZR_FUNC_KEEP=1` `run-compare.sh` run on each runtime.
 - `make functional-compare`, `functional-compare-all`, `functional-compare-rhbz` and
   `functional-test-all`, with image, volume and container listings before and after.

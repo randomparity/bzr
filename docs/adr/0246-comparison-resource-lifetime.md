@@ -34,7 +34,9 @@ start. That guarantee has to survive.
   existing convention for its sidecar and for the RHBZ container. `run-tests.sh` keeps ADR 0067's
   warning-only policy.
 - **`setup-bugzilla.sh build` removes the image it replaced** when the ID changed, no tag remains
-  and nothing uses it. Removal is by ID and never forced; a refusal is a warning. It applies only
+  and nothing uses it. Removal is by ID and never forced; a refusal is a warning. The untagged
+  build layers under it go too, up to but not including the base image, which the harness did not
+  build. It applies only
   to names under `localhost/bzr-func-`, because `BZR_FUNC_IMAGE` can name an image the harness did
   not build.
 
@@ -42,9 +44,6 @@ start. That guarantee has to survive.
 
 - A changed Containerfile leaves the previous content tag behind, once per distinct input rather
   than once per checkout. `podman images localhost/bzr-pybz` lists them.
-- Removing a replaced server image also removes its untagged parents that nothing else uses, on
-  both runtimes. Those are its build layers, and its old base image if a later pull took the base's
-  tag. Keeping parents (`--no-prune`) would leave the build layers behind untagged on Podman.
 - A replaced image that a container still uses stays after that container is gone, because the next
   build no longer knows its ID. The warning prints the ID for manual removal.
 - Reuse means a moved `python` base tag no longer reaches an existing image. Remove the image to
@@ -70,5 +69,8 @@ start. That guarantee has to survive.
   EXIT trap two policies for the same class of failure.
 - **`image prune`, or forced removal.** judgment: both can reach images that belong to other
   projects or that something still uses.
+- **Let the runtime prune the replaced image's parents.** verified: with Podman 5.8.7,
+  `podman image rm <id>` also deleted an untagged base image pulled from a registry, and
+  `--no-prune` left the build layer behind untagged. Hence the bounded walk.
 - **Labels and a garbage-collection target.** judgment: ADR 0067 rejected both for containers, and
   the reasons apply here.
