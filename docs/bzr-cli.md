@@ -490,9 +490,9 @@ human guidance recommends `--paginate`. A single-category invocation uses the
 ordinary search shape. Count results retain their existing shape without metadata.
 
 `bug links` JSON includes `meta: {"truncated":false,"limit":1000}` even for an
-empty traversal. The flag becomes true at the existing related-node cap; no
-traversal offset or next_offset exists. Truncated NDJSON links emits the same
-automatic `truncated` stderr event with these fields, leaving stdout records bare.
+empty traversal. The flag becomes true when the cap prevents visiting another
+distinct related bug; no traversal offset or next_offset exists. Truncated NDJSON
+links emits the same automatic `truncated` stderr event with these fields, leaving stdout records bare.
 
 #### Date format
 
@@ -782,10 +782,10 @@ yields the dependents/impact tree. `regressed_by`, `regressions`, and
 simply omit those records.
 
 Traversal is bounded: depth (`1`–`10`), per-request id chunking (≤100 ids per
-request), and a total cap of 1000 distinct related bugs. On hitting the cap,
-traversal stops, the records found so far are emitted, and a notice is written
-to stderr. Each bug is emitted once, at its first (minimal) depth; cycles are
-followed only once. A root id that cannot be fetched (nonexistent or no read
+request), and a total cap of 1000 distinct related bugs. When the cap prevents
+visiting another distinct related bug, traversal stops, the records found so far
+are emitted, and a truncation notice is written to stderr. Each bug is emitted
+once, at its first (minimal) depth; cycles are followed only once. A root id that cannot be fetched (nonexistent or no read
 permission) fails like `bzr bug view` — exit 2 when the server reports no such
 bug, exit 4 when it reports an access error; inaccessible related bugs are
 skipped silently. The root is read on Bugzilla's direct endpoint so that it can

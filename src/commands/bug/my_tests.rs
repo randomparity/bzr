@@ -401,7 +401,8 @@ async fn bug_my_all_truncated_flag_set_when_any_category_is_truncated() {
     // With `&=` the accumulator would stay false (first result was false),
     // so the note would be absent and this assertion would fail.
     assert!(
-        io.err_str().contains("more available"),
+        io.err_str()
+            .contains("one or more categories have additional rows"),
         "truncation note expected in stderr but got:\n{}",
         io.err_str()
     );
@@ -677,4 +678,54 @@ async fn my_metadata_complete_union_has_false_categories_without_cursors() {
         );
     }
     assert!(io.err_str().is_empty());
+}
+
+#[tokio::test]
+async fn my_metadata_overlap_notice_describes_category_rows() {
+    for format in [OutputFormat::Json, OutputFormat::Table] {
+        let (mock, _tmp, config_path) = setup_isolated_env().await;
+        mount_whoami(&mock).await;
+        for (field, ids) in [("creator", vec![1, 2]), ("cc", vec![2])] {
+            let bugs: Vec<_> = ids
+                .into_iter()
+                .map(|id| serde_json::json!({"id":id}))
+                .collect();
+            Mock::given(method("GET"))
+                .and(path("/rest/bug"))
+                .and(query_param(field, "dev@test.com"))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs":bugs})),
+                )
+                .mount(&mock)
+                .await;
+        }
+        let mut io = crate::test_helpers::CapturedIo::new();
+        crate::commands::bug::execute(
+            &BugAction::My(crate::cli::MyArgs {
+                created: true,
+                cc: true,
+                limit: 1,
+                ..Default::default()
+            }),
+            &crate::commands::runtime::invocation::CommandContext::new(None, format, None)
+                .with_config_path_override(Some(config_path)),
+            &mut io.writers(),
+        )
+        .await
+        .expect("overlapping categories succeed");
+        let notice = if format == OutputFormat::Json {
+            let envelope: serde_json::Value = serde_json::from_str(io.out_str()).expect("JSON");
+            assert_eq!(envelope["data"].as_array().expect("union").len(), 2);
+            assert_eq!(envelope["meta"]["categories"]["created"]["truncated"], true);
+            io.err_str()
+        } else {
+            io.out_str()
+        };
+        assert!(
+            notice.contains("one or more categories have additional rows"),
+            "{notice}"
+        );
+        assert!(notice.contains("--paginate"), "{notice}");
+        assert!(!notice.contains("more available"), "{notice}");
+    }
 }

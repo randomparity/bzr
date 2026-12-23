@@ -341,7 +341,7 @@ async fn links_no_relations_table_prints_message() {
 #[tokio::test]
 async fn links_metadata_reports_empty_and_cap_without_cursor() {
     use crate::types::bug::LINKS_MAX_NODES;
-    for count in [0, LINKS_MAX_NODES + 1] {
+    for count in [0, LINKS_MAX_NODES, LINKS_MAX_NODES + 1] {
         for format in [OutputFormat::Json, OutputFormat::Ndjson] {
             let (mock, _tmp, config_path) = setup_isolated_env().await;
             let neighbors: Vec<_> = (2..count + 2).collect();
@@ -386,7 +386,8 @@ async fn links_metadata_reports_empty_and_cap_without_cursor() {
                     assert!(row.get("id").is_some() && row.get("meta").is_none());
                 }
             } else {
-                assert!(out.is_empty() && err.is_empty());
+                assert_eq!(out.lines().count(), count);
+                assert!(err.is_empty());
             }
         }
     }

@@ -208,8 +208,13 @@ pub(crate) fn write_truncation_note(
     } else {
         "Showing"
     };
+    let availability = if matches!(metadata, ResultMetadata::Categories { .. }) {
+        "one or more categories have additional rows"
+    } else {
+        "more available"
+    };
     let msg = format!(
-        "{prefix} {} result(s); more available — {continuation}",
+        "{prefix} {} result(s); {availability} — {continuation}",
         page.bugs.len()
     );
     match format {

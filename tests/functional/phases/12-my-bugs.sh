@@ -43,7 +43,8 @@ if assert_success && assert_raw_json '.meta.truncated' true &&
   assert_raw_json '.meta | has("next_offset")' false &&
   assert_raw_json '.meta.categories | keys | join(",")' 'cc,created' &&
   assert_raw_json '.meta.categories.created.next_offset' 1 &&
-  assert_raw_json '.meta.categories.cc.next_offset' 1; then test_pass; fi
+  assert_raw_json '.meta.categories.cc.next_offset' 1 &&
+  assert_stderr_contains 'one or more categories have additional rows'; then test_pass; fi
 
 test_begin "bug-my-all-category-metadata" "my all includes three category observations"
 run_bzr --server restricted bug my --all --whiteboard "$_MY_UNION_MARK" --limit 1
