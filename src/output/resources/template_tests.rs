@@ -28,12 +28,32 @@ fn make_template() -> BugTemplate {
 }
 
 #[test]
-fn template_saved_json() {
-    let json = serde_json::json!({"name": "my-tmpl", "action": "saved"});
-    let parsed: serde_json::Value =
-        serde_json::from_str(&serde_json::to_string(&json).unwrap()).unwrap();
-    assert_eq!(parsed["name"], "my-tmpl");
-    assert_eq!(parsed["action"], "saved");
+fn mutation_marker_contract_template_saved() {
+    for verb in ["Saved", "Updated", "Deleted"] {
+        for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+            let mut out = Vec::new();
+            write_template_saved("my-tmpl", verb, format, &mut out);
+            let output = String::from_utf8(out).unwrap();
+            let value = if format == OutputFormat::Json {
+                crate::test_helpers::json_envelope_data(&output)
+            } else {
+                assert_eq!(output.lines().count(), 1);
+                serde_json::from_str(&output).unwrap()
+            };
+            assert_eq!(
+                value,
+                serde_json::json!({
+                    "name": "my-tmpl", "action": verb.to_lowercase(), "resource": "template"
+                })
+            );
+            let mut table = Vec::new();
+            write_template_saved("my-tmpl", verb, OutputFormat::Table, &mut table);
+            assert_eq!(
+                String::from_utf8(table).unwrap(),
+                format!("{verb} template 'my-tmpl'\n")
+            );
+        }
+    }
 }
 
 #[test]

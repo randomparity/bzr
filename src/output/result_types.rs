@@ -30,22 +30,34 @@ pub fn write_result<W: Write + ?Sized>(
 }
 
 /// Write a `saved <resource>` confirmation. JSON emits
-/// `{"name": ..., "action": <verb lowercased>}`; the table form prints
-/// `human_message`. Shared by the saved-query and saved-template writers,
-/// whose only difference is the human-readable summary line.
+/// `{"name": ..., "action": <verb lowercased>, "resource": ...}`; the table form prints
+/// `human_message`. Saved-query and saved-template writers supply their resource
+/// discriminator and human-readable summary line.
 pub fn write_saved<W: Write + ?Sized>(
-    name: &str,
-    verb: &str,
+    result: &SavedResult<'_>,
     human_message: &str,
     format: OutputFormat,
     out: &mut W,
 ) {
-    write_result(
-        &serde_json::json!({"name": name, "action": verb.to_lowercase()}),
-        human_message,
-        format,
-        out,
-    );
+    write_result(result, human_message, format, out);
+}
+
+/// Result shared by saved template and query mutations.
+#[derive(Debug, Serialize)]
+pub(crate) struct SavedResult<'a> {
+    name: &'a str,
+    action: String,
+    resource: ResourceKind,
+}
+
+impl<'a> SavedResult<'a> {
+    pub(crate) fn new(name: &'a str, verb: &str, resource: ResourceKind) -> Self {
+        Self {
+            name,
+            action: verb.to_lowercase(),
+            resource,
+        }
+    }
 }
 
 /// Count-only result for `--count`: serializes as `{"count": N}` under JSON;
@@ -72,8 +84,18 @@ pub fn write_count<W: Write + ?Sized>(count: usize, format: OutputFormat, out: &
 // ── Action result types ─────────────────────────────────────────────
 
 /// Resource type for mutation result payloads.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum ResourceKind {
+    #[serde(rename = "auth")]
+    Auth,
+    #[serde(rename = "template")]
+    Template,
+    #[serde(rename = "query")]
+    Query,
+    #[serde(rename = "config")]
+    Config,
+    #[serde(rename = "skills")]
+    Skills,
     #[serde(rename = "bug")]
     Bug,
     #[serde(rename = "attachment")]
@@ -97,6 +119,12 @@ pub enum ResourceKind {
 /// Action type for mutation result payloads.
 #[derive(Debug, Serialize)]
 pub enum ActionKind {
+    #[serde(rename = "logged-in")]
+    LoggedIn,
+    #[serde(rename = "logged-out")]
+    LoggedOut,
+    #[serde(rename = "imported")]
+    Imported,
     #[serde(rename = "created")]
     Created,
     #[serde(rename = "updated")]

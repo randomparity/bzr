@@ -160,6 +160,7 @@ fn install_result(
         InstallScope::Project(project) => ("project", Some(project.display().to_string())),
     };
     SkillsInstallResult {
+        resource: crate::output::result_types::ResourceKind::Skills,
         action: "install".into(),
         agent,
         scope: scope_name.into(),

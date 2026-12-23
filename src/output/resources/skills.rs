@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::cli::AgentTarget;
 use crate::output::formatting::{write_formatted, write_table_records};
+use crate::output::result_types::ResourceKind;
 use crate::types::output::OutputFormat;
 
 /// One agent-layout destination populated by an installation.
@@ -19,6 +20,7 @@ pub(crate) struct SkillsDestinationResult {
 /// The complete successful result of a bundled skill installation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct SkillsInstallResult {
+    pub resource: ResourceKind,
     pub action: String,
     pub agent: AgentTarget,
     pub scope: String,

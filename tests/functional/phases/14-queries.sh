@@ -197,3 +197,38 @@ _parser_query_server_selection() {
 test_begin "parser-query-global-server-and-fallback" "query run honors global selection over saved server and saved server over default"
 if _parser_query_server_selection; then test_pass; fi
 unset -f _parser_query_server_selection
+
+_check_query_mutation_results() {
+    local format config operation
+    for format in json ndjson; do
+        config="$FUNC_CONFIG_DIR/query-marker-$format.toml"
+        for operation in saved updated deleted; do
+            case "$operation" in
+            saved)
+                run_bzr_raw --config "$config" --output "$format" \
+                    query save marker-contract --product FuncTestProd
+                ;;
+            updated)
+                run_bzr_raw --config "$config" --output "$format" \
+                    query update marker-contract --limit 2
+                ;;
+            deleted)
+                run_bzr_raw --config "$config" --output "$format" \
+                    query delete marker-contract
+                ;;
+            esac
+            assert_success || return 1
+            assert_json '.resource' query || return 1
+            assert_json '.action' "$operation" || return 1
+            assert_json '.name' marker-contract || return 1
+            assert_json 'keys | sort | join(",")' action,name,resource || return 1
+            if [[ "$format" == ndjson ]]; then
+                assert_ndjson_line_count 1 || return 1
+                assert_raw_json 'has("schema_version")' false || return 1
+            fi
+        done
+    done
+}
+test_begin "query-mutation-results-credentialless" "credentialless query result formats"
+if _check_query_mutation_results; then test_pass; fi
+unset -f _check_query_mutation_results

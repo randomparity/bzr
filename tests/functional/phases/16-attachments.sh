@@ -659,3 +659,31 @@ unset _AC_ATTACH_BUG _AC_ATTACH_FILE _AC_ATTACH_DOWNLOAD _AC_ATTACH_BULK
 unset _AC_ATTACH_ID _AC_ATTACH_OK _AC_ATTACH_ROUTE _AC_BULK_FILE
 unset _AC_BODY_FETCH_BEFORE _AC_BODY_FETCH_AFTER
 echo ""
+
+_check_attachment_mutation_results() {
+    local server format directory
+    for server in test public; do
+        for format in json ndjson; do
+            directory=$(mktemp -d "$FUNC_CONFIG_DIR/attachment-markers.XXXXXX")
+            run_bzr_raw --server "$server" --output "$format" \
+                attachment download "$ATTACH_ID" 999999 --out-dir "$directory"
+            assert_exit_code 11 || return 1
+            assert_json '.resource' attachment || return 1
+            assert_json '.action' downloaded || return 1
+            assert_json '.summary.succeeded' 1 || return 1
+            assert_json '.summary.failed' 1 || return 1
+            assert_json '[.attachment_results[].status] | sort | join(",")' error,ok || return 1
+            if [[ "$format" == ndjson ]]; then
+                assert_ndjson_line_count 1 || return 1
+                assert_raw_json 'has("schema_version")' false || return 1
+            fi
+        done
+    done
+}
+test_begin "attachment-mutation-results-partial-public" "bulk markers preserve partial results"
+if [[ -n "${ATTACH_ID:-}" && "$ATTACH_ID" != null ]]; then
+    if _check_attachment_mutation_results; then test_pass; fi
+else
+    test_fail "attachment fixture is required for mutation result coverage"
+fi
+unset -f _check_attachment_mutation_results

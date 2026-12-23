@@ -507,3 +507,58 @@ async fn no_input_tls_default_profile_auth_refusals_keep_resolved_server_and_sta
         }
     }
 }
+
+#[tokio::test]
+async fn mutation_marker_contract_auth() {
+    for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+        let mock = MockServer::start().await;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let config_path = config_path(&tmp, &mock.uri(), None);
+        Mock::given(method("GET"))
+            .and(path("/rest/login"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"token": "synthetic-login-token"})),
+            )
+            .mount(&mock)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/rest/logout"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+            .mount(&mock)
+            .await;
+        let ctx = CommandContext::new(Some("test"), format, None)
+            .with_config_path_override(Some(config_path));
+        let login = AuthAction::Login {
+            email: "synthetic-user@example.test".into(),
+            password: Some("synthetic-password".into()),
+            password_env: None,
+            password_stdin: false,
+            restrict_login: false,
+        };
+        for (action, verb) in [(&login, "logged-in"), (&AuthAction::Logout, "logged-out")] {
+            let mut io = CapturedIo::new();
+            super::execute(action, &ctx, &mut io.writers())
+                .await
+                .unwrap();
+            let value: serde_json::Value = if format == OutputFormat::Json {
+                crate::test_helpers::json_envelope_data(io.out_str())
+            } else {
+                assert_eq!(io.out_str().lines().count(), 1);
+                serde_json::from_str(io.out_str()).unwrap()
+            };
+            assert_eq!(
+                value,
+                serde_json::json!({"server": "test", "resource": "auth", "action": verb})
+            );
+            for secret in [
+                "synthetic-login-token",
+                "synthetic-password",
+                "synthetic-user@example.test",
+            ] {
+                assert!(!io.out_str().contains(secret));
+                assert!(!io.err_str().contains(secret));
+            }
+        }
+    }
+}

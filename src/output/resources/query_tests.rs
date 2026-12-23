@@ -54,12 +54,32 @@ fn make_search_query() -> SavedQuery {
 }
 
 #[test]
-fn query_saved_json_serializes() {
-    let json = serde_json::json!({"name": "test-q", "action": "saved"});
-    let parsed: serde_json::Value =
-        serde_json::from_str(&serde_json::to_string(&json).unwrap()).unwrap();
-    assert_eq!(parsed["name"], "test-q");
-    assert_eq!(parsed["action"], "saved");
+fn mutation_marker_contract_query_saved() {
+    for verb in ["Saved", "Updated", "Deleted"] {
+        for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+            let mut out = Vec::new();
+            write_query_saved("test-q", verb, format, &mut out);
+            let output = String::from_utf8(out).unwrap();
+            let value = if format == OutputFormat::Json {
+                crate::test_helpers::json_envelope_data(&output)
+            } else {
+                assert_eq!(output.lines().count(), 1);
+                serde_json::from_str(&output).unwrap()
+            };
+            assert_eq!(
+                value,
+                serde_json::json!({
+                    "name": "test-q", "action": verb.to_lowercase(), "resource": "query"
+                })
+            );
+            let mut table = Vec::new();
+            write_query_saved("test-q", verb, OutputFormat::Table, &mut table);
+            assert_eq!(
+                String::from_utf8(table).unwrap(),
+                format!("{verb} query 'test-q'\n")
+            );
+        }
+    }
 }
 
 #[test]

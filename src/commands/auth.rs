@@ -3,6 +3,7 @@ use crate::client::{BugzillaClient, BugzillaClientConfig};
 use crate::commands::runtime::invocation::{CommandCapabilities, CommandContext};
 use crate::config::{Config, ConfigChange, ConfigValidation, ServerConfig};
 use crate::error::{BzrError, Result};
+use crate::output::resources::auth::AuthResult;
 use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
 use crate::tls::TlsConfig;
@@ -60,7 +61,7 @@ pub(crate) async fn execute(
                 Ok(())
             })?;
             write_result(
-                &serde_json::json!({"server": name, "action": "logged-in"}),
+                &AuthResult::logged_in(name),
                 &format!("Logged in to server '{name}'."),
                 ctx.format(),
                 w.out,
@@ -85,7 +86,7 @@ pub(crate) async fn execute(
                 },
             )?;
             write_result(
-                &serde_json::json!({"server": name, "action": "logged-out"}),
+                &AuthResult::logged_out(name),
                 &format!("Logged out from server '{name}'."),
                 ctx.format(),
                 w.out,

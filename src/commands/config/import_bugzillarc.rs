@@ -2,23 +2,14 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
-
 use crate::commands::runtime::invocation::CommandContext;
 use crate::config::{Config, ServerConfig};
 use crate::error::{BzrError, Result};
+use crate::output::resources::config::ImportResult;
 use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
 
 type Sections = BTreeMap<String, BTreeMap<String, String>>;
-
-#[derive(Serialize)]
-struct ImportResult<'a> {
-    imported: usize,
-    unsupported_password_credentials: usize,
-    unsupported_certificates: usize,
-    config_file: &'a str,
-}
 
 pub(super) fn handle(path: Option<&Path>, ctx: &CommandContext, w: &mut Writers<'_>) -> Result<()> {
     let imported = resolve_selected_sections(&read_sections(path)?, path)?;
@@ -60,12 +51,12 @@ pub(super) fn handle(path: Option<&Path>, ctx: &CommandContext, w: &mut Writers<
         human.push_str("\nClient certificate settings were not imported (unsupported).");
     }
     write_result(
-        &ImportResult {
-            imported: imported.len(),
+        &ImportResult::new(
+            imported.len(),
             unsupported_password_credentials,
             unsupported_certificates,
-            config_file: &config_file,
-        },
+            &config_file,
+        ),
         &human,
         ctx.format(),
         w.out,
