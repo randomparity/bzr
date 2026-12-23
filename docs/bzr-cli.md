@@ -595,13 +595,42 @@ Scripts spanning builds that report schema version `4.0.2` should check whether
 - **Multi-ID, table:** one detail block per bug in argument order, separated by a `─` divider line. Inaccessible bugs (under `--permissive`) appear as `Bug #N — UNAVAILABLE` blocks.
 - **Multi-ID, `--json`:** `data` is the object `{"bugs": [...], "failed": [...]}`. The `failed` array is always present (empty when there are no failures) so `jq` consumers can rely on `.data.bugs[]` regardless of whether `--permissive` was passed.
 
-> **Note:** Under `--json`, `bzr bug view` stays lenient when the field
-> selection resolves to nothing known — an unknown/mistyped `--fields`, or an
-> `--exclude-fields` covering every field — emitting an empty `{}` object and
-> exiting 0 with a one-line stderr warning. The list-style commands
-> (`bzr bug list`, `bzr bug my`, `bzr bug search`, `query run`) instead exit 7
-> for the same mistake. A `{}` result with a zero exit can therefore mean a
-> field name was misspelled; check stderr.
+**Current field-selection behavior:** On a successful single-ID JSON fetch,
+`bug view` accepts an all-unknown `--fields` list, warns on stderr, and exits 0:
+
+```sh
+bzr --json bug view 12345 --fields definitely_not_a_bug_field
+echo $?
+# 0
+```
+
+The JSON envelope's `data` is `{}`; the entire stdout document is still the
+JSON envelope. The one-line stderr warning is:
+
+```text
+warning: ignoring unknown field(s): definitely_not_a_bug_field
+```
+
+A zero exit therefore does not prove the include names were valid; check stderr.
+When projecting bug records, the list-style commands (`bzr bug list`, `bzr bug my`,
+`bzr bug search`, and `bzr query run`) instead exit 7 for an all-unknown include list.
+
+Dynamic Bugzilla `cf_*` fields are recognized selections. For example,
+`bzr --json bug view 12345 --fields cf_example` selects that custom field when
+the server returns it. If the server omits it, `data` can still be `{}` with
+exit 0 and no unknown-field warning; an absent custom value is not an unknown name.
+
+An empty projection from exclusions is also lenient: on a successful fetch,
+`bzr --json bug view 12345 --fields id --exclude-fields id` emits `data: {}`
+and exits 0 without an unknown-field warning. That warning checks include names,
+not whether exclusions remove the selected keys.
+
+**Next major release (scheduled):**
+[ADR 0243](adr/0243-bug-view-empty-projection-next-major.md) records the decision
+to return input-validation exit 7 for all-unknown `--fields` when projecting bug
+records, under [ADR 0010](adr/0010-uniform-fields-projection.md). This change is
+not implemented yet. Valid dynamic fields remain valid; the decision does not
+change exclusion-driven empty projections or the `--web` path.
 
 ### `bzr bug search`
 
