@@ -199,7 +199,7 @@ if assert_success && assert_raw_json '.meta.truncated' false &&
     assert_raw_json '.meta.offset' 2 && assert_raw_json '.meta | has("next_offset")' false; then test_pass; fi
 
 test_begin "bug-search-truncation-metadata" "search shares structured paging metadata"
-run_bzr bug search paging --whiteboard "$_PGMARK" --limit 2
+run_bzr bug search --from-url "$BZ_URL/buglist.cgi?status_whiteboard=$_PGMARK" --limit 2
 if assert_success && assert_raw_json '.meta.truncated' true &&
     assert_raw_json '.meta.next_offset' 2; then test_pass; fi
 
