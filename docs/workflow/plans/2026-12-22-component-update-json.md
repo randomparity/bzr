@@ -110,7 +110,7 @@ fn resolve_target(cli: Option<&str>, json: Option<String>, name: &str) -> Result
     };
     if value.trim().is_empty() {
         return Err(BzrError::input_field(
-            format!("--{name} must not be empty"), name, None,
+            format!("--{name} must not be empty"), format!("--{name}"), None,
         ));
     }
     Ok(value)
@@ -145,7 +145,8 @@ the success message/result use `input.product`/`input.component`, not raw args.
 Delete the obsolete `validate` function.
 
 Add table-driven builder tests for independent product/component sources,
-matching dual targets, each conflict, missing and whitespace targets, required
+matching dual targets, each conflict, missing and whitespace targets (assert
+structured `--product`/`--component` fields for flags-only blank targets), required
 mutable fields, null omission, false and both boolean override directions,
 text overrides, malformed/array/scalar/unknown/wrong-type input and missing file.
 Retain existing token test and send JSON through supported-capability wiremock.
@@ -168,7 +169,8 @@ Verification:
 - Mode: focused-test. Published schema shape and parser agreement for optional
   nullable target/text/bool properties and closed objects: schema_tests;
   red is absent schema or former removed-schema negative assertion; green
-  `make test-one T=component_update_input` and `make test-one T=schema_command`.
+  `make test-one T=component_update_input` and
+  `make test-one T=execute_list_json_is_array_of_names` (require nonzero test counts).
 - Mode: focused-test. Binary file/stdin and malformed input paths: integration
   tests; red is unsupported flag or wrong preview/error; green
   `make test-one T=component_update_json_cli`.
@@ -261,6 +263,7 @@ independently without trimming required coverage. Record Cast final-review
 not-required, then archive/remove this transient plan, verify no dangling links,
 and commit before independent whole-branch/security reviews. Preserve spec/ADR.
 Review fixes must be checked and separately committed; D230 permits at most five
-independent branch passes only while findings decline. Publish only after
-exact-head review, simplification, claim gates, green CI and mergeability;
-hand off without merging or removing the branch/worktree.
+independent branch passes only while findings decline. Push and create the PR
+after exact-head local review, simplification and claim gates. Hand off only
+after PR CI is green and mergeability is confirmed; do not merge or remove the
+branch/worktree.

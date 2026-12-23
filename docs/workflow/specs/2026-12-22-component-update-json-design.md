@@ -13,8 +13,10 @@ Root-delegated approval: “Approve the #1377 component JSON design and companio
 1. `component update --from-json PATH` reads one object; `-` reads stdin.
    Existing file/JSON errors, type checks and unknown-key rejection apply.
 2. `product` and `component` each come from their CLI flag or JSON field.
-   Equal values in both sources are accepted; differing values, missing values,
+   Equal values in both sources are accepted. Missing merged targets, conflicts
    and blank targets fail with input exit 7 before connection or mutation.
+   Flags-only missing targets keep clap usage exit 2. Blank-target structured
+   errors preserve the existing `--product`/`--component` flag attribution.
 3. `description`, `default_assignee` and `is_active` use existing CLI-over-JSON
    overlay. Explicit false is a change. Omitted/null fields mean no change.
    At least one editable value is required after overlay.
