@@ -664,7 +664,10 @@ _check_attachment_mutation_results() {
     local server format directory
     for server in test public; do
         for format in json ndjson; do
-            directory=$(mktemp -d "$FUNC_CONFIG_DIR/attachment-markers.XXXXXX")
+            if ! directory=$(mktemp -d "$FUNC_CONFIG_DIR/attachment-markers.XXXXXX"); then
+                test_fail "cannot create attachment test directory; check permissions and space"
+                return 1
+            fi
             run_bzr_raw --server "$server" --output "$format" \
                 attachment download "$ATTACH_ID" 999999 --out-dir "$directory"
             assert_exit_code 11 || return 1
