@@ -1096,12 +1096,13 @@ The `bug create` payload shape is published as `bzr schema bug-create-input`.
 `bug update` accepts its own structured update input via `--from-json` and
 publishes `bzr schema bug-update-input`.
 
-Admin create/update commands for products, users, and groups, plus component
-create, also accept `--from-json`, but only object-shaped payloads. Their
-schemas are published as `<resource>-create-input` and, where supported,
-`<resource>-update-input`, for example `bzr schema product-create-input`. As
-with bug input, explicit CLI flags override the matching JSON fields and
-unknown JSON keys are rejected.
+Admin create/update commands for products, users, groups, and components also
+accept `--from-json`, but only object-shaped payloads. Their schemas are
+published as `<resource>-create-input` and, where supported,
+`<resource>-update-input`, for example `bzr schema product-create-input`.
+Explicit CLI flags override matching editable JSON fields, and unknown JSON
+keys are rejected. For [`component update`](#bzr-component-update), each product
+and component target may come from flags or JSON; repeated targets must agree.
 
 ```bash
 printf '%s' '{"product":"Fedora","component":"kernel","summary":"S"}' \
