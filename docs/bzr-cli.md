@@ -3495,8 +3495,8 @@ bare exactly as shown:
 Template mutations use `name` instead of `id`:
 
 ```json
-{"name":"security-bug","action":"saved"}
-{"name":"security-bug","action":"deleted"}
+{"name":"security-bug","action":"saved","resource":"template"}
+{"name":"security-bug","action":"deleted","resource":"template"}
 ```
 
 Server config mutations key on `name` and carry `config_file`; `rename-server` also includes `previous_name`:
