@@ -5,7 +5,7 @@ Architecture: shared clap groups feed borrowed optional overrides into the exist
 owned SearchParams copy. Existing normalization, request execution, field/server
 selection and saved-query storage remain responsible for their current contracts.
 Tech stack: Rust, clap derive, Tokio, wiremock, Bash functional harness.
-Expected implementation size: 550–850 changed lines (M) — shared argument migration, typed override coverage, request fixtures and functional cases.
+Expected implementation size: 850–950 changed lines (M) — measured shared argument migration, typed and request coverage, functional cases and guides.
 
 ## Global Constraints
 
