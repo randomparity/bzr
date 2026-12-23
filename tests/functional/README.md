@@ -283,10 +283,12 @@ Docker keeps no former name. Check an untagged image with `docker history <id>`
 before removing it. Do not add `--force`: a refusal means something still uses
 the image or volume.
 
-**`sidecar is already running`:**
+**`sidecar is already running`, or a container `survived removal`:**
 Another comparison is active in this checkout, or a runner was killed before it
-could clean up. In the second case remove the sidecar the message names, with
-`podman rm -f <sidecar>` (or `docker`), and run the comparison again.
+could clean up. In the second case find the sidecar with `podman ps -a --filter
+name=bzr-pybz-` (or `docker`), remove the one for this checkout with
+`podman rm -f <sidecar>`, and run the comparison again. Its name ends in the same
+number as the Bugzilla container's.
 
 **Tests fail after image rebuild:**
 The container starts fresh each time. If tests fail, check `tests/functional/setup-bugzilla.sh logs` for Bugzilla errors — the run reclaims its container on exit, so re-run it as `BZR_FUNC_KEEP=1 make functional-test` first to keep the container available for that inspection.
