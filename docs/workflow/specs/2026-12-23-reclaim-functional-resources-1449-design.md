@@ -57,9 +57,9 @@ Owners do not change: `compare-lib.sh` owns the sidecar and its image;
 - **Invariants and assets at stake:** images, volumes and containers the harness did not create; a
   comparison running in another worktree; the exit status of a comparison.
 - **Accepted failure classes:**
-  - A runner killed before its trap fires leaves its containers. After power loss they are stopped
-    and the next run of that checkout and version replaces them. After `SIGKILL` the sidecar still
-    runs, so later runs are refused until the operator removes it; the README gives the command.
+  - A runner killed before its trap fires leaves its containers. Later runs of that checkout and
+    version are refused until the operator removes the sidecar; the README gives the command. The
+    exception is Docker after power loss: the containers are stopped and the next run replaces them.
   - Two runs at the same moment in one checkout can disturb each other. `CLAUDE.md` documents this
     as unsupported; only the sequential refusal in Success 4 is protected.
   - Two worktrees building the same missing image, or rebuilding one server version, at the same

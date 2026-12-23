@@ -281,11 +281,12 @@ podman image rm <id>
 
 Docker keeps no former name. Check an untagged image with `docker history <id>`
 before removing it. Do not add `--force`: a refusal means something still uses
-the image or volume.
+the image or volume. `image rm` also removes untagged parents, which can include
+an old base image; the next build that needs it pulls it again.
 
 **`sidecar is already running`, or a container `survived removal`:**
-Another comparison is active in this checkout, or a runner was killed before it
-could clean up. In the second case find the sidecar with `podman ps -a --filter
+Another comparison is active in this checkout, or a runner was killed (or the
+machine stopped) before it could clean up. In the second case find the sidecar with `podman ps -a --filter
 name=bzr-pybz-` (or `docker`), remove the one for this checkout with
 `podman rm -f <sidecar>`, and run the comparison again. Its name ends in the same
 number as the Bugzilla container's.
