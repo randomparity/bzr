@@ -612,8 +612,8 @@ warning: ignoring unknown field(s): definitely_not_a_bug_field
 ```
 
 A zero exit therefore does not prove the include names were valid; check stderr.
-The list-style commands (`bzr bug list`, `bzr bug my`, `bzr bug search`, and
-`bzr query run`) instead exit 7 for an all-unknown include list.
+When projecting bug records, the list-style commands (`bzr bug list`, `bzr bug my`,
+`bzr bug search`, and `bzr query run`) instead exit 7 for an all-unknown include list.
 
 Dynamic Bugzilla `cf_*` fields are recognized selections. For example,
 `bzr --json bug view 12345 --fields cf_example` selects that custom field when
