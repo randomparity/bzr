@@ -87,6 +87,7 @@ fn bundled_inventory_rejects_malformed_metadata_with_skill_and_remedy() {
         b"description: x\n---\n",
         b"---\ndescription: x\n",
         b"---\nname: bzr-z\n---\n",
+        b"---\ndescription : Not canonical\n---\n",
         b"---\ndescription: \n---\n",
         b"---\ndescription:  \t\n---\n",
         b"---\ndescription: x\ndescription: y\n---\n",
@@ -128,5 +129,32 @@ fn bundled_inventory_matches_compiled_names_and_provenance() {
         assert_eq!(record.source_version, env!("CARGO_PKG_VERSION"));
         assert_eq!(record.source_commit, env!("BZR_GIT_SHA"));
         assert_eq!(record.sha256.len(), 64);
+    }
+}
+
+#[test]
+fn bundled_inventory_preserves_inline_separators_and_canonical_keys() {
+    let cases: &[(&[u8], &str)] = &[
+        (
+            b"---\ndescription: Read --- as a separator\n---\n",
+            "Read --- as a separator",
+        ),
+        (
+            b"---\ndescription : Outside\ndescription: Canonical\n---\n",
+            "Canonical",
+        ),
+        (
+            b"---\ndescription: Canonical\ndescription : Outside\n---\n",
+            "Canonical",
+        ),
+    ];
+    for (bytes, expected) in cases {
+        let record = records_from_payload(&[EmbeddedFile {
+            relative_path: "bzr-z/SKILL.md",
+            bytes,
+        }])
+        .unwrap()
+        .remove(0);
+        assert_eq!(record.description, *expected);
     }
 }
