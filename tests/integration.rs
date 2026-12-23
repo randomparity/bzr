@@ -4569,7 +4569,8 @@ async fn skills_list_binary_is_offline_and_preserves_isolated_roots() {
     let home = temporary.path().join("absent-home");
     let mut expected = None;
     for format in ["json", "ndjson", "table"] {
-        let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"))
+        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"));
+        command
             .env_clear()
             .env("HOME", &home)
             .env("USERPROFILE", &home)
@@ -4583,10 +4584,11 @@ async fn skills_list_binary_is_offline_and_preserves_isolated_roots() {
                 format,
                 "skills",
                 "list",
-            ])
-            .output()
-            .await
-            .unwrap();
+            ]);
+        if let Some(profile_file) = std::env::var_os("LLVM_PROFILE_FILE") {
+            command.env("LLVM_PROFILE_FILE", profile_file);
+        }
+        let output = command.output().await.unwrap();
         assert!(
             output.status.success(),
             "{}",
