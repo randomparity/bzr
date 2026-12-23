@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/randomparity/bzr/schemas/config-result.json",
   "title": "ConfigResult",
-  "description": "Result of `config set-server`/`set-default`/`rename-server`/`remove-server`.",
+  "description": "Result of `config set-server`/`update-server`/`set-default`/`rename-server`/`remove-server`.",
   "type": "object",
   "properties": {
     "name": {

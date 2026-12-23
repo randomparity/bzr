@@ -261,6 +261,164 @@ if assert_exit_code 12 && assert_stderr_contains "referenced by a configured ser
         assert_json '.servers.destination' "null"; then test_pass; fi
 fi
 
+# Partial edits use an isolated config; credentials below belong to the test container.
+_UPDATE_CONFIG="$_CFG_SBX/update.toml"
+run_bzr --config "$_UPDATE_CONFIG" config set-server editable --url "$BZ_URL" \
+  --api-key "$API_KEY" --auth-method query_param
+run_bzr --config "$_UPDATE_CONFIG" config set-server public --url "$BZ_URL"
+
+test_begin "config-update-server-preserves-credential" "partial edit preserves credentials"
+run_bzr --config "$_UPDATE_CONFIG" config update-server editable --email "$ADMIN_EMAIL"
+if assert_success && assert_json '.action' updated && assert_json '.resource' server; then
+    run_bzr --config "$_UPDATE_CONFIG" config show
+    if assert_success && assert_json '.servers.editable.email' "$ADMIN_EMAIL" &&
+        assert_json '.servers.editable.api_key_source' inline &&
+        assert_json '.default_server' editable; then test_pass; fi
+fi
+
+test_begin "config-update-server-credentialless" "partial edit supports credentialless profile"
+run_bzr --config "$_UPDATE_CONFIG" config update-server public --email public@example.test
+if assert_success; then
+    run_bzr --config "$_UPDATE_CONFIG" config show
+    if assert_success && assert_json '.servers.public.email' public@example.test &&
+        assert_json '.servers.public.api_key_source' none; then test_pass; fi
+fi
+
+test_begin "config-update-server-dry-run-unchanged" "preview preserves config bytes"
+cp "$_UPDATE_CONFIG" "$_CFG_SBX/update-before.toml"
+run_bzr --config "$_UPDATE_CONFIG" --dry-run config update-server editable --clear credentials \
+  --email preview@example.test
+if assert_success && assert_json '.action' dry-run && assert_json '.changes.updated_fields[0]' email &&
+    assert_json '.changes.cleared_fields[0]' credentials; then
+    if cmp -s "$_UPDATE_CONFIG" "$_CFG_SBX/update-before.toml"; then
+        test_pass
+    else
+        test_fail "dry-run changed configuration bytes"
+    fi
+fi
+
+test_begin "config-update-server-endpoint-refuses-retained-credential" "endpoint disposition"
+run_bzr --config "$_UPDATE_CONFIG" config update-server editable --url https://new.example.test
+if assert_exit_code 7 && assert_stderr_contains "credentials"; then
+    if cmp -s "$_UPDATE_CONFIG" "$_CFG_SBX/update-before.toml"; then
+        test_pass
+    else
+        test_fail "rejected endpoint edit changed configuration bytes"
+    fi
+fi
+
+test_begin "config-update-server-clear-local-credentials" "clear local credentials only"
+run_bzr --config "$_UPDATE_CONFIG" config update-server editable --clear credentials
+if assert_success; then
+    run_bzr --config "$_UPDATE_CONFIG" config show
+    if assert_success && assert_json '.servers.editable.api_key_source' none &&
+        assert_json '.servers.editable.email' "$ADMIN_EMAIL"; then test_pass; fi
+fi
+
+test_begin "config-update-server-missing-exit-two" "missing profile returns NotFound"
+run_bzr --config "$_UPDATE_CONFIG" config update-server missing --email missing@example.test
+if assert_exit_code 2; then test_pass; fi
+
+_UPDATE_PRIVATE_CONFIG="$_CFG_SBX/update-private.toml"
+cat >"$_UPDATE_PRIVATE_CONFIG" <<EOF
+[servers.private]
+url = "https://user:url-secret@output.example.invalid/team?token=query-secret"
+api_key = "old-synthetic"
+api_mode = "rest"
+tls_pin_sha256 = "sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+EOF
+
+test_begin "config-update-server-json-private-url" "JSON update omits the saved URL"
+run_bzr --config "$_UPDATE_PRIVATE_CONFIG" config update-server private \
+  --api-key-env NEW_KEY --clear tls-pin-sha256
+if assert_success && assert_json 'has("url")' false && assert_json '.action' updated; then
+  if grep -Eq '^api_mode[[:space:]]*=[[:space:]]*"rest"[[:space:]]*$' \
+    "$_UPDATE_PRIVATE_CONFIG"; then
+    test_pass
+  else
+    test_fail "combined edit dropped the explicit API mode"
+  fi
+fi
+
+test_begin "config-update-server-ndjson-private-url" "NDJSON update omits the saved URL"
+run_bzr_raw --output ndjson --config "$_UPDATE_PRIVATE_CONFIG" config update-server private \
+  --email new@example.test
+if assert_success && assert_json 'has("url")' false && assert_json '.action' updated &&
+  assert_json_not_contains 'tostring' url-secret &&
+  assert_json_not_contains 'tostring' query-secret; then test_pass; fi
+
+_UPDATE_ACK_CONFIG="$_CFG_SBX/update-ack.toml"
+cat >"$_UPDATE_ACK_CONFIG" <<EOF
+[servers.test]
+url = "$BZ_URL"
+tls_insecure_acknowledged = true
+EOF
+cp "$_UPDATE_ACK_CONFIG" "$_CFG_SBX/update-ack-before.toml"
+
+test_begin "config-update-server-invalid-ack-omission" "reject invalid omitted acknowledgment"
+run_bzr --config "$_UPDATE_ACK_CONFIG" --dry-run config update-server test --email new@example.test
+if assert_exit_code 3; then
+  if cmp -s "$_UPDATE_ACK_CONFIG" "$_CFG_SBX/update-ack-before.toml"; then
+    run_bzr --config "$_UPDATE_ACK_CONFIG" config update-server test --email new@example.test
+    if assert_exit_code 3; then
+      if cmp -s "$_UPDATE_ACK_CONFIG" "$_CFG_SBX/update-ack-before.toml"; then
+        test_pass
+      else
+        test_fail "rejected edit changed configuration bytes"
+      fi
+    fi
+  else
+    test_fail "rejected preview changed configuration bytes"
+  fi
+fi
+
+test_begin "config-update-server-explicit-ack-repair" "clear repairs invalid acknowledgment"
+run_bzr --config "$_UPDATE_ACK_CONFIG" config update-server test --clear tls-insecure-acknowledged
+if assert_success; then
+  run_bzr --config "$_UPDATE_ACK_CONFIG" config show
+  if assert_success; then
+    if awk '$1 == "tls_insecure_acknowledged" {found=1} END {exit found}' \
+      "$_UPDATE_ACK_CONFIG"; then
+      test_pass
+    else
+      test_fail "explicit clear retained a saved acknowledgment"
+    fi
+  fi
+fi
+
+cp "$_CFG_SBX/update-ack-before.toml" "$_UPDATE_ACK_CONFIG"
+test_begin "config-update-server-requires-fresh-ack" "insecure mode drops latent acknowledgment"
+run_bzr --config "$_UPDATE_ACK_CONFIG" --dry-run config update-server test --tls-insecure
+if assert_success; then
+  if cmp -s "$_UPDATE_ACK_CONFIG" "$_CFG_SBX/update-ack-before.toml"; then
+    run_bzr --config "$_UPDATE_ACK_CONFIG" config update-server test --tls-insecure
+    if assert_success; then
+      run_bzr --config "$_UPDATE_ACK_CONFIG" config show
+      if assert_success && assert_json '.servers.test.tls_insecure' true; then
+        if awk '$1 == "tls_insecure_acknowledged" {found=1} END {exit found}' \
+          "$_UPDATE_ACK_CONFIG"; then
+          test_pass
+        else
+          test_fail "insecure mode activated a stale acknowledgment"
+        fi
+      fi
+    fi
+  else
+    test_fail "dry-run changed configuration bytes"
+  fi
+fi
+
+run_bzr --config "$_UPDATE_CONFIG" config set-server capture --url https://capture.example.invalid/team
+
+test_begin "config-update-server-pending-pin-offline" "pin dry-run is offline pending intent"
+run_bzr --config "$_UPDATE_CONFIG" --no-input --dry-run config update-server capture --tls-pin-now
+if assert_success && assert_json '.changes.pending_pin_capture' true &&
+    assert_json '.changes.updated_fields[0]' tls-pin-now; then test_pass; fi
+
+test_begin "config-update-server-pin-no-input" "live pin refuses no-input before probing"
+run_bzr --config "$_UPDATE_CONFIG" --no-input config update-server capture --tls-pin-now
+if assert_exit_code 7 && assert_stderr_contains "interactive confirmation"; then test_pass; fi
+
 rm -rf "$_CFG_SBX"
 unset _CFG_FILE _CFG_SHARED_FILE _CFG_SBX
 

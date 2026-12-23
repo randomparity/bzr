@@ -476,10 +476,12 @@ pub(crate) enum Commands {
 
     /// Manage local bzr configuration: servers, default, keychain credentials.
     ///
-    /// All `config` actions are local file I/O against
+    /// Ordinary config edits use local file I/O against
     /// `~/.config/bzr/config.toml` (or `$XDG_CONFIG_HOME/bzr/config.toml`).
-    /// They make no network calls and do not require a server to be
-    /// reachable. Auth credentials may be stored inline (`--api-key`),
+    /// `config update-server --dry-run` validates and previews offline.
+    /// Explicit `--tls-pin-now` certificate capture can contact the server
+    /// and requests confirmation before saving trust.
+    /// Auth credentials may be stored inline (`--api-key`),
     /// through an environment variable (`--api-key-env`), a command
     /// (`--api-key-command`), or the OS keychain (`set-keyring`).
     ///

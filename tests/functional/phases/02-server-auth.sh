@@ -12,6 +12,32 @@ test_begin "server-info" "server info"
 run_bzr server info
 if assert_success && assert_json_exists '.version'; then test_pass; fi
 
+# This runner-owned parent is cleaned on normal and early exits. Keep edited profiles
+# isolated from the main fixture profiles and from phase 01's offline contract.
+_UPDATE_LIVE_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/update-server-live.XXXXXX")
+_UPDATE_LIVE_CONFIG="$_UPDATE_LIVE_DIR/config.toml"
+
+test_begin "config-update-server-authenticated-read" "updated profile remains authenticated"
+run_bzr --config "$_UPDATE_LIVE_CONFIG" config set-server editable --url "$BZ_URL" \
+  --api-key "$API_KEY" --auth-method query_param
+if assert_success; then
+  run_bzr --config "$_UPDATE_LIVE_CONFIG" config update-server editable --email "$ADMIN_EMAIL"
+  if assert_success; then
+    run_bzr --config "$_UPDATE_LIVE_CONFIG" --server editable whoami
+    if assert_success && assert_json '.auth_mode' api_key; then test_pass; fi
+  fi
+fi
+
+test_begin "config-update-server-credentialless-live-read" "credentialless updated read"
+run_bzr --config "$_UPDATE_LIVE_CONFIG" config set-server public --url "$BZ_URL"
+if assert_success; then
+  run_bzr --config "$_UPDATE_LIVE_CONFIG" config update-server public --email public@example.test
+  if assert_success; then
+    run_bzr --config "$_UPDATE_LIVE_CONFIG" --server public server info
+    if assert_success && assert_json_exists '.version'; then test_pass; fi
+  fi
+fi
+
 test_begin "server-capabilities" "server capabilities"
 run_bzr server capabilities
 if assert_success && assert_json_exists '.version' &&

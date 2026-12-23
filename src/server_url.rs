@@ -50,6 +50,18 @@ pub(crate) fn encode_rest_identifier(identifier: &str, resource: &str) -> Result
     }
 }
 
+/// Credential-free destination for explicitly requested certificate capture (ADR0238).
+/// Named profile spelling stays untouched; only the probe receives this origin.
+pub(crate) fn certificate_probe_origin(base: &str) -> Result<String> {
+    let message = "--tls-pin-now needs an HTTPS URL with a host; supply --url or a fingerprint";
+    let invalid = || BzrError::input_field(message.into(), "--tls-pin-now", None);
+    let url = url::Url::parse(base).map_err(|_| invalid())?;
+    if url.scheme() != "https" || url.host_str().is_none() {
+        return Err(invalid());
+    }
+    Ok(url.origin().ascii_serialization())
+}
+
 /// Parsed hostname for selection; ports, scheme and installation paths do not participate.
 pub(crate) fn hostname(base: &str) -> Option<String> {
     url::Url::parse(base).ok()?.host_str().map(str::to_owned)

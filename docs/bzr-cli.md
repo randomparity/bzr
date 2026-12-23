@@ -302,6 +302,10 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   └── update --product <P> --component <C> [--description <D>] [--default-assignee <E>] [--is-active <BOOL>]
 ├── config
 │   ├── import-bugzillarc [--path <FILE>]
+│   ├── update-server <NAME> [--url <URL>] [--email <EMAIL>] [--auth-method <METHOD>]
+│   │                 [--api-key <KEY> | --api-key-env <ENV_VAR> | --api-key-command <JSON_ARGV>]
+│   │                 [--tls-insecure | --tls-ca-cert <PATH> | --tls-pin-sha256 <PIN> | --tls-pin-now]
+│   │                 [--tls-insecure-acknowledged] [--clear <FIELD>]
 │   ├── set-server <NAME> --url <URL> [--api-key <KEY> | --api-key-env <ENV_VAR> | --api-key-command <JSON_ARGV>] [--email <EMAIL>] [--auth-method <METHOD>]
 │   │                     [--tls-insecure [--tls-insecure-acknowledged]] [--tls-ca-cert <PATH>] [--tls-pin-sha256 <PIN>] [--tls-pin-now] [--tls-pin-clear]
 │   ├── set-keyring <NAME> [--service <S>] [--account <A>] [--api-key-env <ENV> | --api-key-stdin]
@@ -774,11 +778,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.6` envelope contains a closed result object:
+Under `--json`, the usual `4.0.7` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.6",
+  "schema_version": "4.0.7",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -2353,8 +2357,9 @@ The first server added is automatically set as the default.
 `--tls-pin-clear` only clears the pin; because that call cannot set or change
 any other field, it is rejected at parse time when combined with `--api-key`,
 `--api-key-env`, `--email`, `--auth-method`, `--tls-insecure`,
-`--tls-ca-cert`, `--tls-pin-sha256`, or `--tls-pin-now`. To rotate a
-credential and drop a pin, run two `set-server` calls.
+`--tls-ca-cert`, `--tls-pin-sha256`, or `--tls-pin-now`. To rotate a credential and remove
+a pin on an existing profile, use
+`bzr config update-server NAME --api-key-env NEW_KEY --clear tls-pin-sha256`.
 
 Agent note: prefer `--api-key-env` in local shells, CI, and agent environments. API keys passed on the command line may end up in shell history or process listings, and inline keys are stored in `config.toml`. Verify public connectivity with `bzr server info`; use `bzr whoami` only after adding credentials.
 
@@ -2431,6 +2436,55 @@ bzr config rename-server stage staging
 bzr --json config rename-server old-name new-name
 ```
 
+### `bzr config update-server <NAME>`
+
+Update an existing profile in place. Omitted fields, other profiles and the default selection
+are preserved; `set-server` continues replacing the complete entry. Missing names exit 2.
+
+Optional setters are `--url`, `--api-key`, `--api-key-env`, `--api-key-command`, `--email`,
+`--auth-method`, `--tls-insecure`, `--tls-insecure-acknowledged`, `--tls-ca-cert`,
+`--tls-pin-sha256` and `--tls-pin-now`. One new credential source replaces the old inline,
+environment, helper, keyring reference or login token without resolving or executing it.
+One new TLS mode replaces the previous mode. Repeatable `--clear FIELD` accepts
+`credentials`, `email`, `auth-method`, `tls-insecure`, `tls-insecure-acknowledged`,
+`tls-ca-cert` and `tls-pin-sha256`. Clearing credentials only removes local values/references:
+it neither deletes a keychain secret nor revokes a remote token. Empty requests, unknown clears,
+multiple sources, and setting/clearing the same field are rejected.
+
+Successful JSON and NDJSON results omit the optional `url` field so an unrelated edit does not
+echo credentials stored in the URL. The saved URL is preserved; `set-server` output is unchanged.
+
+An endpoint change requires explicit credential clear/replacement and explicit clearing or
+replacement of existing TLS overrides. Only trailing-slash differences count as the same
+endpoint. Repointing invalidates discovered state, stale issuer information and insecure-warning
+acknowledgement; explicit auth/API-mode overrides remain. Clearing an auth-method override
+permits retained same-endpoint discovery to govern. Clearing insecure also clears acknowledgement;
+restating insecure on the same endpoint preserves an omitted acknowledgement. Agents must obtain
+explicit user authorization before enabling acknowledgement; warning noise is not consent.
+
+```sh
+bzr config update-server work --email alice@example.com
+bzr config update-server work --api-key-env NEW_BZR_KEY
+bzr config update-server work --clear tls-insecure-acknowledged
+bzr config update-server work --url https://new.example.com --clear credentials --clear tls-ca-cert
+bzr --dry-run --json config update-server work --email alice@example.com
+```
+
+`--dry-run` validates offline without creating a config lock or writing settings. Its shared
+`dry-run-result` has resource `server`, ids `[]`, and `changes` with `name`, sorted unique
+`updated_fields` (explicit setter names), `cleared_fields` (explicit clear names),
+`discovery_invalidated` (endpoint identity changed, even with no cache), and
+`pending_pin_capture` (`--tls-pin-now` requested). Preview lists omit values and implicit cleanup.
+Actual updates use `config-result` with action `updated`.
+
+Real `--tls-pin-now` requires interactive confirmation and refuses `--no-input`. It contacts
+only the proposed HTTPS scheme/host/port origin, without URL userinfo, path, query or fragment;
+the saved profile URL stays unchanged. The destination and fingerprint appear before consent.
+Capture/confirmation happens outside the lock; changed endpoint or TLS settings under the lock
+cause refusal with a retry remedy, while unrelated concurrent edits survive. A dry-run with
+`--tls-pin-now` validates HTTPS eligibility but previews pending intent without connecting or
+confirming; it does not validate a certificate that has not been observed.
+
 ### `bzr config show`
 
 Display the current configuration. Inline API keys and tokens appear as `***` in table,
@@ -2443,8 +2497,7 @@ header on REST and naming the configuration edit. The hint appears only for an
 explicitly header-pinned profile receiving initial HTTP 401 / Bugzilla code 102;
 it is included in the existing error message in table, JSON and NDJSON output.
 bzr does not retry or edit the profile. To migrate the existing profile, change only
-its `auth_method` from `"header"` to `"query_param"` in the named server's TOML entry and keep
-`auth_method_source = "pinned"`. This preserves its credential source and TLS settings.
+it with `bzr config update-server <NAME> --auth-method query-param`. This preserves its credential source and TLS settings.
 Fresh unpinned profiles use existing auth detection.
 
 The `Auth Source` field (`auth_method_source` in JSON) displays `pinned`, `detected`, or
@@ -3104,7 +3157,7 @@ Every pretty `--json` response is wrapped in a stable envelope:
 
 ```json
 {
-  "schema_version": "4.0.6",
+  "schema_version": "4.0.7",
   "data": <the command's payload>
 }
 ```
@@ -3122,7 +3175,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.6",
+  "schema_version": "4.0.7",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",

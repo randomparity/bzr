@@ -471,3 +471,27 @@ fn server_url_shared_display_preserves_diagnostic_facade() {
         assert_eq!(crate::http::safe_url(&url).as_str(), display);
     }
 }
+
+#[test]
+fn certificate_probe_origin_strips_non_origin_components() {
+    for (input, expected) in [
+        (
+            "https://user:synthetic@example.test:8443/team?key=synthetic#section",
+            "https://example.test:8443",
+        ),
+        ("https://[::1]:8443/team", "https://[::1]:8443"),
+        ("https://EXAMPLE.test:443/path", "https://example.test"),
+    ] {
+        assert_eq!(super::certificate_probe_origin(input).unwrap(), expected);
+    }
+    for input in [
+        "http://example.test",
+        "not a URL",
+        "file:///synthetic",
+        "https://",
+    ] {
+        let error = super::certificate_probe_origin(input).unwrap_err();
+        assert_eq!(error.exit_code(), 7);
+        assert!(!error.to_string().contains(input));
+    }
+}

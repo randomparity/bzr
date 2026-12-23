@@ -198,3 +198,13 @@ expanded by this visitor:
 
 This gate does not merge hostname selection, lexical endpoint equality, tuple-origin
 redirect authorization or the stricter raw-URL credential command-cache identity.
+
+`server_url::certificate_probe_origin` serves `config update-server --tls-pin-now`
+(ADR0238/D221). It validates HTTPS with a host and serializes the proposed URL's
+scheme/host/port origin using the URL library. The capture receives no userinfo,
+installation path, query or fragment. The saved named-profile spelling and existing
+`set-server` behavior stay unchanged; endpoint equality remains independently lexical.
+
+The update preview's two `join(", ")` calls render validated explicit CLI field
+names, rather than request destinations. Their exact source sites are classified
+as non-URL rendering in the registry; the checker itself is unchanged.

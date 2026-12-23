@@ -1,8 +1,8 @@
 //! Configuration management commands.
 //!
-//! Config operations are pure local file I/O — no network client or auth
-//! detection needed. The function is async for signature consistency with
-//! sibling command modules.
+//! Most config operations use local file I/O; explicit certificate capture probes HTTPS.
+//! Runtime authentication discovery is not required here. The async entry point also
+//! matches sibling command modules.
 
 use crate::cli::ConfigAction;
 use crate::commands::runtime::invocation::CommandContext;
@@ -17,7 +17,12 @@ mod rename;
 mod set_default;
 mod set_server;
 mod show;
+mod update_server;
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "flat exhaustive action mapping; behavior lives in leaf handlers"
+)]
 pub(crate) async fn execute(
     action: &ConfigAction,
     ctx: &CommandContext,
@@ -57,6 +62,42 @@ pub(crate) async fn execute(
                     tls_pin_sha256: tls_pin_sha256.as_deref(),
                     tls_pin_now: *tls_pin_now,
                     tls_pin_clear: *tls_pin_clear,
+                },
+                ctx,
+                w,
+            )
+            .await
+        }
+        ConfigAction::UpdateServer {
+            name,
+            url,
+            api_key,
+            api_key_env,
+            api_key_command,
+            email,
+            auth_method,
+            tls_insecure,
+            tls_insecure_acknowledged,
+            tls_ca_cert,
+            tls_pin_sha256,
+            tls_pin_now,
+            clear,
+        } => {
+            update_server::handle(
+                &update_server::UpdateServerArgs {
+                    name,
+                    url: url.as_deref(),
+                    api_key: api_key.as_deref(),
+                    api_key_env: api_key_env.as_deref(),
+                    api_key_command: api_key_command.as_deref(),
+                    email: email.as_deref(),
+                    auth_method: *auth_method,
+                    tls_insecure: *tls_insecure,
+                    tls_insecure_acknowledged: *tls_insecure_acknowledged,
+                    tls_ca_cert: tls_ca_cert.as_deref(),
+                    tls_pin_sha256: tls_pin_sha256.as_deref(),
+                    tls_pin_now: *tls_pin_now,
+                    clear,
                 },
                 ctx,
                 w,

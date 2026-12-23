@@ -613,3 +613,63 @@ fn cli_alias_constraints_key_sources() {
         }
     }
 }
+
+#[test]
+fn update_server_accepts_partial_fields_and_repeated_clears() {
+    let parsed = Cli::try_parse_from([
+        "bzr",
+        "config",
+        "update-server",
+        "test",
+        "--email",
+        "new@example.test",
+        "--clear",
+        "credentials",
+        "--clear",
+        "tls-insecure-acknowledged",
+    ]);
+    assert!(parsed.is_ok(), "partial update grammar must parse");
+}
+
+#[test]
+fn update_server_pin_preview_accepts_no_input_without_url() {
+    assert!(Cli::try_parse_from([
+        "bzr",
+        "--no-input",
+        "--dry-run",
+        "config",
+        "update-server",
+        "test",
+        "--tls-pin-now",
+    ])
+    .is_ok());
+}
+
+#[test]
+fn update_server_rejects_multiple_new_credentials_and_tls_modes() {
+    for flags in [
+        ["--api-key", "synthetic", "--api-key-env", "SYNTHETIC_KEY"],
+        ["--tls-ca-cert", "ca.pem", "--tls-pin-sha256", "synthetic"],
+    ] {
+        let args = ["bzr", "config", "update-server", "test"];
+        let error = Cli::try_parse_from(args.into_iter().chain(flags))
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
+    }
+}
+
+#[test]
+fn update_server_rejects_unknown_clear_names() {
+    let error = Cli::try_parse_from([
+        "bzr",
+        "config",
+        "update-server",
+        "test",
+        "--clear",
+        "api_key",
+    ])
+    .err()
+    .unwrap();
+    assert_eq!(error.kind(), ErrorKind::InvalidValue);
+}
