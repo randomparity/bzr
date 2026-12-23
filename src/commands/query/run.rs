@@ -86,7 +86,6 @@ pub(super) async fn handle(
             columns,
             count: *count,
             paginate: *paginate,
-            offset: *offset,
             field_preflight: FieldPreflight::Validate,
             save: None,
         },

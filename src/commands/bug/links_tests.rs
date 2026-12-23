@@ -337,3 +337,58 @@ async fn links_no_relations_table_prints_message() {
     assert!(result.is_ok(), "{:?}", result.err());
     assert!(out.contains("No related bugs for #5."), "{out}");
 }
+
+#[tokio::test]
+async fn links_metadata_reports_empty_and_cap_without_cursor() {
+    use crate::types::bug::LINKS_MAX_NODES;
+    for count in [0, LINKS_MAX_NODES, LINKS_MAX_NODES + 1] {
+        for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+            let (mock, _tmp, config_path) = setup_isolated_env().await;
+            let neighbors: Vec<_> = (2..count + 2).collect();
+            mount_root(
+                &mock,
+                1,
+                &serde_json::json!({"id":1,"depends_on":neighbors}),
+            )
+            .await;
+            let nodes: Vec<_> = neighbors
+                .iter()
+                .map(|id| serde_json::json!({"id":id}))
+                .collect();
+            Mock::given(method("GET"))
+                .and(path("/rest/bug"))
+                .respond_with(node_body(&serde_json::json!(nodes)))
+                .mount(&mock)
+                .await;
+            let (out, err, result) =
+                run(&links_action(1, false, 1, None), format, &config_path).await;
+            result.unwrap();
+            let truncated = count > LINKS_MAX_NODES;
+            if format == OutputFormat::Json {
+                let value: Value = serde_json::from_str(&out).unwrap();
+                assert_eq!(
+                    value["meta"],
+                    serde_json::json!({"truncated":truncated,"limit":LINKS_MAX_NODES})
+                );
+                assert_eq!(
+                    value["data"].as_array().unwrap().len(),
+                    count.min(LINKS_MAX_NODES)
+                );
+            } else if truncated {
+                assert_eq!(out.lines().count(), LINKS_MAX_NODES);
+                let event: Value = serde_json::from_str(&err).unwrap();
+                assert_eq!(
+                    event,
+                    serde_json::json!({"event":"truncated","truncated":true,"limit":LINKS_MAX_NODES})
+                );
+                for line in out.lines() {
+                    let row: Value = serde_json::from_str(line).unwrap();
+                    assert!(row.get("id").is_some() && row.get("meta").is_none());
+                }
+            } else {
+                assert_eq!(out.lines().count(), count);
+                assert!(err.is_empty());
+            }
+        }
+    }
+}

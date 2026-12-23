@@ -34,21 +34,32 @@ pub(super) fn render_flags_inline(flags: &[Flag]) -> String {
 }
 
 /// The top-level `--json` envelope: a stable `schema_version` plus the
-/// command's `data` payload. Borrows the payload so no clone is needed; field
+/// command's `data` payload and optional result metadata. Borrows both; field
 /// order (`schema_version` first) is preserved by the derive.
 #[derive(Serialize)]
-struct JsonEnvelope<'a, T: Serialize + ?Sized> {
+struct JsonEnvelope<'a, T: Serialize + ?Sized, M: Serialize + ?Sized> {
     schema_version: &'static str,
     data: &'a T,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    meta: Option<&'a M>,
 }
 
 /// Write pretty `--json` output, wrapping the payload in the versioned
 /// envelope. This is the single seam for the `schema_version` contract on the
 /// success path; `--output ndjson` (see [`write_ndjson`]) stays bare.
 pub(super) fn write_json<W: Write + ?Sized>(value: &(impl Serialize + ?Sized), out: &mut W) {
+    write_json_with_metadata(value, None::<&()>, out);
+}
+
+pub(super) fn write_json_with_metadata<W: Write + ?Sized, M: Serialize + ?Sized>(
+    value: &(impl Serialize + ?Sized),
+    meta: Option<&M>,
+    out: &mut W,
+) {
     let envelope = JsonEnvelope {
         schema_version: crate::output::SCHEMA_VERSION,
         data: value,
+        meta,
     };
     let json = serde_json::to_string_pretty(&envelope).expect("serializable to JSON");
     let escaped = escape_json_bidi_if_needed(&json);

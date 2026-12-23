@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::cli::LinksArgs;
 use crate::client::BugzillaClient;
 use crate::error::Result;
+use crate::output::pagination::ResultMetadata;
 use crate::output::resources::bug::write_bug_links;
 use crate::output::writers::Writers;
 use crate::types::bug::{BugLink, BugLinksNode, LinkRelation, LINKS_MAX_NODES};
@@ -82,13 +83,19 @@ pub(super) async fn handle(
         }
     }
 
-    if truncated {
+    let metadata = ResultMetadata::Links {
+        truncated,
+        limit: LINKS_MAX_NODES,
+    };
+    if truncated && format == OutputFormat::Ndjson {
+        crate::output::progress::truncated_event(&metadata, w.err);
+    } else if truncated {
         let _ = writeln!(
             w.err,
             "stopped at LINKS_MAX_NODES ({LINKS_MAX_NODES}) related bugs; results may be incomplete"
         );
     }
-    write_bug_links(&results, format, w.table_width(), w.out);
+    write_bug_links(&results, &metadata, format, w.table_width(), w.out);
     if results.is_empty() && matches!(format, OutputFormat::Table) {
         let _ = writeln!(w.out, "No related bugs for #{id}.");
     }

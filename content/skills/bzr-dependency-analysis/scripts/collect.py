@@ -372,13 +372,13 @@ class CommandRunner:
         self.preflighted_servers = set()
 
     def preflight(self, server, argv):
-        data, resource_error = self.run_json(argv)
+        data, resource_error = self.run_json(argv, search_metadata=True)
         if resource_error is not None:
             raise FatalCollection("collection-unclassified", resource_error)
         validate_id_page(data)
         self.preflighted_servers.add(server)
 
-    def run_json(self, argv, resource_server=None):
+    def run_json(self, argv, resource_server=None, *, search_metadata=False):
         try:
             child_environment = os.environ.copy()
             child_environment["RUST_LOG"] = "off"
@@ -394,7 +394,11 @@ class CommandRunner:
             raise FatalCollection("collection-transport", "transport")
         if result.returncode == 0:
             envelope = parse_json_object(result.stdout, "collection-malformed-output")
-            if set(envelope) != {"schema_version", "data"}:
+            keys = {"schema_version", "data"}
+            if search_metadata and "meta" in envelope:
+                validate_search_metadata(envelope["meta"])
+                keys.add("meta")
+            if set(envelope) != keys:
                 raise FatalCollection("collection-malformed-output", "malformed-output")
             validate_envelope_version(envelope)
             return envelope["data"], None
@@ -417,6 +421,33 @@ class CommandRunner:
         error_type = error["type"]
         limitation = FATAL_LIMITATIONS.get(error_type, "collection-unclassified")
         raise FatalCollection(limitation, error_type)
+
+
+def validate_search_metadata(meta):
+    """Validate optional search evidence without changing enumeration policy."""
+    if not isinstance(meta, dict):
+        raise FatalCollection("collection-malformed-output", "malformed-output")
+    if not {"truncated", "offset"} <= meta.keys() or not meta.keys() <= {
+        "truncated",
+        "limit",
+        "offset",
+        "next_offset",
+    }:
+        raise FatalCollection("collection-malformed-output", "malformed-output")
+    if type(meta["truncated"]) is not bool:
+        raise FatalCollection("collection-malformed-output", "malformed-output")
+    for name in ("limit", "offset", "next_offset"):
+        if name in meta and (
+            type(meta[name]) is not int or not 0 <= meta[name] <= 2**32 - 1
+        ):
+            raise FatalCollection("collection-malformed-output", "malformed-output")
+    if meta["truncated"]:
+        if not {"limit", "next_offset"} <= meta.keys() or meta["limit"] == 0:
+            raise FatalCollection("collection-malformed-output", "malformed-output")
+        if meta["next_offset"] != meta["offset"] + meta["limit"]:
+            raise FatalCollection("collection-malformed-output", "malformed-output")
+    elif "next_offset" in meta:
+        raise FatalCollection("collection-malformed-output", "malformed-output")
 
 
 def parse_json_object(text, limitation):
@@ -542,7 +573,7 @@ class Collector:
         while len(collected) < ceiling:
             limit = ceiling - len(collected)
             argv = list_scope_argv(scope, limit, offset)
-            data, resource_error = self.runner.run_json(argv)
+            data, resource_error = self.runner.run_json(argv, search_metadata=True)
             if resource_error is not None:
                 raise FatalCollection("collection-unclassified", resource_error)
             page = validate_id_page(data)

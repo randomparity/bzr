@@ -812,3 +812,98 @@ async fn list_paginate_with_progress_emits_page_then_terminal_done() {
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(io.out_str());
     assert_eq!(parsed.as_array().unwrap().len(), 3);
 }
+
+#[tokio::test]
+async fn list_metadata_reports_observed_windows() {
+    for (limit, offset, ids, truncated) in [
+        (2, None, vec![1], false),
+        (2, Some(10), vec![1, 2, 3], true),
+        (2, Some(10), vec![], false),
+        (0, None, vec![1, 2, 3], false),
+    ] {
+        let (mock, _tmp, config_path) = setup_isolated_env().await;
+        let bugs: Vec<_> = ids.iter().map(|id| serde_json::json!({"id": id})).collect();
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs": bugs})),
+            )
+            .mount(&mock)
+            .await;
+        let mut io = crate::test_helpers::CapturedIo::new();
+        crate::commands::bug::execute(
+            &list_action_paged(limit, offset, false),
+            &crate::commands::runtime::invocation::CommandContext::new(
+                None,
+                OutputFormat::Json,
+                None,
+            )
+            .with_config_path_override(Some(config_path)),
+            &mut io.writers(),
+        )
+        .await
+        .unwrap();
+        let value: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
+        let meta = &value["meta"];
+        assert_eq!(meta["truncated"], truncated);
+        assert_eq!(meta["limit"], limit);
+        assert_eq!(meta["offset"], offset.unwrap_or(0));
+        if truncated {
+            assert_eq!(meta["next_offset"], offset.unwrap_or(0) + limit);
+        } else {
+            assert!(meta.get("next_offset").is_none());
+        }
+        assert_eq!(
+            value["data"].as_array().unwrap().len(),
+            ids.len().min(if limit == 0 {
+                usize::MAX
+            } else {
+                limit as usize
+            })
+        );
+    }
+}
+
+#[tokio::test]
+async fn list_metadata_ndjson_notice_is_automatic_and_rows_stay_bare() {
+    for truncated in [false, true] {
+        let (mock, _tmp, config_path) = setup_isolated_env().await;
+        let bugs = if truncated {
+            serde_json::json!([{"id":1},{"id":2}])
+        } else {
+            serde_json::json!([{"id":1}])
+        };
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs":bugs})),
+            )
+            .mount(&mock)
+            .await;
+        let mut io = crate::test_helpers::CapturedIo::new();
+        crate::commands::bug::execute(
+            &list_action_paged(1, Some(3), false),
+            &crate::commands::runtime::invocation::CommandContext::new(
+                None,
+                OutputFormat::Ndjson,
+                None,
+            )
+            .with_config_path_override(Some(config_path)),
+            &mut io.writers(),
+        )
+        .await
+        .unwrap();
+        let row: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
+        assert_eq!(row["id"], 1);
+        assert!(row.get("meta").is_none() && row.get("data").is_none());
+        if truncated {
+            let event: serde_json::Value = serde_json::from_str(io.err_str()).unwrap();
+            assert_eq!(
+                event,
+                serde_json::json!({"event":"truncated","truncated":true,"limit":1,"offset":3,"next_offset":4})
+            );
+        } else {
+            assert!(io.err_str().is_empty());
+        }
+    }
+}

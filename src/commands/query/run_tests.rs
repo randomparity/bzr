@@ -1248,3 +1248,59 @@ async fn query_run_rejects_invalid_overridden_filters_before_search() {
             .all(|request| request.url.path() != "/rest/bug"));
     }
 }
+
+#[tokio::test]
+async fn query_metadata_uses_saved_offset_and_cli_override() {
+    for override_offset in [None, Some(5), Some(0)] {
+        let (mock, _tmp, config_path) = setup_isolated_env().await;
+        update_config_at(&config_path, |config| {
+            config.queries.insert(
+                "metadata".into(),
+                crate::types::SavedQuery {
+                    limit: Some(2),
+                    raw_params: vec![("offset".into(), "10".into())],
+                    ..Default::default()
+                },
+            );
+            Ok(())
+        })
+        .unwrap();
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"bugs":[{"id":1},{"id":2},{"id":3}]})),
+            )
+            .mount(&mock)
+            .await;
+        let mut action = run_action("metadata");
+        if let QueryAction::Run(args) = &mut action {
+            args.page_args.offset = override_offset;
+        }
+        let mut io = crate::test_helpers::CapturedIo::new();
+        super::super::execute(
+            &action,
+            &crate::commands::runtime::invocation::CommandContext::new(
+                None,
+                OutputFormat::Json,
+                None,
+            )
+            .with_config_path_override(Some(config_path)),
+            &mut io.writers(),
+        )
+        .await
+        .unwrap();
+        let result: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
+        assert_eq!(
+            result["meta"],
+            serde_json::json!({"truncated":true,"limit":2,"offset":override_offset.unwrap_or(10),"next_offset":override_offset.unwrap_or(10)+2})
+        );
+        assert!(io
+            .err_str()
+            .contains("remove --offset and any saved or URL offset"));
+        if override_offset == Some(0) {
+            assert!(io.err_str().contains("Showing first 2 result(s)"));
+            assert!(io.err_str().contains("--offset 2 for the next page"));
+        }
+    }
+}

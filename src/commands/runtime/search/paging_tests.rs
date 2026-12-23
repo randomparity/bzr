@@ -391,8 +391,9 @@ fn truncation_note_table_goes_to_stdout() {
     let mut io = crate::test_helpers::CapturedIo::new();
     write_truncation_note(
         &page_of(50, true),
-        Some(50),
-        None,
+        &crate::output::pagination::ResultMetadata::Search(
+            crate::output::pagination::PageMetadata::new(true, Some(50), None),
+        ),
         OutputFormat::Table,
         &mut io.writers(),
     );
@@ -408,13 +409,20 @@ fn truncation_note_json_goes_to_stderr() {
     let mut io = crate::test_helpers::CapturedIo::new();
     write_truncation_note(
         &page_of(25, true),
-        Some(25),
-        Some(50),
+        &crate::output::pagination::ResultMetadata::Search(
+            crate::output::pagination::PageMetadata::new(true, Some(25), Some(50)),
+        ),
         OutputFormat::Json,
         &mut io.writers(),
     );
     assert!(io.out_str().is_empty(), "stdout stays clean JSON");
-    assert!(io.err_str().contains("Showing first 25"));
+    assert!(io.err_str().contains("Showing 25 result(s)"));
+    assert!(io
+        .err_str()
+        .contains("use --paginate from the start for all matches"));
+    assert!(io
+        .err_str()
+        .contains("remove --offset and any saved or URL offset"));
     assert!(
         io.err_str().contains("--offset 75"),
         "next offset = 50 + 25"
@@ -426,8 +434,9 @@ fn truncation_note_noop_when_not_truncated() {
     let mut io = crate::test_helpers::CapturedIo::new();
     write_truncation_note(
         &page_of(50, false),
-        Some(50),
-        None,
+        &crate::output::pagination::ResultMetadata::Search(
+            crate::output::pagination::PageMetadata::new(false, Some(50), None),
+        ),
         OutputFormat::Table,
         &mut io.writers(),
     );

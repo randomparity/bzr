@@ -2930,17 +2930,22 @@ async fn completion_bash_parses_and_dispatches() {
 // ── JSON envelope invariant ──────────────────────────────────────────
 
 /// Assert raw `--json` stdout is a single top-level object whose key set is
-/// exactly `{schema_version, data}` with the current `schema_version` — guards
+/// exactly the command-specific keys with the current `schema_version` — guards
 /// against a missing, doubled, or nested envelope from any command.
-fn assert_single_envelope(raw: &str) {
+fn assert_single_envelope(raw: &str, has_metadata: bool) {
     let parsed: serde_json::Value = serde_json::from_str(raw.trim()).unwrap();
     let obj = parsed.as_object().expect("not a top-level object");
+    let expected: std::collections::BTreeSet<_> = if has_metadata {
+        ["data", "meta", "schema_version"].into_iter().collect()
+    } else {
+        ["data", "schema_version"].into_iter().collect()
+    };
     assert_eq!(
         json_keys(&parsed)
             .into_iter()
             .collect::<std::collections::BTreeSet<_>>(),
-        ["data", "schema_version"].into_iter().collect(),
-        "envelope key set must be exactly {{schema_version, data}}:\n{raw}"
+        expected,
+        "unexpected envelope key set:\n{raw}"
     );
     assert_eq!(
         obj["schema_version"].as_str().unwrap(),
@@ -2982,7 +2987,7 @@ async fn json_output_carries_exactly_one_envelope() {
     ] {
         let (result, output) = dispatch_cli_with_output(Some(&config_path), &args).await;
         assert!(result.is_ok(), "{args:?} should succeed: {result:?}");
-        assert_single_envelope(&output);
+        assert_single_envelope(&output, args == ["bzr", "bug", "list"]);
     }
 }
 
@@ -3307,7 +3312,7 @@ async fn saved_search_machine_cli() {
             result.unwrap();
             assert!(err.is_empty(), "{err}");
             let data = if output == "json" {
-                assert_single_envelope(&out);
+                assert_single_envelope(&out, !count);
                 bzr::test_helpers::json_envelope_data(&out)
             } else {
                 serde_json::from_str(&out).unwrap()
@@ -3375,7 +3380,7 @@ fn web_machine_cli() {
                 }
                 let out = String::from_utf8(output.stdout).unwrap();
                 let records: Vec<serde_json::Value> = if format == "json" {
-                    assert_single_envelope(&out);
+                    assert_single_envelope(&out, false);
                     bzr::test_helpers::json_envelope_data(&out)
                         .as_array()
                         .unwrap()

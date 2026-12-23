@@ -1,7 +1,7 @@
 # bzr --json + jq recipes
 
 All read paths support `--json`. Output is wrapped in a versioned envelope —
-`{"schema_version": "4.0.9", "data": <payload>}` — so read fields under `.data`.
+`{"schema_version": "4.0.10", "data": <payload>}` — so read fields under `.data`.
 Pipe to `jq`. (`--output ndjson` records stay bare; see below.)
 
 **Pipeline trap:** every recipe below is `bzr ... | jq ...`. `$?` after a
@@ -69,6 +69,26 @@ bzr bug history 12345 --json \
 # What the server will let you do, before planning a mutation
 bzr server capabilities --json | jq '.data.status_transitions'
 ```
+
+## Observe pagination metadata
+
+Search/list/my/query-run and links JSON include `.meta.truncated` as true or false.
+For a single bounded search, `.meta.next_offset` appears only when an extra match
+was observed; `.meta.offset` is the initial effective window. Combined `bug my`
+uses `.meta.categories.assigned|created|cc` with independent cursors and no union
+cursor. `--paginate` with a positive limit exhausts matches from the effective
+initial offset. For all matches, use a saved query or URL without a retained
+nonzero offset and check `.meta.offset`. False cannot detect a server cap hiding
+the probe row. Links has a cap and flag only.
+
+```bash
+bzr bug list --product Foo --limit 50 --json | jq '{meta, ids: [.data[].id]}'
+```
+
+Truncated NDJSON results automatically emit one `event: truncated` object on stderr,
+without requiring `--progress`. Keep stderr separate from bare stdout records.
+After a binary upgrade, reinstall existing dependency-analysis skills with the same
+`bzr skills install` agent and scope options to refresh the embedded collector.
 
 ## Streaming with `--output ndjson`
 

@@ -96,3 +96,62 @@ async fn saved_query_confirmation_policy() {
         assert!(out.is_empty());
     }
 }
+
+#[tokio::test]
+async fn failed_save_has_no_done_after_successful_paginated_fetch() {
+    use super::{execute, FieldPreflight, SearchColumns, SearchExecutionPlan};
+    use crate::commands::runtime::invocation::CommandContext;
+    use crate::types::{ProgressFormat, SearchParams};
+    use wiremock::matchers::query_param;
+    let (mock, tmp, _config_path) = setup_isolated_env().await;
+    let bad_path = tmp.path().join("directory");
+    std::fs::create_dir(&bad_path).unwrap();
+    for (offset, bugs) in [
+        ("0", serde_json::json!([{"id":1}])),
+        ("1", serde_json::json!([])),
+    ] {
+        Mock::given(method("GET"))
+            .and(path("/rest/bug"))
+            .and(query_param("offset", offset))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"bugs":bugs})),
+            )
+            .mount(&mock)
+            .await;
+    }
+    let client = crate::client::test_helpers::test_client(&mock.uri());
+    let params = SearchParams {
+        limit: Some(1),
+        ..Default::default()
+    };
+    let columns = SearchColumns::from_params(&params);
+    let ctx = CommandContext::new(None, OutputFormat::Json, None)
+        .with_config_path_override(Some(bad_path))
+        .with_progress(Some(ProgressFormat::Ndjson));
+    let plan = SearchExecutionPlan {
+        client: &client,
+        params,
+        columns,
+        count: false,
+        paginate: true,
+        field_preflight: FieldPreflight::AlreadyDone,
+        save: Some(SearchSaveAction {
+            name: "failed".into(),
+            source_hostname: "127.0.0.1".into(),
+            query: SavedQuery::default(),
+        }),
+    };
+    let mut io = CapturedIo::new();
+    assert!(execute(plan, &ctx, OutputFormat::Json, &mut io.writers())
+        .await
+        .is_err());
+    let value: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
+    assert_eq!(value["data"][0]["id"], 1);
+    let events: Vec<serde_json::Value> = io
+        .err_str()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(events.len(), 2);
+    assert!(events.iter().all(|event| event["event"] == "page"));
+}
