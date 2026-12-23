@@ -253,7 +253,9 @@ pub(crate) enum ConfigAction {
         /// Dry-run previews pending capture offline. Real capture refuses --no-input.
         #[arg(long, conflicts_with_all = ["tls_insecure", "tls_ca_cert", "tls_pin_sha256"])]
         tls_pin_now: bool,
-        /// Clear one optional field (repeatable); credentials removes only local references.
+        /// Clear one optional field (repeatable).
+        /// Clearing credentials removes local credential values and references.
+        /// Keychain secrets and remote tokens remain intact.
         #[arg(long, value_name = "FIELD", value_parser = [
             "credentials", "email", "auth-method", "tls-insecure",
             "tls-insecure-acknowledged", "tls-ca-cert", "tls-pin-sha256",
