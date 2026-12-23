@@ -114,6 +114,33 @@ committed Linux guest checkout. Retain the original macOS limitation as evidence
 and verify owned checkout/root cleanup. This narrows the existing read-only
 fixture input; ADR0158's private config and writable work boundary remains intact.
 
+## Fresh auth request files
+
+The full macOS stock comparison exposed a second shared-filesystem boundary:
+a removed auth request pathname reused by the host can remain absent to the guest.
+A reduced probe reproduced a guest `FileNotFoundError` while the host could read valid
+JSON at that path. Twenty fresh-name macOS inputs and twenty reused-name Linux inputs
+passed. This establishes the observed pathname-visibility difference without claiming
+a specific filesystem cache mechanism.
+
+The operator approved “Use unique input files and verify both platforms” (D270).
+Keep the existing auth helper, request contents, adapter interface and mount. Only
+`compare/06-auth-config-tls.sh` and `pybz/container-tests.sh` change code for this
+correction. `r11_write_auth_request` creates a fresh private file for each call with
+`mktemp` under the existing exchange directory. Its operation-specific name prefix
+allows the cached-login control to reject a leftover login request. A successful
+writer transfers that one path to `r11_auth_control`, which removes it after the
+adapter attempt. A failed writer removes its acquired partial file and preserves its
+failure status. A failed removal fails an otherwise successful auth control while
+preserving an existing failure. No polling, retry, share setting or transport changes.
+
+Exercise the real helper through a mocked adapter boundary for distinct names,
+request contents, mode0600, cached-login absence and success/failure cleanup. Use a
+real container loader on both macOS and Linux to verify repeated fresh input names.
+Rerun the complete stock comparison once after the correction. A failed correction
+or need for a broader design returns to reassessment. Ordinary functional matrix
+results may be reused only after proving their source inputs and runtime unchanged.
+
 ## Failure model
 
 1. **Actors and deployments**

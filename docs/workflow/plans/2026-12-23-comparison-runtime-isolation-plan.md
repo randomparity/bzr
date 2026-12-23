@@ -7,7 +7,36 @@ boundary scopes comparison config to host CLI children. Runtime children inherit
 operator environment. Tech stack: Bash, existing Rust CLI integration wrapper, Python
 artifact staging and existing Podman/Docker fixtures; no new dependencies.
 
-Expected implementation size: 260–380 changed lines (M) — six shell files including fixture acquisition, cleanup status, partial-staging and read-only proofs
+Original implementation forecast: 260–380 changed lines (M).
+Measured completed implementation before D270: 442 changed lines across six shell files.
+The additional D270 forecast is 100–160 changed lines, giving 542–602 total. The
+original 260–380 forecast and the prior 442 measurement remain historical evidence;
+the fixed M250 denominator and 1000-line checkpoint remain unchanged.
+
+Measured at `091dccda9236a1dd494d993d5bd5b223517f6c61` against integrated base
+`271ee69f9e30582d68e813f434e3151801b516ae`, additions plus deletions are:
+
+| File | Changed lines |
+| --- | ---: |
+| `tests/functional/compare-lib.sh` | 11 |
+| `tests/functional/compare/06-auth-config-tls.sh` | 2 |
+| `tests/functional/lib.sh` | 16 |
+| `tests/functional/pybz/container-tests.sh` | 311 |
+| `tests/functional/run-compare.sh` | 10 |
+| `tools/compare-config-isolation-tests.sh` | 92 |
+| Total | 442 |
+
+The original forecast understated the required fixture proofs and movement of existing
+image checks into a bounded helper. The fixture accounts for 311 changed lines, including
+partial-staging, ownership, status and read-only checks. These changes serve the approved
+fixture source-mount and acquired-resource cleanup criteria. The independent earlier
+measurement was 434; the subsequent eight changed lines strengthen the donor-specific
+failure assertion, simplify redundant acquired-donor inspection and wrap long lines.
+The 62-line difference from the original upper forecast is reported as estimate error,
+not new scope. Per-file forecasting was not recorded, so the entire difference cannot be
+assigned to one cause. The measured 442 remains below the fixed 1000-line checkpoint.
+The D233 corrected-estimate check covered that completed range. D270 subsequently
+authorizes the bounded auth-input correction below under the newer complete charter.
 
 ## Global Constraints
 
@@ -224,6 +253,51 @@ share the config boundary; splitting them would leave a broken comparison runner
     digest-tagged sidecar image, and the tested binary. Record commit/binary identity and results. Verify
     Linux through the separately authorized guest checkout and retain its exact results;
     do not change runtime connection or path defaults to bypass this requirement.
+
+### D270 — Fresh auth inputs on the existing exchange
+
+The original full stock comparison and a private diagnostic reproduction both failed
+when the third login control reopened `r11-login.input.json` in the guest. The loader
+reported `FileNotFoundError` before API access. A reduced normal macOS bind probe
+failed on the second reused pathname although the host read valid JSON. Fresh
+macOS names passed twenty iterations; reused Linux names passed twenty iterations.
+
+Only `tests/functional/compare/06-auth-config-tls.sh` and
+`tests/functional/pybz/container-tests.sh` change code for this correction:
+
+1. Keep `r11_write_auth_request OP` and its JSON unchanged. Allocate a fresh file with
+   `mktemp "$COMPARE_EXCHANGE_DIR/r11-${operation}.input.XXXXXX"`. Verify mode0600 on
+   both platforms. Remove a partial acquired file on writer failure and preserve the
+   original status; a successful writer returns the one owned path to its caller.
+2. Keep `r11_auth_control` as the removal owner after either adapter outcome. Preserve
+   an existing failure and fail an otherwise successful control on removal error.
+   Replace the obsolete fixed-path absence check in `r11_cached_control` with a
+   check for leftover login inputs under the fixed private prefix. No retry or wait.
+3. Add focused fixtures that use the real auth helpers and mock only the adapter or
+   failing I/O boundary. Prove distinct repeated names, exact request semantics,
+   mode0600, normal and failed adapter cleanup, partial-writer cleanup and status,
+   and rejection of a leftover login request before cached authentication.
+4. Add a real loader exercise to the existing container fixture using the actual host
+   auth writer, fresh paths and repeated operations. On macOS and Linux,
+   verify every input is readable by the container, then remove it and prove absence.
+   Keep all fixture-owned setup and cleanup within the existing private work mount.
+5. Run the affected focused fixtures, full macOS and Linux container fixture suites,
+   applicable lint and the full stock comparison at the committed correction without
+   retry. The latter is the original unreduced failing command. If the correction
+   fails or requires broader design, stop for reassessment instead of adding repairs.
+6. Demonstrate ordinary matrix source inputs and runtime are unchanged before reusing
+   the three-version results at `091dccda9236a1dd494d993d5bd5b223517f6c61`. The RHBZ
+   runner does not source this stock auth phase; record applicability explicitly.
+
+**Auth input lifecycle — Mode: focused-test.** Red: the reduced macOS reused-name
+loader probe returns `FileNotFoundError` for host-valid JSON, and the full stock
+comparison fails `login-command-identity`. Green: distinct-name/cleanup fixtures,
+real repeated loads on both platforms, and the complete stock comparison pass.
+This is one additional material contract within the coupled comparison task.
+The additional 100–160 line forecast allows 24–36 lines for the helper correction,
+50–80 for focused proofs and 25–40 for real-container loading and call sites. Retain the original forecast, completed442 breakdown and
+independent434 report. Check the final actual size independently if it exceeds the
+corrected range; do not resize M250 or the 1000-line checkpoint.
 
 ### Acceptance and cleanup
 
