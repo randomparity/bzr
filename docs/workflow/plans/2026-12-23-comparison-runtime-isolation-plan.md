@@ -256,11 +256,7 @@ share the config boundary; splitting them would leave a broken comparison runner
 
 ### D270 — Fresh auth inputs on the existing exchange
 
-The original full stock comparison and a private diagnostic reproduction both failed
-when the third login control reopened `r11-login.input.json` in the guest. The loader
-reported `FileNotFoundError` before API access. A reduced normal macOS bind probe
-failed on the second reused pathname although the host read valid JSON. Fresh
-macOS names passed twenty iterations; reused Linux names passed twenty iterations.
+The observed failure and bounded probes are recorded in the spec’s Fresh auth request files section.
 
 Only `tests/functional/compare/06-auth-config-tls.sh` and
 `tests/functional/pybz/container-tests.sh` change code for this correction:
@@ -276,7 +272,9 @@ Only `tests/functional/compare/06-auth-config-tls.sh` and
 3. Add focused fixtures that use the real auth helpers and mock only the adapter or
    failing I/O boundary. Prove distinct repeated names, exact request semantics,
    mode0600, normal and failed adapter cleanup, partial-writer cleanup and status,
-   and rejection of a leftover login request before cached authentication.
+   and rejection of a leftover login request before cached authentication. Fail removal
+   after adapter success and after a distinct adapter failure: require nonzero in the
+   first case and the original status in the second. The fixture root owns residue.
 4. Add a real loader exercise to the existing container fixture using the actual host
    auth writer, fresh paths and repeated operations. On macOS and Linux,
    verify every input is readable by the container, then remove it and prove absence.
@@ -294,10 +292,9 @@ loader probe returns `FileNotFoundError` for host-valid JSON, and the full stock
 comparison fails `login-command-identity`. Green: distinct-name/cleanup fixtures,
 real repeated loads on both platforms, and the complete stock comparison pass.
 This is one additional material contract within the coupled comparison task.
-The additional 100–160 line forecast allows 24–36 lines for the helper correction,
-50–80 for focused proofs and 25–40 for real-container loading and call sites. Retain the original forecast, completed442 breakdown and
-independent434 report. Check the final actual size independently if it exceeds the
-corrected range; do not resize M250 or the 1000-line checkpoint.
+The 100–160 additional lines allow 24–36 for helper changes, 50–80 for focused proofs
+and 25–40 for real loading and calls. Preserve the historical estimates above. Check
+final actuals independently if they exceed 542–602; M250/1000 remain fixed.
 
 ### Acceptance and cleanup
 
