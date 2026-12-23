@@ -101,12 +101,21 @@ LIB
 # compare-lib.sh is sourced after lib.sh, so its stubs must follow its definitions.
 cat >>"$RUNNER/compare-lib.sh" <<'COMPARE_LIB'
 pybz_sidecar_start() {
-    [[ $BZ_VERSION != rhbz ]] || PYBZ_RUNTIME=unused-container-runtime
+    [[ ${FIXTURE_FOREIGN_SIDECAR:-0} == 0 ]] || return 1
+    PYBZ_RUNTIME=unused-container-runtime
 }
 pybz_sidecar_stop() { return "${FIXTURE_CLEANUP_FAILURE:-0}"; }
 pybz_stage_proxy() { :; }
 resource_membership_cleanup() { :; }
 COMPARE_LIB
+# Record each container stop with the runtime configuration it was given.
+cat >"$RUNNER/setup-bugzilla.sh" <<'LIFECYCLE'
+#!/bin/bash
+printf '%s %s %s\n' "$BZR_BZ_VERSION" "$1" "${XDG_CONFIG_HOME-unset}" \
+  >>"$FIXTURE_CAPTURE_DIR/lifecycle"
+exit "${FIXTURE_STOP_FAILURE:-0}"
+LIFECYCLE
+chmod +x "$RUNNER/setup-bugzilla.sh"
 # Stop after resource_init, before any comparison operation reaches a server.
 # RHBZ provenance reads container and source-control metadata before the first phase.
 mkdir -p "$FIXTURES/bin"
@@ -124,6 +133,10 @@ if [[ ${1:-} == exec && ${2:-} == -i && ${4:-} == python ]]; then
   cat >/dev/null
   version=$("$FIXTURE_CAPTURE_DIR/sidecar-bzr" --version)
   jq -nc --arg version "$version" '["version", $version]'
+  exit 0
+fi
+if [[ $1 == container && ${FIXTURE_FOREIGN_SIDECAR:-0} == 1 ]]; then
+  printf 'true\n'
   exit 0
 fi
 printf '0000000000000000000000000000000000000000\n'
@@ -356,3 +369,45 @@ PATH="$FIXTURES/bin" FIXTURE_REMOVE_FAILURE=1 \
   bash "$RUNNER/run-rhbz-compare.sh" >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
 [[ $status -eq 1 ]]
 printf 'RHBZ removal failure preserves a primary error and fails a successful run.\n'
+
+# run-compare.sh reclaims its container on every exit it owns (ADR 0246).
+expect_stock() { # LABEL STATUS STOPS [NAME=VALUE...]
+  local label=$1 expected=$2 stops=$3 status=0
+  shift 3
+  : >"$FIXTURE_CAPTURE_DIR/lifecycle"
+  env PATH="$FIXTURES/bin" XDG_CONFIG_HOME="$FIXTURES/caller-xdg" \
+    BZR_CONFIG="$CALLER_CONFIG" BZR_COMPARE_BIN="$BZR_BIN" BZR_FUNC_PORT=1234 \
+    BZR_BZ_VERSION=bz53 "$@" \
+    bash "$RUNNER/run-compare.sh" >"$FIXTURES/out" 2>"$FIXTURES/err" || status=$?
+  if [[ $stops == 1 ]]; then
+    printf 'bz53 stop %s\n' "$FIXTURES/caller-xdg" >"$FIXTURES/expected-lifecycle"
+  else
+    : >"$FIXTURES/expected-lifecycle"
+  fi
+  if [[ $status != "$expected" ]] ||
+    ! cmp "$FIXTURES/expected-lifecycle" "$FIXTURE_CAPTURE_DIR/lifecycle"; then
+    printf 'container reclaim: %s: expected status %s, got %s\n' "$label" "$expected" "$status" >&2
+    cat "$FIXTURES/out" "$FIXTURES/err" >&2
+    exit 1
+  fi
+}
+mkdir "$FIXTURES/caller-xdg" "$FIXTURES/caller-directory"
+expect_stock 'passing run' 0 1
+expect_stock 'kept container' 0 0 BZR_FUNC_KEEP=1
+expect_stock 'missing executable' 1 1 BZR_COMPARE_BIN=missing-comparison-executable \
+  COMPARE_ROOT="$FIXTURES/caller-directory" _compare_private_stage="$FIXTURES/caller-directory"
+[[ -d $FIXTURES/caller-directory ]] || {
+  echo 'an early exit deleted a directory named by the caller' >&2
+  exit 1
+}
+expect_stock 'missing executable, kept container' 1 0 \
+  BZR_COMPARE_BIN=missing-comparison-executable BZR_FUNC_KEEP=1
+expect_stock 'another comparison is active' 1 0 FIXTURE_FOREIGN_SIDECAR=1
+expect_stock 'refused stop fails a passing run' 1 1 FIXTURE_STOP_FAILURE=7
+expect_stock 'sidecar cleanup failure still stops the container' 1 1 FIXTURE_CLEANUP_FAILURE=1
+cp "$RUNNER/compare/00-products.sh" "$FIXTURES/passing-phase"
+printf 'exit 42\n' >"$RUNNER/compare/00-products.sh"
+expect_stock 'failing run' 42 1
+expect_stock 'refused stop keeps the first failure' 42 1 FIXTURE_STOP_FAILURE=7
+cp "$FIXTURES/passing-phase" "$RUNNER/compare/00-products.sh"
+printf 'Stock comparison reclaims its container after success and failure.\n'
