@@ -234,6 +234,7 @@ check-shell: ## Lint shell scripts and run script self-tests
 	bash tools/functional-fixture-temp-tests.sh
 	bash tools/functional-runtime-env-tests.sh
 	bash tools/functional-phase-tests.sh
+	bash tools/functional-reclaim-tests.sh
 	bash tools/record-demo-tests.sh
 	@command -v shellcheck >/dev/null || { echo "ERROR: shellcheck is required for this guard"; echo "  Install: brew install shellcheck  |  apt-get install shellcheck"; exit 1; }
 	@command -v shfmt >/dev/null || { echo "ERROR: shfmt is required for this guard"; echo "  Install: brew install shfmt  |  https://github.com/mvdan/sh/releases"; exit 1; }
@@ -340,7 +341,7 @@ override BZR_COMPARE_BIN := $(value BZR_COMPARE_BIN)
 endif
 functional-compare functional-compare-all functional-compare-rhbz: export \
   BZR_COMPARE_BIN := $(BZR_COMPARE_BIN)
-functional-compare: $(if $(BZR_COMPARE_BIN),,release) ## Compare bzr and python-bugzilla (recreates the container)
+functional-compare: $(if $(BZR_COMPARE_BIN),,release) ## Compare bzr and python-bugzilla (recreates the container and removes it afterwards)
 	bash tests/functional/compare-executable.sh
 	tests/functional/setup-bugzilla.sh reset
 	tests/functional/run-compare.sh

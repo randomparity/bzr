@@ -109,7 +109,7 @@ run_case case-neighbor 0
 scan_functions="$workspace/checkout/tests/functional/scan-functions.sh"
 awk '
   $0 == "case \"${1:-}\" in" { exit }
-  /^    while / { print "    ulimit -n 3" }
+  /^    while \[\[ -n \$names \]\]/ { print "    ulimit -n 3" }
   { print }
 ' "$workspace/checkout/tests/functional/setup-bugzilla.sh" >"$scan_functions"
 [[ $(grep -c 'ulimit -n 3' "$scan_functions") == 1 ]] || exit 1

@@ -105,6 +105,43 @@ container_exists() {
     return $?
 }
 
+image_field() {
+    $CONTAINER_RT image inspect --format "$1" "$2" 2>/dev/null
+}
+
+# Untagged, and no other image was built on it. Podman's `image rm` does not check
+# the second part: it would delete a build-cache layer that other images share.
+image_is_dangling() {
+    local dangling
+    dangling=$($CONTAINER_RT images --all --quiet --no-trunc --filter dangling=true) || return 1
+    [[ $dangling == *"$1"* ]]
+}
+
+# A rebuild moves IMAGE_NAME off the image it replaces. Remove that image unless
+# something still uses it, and never fail the build over it (ADR 0246).
+reclaim_replaced_image() {
+    local replaced="$1" layer parent
+    # BZR_FUNC_IMAGE can name an image that this harness did not build.
+    [[ -n $replaced && $IMAGE_NAME == localhost/bzr-func-* ]] || return 0
+    [[ $(image_field '{{.Id}}' "$IMAGE_NAME") != "$replaced" ]] || return 0
+    image_is_dangling "$replaced" || return 0
+    layer=$(image_field '{{.Parent}}' "$replaced") || layer=""
+    if ! $CONTAINER_RT image rm --no-prune "$replaced" >/dev/null; then
+        echo "WARNING: [$BZ_VERSION] could not remove the replaced image; once nothing" \
+            "uses it, run: ${CONTAINER_RT} image rm ${replaced}" >&2
+        return 0
+    fi
+    # Remove the build layers that only it used. The runtime's own pruning would
+    # also take an untagged base image, which has no parent and is not ours.
+    while [[ -n $layer ]] && image_is_dangling "$layer"; do
+        parent=$(image_field '{{.Parent}}' "$layer") || parent=""
+        [[ -n $parent ]] || break
+        $CONTAINER_RT image rm --no-prune "$layer" >/dev/null 2>&1 || break
+        layer=$parent
+    done
+    return 0
+}
+
 # ── Subcommands ──────────────────────────────────────────────────────
 
 cmd_build() {
@@ -114,12 +151,15 @@ cmd_build() {
         err "Containerfile not found: $containerfile"
         exit 1
     fi
+    local replaced
+    replaced=$(image_field '{{.Id}}' "$IMAGE_NAME") || replaced=""
     log "Building image ${IMAGE_NAME}..."
     $CONTAINER_RT build \
         -t "$IMAGE_NAME" \
         -f "$containerfile" \
         "$context"
     log "Image built successfully."
+    reclaim_replaced_image "$replaced"
     return 0
 }
 
