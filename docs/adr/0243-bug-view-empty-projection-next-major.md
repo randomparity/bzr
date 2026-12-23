@@ -16,8 +16,9 @@ warns on stderr, returns an empty object in `data`, and exits 0.
 ## Decision
 
 In the next major release, `bug view` will reject a `--fields` include list
-containing only unknown field names with input-validation exit 7, aligning that
-case with the list-style bug commands and ADR 0010's validation contract.
+containing only unknown field names with input-validation exit 7 when projecting
+bug records, aligning that case with the list-style bug commands and ADR 0010's
+validation contract. The `--web` path continues to ignore field selection.
 The runtime change belongs to the next-major maintainers; this documentation
 change leaves current behavior intact.
 
