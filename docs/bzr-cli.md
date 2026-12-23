@@ -299,7 +299,8 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── list --product <P> [--fields <F>] [--exclude-fields <F>]
 │   ├── view <PRODUCT> <COMPONENT> [--fields <F>] [--exclude-fields <F>]
 │   ├── create [--from-json <PATH>] [--product <P>] [--name <N>] [--description <D>] [--default-assignee <E>]
-│   └── update --product <P> --component <C> [--description <D>] [--default-assignee <E>] [--is-active <BOOL>]
+│   └── update [--from-json <PATH>] [--product <P>] [--component <C>]
+│              [--description <D>] [--default-assignee <E>] [--is-active <BOOL>]
 ├── config
 │   ├── import-bugzillarc [--path <FILE>]
 │   ├── update-server <NAME> [--url <URL>] [--email <EMAIL>] [--auth-method <METHOD>]
@@ -778,11 +779,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.7` envelope contains a closed result object:
+Under `--json`, the usual `4.0.8` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.7",
+  "schema_version": "4.0.8",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -2214,12 +2215,24 @@ bzr component update --product Fedora --component kernel \
   --description "Kernel team component" --is-active true
 bzr --dry-run component update --product Fedora --component kernel \
   --default-assignee maintainer@example.com
+bzr component update --from-json update.json --is-active false
+printf '%s\n' '{"product":"Fedora","component":"kernel","is_active":false}' |
+  bzr --dry-run component update --from-json -
 ```
+
+Product and component may each come from CLI or JSON. If a target appears in
+both sources, its values must agree. Missing or blank merged targets and target
+conflicts fail before connection. Explicit editable CLI values override JSON,
+including `--is-active false`; omitted or null editable fields preserve the
+server's values. At least one editable value is required after merging.
+Dry-run uses identical input validation and does not connect to the server.
+Inspect the input schema with `bzr schema component-update-input`.
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `--product <P>` | Yes | Product containing the component |
-| `--component <C>` | Yes | Current component name |
+| `--from-json <PATH>` | No | Read one JSON object (`-` reads stdin) |
+| `--product <P>` | Unless supplied in JSON | Product containing the component |
+| `--component <C>` | Unless supplied in JSON | Current component name |
 | `--description <D>` | One mutable field | New description |
 | `--default-assignee <E>` | One mutable field | New default assignee |
 | `--is-active <BOOL>` | One mutable field | New active state |
@@ -3101,7 +3114,7 @@ mutation/result envelopes `action-result`, `batch-result`,
 `external-bug-result`, `component-update-result`, `component-update-dry-run-result`,
 `error` and the structured input contracts
 `bug-create-input`, `bug-update-input`, `product-create-input`,
-`product-update-input`, `component-create-input`,
+`product-update-input`, `component-create-input`, `component-update-input`,
 `user-create-input`, `user-update-input`, `group-create-input`,
 `group-update-input`.
 
@@ -3157,7 +3170,7 @@ Every pretty `--json` response is wrapped in a stable envelope:
 
 ```json
 {
-  "schema_version": "4.0.7",
+  "schema_version": "4.0.8",
   "data": <the command's payload>
 }
 ```
@@ -3175,7 +3188,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.7",
+  "schema_version": "4.0.8",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",

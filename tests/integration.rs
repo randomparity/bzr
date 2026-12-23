@@ -4458,3 +4458,99 @@ async fn validation_field_review_real_comment_file_sources() {
 
 #[path = "integration/bug_input_sources.rs"]
 mod bug_input_sources;
+
+fn component_update_json_process(
+    config: &std::path::Path,
+    source: &str,
+    input: &str,
+    extra: &[&str],
+) -> std::process::Output {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bzr"))
+        .arg("--config")
+        .arg(config)
+        .args([
+            "--json",
+            "--dry-run",
+            "component",
+            "update",
+            "--from-json",
+            source,
+            "--is-active",
+            "false",
+        ])
+        .args(extra)
+        .env_remove("BZR_CONFIG")
+        .env_remove("BZR_SERVER")
+        .env_remove("BZR_OUTPUT")
+        .env_remove("BZR_NO_INPUT")
+        .env_remove("BZR_TIMEOUT")
+        .env("RUST_LOG", "off")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let written = if source == "-" {
+        stdin.write_all(input.as_bytes())
+    } else {
+        Ok(())
+    };
+    drop(stdin);
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        written.is_ok(),
+        "{written:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output
+}
+
+#[test]
+fn component_update_json_cli_file_and_stdin_contracts() {
+    let (tmp, config) = setup_empty_isolated_env();
+    let file = tmp.path().join("input.json");
+    let json = r#"{"product":"P","component":"C","is_active":true}"#;
+    for from_file in [true, false] {
+        for (input, flags, code) in [
+            (json, Vec::new(), 0),
+            (json, vec!["--product", "P", "--component", "C"], 0),
+            (json, vec!["--component", "other"], 7),
+            ("{", Vec::new(), 7),
+        ] {
+            std::fs::write(&file, input).unwrap();
+            let source = if from_file {
+                file.to_str().unwrap()
+            } else {
+                "-"
+            };
+            let output = component_update_json_process(&config, source, input, &flags);
+            assert_eq!(
+                output.status.code(),
+                Some(code),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            if code == 0 {
+                let data = bzr::test_helpers::json_envelope_data(
+                    std::str::from_utf8(&output.stdout).unwrap(),
+                );
+                assert_eq!(data["product"], "P");
+                assert_eq!(data["component"], "C");
+                assert_eq!(
+                    data["changes"],
+                    serde_json::json!({
+                        "description":null,"default_assignee":null,"is_active":false
+                    })
+                );
+            } else {
+                let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+                assert_eq!(error["error"]["type"], "input");
+                assert!(output.stdout.is_empty());
+            }
+        }
+    }
+}

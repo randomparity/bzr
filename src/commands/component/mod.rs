@@ -41,6 +41,7 @@ pub(crate) async fn execute(
             create::handle(&args, ctx, w).await
         }
         ComponentAction::Update {
+            from_json,
             product,
             component,
             description,
@@ -48,8 +49,9 @@ pub(crate) async fn execute(
             is_active,
         } => {
             let args = update::UpdateArgs {
-                product,
-                component,
+                from_json: from_json.as_deref(),
+                product: product.as_deref(),
+                component: component.as_deref(),
                 description: description.as_deref(),
                 default_assignee: default_assignee.as_deref(),
                 is_active: *is_active,

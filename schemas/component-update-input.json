@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/component-update-input.json",
+  "title": "ComponentUpdateInput",
+  "description": "Object payload for component update --from-json. Product and component may come from CLI or JSON; repeated targets must agree. CLI editable fields override JSON. This schema describes payload shape; targets and a mutable field are required after merging.",
+  "type": "object",
+  "properties": {
+    "product": {"type": ["string", "null"]},
+    "component": {"type": ["string", "null"]},
+    "description": {"type": ["string", "null"]},
+    "default_assignee": {"type": ["string", "null"]},
+    "is_active": {"type": ["boolean", "null"]}
+  },
+  "required": [],
+  "additionalProperties": false
+}

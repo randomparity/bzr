@@ -140,18 +140,41 @@ fn parse_component_update_binds_rhbz_target_and_changes() {
         "false",
     ]) {
         ComponentAction::Update {
+            from_json,
             product,
             component,
             description,
             default_assignee,
             is_active,
         } => {
-            assert_eq!(product, "MyApp");
-            assert_eq!(component, "Backend");
+            assert!(from_json.is_none());
+            assert_eq!(product.as_deref(), Some("MyApp"));
+            assert_eq!(component.as_deref(), Some("Backend"));
             assert_eq!(description.as_deref(), Some("updated"));
             assert!(default_assignee.is_none());
             assert_eq!(is_active, Some(false));
         }
         _ => panic!("expected Update"),
     }
+}
+
+#[test]
+fn parse_component_update_from_json_relaxes_targets() {
+    assert!(Cli::try_parse_from(["bzr", "component", "update", "--from-json", "-"]).is_ok());
+}
+
+#[test]
+fn parse_component_update_requires_targets_without_json() {
+    assert_eq!(
+        parse_error_kind(&[
+            "bzr",
+            "component",
+            "update",
+            "--product",
+            "P",
+            "--is-active",
+            "false"
+        ]),
+        ErrorKind::MissingRequiredArgument
+    );
 }

@@ -104,14 +104,21 @@ pub(crate) enum ComponentAction {
     ///     --description "Updated backend services"
     ///   bzr component update --product MyApp --component Backend \
     ///     --is-active false
+    ///   bzr component update --from-json update.json --is-active false
+    ///
+    /// Product and component may come from flags or JSON; repeated targets
+    /// must agree. Explicit editable flags override JSON, including false.
     #[command(verbatim_doc_comment)]
     Update {
+        /// Read component fields from a JSON object (`-` reads stdin)
+        #[arg(long, value_name = "PATH")]
+        from_json: Option<String>,
         /// Product containing the component
-        #[arg(long)]
-        product: String,
+        #[arg(long, required_unless_present = "from_json")]
+        product: Option<String>,
         /// Current component name
-        #[arg(long)]
-        component: String,
+        #[arg(long, required_unless_present = "from_json")]
+        component: Option<String>,
         /// New component description
         #[arg(long)]
         description: Option<String>,

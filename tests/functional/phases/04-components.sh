@@ -62,7 +62,67 @@ if assert_success; then
     if assert_json '.name' "$_CJ_NAME"; then test_pass; fi
 fi
 
+write_json_fixture "$_CJSON_DIR/update.json" \
+  '{"product":"FuncTestProd","component":"Backend","is_active":true}'
+
+test_begin "component-update-json-public-dry-run" "JSON targets agree; CLI false wins"
+run_bzr --server public --dry-run component update --from-json "$_CJSON_DIR/update.json" \
+  --product FuncTestProd --component Backend --is-active false
+if assert_success && assert_json '.product' "FuncTestProd" &&
+  assert_json '.component' "Backend" &&
+  assert_json '.changes == {description:null, default_assignee:null, is_active:false}' true; then
+  test_pass
+fi
+
+test_begin "component-update-json-stdin-targets" "component JSON stdin permits mixed target sources"
+run_bzr --server public --dry-run component update --from-json - --product FuncTestProd <<'JSON'
+{"component":"Backend","description":"stdin description"}
+JSON
+if assert_success && assert_json '.product' "FuncTestProd" &&
+  assert_json '.component' "Backend" &&
+  assert_json '.changes == {
+    description:"stdin description", default_assignee:null, is_active:null
+  }' true; then
+  test_pass
+fi
+
+test_begin "component-update-json-product-conflict" "component JSON product conflict exits 7"
+run_bzr --server public --dry-run component update --from-json "$_CJSON_DIR/update.json" \
+  --product Other
+if assert_exit_code 7 && assert_stderr_contains "--product conflicts"; then test_pass; fi
+
+test_begin "component-update-json-component-conflict" "component JSON component conflict exits 7"
+run_bzr --server public --dry-run component update --from-json "$_CJSON_DIR/update.json" \
+  --component Other
+if assert_exit_code 7 && assert_stderr_contains "--component conflicts"; then test_pass; fi
+
+test_begin "component-update-json-invalid-inputs" "component JSON rejects bad inputs"
+_CJSON_INVALID_OK=1
+for _CJSON_INPUT in \
+  '{' '[]' 'null' \
+  '{"product":"FuncTestProd","component":"Backend","is_active":false,"unknown":true}' \
+  '{"product":"FuncTestProd","component":"Backend","is_active":"false"}' \
+  '{"component":"Backend","is_active":false}' \
+  '{"product":"FuncTestProd","is_active":false}' \
+  '{"product":" ","component":"Backend","is_active":false}' \
+  '{"product":"FuncTestProd","component":" ","is_active":false}' \
+  '{"product":"FuncTestProd","component":"Backend"}'; do
+  run_bzr --server public --dry-run component update --from-json - <<<"$_CJSON_INPUT"
+  if ! assert_exit_code 7; then
+    _CJSON_INVALID_OK=0
+    break
+  fi
+done
+if [[ $_CJSON_INVALID_OK == 1 ]]; then test_pass; fi
+
+test_begin "component-update-json-stock-refused" "JSON update keeps stock refusal"
+run_bzr_raw component update --from-json "$_CJSON_DIR/update.json"
+if assert_exit_code 15 &&
+  assert_stderr_contains "does not implement the Bugzilla 'RedHat' extension"; then
+  test_pass
+fi
+
 rm -r "$_CJSON_DIR"
-unset _CJSON_DIR _CJ_NAME
+unset _CJSON_DIR _CJ_NAME _CJSON_INVALID_OK _CJSON_INPUT
 
 echo ""
