@@ -91,7 +91,8 @@ using Python hashlib and compare every binary record.
 C4: parser rejects scoped flags; output tests compare JSON/NDJSON objects and table
 fields; schema validation accepts current inventory and `unknown`, rejects missing,
 extra and invalid fields; schema registry publication stays complete.
-C5: process-level isolated fixtures cover invalid home, preserved malformed config,
+C5: injected action-selection tests assert zero home/current-dir/installer calls,
+including discarded resolver results. Process-level isolated fixtures cover invalid home, preserved malformed config,
 no created roots, table/JSON/NDJSON and empty stderr, plus credentialless functional tests.
 Use targeted red-green tests first, then check-commit, lint, skills-test and the full
 three-version functional matrix. Deliberately break each new executable contract,

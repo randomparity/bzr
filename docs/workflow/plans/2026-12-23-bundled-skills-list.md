@@ -36,8 +36,14 @@ src/output/resources/{skills,skills_tests}.rs; src/output/mod.rs; schemas/skills
 Approximately180–230 changed lines. Bare enum list arm; existing install arm unchanged.
 Use existing output helpers for array envelope/NDJSON and the five-column table.
 Register the bare record schema, closed fields, SHA256 pattern and commit fallback.
+Teach both existing schema-test helpers exactly the new digest/commit patterns;
+preserve rejection of unsupported patterns. Validate valid/invalid digest and commit
+forms (unknown or at least8 hex); source_version allows package prereleases.
+Extend existing installer/resolver injection to action selection; list assertions
+require zero installer/home/current-dir calls, including discarded resolver results.
 Advance schema4.0.10 to4.0.11. No new ListArgs or scope selectors.
-Verification: focused-test `make test-one T=skills`, `make test-one T=skill_inventory_schema`.
+Verification: focused-test `make test-one T=skills`, `make test-one T=skill_inventory_schema`,
+`make test-one T=every_schema_is_wellformed_and_named_draft_2020_12`.
 Expected red: list parse fails and new records/schema are absent; controlled missing
 field, unknown-commit rejection, or NDJSON-envelope injection fails assertions.
 
