@@ -34,16 +34,18 @@ one-element list. There is no new CLI clear operation.
 
 The public non-exhaustive `Overrides<'a>` gains optional borrowed lists for
 product, component, status, assigned_to, creator, priority, severity and tags.
-Existing fields and `Default` constructors remain. A private typed accessor maps
-`FilterField` to its option; `SearchParams::apply_overrides` iterates
+Existing fields and `Default` constructors remain. The existing field-access macro maps
+`FilterField` to its option through a private accessor; `SearchParams::apply_overrides` iterates
 `FIELD_MAPPINGS`, copying only supplied lists. Public `Some(&[])` still clears a list.
 Scalar limit/date/field overrides retain existing behavior.
 
 `run::handle` loads and borrows the saved query, creates owned search parameters,
 applies overrides and follows the existing execution path. No persistence is
 added. URL-imported recognized filters already occupy typed fields; replacing
-those fields preserves free text and unrelated raw URL parameters, including raw
-boolean charts. Existing chart collision and bare actor-negation errors remain.
+those fields also removes raw pairs on the exact outgoing REST key for each
+supplied list, so imported REST aliases cannot reintroduce an old value. Omitted
+filter keys, free text and unrelated raw URL parameters, including raw boolean
+charts, are retained. Existing chart collision and bare actor-negation errors remain.
 Field, server, date, sort, count and paging selection keep their current precedence.
 The outgoing request, rather than just the intermediate struct, proves application.
 
@@ -76,7 +78,8 @@ aarch64-pc-windows-msvc. User output uses Writers. Unit tests use sibling files.
   free-text grammar or raw boolean chart expressions. It preserves them as inputs.
 - Covered elsewhere: existing search normalization owns encoding and chart validation;
   existing connection selection owns credentials/server precedence; config storage
-  owns locking and persistence. This feature performs no config write.
+  owns locking and persistence. Filter replacement does not write saved query data;
+  existing connection detection may still cache per-server settings.
 
 ## Threat model
 
@@ -96,7 +99,8 @@ aarch64-pc-windows-msvc. User output uses Writers. Unit tests use sibling files.
 Parser tests cover the sixteen filter flags, repeated and omitted values, and shared
 field arguments. Type tests cover replace/retain/explicit-empty-list semantics.
 Request tests execute structured, free-text and URL saves with replacements,
-assert repeated query pairs, retained filters, free text/raw parameters, field/server
+assert exact repeated pairs, including imported aliases such as raw `status` beside
+typed `bug_status`, retained filters, free text/raw parameters, field/server
 selection and unchanged saved query content. Existing errors are exercised for bare
 actor negation and raw-chart collision. Functional phase 14 creates bounded fixtures
 and confirms live replacements, actors/tags, repeated/retained values, saved-content

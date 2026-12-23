@@ -15,7 +15,8 @@ Operator D247 includes structured, free-text and imported URL saved queries.
 Flatten the existing filter, actor and field argument groups into `query run`.
 Translate supplied lists into additive optional fields on the existing public
 non-exhaustive `Overrides` type. Applying an override replaces the corresponding
-search list; omission retains it. Execute an owned search copy without updating
+search list and removes raw pairs on that field’s outgoing REST key; omission
+retains both typed values and raw pairs. Execute an owned search copy without updating
 the saved query. Preserve free text, unrelated URL parameters and existing
 field/server selection. Repeated values form the replacement list for this run.
 

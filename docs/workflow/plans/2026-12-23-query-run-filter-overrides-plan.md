@@ -19,7 +19,7 @@ aarch64-pc-windows-msvc. User output uses Writers. Unit tests use sibling files.
 
 - src/cli/query.rs: replace QueryRunFilterArgs with shared RunArgs groups and a
   borrowed filter_overrides method. src/cli/mod.rs removes the obsolete test export.
-- src/types/bug/search.rs: additive Overrides fields, private typed lookup and
+- src/types/bug/search.rs: additive Overrides fields, private lookup through the existing field macro and
   mapped application; SearchParams continues owning the resulting filter lists.
 - src/commands/query/run.rs: consume shared groups, retain execution/selection policy.
 - src/cli/query_tests.rs and src/cli/mod_tests.rs migrate private RunArgs patterns
@@ -66,6 +66,8 @@ as Option<&'a [String]>. Other scalar and slice members remain as currently defi
   and MockServer. Seed a full saved query for each kind, record its serialization,
   execute repeated replacements, inspect received GET query pairs, assert omitted
   values and quicksearch/raw parameters survive, then compare saved serialization.
+  URL fixtures include bug_status=NEW and raw status=RESOLVED: supplied status
+  replaces the complete outgoing list; omission preserves both prior inputs.
   Red: new flags fail parsing or old saved pairs remain. Green:
   `make test-one T=query_run` passes, including field/server regressions.
 - Existing invalid input behavior — Mode: focused-test. Execute bare actor
@@ -117,17 +119,24 @@ impl RunArgs {
 }
 ```
 
-3. Add the eight optional public fields, and implement the private accessor by
-   exhaustive match: Product/product, Component/component, Status/status,
-   AssignedTo/assigned_to, Creator/creator, Priority/priority, Severity/severity,
-   Whiteboard/whiteboard, TargetMilestone/target_milestone, Version/version,
-   OpSys/op_sys, Platform/platform, Resolution/resolution, QaContact/qa_contact,
-   Url/url, Tags/tags. Replace the eight old slice-application branches with:
+3. Add the eight optional public fields and reuse the existing field-access macro
+   for the private lookup, placed after the macro definition:
+
+```rust
+impl<'a> Overrides<'a> {
+    fn filter(&self, field: FilterField) -> Option<&'a [String]> {
+        *filter_field_arm!(self, field, assigned_to)
+    }
+}
+```
+
+   Replace the eight old slice-application branches with:
 
 ```rust
 for mapping in FIELD_MAPPINGS {
     if let Some(values) = o.filter(mapping.field) {
         *self.get_field_mut(mapping.field) = values.to_vec();
+        self.raw_params.retain(|(key, _)| key != mapping.struct_field);
     }
 }
 ```
@@ -144,9 +153,13 @@ for mapping in FIELD_MAPPINGS {
    cleanup policy; credentialless cases use synthetic isolated config without keys.
    Retain existing server/field precedence cases and add assertions where needed.
 7. Regenerate embedded payload with `cargo build --locked`; run `make check-commit`,
-   `make lint`, `make skills-test` and the authorized full functional matrix. Before
-   live testing, confirm binary comes from this branch's committed tested snapshot.
-   Hooks remain installed and run normally. Commit the logical implementation green.
+   `make lint` and `make skills-test`. Commit the locally green implementation with
+   installed hooks. From the clean committed checkout run `cargo build --locked
+   --release`; verify `target/release/bzr --version` against `git rev-parse --short=8
+   HEAD`. Run the authorized three-version matrix with explicit
+   `BZR_BIN="$PWD/target/release/bzr"` and the assigned private image per version.
+   Record unchanged committed HEAD and binary digest before/after the live matrix.
+   Keep the deliberately failing base-binary check separate from green evidence.
 8. Record Forge contract evidence and measure actual implementation lines against
    M250 (over1000 stops for root). Archive/remove this plan in a separate green
    commit, check there are no dangling tracked links, then fresh whole-branch review,
