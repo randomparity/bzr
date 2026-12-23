@@ -5,7 +5,7 @@
 [Issue #1331](https://github.com/randomparity/bzr/issues/1331) and its
 [approved charter](https://github.com/randomparity/bzr/issues/1331#issuecomment-7986875771)
 govern this change. JSON consumers of bug list/search/my, query run, and bug links
-can distinguish a complete result from a truncated result. NDJSON consumers receive
+receive the existing observed truncation evidence in a typed result. NDJSON consumers receive
 an automatic structured truncation event on stderr. Combined my queries report
 independent category windows without implying one continuation offset for their union.
 Count output and unrelated commands retain their current shapes.
@@ -67,7 +67,9 @@ The embedded dependency collector accepts optional valid search success metadata
 only when its own constructed preflight/list-scope call explicitly admits it. Older
 two-key success envelopes remain accepted; bug detail success and error envelopes
 retain their strict keys. Metadata is validated but does not change collector paging
-or synchronize its supported-version declaration (owned by #1343).
+or synchronize its supported-version declaration (owned by #1343). Existing dependency
+collector users rerun `bzr skills install` with their existing agent and scope after
+upgrading the binary to replace previously extracted strict-reader copies.
 
 ## Failure model
 
@@ -77,9 +79,11 @@ or synchronize its supported-version declaration (owned by #1343).
 2. Assets/invariants: unchanged data projections and NDJSON row shapes, truthful
    observed overfetch/cap flags, independent category windows, checked cursor arithmetic,
    no offset guidance for a union, and existing terminal progress ordering.
-3. Accepted classes: a server silently clamping or ignoring an unbounded request can
-   hide rows because Bug.search supplies no total; this change reports the existing
+3. Accepted classes: a server silently clamping a bounded overfetch probe or
+   clamping/ignoring an unbounded request can hide rows because Bug.search supplies no total; this change reports the existing
    detection evidence and does not establish a stronger server completeness guarantee.
+   False means no observed truncation; complete enumeration uses --paginate with a
+   positive limit so server-clamped short pages still advance until an empty page.
    Existing best-effort writer I/O behavior remains unchanged. Numeric cursors are not
    snapshots: concurrent server mutations may alter later pages.
 4. Covered elsewhere: existing paging validation/overfetch/MAX_PAGES checks own invalid

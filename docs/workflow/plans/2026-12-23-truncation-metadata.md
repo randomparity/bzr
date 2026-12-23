@@ -155,7 +155,8 @@ Do not alter existing iteration; metadata is validated and ignored by enumeratio
 2. Add typed metadata serialization tests, optional-envelope and automatic-event tests.
    Implement the exact interfaces above with exhaustive enum matching and serde.
 3. Atomically migrate resource writers, shared rendering, list/search/query/my/links
-   callers and resource-test helpers, preserving projections and checked fetching.
+   callers, resource-test helpers and integration exact-key assertions, preserving
+   projections and checked fetching.
    Remove redundant plan.offset; collect my metadata before dedup. Only after all
    signatures compile run focused metadata/truncation filters; expect zero failures.
 4. Add remaining boundary tests; run my/links filters. Cover empty/false, cap/true, overlapping union and complete categories.
@@ -163,7 +164,7 @@ Do not alter existing iteration; metadata is validated and ignored by enumeratio
    shapes and version references. Run envelope filter; expect zero failures.
 6. Add collector tests, observe old strict reader rejecting metadata; implement
    explicitly opted-in validation without changing paging/version declaration. Update
-   integration exact-key assertions. Run the named metadata/envelope/saved-search
+   any remaining integration coverage. Run the named metadata/envelope/saved-search
    filters and complete collector suite. Add failed-save regression and verify its
    controlled ordering violation bites before restoring. Update human and embedded reference docs and functional phase assertions to exercise
    JSON metadata, bare NDJSON and parsed stderr events without --progress. Include
