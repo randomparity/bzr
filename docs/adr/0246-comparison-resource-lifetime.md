@@ -35,8 +35,8 @@ start. That guarantee has to survive.
   warning-only policy.
 - **`setup-bugzilla.sh build` removes the image it replaced** when the ID changed, no tag remains
   and nothing uses it. Removal is by ID and never forced; a refusal is a warning. The untagged
-  build layers under it go too, up to but not including the base image, which the harness did not
-  build. It applies only
+  build layers under it go too, down to the first one that another image was built on, which is
+  shared build cache, and never the base image, which the harness did not build. It applies only
   to names under `localhost/bzr-func-`, because `BZR_FUNC_IMAGE` can name an image the harness did
   not build.
 
@@ -71,6 +71,7 @@ start. That guarantee has to survive.
   projects or that something still uses.
 - **Let the runtime prune the replaced image's parents.** verified: with Podman 5.8.7,
   `podman image rm <id>` also deleted an untagged base image pulled from a registry, and
-  `--no-prune` left the build layer behind untagged. Hence the bounded walk.
+  `--no-prune` left the build layer behind untagged. It also deleted a layer that another image
+  was built on, so the walk asks for `dangling=true` images first.
 - **Labels and a garbage-collection target.** judgment: ADR 0067 rejected both for containers, and
   the reasons apply here.

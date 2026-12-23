@@ -47,7 +47,8 @@ Owners do not change: `compare-lib.sh` owns the sidecar and its image;
 4. A direct `run-compare.sh` refused by a running sidecar leaves that sidecar and the container in
    place. (`make functional-compare` resets the container before the runner can refuse.)
 5. A rebuild that changes the image removes the old one, and keeps it when it has another tag, when
-   a container uses it, or when `BZR_FUNC_IMAGE` is outside `localhost/bzr-func-`. The base image
+   a container uses it, when another image was built on it, or when `BZR_FUNC_IMAGE` is outside
+   `localhost/bzr-func-`. Build layers that another image shares stay. The base image
    stays even when it is untagged.
 
 ## Failure model

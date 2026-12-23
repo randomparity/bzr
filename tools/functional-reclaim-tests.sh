@@ -21,7 +21,6 @@ case "$1 $2" in
   [[ $3 == --format ]] || exit 0
   case "$4" in
   '{{.Id}}') printf '%s\n' "$id" ;;
-  '{{len .RepoTags}}') cat "$STATE/images/$id/tags" ;;
   '{{.Parent}}')
     [[ ! -e $STATE/no-parent-field ]] || exit 125
     cat "$STATE/images/$id/parent"
@@ -37,13 +36,23 @@ case "$1 $2" in
   fi
   rm -r "$STATE/images/$name"
   ;;
+# Like Podman, list untagged images that are nobody's parent, and let `image rm`
+# above delete a parent without complaint.
+'images --all')
+  [[ $* == 'images --all --quiet --no-trunc --filter dangling=true' ]] || exit 93
+  for image in "$STATE/images/"*; do
+    id=${image##*/}
+    [[ $(<"$image/tags") == 0 ]] || continue
+    grep -Fqx "$id" "$STATE/images/"*/parent || printf 'sha256:%s\n' "$id"
+  done
+  ;;
 'build -t')
   [[ ! -e $STATE/build-fails ]] || exit 9
   # A build without a context gets its Containerfile on standard input.
   [[ $name != - ]] || cat >"$STATE/build-input"
   id=${NEXT_ID:-new}
   mkdir -p "$STATE/images/$id"
-  printf 'layer\n' >"$STATE/images/$id/parent"
+  printf '%s\n' "${NEXT_PARENT:-base}" >"$STATE/images/$id/parent"
   printf '1\n' >"$STATE/images/$id/tags"
   printf '%s' "$id" >"$STATE/tags/${3//\//_}"
   ;;
@@ -136,10 +145,13 @@ build_server
 expect_images 'base layer new' 'tagged parent stays'
 
 seed_server_image
-: >"$STATE/images/layer/used"
-build_server
-expect_images 'base layer new' 'layer shared with another image stays'
-[[ ! -s $workspace/err ]] || fail 'a shared build layer produced a warning'
+NEXT_PARENT=layer build_server
+expect_images 'base layer new' 'layer that the new image also uses stays'
+
+seed_server_image
+NEXT_PARENT=old build_server
+expect_images 'base layer new old' 'replaced image that the new one was built on stays'
+[[ ! -s $workspace/err ]] || fail 'keeping shared build cache produced a warning'
 
 seed_server_image
 : >"$STATE/no-parent-field"

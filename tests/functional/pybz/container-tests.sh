@@ -4320,7 +4320,7 @@ run_failed_sidecar_start_fixture() (
 
 # Rebuild a throwaway server image with the real setup script and runtime.
 run_replaced_image_fixture() (
-    local runtime checkout image other holder root base replaced layer state
+    local runtime checkout image other holder root base replaced layer shared state
     runtime=$(container_runtime)
     checkout=$(bugzilla_checkout_id)
     image="localhost/bzr-func-fixture-${checkout}:latest"
@@ -4340,7 +4340,8 @@ run_replaced_image_fixture() (
     mkdir -p "$root/tests/functional/versions/bz50"
     cp "$PYBZ_DIR/../setup-bugzilla.sh" "$PYBZ_DIR/../container-env.sh" "$root/tests/functional/"
     rebuild() {
-        printf 'FROM %s\nRUN echo %s >/first\nRUN echo %s >/second\n' "$base" "$1" "$1" \
+        printf 'FROM %s\nRUN echo %s >/shared\nRUN echo %s >/first\nRUN echo %s >/second\n' \
+            "$base" "$checkout" "$1" "$1" \
             >"$root/tests/functional/versions/bz50/Containerfile"
         BZR_BZ_VERSION=bz50 BZR_FUNC_IMAGE="$image" \
             "$root/tests/functional/setup-bugzilla.sh" build >/dev/null 2>"$root/build-log"
@@ -4351,6 +4352,7 @@ run_replaced_image_fixture() (
     replaced=$(image_id "$image")
     # Docker with the containerd image store reports no parent and lists no build layers.
     layer=$("$runtime" image inspect --format '{{.Parent}}' "$replaced" 2>/dev/null) || layer=""
+    [[ -z $layer ]] || shared=$("$runtime" image inspect --format '{{.Parent}}' "$layer")
     rebuild two
     if image_id "$replaced"; then
         printf 'a rebuild left the image it replaced\n' >&2
@@ -4358,6 +4360,10 @@ run_replaced_image_fixture() (
     fi
     if [[ -n $layer ]] && image_id "$layer"; then
         printf 'a rebuild left a build layer of the image it replaced\n' >&2
+        return 1
+    fi
+    if [[ -n $layer ]] && ! image_id "$shared" >/dev/null; then
+        printf 'a rebuild deleted a build layer that the new image uses\n' >&2
         return 1
     fi
     image_id "$base" >/dev/null
