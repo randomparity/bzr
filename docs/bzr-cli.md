@@ -3749,6 +3749,15 @@ An empty list emits no stdout lines. A truncated search or links result emits
 one automatic structured `truncated` event on stderr (see
 [Pagination and truncation](#pagination-and-truncation)); stdout remains bare records.
 
+Four commands that return several items currently print one line with one object instead:
+`template list`, `query list`, `comment search-tags`, and `bug view` with several IDs.
+
+**Next major release (scheduled):**
+[ADR 0259](adr/0259-next-major-ndjson-records-and-action-names.md) records the decision to
+print one line per item for these four commands under `--output ndjson`, and to change the
+`skills install` action from `install` to `installed`. These changes are not implemented yet.
+The ADR shows the current and planned output and how to adapt a script.
+
 ### Published schemas
 
 `bzr schema` prints checked-in JSON Schemas (draft 2020-12) describing the
