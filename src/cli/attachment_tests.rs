@@ -437,7 +437,7 @@ fn parse_attachment_update_binds_id_with_unchanged_toggles() {
             no_private,
             ..
         }) => {
-            assert_eq!(id, 9876);
+            assert_eq!(id, Some(9876));
             assert_eq!(summary.as_deref(), Some("v2"));
             assert!(!obsolete);
             assert!(!no_obsolete);
@@ -481,4 +481,20 @@ fn parse_attachment_update_requires_id() {
         parse_error_kind(&["bzr", "attachment", "update"]),
         ErrorKind::MissingRequiredArgument
     );
+}
+
+#[test]
+fn parse_attachment_update_from_json_relaxes_id() {
+    for (argv, expected) in [
+        (&["--from-json", "-"][..], None),
+        (&["7", "--from-json", "-"], Some(7)),
+    ] {
+        match attachment_action(&[&["bzr", "attachment", "update"], argv].concat()) {
+            AttachmentAction::Update(UpdateArgs { from_json, id, .. }) => {
+                assert_eq!(from_json.as_deref(), Some("-"));
+                assert_eq!(id, expected);
+            }
+            _ => panic!("expected Update"),
+        }
+    }
 }

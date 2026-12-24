@@ -118,7 +118,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.13` envelope with `.data.requests` and
+    sections. JSON is the `4.0.14` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and
@@ -199,9 +199,12 @@ Operate on bugs.
     retry leaves a second, permanent attachment on the bug.
   - `--dry-run` previews every target, the file name, size and MIME type offline,
     without the file content.
-- `bzr attachment update <id> ...`
+- `bzr attachment update <id> ...` or `bzr attachment update [<id>] --from-json <path|->`
   - Boolean grammar: `--patch`/`--no-patch`, `--private`/`--no-private`,
     `--obsolete`/`--no-obsolete` (omit both forms to leave a property unchanged).
+  - JSON keys: `id`, `summary`, `file_name`, `content_type`, `is_obsolete`, `is_patch`,
+    `is_private`, `flags` (a list in `--flag` syntax). Omitted keys stay unchanged and
+    `false` is sent. Options replace JSON keys. An ID in both places exits 7.
   - `--dry-run` previews the request body offline.
 
 ## config
@@ -328,6 +331,7 @@ Operate on bugs.
 - `bzr schema bug-create-input`  # `bug create --from-json` payload
 - `bzr schema bug-update-input`  # `bug update --from-json` payload
 - `bzr schema component-update-input`  # `component update --from-json` payload
+- `bzr schema attachment-update-input`  # `attachment update --from-json` payload
 - `bzr schema error`      # common JSON/NDJSON error envelope
 - `bzr schema envelope`   # the `{schema_version, data}` wrapper itself
 - Also published: `history`, `whoami`, `server-capabilities`,

@@ -54,6 +54,7 @@ if assert_success && assert_json_valid &&
     assert_schema_list_contains "server-capabilities" &&
     assert_schema_list_contains "attachment-download-batch-result" &&
     assert_schema_list_contains "attachment-upload-batch-result" &&
+    assert_schema_list_contains "attachment-update-input" &&
     assert_schema_list_contains "batch-bug-dry-run-result" &&
     assert_schema_list_contains "component-update-dry-run-result" &&
     assert_schema_list_contains "component-update-result" &&
@@ -120,6 +121,14 @@ if assert_success && assert_json_valid &&
   assert_json '.required | length' 0 &&
   assert_json '.properties.product.type | sort | join(",")' "null,string" &&
   assert_json '.properties.is_active.type | sort | join(",")' "boolean,null"; then test_pass; fi
+
+test_begin "schema-attachment-update-input" "attachment update input schema is closed"
+run_bzr schema attachment-update-input
+if assert_success && assert_json_valid &&
+    assert_json '.["$schema"]' "https://json-schema.org/draft/2020-12/schema" &&
+    assert_json '.additionalProperties' false &&
+    assert_json '.properties | keys | join(",")' \
+        "content_type,file_name,flags,id,is_obsolete,is_patch,is_private,summary"; then test_pass; fi
 
 test_begin "schema-user-update-input" "schema user-update-input"
 run_bzr schema user-update-input

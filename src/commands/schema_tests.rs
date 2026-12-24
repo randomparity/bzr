@@ -1185,7 +1185,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.13");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.14");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -1714,6 +1714,7 @@ async fn execute_list_json_is_array_of_names() {
     // `{schema_version, data: [...names]}`.
     let parsed = crate::test_helpers::json_envelope_data(io.out_str());
     let names = parsed.as_array().unwrap();
+    assert!(names.iter().any(|n| n == "attachment-update-input"));
     assert!(names.iter().any(|n| n == "bug"));
     assert!(names.iter().any(|n| n == "bug-adjacency"));
     assert!(names.iter().any(|n| n == "bug-create-input"));
@@ -1968,6 +1969,45 @@ fn component_update_input_schema_admits_partial_nullable_objects() {
     }
 }
 
+#[test]
+fn attachment_update_input_schema_admits_partial_objects_and_its_example() {
+    let name = "attachment-update-input";
+    let example: serde_json::Map<_, _> = schema_for(name)["properties"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(key, property)| (key.clone(), property["examples"][0].clone()))
+        .collect();
+    for value in [
+        json!({}),
+        json!({"id":0,"is_private":false}),
+        json!({"id":null,"summary":null,"file_name":null,"content_type":null,
+            "is_obsolete":null,"is_patch":null,"is_private":null,"flags":[]}),
+        Value::Object(example),
+    ] {
+        assert!(schema_accepts(name, &value), "rejected {value}");
+    }
+    for value in [
+        json!([]),
+        json!([{"id":1}]),
+        json!(null),
+        json!({"unknown":true}),
+        json!({"id":"1"}),
+        json!({"id":-1}),
+        json!({"summary":false}),
+        json!({"file_name":1}),
+        json!({"content_type":1}),
+        json!({"is_obsolete":"false"}),
+        json!({"is_patch":0}),
+        json!({"is_private":"true"}),
+        json!({"flags":null}),
+        json!({"flags":"review+"}),
+        json!({"flags":[1]}),
+    ] {
+        assert!(!schema_accepts(name, &value), "accepted {value}");
+    }
+}
+
 fn assert_mutation_schema(schema: &str, value: &Value) {
     assert_conforms(schema, value);
     for field in ["resource", "action"] {
@@ -2124,7 +2164,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.13","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.14","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2148,7 +2188,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.13","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.14","data":[],"meta":meta})
             ),
             "{meta}"
         );

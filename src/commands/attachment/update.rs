@@ -1,10 +1,28 @@
+use serde::Deserialize;
+
+use crate::commands::runtime::input::from_json;
 use crate::commands::runtime::invocation::CommandContext;
-use crate::error::Result;
+use crate::error::{BzrError, Result};
 use crate::output::escape_terminal_controls;
 use crate::output::result_types::{write_result, ActionResult, DryRunResult, ResourceKind};
 use crate::output::writers::Writers;
 use crate::types::attachment::UpdateAttachmentParams;
 use crate::types::output::OutputFormat;
+
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
+#[serde(deny_unknown_fields)]
+struct JsonUpdateAttachment {
+    id: Option<u64>,
+    summary: Option<String>,
+    file_name: Option<String>,
+    content_type: Option<String>,
+    is_obsolete: Option<bool>,
+    is_patch: Option<bool>,
+    is_private: Option<bool>,
+    #[serde(default)]
+    flags: Vec<String>,
+}
 
 pub(super) async fn handle(
     args: &crate::cli::AttachmentUpdateArgs,
@@ -57,10 +75,12 @@ fn preview_update(
     );
 }
 
+/// Merge the command-line options over the `--from-json` object.
 fn build_update_params(
     args: &crate::cli::AttachmentUpdateArgs,
 ) -> Result<(u64, UpdateAttachmentParams)> {
     let crate::cli::AttachmentUpdateArgs {
+        from_json: source,
         id,
         summary,
         file_name,
@@ -73,18 +93,46 @@ fn build_update_params(
         no_private,
         flag,
     } = args;
-    let flags = crate::commands::runtime::input::flags::parse_flags(flag)?;
+    let input: JsonUpdateAttachment = from_json::read_object_or_default(source.as_deref())?;
+    let id = from_json::resolve_target(
+        *id,
+        input.id,
+        "--from-json object cannot combine a positional attachment ID with JSON id",
+        "--from-json object requires a positional attachment ID or an id field",
+    )?;
+    let flags = if flag.is_empty() { &input.flags } else { flag };
+    let obsolete = super::resolve_bool_flag(*obsolete, *no_obsolete);
+    let patch = super::resolve_bool_flag(*patch, *no_patch);
+    let private = super::resolve_bool_flag(*private, *no_private);
     let params = UpdateAttachmentParams {
-        summary: summary.clone(),
-        file_name: file_name.clone(),
-        content_type: content_type.clone(),
+        summary: from_json::overlay(summary.as_deref(), input.summary),
+        file_name: from_json::overlay(file_name.as_deref(), input.file_name),
+        content_type: from_json::overlay(content_type.as_deref(), input.content_type),
         // None = leave unchanged; Some(b) = set explicitly.
-        is_obsolete: super::resolve_bool_flag(*obsolete, *no_obsolete),
-        is_patch: super::resolve_bool_flag(*patch, *no_patch),
-        is_private: super::resolve_bool_flag(*private, *no_private),
-        flags,
+        is_obsolete: from_json::overlay(obsolete, input.is_obsolete),
+        is_patch: from_json::overlay(patch, input.is_patch),
+        is_private: from_json::overlay(private, input.is_private),
+        flags: crate::commands::runtime::input::flags::parse_flags(flags)?,
     };
-    Ok((*id, params))
+    if !has_changes(&params) {
+        return Err(BzrError::input(
+            "no attachment fields to update; specify at least one of --summary, --file-name, \
+             --content-type, --obsolete/--no-obsolete, --patch/--no-patch, \
+             --private/--no-private, or --flag (or set them in --from-json)"
+                .into(),
+        ));
+    }
+    Ok((id, params))
+}
+
+fn has_changes(params: &UpdateAttachmentParams) -> bool {
+    params.summary.is_some()
+        || params.file_name.is_some()
+        || params.content_type.is_some()
+        || params.is_obsolete.is_some()
+        || params.is_patch.is_some()
+        || params.is_private.is_some()
+        || !params.flags.is_empty()
 }
 
 #[cfg(test)]

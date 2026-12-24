@@ -4565,6 +4565,81 @@ fn component_update_json_cli_file_and_stdin_contracts() {
     }
 }
 
+/// Run `attachment update --from-json` in the binary, with `input` on stdin.
+/// Only the server that `globals` names can supply a configuration.
+async fn attachment_update_json_process(
+    home: &std::path::Path,
+    globals: &[&str],
+    source: &str,
+    input: &str,
+) -> std::process::Output {
+    use tokio::io::AsyncWriteExt as _;
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"));
+    for name in ["BZR_CONFIG", "BZR_SERVER", "BZR_OUTPUT", "BZR_TIMEOUT"] {
+        command.env_remove(name);
+    }
+    let mut child = command
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("XDG_CONFIG_HOME", home)
+        .args(globals)
+        .args(["--json", "attachment", "update", "--from-json", source])
+        .args(["--no-private", "--summary", "cli"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    // The process may exit without reading stdin when the source is a file.
+    let _ = stdin.write_all(input.as_bytes()).await;
+    drop(stdin);
+    child.wait_with_output().await.unwrap()
+}
+
+#[tokio::test]
+async fn attachment_update_json_file_and_stdin_reach_the_request() {
+    let (mock, tmp, config) = setup_isolated_env().await;
+    let body = serde_json::json!({
+        "summary": "cli",
+        "is_obsolete": false,
+        "is_private": false,
+        "flags": [{"name": "review", "status": "+"}],
+    });
+    Mock::given(method("PUT"))
+        .and(path("/rest/bug/attachment/77"))
+        .and(wiremock::matchers::body_json(&body))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "attachments": [{"id": 77, "changes": {}}]
+        })))
+        .expect(2)
+        .mount(&mock)
+        .await;
+    let json = r#"{"id":77,"summary":"json","is_obsolete":false,"is_private":true,
+        "flags":["review+"]}"#;
+    let file = tmp.path().join("update.json");
+    std::fs::write(&file, json).unwrap();
+    let config = config.to_str().unwrap();
+    let home = tmp.path().join("home");
+    for (source, input) in [(file.to_str().unwrap(), ""), ("-", json)] {
+        let online = ["--config", config];
+        let output = attachment_update_json_process(&home, &online, source, input).await;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{stderr}");
+        let data = bzr::test_helpers::json_envelope_data(&String::from_utf8_lossy(&output.stdout));
+        assert_eq!(data["id"], 77);
+        assert_eq!(data["action"], "updated");
+
+        let offline = ["--server-url", "http://127.0.0.1:9", "--dry-run"];
+        let output = attachment_update_json_process(&home, &offline, source, input).await;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{stderr}");
+        let data = bzr::test_helpers::json_envelope_data(&String::from_utf8_lossy(&output.stdout));
+        assert_eq!(data["ids"], serde_json::json!([77]));
+        assert_eq!(data["changes"], body);
+    }
+}
+
 #[tokio::test]
 async fn skills_list_binary_is_offline_and_preserves_isolated_roots() {
     let temporary = tempfile::TempDir::new().unwrap();

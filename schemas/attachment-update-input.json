@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/attachment-update-input.json",
+  "title": "AttachmentUpdateInput",
+  "description": "Object payload accepted by `attachment update --from-json`. The target attachment may be supplied by positional CLI argument or by the JSON `id` field, but not both. An omitted or null field is left unchanged; `false` is sent. This schema describes payload shape rather than every post-merge command precondition.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "examples": [9876]
+    },
+    "summary": {
+      "type": ["string", "null"],
+      "examples": ["Updated patch v2"]
+    },
+    "file_name": {
+      "type": ["string", "null"],
+      "examples": ["fix-v2.patch"]
+    },
+    "content_type": {
+      "type": ["string", "null"],
+      "examples": ["text/plain"]
+    },
+    "is_obsolete": {
+      "type": ["boolean", "null"],
+      "examples": [false]
+    },
+    "is_patch": {
+      "type": ["boolean", "null"],
+      "examples": [true]
+    },
+    "is_private": {
+      "type": ["boolean", "null"],
+      "examples": [false]
+    },
+    "flags": {
+      "description": "Flags in the `--flag` syntax: `name+`, `name-`, `name?`, `name?(user@example.com)` or `nameX`.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "examples": [["review?(alice@example.com)"]]
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}

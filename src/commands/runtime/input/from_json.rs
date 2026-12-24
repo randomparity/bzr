@@ -39,15 +39,16 @@ pub(crate) fn required_string(value: Option<String>, field: &str) -> Result<Stri
     })
 }
 
-pub(crate) fn resolve_string_target(
-    positional: Option<&str>,
-    json: Option<String>,
+/// Take the target from the command line or from the JSON, never from both.
+pub(crate) fn resolve_target<T>(
+    positional: Option<impl Into<T>>,
+    json: Option<T>,
     conflict: &str,
     missing: &str,
-) -> Result<String> {
+) -> Result<T> {
     match (positional, json) {
         (Some(_), Some(_)) => Err(BzrError::input(conflict.into())),
-        (Some(value), None) => Ok(value.to_string()),
+        (Some(value), None) => Ok(value.into()),
         (None, Some(value)) => Ok(value),
         (None, None) => Err(BzrError::input(missing.into())),
     }
