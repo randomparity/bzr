@@ -101,5 +101,7 @@ from very long ID lists is out of scope; the local operator supplies the list.
 Unit and wiremock tests cover each table above, order and duplicates, request counts
 with and without matching changes, all-skipped runs, both abort classes, and unchanged
 single-ID output. Functional phase 08 covers multi-ID JSON and table output, aliases,
-permissive skips, exit 7 and credentialless reads. Phase 08e covers API 102 with and
+permissive skips, exit 7, credentialless reads and a bug without changes. Stock Bugzilla
+faults on a missing bug, so the response-shape proxy supplies the empty `bugs` list for the
+exit 2 test. Phase 08e covers API 102 with and
 without `--permissive`.
