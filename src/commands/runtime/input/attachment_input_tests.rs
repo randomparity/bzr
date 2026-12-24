@@ -3,7 +3,10 @@
 use std::io::Write;
 use std::path::Path;
 
-use super::{guess_content_type, prepare_attachment_params, AttachmentInput};
+use super::{
+    guess_content_type, prepare_attachment_params, preview_attachment, AttachmentInput,
+    AttachmentPreview,
+};
 
 fn tmp_file(name: &str, contents: &[u8]) -> tempfile::TempPath {
     let mut f = tempfile::Builder::new()
@@ -109,4 +112,72 @@ fn guess_content_type_known_and_unknown() {
         guess_content_type("a.unknownext"),
         "application/octet-stream"
     );
+}
+
+fn preview(file: &Path) -> crate::error::Result<AttachmentPreview> {
+    preview_attachment(&AttachmentInput {
+        file,
+        summary: None,
+        content_type: None,
+        is_patch: false,
+        is_private: false,
+        comment: None,
+        flags: vec![],
+    })
+}
+
+#[test]
+fn preview_reports_what_the_upload_would_send() {
+    for contents in [&b"hello"[..], b""] {
+        let path = tmp_file(".log", contents);
+        let preview = preview(&path).unwrap();
+        assert_eq!(preview.metadata.content_type, "text/plain");
+        assert_eq!(preview.metadata.summary, preview.metadata.file_name);
+        assert_eq!(preview.size, contents.len() as u64);
+    }
+}
+
+/// Reading 1 TiB into memory would fail, so a preview that succeeds did not.
+#[cfg(unix)]
+#[test]
+fn preview_does_not_load_a_large_file() {
+    let path = tmp_file(".img", b"");
+    let len = 1 << 40;
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(len)
+        .unwrap();
+    assert_eq!(preview(&path).unwrap().size, len);
+}
+
+/// Files under `/proc` are regular files whose metadata size is 0.
+#[cfg(target_os = "linux")]
+#[test]
+fn preview_counts_a_source_without_a_metadata_size() {
+    let path = Path::new("/proc/self/limits");
+    assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
+    let expected = std::fs::read(path).unwrap().len() as u64;
+    assert_eq!(preview(path).unwrap().size, expected);
+}
+
+#[test]
+fn preview_fails_like_the_upload_for_an_unreadable_source() {
+    let dir = tempfile::tempdir().unwrap();
+    for source in [dir.path().to_path_buf(), dir.path().join("missing.log")] {
+        let upload = prepare_attachment_params(AttachmentInput {
+            file: &source,
+            summary: None,
+            content_type: None,
+            is_patch: false,
+            is_private: false,
+            comment: None,
+            flags: vec![],
+        })
+        .unwrap_err();
+        let preview = preview(&source).unwrap_err();
+        assert_eq!(preview.exit_code(), 6);
+        assert_eq!(preview.to_string(), upload.to_string());
+    }
 }

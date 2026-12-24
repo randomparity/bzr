@@ -3,7 +3,7 @@ use std::path::Path;
 
 use crate::client::BugzillaClient;
 use crate::commands::runtime::input::attachment_input::{
-    prepare_attachment_params, AttachmentInput,
+    prepare_attachment_params, preview_attachment, AttachmentInput, AttachmentPreview,
 };
 use crate::commands::runtime::interaction::confirm::confirm_batch;
 use crate::commands::runtime::invocation::CommandContext;
@@ -13,11 +13,13 @@ use crate::output::escape_terminal_controls;
 use crate::output::resources::attachment::{
     BatchUploadResult, UploadFailure, UploadResult, UploadTarget,
 };
-use crate::output::result_types::write_result;
+use crate::output::result_types::{write_result, DryRunResult, ResourceKind};
 use crate::output::writers::Writers;
 use crate::types::attachment::UploadAttachmentParams;
 use crate::types::bug::UpdateBugParams;
+use crate::types::flag::FlagUpdate;
 use crate::types::output::OutputFormat;
+use serde::Serialize;
 
 pub(super) async fn handle(
     args: &crate::cli::UploadArgs,
@@ -25,6 +27,9 @@ pub(super) async fn handle(
     format: OutputFormat,
     w: &mut Writers<'_>,
 ) -> Result<()> {
+    if ctx.dry_run() {
+        return preview_upload(args, format, w);
+    }
     let mut prepared = prepare_upload(args)?;
     crate::commands::runtime::interaction::confirm::require_batch_acknowledgement(
         args.bug_ids.len(),
@@ -36,6 +41,80 @@ pub(super) async fn handle(
         return upload_single(&client, &mut prepared, bug_id, format, w).await;
     }
     upload_batch(&client, &mut prepared, &args.bug_ids, ctx, w).await
+}
+
+/// The `changes` object of a preview (ADR 0262). It lists every target and
+/// gives the file's size, where each real request carries one bug and the file.
+#[derive(Serialize)]
+struct UploadChanges<'a> {
+    bug_ids: &'a [u64],
+    #[serde(flatten)]
+    file: AttachmentPreview,
+    is_private: bool,
+    is_patch: bool,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    flags: &'a [FlagUpdate],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comment: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comment_private: Option<bool>,
+}
+
+fn preview_upload(
+    args: &crate::cli::UploadArgs,
+    format: OutputFormat,
+    w: &mut Writers<'_>,
+) -> Result<()> {
+    let input = upload_input(args)?;
+    let changes = UploadChanges {
+        bug_ids: &args.bug_ids,
+        file: preview_attachment(&input)?,
+        is_private: input.is_private,
+        is_patch: input.is_patch,
+        flags: &input.flags,
+        comment: input.comment.as_deref(),
+        comment_private: input.comment.is_some().then_some(args.comment_private),
+    };
+    let message = describe_upload(&changes, &args.flag);
+    write_result(
+        &DryRunResult::new(ResourceKind::Attachment, &[], &changes),
+        &message,
+        format,
+        w.out,
+    );
+    Ok(())
+}
+
+/// The table line of a preview. `flags` are the flags as typed.
+fn describe_upload(changes: &UploadChanges<'_>, flags: &[String]) -> String {
+    let bugs: Vec<_> = changes.bug_ids.iter().map(|id| format!("#{id}")).collect();
+    let options: Vec<_> = [
+        changes.is_private.then_some("private"),
+        changes.is_patch.then_some("patch"),
+        changes.comment_private.map(|private| {
+            if private {
+                "private comment"
+            } else {
+                "comment"
+            }
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::to_string)
+    .chain(flags.iter().map(|flag| format!("flag {flag}")))
+    .collect();
+    let line = format!(
+        "Would upload '{}' ({} bytes, {}) to {} {}{}{}",
+        changes.file.metadata.file_name,
+        changes.file.size,
+        changes.file.metadata.content_type,
+        if bugs.len() == 1 { "bug" } else { "bugs" },
+        bugs.join(", "),
+        if options.is_empty() { "" } else { ": " },
+        options.join(", "),
+    );
+    escape_terminal_controls(&line)
 }
 
 /// One bug: the original shape, byte for byte. Kept separate from the
@@ -203,6 +282,16 @@ struct PreparedUpload {
 }
 
 fn prepare_upload(args: &crate::cli::UploadArgs) -> Result<PreparedUpload> {
+    let (params, size) = prepare_attachment_params(upload_input(args)?)?;
+    Ok(PreparedUpload {
+        params,
+        size,
+        comment_private: args.comment_private,
+    })
+}
+
+/// Check the options and read the comment. The upload and its preview share it.
+fn upload_input(args: &crate::cli::UploadArgs) -> Result<AttachmentInput<'_>> {
     let crate::cli::UploadArgs {
         bug_ids: _,
         file,
@@ -227,7 +316,7 @@ fn prepare_upload(args: &crate::cli::UploadArgs) -> Result<PreparedUpload> {
         comment_file.as_deref(),
         *comment_private,
     )?;
-    let (params, size) = prepare_attachment_params(AttachmentInput {
+    Ok(AttachmentInput {
         file: Path::new(file),
         summary: summary.as_deref(),
         content_type: content_type.as_deref(),
@@ -235,11 +324,6 @@ fn prepare_upload(args: &crate::cli::UploadArgs) -> Result<PreparedUpload> {
         is_private,
         comment,
         flags,
-    })?;
-    Ok(PreparedUpload {
-        params,
-        size,
-        comment_private: *comment_private,
     })
 }
 

@@ -69,6 +69,8 @@ dry_run_capabilities! {
     BUG_DUP = "bug dup",
     COMMENT_ADD = "comment add",
     COMMENT_TAG = "comment tag",
+    ATTACHMENT_UPLOAD = "attachment upload",
+    ATTACHMENT_UPDATE = "attachment update",
     PRODUCT_CREATE = "product create",
     PRODUCT_UPDATE = "product update",
     COMPONENT_CREATE = "component create",

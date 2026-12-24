@@ -79,11 +79,11 @@ fn capabilities_are_anonymous_for_reads() {
 #[test]
 fn capabilities_require_credentials_for_writes() {
     let upload = capabilities(&AttachmentAction::Upload(upload_args()));
-    assert!(!upload.supports_dry_run());
+    assert!(upload.supports_dry_run());
     assert_eq!(upload.credential_requirement(), Some("attachment upload"));
 
     let update = capabilities(&AttachmentAction::Update(update_args()));
-    assert!(!update.supports_dry_run());
+    assert!(update.supports_dry_run());
     assert_eq!(update.credential_requirement(), Some("attachment update"));
 }
 

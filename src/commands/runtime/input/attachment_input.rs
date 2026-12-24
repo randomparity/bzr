@@ -3,12 +3,15 @@
 //!
 //! Both `attachment upload` and the compound `bug create` path need the same
 //! "read file → resolve summary → resolve content type → base64 params" logic;
-//! it lives here so the two callers stay byte-for-byte consistent. The
+//! it lives here so the two callers stay byte-for-byte consistent. An upload
+//! preview resolves the same metadata without loading the file. The
 //! content-type guess table is owned here too.
 
 use std::path::Path;
 
-use crate::error::{io_with_context, Result};
+use serde::Serialize;
+
+use crate::error::{io_with_context, BzrError, Result};
 use crate::types::attachment::UploadAttachmentParams;
 use crate::types::flag::FlagUpdate;
 
@@ -28,38 +31,89 @@ pub(crate) struct AttachmentInput<'a> {
     pub flags: Vec<FlagUpdate>,
 }
 
+/// The attachment fields resolved from the file name and the options.
+#[derive(Debug, Serialize)]
+pub(crate) struct AttachmentMetadata {
+    pub file_name: String,
+    pub summary: String,
+    pub content_type: String,
+}
+
+/// What an upload would send, with the file's size in place of its content.
+#[derive(Debug, Serialize)]
+pub(crate) struct AttachmentPreview {
+    #[serde(flatten)]
+    pub metadata: AttachmentMetadata,
+    pub size: u64,
+}
+
+impl AttachmentInput<'_> {
+    /// The summary defaults to the filename when not given (or given empty); the
+    /// content type resolves explicit → patch (`text/plain`) → extension guess.
+    fn metadata(&self) -> AttachmentMetadata {
+        let file_name = self
+            .file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_else(|| self.file.to_str().unwrap_or("attachment"))
+            .to_string();
+        let summary = match self.summary {
+            Some(s) if !s.trim().is_empty() => s.to_string(),
+            _ => file_name.clone(),
+        };
+        let content_type = match (self.content_type, self.is_patch) {
+            (Some(explicit), _) if !explicit.trim().is_empty() => explicit.to_string(),
+            (_, true) => "text/plain".to_string(),
+            (_, false) => guess_content_type(&file_name).to_string(),
+        };
+        AttachmentMetadata {
+            file_name,
+            summary,
+            content_type,
+        }
+    }
+}
+
+fn read_error(file: &Path, error: &std::io::Error) -> BzrError {
+    io_with_context(
+        format!("failed to read attachment upload file '{}'", file.display()),
+        error,
+    )
+}
+
+/// Describe the upload of `input.file` without loading its content. Fails like
+/// [`prepare_attachment_params`] when the file cannot be opened.
+pub(crate) fn preview_attachment(input: &AttachmentInput<'_>) -> Result<AttachmentPreview> {
+    let size = source_size(input.file).map_err(|e| read_error(input.file, &e))?;
+    Ok(AttachmentPreview {
+        metadata: input.metadata(),
+        size,
+    })
+}
+
+/// The size of a regular file comes from its metadata. A pipe or device has no
+/// size there and some pseudo-files report 0, so those are read and counted.
+fn source_size(path: &Path) -> std::io::Result<u64> {
+    let mut file = std::fs::File::open(path)?;
+    let metadata = file.metadata()?;
+    if metadata.is_file() && metadata.len() > 0 {
+        return Ok(metadata.len());
+    }
+    std::io::copy(&mut file, &mut std::io::sink())
+}
+
 /// Read `input.file` and build the upload params plus the file's byte size.
 ///
-/// The summary defaults to the filename when not given (or given empty); the
-/// content type resolves explicit → patch (`text/plain`) → extension guess. A
-/// file that cannot be read is an I/O error naming the path.
+/// A file that cannot be read is an I/O error naming the path.
 pub(crate) fn prepare_attachment_params(
     input: AttachmentInput,
 ) -> Result<(UploadAttachmentParams, usize)> {
-    let file_name = input
-        .file
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or_else(|| input.file.to_str().unwrap_or("attachment"))
-        .to_string();
-    let data = std::fs::read(input.file).map_err(|e| {
-        io_with_context(
-            format!(
-                "failed to read attachment upload file '{}'",
-                input.file.display()
-            ),
-            &e,
-        )
-    })?;
-    let summary = match input.summary {
-        Some(s) if !s.trim().is_empty() => s.to_string(),
-        _ => file_name.clone(),
-    };
-    let content_type = match (input.content_type, input.is_patch) {
-        (Some(explicit), _) if !explicit.trim().is_empty() => explicit.to_string(),
-        (_, true) => "text/plain".to_string(),
-        (_, false) => guess_content_type(&file_name).to_string(),
-    };
+    let AttachmentMetadata {
+        file_name,
+        summary,
+        content_type,
+    } = input.metadata();
+    let data = std::fs::read(input.file).map_err(|e| read_error(input.file, &e))?;
     let size = data.len();
     let params = UploadAttachmentParams {
         bug_id: 0,

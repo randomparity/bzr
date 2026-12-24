@@ -373,7 +373,7 @@ async fn dispatch_validates_mutation_args_before_credentials() {
 }
 
 #[tokio::test]
-async fn dispatch_rejects_dry_run_on_attachment_upload() {
+async fn dispatch_rejects_dry_run_on_template_save() {
     let (_mock, _tmp, config_path) = setup_isolated_env().await;
 
     let cli = cli_with_config(
@@ -382,10 +382,11 @@ async fn dispatch_rejects_dry_run_on_attachment_upload() {
             "--server",
             "test",
             "--dry-run",
-            "attachment",
-            "upload",
-            "42",
-            "notes.txt",
+            "template",
+            "save",
+            "triage",
+            "--product",
+            "P",
         ],
     );
     let mut io = crate::test_helpers::CapturedIo::new();
@@ -501,6 +502,8 @@ fn dry_run_inventory_matches_dispatch_help_and_refusal() {
         "bug tag 1 --add t",
         "comment add 1 --body b",
         "comment tag 1 --add t",
+        "attachment upload 1 f",
+        "attachment update 1 --obsolete",
         "group add-user --group G --user a@b.c",
         "group remove-user --group G --user a@b.c",
         "bug external-bug add 1 --tracker 7 --external-id e --status NEW --description test",

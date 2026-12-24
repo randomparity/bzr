@@ -948,6 +948,38 @@ async fn small_mutation_previews_conform() {
     }
 }
 
+#[tokio::test]
+async fn attachment_previews_conform() {
+    let (tmp, config) = crate::test_helpers::setup_empty_isolated_env();
+    let file = tmp.path().join("fix.patch");
+    std::fs::write(&file, "diff").unwrap();
+    let file = file.to_str().unwrap();
+    for args in [
+        &["upload", "1", file][..],
+        &[
+            "upload",
+            "1",
+            "2",
+            file,
+            "--private",
+            "--patch",
+            "--comment",
+            "text",
+            "--comment-private",
+            "--flag",
+            "review?(a@b.c)",
+        ],
+        &["update", "7", "--obsolete", "--flag", "review+"],
+    ] {
+        let args: Vec<_> = ["--dry-run", "attachment"]
+            .iter()
+            .chain(args)
+            .copied()
+            .collect();
+        assert_conforms("dry-run-result", &mutation_data(&config, &args).await);
+    }
+}
+
 #[test]
 fn dry_run_result_schema_allows_admin_resources() {
     let schema = schema_for("dry-run-result");

@@ -265,8 +265,8 @@ fn resolve_inline_server(cli: &cli::Cli) -> Option<commands::runtime::invocation
 ///
 /// `--dry-run` is a global flag (so it can appear after any subcommand), but
 /// only selected mutations preview without writing. Allowing it elsewhere would
-/// silently ignore it — e.g. `bzr attachment upload --dry-run` would still
-/// upload the file. Fail fast (exit 7) instead of writing when a preview was asked for.
+/// silently ignore it — e.g. `bzr template save --dry-run` would still save
+/// the template. Fail fast (exit 7) instead of writing when a preview was asked for.
 fn ensure_dry_run_supported(
     cli: &cli::Cli,
     capabilities: commands::runtime::invocation::CommandCapabilities,
