@@ -252,41 +252,36 @@ fn preview_targets(
     ops: &mut impl FileOperations,
     refusal: &mut Option<BzrError>,
 ) -> DestinationPreview {
+    let planned = skills.iter().map(|skill| SkillPreview {
+        name: (*skill).to_string(),
+        action: PreviewAction::Create,
+        reason: None,
+    });
     let mut preview = DestinationPreview {
         layout: destination.layout.into(),
         path: destination.path.display().to_string(),
         action: PreviewAction::Create,
         reason: None,
-        skills: Vec::new(),
+        skills: planned.collect(),
         unverified: Vec::new(),
     };
-    let components = validate_components(root, &destination.path);
-    for skill in skills {
-        let (action, reason) = if components.is_err() {
-            (PreviewAction::Create, None)
-        } else {
-            match preflight_target(&destination.path.join(skill), skill, ops) {
-                Ok(true) => (PreviewAction::Replace, None),
-                Ok(false) => (PreviewAction::Create, None),
-                Err(error) => {
-                    let reason = error.to_string();
-                    refusal.get_or_insert(error);
-                    (PreviewAction::Refuse, Some(reason))
-                }
-            }
-        };
-        preview.skills.push(SkillPreview {
-            name: (*skill).to_string(),
-            action,
-            reason,
-        });
+    if let Err(error) = validate_components(root, &destination.path) {
+        refuse_destination(&mut preview, error, refusal);
+        return preview;
     }
-    match components {
-        Err(error) => refuse_destination(&mut preview, error, refusal),
-        Ok(()) if fs::symlink_metadata(&destination.path).is_ok() => {
-            preview.action = PreviewAction::Use;
+    if fs::symlink_metadata(&destination.path).is_ok() {
+        preview.action = PreviewAction::Use;
+    }
+    for skill in &mut preview.skills {
+        match preflight_target(&destination.path.join(&skill.name), &skill.name, ops) {
+            Ok(true) => skill.action = PreviewAction::Replace,
+            Ok(false) => {}
+            Err(error) => {
+                skill.action = PreviewAction::Refuse;
+                skill.reason = Some(error.to_string());
+                refusal.get_or_insert(error);
+            }
         }
-        Ok(()) => {}
     }
     preview
 }
