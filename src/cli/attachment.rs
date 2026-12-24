@@ -87,8 +87,12 @@ pub(crate) struct UploadArgs {
     reason = "each bool is a distinct CLI flag (--obsolete/--no-obsolete, --patch/--no-patch, --private/--no-private); they are not a state enum"
 )]
 pub(crate) struct UpdateArgs {
-    /// Attachment ID
-    pub id: u64,
+    /// Read the update from a JSON object (`-` reads stdin)
+    #[arg(long, value_name = "PATH")]
+    pub from_json: Option<String>,
+    /// Attachment ID (optional when the JSON has an `id`)
+    #[arg(required_unless_present = "from_json")]
+    pub id: Option<u64>,
     /// New summary
     #[arg(long)]
     pub summary: Option<String>,
@@ -340,6 +344,16 @@ pub(crate) enum AttachmentAction {
     /// `--flag` uses Bugzilla flag syntax (see bzr-attachment-upload(1));
     /// pass `nameX` to clear an existing flag.
     ///
+    /// `--from-json <PATH>` reads the changes from one JSON object, or
+    /// from stdin with `-`. Its keys are `summary`, `file_name`,
+    /// `content_type`, `is_obsolete`, `is_patch`, `is_private`, `flags`
+    /// (a list in the `--flag` syntax) and `id`. An omitted key leaves
+    /// the property unchanged, and `false` clears it. Give the
+    /// attachment ID on the command line or as `id`, not both. An
+    /// option given on the command line replaces its JSON key; `--flag`
+    /// replaces the whole `flags` list. See
+    /// `bzr schema attachment-update-input`.
+    ///
     /// `--dry-run` previews the requested changes without connecting
     /// to the server. It does not check that the attachment exists or
     /// that you may change it.
@@ -350,6 +364,8 @@ pub(crate) enum AttachmentAction {
     ///   bzr attachment update 9876 --no-private --summary "Updated patch v2"
     ///   bzr attachment update 9876 --flag 'review+'
     ///   bzr --dry-run attachment update 9876 --obsolete
+    ///   bzr attachment update --from-json update.json
+    ///   bzr attachment update 9876 --from-json - --private <update.json
     ///
     /// See bzr-attachment-upload(1) to attach a new file in place
     /// of an obsoleted one.

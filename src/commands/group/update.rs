@@ -51,7 +51,7 @@ pub(super) async fn handle(
 
 fn build_params(args: &UpdateArgs<'_>) -> Result<(String, UpdateGroupParams)> {
     let input: JsonUpdateGroup = from_json::read_object_or_default(args.from_json)?;
-    let target = from_json::resolve_string_target(
+    let target = from_json::resolve_target(
         args.group,
         input.group,
         "--from-json object cannot combine positional group with JSON group",

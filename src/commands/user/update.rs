@@ -55,7 +55,7 @@ pub(super) async fn handle(
 
 fn build_params(args: &UpdateArgs<'_>) -> Result<(String, UpdateUserParams)> {
     let input: JsonUpdateUser = from_json::read_object_or_default(args.from_json)?;
-    let target = from_json::resolve_string_target(
+    let target = from_json::resolve_target(
         args.user,
         input.user,
         "--from-json object cannot combine positional user with JSON user",
