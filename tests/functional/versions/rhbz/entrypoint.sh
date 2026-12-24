@@ -29,11 +29,18 @@ fi
 perl checksetup.pl --update-db answers.txt
 perl checksetup.pl --update-db answers.txt
 perl checksetup.pl answers.txt
+# The pinned fork treats its inline logging default as a filename. Give it a
+# fixture-owned file with that same configuration instead of relying on fallback.
+perl -I. -MBugzilla::Constants -e \
+    'print Bugzilla::Constants::LOG4PERL_DEFAULT_CONFIG' > /etc/bzr-rhbz-log4perl.conf
+chown root:apache /etc/bzr-rhbz-log4perl.conf
+chmod 640 /etc/bzr-rhbz-log4perl.conf
 # RHBZ treats the string value "0" as an enabled zero-second search timeout.
 # The Containerfile adapts its timeout command to MariaDB for this fixture.
 perl -MJSON::XS -0777 -i -pe '
     my $params = decode_json($_);
     $params->{long_query_timeout} = "60";
+    $params->{log4perl_config} = "/etc/bzr-rhbz-log4perl.conf";
     $_ = encode_json($params);
 ' data/params.json
 api_key=$(BZR_API_KEY='FuncTest0123456789abcdef0123456789abcdef' perl -I. -MBugzilla -MBugzilla::Constants=PASSWORD_DIGEST_ALGORITHM -MBugzilla::Util=bz_crypt -e 'print bz_crypt($ENV{BZR_API_KEY}, Bugzilla->localconfig->{site_wide_secret}, PASSWORD_DIGEST_ALGORITHM)')
