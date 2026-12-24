@@ -7,12 +7,12 @@ record. Builds on ADR 0007 (versioned contract) and ADR 0010 (field selection).
 
 ## Context
 
-`--output ndjson` prints one line per element when a result is an array. Four reads wrap
+`--output ndjson` prints one line per element when a result is an array. These reads wrap
 their items in an object, so the whole result is one line: `template list`, `query list`,
 `comment search-tags` and `bug view` with several IDs (without `--web`, which already prints one
-record per line). `skills install` reports the action
-`install`; every other completed mutation uses a past-tense value. `bug tag` and `comment tag`
-report different things about tags. Fixing any of these in place would break consumers.
+record per line). `skills install` reports the action `install`; every other completed mutation uses
+a past-tense value. `bug tag` and `comment tag` report different things about tags. Fixing any of
+these in place would break consumers.
 
 The current examples below were captured from a build of `509f951f` (schema 4.0.14), with a mock
 server for the Bugzilla reads.
@@ -123,8 +123,8 @@ Related work:
   already print flat records with `bug_id`, and stay as they are. Their skipped bugs appear only
   on stderr. One bug gives any number of records there, so a line cannot stand for a bug.
 - **#1376 (#1466 to #1468).** Template and query lists select fields inside each entry. `name` is
-  not one of them: an NDJSON line keeps it whatever is selected, and an entry left without fields
-  still prints its line. `comment search-tags` gets no `--fields` or `--exclude-fields`, because a
+  not one of them: an NDJSON line keeps it whatever is selected, and an entry that lacks the
+  selected fields still prints its line. Invalid selections still exit 7 (ADR 0010). `comment search-tags` gets no `--fields` or `--exclude-fields`, because a
   tag is a string and has no fields; #1376 should drop it from its list.
 - **ADR 0243** changes the exit code for all-unknown `bug view --fields` in the same major.
 

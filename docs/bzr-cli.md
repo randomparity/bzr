@@ -3749,9 +3749,9 @@ An empty list emits no stdout lines. A truncated search or links result emits
 one automatic structured `truncated` event on stderr (see
 [Pagination and truncation](#pagination-and-truncation)); stdout remains bare records.
 
-Four commands that return several items currently print one line with one object instead:
-`template list`, `query list`, `comment search-tags`, and `bug view` with several IDs
-(without `--web`).
+`template list`, `query list`, `comment search-tags`, and `bug view` with several IDs (without
+`--web`) currently print their items inside one object on one line. So does `bug adjacency`,
+which keeps that shape.
 
 **Next major release (scheduled):**
 [ADR 0259](adr/0259-next-major-ndjson-records-and-action-names.md) records the decision to
