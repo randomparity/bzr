@@ -55,8 +55,9 @@ exhaustively constructible `HistoryRecord` type must stay as they are.
   shape, and `comment list` already set the flat precedent.
 - **Reject unknown `--field` names against the server's field list.** judgment: it
   adds a request and a new failure path to a read, to catch typos only.
-- **Compare names without the REST spelling step.** verified: the same `sub history`
-  maps `bug_group` to `groups` and `bug_file_loc` to `url`, so the existing `group`
-  and `file_loc` aliases would match nothing.
+- **Compare names without the REST spelling step.** verified: `sub history` in
+  `Bugzilla/WebService/Bug.pm` (Bugzilla 5.0 and 5.3 test images) maps `bug_group` to
+  `groups` and `bug_file_loc` to `url`, so the existing `group` and `file_loc` aliases
+  would match nothing.
 - **Keep one process per bug.** judgment: repeated startup, credential lookup and TLS
   setup is the cost the issue asks to remove.
