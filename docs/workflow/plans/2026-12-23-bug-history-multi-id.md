@@ -8,8 +8,10 @@ response's bug identity. A crate-private wrapper adds `bug_id` to multi-bug reco
 
 **Stack:** existing Rust 1.89 crate; clap, serde, wiremock. No new dependency.
 
-Expected implementation size: 550–700 changed lines (M) — sum over the file map below,
-about 180 production, 330 Rust test, 110 functional, 70 docs, schema and skills.
+Expected implementation size: 1000–1100 changed lines (M) — corrected after the build from
+the measured diff; the first estimate of 550–700 undercounted the test bodies, the moved
+skip rule (counted as deletion and addition) and the per-bug handler changes. Scope is
+unchanged.
 
 ## Global constraints
 
