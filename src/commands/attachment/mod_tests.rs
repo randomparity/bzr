@@ -1,6 +1,6 @@
 #![expect(clippy::unwrap_used)]
 
-use super::{capabilities, resolve_bool_flag, update_has_changes, validate_action};
+use super::{capabilities, resolve_bool_flag, validate_action};
 use crate::cli::{AttachmentAction, AttachmentUpdateArgs, UploadArgs};
 
 fn upload_args() -> UploadArgs {
@@ -22,7 +22,8 @@ fn upload_args() -> UploadArgs {
 
 fn update_args() -> AttachmentUpdateArgs {
     AttachmentUpdateArgs {
-        id: 1,
+        from_json: None,
+        id: Some(1),
         summary: None,
         file_name: None,
         content_type: None,
@@ -85,108 +86,6 @@ fn capabilities_require_credentials_for_writes() {
     let update = capabilities(&AttachmentAction::Update(update_args()));
     assert!(update.supports_dry_run());
     assert_eq!(update.credential_requirement(), Some("attachment update"));
-}
-
-// ── update_has_changes (|| vs && mutants) ────────────────────────────────────
-//
-// Each test sets EXACTLY one field and asserts update_has_changes returns true.
-// Replacing any single `||` with `&&` would require all other fields to also be
-// set, making these single-field tests fail under the && mutation.
-
-#[test]
-fn update_has_changes_summary_alone_is_true() {
-    let args = AttachmentUpdateArgs {
-        summary: Some("new summary".into()),
-        ..update_args()
-    };
-    assert!(update_has_changes(&args));
-}
-
-#[test]
-fn update_has_changes_file_name_alone_is_true() {
-    let args = AttachmentUpdateArgs {
-        file_name: Some("new_name.txt".into()),
-        ..update_args()
-    };
-    assert!(update_has_changes(&args));
-}
-
-#[test]
-fn update_has_changes_content_type_alone_is_true() {
-    let args = AttachmentUpdateArgs {
-        content_type: Some("application/octet-stream".into()),
-        ..update_args()
-    };
-    assert!(update_has_changes(&args));
-}
-
-#[test]
-fn update_has_changes_obsolete_alone_is_true() {
-    let args = AttachmentUpdateArgs {
-        obsolete: true,
-        ..update_args()
-    };
-    assert!(update_has_changes(&args));
-}
-
-#[test]
-fn update_has_changes_no_obsolete_alone_is_true() {
-    let args = AttachmentUpdateArgs {
-        no_obsolete: true,
-        ..update_args()
-    };
-    assert!(update_has_changes(&args));
-}
-
-#[test]
-fn update_has_changes_patch_alone_is_true() {
-    let args = AttachmentUpdateArgs {
-        patch: true,
-        ..update_args()
-    };
-    assert!(update_has_changes(&args));
-}
-
-#[test]
-fn update_has_changes_no_patch_alone_is_true() {
-    let args = AttachmentUpdateArgs {
-        no_patch: true,
-        ..update_args()
-    };
-    assert!(update_has_changes(&args));
-}
-
-#[test]
-fn update_has_changes_private_alone_is_true() {
-    let args = AttachmentUpdateArgs {
-        private: true,
-        ..update_args()
-    };
-    assert!(update_has_changes(&args));
-}
-
-#[test]
-fn update_has_changes_no_private_alone_is_true() {
-    let args = AttachmentUpdateArgs {
-        no_private: true,
-        ..update_args()
-    };
-    assert!(update_has_changes(&args));
-}
-
-#[test]
-fn update_has_changes_flag_alone_is_true() {
-    let args = AttachmentUpdateArgs {
-        flag: vec!["review+".into()],
-        ..update_args()
-    };
-    assert!(update_has_changes(&args));
-}
-
-#[test]
-fn update_has_changes_all_none_is_false() {
-    // Sanity: a fully empty args struct has no changes.
-    assert!(!update_has_changes(&update_args()));
 }
 
 // ── validate_action upload --comment-private match arm ───────────────────────

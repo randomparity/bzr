@@ -172,6 +172,9 @@ Supported by `--dry-run`: `bug create`, `bug update`, `bug clone`,
 for `product`, `user`, and `group`, plus `component create` and RHBZ-only
 `component update`.
 
+With `attachment update --from-json`, the preview merges the command-line options
+into the JSON first, so `changes` holds exactly what the update would send.
+
 Domain-specific guidance lives in its own skill — do not duplicate it here:
 file a well-formed bug with `bzr-file-bug`; single-bug read-before-write
 triage with `bzr-triage-bug`; query-driven bulk sweeps with `bzr-bulk-triage`.

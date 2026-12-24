@@ -124,14 +124,6 @@ fn validate_action(action: &AttachmentAction) -> Result<()> {
             "--out",
             None,
         )),
-        AttachmentAction::Update(args) if !update_has_changes(args) => {
-            Err(crate::error::BzrError::input(
-                "no attachment fields to update; specify at least one of --summary, --file-name, \
-             --content-type, --obsolete/--no-obsolete, --patch/--no-patch, \
-             --private/--no-private, or --flag"
-                    .into(),
-            ))
-        }
         _ => Ok(()),
     }
 }
@@ -144,19 +136,6 @@ fn first_duplicate(ids: &[u64]) -> Option<u64> {
         .enumerate()
         .find(|&(i, id)| ids[..i].contains(id))
         .map(|(_, id)| *id)
-}
-
-fn update_has_changes(args: &crate::cli::AttachmentUpdateArgs) -> bool {
-    args.summary.is_some()
-        || args.file_name.is_some()
-        || args.content_type.is_some()
-        || args.obsolete
-        || args.no_obsolete
-        || args.patch
-        || args.no_patch
-        || args.private
-        || args.no_private
-        || !args.flag.is_empty()
 }
 
 #[cfg(test)]

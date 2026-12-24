@@ -53,7 +53,7 @@ pub(super) async fn handle(
 
 fn build_params(args: &UpdateArgs<'_>) -> Result<(String, UpdateProductParams)> {
     let input: JsonUpdateProduct = from_json::read_object_or_default(args.from_json)?;
-    let target = from_json::resolve_string_target(
+    let target = from_json::resolve_target(
         args.name,
         input.name,
         "--from-json object cannot combine positional product name with JSON name",
