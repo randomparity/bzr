@@ -858,11 +858,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.14` envelope contains a closed result object:
+Under `--json`, the usual `4.0.15` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.14",
+  "schema_version": "4.0.15",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -3430,7 +3430,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.14",
+  "schema_version": "4.0.15",
   "data": <the command's payload>
 }
 ```
@@ -3448,7 +3448,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.14",
+  "schema_version": "4.0.15",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",

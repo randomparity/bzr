@@ -7,8 +7,10 @@ use crate::cli::{AgentTarget, InstallArgs, SkillsAction, SkillsListArgs};
 use crate::commands::runtime::invocation::CommandContext;
 use crate::error::{BzrError, Result};
 use crate::output::resources::skills::{
-    write_skills_install, write_skills_list, SkillsDestinationResult, SkillsInstallResult,
+    write_skills_install, write_skills_install_preview, write_skills_list, SkillsDestinationResult,
+    SkillsInstallPreview, SkillsInstallResult,
 };
+use crate::output::result_types::{ActionKind, ResourceKind};
 use crate::output::writers::Writers;
 use crate::skills::installer::{self, InstallOutcome, InstallRequest};
 
@@ -19,11 +21,12 @@ pub(crate) enum InstallScope {
     Project(PathBuf),
 }
 
-/// Terminal state consulted only for scope guidance.
+/// Terminal and invocation state consulted only for scope guidance.
 #[derive(Debug, Clone, Copy)]
 struct TerminalState {
     stdin_is_terminal: bool,
     stderr_is_terminal: bool,
+    dry_run: bool,
 }
 
 impl TerminalState {
@@ -32,13 +35,15 @@ impl TerminalState {
         Self {
             stdin_is_terminal,
             stderr_is_terminal,
+            dry_run: false,
         }
     }
 
-    fn current() -> Self {
+    fn current(dry_run: bool) -> Self {
         Self {
             stdin_is_terminal: std::io::stdin().is_terminal(),
             stderr_is_terminal: std::io::stderr().is_terminal(),
+            dry_run,
         }
     }
 
@@ -207,16 +212,20 @@ where
     };
     let scope = resolve_scope_with_current_dir(
         args,
-        TerminalState::current(),
+        TerminalState::current(ctx.dry_run()),
         resolved_home.as_deref(),
         guidance,
         current_dir,
     )?;
-    let outcome = installer_fn(InstallRequest {
+    let request = InstallRequest {
         agent: args.agent,
         scope: scope.clone(),
         home: resolved_home,
-    })?;
+    };
+    if ctx.dry_run() {
+        return preview_install(request, ctx, w);
+    }
+    let outcome = installer_fn(request)?;
     let result = install_result(args.agent, &scope, outcome.destinations);
     write_skills_install(&result, ctx.format(), w.table_width(), w.out);
     for warning in outcome.warnings {
@@ -225,20 +234,49 @@ where
     Ok(())
 }
 
+/// Print the complete report before failing with the error the install would return.
+fn preview_install(
+    request: InstallRequest,
+    ctx: &CommandContext,
+    w: &mut Writers<'_>,
+) -> Result<()> {
+    let agent = request.agent;
+    let (scope, project) = scope_fields(&request.scope);
+    let outcome = installer::preview(request)?;
+    let preview = SkillsInstallPreview {
+        resource: ResourceKind::Skills,
+        action: ActionKind::DryRun,
+        agent,
+        scope,
+        project,
+        refused: outcome.refusal.is_some(),
+        destinations: outcome.destinations,
+    };
+    write_skills_install_preview(&preview, ctx.format(), w.table_width(), w.out);
+    for warning in outcome.warnings {
+        let _ = writeln!(w.err, "{warning}");
+    }
+    outcome.refusal.map_or(Ok(()), Err)
+}
+
+fn scope_fields(scope: &InstallScope) -> (String, Option<String>) {
+    match scope {
+        InstallScope::Global => ("global".into(), None),
+        InstallScope::Project(project) => ("project".into(), Some(project.display().to_string())),
+    }
+}
+
 fn install_result(
     agent: AgentTarget,
     scope: &InstallScope,
     destinations: Vec<installer::InstalledDestination>,
 ) -> SkillsInstallResult {
-    let (scope_name, project) = match scope {
-        InstallScope::Global => ("global", None),
-        InstallScope::Project(project) => ("project", Some(project.display().to_string())),
-    };
+    let (scope, project) = scope_fields(scope);
     SkillsInstallResult {
-        resource: crate::output::result_types::ResourceKind::Skills,
+        resource: ResourceKind::Skills,
         action: "install".into(),
         agent,
-        scope: scope_name.into(),
+        scope,
         project,
         destinations: destinations
             .into_iter()
@@ -367,9 +405,12 @@ fn write_scope_guidance(
         write_destination_patterns("Project destinations", agent, cwd, err);
     }
     let agent = agent_name(agent);
+    // A copied example of a previewed command stays a preview.
+    let suffix = if terminal.dry_run { " --dry-run" } else { "" };
     let _ = writeln!(err, "Examples:");
-    let _ = writeln!(err, "  bzr skills install --agent {agent} --global");
-    let _ = writeln!(err, "  bzr skills install --agent {agent} --project .");
+    for scope in ["--global", "--project ."] {
+        let _ = writeln!(err, "  bzr skills install --agent {agent} {scope}{suffix}");
+    }
 }
 
 fn write_destination_patterns(

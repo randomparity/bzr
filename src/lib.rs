@@ -305,6 +305,9 @@ fn command_capabilities(
         cli::Commands::Config {
             action: cli::ConfigAction::UpdateServer { .. },
         } => commands::runtime::invocation::CommandCapabilities::CONFIG_UPDATE_SERVER,
+        cli::Commands::Skills {
+            action: cli::SkillsAction::Install(_),
+        } => commands::runtime::invocation::CommandCapabilities::SKILLS_INSTALL,
         cli::Commands::Config { .. }
         | cli::Commands::Field { .. }
         | cli::Commands::Server { .. }

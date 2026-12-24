@@ -5,8 +5,8 @@ use std::io::Write;
 use serde::Serialize;
 
 use crate::cli::AgentTarget;
-use crate::output::formatting::{write_formatted, write_table_records};
-use crate::output::result_types::ResourceKind;
+use crate::output::formatting::{escape_terminal_controls, write_formatted, write_table_records};
+use crate::output::result_types::{ActionKind, ResourceKind};
 use crate::types::output::OutputFormat;
 
 /// One agent-layout destination populated by an installation.
@@ -43,6 +43,107 @@ pub(crate) fn write_skills_install<W: Write + ?Sized>(
             }
         }
         write_table_records(&["Skill", "Destination"], rows, table_width, out);
+    });
+}
+
+/// What an installation would do with one destination or skill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum PreviewAction {
+    Create,
+    Use,
+    Replace,
+    Refuse,
+}
+
+impl PreviewAction {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Create => "create",
+            Self::Use => "use",
+            Self::Replace => "replace",
+            Self::Refuse => "refuse",
+        }
+    }
+}
+
+/// A check that an installation completes only with a write or a lock (ADR 0263).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum UnverifiedCheck {
+    WriteAccess,
+    Lock,
+    StagingPermissions,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct UnverifiedItem {
+    pub check: UnverifiedCheck,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct SkillPreview {
+    pub name: String,
+    pub action: PreviewAction,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct DestinationPreview {
+    pub layout: String,
+    pub path: String,
+    pub action: PreviewAction,
+    pub reason: Option<String>,
+    pub skills: Vec<SkillPreview>,
+    pub unverified: Vec<UnverifiedItem>,
+}
+
+/// The planned actions of a bundled skill installation that was not performed.
+#[derive(Debug, Serialize)]
+pub(crate) struct SkillsInstallPreview {
+    pub resource: ResourceKind,
+    pub action: ActionKind,
+    pub agent: AgentTarget,
+    pub scope: String,
+    pub project: Option<String>,
+    pub refused: bool,
+    pub destinations: Vec<DestinationPreview>,
+}
+
+/// Write an installation preview in the selected output format.
+pub(crate) fn write_skills_install_preview<W: Write + ?Sized>(
+    preview: &SkillsInstallPreview,
+    format: OutputFormat,
+    table_width: Option<usize>,
+    out: &mut W,
+) {
+    write_formatted(preview, format, out, |preview, out| {
+        let rows = preview.destinations.iter().flat_map(|destination| {
+            destination.skills.iter().map(|skill| {
+                vec![
+                    skill.name.clone(),
+                    destination.path.clone(),
+                    skill.action.as_str().into(),
+                    skill.reason.clone().unwrap_or_default(),
+                ]
+            })
+        });
+        let headers = ["Skill", "Destination", "Action", "Reason"];
+        write_table_records(&headers, rows, table_width, out);
+        for destination in &preview.destinations {
+            let path = escape_terminal_controls(&destination.path);
+            if destination.action == PreviewAction::Create {
+                let _ = writeln!(out, "Would create directory: {path}");
+            }
+            for item in &destination.unverified {
+                let detail = escape_terminal_controls(&item.detail);
+                let _ = writeln!(out, "Not verified for {path}: {detail}");
+            }
+        }
+        if preview.refused {
+            let _ = writeln!(out, "The install would stop without installing any skill.");
+        }
     });
 }
 

@@ -1185,7 +1185,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.14");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.15");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -2153,6 +2153,80 @@ fn mutation_schema_skills_results() {
 }
 
 #[test]
+fn mutation_schema_skills_install_preview() {
+    use crate::output::resources::skills::{
+        DestinationPreview, PreviewAction, SkillPreview, SkillsInstallPreview, UnverifiedCheck,
+        UnverifiedItem,
+    };
+
+    let skill = |action, reason: Option<&str>| SkillPreview {
+        name: "bzr-reference".into(),
+        action,
+        reason: reason.map(str::to_owned),
+    };
+    let destination = |action, reason: Option<&str>, skills| DestinationPreview {
+        layout: "agents".into(),
+        path: "/destination".into(),
+        action,
+        reason: reason.map(str::to_owned),
+        skills,
+        unverified: [
+            UnverifiedCheck::WriteAccess,
+            UnverifiedCheck::Lock,
+            UnverifiedCheck::StagingPermissions,
+        ]
+        .map(|check| UnverifiedItem {
+            check,
+            detail: "detail".into(),
+        })
+        .into(),
+    };
+    let preview = SkillsInstallPreview {
+        resource: crate::output::result_types::ResourceKind::Skills,
+        action: crate::output::result_types::ActionKind::DryRun,
+        agent: crate::cli::AgentTarget::All,
+        scope: "global".into(),
+        project: None,
+        refused: true,
+        destinations: vec![
+            destination(
+                PreviewAction::Use,
+                None,
+                vec![
+                    skill(PreviewAction::Create, None),
+                    skill(PreviewAction::Replace, None),
+                ],
+            ),
+            destination(PreviewAction::Create, None, vec![]),
+            destination(
+                PreviewAction::Refuse,
+                Some("reason"),
+                vec![skill(PreviewAction::Refuse, Some("reason"))],
+            ),
+        ],
+    };
+    let value = to_value(&preview);
+    assert_mutation_schema("skills-install-preview", &value);
+    for (pointer, invalid) in [
+        ("/action", json!("install")),
+        ("/destinations/0/action", json!("replace")),
+        ("/destinations/0/reason", json!("reason")),
+        ("/destinations/0/skills/0/action", json!("use")),
+        ("/destinations/0/skills/0/reason", json!("reason")),
+        ("/destinations/2/reason", json!(null)),
+        ("/destinations/2/skills/0/reason", json!(null)),
+        ("/destinations/0/unverified/0/check", json!("other")),
+    ] {
+        let mut record = value.clone();
+        *record.pointer_mut(pointer).unwrap() = invalid;
+        assert!(
+            !schema_accepts("skills-install-preview", &record),
+            "{pointer}"
+        );
+    }
+}
+
+#[test]
 fn envelope_metadata_accepts_only_closed_applicable_shapes() {
     for meta in [
         json!({"truncated":false,"offset":0}),
@@ -2164,7 +2238,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.14","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.15","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2188,7 +2262,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.14","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.15","data":[],"meta":meta})
             ),
             "{meta}"
         );

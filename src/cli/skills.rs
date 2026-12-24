@@ -89,6 +89,13 @@ pub(crate) enum SkillsAction {
     ///
     ///   bzr skills install --agent codex --global
     ///   bzr skills install --agent all --project .
+    ///   bzr skills install --agent all --project . --dry-run
+    ///
+    /// `--dry-run` reports the planned action for each destination and skill
+    /// (create, replace or refuse) and what it cannot verify, without a write or
+    /// a lock. When the install would refuse a target, the report is still
+    /// printed and the exit code is the install's (10, or 6 for an I/O error).
+    /// `replace` discards local edits; `skills list` shows which copies differ.
     ///
     /// The install payload is embedded in the running binary, so this command
     /// works offline and never contacts a Bugzilla server.

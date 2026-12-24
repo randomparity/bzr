@@ -17,6 +17,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::cli::AgentTarget;
 use crate::commands::skills::InstallScope;
 use crate::error::{BzrError, Result};
+use crate::output::resources::skills::{
+    DestinationPreview, PreviewAction, SkillPreview, UnverifiedCheck, UnverifiedItem,
+};
 use crate::skills::embedded;
 
 pub(crate) const SENTINEL: &str = ".bzr-skill-managed";
@@ -46,6 +49,14 @@ pub(crate) struct InstalledDestination {
 pub(crate) struct InstallOutcome {
     pub(crate) destinations: Vec<InstalledDestination>,
     pub(crate) warnings: Vec<String>,
+}
+
+/// The planned actions, and the first error that would stop the installation.
+#[derive(Debug)]
+pub(crate) struct PreviewOutcome {
+    pub(crate) destinations: Vec<DestinationPreview>,
+    pub(crate) warnings: Vec<String>,
+    pub(crate) refusal: Option<BzrError>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,6 +195,166 @@ fn install_with_ops<O: FileOperations>(
         destinations: installed_destinations,
         warnings,
     })
+}
+
+/// Report what [`install`] would do, without a write or a lock (ADR 0263).
+pub(crate) fn preview(request: InstallRequest) -> Result<PreviewOutcome> {
+    preview_with_ops(request, &mut StdFileOperations)
+}
+
+/// Checks run in the order of [`install_with_ops`], so the first error is the install's.
+fn preview_with_ops(
+    request: InstallRequest,
+    ops: &mut impl FileOperations,
+) -> Result<PreviewOutcome> {
+    let InstallRequest { agent, scope, home } = request;
+    let resolved = destinations_for(agent, &scope, home.as_deref())?;
+    let root = selected_root(&scope, home.as_deref())?;
+    let skills = embedded::skill_names();
+    let mut refusal = None;
+    let mut warnings = Vec::new();
+
+    let mut destinations: Vec<_> = resolved
+        .iter()
+        .map(|destination| preview_targets(root, destination, &skills, ops, &mut refusal))
+        .collect();
+    let existing = |preview: &DestinationPreview| preview.action == PreviewAction::Use;
+    for (preview, destination) in destinations.iter_mut().zip(&resolved) {
+        if existing(preview) {
+            if let Err(error) = preview_permissions(&destination.path, ops, &mut warnings) {
+                refuse_destination(preview, error, &mut refusal);
+            }
+        }
+    }
+    for (preview, destination) in destinations.iter_mut().zip(&resolved) {
+        if existing(preview) {
+            match preview_lock(&destination.path) {
+                Ok(item) => preview.unverified.extend(item),
+                Err(error) => refuse_destination(preview, error, &mut refusal),
+            }
+        }
+        if preview.action != PreviewAction::Refuse {
+            preview.unverified.extend(write_checks(preview.action));
+        }
+    }
+
+    Ok(PreviewOutcome {
+        destinations,
+        warnings,
+        refusal: refusal.map(|error| append_detail(error, "dry run: nothing was written")),
+    })
+}
+
+fn preview_targets(
+    root: &Path,
+    destination: &ResolvedDestination,
+    skills: &[&str],
+    ops: &mut impl FileOperations,
+    refusal: &mut Option<BzrError>,
+) -> DestinationPreview {
+    let mut preview = DestinationPreview {
+        layout: destination.layout.into(),
+        path: destination.path.display().to_string(),
+        action: PreviewAction::Create,
+        reason: None,
+        skills: Vec::new(),
+        unverified: Vec::new(),
+    };
+    let components = validate_components(root, &destination.path);
+    for skill in skills {
+        let (action, reason) = if components.is_err() {
+            (PreviewAction::Create, None)
+        } else {
+            match preflight_target(&destination.path.join(skill), skill, ops) {
+                Ok(true) => (PreviewAction::Replace, None),
+                Ok(false) => (PreviewAction::Create, None),
+                Err(error) => {
+                    let reason = error.to_string();
+                    refusal.get_or_insert(error);
+                    (PreviewAction::Refuse, Some(reason))
+                }
+            }
+        };
+        preview.skills.push(SkillPreview {
+            name: (*skill).to_string(),
+            action,
+            reason,
+        });
+    }
+    match components {
+        Err(error) => refuse_destination(&mut preview, error, refusal),
+        Ok(()) if fs::symlink_metadata(&destination.path).is_ok() => {
+            preview.action = PreviewAction::Use;
+        }
+        Ok(()) => {}
+    }
+    preview
+}
+
+/// A skill that already has its own reason keeps it.
+fn refuse_destination(
+    preview: &mut DestinationPreview,
+    error: BzrError,
+    refusal: &mut Option<BzrError>,
+) {
+    let reason = error.to_string();
+    refusal.get_or_insert(error);
+    preview.action = PreviewAction::Refuse;
+    for skill in &mut preview.skills {
+        skill.action = PreviewAction::Refuse;
+        skill.reason.get_or_insert_with(|| reason.clone());
+    }
+    preview.reason = Some(reason);
+}
+
+#[cfg_attr(
+    not(windows),
+    expect(clippy::unnecessary_wraps, reason = "only the Windows check can fail")
+)]
+fn preview_permissions(
+    destination: &Path,
+    ops: &mut impl FileOperations,
+    warnings: &mut Vec<String>,
+) -> Result<()> {
+    #[cfg(windows)]
+    ops.require_persistent_acls(destination)
+        .map_err(|error| io_error("check destination ACL support", destination, error))?;
+    #[cfg(target_os = "macos")]
+    warnings.extend(check_macos_staging_permissions(destination));
+    let _ = (destination, ops, warnings);
+    Ok(())
+}
+
+/// Only taking the lock tells a held one from a stale one, so a valid layout stays undecided.
+fn preview_lock(destination: &Path) -> Result<Option<UnverifiedItem>> {
+    let lock_path = destination.join(LOCK_DIRECTORY);
+    if matches!(fs::symlink_metadata(&lock_path),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+    {
+        return Ok(None);
+    }
+    inspect_existing_lock(&lock_path)?;
+    Ok(Some(UnverifiedItem {
+        check: UnverifiedCheck::Lock,
+        detail: format!(
+            "an install lock exists at '{}'; it may be held by a running install, be stale, \
+             or have an unusable PID file",
+            lock_path.display()
+        ),
+    }))
+}
+
+fn write_checks(action: PreviewAction) -> impl Iterator<Item = UnverifiedItem> {
+    let staging = cfg!(target_os = "linux") || action == PreviewAction::Create;
+    let write_access = UnverifiedItem {
+        check: UnverifiedCheck::WriteAccess,
+        detail: "only a write shows whether the destination is writable".into(),
+    };
+    let staging = staging.then(|| UnverifiedItem {
+        check: UnverifiedCheck::StagingPermissions,
+        detail: "only creating the staging directory shows its owner and permissions".into(),
+    });
+    std::iter::once(write_access).chain(staging)
 }
 
 pub(crate) fn selected_root<'a>(

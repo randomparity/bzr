@@ -14,7 +14,7 @@ Decision record: [ADR 0263](../../adr/0263-skills-install-preview.md). It fixes 
    "layout": "agents", "path": "/work/p/.agents/skills", "action": "use", "reason": null,
    "skills": [
      {"name": "bzr-file-bug", "action": "replace", "reason": null},
-     {"name": "bzr-reference", "action": "refuse", "reason": "refusing foreign skill target …"}],
+     {"name": "bzr-reference", "action": "refuse", "reason": "Data integrity error: refusing foreign skill target …"}],
    "unverified": [{"check": "write-access", "detail": "…"}]}]}
 ```
 

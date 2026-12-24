@@ -1,6 +1,10 @@
 #![expect(clippy::unwrap_used)]
 
-use super::{write_skills_install, SkillsDestinationResult, SkillsInstallResult};
+use super::{
+    write_skills_install, write_skills_install_preview, DestinationPreview, PreviewAction,
+    SkillPreview, SkillsDestinationResult, SkillsInstallPreview, SkillsInstallResult,
+    UnverifiedCheck, UnverifiedItem,
+};
 use crate::cli::AgentTarget;
 use crate::types::OutputFormat;
 
@@ -295,4 +299,88 @@ fn skills_list_scoped_formats_preserve_installations() {
     ] {
         assert!(table.contains(field), "{table}");
     }
+}
+
+fn install_preview() -> SkillsInstallPreview {
+    let refusal = Some("foreign\u{1b}[2J".to_string());
+    SkillsInstallPreview {
+        resource: crate::output::result_types::ResourceKind::Skills,
+        action: crate::output::result_types::ActionKind::DryRun,
+        agent: AgentTarget::Codex,
+        scope: "project".into(),
+        project: Some("/p\u{1b}".into()),
+        refused: true,
+        destinations: vec![DestinationPreview {
+            layout: "agents".into(),
+            path: "/p\u{1b}/.agents/skills".into(),
+            action: PreviewAction::Create,
+            reason: None,
+            skills: vec![
+                SkillPreview {
+                    name: "bzr-file-bug".into(),
+                    action: PreviewAction::Replace,
+                    reason: None,
+                },
+                SkillPreview {
+                    name: "bzr-reference".into(),
+                    action: PreviewAction::Refuse,
+                    reason: refusal,
+                },
+            ],
+            unverified: vec![UnverifiedItem {
+                check: UnverifiedCheck::StagingPermissions,
+                detail: "detail\u{1b}".into(),
+            }],
+        }],
+    }
+}
+
+fn render_preview(preview: &SkillsInstallPreview, format: OutputFormat) -> String {
+    let mut out = Vec::new();
+    write_skills_install_preview(preview, format, None, &mut out);
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn preview_table_escapes_paths_and_states_the_refusal() {
+    let mut preview = install_preview();
+    let output = render_preview(&preview, OutputFormat::Table);
+
+    assert!(!output.contains('\u{1b}'), "{output}");
+    let row = |name: &str| {
+        let line = output.lines().find(|line| line.contains(name)).unwrap();
+        line.split('|')
+            .map(str::trim)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(row("bzr-file-bug")[3..5], ["replace", ""]);
+    assert_eq!(row("bzr-reference")[3..5], ["refuse", r"foreign\u{1b}[2J"]);
+    assert!(output.ends_with(concat!(
+        "Would create directory: /p\\u{1b}/.agents/skills\n",
+        "Not verified for /p\\u{1b}/.agents/skills: detail\\u{1b}\n",
+        "The install would stop without installing any skill.\n",
+    )));
+
+    preview.refused = false;
+    preview.destinations[0].action = PreviewAction::Use;
+    let output = render_preview(&preview, OutputFormat::Table);
+    assert!(!output.contains("Would create directory"));
+    assert!(!output.contains("The install would stop"));
+}
+
+#[test]
+fn preview_machine_formats_carry_the_same_report() {
+    let preview = install_preview();
+    let json = render_preview(&preview, OutputFormat::Json);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let ndjson = render_preview(&preview, OutputFormat::Ndjson);
+    assert_eq!(ndjson.lines().count(), 1);
+    let ndjson: serde_json::Value = serde_json::from_str(&ndjson).unwrap();
+
+    assert_eq!(json["data"], ndjson);
+    assert_eq!(ndjson["action"], "dry-run");
+    let destination = &ndjson["destinations"][0];
+    assert_eq!(destination["unverified"][0]["check"], "staging-permissions");
+    assert_eq!(destination["skills"][0]["reason"], serde_json::Value::Null);
 }
