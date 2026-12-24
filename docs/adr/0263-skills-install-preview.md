@@ -25,7 +25,7 @@ install lock, and making a private staging directory.
   | `check` | Listed when |
   |---|---|
   | `write-access` | always, for a destination that is not refused |
-  | `lock` | an install lock with a valid layout exists: it may be held or stale |
+  | `lock` | an install lock with a valid layout exists: it may be held, stale, or have an unusable PID file |
   | `staging-permissions` | always on Linux, where only a created staging directory shows its owner and mode; elsewhere when the destination does not exist yet |
 
 - A lock whose layout the install refuses whatever its state (a link, an extra entry, a missing

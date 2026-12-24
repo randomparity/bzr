@@ -235,12 +235,18 @@ pub(crate) fn destinations_for(
 fn preflight_destination(root: &Path, destination: &Path, skills: &[&str]) -> Result<()> {
     validate_components(root, destination)?;
     for skill in skills {
-        let target = destination.join(skill);
-        if inspect_target(&target, skill, &mut StdFileOperations)? {
-            require_mount_free(&target, &mut StdFileOperations)?;
-        }
+        preflight_target(&destination.join(skill), skill, &mut StdFileOperations)?;
     }
     Ok(())
+}
+
+/// True when the install would replace a managed copy, false when it would create one.
+fn preflight_target(target: &Path, skill: &str, ops: &mut impl FileOperations) -> Result<bool> {
+    let managed = inspect_target(target, skill, ops)?;
+    if managed {
+        require_mount_free(target, ops)?;
+    }
+    Ok(managed)
 }
 
 /// Why `path` cannot be removed as one mount, or `None` when it can (ADR 0149).
@@ -681,6 +687,17 @@ fn publication_error(
 }
 
 fn recover_or_refuse_existing_lock(lock_path: &Path) -> Result<()> {
+    let pid_path = inspect_existing_lock(lock_path)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&pid_path)
+        .map_err(|error| pid_open_error(lock_path, &pid_path, error))?;
+    recover_open_lock(lock_path, &pid_path, file)
+}
+
+/// Check what can be known without opening the PID file, and return its path.
+fn inspect_existing_lock(lock_path: &Path) -> Result<PathBuf> {
     let lock_metadata = fs::symlink_metadata(lock_path)
         .map_err(|error| io_error("inspect destination lock", lock_path, error))?;
     if lock_metadata.file_type().is_symlink() || !lock_metadata.is_dir() {
@@ -710,12 +727,7 @@ fn recover_or_refuse_existing_lock(lock_path: &Path) -> Result<()> {
             PID_MARKER_MAX_BYTES
         )));
     }
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&pid_path)
-        .map_err(|error| pid_open_error(lock_path, &pid_path, error))?;
-    recover_open_lock(lock_path, &pid_path, file)
+    Ok(pid_path)
 }
 
 fn recover_open_lock(lock_path: &Path, pid_path: &Path, file: File) -> Result<()> {

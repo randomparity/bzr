@@ -31,7 +31,7 @@ Destination, Action and Reason, followed by one line per destination to create, 
 | Managed copy that reaches another mount, or whose mounts cannot be read | skill `refuse` | 10 |
 | A component below the root is a link or not a directory | destination and its skills `refuse` | 10 |
 | Lock with a valid layout, held or stale | `unverified` item `lock` | 0 |
-| Lock the install refuses whatever its state | destination and its skills `refuse` | 10 |
+| Lock the install refuses whatever its state | destination and its skills `refuse` | 10, or 6 if unreadable |
 | Filesystem without persistent ACLs (Windows) | destination and its skills `refuse` | 6 |
 | Shared destination permissions (macOS) | the install's warning on stderr | 0 |
 | Unreadable component or sentinel | `refuse` | 6 |
@@ -75,8 +75,8 @@ example does not install. `skills list --dry-run` still exits 7.
      install checks again; a preview is one observation.
    - Read access times may change: reading a sentinel is a read.
    - Failures only a write can show; `write-access` says so on each report.
-   - A valid lock layout with a malformed PID previews as `unverified`: the file is read only
-     under the lock.
+   - A valid lock layout with a malformed or unreadable PID file previews as `unverified`: the
+     file is opened only to take the lock. The item's text names this case.
 4. **Covered elsewhere** — standalone installers have their own `--dry-run`; content drift:
    `skills list`; renaming the real install's action: #1382.
 
