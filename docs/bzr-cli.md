@@ -746,6 +746,11 @@ do not appear on stdout. Authentication, transport, TLS and data-integrity failu
 always abort, and so does the first per-bug failure without `--permissive`. If the
 server answers with a different bug's history, the command exits 10.
 
+A bug that exists but has no changes is a success: exit 0 with
+`No history for bug #N.` or `data: []`. If the server's answer has no record for a
+requested bug, the command exits 2 (`not_found`), for a single ID too; with several
+IDs, `--permissive` skips that bug instead.
+
 The default table output groups changes by entry (who/when, then the fields
 changed). `--json` and `--output ndjson` instead emit **flattened change
 records — one per changed field**; a single history entry that changed N fields
