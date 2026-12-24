@@ -35,8 +35,8 @@ as `/home`, is a link.
 
 - **Leave listing unchanged and document it.** judgment: the listing is wrong for every
   system whose `/home` is a link.
-- **Report the resolved path.** judgment: it changes output for unlinked roots too, for
-  example `--project .`, and on Windows it adds the verbatim prefix.
+- **Report the resolved path.** verified: at 6d753526 on Linux, `--project real/.` reports
+  `real/./.claude/...`, so resolving would also change output for unlinked roots.
 - **Fail when the root cannot be resolved, as install does.** judgment: a missing root is a
   documented `missing` result, not an error.
 - **Let the reader follow links down to the root.** judgment: it adds a second traversal
