@@ -36,14 +36,14 @@ fn capabilities_are_anonymous_for_read_actions() {
 }
 
 #[test]
-fn capabilities_require_credentials_for_write_actions() {
+fn capabilities_allow_dry_run_and_credentials_for_write_actions() {
     let add = super::capabilities(&CommentAction::Add {
         bug_id: 42,
         body: Some("hi".into()),
         body_file: None,
         private: false,
     });
-    assert!(!add.supports_dry_run());
+    assert!(add.supports_dry_run());
     assert_eq!(add.credential_requirement(), Some("comment add"));
 
     let tag = super::capabilities(&CommentAction::Tag {
@@ -51,6 +51,6 @@ fn capabilities_require_credentials_for_write_actions() {
         add: vec!["needinfo".into()],
         remove: vec![],
     });
-    assert!(!tag.supports_dry_run());
+    assert!(tag.supports_dry_run());
     assert_eq!(tag.credential_requirement(), Some("comment tag"));
 }

@@ -114,3 +114,68 @@ async fn bug_tag_rejects_login_tokens_before_xmlrpc_dispatch() {
     assert_eq!(error.exit_code(), 9);
     assert!(error.to_string().contains("requires an API key"));
 }
+
+async fn run_offline(
+    tag: TagArgs,
+    format: OutputFormat,
+    dry_run: bool,
+) -> (crate::error::Result<()>, String) {
+    let (_tmp, config_path) = crate::test_helpers::setup_empty_isolated_env();
+    let mut io = crate::test_helpers::CapturedIo::new();
+    let result = crate::commands::bug::execute(
+        &BugAction::Tag(tag),
+        &crate::commands::runtime::invocation::CommandContext::new(None, format, None)
+            .with_config_path_override(Some(config_path))
+            .with_dry_run(dry_run),
+        &mut io.writers(),
+    )
+    .await;
+    (result, io.out_str().to_string())
+}
+
+#[tokio::test]
+async fn bug_tag_dry_run_previews_without_a_server() {
+    let tag = || TagArgs {
+        id: 42,
+        add: vec!["triage".into(), "a\u{1b}b".into()],
+        remove: vec!["stale".into()],
+    };
+    let (result, out) = run_offline(tag(), OutputFormat::Json, true).await;
+    result.unwrap();
+    assert_eq!(
+        crate::test_helpers::json_envelope_data(&out),
+        serde_json::json!({
+            "resource": "bug",
+            "action": "dry-run",
+            "ids": [42],
+            "changes": {"add": ["triage", "a\u{1b}b"], "remove": ["stale"]},
+        })
+    );
+    let (result, out) = run_offline(tag(), OutputFormat::Table, true).await;
+    result.unwrap();
+    assert_eq!(
+        out,
+        "Would update tags on bug #42: add triage, a\\u{1b}b; remove stale\n"
+    );
+}
+
+#[tokio::test]
+async fn bug_tag_rejects_invalid_input_offline_in_both_modes() {
+    for dry_run in [false, true] {
+        for (id, add, expected) in [
+            (42, vec![], "no bug tag changes"),
+            (u64::MAX, vec!["triage".into()], "outside the XML-RPC"),
+        ] {
+            let tag = TagArgs {
+                id,
+                add,
+                remove: vec![],
+            };
+            let (result, out) = run_offline(tag, OutputFormat::Json, dry_run).await;
+            let error = result.unwrap_err();
+            assert_eq!(error.exit_code(), 7);
+            assert!(error.to_string().contains(expected), "{error}");
+            assert_eq!(out, "");
+        }
+    }
+}

@@ -4,7 +4,10 @@ use crate::cli::GroupAction;
 use crate::commands::runtime::invocation::CommandCapabilities;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::error::Result;
+use crate::output::escape_terminal_controls;
+use crate::output::result_types::{write_result, DryRunResult, ResourceKind};
 use crate::output::writers::Writers;
+use serde::Serialize;
 
 mod add_user;
 mod create;
@@ -58,14 +61,58 @@ pub(crate) async fn execute(
     }
 }
 
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum MembershipOperation {
+    Add,
+    Remove,
+}
+
+/// The `changes` object of a membership preview: the requested operation and the
+/// values as typed, not the request body, which carries the user only in its URL.
+#[derive(Serialize)]
+struct MembershipChanges<'a> {
+    operation: MembershipOperation,
+    user: &'a str,
+    group: &'a str,
+}
+
+fn write_membership_preview(
+    operation: MembershipOperation,
+    user: &str,
+    group: &str,
+    ctx: &CommandContext,
+    w: &mut Writers<'_>,
+) {
+    let changes = MembershipChanges {
+        operation,
+        user,
+        group,
+    };
+    let (verb, preposition) = match operation {
+        MembershipOperation::Add => ("add", "to"),
+        MembershipOperation::Remove => ("remove", "from"),
+    };
+    write_result(
+        &DryRunResult::new(ResourceKind::Group, &[], &changes),
+        &format!(
+            "Would {verb} user '{}' {preposition} group '{}'",
+            escape_terminal_controls(user),
+            escape_terminal_controls(group)
+        ),
+        ctx.format(),
+        w.out,
+    );
+}
+
 #[must_use]
 pub(crate) fn capabilities(action: &GroupAction) -> CommandCapabilities {
     match action {
         GroupAction::ListUsers { .. } | GroupAction::View { .. } => {
             CommandCapabilities::anonymous()
         }
-        GroupAction::AddUser { .. } => CommandCapabilities::authenticated("group add-user"),
-        GroupAction::RemoveUser { .. } => CommandCapabilities::authenticated("group remove-user"),
+        GroupAction::AddUser { .. } => CommandCapabilities::GROUP_ADD_USER,
+        GroupAction::RemoveUser { .. } => CommandCapabilities::GROUP_REMOVE_USER,
         GroupAction::Create { .. } => CommandCapabilities::GROUP_CREATE,
         GroupAction::Update { .. } => CommandCapabilities::GROUP_UPDATE,
     }

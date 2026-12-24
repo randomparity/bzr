@@ -555,6 +555,12 @@ impl BugzillaClient {
         self.put_json(&format!("bug/{id}"), updates).await
     }
 
+    /// Check that a bug ID fits the XML-RPC request [`Self::update_bug_tags`] sends,
+    /// so a command can refuse it before connecting.
+    pub(crate) fn validate_bug_tag_id(id: u64) -> Result<()> {
+        crate::xmlrpc::xmlrpc_id(id, "bug ID").map(drop)
+    }
+
     /// Update personal bug tags through XML-RPC. Bugzilla exposes this operation
     /// only as `Bug.update_tags`; it deliberately does not fall back to REST.
     pub async fn update_bug_tags(&self, id: u64, add: &[String], remove: &[String]) -> Result<()> {

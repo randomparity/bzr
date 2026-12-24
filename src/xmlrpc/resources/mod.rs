@@ -9,3 +9,5 @@ mod group;
 mod mappers;
 mod server;
 mod user;
+
+pub(crate) use mappers::xmlrpc_id;

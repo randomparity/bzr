@@ -1,9 +1,21 @@
 use crate::cli::TagArgs;
+use crate::client::BugzillaClient;
 use crate::commands::runtime::invocation::CommandContext;
+use crate::commands::runtime::shared::describe_tag_changes;
 use crate::error::{BzrError, Result};
 use crate::output::resources::bug::BugTagResult;
-use crate::output::result_types::write_result;
+use crate::output::result_types::{write_result, DryRunResult, ResourceKind};
 use crate::output::writers::Writers;
+use serde::Serialize;
+
+/// The `changes` object of a preview, in the shape `comment tag` previews use.
+#[derive(Serialize)]
+struct BugTagChanges<'a> {
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    add: &'a [String],
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    remove: &'a [String],
+}
 
 pub(super) async fn handle(
     args: &TagArgs,
@@ -14,6 +26,24 @@ pub(super) async fn handle(
         return Err(BzrError::input(
             "no bug tag changes; specify --add or --remove".into(),
         ));
+    }
+    BugzillaClient::validate_bug_tag_id(args.id)?;
+    if ctx.dry_run() {
+        let changes = BugTagChanges {
+            add: &args.add,
+            remove: &args.remove,
+        };
+        write_result(
+            &DryRunResult::new(ResourceKind::Bug, &[args.id], &changes),
+            &format!(
+                "Would update tags on bug #{}: {}",
+                args.id,
+                describe_tag_changes(&args.add, &args.remove)
+            ),
+            ctx.format(),
+            w.out,
+        );
+        return Ok(());
     }
     let client = crate::commands::runtime::shared::connect_and_configure(ctx).await?;
     if client.auth_mode() == crate::types::AuthMode::Token {

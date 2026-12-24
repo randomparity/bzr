@@ -6,6 +6,7 @@ mod connection;
 mod field_catalogue;
 mod merge;
 mod multi_bug;
+mod tag_changes;
 
 pub(crate) use body_source::{
     body_file_uses_stdin, classify_body_source, materialize_body_source, materialize_comment_body,
@@ -21,6 +22,7 @@ pub(crate) use field_catalogue::{
 };
 pub(crate) use merge::{merge_set, merge_vec};
 pub(crate) use multi_bug::{list_per_bug, retain_bug_id, validate_permissive, PermissiveReads};
+pub(crate) use tag_changes::describe_tag_changes;
 
 #[cfg(test)]
 #[path = "mod_tests.rs"]

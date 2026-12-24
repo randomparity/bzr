@@ -931,6 +931,23 @@ async fn external_bug_preview_rejects_invalid_fields() {
     }
 }
 
+#[tokio::test]
+async fn small_mutation_previews_conform() {
+    let (_tmp, config) = crate::test_helpers::setup_empty_isolated_env();
+    for command in [
+        "bug tag 1 --add new --remove old",
+        "comment add 1 --body text --private",
+        "comment tag 7 --remove spam",
+        "group add-user --group testers --user alice@example.com",
+        "group remove-user --group testers --user alice@example.com",
+    ] {
+        let args: Vec<_> = std::iter::once("--dry-run")
+            .chain(command.split(' '))
+            .collect();
+        assert_conforms("dry-run-result", &mutation_data(&config, &args).await);
+    }
+}
+
 #[test]
 fn dry_run_result_schema_allows_admin_resources() {
     let schema = schema_for("dry-run-result");

@@ -125,8 +125,10 @@ These work on any command (place them before the subcommand):
 
 - `--json` / `--output ndjson` — JSON, or newline-delimited JSON (one record per
   line) for streaming into `jq -c` or agents.
-- `--dry-run` — preview supported bug mutations, product/user/group create/update,
-  and component create/update without writing; prints the would-be payload.
+- `--dry-run` — preview supported bug mutations, bug and comment tags, new
+  comments, group membership, product/user/group create/update, and component
+  create/update without writing; prints the would-be payload. It does not predict
+  whether the server will accept the change.
 - `-y` / `--yes` — skip the confirmation prompt for a batch mutation touching
   more than 10 bugs (interactive terminals only).
 - `--timeout <secs>` / `--retry <n>` — tune per-request timeout and transient

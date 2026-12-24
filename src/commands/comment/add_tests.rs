@@ -91,3 +91,56 @@ async fn comment_add_api_error_returns_error() {
     .await;
     assert!(result.is_err());
 }
+
+async fn preview(body: &str, private: bool, format: OutputFormat) -> crate::error::Result<String> {
+    let (_tmp, config_path) = crate::test_helpers::setup_empty_isolated_env();
+    let mut io = crate::test_helpers::CapturedIo::new();
+    crate::commands::comment::execute(
+        &CommentAction::Add {
+            bug_id: 42,
+            body: Some(body.into()),
+            body_file: None,
+            private,
+        },
+        &crate::commands::runtime::invocation::CommandContext::new(None, format, None)
+            .with_config_path_override(Some(config_path))
+            .with_dry_run(true),
+        &mut io.writers(),
+    )
+    .await?;
+    Ok(io.out_str().to_string())
+}
+
+#[tokio::test]
+async fn comment_add_dry_run_previews_without_a_server() {
+    for (private, line) in [
+        (false, "Would add a comment to bug #42\n"),
+        (true, "Would add a private comment to bug #42\n"),
+    ] {
+        let out = preview("  first\nsecond ", private, OutputFormat::Json)
+            .await
+            .unwrap();
+        assert_eq!(
+            crate::test_helpers::json_envelope_data(&out),
+            serde_json::json!({
+                "resource": "comment",
+                "action": "dry-run",
+                "ids": [],
+                "changes": {
+                    "bug_id": 42,
+                    "comment": "  first\nsecond ",
+                    "is_private": private,
+                },
+            })
+        );
+        let out = preview("text", private, OutputFormat::Table).await.unwrap();
+        assert_eq!(out, line);
+    }
+}
+
+#[tokio::test]
+async fn comment_add_dry_run_rejects_an_empty_body() {
+    let error = preview(" \n", false, OutputFormat::Json).await.unwrap_err();
+    assert_eq!(error.exit_code(), 7);
+    assert!(error.to_string().contains("empty comment"), "{error}");
+}

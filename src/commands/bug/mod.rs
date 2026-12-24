@@ -56,7 +56,7 @@ pub(crate) fn capabilities(action: &BugAction) -> CommandCapabilities {
         BugAction::Create(_) => CommandCapabilities::BUG_CREATE,
         BugAction::Clone(_) => CommandCapabilities::BUG_CLONE,
         BugAction::Update(_) => CommandCapabilities::BUG_UPDATE,
-        BugAction::Tag(_) => CommandCapabilities::authenticated("bug tag"),
+        BugAction::Tag(_) => CommandCapabilities::BUG_TAG,
         BugAction::ExternalBug(_) => CommandCapabilities::BUG_EXTERNAL_BUG,
         BugAction::Resolve(_) => CommandCapabilities::BUG_RESOLVE,
         BugAction::Close(_) => CommandCapabilities::BUG_CLOSE,

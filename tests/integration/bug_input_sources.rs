@@ -9,7 +9,7 @@ use tokio::io::AsyncWriteExt;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-async fn process(config: &Path, args: &[&str], input: Option<&[u8]>) -> Output {
+pub(super) async fn process(config: &Path, args: &[&str], input: Option<&[u8]>) -> Output {
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"));
     command.env_clear();
     for name in ["PATH", "TMPDIR", "GH_HOST", "GH_REPO"] {
