@@ -147,3 +147,17 @@ fn test_runtime_record_rejects_each_blank_comparison_identity_field() {
         }
     }
 }
+
+#[test]
+fn test_runtime_record_rejects_blank_commit_in_history() {
+    let current = serde_json::to_string(&run(2, 1.0)).unwrap();
+    for blank in ["", " \t", "\u{a0}"] {
+        let mut historical = run(1, 1.0);
+        historical.commit = blank.into();
+        let historical = serde_json::to_string(&historical).unwrap();
+        assert!(
+            read_jsonl(&format!("{historical}\n{current}\n")).is_err(),
+            "accepted commit {blank:?}"
+        );
+    }
+}
