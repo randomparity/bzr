@@ -62,8 +62,8 @@ impl FieldProjection {
 
     /// Force `key` through regardless of the flags: into the include set when
     /// one exists, and out of the exclude set. For a field carrying meaning the
-    /// caller cannot opt out of — `comment list`'s multi-ID `bug_id`, which is
-    /// the only thing attributing a record to its bug, is the sole use today.
+    /// caller cannot opt out of — the `bug_id` of a multi-ID list, which is the
+    /// only thing attributing a record to its bug, is the sole use today.
     pub fn retain_key(&mut self, key: &str) {
         if let Some(inc) = &mut self.include {
             inc.insert(key.to_string());
