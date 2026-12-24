@@ -52,8 +52,8 @@ rejects the following and stops there:
 4. A blank commit identifier, in both record types.
 5. In history: another `schema_version`, or the same run and attempt twice.
 
-A null conclusion, a missing timestamp and an end before its start are GitHub
-data, not corruption: they give a null duration.
+A null job or step conclusion is GitHub data and is stored; it is never a sample.
+A missing timestamp or an end before its start gives a null duration.
 
 ## Comparison
 
@@ -80,8 +80,8 @@ SHA-pinned actions; one concurrency group per event, without cancellation.
 `collect` (`contents: read`, `actions: read`): check out, install, fetch
 dependencies, build xtask, read the branch, fetch the latest 20 completed runs
 per workflow with their jobs, run `ci-timing`, run `test-runtime collect`
-(with `--history` only when Rust records exist, because it rejects an empty file),
-write both reports to the summary, upload the new records, and fail last if
+with context label `github-ubuntu-24.04` (and `--history` only when Rust records
+exist, because it rejects an empty file), write both reports to the summary, upload the new records, and fail last if
 either tool reported an error. Warnings do not fail it.
 
 `publish` (`contents: write`): runs only for the schedule on main and only when

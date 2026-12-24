@@ -152,7 +152,8 @@ exists:
 ## Task 4: Command
 
 Files: create `xtask/src/ci_timing/mod.rs`, `mod_tests.rs`; edit
-`xtask/src/main.rs`; make `test_runtime::fresh_output` `pub(crate)`.
+`xtask/src/main.rs`; make `test_runtime::fresh_output` and the items that Task 3
+uses `pub(crate)` in `test_runtime/{mod,comparison,record,report}.rs`.
 
 `Args { api: PathBuf, history: Option<PathBuf>, jsonl: PathBuf, markdown: PathBuf }`
 and `pub fn execute(args: &Args) -> u8`. Load both inputs, drop runs whose key is
@@ -215,8 +216,8 @@ Files: create `.github/workflows/ci-timing.yml`, `docs/dev/ci-timing.md`; edit
 The workflow follows the spec section "Workflow". Both tools run under
 `continue-on-error: true` with `status=0; tool || status=$?; ((status <= 1))`, so
 later steps still summarize and upload.
-`test-runtime collect` gets `--history` only when `rust.jsonl` is not empty; the last step fails unless both step
-outcomes are `success`. `publish` has this condition:
+`test-runtime collect` gets `--history` only when `rust.jsonl` is not empty; the
+last step fails unless both step outcomes are `success`. `publish` has this condition:
 
 ```yaml
 if: >-
@@ -234,8 +235,10 @@ Verification
 - Contract: workflow syntax, permissions and pins. Mode: focused-test.
   `make check-actionlint check-zizmor`. Red: replace one pin with a tag and see
   zizmor fail, then restore it.
-- Contract: schedule-only publication and developer documentation. Mode:
-  task-test-not-applicable: GitHub evaluates job conditions and the scope forbids
-  a dispatch, and no program reads the document. Review the condition by hand.
+- Contract: one write permission, held by a job limited to the schedule on main.
+  Mode: focused-test. `tools/ci-timing-history-tests.sh` reads the workflow. Red:
+  remove the event condition and see it fail, then restore it.
+- Contract: developer documentation. Mode: task-test-not-applicable: no program
+  reads the document.
 
 Commit `ci: record timings daily`.

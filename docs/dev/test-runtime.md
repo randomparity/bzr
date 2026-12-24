@@ -75,5 +75,6 @@ distinction should invoke the built `target/debug/xtask test-runtime ...`.
 Collection can produce valid measurements and return a warmup warning. An
 operator must interrupt a hung test; the tool adds no subprocess timeout.
 
-Scheduling, retained history storage and publication are owned by #1367.
+The daily schedule, stored history and publication are described in
+[ci-timing.md](ci-timing.md).
 The persisted contract is recorded in [ADR 0198](../adr/0198-offline-test-runtime-records.md).
