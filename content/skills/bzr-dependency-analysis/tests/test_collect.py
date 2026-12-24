@@ -17,7 +17,7 @@ ANALYZE = SKILL_ROOT / "scripts" / "analyze.py"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 RUNNER = FIXTURES / "recording_runner.py"
 TIMESTAMP = "2026-08-28T12:00:00Z"
-SCHEMA_VERSION = "4.0.0"
+SCHEMA_VERSION = "4.0.12"
 DETAIL_FIELDS = (
     "id,summary,status,resolution,assigned_to,last_change_time,blocks,depends_on"
 )

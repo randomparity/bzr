@@ -39,6 +39,13 @@ esac
 EOF
 chmod +x "$WORK/bzr"
 
+# Reference naming every command path the manifest cases use.
+# shellcheck disable=SC2016  # literal Markdown backticks, nothing to expand
+FULL_REFERENCE='- `bzr bug list` / `bzr bug view` / `bzr bug 2fa` / `bzr bug invented`
+- `bzr schema` / `bzr 2fa` / `bzr invented`
+'
+printf '%s' "$FULL_REFERENCE" >"$WORK/commands.md"
+
 check_manifest() {
   printf '%b' "$1" >"$WORK/commands.yml"
   out=$(DRIFT_SCHEMA_NAME="${2:-schema}" BZR_BIN="$WORK/bzr" \
@@ -74,6 +81,33 @@ assert_eq "documented digit-leading group matches" "0" "$rc"
 check_manifest 'bug: list view 2fa\n' 2fa
 assert_eq "missing digit-leading group fails" "1" "$rc"
 assert_contains "digit-leading group is named" "$out" 'bzr command "2fa"'
+
+# The reference beside the manifest must name every manifest command.
+check_reference() {
+  printf '%s\n' "$1" >"$WORK/commands.md"
+  check_manifest 'bug: list view 2fa\nschema:\n'
+}
+
+check_reference 'bzr bug list; bzr bug 2fa; bzr schema'
+assert_eq "verb missing from reference fails" "1" "$rc"
+assert_contains "unreferenced verb is named" "$out" '"bug view" missing from reference'
+
+check_reference 'bzr bug list; bzr bug view; bzr bug 2fa'
+assert_eq "verbless command missing from reference fails" "1" "$rc"
+assert_contains "unreferenced command is named" "$out" '"schema" missing from reference'
+
+check_reference 'bzr bug list-all; bzr bug view; bzr bug 2fa; bzr schema'
+assert_eq "longer word does not cover a shorter verb" "1" "$rc"
+assert_contains "shadowed verb is named" "$out" '"bug list" missing from reference'
+
+check_reference 'bzr --server my-bz bug list; bzr --json bug view; bzr bug 2fa; bzr schema'
+assert_eq "global flags before the group are accepted" "0" "$rc"
+
+rm "$WORK/commands.md"
+check_manifest 'bug: list view 2fa\nschema:\n'
+assert_eq "unreadable reference fails" "1" "$rc"
+assert_contains "unreadable reference is named" "$out" 'cannot read reference'
+printf '%s' "$FULL_REFERENCE" >"$WORK/commands.md"
 
 printf 'bug: list view 2fa\nschema:\n' >"$WORK/commands.yml"
 out=$(DRIFT_FAIL_PROBE=--help BZR_BIN="$WORK/bzr" "$DRIFT" "$WORK/commands.yml" 2>&1) && rc=0 || rc=$?

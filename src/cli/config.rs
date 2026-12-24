@@ -190,8 +190,9 @@ pub(crate) enum ConfigAction {
         /// the OS trust store. This call only clears the pin -- it
         /// cannot set or change any other field -- so it is
         /// mutually exclusive with `--api-key`, `--api-key-env`,
-        /// `--email`, `--auth-method`, `--tls-insecure`,
-        /// `--tls-ca-cert`, `--tls-pin-sha256`, and `--tls-pin-now`.
+        /// `--api-key-command`, `--email`, `--auth-method`,
+        /// `--tls-insecure`, `--tls-ca-cert`, `--tls-pin-sha256`, and
+        /// `--tls-pin-now`.
         /// To rotate a credential and drop a pin on an existing profile, use
         /// `bzr config update-server NAME --api-key-env NEW_KEY --clear tls-pin-sha256`.
         #[arg(
