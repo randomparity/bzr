@@ -4,6 +4,9 @@
 
 Accepted (2026-12-23), under the approved #1444 scope.
 
+> **Superseded by [0269](0269-inspect-below-resolved-root.md)** (2026-12-24) for links at or above
+> the selected root only.
+
 ## Context
 
 Bundled inventory cannot establish whether installed copies match the binary.
