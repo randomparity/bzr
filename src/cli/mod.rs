@@ -84,11 +84,12 @@ use crate::types::transport::ApiMode;
 ///   bzr bug list --product Firefox --status NEW --limit 25
 ///   bzr bug view 12345 --json | jq .data.summary
 ///
-/// See bzr-bug(1), bzr-config(1), bzr-comment(1), bzr-attachment(1),
-/// bzr-product(1), bzr-user(1), bzr-group(1), bzr-template(1),
-/// bzr-query(1), bzr-server(1), bzr-classification(1),
-/// bzr-component(1), bzr-field(1), and bzr-whoami(1) for the
-/// per-resource reference pages.
+/// See bzr-auth(1), bzr-bug(1), bzr-comment(1), bzr-attachment(1),
+/// bzr-config(1), bzr-product(1), bzr-field(1), bzr-user(1),
+/// bzr-group(1), bzr-whoami(1), bzr-server(1), bzr-classification(1),
+/// bzr-component(1), bzr-template(1), bzr-query(1), bzr-completion(1),
+/// bzr-schema(1), and bzr-skills(1) for the per-resource reference
+/// pages.
 #[derive(Parser)]
 #[command(
     name = "bzr",
@@ -388,6 +389,8 @@ pub(crate) enum Commands {
     ///
     ///   bzr --server prod auth login --email alice@example.com
     ///   bzr --server prod auth logout
+    ///
+    /// See bzr-auth-login(1) and bzr-auth-logout(1) for per-action detail.
     Auth {
         #[command(subcommand)]
         action: AuthAction,
@@ -413,8 +416,11 @@ pub(crate) enum Commands {
     ///   bzr bug update 100 200 --status RESOLVED --resolution FIXED
     ///
     /// See bzr-bug-list(1), bzr-bug-view(1), bzr-bug-search(1),
-    /// bzr-bug-history(1), bzr-bug-my(1), bzr-bug-create(1),
-    /// bzr-bug-clone(1), and bzr-bug-update(1) for per-action detail.
+    /// bzr-bug-history(1), bzr-bug-links(1), bzr-bug-adjacency(1),
+    /// bzr-bug-my(1), bzr-bug-create(1), bzr-bug-clone(1),
+    /// bzr-bug-update(1), bzr-bug-tag(1), bzr-bug-external-bug(1),
+    /// bzr-bug-resolve(1), bzr-bug-close(1), bzr-bug-reopen(1), and
+    /// bzr-bug-dup(1) for per-action detail.
     #[command(verbatim_doc_comment)]
     Bug {
         #[command(subcommand)]
@@ -437,17 +443,17 @@ pub(crate) enum Commands {
     ///   bzr comment add 12345 --body "Reproduced on RHEL 9.4"
     ///   echo "see #6789" | bzr comment add 12345
     ///
-    /// See bzr-comment-list(1), bzr-comment-add(1), bzr-comment-tag(1),
-    /// and bzr-comment-search-tags(1) for per-action detail.
+    /// See bzr-comment-list(1), bzr-comment-add(1), bzr-comment-tag(1), and
+    /// bzr-comment-search-tags(1) for per-action detail.
     #[command(verbatim_doc_comment)]
     Comment {
         #[command(subcommand)]
         action: CommentAction,
     },
 
-    /// List, download, upload, and update bug attachments.
+    /// List, view, download, upload, and update bug attachments.
     ///
-    /// Read paths (`list`, `download`) work with whatever access the
+    /// Read paths (`list`, `view`, `download`) work with whatever access the
     /// configured server grants to the bug; write paths (`upload`,
     /// `update`) require credentials. MIME types on upload are
     /// auto-detected from the file extension and may be overridden with
@@ -461,9 +467,9 @@ pub(crate) enum Commands {
     ///   bzr attachment download 9876 --out patch.diff
     ///   bzr attachment upload 12345 patch.diff --summary "Fix crash"
     ///
-    /// See bzr-attachment-list(1), bzr-attachment-download(1),
-    /// bzr-attachment-upload(1), and bzr-attachment-update(1) for
-    /// per-action detail.
+    /// See bzr-attachment-list(1), bzr-attachment-view(1),
+    /// bzr-attachment-download(1), bzr-attachment-upload(1), and
+    /// bzr-attachment-update(1) for per-action detail.
     #[command(verbatim_doc_comment)]
     Attachment {
         #[command(subcommand)]
@@ -492,10 +498,12 @@ pub(crate) enum Commands {
     ///   bzr config set-keyring prod
     ///   bzr config show
     ///
-    /// See bzr-config-set-server(1), bzr-config-set-default(1),
+    /// See bzr-config-import-bugzillarc(1), bzr-config-set-server(1),
+    /// bzr-config-update-server(1), bzr-config-set-default(1),
     /// bzr-config-show(1), bzr-config-set-keyring(1),
-    /// bzr-config-unset-keyring(1), and bzr-config-migrate-to-keyring(1)
-    /// for per-action detail.
+    /// bzr-config-unset-keyring(1), bzr-config-migrate-to-keyring(1),
+    /// bzr-config-remove-server(1), and bzr-config-rename-server(1) for
+    /// per-action detail.
     #[command(verbatim_doc_comment)]
     Config {
         #[command(subcommand)]
@@ -516,9 +524,8 @@ pub(crate) enum Commands {
     ///   bzr product view Firefox
     ///   bzr product create --name MyProduct --description "..."
     ///
-    /// See bzr-product-list(1), bzr-product-view(1),
-    /// bzr-product-create(1), and bzr-product-update(1) for per-action
-    /// detail.
+    /// See bzr-product-list(1), bzr-product-view(1), bzr-product-create(1),
+    /// and bzr-product-update(1) for per-action detail.
     #[command(verbatim_doc_comment)]
     Product {
         #[command(subcommand)]
@@ -586,8 +593,8 @@ pub(crate) enum Commands {
     ///   bzr group view editbugs
     ///
     /// See bzr-group-add-user(1), bzr-group-remove-user(1),
-    /// bzr-group-list-users(1), bzr-group-view(1), bzr-group-create(1),
-    /// and bzr-group-update(1) for per-action detail.
+    /// bzr-group-list-users(1), bzr-group-view(1), bzr-group-create(1), and
+    /// bzr-group-update(1) for per-action detail.
     #[command(verbatim_doc_comment)]
     Group {
         #[command(subcommand)]
@@ -624,7 +631,8 @@ pub(crate) enum Commands {
     ///   bzr server info
     ///   bzr --server staging server info --json
     ///
-    /// See bzr-server-info(1) for action detail.
+    /// See bzr-server-info(1) and bzr-server-capabilities(1) for per-action
+    /// detail.
     #[command(verbatim_doc_comment)]
     Server {
         #[command(subcommand)]
@@ -647,7 +655,8 @@ pub(crate) enum Commands {
     ///   bzr classification view Unclassified
     ///   bzr classification view "Red Hat" --json
     ///
-    /// See bzr-classification-view(1) for action detail.
+    /// See bzr-classification-list(1) and bzr-classification-view(1) for
+    /// per-action detail.
     #[command(verbatim_doc_comment)]
     Classification {
         #[command(subcommand)]
@@ -667,7 +676,9 @@ pub(crate) enum Commands {
     ///     --description "Backend services" \
     ///     --default-assignee dev@example.com
     ///
-    /// See bzr-component-create(1) for creation details.
+    /// See bzr-component-list(1), bzr-component-view(1),
+    /// bzr-component-create(1), and bzr-component-update(1) for per-action
+    /// detail.
     #[command(verbatim_doc_comment)]
     Component {
         #[command(subcommand)]
@@ -693,9 +704,9 @@ pub(crate) enum Commands {
     ///   bzr template list
     ///   bzr bug create --template security-bug --summary "XSS in login"
     ///
-    /// See bzr-template-save(1), bzr-template-list(1),
-    /// bzr-template-show(1), and bzr-template-delete(1) for per-action
-    /// detail.
+    /// See bzr-template-save(1), bzr-template-update(1),
+    /// bzr-template-list(1), bzr-template-show(1), and
+    /// bzr-template-delete(1) for per-action detail.
     #[command(verbatim_doc_comment)]
     Template {
         #[command(subcommand)]
@@ -724,7 +735,8 @@ pub(crate) enum Commands {
     ///   bzr query run firefox-new --server staging
     ///
     /// See bzr-query-save(1), bzr-query-list(1), bzr-query-show(1),
-    /// bzr-query-delete(1), and bzr-query-run(1) for per-action detail.
+    /// bzr-query-delete(1), bzr-query-update(1), and bzr-query-run(1) for
+    /// per-action detail.
     #[command(verbatim_doc_comment)]
     Query {
         #[command(subcommand)]
@@ -795,6 +807,9 @@ pub(crate) enum Commands {
     ///   bzr skills install --agent all --project .
     ///
     /// These commands need no configured Bugzilla server and never contact one.
+    ///
+    /// See bzr-skills-list(1) and bzr-skills-install(1) for per-action
+    /// detail.
     #[command(verbatim_doc_comment)]
     Skills {
         #[command(subcommand)]
