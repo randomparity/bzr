@@ -346,13 +346,18 @@ fn installed_inventory_foreign_precedes_drift_and_errors_surface() {
     fs::remove_file(target.join("z-link")).unwrap();
     let payload = target.join("reference/data");
     fs::set_permissions(&payload, fs::Permissions::from_mode(0o000)).unwrap();
+    let read_denied = fs::File::open(&payload).is_err();
     let result = super::inspect(&target, "bzr-example", INSPECTED);
     fs::set_permissions(&payload, fs::Permissions::from_mode(0o600)).unwrap();
-    let error = result.unwrap_err().to_string();
-    assert!(
-        error.contains("open installed payload") && error.contains("reference/data"),
-        "{error}"
-    );
+    if read_denied {
+        let error = result.unwrap_err().to_string();
+        assert!(
+            error.contains("open installed payload") && error.contains("reference/data"),
+            "{error}"
+        );
+    } else {
+        assert_eq!(result.unwrap(), Outdated);
+    }
 }
 
 #[cfg(windows)]
