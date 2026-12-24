@@ -5,6 +5,11 @@
   "description": "One flattened bug-history change record, as emitted in `bzr bug history --json` / `--output ndjson`. A history entry with N changed fields expands to N records sharing `when`/`who`/`comment_id`.",
   "type": "object",
   "properties": {
+    "bug_id": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The bug the change belongs to. Present only when the command was given more than one bug ID."
+    },
     "when": {
       "type": "string",
       "description": "ISO 8601 timestamp of the change, verbatim from the server."

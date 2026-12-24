@@ -530,6 +530,24 @@ pub fn write_history_json<W: Write + ?Sized>(
     write_json_family(records, format, out);
 }
 
+/// One history record attributed to its bug, for multi-ID output. Single-ID
+/// output keeps the bare public [`HistoryRecord`] (ADR 0255).
+#[derive(Debug, Serialize)]
+pub(crate) struct BugHistoryRecord {
+    pub(crate) bug_id: u64,
+    #[serde(flatten)]
+    pub(crate) record: HistoryRecord,
+}
+
+/// Multi-ID form of [`write_history_json`]: one flat array or stream.
+pub(crate) fn write_bug_history_json<W: Write + ?Sized>(
+    records: &[BugHistoryRecord],
+    format: OutputFormat,
+    out: &mut W,
+) {
+    write_json_family(records, format, out);
+}
+
 /// Render relationship records (`bug links`). JSON/ndjson serialize the slice;
 /// table mode prints a fixed six-column grid. JSON includes metadata even for
 /// an empty slice; empty tables/NDJSON have no rows. The command supplies the

@@ -201,7 +201,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── tag <ID> --add <TAG>... [--remove <TAG>...]
 │   ├── search [<QUERY>] [--from-url <URL>] [--save-as [NAME]] [--limit <N>] [--offset <N>] [--paginate] [--count] [--fields <F>] [--exclude-fields <F>]
 │   │          [--saved-search <NAME>] [--sharer <ID>] [--sort <FIELD>] [--order asc|desc]
-│   ├── history <ID> [--since <DATE>]
+│   ├── history <ID>... [--since <DATE>] [--field <NAME>...] [--permissive]
 │   ├── links <ID> [--recursive] [--depth <N>] [--relation <TYPE>]
 │   ├── adjacency <ID_OR_ALIAS>...
 │   ├── my [--created] [--cc] [--all] [--status <S>...] [--product <P>...] [--component <C>...]
@@ -710,19 +710,41 @@ still saved and save errors still fail the command. Table confirmations are unch
 
 ### `bzr bug history`
 
-View the change history of a bug, showing who changed which fields and when.
+View the change history of one or more bugs, showing who changed which fields and when.
 
 ```bash
 bzr bug history 12345
 bzr bug history 12345 --since 2025-01-01
 bzr --json bug history 12345
 bzr bug history 12345 --output ndjson
+bzr bug history 12345 12346 12347 --field status --field assignee
+bzr bug history 12345 12346 --field target_milestone --permissive --json
 ```
 
 | Option | Required | Description |
 |--------|----------|-------------|
-| `<ID>` | Yes | Bug ID |
+| `<ID>...` | Yes | Bug ID(s), read one at a time in argument order. A repeated ID is printed again. |
 | `--since <DATE>` | No | Only show changes after this date (ISO 8601) |
+| `--field <NAME>` | No | Only show changes to this field. Repeat it to match any of several fields. A blank name exits 7. |
+| `--permissive` | No | Multi-ID only: report missing or inaccessible bugs on stderr and exit 0 instead of aborting. With a single ID, exits 7. |
+
+`--field` compares names without regard to case and resolves the aliases bzr
+accepts elsewhere, so `status` and `bug_status`, `severity` and `bug_severity`,
+and `assignee` and `assigned_to` are the same. Custom `cf_*` fields work too.
+Output keeps the name the server reported. Names are matched against the `field`
+values history uses: flag changes appear as `flagtypes.name`, for example. A name
+that history does not use matches nothing and is not an error.
+
+With several IDs, table output puts a `Bug #N` header above each bug. `--json` and
+`--output ndjson` stay flat, and each record also carries `bug_id`. Single-ID
+records have no `bug_id`.
+
+With `--permissive`, each skipped bug gets one line on stderr, followed by a line
+such as `2 of 3 bugs could not be read`. The exit code is 0 even when every bug is
+skipped; stdout is then `data: []` under `--json` and empty otherwise. Skipped bugs
+do not appear on stdout. Authentication, transport, TLS and data-integrity failures
+always abort, and so does the first per-bug failure without `--permissive`. If the
+server answers with a different bug's history, the command exits 10.
 
 The default table output groups changes by entry (who/when, then the fields
 changed). `--json` and `--output ndjson` instead emit **flattened change
@@ -738,8 +760,8 @@ the shape:
 Bugzilla reported nothing on that side; `null` means the server omitted the
 value. `comment_id` is the id of a comment posted in the same history entry,
 correlated by author and timestamp; it is `null` when no comment correlates.
-Populating it requires a second API call (the bug's comments), made only for the
-JSON family and unfiltered by `--since`; if that fetch fails the command still
+Populating it requires a second API call per bug (its comments), made only for the
+JSON family and unfiltered by `--since` or `--field`; if that fetch fails the command still
 prints the records with `comment_id: null` and warns on stderr. See
 `bzr schema history` for the published contract.
 
@@ -830,11 +852,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.12` envelope contains a closed result object:
+Under `--json`, the usual `4.0.13` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.12",
+  "schema_version": "4.0.13",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -3280,7 +3302,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.12",
+  "schema_version": "4.0.13",
   "data": <the command's payload>
 }
 ```
@@ -3298,7 +3320,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.12",
+  "schema_version": "4.0.13",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",

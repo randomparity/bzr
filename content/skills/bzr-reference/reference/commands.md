@@ -84,11 +84,19 @@ Operate on bugs.
   - RHBZ ExternalBugs links over XML-RPC; run `--help` on a subcommand for its
     flags. Requires an API key and a server that advertises the extension;
     stock Bugzilla is refused before any write.
-- `bzr bug history 12345 [--since 2025-01-01]`
+- `bzr bug history 12345 [12346 ...] [--since 2025-01-01] [--field status] [--permissive]`
   - Under `--json`/`--output ndjson` this emits **flattened** records: one per
     changed field, with `when`/`who`/`field`/`old_value`/`new_value`/`comment_id`.
     An entry that changed N fields expands to N records sharing `when`/`who`.
     `bzr schema history` is the contract.
+  - With several IDs each record also carries `bug_id`, in argument order. With
+    one ID there is no `bug_id`.
+  - `--field` is repeatable and matches any named field, ignoring case. Aliases
+    (`bug_status`, `assignee`) and `cf_*` names work; flag changes are named
+    `flagtypes.name`. An unknown name matches nothing, with exit 0.
+  - `--permissive` is multi-ID only (exit 7 with one ID). Skipped bugs go to stderr
+    with a count and the exit code stays 0, so read stderr before treating a bug
+    with no records as unchanged.
 - `bzr bug links 12345`   # the bug's relationship graph, one record per related bug
   - Covers all six relationship types: `depends_on`, `blocks`, `dupe_of`,
     `duplicates`, `regressed_by`, `regressions`. Each record carries `id`,
@@ -109,7 +117,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.12` envelope with `.data.requests` and
+    sections. JSON is the `4.0.13` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and

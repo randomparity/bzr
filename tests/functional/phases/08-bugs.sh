@@ -659,6 +659,72 @@ if [[ -n "$BUG1" ]]; then
     if assert_success; then test_pass; fi
 else test_skip "no BUG1"; fi
 
+# ── Several bugs and --field (issue #1445) ───────────────────────────
+HISTORY_A=$(make_bug --product FuncTestProd --component Backend --op-sys All --platform All --summary "history multi A")
+HISTORY_B=$(make_bug --product FuncTestProd --component Backend --op-sys All --platform All --summary "history multi B")
+
+test_begin "fixture-multi-bug-history" "fixture: two bugs with status and severity changes"
+if [[ -n "$HISTORY_A" && -n "$HISTORY_B" ]]; then
+    run_bzr bug update "$HISTORY_A" --status IN_PROGRESS --severity major
+    if assert_success; then
+        run_bzr bug update "$HISTORY_B" --status IN_PROGRESS --severity minor
+        if assert_success; then test_pass; fi
+    fi
+else test_fail "could not create the history bugs"; fi
+
+test_begin "multi-bug-history-json-order-and-attribution" "multi-bug history keeps order, duplicates and bug_id"
+run_bzr bug history "$HISTORY_B" "$HISTORY_A" "$HISTORY_B" --field status
+if assert_success &&
+    assert_json "map(.bug_id) == [$HISTORY_B, $HISTORY_A, $HISTORY_B]" "true" &&
+    assert_json 'map(.field) | unique == ["status"]' "true"; then
+    test_pass
+fi
+
+test_begin "multi-bug-history-ndjson-attribution" "multi-bug history NDJSON carries bug_id"
+run_bzr_raw --output ndjson bug history "$HISTORY_A" "$HISTORY_B" --field status
+if assert_success && assert_ndjson_line_count 2; then
+    if jq -se "map(.bug_id) == [$HISTORY_A, $HISTORY_B]" "$BZR_STDOUT" >/dev/null; then
+        test_pass
+    else test_fail "NDJSON records lack ordered bug_id"; fi
+fi
+
+test_begin "multi-bug-history-table-groups-by-bug" "multi-bug history table groups by bug"
+run_bzr_raw bug history "$HISTORY_A" "$HISTORY_B"
+if assert_success && assert_stdout_contains "Bug #$HISTORY_A" &&
+    assert_stdout_contains "Bug #$HISTORY_B"; then test_pass; fi
+
+test_begin "bug-history-field-aliases" "bug history --field resolves aliases and keeps server names"
+run_bzr bug history "$HISTORY_A" --field BUG_STATUS --field bug_severity
+if assert_success &&
+    assert_json 'map(.field) | sort == ["severity", "status"]' "true" &&
+    assert_json 'any(.[]; has("bug_id"))' "false"; then
+    test_pass
+fi
+
+test_begin "bug-history-field-without-match" "bug history --field without a match is empty"
+run_bzr bug history "$HISTORY_A" --field cf_not_in_history
+if assert_success && assert_json_array_length '.' 0; then test_pass; fi
+
+test_begin "multi-bug-history-missing-bug-aborts" "multi-bug history aborts on a missing bug"
+run_bzr_raw --json bug history "$HISTORY_A" 99999999
+if assert_exit_code 4 && assert_stderr_json '.error.api_code' "101" &&
+    assert_stdout_empty; then test_pass; fi
+
+test_begin "multi-bug-history-permissive-skips" "multi-bug history --permissive skips a missing bug"
+run_bzr bug history 99999999 "$HISTORY_A" --field status --permissive
+if assert_success && assert_json "map(.bug_id) == [$HISTORY_A]" "true" &&
+    assert_stderr_contains "bug 99999999: " &&
+    assert_stderr_contains "1 of 2 bugs could not be read"; then test_pass; fi
+
+test_begin "bug-history-permissive-single-id-rejected" "bug history --permissive with one ID exits 7"
+run_bzr bug history "$HISTORY_A" --permissive
+if assert_exit_code 7; then test_pass; fi
+
+test_begin "credentialless-multi-bug-history" "credentialless multi-bug history"
+run_bzr_raw --json --server public bug history "$HISTORY_A" "$HISTORY_B" --field status
+if assert_success &&
+    assert_json "map(.bug_id) == [$HISTORY_A, $HISTORY_B]" "true"; then test_pass; fi
+
 test_begin "bug-list-changed-since-recent-activity" "bug list --changed-since (recent activity)"
 if [[ -n "$BUG2" ]]; then
     run_bzr bug view "$BUG2"
@@ -927,7 +993,7 @@ for _WEB_SERVER in test public; do
       _WEB_MACHINE_OK=0
     elif ! jq -e -s --arg format "$_WEB_FORMAT" --arg base "$BZ_URL" --arg id "$BUG1" '
       (if $format == "json" then
-        if length == 1 and .[0].schema_version == "4.0.12" then .[0].data else null end
+        if length == 1 and .[0].schema_version == "4.0.13" then .[0].data else null end
        else . end) == [
         {id:"alias&value",url:($base+"/show_bug.cgi?id=alias%26value")},
         {id:$id,url:($base+"/show_bug.cgi?id="+$id)},

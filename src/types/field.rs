@@ -2,6 +2,8 @@ use std::borrow::Cow;
 
 use serde::{Deserialize, Serialize};
 
+use crate::types::bug::resolve_bug_field;
+
 /// Known field name aliases mapped to their Bugzilla API internal names.
 /// Sorted alphabetically by alias.
 ///
@@ -104,6 +106,27 @@ pub(crate) fn resolve_field_alias(name: &str) -> Cow<'_, str> {
     }
     // Unknown fields pass through unchanged; only known aliases are normalized.
     Cow::Borrowed(name)
+}
+
+/// Key under which two spellings of one history field compare equal (ADR 0255).
+///
+/// History uses REST names where [`FIELD_ALIASES`] resolves to database names,
+/// so the six database names in that table are translated back.
+pub(crate) fn history_field_key(name: &str) -> String {
+    let lower = name.trim().to_ascii_lowercase();
+    let resolved = resolve_field_alias(&lower);
+    let rest_name = match resolved.as_ref() {
+        "bug_file_loc" => "url",
+        "bug_group" => "groups",
+        "bug_id" => "id",
+        "bug_severity" => "severity",
+        "bug_status" => "status",
+        "bug_type" => "type",
+        other => other,
+    };
+    resolve_bug_field(rest_name)
+        .map_or(rest_name, |field| field.canonical())
+        .to_string()
 }
 
 #[cfg(test)]

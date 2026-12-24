@@ -45,7 +45,7 @@ pub use user::{
     BugzillaUser, CreateUserParams, UpdateUserParams, UserGroup, WhoamiOutput, WhoamiResponse,
 };
 
-pub(crate) use field::{resolve_field_alias, FIELD_ALIASES};
+pub(crate) use field::{history_field_key, resolve_field_alias, FIELD_ALIASES};
 
 #[cfg(test)]
 #[path = "mod_tests.rs"]

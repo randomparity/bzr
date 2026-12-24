@@ -31,7 +31,7 @@ run_help bug search --from-url 'https://bugzilla.example.invalid/buglist.cgi?pro
 run_help query show release-scope --json
 run_help query run release-scope --limit 100 --paginate --json --sort bug_id --order asc --fields id,summary,status
 run_help bug view 1 --json --fields id,summary,status
-run_help bug history 1 --since 2026-08-28T00:00:00Z --json
+run_help bug history 1 2 --field status --since 2026-08-28T00:00:00Z --permissive --json
 run_help bug links 1 --relation depends_on --json
 run_help field list status --json
 run_help server capabilities --json
