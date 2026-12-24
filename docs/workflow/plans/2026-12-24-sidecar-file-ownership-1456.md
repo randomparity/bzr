@@ -37,7 +37,8 @@ Steps:
    `/etc/passwd` (owned by root) if `$STATE/foreign-root` exists, otherwise create it. Assert no
    `--user` for a caller-owned file, `--user <uid>:<gid> --env HOME=/tmp` for a foreign one, a
    removed file, and a refused start without a sidecar for both failures. Skip the foreign case
-   when the checks themselves run as root. Run it and see it fail.
+   when the checks themselves run as root. Limit the existing one-mount assertion to `run -d`
+   and keep its count at 1. Run it and see it fail.
 2. In `pybz_sidecar_start`, after the stale sidecar is removed:
 
    ```bash
@@ -61,6 +62,7 @@ Steps:
 4. In `container-tests.sh`, limit the unstartable command to `run -d`, install the alias in the
    real sidecar, and fail if `find "$FUNC_CONFIG_DIR" ! -user "$(id -u)"` prints anything.
 5. Update the README. Run the focused checks, then `make lint`, both scripts on both runtimes,
-   and `make functional-test`. Commit.
+   and `make functional-test`. `run-compare.sh` ignores a failed removal of its directories, so
+   after each comparison also check that no new one is left. Commit.
 
 Rollback: revert the commit; there is no persistent state.
