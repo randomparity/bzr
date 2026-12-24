@@ -14,8 +14,8 @@ blocking review findings came from that hand-written validation.
 ## Decision
 
 A daily workflow writes two series of JSONL records to the orphan branch
-`ci-metrics`: one record per GitHub run attempt (`ci-YYYY-MM.jsonl`) and one
-offline Rust measurement per day (`rust-YYYY-MM.jsonl`, the ADR 0198 schema).
+`ci-metrics`: one record per GitHub run, for its latest attempt at collection
+time (`ci-YYYY-MM.jsonl`), and one offline Rust measurement per day (`rust-YYYY-MM.jsonl`, the ADR 0198 schema).
 Existing lines are never rewritten.
 
 `xtask ci-timing` owns GitHub payload parsing, history parsing, deduplication by
@@ -35,7 +35,8 @@ turned into a timing alert, because the source workflow already reports it.
 
 - The record fields and the branch layout are a persisted contract. A changed
   shape needs a new `schema_version` and a reader for the old one.
-- Runs beyond the latest 20 per workflow in one day are not recorded.
+- Runs beyond the latest 20 per workflow in one day are not recorded, and neither
+  is an attempt that was re-run before collection.
 - Renaming a job, step or runner label starts a new series, and so does a new
   action pin in an unnamed `uses:` step.
 - Monthly files keep each file far below GitHub's 100 MiB limit.
@@ -49,7 +50,8 @@ turned into a timing alert, because the source workflow already reports it.
 - **Workflow artifacts or cache as storage.** verified: docs.github.com
   (2026-12-24), "Configuring the retention period for GitHub Actions artifacts
   and logs": at most 90 days for public repositories; "Dependency caching":
-  entries without access for 7 days are removed. A history must outlive both.
+  entries without access for 7 days are removed. A longer pause of the daily job
+  would delete the whole history.
 - **One job for collection and publication.** judgment: the write token would be
   available while dependency build scripts and tests run.
 - **Leave timings unrecorded.** judgment: it does not meet #1367.

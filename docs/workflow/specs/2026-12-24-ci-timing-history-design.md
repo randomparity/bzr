@@ -40,7 +40,8 @@ one of the two tracked files), `run_id`, `attempt`, `commit`, `started_at`
 Input comes from the GitHub API and from lines this tool wrote. The tool
 rejects the following and stops there:
 
-1. JSON that does not fit the types: missing fields, wrong types, a conclusion or
+1. JSON that does not fit the types: missing fields (a nullable field must be
+   present), wrong types, a conclusion or
    workflow outside the known set, a timestamp not in GitHub's
    `YYYY-MM-DDTHH:MM:SSZ` form. Unknown fields are ignored in API payloads and
    rejected in history.
@@ -78,7 +79,8 @@ SHA-pinned actions; one concurrency group per event, without cancellation.
 
 `collect` (`contents: read`, `actions: read`): check out, install, fetch
 dependencies, build xtask, read the branch, fetch the latest 20 completed runs
-per workflow with their jobs, run `ci-timing`, run `test-runtime collect`,
+per workflow with their jobs, run `ci-timing`, run `test-runtime collect`
+(with `--history` only when Rust records exist, because it rejects an empty file),
 write both reports to the summary, upload the new records, and fail last if
 either tool reported an error. Warnings do not fail it.
 
@@ -96,10 +98,14 @@ downloads the records and appends them on the tip that `collect` read.
    - The write token is not present where repository code or dependencies build.
    - A timing error is visible as a failed workflow run.
 3. Accepted failure classes
-   - Hosted-runner speed varies: false alerts are possible. The two-part limits
-     and the median bound them, and an alert blocks nothing.
+   - Hosted-runner speed varies, so false alerts are frequent with the approved
+     limits. In a replay of the 40 runs saved on 2026-12-24, 12 of the 23 compared
+     runs reached the error level. A lasting change keeps alerting until the median
+     moves, about 7 runs. An alert blocks nothing.
    - More than 20 runs of one workflow between two daily runs: the oldest are
      not recorded. The cost is fewer samples.
+   - An attempt that was re-run before collection is not recorded; GitHub lists
+     only the latest attempt.
    - A GitHub or network failure fails the run; the next day covers the gap.
    - The first publication compares up to 20 past runs and may alert on them.
    - Two jobs, or two steps of a job, with one name are compared with the first

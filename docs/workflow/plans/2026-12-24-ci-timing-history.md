@@ -14,7 +14,7 @@ Spec: [design](../specs/2026-12-24-ci-timing-history-design.md).
 ADR: [0270](../../adr/0270-ci-timing-history.md). Branch:
 `feat/ci-timing-history-1367`; BASE_BRANCH: main.
 
-Expected implementation size: 900–1250 changed lines (L) — about 420 Rust, 380 Rust tests, 230 script and script tests, 130 workflow, 70 docs.
+Expected implementation size: 1100–1300 changed lines (L) — about 420 Rust, 380 Rust tests, 230 script and script tests, 130 workflow, 70 docs.
 
 ## Global constraints
 
@@ -52,7 +52,7 @@ Verification
 
 Steps: write both tests; run and see the first fail; change
 `!self.commit.is_empty()` to `!self.commit.trim().is_empty()`; run green; commit
-`fix(xtask): reject blank commits in runtime history`.
+`fix(test): reject blank commits in runtime history`.
 
 ## Task 2: `ci_timing` records and GitHub parsing
 
@@ -62,7 +62,8 @@ fixtures built in `test_helpers.rs`; declare the module in `xtask/src/main.rs`.
 Interfaces
 
 ```rust
-// record.rs; every struct has #[serde(deny_unknown_fields)]
+// record.rs; every struct has #[serde(deny_unknown_fields)], and every Option field
+// has #[serde(deserialize_with = "Option::deserialize")] so that it must be present
 pub enum Workflow { Ci, Functional } // serde names are the two workflow paths
 pub enum Conclusion { Success, Failure, Neutral, Cancelled, Skipped, TimedOut,
                       ActionRequired, Stale, StartupFailure } // snake_case
@@ -98,11 +99,11 @@ Verification
 - Contract: rejected payload classes 1 to 3 of the spec. Mode: focused-test.
   `ci_timing_rejects_payloads_outside_the_contract` mutates one field at a time.
 - Contract: history classes 1, 4 and 5. Mode: focused-test.
-  `ci_timing_rejects_history_outside_the_contract`.
+  `ci_timing_rejects_history_outside_the_contract`, with one removed nullable field.
 - Red for all: the module does not exist. Green:
   `cargo test --locked -p xtask ci_timing --quiet`.
 
-Commit `feat(ci-timing): parse GitHub run timings` with Tasks 3 and 4, because the
+Commit `feat(ci): parse and compare GitHub run timings` with Tasks 3 and 4, because the
 binary crate reports unused code until the command calls it.
 
 ## Task 3: Comparison and report
@@ -185,11 +186,13 @@ open_tip() { # remote sha dir: an empty sha leaves a new, unborn branch
 
 - `read REMOTE DIR` prints the tip from `git ls-remote`, empty when the branch is
   absent, and writes `DIR/ci.jsonl` and `DIR/rust.jsonl` from the monthly files.
-- `fetch REPOSITORY DIR` lists 20 completed runs per workflow with
+- `fetch REPOSITORY DIR` queries `branch=main&status=completed&per_page=20` with
+  `event=push` for `ci.yml` and `event=schedule` for `functional-tests.yml`, using
   `gh api --jq '.workflow_runs[] | "\(.id) \(.run_attempt) \(tojson)"'` and saves
   each run and `actions/runs/ID/attempts/N/jobs?per_page=100`.
 - `publish REMOTE BASE DIR` opens `BASE`, appends each non-empty `DIR/ci.jsonl` and
-  `DIR/rust.jsonl` to the file of the current UTC month, commits, and runs
+  `DIR/rust.jsonl` to the file of the current UTC month, commits with a
+  bot identity passed through `git -c`, and runs
   `git push REMOTE HEAD:refs/heads/ci-metrics` without force.
 
 Verification: contract: branch reads and publication. Mode: focused-test. The
@@ -197,10 +200,11 @@ test uses a bare repository through `file://`: absent branch gives an empty tip 
 empty files; first publication creates one root commit; the second keeps the old
 bytes as a prefix and adds one commit; a stale base and an empty base on an
 existing branch both fail and leave the tip unchanged; a failing remote makes
-`read` fail. `fetch` runs against a stub `gh` that serves two runs. Red: the script
+`read` fail. `fetch` runs against a stub `gh` that serves runs only for
+the two expected queries. The test ignores the user's Git configuration. Red: the script
 does not exist. Green: `bash tools/ci-timing-history-tests.sh`.
 
-Commit `feat(ci-timing): read and append the metrics branch`.
+Commit `feat(ci): read and append the metrics branch`.
 
 ## Task 6: Workflow and documentation
 
@@ -210,7 +214,8 @@ Files: create `.github/workflows/ci-timing.yml`, `docs/dev/ci-timing.md`; edit
 
 The workflow follows the spec section "Workflow". Both tools run under
 `continue-on-error: true` with `status=0; tool || status=$?; ((status <= 1))`, so
-later steps still summarize and upload; the last step fails unless both step
+later steps still summarize and upload.
+`test-runtime collect` gets `--history` only when `rust.jsonl` is not empty; the last step fails unless both step
 outcomes are `success`. `publish` has this condition:
 
 ```yaml
@@ -233,4 +238,4 @@ Verification
   task-test-not-applicable: GitHub evaluates job conditions and the scope forbids
   a dispatch, and no program reads the document. Review the condition by hand.
 
-Commit `ci(ci-timing): record timings daily`.
+Commit `ci: record timings daily`.
