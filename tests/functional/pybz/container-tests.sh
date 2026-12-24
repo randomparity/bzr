@@ -3602,6 +3602,21 @@ run_product_component_phase_fixture() (
     run_product_control PRODUCT_BZR_DRY_RUN_FAULT component-update-redhat
 )
 
+rhbz_logging_runtime() {
+    case "$1 $2 $3 $4 $5 $6" in
+        'exec --user root -w /var/www/html/bugzilla rhbz-fixture' | \
+        'exec --user apache -w /var/www/html/bugzilla rhbz-fixture') ;;
+        *) return 1 ;;
+    esac
+    local identity=$3
+    case "$RHBZ_LOGGING_FAULT:$identity" in
+        exit:root | apache-exit:apache) printf 'fixture-logging-ok\n'; return 1 ;;
+        warning:root | apache-warning:apache) printf 'fixture warning\n' >&2 ;;
+        output:root | apache-output:apache) return 0 ;;
+    esac
+    printf 'fixture-logging-ok\n'
+}
+
 run_rhbz_extensions_fixture() (
     local phase="$PYBZ_DIR/../compare/rhbz/07-rhbz-smoke.sh"
 
@@ -3615,6 +3630,9 @@ run_rhbz_extensions_fixture() (
     SKIP_COUNT=0
     GAP_COUNT=0
     SEEN_TEST_IDS=$'\n'
+    runtime=rhbz_logging_runtime
+    container=rhbz-fixture
+    RHBZ_LOGGING_FAULT=none
 
     curl() {
         printf '%s\n' "${RHBZ_EXTENSIONS_RESPONSE}"
@@ -3648,7 +3666,7 @@ run_rhbz_extensions_fixture() (
     RHBZ_EXTENSIONS_RESPONSE='{"extensions":{"ExternalBugs":{},"SubComponents":{},"RedHat":{}}}'
     RHBZ_VERSION_RESPONSE='{"version":["unspecified"]}'
     source "$phase" >/dev/null
-    assert_equals 3 "$PASS_COUNT" "RHBZ extension smoke pass count"
+    assert_equals 4 "$PASS_COUNT" "RHBZ extension smoke pass count"
     assert_equals 0 "$FAIL_COUNT" "RHBZ extension smoke fail count"
 
     if resource_bzr rhbz-version-rest rest REST bug view 101 --fields id,component; then
@@ -3662,7 +3680,7 @@ run_rhbz_extensions_fixture() (
     SEEN_TEST_IDS=$'\n'
     RHBZ_VERSION_RESPONSE='{"version":"unspecified"}'
     source "$phase" >/dev/null
-    assert_equals 2 "$PASS_COUNT" "scalar RHBZ version smoke pass count"
+    assert_equals 3 "$PASS_COUNT" "scalar RHBZ version smoke pass count"
     assert_equals 1 "$FAIL_COUNT" "scalar RHBZ version smoke fail count"
     printf 'controlled red: RHBZ version scalar response\n'
     RHBZ_VERSION_RESPONSE='{"version":["unspecified"]}'
@@ -3677,9 +3695,20 @@ run_rhbz_extensions_fixture() (
             RedHat) RHBZ_EXTENSIONS_RESPONSE='{"extensions":{"ExternalBugs":{},"SubComponents":{}}}' ;;
         esac
         source "$phase" >/dev/null
-        assert_equals 2 "$PASS_COUNT" "incomplete RHBZ extension smoke pass count"
+        assert_equals 3 "$PASS_COUNT" "incomplete RHBZ extension smoke pass count"
         assert_equals 1 "$FAIL_COUNT" "incomplete RHBZ extension smoke fail count"
         printf 'controlled red: RHBZ extension smoke missing %s\n' "$missing_extension"
+    done
+
+    RHBZ_EXTENSIONS_RESPONSE='{"extensions":{"ExternalBugs":{},"SubComponents":{},"RedHat":{}}}'
+    for RHBZ_LOGGING_FAULT in exit apache-exit warning apache-warning output apache-output; do
+        PASS_COUNT=0 FAIL_COUNT=0
+        SEEN_TEST_IDS=$'\n'
+        source "$phase" >"$COMPARE_EXCHANGE_DIR/logging-control.stdout" \
+            2>"$COMPARE_EXCHANGE_DIR/logging-control.stderr"
+        assert_equals 3 "$PASS_COUNT" "RHBZ logging control pass count"
+        assert_equals 1 "$FAIL_COUNT" "RHBZ logging control fail count"
+        printf 'controlled red: RHBZ logging %s\n' "$RHBZ_LOGGING_FAULT"
     done
 )
 
