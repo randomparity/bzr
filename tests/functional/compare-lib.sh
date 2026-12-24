@@ -151,12 +151,28 @@ pybz_sidecar_start() {
         "$runtime" rm "$sidecar" >/dev/null || return 1
     fi
 
+    # Rootless runtimes and Docker Desktop map container root to the caller; a Docker
+    # daemon that runs as root does not. A file in the real mount shows which one this
+    # is. With --user, rootless Podman would write files as a subordinate ID instead.
+    local options=(--volume "${FUNC_CONFIG_DIR}:/work:Z")
+    local owner_probe="$FUNC_CONFIG_DIR/.sidecar-owner"
+    if ! "$runtime" run --rm --network none "${options[@]}" "$image" \
+        touch /work/.sidecar-owner || [[ ! -e $owner_probe ]]; then
+        printf 'pybz_sidecar_start: a container could not create a file in %s; check that %s can mount it\n' \
+            "$FUNC_CONFIG_DIR" "$runtime" >&2
+        return 1
+    fi
+    if [[ ! -O $owner_probe ]]; then
+        options+=(--user "$(id -u):$(id -g)" --env HOME=/tmp)
+    fi
+    rm -f "$owner_probe" || return 1
+
     # Own the sidecar before creating it: a failed run can leave a container behind.
     PYBZ_RUNTIME="$runtime"
     "$runtime" run -d \
         --name "$sidecar" \
         --network "container:${bugzilla_container}" \
-        --volume "${FUNC_CONFIG_DIR}:/work:Z" \
+        "${options[@]}" \
         "$image" >/dev/null || return 1
     return 0
 }
@@ -364,7 +380,7 @@ pybz_redhat_alias_install() {
     fi
     local sidecar
     sidecar=$(pybz_sidecar_name) || return 1
-    "$PYBZ_RUNTIME" exec "$sidecar" sh -c '# pybz-redhat-alias
+    "$PYBZ_RUNTIME" exec --user 0 "$sidecar" sh -c '# pybz-redhat-alias
 grep -Eq "^[[:space:]]*127\\.0\\.0\\.1[[:space:]]+bugzilla\\.redhat\\.com([[:space:]]|$)" \
   /etc/hosts || printf "127.0.0.1 bugzilla.redhat.com\\n" >>/etc/hosts'
 }
