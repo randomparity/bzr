@@ -2077,7 +2077,8 @@ bzr --dry-run group add-user --group testers --user alice@example.com
 
 `--dry-run` previews the change without connecting or reading credentials. It
 does not check that the user or group exists. `group remove-user` previews the
-same object with `"operation": "remove"`:
+same object with `"operation": "remove"`. The preview names the resource
+`group`; the result of the real change names it `group_membership`:
 
 ```json
 {"resource": "group", "action": "dry-run", "ids": [],
