@@ -562,7 +562,7 @@ explicitly. Inspect the bundled metadata and content hashes before installation:
 ```bash
 bzr --json skills list
 
-# Inspect installed copies without writes or following links
+# Inspect installed copies without writes or following links below the project
 bzr skills list --agent all --project .
 bzr skills install --agent all --global
 bzr skills install --agent all --project .

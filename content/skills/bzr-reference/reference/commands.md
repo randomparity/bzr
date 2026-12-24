@@ -329,7 +329,8 @@ Operate on bugs.
 - `bzr skills list --agent all --project .` — read-only installation layout/path/status.
   Select an agent and exactly one scope (`--global` or `--project PATH`); statuses are
   installed, outdated, missing or foreign. Listing compares actual content without
-  following links, writing or locking; concurrent changes can yield mixed observations.
+  writing or locking; concurrent changes can yield mixed observations. The home or project
+  path may be a link; links below it are not followed and report foreign.
   This project example reads the selected layouts beneath the current directory.
   Without selectors, listing reads only the compiled payload and inspects no
   installation root. `bzr schema skills-list` publishes the record schema.

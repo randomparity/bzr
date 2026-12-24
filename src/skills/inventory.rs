@@ -115,7 +115,11 @@ pub(crate) fn inventory_for(
                 .into(),
         ));
     }
+    // The root is the user's choice, so links in it are resolved, as install does. A root that
+    // cannot be resolved is inspected as given.
+    let resolved = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let destinations = installer::destinations_for(agent, scope, home)?;
+    let inspected = installer::destinations_for(agent, &InstallScope::Project(resolved), None)?;
     let mut records = inventory()?;
     for record in &mut records {
         let prefix = format!("{}/", record.name);
@@ -127,12 +131,12 @@ pub(crate) fn inventory_for(
                     .map(|path| (path, file.bytes))
             })
             .collect();
-        for destination in &destinations {
+        for (destination, inspected) in destinations.iter().zip(&inspected) {
             let path = destination.path.join(&record.name);
             record.installations.push(InstallationRecord {
                 layout: destination.layout.into(),
                 path: path.display().to_string(),
-                status: inspect(&path, &record.name, &files)?,
+                status: inspect(&inspected.path.join(&record.name), &record.name, &files)?,
             });
         }
     }

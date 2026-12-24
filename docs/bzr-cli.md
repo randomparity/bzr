@@ -3106,7 +3106,11 @@ entries are `foreign`. Source version/commit differences alone are not drift.
 Listing continues past foreign entries and reports genuine filesystem errors.
 Inspection normalizes ordinary Windows parent paths lexically. This
 preserves drive/UNC roots and verbatim behavior, and leaves Unix traversal unchanged.
-Inspection does not canonicalize roots or follow links/reparse points.
+The selected home or project path may be a link or lie below one: inspection resolves it,
+as `skills install` does, and still reports paths below the root as selected. Links/reparse
+points below that root are never followed and are `foreign`. A root that cannot be resolved
+is inspected as given: an absent folder is `missing`, but a dangling link, or an absent
+folder below a link, is `foreign`.
 Selected roots that cannot be represented as Unicode fail with input exit code 7.
 Inspection writes nothing, takes no lock and makes no atomic snapshot promise:
 concurrent changes can yield a mixed observation. It never reads Bugzilla configuration or credentials

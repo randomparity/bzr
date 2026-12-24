@@ -485,3 +485,73 @@ fn installed_inventory_directory_shape_is_content() {
         Outdated
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn installed_inventory_finds_installation_below_linked_roots() {
+    use crate::cli::AgentTarget::Claude;
+    use crate::commands::skills::InstallScope::{Global, Project};
+    use std::os::unix::fs::symlink;
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let root = base.join("parent/root");
+    fs::create_dir_all(&root).unwrap();
+    super::super::installer::install(super::super::installer::InstallRequest {
+        agent: Claude,
+        scope: Project(root.clone()),
+        home: None,
+    })
+    .unwrap();
+    let (link, below_link) = (base.join("link"), base.join("parent-link/root"));
+    symlink(&root, &link).unwrap();
+    symlink(base.join("parent"), base.join("parent-link")).unwrap();
+    for (scope, home, selected) in [
+        (Project(link.clone()), None, &link),
+        (Project(below_link.clone()), None, &below_link),
+        (Global, Some(link.as_path()), &link),
+    ] {
+        for record in super::inventory_for(Claude, &scope, home).unwrap() {
+            let installation = &record.installations[0];
+            assert_eq!(installation.status, Installed, "{}", installation.path);
+            let expected = selected.join(".claude/skills").join(&record.name);
+            assert_eq!(installation.path, expected.display().to_string());
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn installed_inventory_link_below_root_and_unresolvable_roots_keep_status() {
+    use crate::cli::AgentTarget::Claude;
+    use crate::commands::skills::InstallScope::Project;
+    use std::os::unix::fs::symlink;
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let root = base.join("root");
+    fs::create_dir(&root).unwrap();
+    super::super::installer::install(super::super::installer::InstallRequest {
+        agent: Claude,
+        scope: Project(root.clone()),
+        home: None,
+    })
+    .unwrap();
+    fs::rename(root.join(".claude"), base.join("moved")).unwrap();
+    symlink(base.join("moved"), root.join(".claude")).unwrap();
+    symlink(&root, base.join("link")).unwrap();
+    symlink(base.join("nowhere"), base.join("dangling")).unwrap();
+    symlink(base.join("loop"), base.join("loop")).unwrap();
+    for (selected, status) in [
+        ("root", Foreign),
+        ("link", Foreign),
+        ("absent", Missing),
+        ("link/absent", Foreign),
+        ("dangling", Foreign),
+        ("loop", Foreign),
+    ] {
+        let records = super::inventory_for(Claude, &Project(base.join(selected)), None).unwrap();
+        assert!(
+            records.iter().all(|r| r.installations[0].status == status),
+            "{selected}"
+        );
+    }
+}

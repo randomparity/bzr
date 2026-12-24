@@ -352,6 +352,23 @@ fn reader_windows_parent_selectors_match_direct_inventory() {
 
 #[cfg(windows)]
 #[test]
+fn reader_windows_linked_root_matches_direct_inventory() {
+    use crate::output::resources::skills::InstallationStatus::Installed;
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let (root, link) = (base.join("root"), base.join("link"));
+    managed_windows_reference(&root);
+    fs::create_dir(&link).unwrap();
+    set_junction(&root, &link);
+    assert_eq!(windows_reference_statuses(&link), [Installed, Installed]);
+    assert_eq!(
+        windows_reference_statuses(&link),
+        windows_reference_statuses(&root)
+    );
+}
+
+#[cfg(windows)]
+#[test]
 fn reader_windows_managed_reparse_is_foreign() {
     use crate::output::resources::skills::InstallationStatus::{Foreign, Installed};
     let temp = tempfile::tempdir().unwrap();

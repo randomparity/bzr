@@ -25,7 +25,8 @@ as `/home`, is a link.
 
 ## Consequences
 
-- Reported paths can differ from those `skills install` prints, which are resolved.
+- Reported paths can differ from those `skills install` prints, which are resolved. Messages
+  for filesystem errors name the resolved path.
 - The user's choice of root now decides which links are trusted. A link swapped after
   resolution is not followed, because the reader still rejects links on the resolved path.
 - The reader opens each directory on the resolved path for reading. When a linked root

@@ -212,6 +212,34 @@ if assert_success && assert_stderr_empty &&
     else test_fail "incomplete selectors were accepted"; fi
   else test_fail "missing inspection root was created or misreported"; fi
 else test_fail "global inspection did not use the isolated HOME"; fi
+
+test_begin "skills-list-linked-roots" "scoped list resolves a linked home or project only"
+_SK_LINKED="$FUNC_CONFIG_DIR/skills-linked"
+mkdir -p "$_SK_LINKED/real"
+ln -s "$_SK_LINKED/real" "$_SK_LINKED/link"
+_SK_LINKED_OK=1
+run_bzr skills install --agent claude --project "$_SK_LINKED/link"
+assert_success || _SK_LINKED_OK=0
+_sk_linked_status() {
+  assert_success && assert_stderr_empty && jq -e --arg status "$1" \
+    'length > 0 and all(.[]; .installations[0].status == $status)' "$BZR_STDOUT" || _SK_LINKED_OK=0
+}
+BZR_API_KEY='' run_bzr skills list --agent claude --project "$_SK_LINKED/link"
+_sk_linked_status installed
+HOME="$_SK_LINKED/link" BZR_API_KEY='' run_bzr skills list --agent claude --global
+_sk_linked_status installed
+mv "$_SK_LINKED/real/.claude" "$_SK_LINKED/moved"
+ln -s "$_SK_LINKED/moved" "$_SK_LINKED/real/.claude"
+BZR_API_KEY='' run_bzr skills list --agent claude --project "$_SK_LINKED/link"
+_sk_linked_status foreign
+if [[ $_SK_LINKED_OK -eq 1 ]]; then
+  test_pass
+else
+  test_fail "linked roots were not resolved, or a link below the root was followed"
+fi
+unset _SK_LINKED _SK_LINKED_OK
+unset -f _sk_linked_status
+
 test_begin "skills-list-non-unicode-root-exits-seven" "scoped list rejects unrepresentable roots"
 _SK_INVALID_ROOT="$_SK_INSPECT/"$'invalid-\xff'
 BZR_API_KEY='' run_bzr_raw skills list --agent codex --project "$_SK_INVALID_ROOT"
