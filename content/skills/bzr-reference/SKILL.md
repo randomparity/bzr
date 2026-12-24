@@ -149,15 +149,16 @@ These work on any command (place them before the subcommand):
 
 ## Structured input
 
-`bug create`, `bug update`, and admin create/update commands for products,
-users, groups, and components accept `--from-json <path|->`. Explicit CLI flags
+`bug create`, `bug update`, `attachment update`, and admin create/update
+commands for products, users, groups, and components accept `--from-json <path|->`. Explicit CLI flags
 override matching editable JSON fields, and unknown JSON keys exit 7 instead
 of being ignored. Bugs support object and array payloads; admin resources
-accept one object payload. For `component update`, each product and component
+and `attachment update` accept one object payload. The attachment ID comes from
+the argument or from JSON `id`, never both. For `component update`, each product and component
 target may come from flags or JSON; repeated targets must agree.
 Use `bzr schema <name>` to inspect the contract, e.g. `bug-create-input`,
 `bug-update-input`, `product-update-input`, `component-create-input`,
-`component-update-input`, or `error`. Output shapes are published too —
+`component-update-input`, `attachment-update-input`, or `error`. Output shapes are published too —
 `envelope` (the `{schema_version, data}` wrapper), `history`, `whoami`,
 `server-capabilities`, `compound-create-result`, and one per resource. `bzr
 schema` with no name lists every published name; treat that as authoritative

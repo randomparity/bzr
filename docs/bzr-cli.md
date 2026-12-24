@@ -263,7 +263,8 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── upload <BUG_ID>... <FILE> [--summary <S>] [--content-type <MIME>] [--comment <BODY>]
 │   │                          [--comment-file <PATH>] [--comment-private]
 │   │                          [--private|--no-private] [--patch|--no-patch] [--flag <F>...]
-│   └── update <ATTACHMENT_ID> [--summary <S>] [--file-name <N>] [--content-type <MIME>]
+│   └── update [<ATTACHMENT_ID>] [--from-json <PATH>]
+│                               [--summary <S>] [--file-name <N>] [--content-type <MIME>]
 │                               [--obsolete|--no-obsolete] [--patch|--no-patch]
 │                               [--private|--no-private] [--flag <F>...]
 ├── product
@@ -1850,6 +1851,9 @@ bzr attachment update 67890 --obsolete
 bzr attachment update 67890 --no-private
 bzr attachment update 67890 --flag "review+"
 bzr --dry-run attachment update 67890 --obsolete
+bzr attachment update --from-json update.json
+printf '%s\n' '{"is_obsolete":false,"flags":["review+"]}' |
+  bzr attachment update 67890 --from-json -
 ```
 
 `--dry-run` previews the change without connecting or reading credentials. It does
@@ -1865,9 +1869,27 @@ Each boolean property is a `--x` / `--no-x` pair: pass `--x` to set it true,
 `--no-x` to set it false, or neither to leave it unchanged. (If both are given,
 the last one on the command line wins.)
 
+`--from-json` reads one JSON object. Arrays and unknown keys are rejected.
+
+| JSON key | Type | Replaced by |
+|----------|------|-------------|
+| `id` | integer | (none) |
+| `summary`, `file_name`, `content_type` | string | `--summary`, `--file-name`, `--content-type` |
+| `is_obsolete`, `is_patch`, `is_private` | boolean | the matching `--x` / `--no-x` |
+| `flags` | list of strings in the [Flag Syntax](#flag-syntax) | `--flag` (the whole list) |
+
+- Give the attachment ID as an argument or as `id`. Giving both exits 7, even when they are equal.
+- An omitted key leaves the property unchanged, and `false` is sent. `null` counts as omitted,
+  except for `flags`.
+- The input is checked before the configuration is read. Invalid input, a missing ID, and an
+  update that changes nothing exit 7.
+
+The payload shape is published as `bzr schema attachment-update-input`.
+
 | Option | Required | Description |
 |--------|----------|-------------|
-| `<ATTACHMENT_ID>` | Yes | Attachment ID |
+| `<ATTACHMENT_ID>` | Unless the JSON has an `id` | Attachment ID |
+| `--from-json <PATH>` | No | Read the update from a JSON object (`-` reads stdin) |
 | `--summary <S>` | No | New summary |
 | `--file-name <N>` | No | New file name |
 | `--content-type <MIME>` | No | New content type |
@@ -3346,7 +3368,7 @@ mutation/result envelopes `action-result`, `batch-result`,
 `bug-create-input`, `bug-update-input`, `product-create-input`,
 `product-update-input`, `component-create-input`, `component-update-input`,
 `user-create-input`, `user-update-input`, `group-create-input`,
-`group-update-input`.
+`group-update-input`, `attachment-update-input`.
 
 For these commands, validate the `data` field of a `--json` response against the
 schema for the operation and input shape.
