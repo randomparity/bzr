@@ -3,7 +3,7 @@
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
-use super::build_update_params;
+use super::{build_update_params, JsonUpdateAttachment};
 use crate::cli::{AttachmentAction, AttachmentUpdateArgs};
 use crate::test_helpers::{setup_empty_isolated_env, setup_isolated_env};
 use crate::types::OutputFormat;
@@ -441,4 +441,30 @@ fn attachment_update_json_flag_error_redacts_the_requestee() {
     let error = merge(r#"{"id":1,"flags":["reviewX(qa@example.com)"]}"#, &[]).unwrap_err();
     assert_eq!(error.exit_code(), 7);
     assert!(!error.to_string().contains("qa@"), "{error}");
+}
+
+#[test]
+fn attachment_update_input_schema_matches_the_parser() {
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../schemas/attachment-update-input.json"
+    ))
+    .unwrap();
+    let parsed = serde_json::to_value(JsonUpdateAttachment::default()).unwrap();
+    let keys = |value: &serde_json::Value| -> std::collections::BTreeSet<String> {
+        value.as_object().unwrap().keys().cloned().collect()
+    };
+    assert_eq!(keys(&schema["properties"]), keys(&parsed));
+
+    let example: serde_json::Map<_, _> = schema["properties"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(key, property)| (key.clone(), property["examples"][0].clone()))
+        .collect();
+    let example = serde_json::Value::Object(example);
+    let (id, body) = merge(&example.to_string(), &[]).unwrap();
+    assert_eq!(id, example["id"]);
+    let mut sent = keys(&body);
+    sent.insert("id".into());
+    assert_eq!(sent, keys(&parsed));
 }

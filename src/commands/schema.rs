@@ -28,6 +28,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../schemas/attachment-download-batch-result.json"),
     ),
     (
+        "attachment-update-input",
+        include_str!("../../schemas/attachment-update-input.json"),
+    ),
+    (
         "attachment-upload-batch-result",
         include_str!("../../schemas/attachment-upload-batch-result.json"),
     ),
