@@ -43,8 +43,8 @@ A comment is read as the upload reads it, so a preview consumes piped stdin.
 
 - `src/commands/runtime/input/attachment_input.rs`: `AttachmentInput::metadata` resolves name,
   summary and MIME type for `prepare_attachment_params` (used by upload and `bug create`) and for
-  the new `preview_attachment`, which adds the size. Neither caller of
-  `prepare_attachment_params` changes.
+  the new `preview_attachment`, which adds the size. The signature and result of
+  `prepare_attachment_params` do not change.
 - `src/commands/attachment/upload.rs`: `upload_input` turns the arguments into an
   `AttachmentInput`; the upload and the preview share it. The preview returns before the batch
   acknowledgement and the connection.
