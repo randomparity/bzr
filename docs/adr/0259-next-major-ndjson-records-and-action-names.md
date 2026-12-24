@@ -124,8 +124,9 @@ Related work:
   on stderr. One bug gives any number of records there, so a line cannot stand for a bug.
 - **#1376 (#1466 to #1468).** Template and query lists select fields inside each entry. `name` is
   not one of them: an NDJSON line keeps it whatever is selected, and an entry that lacks the
-  selected fields still prints its line. Invalid selections still exit 7 (ADR 0010). `comment search-tags` gets no `--fields` or `--exclude-fields`, because a
-  tag is a string and has no fields; #1376 should drop it from its list.
+  selected fields still prints its line. Invalid selections still exit 7 (ADR 0010).
+  `comment search-tags` gets no `--fields` or `--exclude-fields`, because a tag is a string and
+  has no fields; #1376 should drop it from its list.
 - **ADR 0243** changes the exit code for all-unknown `bug view --fields` in the same major.
 
 ### Future acceptance tests
