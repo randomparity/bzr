@@ -53,7 +53,7 @@ For installation and quick start, see [README.md](../README.md).
 | `--timeout <SECS>` | Per-request timeout in seconds (default 30). Takes precedence over `BZR_TIMEOUT`. The 10s connect timeout is unaffected. |
 | `--retry <N>` | For cloneable requests in the shared REST and XML-RPC retry loop, retry transient failures up to N times with exponential backoff honoring `Retry-After`. HTTP 429/5xx responses and read timeouts are retried only for safe reads — REST GET/HEAD and the XML-RPC read methods `Bug.get`, `Bug.search`, `Bug.comments`, `Bug.attachments`, `Group.get`, and `Bugzilla.extensions` — because a write may already have been applied. Connect failures may retry any request; a later redirect/auth hop failure does not prove the original write was never received. Default 0 (disabled); max 10. The final response keeps its usual error type and details. |
 | `--progress <FORMAT>` | Emit structured progress events on stderr for long operations. `ndjson` streams newline-delimited JSON (`page`/`batch`/`done`, and `error` on failure) during `bug list`/`search --paginate`, `query run --paginate`, and `bug create`/`update --from-json` array form. stdout is unaffected; Without the flag no progress events are emitted; truncated NDJSON results still emit their automatic result notice. Only `ndjson` is supported. Intended for non-verbose runs, since `-v` log lines interleave on the same stream. |
-| `--dry-run` | Preview a supported mutation without writing. Resolves and validates the request without calling the write API. JSON output includes `"action":"dry-run"` and command-specific preview details. Exits 0 on a valid request. See `bzr --help` for the complete list of supported commands, including the `bug external-bug` subcommands. On any other command it exits 7. `bug clone` still reads the source bug to build the preview. |
+| `--dry-run` | Preview a supported mutation without writing. Resolves and validates the request without calling the write API. JSON output includes `"action":"dry-run"` and command-specific preview details. Exits 0 on a valid request; that does not predict whether the server will accept it, because permissions and the existence of the bug, comment, user or group are not checked. See `bzr --help` for the complete list of supported commands, including the `bug external-bug` subcommands. On any other command it exits 7. `bug clone` still reads the source bug to build the preview. |
 | `--no-input` | Disable prompts, editor launches and ambient stdin reads. Missing input exits 7 with explicit source flags; intentional `-` selectors and secret stdin flags still read stdin. Command-backed credentials are refused; use an environment-backed key. No implicit TLS trust or pin updates; `config set-server --tls-pin-now` exits 7. Pin/issuer refusals exit 13, other verification errors remain original. |
 | `-y, --yes` | Skip the confirmation prompt for a large batch mutation. A `bug update`/`resolve`/`close`/`reopen` or `attachment upload` targeting more than 10 bugs prompts for confirmation at an interactive terminal; `--yes` bypasses it. With `--no-input`, more than 10 targets require `--yes` regardless of terminal status, including JSON batch create; supported dry runs need no acknowledgement. Without `--no-input`, piped batch runs retain their automatic bypass. `config migrate-to-keyring` always requires `--yes` or `-y`, in any global-flag placement. |
 | `-v, --verbose` | Increase log verbosity (`-v`=info, `-vv`=debug, `-vvv`=trace; `RUST_LOG` overrides) |
@@ -145,7 +145,7 @@ See ADR-0015.
 When building REST requests, `product update`, `group update`, `user update`,
 `group add-user`, `group remove-user` and `classification view` reject an
 empty target, `.` or `..` with exit code 7. The check applies to the user argument of the
-membership commands. For a product, group or classification whose name is
+membership commands, before any connection and also under `--dry-run`. For a product, group or classification whose name is
 `.` or `..`, use its numeric ID. Supply the account login for `user update`.
 
 ## Field Projection (`--fields` / `--exclude-fields`)
@@ -914,6 +914,14 @@ The command requires an API key and does not fall back to REST; REST-only login
 tokens are not supported. Use
 `bzr --api xmlrpc bug list --tag <TAG>` to find tagged bugs.
 
+`--dry-run` previews the change without connecting or reading credentials. A
+list that is not requested is left out of `changes`:
+
+```json
+{"resource": "bug", "action": "dry-run", "ids": [12345],
+ "changes": {"add": ["needs-review"], "remove": ["stale"]}}
+```
+
 ### `bzr bug external-bug`
 
 Manage configured RHBZ ExternalBugs links through the `ExternalBugs` XML-RPC
@@ -1558,6 +1566,17 @@ bzr comment add 12345 --body "internal note" --private  # private
 
 Agent note: use `bzr --no-input comment add <BUG_ID> --body "text"`. With no body source, this policy exits 7 without reading ambient stdin or opening an editor. Select `--body -` or `--body-file -` explicitly for piped text.
 
+`--dry-run` previews the comment without connecting or reading credentials. It
+reads the body from the same sources, so it consumes piped stdin or opens the
+editor, and it does not keep the text for the real run. The command takes one bug
+and one body; there is no batch form. The comment has no ID yet, so `ids` is
+empty and `changes` names the bug:
+
+```json
+{"resource": "comment", "action": "dry-run", "ids": [],
+ "changes": {"bug_id": 12345, "comment": "Confirmed on Fedora 42", "is_private": false}}
+```
+
 ### `bzr comment tag`
 
 Add or remove tags on a comment.
@@ -1566,7 +1585,11 @@ Add or remove tags on a comment.
 bzr comment tag 98765 --add spam
 bzr comment tag 98765 --remove spam
 bzr comment tag 98765 --add needs-info --add follow-up
+bzr --dry-run comment tag 98765 --remove spam         # preview, no connection
 ```
+
+A `--dry-run` preview has the comment ID in `ids` and the requested `add` and
+`remove` lists in `changes`. It does not show the tags the comment would end up with.
 
 | Option | Required | Description |
 |--------|----------|-------------|
@@ -2049,6 +2072,16 @@ Add a user to a group.
 
 ```bash
 bzr group add-user --group testers --user alice@example.com
+bzr --dry-run group add-user --group testers --user alice@example.com
+```
+
+`--dry-run` previews the change without connecting or reading credentials. It
+does not check that the user or group exists. `group remove-user` previews the
+same object with `"operation": "remove"`:
+
+```json
+{"resource": "group", "action": "dry-run", "ids": [],
+ "changes": {"operation": "add", "user": "alice@example.com", "group": "testers"}}
 ```
 
 | Option | Required | Description |
@@ -2062,6 +2095,7 @@ Remove a user from a group.
 
 ```bash
 bzr group remove-user --group testers --user alice@example.com
+bzr --dry-run group remove-user --group testers --user alice@example.com
 ```
 
 | Option | Required | Description |
@@ -3289,6 +3323,10 @@ schema for the operation and input shape.
 | --- | --- | --- |
 | `bug external-bug` (all verbs) | `external-bug-result` | `bug_id`, `tracker_id`, `external_id` |
 | Same commands with `--dry-run` | `dry-run-result` | One bug ID in `ids` |
+| `bug tag` with `--dry-run` | `dry-run-result` | Bug ID in `ids` |
+| `comment tag` with `--dry-run` | `dry-run-result` | Comment ID in `ids` |
+| `comment add` with `--dry-run` | `dry-run-result` | `changes.bug_id`; empty `ids` |
+| `group add-user`, `group remove-user` with `--dry-run` | `dry-run-result` | `changes.user` and `changes.group`; empty `ids` |
 | `component update` | `component-update-result` | `product` and `component` |
 | `component update --dry-run` | `component-update-dry-run-result` | `product` and `component` |
 | `bug create --from-json` array with `--dry-run` | `batch-bug-dry-run-result` | Empty `ids` |

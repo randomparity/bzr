@@ -39,8 +39,8 @@ The attachment previews (#1464) will face the same question.
 - Older name-keyed previews do not follow this rule: `product update` and `group update`
   name their target only in the table line. They are unchanged.
 - `external_bug` keeps its bug ID in `ids`: it has no record ID of its own (ADR 0143).
-- With no usable credential, a real command given an invalid user or bug ID now exits 7
-  instead of reporting the credential first.
+- A real command given an invalid user or bug ID now exits 7 before it reads the
+  configuration, so that error replaces any configuration, connection or credential error.
 - A preview of `comment add` consumes stdin or opens the editor, and the text is not kept
   for the real run.
 
