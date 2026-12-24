@@ -94,7 +94,8 @@ pub(crate) enum SkillsAction {
     /// `--dry-run` reports the planned action for each destination and skill
     /// (create, replace or refuse) and what it cannot verify, without a write or
     /// a lock. When the install would refuse a target, the report is still
-    /// printed and the exit code is the install's (10, or 6 for an I/O error).
+    /// printed and the exit code is that of the first refusal (10, or 6 for an
+    /// I/O error).
     /// `replace` discards local edits; `skills list` shows which copies differ.
     ///
     /// The install payload is embedded in the running binary, so this command

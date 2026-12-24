@@ -32,8 +32,8 @@ Destination, Action and Reason, followed by one line per destination to create, 
 | A component below the root is a link or not a directory | destination and its skills `refuse` | 10 |
 | Lock with a valid layout, held or stale | `unverified` item `lock` | 0 |
 | Lock the install refuses whatever its state | destination and its skills `refuse` | 10, or 6 if unreadable |
-| Filesystem without persistent ACLs (Windows) | destination and its skills `refuse` | 6 |
-| Shared destination permissions (macOS) | the install's warning on stderr | 0 |
+| Existing destination on a filesystem without persistent ACLs (Windows) | destination and its skills `refuse` | 6 |
+| Shared permissions of an existing destination (macOS) | the install's warning on stderr | 0 |
 | Unreadable component or sentinel | `refuse` | 6 |
 | No scope, missing project, unusable home | the install's error, no report | 7 |
 

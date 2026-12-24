@@ -52,8 +52,8 @@ empty for creates). These commands differ:
 `skills install` changes local files, not Bugzilla, and its preview has its own shape
 (`bzr schema skills-install-preview`): `destinations[]` with an `action` for each
 destination and skill, and no `ids` or `changes`. If the install would refuse a target,
-the report is on stdout, `.data.refused` is true and the exit code is the install's (10,
-or 6 for an I/O error). Read `unverified` too: it lists what only the real run can show.
+the report is on stdout, `.data.refused` is true and the exit code is 10, or 6 for an
+I/O error. Read `unverified` too: it lists what only the real run can show.
 
 With `--output ndjson` the record is bare — read `.action`/`.changes` directly, no
 `.data`.

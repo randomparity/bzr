@@ -31,8 +31,8 @@ install lock, and making a private staging directory.
 - A lock whose layout the install refuses whatever its state (a link, an extra entry, a missing
   or oversized PID file) is a refusal of that destination.
 - **Exit code.** A preview with a refusal prints the full report on stdout, then fails with the
-  first error the install would return, so the exit code is the install's own (10, or 6 for an
-  I/O error). A preview without a refusal exits 0, also when `unverified` lists a lock.
+  first of the install's errors that it can establish (exit 10, or 6 for an I/O error). An
+  `unverified` lock can make the install stop earlier with a different error. A preview without a refusal exits 0, also when `unverified` lists a lock.
 - The result has its own schema, `skills-install-preview`, with `action` `dry-run`.
 
 ## Consequences

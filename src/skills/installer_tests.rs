@@ -2312,3 +2312,25 @@ fn preview_refuses_a_volume_without_persistent_acls() {
     assert_eq!(outcome.destinations[1].action, PreviewAction::Refuse);
     assert_install_refuses_alike(temp.path(), Failure::SecondVolumeWithoutAcls, &outcome);
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn preview_warns_about_a_shared_macos_destination() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let agents = destination(temp.path());
+    fs::create_dir_all(&agents).unwrap();
+    let grant = "everyone allow write,file_inherit,directory_inherit";
+    let status = std::process::Command::new("/bin/chmod")
+        .args(["+a", grant])
+        .arg(&agents)
+        .status();
+    assert!(status.unwrap().success());
+
+    let outcome = preview_unchanged(temp.path(), Failure::None);
+
+    assert!(outcome.refusal.is_none());
+    let [warning] = outcome.warnings.as_slice() else {
+        panic!("expected one warning: {:?}", outcome.warnings);
+    };
+    assert!(warning.contains(&agents.display().to_string()), "{warning}");
+}

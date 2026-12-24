@@ -347,7 +347,9 @@ fn write_checks(action: PreviewAction) -> impl Iterator<Item = UnverifiedItem> {
     };
     let staging = staging.then(|| UnverifiedItem {
         check: UnverifiedCheck::StagingPermissions,
-        detail: "only creating the staging directory shows its owner and permissions".into(),
+        detail: "only an install shows the owner, permissions and ACL support of its staging \
+                 directory"
+            .into(),
     });
     std::iter::once(write_access).chain(staging)
 }

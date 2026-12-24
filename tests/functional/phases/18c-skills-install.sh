@@ -664,8 +664,10 @@ else
   SKILLS_ACL_DEST="$SKILLS_ACL_PROJECT/.agents/skills"
   mkdir -p "$SKILLS_ACL_DEST"
   chmod +a 'everyone allow write,file_inherit,directory_inherit' "$SKILLS_ACL_DEST"
+  run_bzr skills install --agent standard --project "$SKILLS_ACL_PROJECT" --dry-run
+  _SK_PREVIEW_WARNINGS=$(grep -c 'warning: other principals can modify' "$BZR_STDERR" || true)
   run_bzr skills install --agent standard --project "$SKILLS_ACL_PROJECT"
-  if assert_success &&
+  if assert_success && [[ $_SK_PREVIEW_WARNINGS == 1 ]] &&
     [[ $(grep -c 'warning: other principals can modify skills installed at' "$BZR_STDERR") == 1 ]] &&
     [[ -f "$SKILLS_ACL_DEST/bzr-reference/SKILL.md" ]] &&
     grep -Fq 'bzr-reference' "$BZR_STDOUT_RAW"; then
