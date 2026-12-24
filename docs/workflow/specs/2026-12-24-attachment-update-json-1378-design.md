@@ -7,7 +7,8 @@ overrides, empty update).
 
 `bzr attachment update [<ATTACHMENT_ID>] --from-json <PATH|->` reads one JSON object from a file,
 or from stdin with `-`, merges the command-line options over it, and then previews or sends the
-update. Output, requests and flag-only use stay as they are.
+update. Output, requests and flag-only use stay as they are, except that the message for an update
+without changes also names `--from-json`.
 
 ```json
 {"id": 9876, "summary": "Patch v2", "is_obsolete": false, "flags": ["review?(qa@example.com)"]}
@@ -82,7 +83,8 @@ Stdin that is not UTF-8 exits 6, as for the other `--from-json` commands.
 1. A file and stdin each update the attachment on a live server, including metadata, a flag, and
    `is_private` in both directions.
 2. For each row of the key table, a test shows the JSON value in the request body, and the
-   option replacing it. Omitted keys, and null ones other than `flags`, are absent from the body; `false` is present.
+   option replacing it. Omitted keys, and null ones other than `flags`, are absent from the body;
+   `false` is present.
 3. Each row of the validation table gives its exit code and sends no request.
 4. A preview of JSON input matches the request body, with an unreachable server and no credential.
 5. `bzr schema` lists `attachment-update-input`; its keys equal the parser's, and its examples
