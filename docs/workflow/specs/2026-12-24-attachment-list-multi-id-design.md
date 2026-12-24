@@ -55,7 +55,7 @@ existing diagnostics.
   removed. `bug history` keeps its own loop: its records are derived per bug with extra
   requests, and its table wording differs.
 - `src/cli/attachment.rs`, `src/commands/attachment/{mod,list}.rs`: arguments and handler.
-- Documentation: CLI reference, README, help text, two embedded skills. No schema change:
+- Documentation: CLI reference, README, help text, the `bzr-reference` skill. No schema change:
   `schemas/attachment.json` already lists `bug_id`.
 
 ## Failure model
