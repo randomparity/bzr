@@ -1,11 +1,13 @@
 //! Build helpers for the `bzr` workspace.
 //!
-//! Generates manpages from the clap tree and measures Rust test targets offline.
+//! Generates manpages from the clap tree, measures Rust test targets offline and
+//! records GitHub workflow durations.
 //!
 //! Run via `cargo run -p xtask -- man [--out DIR]`. Regeneration reconciles
 //! against the output directory's `.bzr-manpages-v1` record; see
 //! `docs/dev/manpages.md`.
 
+mod ci_timing;
 mod manifest;
 mod manpages;
 mod test_runtime;
@@ -25,6 +27,8 @@ struct Xtask {
 
 #[derive(Subcommand)]
 enum XtaskCmd {
+    /// Record new GitHub workflow durations and compare them with history offline.
+    CiTiming(ci_timing::Args),
     /// Measure Rust test targets and compare saved runs offline.
     TestRuntime {
         #[command(subcommand)]
@@ -43,6 +47,7 @@ fn main() -> Result<ExitCode> {
     let xtask = Xtask::parse();
     match xtask.cmd {
         XtaskCmd::Man { out } => generate_man(&out).map(|()| ExitCode::SUCCESS),
+        XtaskCmd::CiTiming(args) => Ok(ExitCode::from(ci_timing::execute(&args))),
         XtaskCmd::TestRuntime { action } => Ok(ExitCode::from(test_runtime::execute(action))),
     }
 }

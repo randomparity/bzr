@@ -4,7 +4,7 @@ mod tests;
 use super::comparison::Summary;
 use super::record::Run;
 
-fn escape(value: &str) -> String {
+pub fn escape(value: &str) -> String {
     let mut result = String::new();
     for character in value.chars() {
         match character {
