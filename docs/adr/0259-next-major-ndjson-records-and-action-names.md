@@ -9,7 +9,8 @@ record. Builds on ADR 0007 (versioned contract) and ADR 0010 (field selection).
 
 `--output ndjson` prints one line per element when a result is an array. Four reads wrap
 their items in an object, so the whole result is one line: `template list`, `query list`,
-`comment search-tags` and `bug view` with several IDs. `skills install` reports the action
+`comment search-tags` and `bug view` with several IDs (without `--web`, which already prints one
+record per line). `skills install` reports the action
 `install`; every other completed mutation uses a past-tense value. `bug tag` and `comment tag`
 report different things about tags. Fixing any of these in place would break consumers.
 
@@ -46,7 +47,7 @@ next:  "needs-info"
 
 An empty result of these three commands prints no line. Today it prints `{}` or `{"items":[]}`.
 
-**Bug view with several IDs** prints one line per requested ID, in argument order, repeats
+**Bug view with several IDs** (without `--web`) prints one line per requested ID, in argument order, repeats
 included. A line is either the bug, as `bug view` prints it for one ID, or a failure, with the
 keys an entry of `failed` has today.
 
@@ -108,7 +109,13 @@ The envelope, the name-keyed maps of template and query list, `{"items":[...]}` 
 | Skills install | a comparison with `"install"`; validation against the old schema | compare with `"installed"` |
 
 NDJSON lines carry no version, so a consumer that supports both contracts reads `.schema_version`
-from `bzr --json schema` first. `multi-bug-view` and `search-result` keep describing `--json`.
+from `bzr --json schema` first. No new schema is published: `multi-bug-view` and `search-result`
+keep describing `--json`, a bug line follows `bug`, and a failure line follows the items of `failed`
+in `multi-bug-view`.
+
+For these four commands an NDJSON line is then no longer the `--json` `data` payload. The
+implementing change therefore also updates the advice on pinned automation in `docs/bzr-cli.md` and
+the `bzr-reference` skill.
 
 Related work:
 
@@ -164,7 +171,7 @@ Tests 1 to 6 need functional coverage in phases 08, 08e, 13, 14, 15 and 18c; 18c
   and the lines name them.
 - **Print tags as `{"tag":"..."}`.** judgment: the server returns only strings, so the object adds
   a key and no information.
-- **Turn the `--json` maps and wrappers into arrays too.** judgment: they are valid JSON documents
-  that callers index by name or by `bugs` and `failed`; the defect is in the line format only.
+- **Turn the `--json` maps and wrappers into arrays too.** judgment: the defect is in the line
+  format only.
 - **Add the requested delta to `comment tag`, or a second read to `bug tag`.** judgment: the caller
   already knows the request, and the read costs a round trip and can race with another change.

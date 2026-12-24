@@ -3750,7 +3750,8 @@ one automatic structured `truncated` event on stderr (see
 [Pagination and truncation](#pagination-and-truncation)); stdout remains bare records.
 
 Four commands that return several items currently print one line with one object instead:
-`template list`, `query list`, `comment search-tags`, and `bug view` with several IDs.
+`template list`, `query list`, `comment search-tags`, and `bug view` with several IDs
+(without `--web`).
 
 **Next major release (scheduled):**
 [ADR 0259](adr/0259-next-major-ndjson-records-and-action-names.md) records the decision to
