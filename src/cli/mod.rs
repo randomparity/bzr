@@ -45,7 +45,7 @@ pub(crate) use query::{
     DeleteArgs, QueryAction, RunArgs, SaveArgs, ShowArgs, UpdateArgs as QueryUpdateArgs,
 };
 pub(crate) use server::ServerAction;
-pub(crate) use skills::{AgentTarget, InstallArgs, SkillsAction};
+pub(crate) use skills::{AgentTarget, InstallArgs, SkillsAction, SkillsListArgs};
 pub(crate) use template::{TemplateAction, TemplateFields, UpdateArgs as TemplateUpdateArgs};
 pub(crate) use user::UserAction;
 
@@ -782,7 +782,8 @@ pub(crate) enum Commands {
     /// List or install bzr's bundled agent skills.
     ///
     /// The bundled skills teach supported coding agents how to work with bzr.
-    /// `list` shows bundled metadata and hashes without resolving installation roots.
+    /// Unscoped `list` shows bundled metadata and hashes without resolving roots.
+    /// Add --agent and exactly one scope to inspect installed copies read-only.
     /// For `install`, choose exactly one destination scope. `--global` installs into your
     /// agent-wide skills directory, while `--project <PATH>` installs beneath
     /// an existing project directory. The command never guesses a scope.
@@ -793,8 +794,7 @@ pub(crate) enum Commands {
     ///   bzr skills install --agent codex --global
     ///   bzr skills install --agent all --project .
     ///
-    /// This command is local: it makes no network calls and needs no configured
-    /// Bugzilla server.
+    /// These commands need no configured Bugzilla server and never contact one.
     #[command(verbatim_doc_comment)]
     Skills {
         #[command(subcommand)]

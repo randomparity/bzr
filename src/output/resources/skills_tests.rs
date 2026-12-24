@@ -182,6 +182,7 @@ fn skills_list_formats_preserve_the_bundled_record_contract() {
             source_version: "0.11.1-dev".into(),
             source_commit: "unknown".into(),
             sha256: "a".repeat(64),
+            installations: Vec::new(),
         })
         .collect();
     for format in [
@@ -225,5 +226,73 @@ fn skills_list_formats_preserve_the_bundled_record_contract() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn skills_list_scoped_formats_preserve_installations() {
+    use super::{write_skills_list, InstallationRecord, InstallationStatus, SkillRecord};
+    let records: Vec<_> = [
+        InstallationStatus::Installed,
+        InstallationStatus::Outdated,
+        InstallationStatus::Missing,
+        InstallationStatus::Foreign,
+    ]
+    .into_iter()
+    .map(|status| SkillRecord {
+        name: "bzr-example".into(),
+        description: "Example".into(),
+        source_version: "0.11.1-dev".into(),
+        source_commit: "unknown".into(),
+        sha256: "a".repeat(64),
+        installations: vec![InstallationRecord {
+            layout: "agents".into(),
+            path: "/fixture/.agents/skills/bzr-example".into(),
+            status,
+        }],
+    })
+    .collect();
+    let expected: Vec<_> = ["installed", "outdated", "missing", "foreign"]
+        .into_iter()
+        .map(|status| {
+            serde_json::json!({
+                "name":"bzr-example", "description":"Example",
+                "source_version":"0.11.1-dev", "source_commit":"unknown",
+                "sha256":"a".repeat(64),
+                "installations":[{"layout":"agents",
+                    "path":"/fixture/.agents/skills/bzr-example", "status":status}]
+            })
+        })
+        .collect();
+    let expected = serde_json::to_value(expected).unwrap();
+    let mut json = Vec::new();
+    write_skills_list(&records, OutputFormat::Json, None, &mut json);
+    assert_eq!(
+        crate::test_helpers::json_envelope_data(&String::from_utf8(json).unwrap()),
+        expected
+    );
+    let mut ndjson = Vec::new();
+    write_skills_list(&records, OutputFormat::Ndjson, None, &mut ndjson);
+    let ndjson = String::from_utf8(ndjson).unwrap();
+    let actual: Vec<serde_json::Value> = ndjson
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(serde_json::to_value(actual).unwrap(), expected);
+    let mut table = Vec::new();
+    write_skills_list(&records, OutputFormat::Table, None, &mut table);
+    let table = String::from_utf8(table).unwrap();
+    for field in [
+        "Layout",
+        "Destination",
+        "Status",
+        "agents",
+        "installed",
+        "outdated",
+        "missing",
+        "foreign",
+        "/fixture/.agents/skills/bzr-example",
+    ] {
+        assert!(table.contains(field), "{table}");
     }
 }

@@ -3,7 +3,7 @@
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
-use crate::cli::{AgentTarget, InstallArgs, SkillsAction};
+use crate::cli::{AgentTarget, InstallArgs, SkillsAction, SkillsListArgs};
 use crate::commands::runtime::invocation::CommandContext;
 use crate::error::{BzrError, Result};
 use crate::output::resources::skills::{
@@ -78,15 +78,67 @@ where
     H: FnOnce() -> Option<PathBuf>,
 {
     match action {
-        SkillsAction::List => {
-            let records = crate::skills::inventory::inventory()?;
-            write_skills_list(&records, ctx.format(), w.table_width(), w.out);
-            Ok(())
-        }
+        SkillsAction::List(args) => execute_list_with_resolvers(args, ctx, w, resolvers),
         SkillsAction::Install(args) => {
             execute_install_with_resolvers(args, ctx, w, installer_fn, resolvers)
         }
     }
+}
+
+fn execute_list_with_resolvers<C, H>(
+    args: &SkillsListArgs,
+    ctx: &CommandContext,
+    w: &mut Writers<'_>,
+    resolvers: (C, H),
+) -> Result<()>
+where
+    C: FnOnce() -> std::io::Result<PathBuf>,
+    H: FnOnce() -> Option<PathBuf>,
+{
+    let records = if args.agent.is_none() && !args.global && args.project.is_none() {
+        crate::skills::inventory::inventory()?
+    } else {
+        let agent = args.agent.ok_or_else(invalid_list_scope)?;
+        if args.global == args.project.is_some() {
+            return Err(invalid_list_scope());
+        }
+        let (current_dir, home_dir) = resolvers;
+        let home = if args.global {
+            Some(home_dir().ok_or_else(|| {
+                BzrError::input(
+                    "global skill inspection requires a home directory; set HOME".into(),
+                )
+            })?)
+        } else {
+            None
+        };
+        let scope = if args.global {
+            InstallScope::Global
+        } else {
+            let project = args.project.as_ref().ok_or_else(invalid_list_scope)?;
+            let project = if project.is_absolute() {
+                project.clone()
+            } else {
+                current_dir()
+                    .map_err(|error| {
+                        BzrError::input(format!(
+                            "resolve skill-list project '{}': {error}; \
+                             use an absolute --project path",
+                            project.display()
+                        ))
+                    })?
+                    .join(project)
+            };
+            InstallScope::Project(project)
+        };
+        crate::skills::inventory::inventory_for(agent, &scope, home.as_deref())?
+    };
+    write_skills_list(&records, ctx.format(), w.table_width(), w.out);
+    Ok(())
+}
+
+fn invalid_list_scope() -> BzrError {
+    BzrError::input("choose --agent and exactly one of --global or --project <PATH>".into())
 }
 
 #[cfg(test)]

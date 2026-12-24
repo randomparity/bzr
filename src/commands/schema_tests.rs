@@ -1136,7 +1136,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.11");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.12");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -2068,7 +2068,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.11","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.12","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2092,7 +2092,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.11","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.12","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2105,7 +2105,7 @@ fn skill_inventory_schema_enforces_fields_hash_and_commit() {
         assert_conforms("skills-list", &to_value(&record));
     }
     let sample = json!({"name":"bzr-example", "description":"Example",
-        "source_version":"0.11.1-dev", "source_commit":"unknown", "sha256":"a".repeat(64)});
+        "source_version":"0.11.1-dev", "source_commit":"unknown", "sha256":"a".repeat(64), "installations":[]});
     assert_conforms("skills-list", &sample);
     for commit in [
         "unknown",
@@ -2150,12 +2150,49 @@ fn skill_inventory_schema_enforces_fields_hash_and_commit() {
         "source_version",
         "source_commit",
         "sha256",
+        "installations",
     ] {
         let mut record = sample.clone();
         record.as_object_mut().unwrap().remove(field);
         assert!(!schema_accepts("skills-list", &record));
     }
     let mut extra = sample;
-    extra["installations"] = json!([]);
+    extra["unknown_property"] = json!([]);
     assert!(!schema_accepts("skills-list", &extra));
+}
+
+#[test]
+fn skill_inventory_schema_enforces_installations() {
+    let mut record =
+        serde_json::to_value(crate::skills::inventory::inventory().unwrap().remove(0)).unwrap();
+    for layout in ["agents", "claude"] {
+        for status in ["installed", "outdated", "missing", "foreign"] {
+            record["installations"] = json!([{"layout":layout,"path":"/fixture/skill",
+                "status":status}]);
+            assert!(schema_accepts("skills-list", &record), "{record}");
+        }
+    }
+    for (field, bad) in [
+        ("layout", json!("codex")),
+        ("path", json!("")),
+        ("status", json!("unknown")),
+        ("status", json!(null)),
+        ("extra", json!(true)),
+    ] {
+        let mut invalid = record.clone();
+        invalid["installations"][0][field] = bad;
+        assert!(!schema_accepts("skills-list", &invalid), "{invalid}");
+    }
+    for field in ["layout", "path", "status"] {
+        let mut invalid = record.clone();
+        invalid["installations"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove(field);
+        assert!(!schema_accepts("skills-list", &invalid));
+    }
+    for value in [json!(null), json!({}), json!([null]), json!([1])] {
+        record["installations"] = value;
+        assert!(!schema_accepts("skills-list", &record));
+    }
 }

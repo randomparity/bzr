@@ -1,7 +1,7 @@
 # bzr --json + jq recipes
 
 All read paths support `--json`. Output is wrapped in a versioned envelope —
-`{"schema_version": "4.0.11", "data": <payload>}` — so read fields under `.data`.
+`{"schema_version": "4.0.12", "data": <payload>}` — so read fields under `.data`.
 Pipe to `jq`. (`--output ndjson` records stay bare; see below.)
 
 **Pipeline trap:** every recipe below is `bzr ... | jq ...`. `$?` after a
@@ -149,9 +149,12 @@ result means the bug has no matching fields.
 
 ```bash
 bzr --json skills list | jq '.data[] | {name, source_version, source_commit, sha256}'
+bzr --json skills list --agent all --project . | jq '.data[] | {name, installations}'
 bzr --output ndjson skills list
 bzr schema skills-list
 ```
 
-Listing reads the compiled payload without resolving a home or installation root.
+Without selectors, listing reads the compiled payload without resolving a home
+or installation root. The scoped project example reads the selected layouts beneath
+that project and reports their installation observations.
 `skills-list` describes one record; the JSON envelope contains an array of those records.

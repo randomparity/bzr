@@ -72,7 +72,7 @@ fn skills_install_rejects_global_and_project_together() {
 }
 
 #[test]
-fn skills_list_accepts_no_scope_and_rejects_inspection_arguments() {
+fn skills_list_accepts_no_scope_and_rejects_incomplete_inspection_arguments() {
     assert!(Cli::try_parse_from(["bzr", "skills", "list"]).is_ok());
     for arguments in [
         vec!["--global"],
@@ -83,4 +83,26 @@ fn skills_list_accepts_no_scope_and_rejects_inspection_arguments() {
         command.extend(arguments);
         assert!(Cli::try_parse_from(command).is_err());
     }
+}
+
+#[test]
+fn skills_list_accepts_paired_inspection_arguments() {
+    for agent in ["standard", "bob", "codex", "claude", "all"] {
+        for scope in [vec!["--global"], vec!["--project", "."]] {
+            let mut args = vec!["bzr", "skills", "list", "--agent", agent];
+            args.extend(scope);
+            assert!(Cli::try_parse_from(args).is_ok());
+        }
+    }
+    assert!(Cli::try_parse_from([
+        "bzr",
+        "skills",
+        "list",
+        "--agent",
+        "all",
+        "--global",
+        "--project",
+        "."
+    ])
+    .is_err());
 }

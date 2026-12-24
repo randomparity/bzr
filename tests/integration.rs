@@ -4602,7 +4602,8 @@ async fn skills_list_binary_is_offline_and_preserves_isolated_roots() {
             let records = value["data"].as_array().unwrap();
             assert!(!records.is_empty());
             for record in records {
-                assert_eq!(record.as_object().unwrap().len(), 5);
+                assert_eq!(record.as_object().unwrap().len(), 6);
+                assert_eq!(record["installations"], serde_json::json!([]));
                 assert!(!record["description"].as_str().unwrap().is_empty());
                 assert_eq!(record["source_version"], env!("CARGO_PKG_VERSION"));
             }

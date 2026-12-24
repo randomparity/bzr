@@ -1,12 +1,20 @@
 //! Inventory from the canonical payload compiled into this binary.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
+use std::io;
+use std::path::{Path, PathBuf};
 
 use sha2::{Digest as _, Sha256};
 
 use super::embedded::{self, EmbeddedFile};
+use super::reader::Reader;
+use super::{installer, reader};
+use crate::cli::AgentTarget;
+use crate::commands::skills::InstallScope;
 use crate::error::{BzrError, Result};
-use crate::output::resources::skills::SkillRecord;
+use crate::output::resources::skills::{InstallationRecord, InstallationStatus, SkillRecord};
+use InstallationStatus::{Foreign, Installed, Missing, Outdated};
 
 pub(crate) fn inventory() -> Result<Vec<SkillRecord>> {
     records_from_payload(embedded::files())
@@ -38,6 +46,7 @@ fn records_from_payload(files: &[EmbeddedFile]) -> Result<Vec<SkillRecord>> {
             source_version: env!("CARGO_PKG_VERSION").into(),
             source_commit: env!("BZR_GIT_SHA").into(),
             sha256: digest(&payload),
+            installations: Vec::new(),
         });
     }
     Ok(records)
@@ -81,6 +90,196 @@ fn digest(files: &[&EmbeddedFile]) -> String {
         }
     }
     format!("{:x}", digest.finalize())
+}
+
+pub(crate) fn inventory_for(
+    agent: AgentTarget,
+    scope: &InstallScope,
+    home: Option<&Path>,
+) -> Result<Vec<SkillRecord>> {
+    let root = installer::selected_root(scope, home)?;
+    if root.to_str().is_none() {
+        #[expect(
+            clippy::unnecessary_debug_formatting,
+            reason = "escape non-Unicode input without displaying a different path"
+        )]
+        let message = format!(
+            "resolve skill-list inspection root {root:?}: path is not Unicode; \
+             use a Unicode home or project path"
+        );
+        return Err(BzrError::input(message));
+    }
+    if !root.is_absolute() {
+        return Err(BzrError::input(
+            "skill-list inspection requires an absolute root; use an absolute home or project path"
+                .into(),
+        ));
+    }
+    let destinations = installer::destinations_for(agent, scope, home)?;
+    let mut records = inventory()?;
+    for record in &mut records {
+        let prefix = format!("{}/", record.name);
+        let files: Vec<_> = embedded::files()
+            .iter()
+            .filter_map(|file| {
+                file.relative_path
+                    .strip_prefix(&prefix)
+                    .map(|path| (path, file.bytes))
+            })
+            .collect();
+        for destination in &destinations {
+            let path = destination.path.join(&record.name);
+            record.installations.push(InstallationRecord {
+                layout: destination.layout.into(),
+                path: path.display().to_string(),
+                status: inspect(&path, &record.name, &files)?,
+            });
+        }
+    }
+    Ok(records)
+}
+
+fn inspect(path: &Path, name: &str, files: &[(&str, &[u8])]) -> Result<InstallationStatus> {
+    let directory = match Reader::open(path) {
+        Ok(reader) => reader,
+        Err(error) if reader::is_unsafe(&error) => return Ok(Foreign),
+        Err(error) if reader::is_missing(&error) => return Ok(Missing),
+        Err(error) => return Err(inspection_error("open installed skill", path, &error)),
+    };
+    if !directory
+        .metadata()
+        .map_err(|error| inspection_error("read skill metadata", path, &error))?
+        .is_dir()
+    {
+        return Ok(Foreign);
+    }
+    if !has_managed_sentinel(&directory, path, name)? {
+        return Ok(Foreign);
+    }
+    compare(directory, path, files)
+}
+
+fn has_managed_sentinel(directory: &Reader, path: &Path, name: &str) -> Result<bool> {
+    let sentinel_path = path.join(installer::SENTINEL);
+    let sentinel = match directory
+        .child(OsStr::new(installer::SENTINEL))
+        .and_then(|file| file.read_limited(installer::SENTINEL_MAX_BYTES as u64 + 1))
+    {
+        Ok(bytes) => bytes,
+        Err(error) if reader::is_unsafe(&error) || reader::is_missing(&error) => return Ok(false),
+        Err(error) => {
+            return Err(inspection_error(
+                "read ownership sentinel",
+                &sentinel_path,
+                &error,
+            ))
+        }
+    };
+    Ok(sentinel.len() <= installer::SENTINEL_MAX_BYTES
+        && installer::parse_sentinel(&sentinel, name))
+}
+
+struct Comparison<'a> {
+    root: &'a Path,
+    expected: BTreeMap<PathBuf, &'a [u8]>,
+    found: BTreeSet<PathBuf>,
+    different: bool,
+    foreign: bool,
+}
+
+fn compare(directory: Reader, path: &Path, files: &[(&str, &[u8])]) -> Result<InstallationStatus> {
+    let mut comparison = Comparison {
+        root: path,
+        expected: files
+            .iter()
+            .map(|(name, bytes)| (PathBuf::from(*name), *bytes))
+            .collect(),
+        found: BTreeSet::new(),
+        different: false,
+        foreign: false,
+    };
+    let mut pending = vec![(directory, PathBuf::new())];
+    while let Some((directory, relative)) = pending.pop() {
+        let parent_path = path.join(&relative);
+        let names = directory
+            .names()
+            .map_err(|error| inspection_error("enumerate installed skill", &parent_path, &error))?;
+        for name in names {
+            if relative.as_os_str().is_empty() && name == installer::SENTINEL {
+                continue;
+            }
+            comparison.child(&directory, relative.join(&name), &mut pending)?;
+        }
+    }
+    Ok(if comparison.foreign {
+        Foreign
+    } else if comparison.different || comparison.found.len() != comparison.expected.len() {
+        Outdated
+    } else {
+        Installed
+    })
+}
+
+impl Comparison<'_> {
+    fn child(
+        &mut self,
+        directory: &Reader,
+        relative: PathBuf,
+        pending: &mut Vec<(Reader, PathBuf)>,
+    ) -> Result<()> {
+        let path = self.root.join(&relative);
+        let name = relative.file_name().ok_or_else(|| {
+            BzrError::DataIntegrity(
+                "inspect installed skill: directory enumeration returned an invalid child name"
+                    .into(),
+            )
+        })?;
+        let child = match directory.child(name) {
+            Ok(child) => child,
+            Err(error) if reader::is_unsafe(&error) => {
+                self.foreign = true;
+                return Ok(());
+            }
+            Err(error) if reader::is_missing(&error) => {
+                self.different = true;
+                return Ok(());
+            }
+            Err(error) => return Err(inspection_error("open installed payload", &path, &error)),
+        };
+        let metadata = child
+            .metadata()
+            .map_err(|error| inspection_error("read payload metadata", &path, &error))?;
+        if metadata.is_dir() {
+            self.different |= !self
+                .expected
+                .keys()
+                .any(|file| file != &relative && file.starts_with(&relative));
+            pending.push((child, relative));
+        } else if let Some(bytes) = self.expected.get(&relative) {
+            self.found.insert(relative);
+            self.different |= !compare_file(&child, &path, bytes)?;
+        } else {
+            self.different = true;
+        }
+        Ok(())
+    }
+}
+
+fn compare_file(file: &Reader, path: &Path, expected: &[u8]) -> Result<bool> {
+    let actual = file
+        .read_limited(expected.len() as u64 + 1)
+        .map_err(|error| inspection_error("read installed payload", path, &error))?;
+    Ok(actual == expected)
+}
+
+fn inspection_error(operation: &str, path: &Path, error: &io::Error) -> BzrError {
+    BzrError::Io(io::Error::new(
+        error.kind(),
+        format!(
+            "{operation} '{}': {error}; check filesystem access and retry inspection",
+            path.display()
+        ),
+    ))
 }
 
 #[cfg(test)]

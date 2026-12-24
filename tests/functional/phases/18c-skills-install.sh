@@ -46,7 +46,7 @@ test_begin "skills-list-offline-json-matches-embedded-payload" "skills list hash
 HOME="$_SK_LIST_ROOT/missing-home" XDG_CONFIG_HOME="$_SK_LIST_ROOT/missing-home" BZR_API_KEY='' \
   run_bzr --config "$_SK_LIST_CONFIG" --server-url http://127.0.0.1:9 skills list
 if assert_success && assert_stderr_empty &&
-  assert_raw_json '.schema_version' "4.0.11" &&
+  assert_raw_json '.schema_version' "4.0.12" &&
   python3 -I - "$REPO_ROOT/content/skills" "$BZR_STDOUT" <<'INVENTORY'
 import hashlib
 import json
@@ -59,7 +59,8 @@ records = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
 names = sorted(path.name for path in root.iterdir() if (path / "SKILL.md").is_file())
 assert [record["name"] for record in records] == names
 for record in records:
-    assert set(record) == {"name", "description", "source_version", "source_commit", "sha256"}
+    assert set(record) == {"name", "description", "source_version", "source_commit", "sha256", "installations"}
+    assert record["installations"] == []
     framed = bytearray()
     paths = sorted((root / record["name"]).rglob("*"),
                    key=lambda path: path.relative_to(root).as_posix())
@@ -118,6 +119,111 @@ else
   test_fail "published bundled-skill schema differs from its document"
 fi
 unset _SK_LIST_ROOT _SK_LIST_CONFIG _SK_LIST_EXPECTED
+
+_SK_INSPECT="$FUNC_CONFIG_DIR/skills-inspect"
+mkdir "$_SK_INSPECT"
+_SK_INSPECT=$(cd "$_SK_INSPECT" && pwd -P)
+run_bzr skills install --agent all --project "$_SK_INSPECT"
+if ! assert_success; then
+  test_fail "prepare isolated installed-skill inspection fixtures"
+fi
+
+_SK_MATCHED="$FUNC_CONFIG_DIR/skills-inspect-matched.json"
+test_begin "skills-list-scoped-matching-content" "scoped list compares installed content"
+BZR_API_KEY='' run_bzr --config "$FUNC_CONFIG_DIR/no-such-config" \
+  skills list --agent all --project "$_SK_INSPECT"
+if assert_success && assert_stderr_empty &&
+  jq -e 'length > 0 and all(.[]; (.installations | length) == 2 and
+    all(.installations[]; .status == "installed"))' "$BZR_STDOUT"; then
+  cp "$BZR_STDOUT" "$_SK_MATCHED"
+  test_pass
+else
+  test_fail "scoped list did not identify matching fixture payloads"
+fi
+
+printf 'foreign\n' >"$_SK_INSPECT/.agents/skills/bzr-bulk-triage/.bzr-skill-managed"
+printf 'changed\n' >"$_SK_INSPECT/.agents/skills/bzr-dependency-analysis/SKILL.md"
+python3 -I - "$_SK_INSPECT/.agents/skills/bzr-dry-run-confirm" <<'SKREMOVE'
+from pathlib import Path
+import shutil
+import sys
+shutil.rmtree(Path(sys.argv[1]))
+SKREMOVE
+
+_sk_inspection_snapshot() {
+  python3 -I - "$_SK_INSPECT" "$1" <<'SKSNAP'
+import hashlib
+import json
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+result = []
+for path in sorted(root.rglob("*")):
+    item = [path.relative_to(root).as_posix(), path.stat().st_mtime_ns]
+    if path.is_file():
+        item.append(hashlib.sha256(path.read_bytes()).hexdigest())
+    result.append(item)
+Path(sys.argv[2]).write_text(json.dumps(result), encoding="utf-8")
+SKSNAP
+}
+_sk_inspection_snapshot "$FUNC_CONFIG_DIR/skills-inspect-before.json"
+
+test_begin "skills-list-scoped-four-statuses-no-writes" "scoped list reports foreign and drift"
+BZR_API_KEY='' run_bzr --config "$FUNC_CONFIG_DIR/no-such-config" \
+  skills list --agent all --project "$_SK_INSPECT"
+_sk_inspection_snapshot "$FUNC_CONFIG_DIR/skills-inspect-after.json"
+if assert_success && assert_stderr_empty &&
+  jq -e '[.[] | .installations[].status] | unique ==
+    ["foreign","installed","missing","outdated"]' "$BZR_STDOUT" &&
+  cmp "$FUNC_CONFIG_DIR/skills-inspect-before.json" "$FUNC_CONFIG_DIR/skills-inspect-after.json"; then
+  cp "$BZR_STDOUT" "$FUNC_CONFIG_DIR/skills-inspect-observed.json"
+  test_pass
+else
+  test_fail "scoped list omitted a status or changed its fixture roots"
+fi
+
+test_begin "skills-list-scoped-ndjson-and-table" "scoped list preserves output formats"
+run_bzr_raw --output ndjson skills list --agent all --project "$_SK_INSPECT"
+if assert_success && assert_stderr_empty &&
+  jq -se --slurpfile expected "$FUNC_CONFIG_DIR/skills-inspect-observed.json" \
+    '. == $expected[0]' "$BZR_STDOUT_RAW"; then
+  run_bzr_raw --output table skills list --agent all --project "$_SK_INSPECT"
+  if assert_success && assert_stderr_empty && grep -q 'foreign' "$BZR_STDOUT" &&
+    grep -q 'outdated' "$BZR_STDOUT" && grep -q 'Destination' "$BZR_STDOUT"; then
+    test_pass
+  else
+    test_fail "scoped table omitted installation observations"
+  fi
+else
+  test_fail "scoped NDJSON differs from JSON records"
+fi
+
+test_begin "skills-list-scoped-global-missing-and-selector-errors" "scoped list preserves missing roots"
+HOME="$_SK_INSPECT" BZR_API_KEY='' run_bzr skills list --agent claude --global
+if assert_success && assert_stderr_empty &&
+  jq -e 'all(.[]; .installations[0].layout == "claude" and
+    .installations[0].status == "installed")' "$BZR_STDOUT"; then
+  run_bzr skills list --agent all --project "$_SK_INSPECT/missing-root"
+  if assert_success && [[ ! -e "$_SK_INSPECT/missing-root" ]] &&
+    jq -e 'all(.[]; all(.installations[]; .status == "missing"))' "$BZR_STDOUT"; then
+    run_bzr_raw skills list --agent all
+    if assert_exit_code 2; then
+      test_pass
+    else test_fail "incomplete selectors were accepted"; fi
+  else test_fail "missing inspection root was created or misreported"; fi
+else test_fail "global inspection did not use the isolated HOME"; fi
+test_begin "skills-list-non-unicode-root-exits-seven" "scoped list rejects unrepresentable roots"
+_SK_INVALID_ROOT="$_SK_INSPECT/"$'invalid-\xff'
+BZR_API_KEY='' run_bzr_raw skills list --agent codex --project "$_SK_INVALID_ROOT"
+if assert_exit_code 7 && assert_stderr_contains "Unicode" &&
+  [[ ! -e "$_SK_INVALID_ROOT" ]]; then
+  test_pass
+else
+  test_fail "non-Unicode inspection root was accepted or created"
+fi
+unset _SK_INVALID_ROOT
+unset _SK_INSPECT _SK_MATCHED
+unset -f _sk_inspection_snapshot
 
 DEPENDENCY_ANALYSIS_PAYLOAD=(
   SKILL.md
