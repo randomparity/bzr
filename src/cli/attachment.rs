@@ -162,8 +162,9 @@ pub(crate) enum AttachmentAction {
     /// before treating an absent bug as one without attachments.
     ///
     /// A bug without attachments is a success. If the server's answer
-    /// has no entry for a requested bug the command exits 2, and if it
-    /// holds another bug's attachment it exits 10, for one ID too.
+    /// has no entry for a requested bug the command exits 2, or skips
+    /// that bug under `--permissive`. If the answer holds another
+    /// bug's attachment it exits 10. Both checks cover one ID too.
     ///
     /// Examples:
     ///
