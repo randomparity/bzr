@@ -18,7 +18,7 @@ update. Output, requests and flag-only use stay as they are.
 | `id` | non-negative integer or null | none; an ID in both places is an error |
 | `summary`, `file_name`, `content_type` | string or null | `--summary`, `--file-name`, `--content-type` |
 | `is_obsolete`, `is_patch`, `is_private` | boolean or null | the `--x` / `--no-x` pair |
-| `flags` | list of strings | `--flag` (the whole list) |
+| `flags` | list of strings, not null | `--flag` (the whole list) |
 
 ### Validation
 
@@ -45,7 +45,8 @@ Stdin that is not UTF-8 exits 6, as for the other `--from-json` commands.
   `build_update_params` merges it with the options. The empty-update check moves here from
   `validate_action`, because it must see the merged values; `update_has_changes` is deleted.
 - `schemas/attachment-update-input.json`, registered in `src/commands/schema.rs`;
-  `SCHEMA_VERSION` 4.0.14 in every live copy.
+  `SCHEMA_VERSION` 4.0.14 wherever 4.0.13 is pinned. The dependency-analysis skill's own 4.0.12
+  stays: it compares only the major version.
 - CLI guide, help text, and the `bzr-reference` and `bzr-dry-run-confirm` skills.
 
 ## Failure model
@@ -54,11 +55,12 @@ Stdin that is not UTF-8 exits 6, as for the other `--from-json` commands.
    Windows against a configured or inline server; previews also run without one.
 2. **Invariants at stake** — the update reaches the attachment that was named once; an omitted
    value is not sent and `false` is; private is not turned public by an omitted key; invalid
-   input sends nothing; a flag requestee does not appear in an error.
+   input sends nothing; a flag-syntax error redacts the requestee.
 3. **Accepted failure classes**
    - Empty strings are sent as given, as with the options.
    - A duplicate JSON key keeps its last value, and a type error can quote the wrong value; both
-     come from the shared reader and apply to its other commands.
+     come from the shared reader and apply to its other commands. So `flags` given as one string
+     instead of a list is quoted in the error, requestee included.
    - A bad JSON flag that `--flag` replaces is not reported, as in `bug update`.
    - The whole input is read into memory, without a limit, as in the other commands.
    - The server may still refuse the update; the exit code is the existing one.
@@ -80,7 +82,7 @@ Stdin that is not UTF-8 exits 6, as for the other `--from-json` commands.
 1. A file and stdin each update the attachment on a live server, including metadata, a flag, and
    `is_private` in both directions.
 2. For each row of the key table, a test shows the JSON value in the request body, and the
-   option replacing it. Omitted and null keys are absent from the body; `false` is present.
+   option replacing it. Omitted keys, and null ones other than `flags`, are absent from the body; `false` is present.
 3. Each row of the validation table gives its exit code and sends no request.
 4. A preview of JSON input matches the request body, with an unreachable server and no credential.
 5. `bzr schema` lists `attachment-update-input`; its keys equal the parser's, and its examples

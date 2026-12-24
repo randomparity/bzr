@@ -16,7 +16,9 @@ lines, 40 version pins, 60 documentation lines, the rest tests and phase scripts
 
 - Tests live in sibling `*_tests.rs` files; `unwrap_used` is denied outside them.
 - Functional phase scripts run on Bash 3.2: no empty-array expansion under `set -u`.
-- `SCHEMA_VERSION` is exactly 4.0.14 in every live copy.
+- `SCHEMA_VERSION` is exactly 4.0.14 in the 4.0.13 pins that Task 2 lists.
+- New tests in `update_tests.rs` and `tests/integration.rs` are named `attachment_update_*`, so the
+  focused commands match them.
 - Before each commit: `cargo fmt -- --check`, `cargo clippy --all-targets --features test-helpers
   -- -D warnings`, and the focused tests. Before the PR: `make lint`, `make test`,
   `make skills-test`, `make functional-test-all`.
@@ -57,7 +59,7 @@ Verification:
 Steps:
 
 1. Add the failing tests. Existing `AttachmentUpdateArgs` literals gain `from_json: None` and
-   `id: Some(..)`. Replace the eleven `update_has_changes_*` tests with one table test over
+   `id: Some(..)`. Wrong-type cases include `"flags": null`. Replace the eleven `update_has_changes_*` tests with one table test over
    `build_update_params`.
 2. In `UpdateArgs`:
 

@@ -19,8 +19,9 @@ nothing in a request shows that it names the wrong attachment.
   `file_name`, `content_type`, `is_obsolete`, `is_patch`, `is_private` and `flags`. `flags` is a
   list of strings in the `--flag` syntax, as in `bug update`.
 - A command-line option replaces its JSON key. `--flag` replaces the whole `flags` list.
-- An omitted or null value is left unchanged; `false` is sent. An update that changes nothing
-  after merging is refused (exit 7).
+- An omitted value is left unchanged, and so is null for each key except `flags`, which must be a
+  list, as in `bug update`. `false` is sent. An update that changes nothing after merging is
+  refused (exit 7).
 
 ## Consequences
 
