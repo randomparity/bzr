@@ -409,21 +409,21 @@ if assert_success; then
     if assert_success && assert_json '.summary' "viewme"; then test_pass; fi
 fi
 
-# Print the attachments and comments of $_AB and the attachments of a second
-# bug, so a preview can be shown to change none of them.
+# Save the attachments and comments of $_AB and the attachments of a second
+# bug in file $1, so a preview can be shown to change none of them.
 _attachment_state() {
     run_bzr attachment list "$_AB" "$BUG1"
     assert_success || return 1
-    cat "$BZR_STDOUT"
+    cat "$BZR_STDOUT" >"$1"
     run_bzr comment list "$_AB"
     assert_success || return 1
-    cat "$BZR_STDOUT"
+    cat "$BZR_STDOUT" >>"$1"
 }
 
 test_begin "attachment-dry-run-writes-nothing" "attachment previews leave the server unchanged"
 if [[ -n "$BUG1" ]] && [[ -n "${_AID:-}" ]]; then
     _BEFORE="$FUNC_CONFIG_DIR/attachments-before"
-    if _attachment_state >"$_BEFORE"; then
+    if _attachment_state "$_BEFORE"; then
         run_bzr --dry-run attachment upload "$_AB" "$BUG1" "$_AF" --summary "previewed" --private \
             --patch --comment "previewed comment" --comment-private --flag "bzr-attachment-review?"
         if assert_success && assert_json '.changes.bug_ids | join(",")' "$_AB,$BUG1" &&
@@ -432,7 +432,7 @@ if [[ -n "$BUG1" ]] && [[ -n "${_AID:-}" ]]; then
             run_bzr --dry-run attachment update "$_AID" --summary "previewed" --obsolete
             if assert_success && assert_json '.ids[0]' "$_AID" &&
                 assert_json '.changes.is_obsolete' true; then
-                if _attachment_state >"$_BEFORE.new"; then
+                if _attachment_state "$_BEFORE.new"; then
                     if cmp -s "$_BEFORE" "$_BEFORE.new"; then
                         test_pass
                     else
