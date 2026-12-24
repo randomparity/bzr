@@ -41,7 +41,8 @@ exhaustively constructible `HistoryRecord` type must stay as they are.
 - JSON output costs up to two requests per bug. Comment correlation stays best-effort
   under ADR 0008 and never aborts the command. It is skipped for a bug whose changes
   are all filtered out.
-- A misspelled `--field` yields an empty result with exit 0.
+- A name that history does not use yields an empty result with exit 0. That covers typos
+  and `flags`: Bugzilla records flag changes as `flagtypes.name`. The help says so.
 
 ## Considered & rejected
 
@@ -52,10 +53,8 @@ exhaustively constructible `HistoryRecord` type must stay as they are.
   single-ID output.
 - **Group multi-bug JSON by bug.** judgment: consumers would need a second record
   shape, and `comment list` already set the flat precedent.
-- **Reject unknown `--field` names against the server's field list.** verified:
-  `Bugzilla/WebService/Bug.pm` `sub history` in the Bugzilla 5.0 and 5.3 test images
-  passes through activity names such as `attachments.isobsolete` that are not bug
-  fields, so the check would refuse valid filters. It would also cost a request.
+- **Reject unknown `--field` names against the server's field list.** judgment: it
+  adds a request and a new failure path to a read, to catch typos only.
 - **Compare names without the REST spelling step.** verified: the same `sub history`
   maps `bug_group` to `groups` and `bug_file_loc` to `url`, so the existing `group`
   and `file_loc` aliases would match nothing.

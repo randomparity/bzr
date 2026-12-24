@@ -24,13 +24,13 @@ about 180 production, 330 Rust test, 110 functional, 70 docs, schema and skills.
 
 | File | Change |
 |---|---|
-| `src/commands/runtime/shared/multi_bug.rs`, `_tests.rs` | new; owns the permissive check and skip bookkeeping |
+| `src/commands/runtime/shared/multi_bug.rs`, `_tests.rs` | new, declared in `shared/mod.rs`; owns the permissive check and skip bookkeeping |
 | `src/commands/comment/list.rs` | sole existing owner; migrates, private copies removed |
 | `src/client/resources/bug.rs`, `_tests.rs` | identity check |
 | `tools/http-diagnostics/policy.tsv` | two new diagnostic records |
 | `src/types/field.rs`, `_tests.rs`, `src/types/mod.rs` | `history_field_key` |
 | `src/output/resources/bug.rs`, `_tests.rs` | `BugHistoryRecord`, writer |
-| `src/cli/bug/{history,mod}.rs`, `history_tests.rs` | arguments and help |
+| `src/cli/bug/{history,mod}.rs`, `history_tests.rs`, `src/cli/mod_tests.rs` | arguments and help |
 | `src/commands/bug/{history,mod}.rs`, `history_tests.rs` | filter, loop, early validation |
 | `schemas/history.json`, `src/output/mod.rs`, `src/commands/schema_tests.rs` | contract |
 | `docs/bzr-cli.md`, `README.md`, three skills, phases 08, 08e, 18a, 18c, 18d | companions |
@@ -167,8 +167,8 @@ bzr-reference files and phases 08, 08e, 18a, 18c, 18d.
   filtered bug triggers no comment request; table headers and empty bugs; permissive skip,
   all skipped, exit 7 with no request, abort on 401, 500 and wrong identity with empty
   JSON stdout. Red: does not compile, then fails. Green: `make test-one T=history`.
-- Schema — Mode: focused-test. `schema_tests.rs`: `BugHistoryRecord` conforms with every
-  property, `HistoryRecord` conforms without `bug_id`. Green: `make test-one T=history_record`.
+- Schema — Mode: focused-test. `schema_tests.rs`: `BugHistoryRecord` passes
+  `assert_conforms`; the single-ID `HistoryRecord` passes `schema_accepts`. Green: `make test-one T=history_record`.
 - Help, CLI reference and skill text — Mode: focused-test for flag and command drift
   (`make skills-test`); Mode: task-test-not-applicable for the explanatory wording, which no
   program reads.

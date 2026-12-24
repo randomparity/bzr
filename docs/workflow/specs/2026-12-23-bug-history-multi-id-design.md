@@ -78,7 +78,9 @@ warning names the bug.
    output shapes; the published `history` schema; exit codes; no credential in new
    diagnostics.
 3. **Accepted failure classes**
-   - A misspelled `--field` gives an empty result: valid names are not enumerable.
+   - A name history does not use gives an empty result: checking names would add a
+     request and a failure path to a read. Help and the CLI reference say that names match
+     the `field` values history emits, and that flag changes appear as `flagtypes.name`.
    - Stdout alone does not show skipped bugs: stderr does, per ADR 0049.
    - Run time grows with the ID count: parallel and batched reads are excluded.
    - A row without `id` is trusted: supported servers always send it, and the request
