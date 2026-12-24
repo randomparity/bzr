@@ -300,6 +300,12 @@ pub(crate) enum AttachmentAction {
     /// Requires credentials with attach-file permission on the
     /// target product.
     ///
+    /// `--dry-run` checks the file and the options, then reports every
+    /// target bug and the file's name, size and MIME type without
+    /// connecting to the server. It reads the comment from the same
+    /// source, including stdin, and asks for no confirmation. It does
+    /// not check that the bugs exist or that you may attach to them.
+    ///
     /// Examples:
     ///
     ///   bzr attachment upload 12345 patch.diff
@@ -314,6 +320,7 @@ pub(crate) enum AttachmentAction {
     ///   bzr attachment upload 12345 patch.diff \
     ///     --comment "private context" --comment-private
     ///   bzr attachment upload 12345 fix.patch --patch
+    ///   bzr --dry-run attachment upload 12345 67890 fix.patch --patch
     ///
     /// See bzr-attachment-update(1) to modify metadata after upload.
     #[command(verbatim_doc_comment)]
@@ -333,11 +340,16 @@ pub(crate) enum AttachmentAction {
     /// `--flag` uses Bugzilla flag syntax (see bzr-attachment-upload(1));
     /// pass `nameX` to clear an existing flag.
     ///
+    /// `--dry-run` previews the requested changes without connecting
+    /// to the server. It does not check that the attachment exists or
+    /// that you may change it.
+    ///
     /// Examples:
     ///
     ///   bzr attachment update 9876 --obsolete
     ///   bzr attachment update 9876 --no-private --summary "Updated patch v2"
     ///   bzr attachment update 9876 --flag 'review+'
+    ///   bzr --dry-run attachment update 9876 --obsolete
     ///
     /// See bzr-attachment-upload(1) to attach a new file in place
     /// of an obsoleted one.

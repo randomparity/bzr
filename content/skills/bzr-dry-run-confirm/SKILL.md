@@ -1,6 +1,6 @@
 ---
 name: bzr-dry-run-confirm
-description: Use when mutating Bugzilla data with bzr — preview every write with global --dry-run, verify the JSON payload with jq, then re-run without the flag to commit. Covers bug create/update/clone/resolve/close/reopen/dup, product/user/group create+update, component create and RHBZ-only update, bug tag, comment add/tag, group membership, batch previews via --from-json, exit-code triage, and --yes batch-confirm semantics.
+description: Use when mutating Bugzilla data with bzr — preview every write with global --dry-run, verify the JSON payload with jq, then re-run without the flag to commit. Covers bug create/update/clone/resolve/close/reopen/dup, product/user/group create+update, component create and RHBZ-only update, bug tag, comment add/tag, attachment upload/update, group membership, batch previews via --from-json, exit-code triage, and --yes batch-confirm semantics.
 ---
 
 # Dry-run, verify, then commit
@@ -46,18 +46,21 @@ empty for creates). These commands differ:
 | `bug tag` | the bug | `add`, `remove` (each only when requested) |
 | `comment tag` | the comment | `add`, `remove` (each only when requested) |
 | `comment add` | empty | `bug_id`, `comment`, `is_private` |
+| `attachment upload` | empty | `bug_ids` (every target), `file_name`, `summary`, `content_type`, `size`, `is_private`, `is_patch`, plus `flags`, `comment`, `comment_private` when given; never the file content |
 | `group add-user` / `remove-user` | empty | `operation`, `user`, `group` |
 
 With `--output ndjson` the record is bare — read `.action`/`.changes` directly, no
 `.data`.
 
 **A preview does not predict server-side refusals.** Exit 0 means the input is
-valid, not that the write will succeed: a missing bug, comment, user or group, a
-tag the server rejects and a missing permission all surface only on the real run.
+valid, not that the write will succeed: a missing bug, comment, attachment, user or
+group, a tag, flag or file size the server rejects and a missing permission all surface only on
+the real run.
 
 `comment add --dry-run` reads its body the way the real command does. Prefer
 `--body-file PATH`, which both runs can read; piped stdin is consumed by the
-preview and must be supplied again.
+preview and must be supplied again. The same holds for `attachment upload` with
+`--comment-file PATH` or a piped comment.
 
 Never pipe the dry-run into the real run blindly: parse it first. The
 verification step is not optional — that is the point of this skill.
@@ -129,7 +132,7 @@ Errors print to stderr as structured JSON under `error` (with `--json`), or
 | 4 | `api` | Bugzilla API error surfaced from the response body |
 
 Exit 7 also fires when `--dry-run` is used on an unsupported command (for
-example standalone `attachment upload`) — the tool refuses to silently ignore
+example `template save`) — the tool refuses to silently ignore
 a requested preview. Surface the offending field before retrying:
 ```
 bzr bug create --from-json batch.json --json --dry-run 2>/tmp/err.json
@@ -138,9 +141,9 @@ jq -r '.error.field, .error.value' /tmp/err.json   # e.g. "product", then the re
 
 Fix the named field and re-preview; do not retry blind.
 
-**Attachment note:** standalone `attachment upload` / `attachment update` do
-NOT support `--dry-run` (exit 7). Attachments appear in previews only through
-the compound `bug create --from-json` plan above.
+**Attachment note:** a missing or unreadable file fails the `attachment upload`
+preview with exit 6 (`io`), as it fails the upload. Before a multi-bug upload, check
+`.data.changes.bug_ids`: Bugzilla cannot delete an attachment.
 
 ## Confirm semantics
 
@@ -151,7 +154,8 @@ a TTY and non-TTY runs retain their ordinary bypass. Two rules still matter:
 
 - **≤ 10 bugs:** no prompt exists even interactively — the dry-run round-trip
   above is the entire safety net. Use it.
-- **> 10 bugs** in one `bug update`/`resolve`/`close`/`reopen` invocation:
+- **> 10 bugs** in one `bug update`/`resolve`/`close`/`reopen` or
+  `attachment upload` invocation:
   interactive sessions prompt ("About to modify N bugs"); `-y`/`--yes`
   bypasses that prompt. Under `--no-input`, pass `--yes` for the live mutation
   after verifying the preview. Ordinary non-TTY runs bypass the prompt.
@@ -162,7 +166,8 @@ a TTY and non-TTY runs retain their ordinary bypass. Two rules still matter:
 
 Supported by `--dry-run`: `bug create`, `bug update`, `bug clone`,
 `bug resolve`, `bug close`, `bug reopen`, `bug dup`, `bug tag`,
-`bug external-bug`, `comment add`, `comment tag`, `group add-user`,
+`bug external-bug`, `comment add`, `comment tag`, `attachment upload`,
+`attachment update`, `group add-user`,
 `group remove-user`, and `create`/`update`
 for `product`, `user`, and `group`, plus `component create` and RHBZ-only
 `component update`.

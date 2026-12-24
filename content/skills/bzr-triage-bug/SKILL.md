@@ -89,7 +89,7 @@ bzr bug update <id> --status RESOLVED --resolution FIXED \
 This is the cardinal read-before-write rule made enforceable. To rehearse a
 change without writing, add `--dry-run` — bzr validates and prints the would-be
 payload (`"action":"dry-run"`) without calling the API. This covers
-`bug update`, `comment add` and `comment tag`, but not `attachment upload`.
+`bug update`, `comment add`, `comment tag` and `attachment upload`.
 
 ### Branch on structured errors instead of parsing prose
 
