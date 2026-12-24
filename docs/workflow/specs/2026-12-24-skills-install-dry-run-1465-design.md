@@ -40,8 +40,9 @@ Destination, Action and Reason, followed by one line per destination to create, 
 A skill that has its own reason keeps it when its destination is refused. A linked home or
 project resolves as in the install. With several refusals the error is the one the install
 would meet first: targets of all destinations, then ACL support, then locks. The error message
-is the install's, followed by `dry run: nothing was written`. The macOS and Windows permission
-checks run only when no target was refused, as in the install.
+is the install's, followed by `; dry run: nothing was written`. A refusal in one place does not
+hide another: the permission and lock checks run for every existing destination that is not
+already refused.
 
 The missing-scope guidance is unchanged, except that its examples keep `--dry-run`, so a copied
 example does not install. `skills list --dry-run` still exits 7.
@@ -85,8 +86,8 @@ read is added, sentinel reads stay bounded, and table text is escaped by the exi
 ## Success
 
 1. For each state in the table that the platform can produce, the preview gives the row's
-   action and exit code, and a real install on the same tree returns the same error text or
-   installs the same skills.
+   action and exit code. Where the report lists no `lock` item, a real install on the same tree
+   returns the same error text without the dry-run suffix, or installs the same skills.
 2. A snapshot of names, bytes, modes and modification times below the root is identical before
    and after each of those previews.
 3. The three output formats carry the same report, and it conforms to the new schema.

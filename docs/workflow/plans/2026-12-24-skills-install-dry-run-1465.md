@@ -50,25 +50,28 @@ pub(crate) fn write_skills_install_preview<W: Write + ?Sized>(
 pub(crate) struct PreviewOutcome { pub(crate) destinations: Vec<DestinationPreview>,
     pub(crate) warnings: Vec<String>, pub(crate) refusal: Option<BzrError> }
 pub(crate) fn preview(request: InstallRequest) -> Result<PreviewOutcome>
+fn preview_with_ops(request: InstallRequest, ops: &mut impl FileOperations) -> Result<PreviewOutcome>
 fn preflight_target(target: &Path, skill: &str, ops: &mut impl FileOperations) -> Result<bool>
 fn inspect_existing_lock(lock_path: &Path) -> Result<PathBuf>   // returns the PID path
 ```
 
 Verification:
 
-- Contract: each state of the spec table gives its action, its error equals the install's on the
-  same tree, and the tree is unchanged. Mode: focused-test, `preview_*` in `installer_tests.rs`.
+- Contract: each state of the spec table gives its action; without a `lock` item its error,
+  less the suffix, equals the install's on the same tree; names, bytes, modes and modification
+  times are unchanged (a new snapshot helper adds the last two). Mode: focused-test, `preview_*` in
+  `installer_tests.rs`; mount and Windows ACL rows use `preview_with_ops` with `TestOps`.
   Red: `preview` does not exist. Green: `make test-one T=preview_`.
 - Contract: the three formats, table notes and terminal escaping. Mode: focused-test,
   `preview_*` in `skills_tests.rs`. Red and green as above.
 - Contract: the install is unchanged by the split. Mode: focused-test, the existing installer
   tests stay green (`make test-one T=skills::installer`); a controlled fault that drops the
-  mount check from `preflight_target` must fail `mount_below` or a preview test.
+  mount check from `preflight_target` must fail the preview mount test.
 
-Steps: add failing tests; split the two helpers; implement the preview in the install's three
-phases (targets, ACL and macOS probe, locks), keeping the first error with
-`Option::get_or_insert`; implement the writer; run the checks; commit
-`feat(skills): add an install preview to the installer`.
+Steps: add failing tests; split the two helpers and commit them as `refactor(skills): share the
+installer's read-only checks`; implement the preview in the install's three phases (targets, ACL
+and macOS probe, locks), keeping the first error with `Option::get_or_insert`; implement the
+writer. The preview has no caller before Task 2, so clippy accepts it only in Task 2's commit.
 
 ## Task 2: Command, dispatch and schema
 
@@ -76,6 +79,9 @@ Files: `src/commands/skills.rs`, `skills_tests.rs`; `src/commands/runtime/invoca
 capabilities.rs`; `src/lib.rs`, `lib_tests.rs`; `src/cli/mod.rs`, `src/cli/skills.rs`;
 `schemas/skills-install-preview.json`; `src/commands/schema.rs`, `schema_tests.rs`; the version
 pins; `tests/integration.rs`.
+
+The global `--dry-run` help and guide line 56 say "Exits 0 on a valid request"; both gain the
+refused preview.
 
 Interfaces: consumes Task 1. Produces `CommandCapabilities::SKILLS_INSTALL` (dry run, no
 credential) and the schema name `skills-install-preview`.
@@ -110,6 +116,9 @@ Verification:
   7 with the binary of `main`. Green: `make functional-test-all`.
 - Contract: documentation prose. Mode: task-test-not-applicable; the changed text has no
   executable consumer beyond the existing skill and flag checks of `make skills-test`.
+
+The guide's "stdout carries success payloads only" and the skill's description of the payload as
+a `DryRunResult` with `ids` and `changes` gain this exception.
 
 Steps: extend the phase, write the documentation, run `make lint` and `make skills-test`, commit
 `test(functional): …` and `docs(cli): …`. Remove this plan before the PR.
