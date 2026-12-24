@@ -208,9 +208,8 @@ printf 'true\n' >"$STATE/containers/server"
 in_checkout one 'pybz_sidecar_start podman server; [[ $PYBZ_RUNTIME == podman ]]'
 [[ $(grep '^run -d ' "$STATE/trace" | grep -o -- '--volume' | wc -l) -eq 1 ]] ||
   fail 'the sidecar mounts something besides its exchange directory'
-if grep '^run -d ' "$STATE/trace" | grep -Fq -- '--user'; then
-  fail 'caller-owned files still changed the sidecar user'
-fi
+sidecar_run=$(grep '^run -d ' "$STATE/trace")
+[[ $sidecar_run != *--user* ]] || fail 'caller-owned files still changed the sidecar user'
 owner_probe="$workspace/one/tests/functional/.sidecar-owner"
 [[ ! -e $owner_probe ]] || fail 'the ownership check left its file behind'
 # shellcheck disable=SC2016 # Expanded by the checkout shell.
@@ -233,7 +232,8 @@ if [[ $EUID -ne 0 ]]; then
   printf 'true\n' >"$STATE/containers/server"
   : >"$STATE/foreign-root"
   in_checkout one 'pybz_sidecar_start podman server'
-  grep '^run -d ' "$STATE/trace" | grep -Fq -- " --user $(id -u):$(id -g) --env HOME=/tmp " ||
+  sidecar_run=$(grep '^run -d ' "$STATE/trace")
+  [[ $sidecar_run == *" --user $(id -u):$(id -g) --env HOME=/tmp "* ]] ||
     fail 'foreign-owned files did not select the calling user'
   [[ ! -L $owner_probe ]] || fail 'the ownership check left a foreign-owned file behind'
 fi
