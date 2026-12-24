@@ -566,6 +566,83 @@ else
   [[ $FAIL_COUNT -gt 0 ]] || test_fail "foreign skill changed during refusal"
 fi
 
+# A preview reports the same decisions without a write, a lock or credentials.
+_SK_PREVIEW="$FUNC_CONFIG_DIR/skills-preview"
+mkdir "$_SK_PREVIEW"
+_sk_preview_snapshot() {
+  python3 -I - "$1" >"$2" <<'SKPREVIEW'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+for path in [root, *sorted(root.rglob("*"))]:
+    state = path.lstat()
+    print(path.relative_to(root), oct(state.st_mode), state.st_mtime_ns,
+          path.read_bytes().hex() if path.is_file() else "")
+SKPREVIEW
+}
+# _sk_preview <project> <format> <expected-exit>: the preview must change nothing.
+_sk_preview() {
+  _sk_preview_snapshot "$1" "$FUNC_CONFIG_DIR/skills-preview-before"
+  BZR_API_KEY='' run_bzr_raw --output "$2" --config "$SKILLS_BAD_CONFIG" \
+    skills install --agent all --project "$1" --dry-run
+  _sk_preview_snapshot "$1" "$FUNC_CONFIG_DIR/skills-preview-after"
+  assert_exit_code "$3" &&
+    cmp "$FUNC_CONFIG_DIR/skills-preview-before" "$FUNC_CONFIG_DIR/skills-preview-after"
+}
+SKILLS_BAD_CONFIG="$FUNC_CONFIG_DIR/skills-malformed-config.toml"
+printf 'not = [valid toml\n' >"$SKILLS_BAD_CONFIG"
+
+test_begin "skills-install-preview-new-project" "skills install --dry-run plans creation and creates nothing"
+if _sk_preview "$_SK_PREVIEW" json 0 && assert_stderr_empty &&
+  jq -e '.action == "dry-run" and .refused == false and
+    ([.destinations[].layout] == ["agents", "claude"]) and
+    all(.destinations[]; .action == "create" and .reason == null and
+      ([.unverified[].check] | index("write-access") != null) and
+      all(.skills[]; .action == "create"))' "$BZR_STDOUT" >/dev/null &&
+  [[ -z $(ls -A "$_SK_PREVIEW") ]]; then
+  test_pass
+else
+  [[ $FAIL_COUNT -gt 0 ]] || test_fail "new-project preview was wrong or wrote below the project"
+fi
+
+test_begin "skills-install-preview-managed-copy" "skills install --dry-run plans replacement and keeps local edits"
+run_bzr skills install --agent all --project "$_SK_PREVIEW"
+printf 'local edit\n' >>"$_SK_PREVIEW/.agents/skills/bzr-reference/SKILL.md"
+if assert_success && _sk_preview "$_SK_PREVIEW" ndjson 0 && assert_ndjson_line_count 1 &&
+  jq -e --argjson skills "${#SKILLS_EXPECTED[@]}" \
+    '.refused == false and all(.destinations[]; .action == "use" and
+      (.skills | length) == $skills and all(.skills[]; .action == "replace"))' \
+    "$BZR_STDOUT" >/dev/null; then
+  test_pass
+else
+  [[ $FAIL_COUNT -gt 0 ]] || test_fail "managed-copy preview was wrong or changed the copy"
+fi
+
+test_begin "skills-install-preview-foreign-skill" "skills install --dry-run reports a refusal and exits as the install"
+if _sk_preview "$SKILLS_FOREIGN" json 10 && assert_stderr_contains "nothing was written" &&
+  jq -e '.refused == true and .destinations[0].action == "use" and
+    ([.destinations[].skills[] | select(.action == "refuse") | .name] == ["bzr-reference"]) and
+    any(.destinations[0].skills[]; .reason != null and (.reason | contains("foreign")))' \
+    "$BZR_STDOUT" >/dev/null &&
+  _sk_preview "$SKILLS_FOREIGN" table 10 && grep -q 'refuse' "$BZR_STDOUT_RAW" &&
+  grep -q 'would stop without installing' "$BZR_STDOUT_RAW"; then
+  test_pass
+else
+  [[ $FAIL_COUNT -gt 0 ]] || test_fail "foreign-skill preview was wrong or changed the tree"
+fi
+
+test_begin "skills-install-preview-schema-and-list" "preview schema is published and skills list has no preview"
+run_bzr_raw schema skills-install-preview
+if assert_success &&
+  cmp "$BZR_STDOUT_RAW" "$REPO_ROOT/schemas/skills-install-preview.json"; then
+  run_bzr skills list --dry-run
+  if assert_exit_code 7 && [[ ! -s "$BZR_STDOUT_RAW" ]]; then test_pass; fi
+else
+  [[ $FAIL_COUNT -gt 0 ]] || test_fail "published preview schema differs from its document"
+fi
+unset _SK_PREVIEW
+unset -f _sk_preview _sk_preview_snapshot
+
 SKILLS_FILE="$FUNC_CONFIG_DIR/skills-regular-file"
 mkdir -p "$SKILLS_FILE/.agents/skills"
 printf 'preserve me\n' >"$SKILLS_FILE/.agents/skills/bzr-reference"
@@ -615,10 +692,8 @@ else
 fi
 
 SKILLS_NO_CONFIG="$FUNC_CONFIG_DIR/skills-no-config"
-SKILLS_BAD_CONFIG="$FUNC_CONFIG_DIR/skills-malformed-config.toml"
 SKILLS_BAD_CONFIG_BEFORE="$FUNC_CONFIG_DIR/skills-malformed-config-before.toml"
 mkdir "$SKILLS_NO_CONFIG"
-printf 'not = [valid toml\n' >"$SKILLS_BAD_CONFIG"
 cp "$SKILLS_BAD_CONFIG" "$SKILLS_BAD_CONFIG_BEFORE"
 test_begin "skills-install-ignores-and-preserves-malformed-bugzilla-config" "skills install ignores and preserves malformed Bugzilla config"
 run_bzr --config "$SKILLS_BAD_CONFIG" skills install \
