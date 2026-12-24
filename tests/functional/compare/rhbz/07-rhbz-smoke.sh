@@ -43,6 +43,9 @@ if rhbz_setup_logging; then
     test_pass
 else
     test_fail "RHBZ configured logger or QA initialization failed"
+    printf '%s\n' \
+        'For an older cached RHBZ fixture, rebuild with the same BZR_FUNC_IMAGE selection:' \
+        '  BZR_BZ_VERSION=rhbz make functional-build' >&2
 fi
 
 test_begin "extensions" "RHBZ extensions are advertised"

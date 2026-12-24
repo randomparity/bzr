@@ -222,9 +222,13 @@ remove tags of older Containerfiles when you no longer need them:
 
 ## RHBZ Core Comparison
 
-`make functional-compare-rhbz` builds the pinned RHBZ image, runs the isolated
-extension catalogue and core journey, then stops the RHBZ container even when a
-phase fails. It is intentionally outside the stock bz50/bz52/bz53 arrays.
+`make functional-compare-rhbz` builds the pinned RHBZ image when the selected tag is
+missing, runs the isolated extension catalogue and core journey, then stops the
+RHBZ container even when a phase fails. It is intentionally outside the stock
+bz50/bz52/bz53 arrays.
+After updating a checkout with an older cached RHBZ image, rebuild it with
+`BZR_BZ_VERSION=rhbz make functional-build` before retrying the comparison.
+Keep the same `BZR_FUNC_IMAGE` setting if you override the image selection.
 The runner prints the RHBZ server source revision plus the current binary source
 revision and SHA-256 before its stable `compare/` test IDs; retain that output
 when diagnosing a scheduled RHBZ job.

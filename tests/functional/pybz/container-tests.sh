@@ -3617,6 +3617,19 @@ rhbz_logging_runtime() {
     printf 'fixture-logging-ok\n'
 }
 
+assert_rhbz_logging_hint() {
+    local errors="$1" fault="$2"
+    if ! grep -Fq 'BZR_BZ_VERSION=rhbz make functional-build' "$errors" ||
+        ! grep -Fq 'same BZR_FUNC_IMAGE' "$errors"; then
+        printf 'RHBZ logging failure omitted cached-image rebuild instructions\n' >&2
+        return 1
+    fi
+    case "$fault" in
+        warning | apache-warning) grep -Fq 'fixture warning' "$errors" || return 1 ;;
+    esac
+    return 0
+}
+
 run_rhbz_extensions_fixture() (
     local phase="$PYBZ_DIR/../compare/rhbz/07-rhbz-smoke.sh"
 
@@ -3708,6 +3721,7 @@ run_rhbz_extensions_fixture() (
             2>"$COMPARE_EXCHANGE_DIR/logging-control.stderr"
         assert_equals 3 "$PASS_COUNT" "RHBZ logging control pass count"
         assert_equals 1 "$FAIL_COUNT" "RHBZ logging control fail count"
+        assert_rhbz_logging_hint "$COMPARE_EXCHANGE_DIR/logging-control.stderr" "$RHBZ_LOGGING_FAULT"
         printf 'controlled red: RHBZ logging %s\n' "$RHBZ_LOGGING_FAULT"
     done
 )

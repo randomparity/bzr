@@ -16,7 +16,7 @@ configuration interpretation; no logging-permission failure was established.
 
 ## Authority and outcome
 
-The [approved scope](https://github.com/randomparity/bzr/issues/1448#issuecomment-8013359963)
+The [approved scope](https://github.com/randomparity/bzr/issues/1448#issuecomment-8015345156)
 records: “Use a fixture-owned Log4perl configuration file and verify real appends”.
 The approved refinement places that file outside tracked sources inside the
 disposable image. Correct the fixture configuration and prove initialization,
@@ -67,6 +67,10 @@ owns its real-server regression, and `pybz/container-tests.sh` owns the phase's
 offline runtime-boundary controls. `setup-bugzilla.sh` and the Containerfile
 need no changes. ADR 0255 remains an unused assigned slot: this local fixture
 configuration choice introduces no architectural contract.
+
+The README explains the explicit rebuild for an older cached RHBZ image with
+the same image selection. A failed logging smoke check includes that command
+while replaying its original stderr diagnostics.
 
 ## Success and validation
 
