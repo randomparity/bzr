@@ -557,6 +557,31 @@ def _run_history_hook(_method, path, _body):
     return b'{"bugs":[]}', [("empty-history-rows", route, 1)]
 
 
+def _attachment_list_hook(mode):
+    """Answer a bug's attachment list without that bug, or as another bug's."""
+
+    def matches(method, path, enabled_modes):
+        route = urllib.parse.urlsplit(path).path
+        return (
+            mode in enabled_modes
+            and method == "GET"
+            and re.fullmatch(r"/rest/bug/[0-9]+/attachment", route) is not None
+        )
+
+    def run(_method, path, body):
+        value = json.loads(body)
+        if mode == "attachment-list-no-entry":
+            value["bugs"] = {}
+        else:
+            for records in value["bugs"].values():
+                for record in records:
+                    record["bug_id"] += 1
+        route = urllib.parse.urlsplit(path).path
+        return json.dumps(value).encode(), [(mode, route, 1)]
+
+    return matches, run
+
+
 def _run_user_group_hook(method, path, body):
     shaped, route, changed = shape_user_group_response(method, path, body)
     return shaped, [("user-group-shaped", route, changed)] if changed else []
@@ -579,6 +604,8 @@ REWRITE_HOOKS = (
     (_attachment_hook_matches, _run_attachment_hook),
     (_hook_matches(("/rest/bug",), method="GET", mode="cc-objects"), _run_cc_objects_hook),
     (_history_hook_matches, _run_history_hook),
+    _attachment_list_hook("attachment-list-no-entry"),
+    _attachment_list_hook("attachment-list-other-bug"),
     (_hook_matches(), _run_metadata_hook),
     (_hook_matches(), _run_user_group_hook),
 )
@@ -750,6 +777,12 @@ def make_handler(backend_port):
     bearer_auth_mode = os.environ.get("BZR_FUNC_REDHAT_MODE") == "bearer-auth"
     saved_search_mode = os.environ.get("BZR_FUNC_REDHAT_MODE") == "saved-search"
     empty_history_mode = os.environ.get("BZR_FUNC_REDHAT_MODE") == "empty-history-rows"
+    no_attachment_entry_mode = (
+        os.environ.get("BZR_FUNC_REDHAT_MODE") == "attachment-list-no-entry"
+    )
+    other_attachment_bug_mode = (
+        os.environ.get("BZR_FUNC_REDHAT_MODE") == "attachment-list-other-bug"
+    )
 
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -840,6 +873,8 @@ def make_handler(backend_port):
                             ("cc-objects", cc_objects_mode),
                             ("saved-search", saved_search_mode),
                             ("empty-history-rows", empty_history_mode),
+                            ("attachment-list-no-entry", no_attachment_entry_mode),
+                            ("attachment-list-other-bug", other_attachment_bug_mode),
                         ) if enabled},
                     )
                 except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -933,6 +968,21 @@ class ShapeTests(unittest.TestCase):
         ):
             body, _ = apply_rewrite_hooks("GET", path, payload, enabled)
             self.assertEqual(json.loads(body), json.loads(expected))
+
+    def test_attachment_list_modes_change_only_attachment_lists(self):
+        value = {"bugs": {"7": [{"id": 1, "bug_id": 7}]}, "attachments": {}}
+        payload = json.dumps(value).encode()
+        no_entry = {"bugs": {}, "attachments": {}}
+        other = {"bugs": {"7": [{"id": 1, "bug_id": 8}]}, "attachments": {}}
+        path = "/rest/bug/7/attachment"
+        for route, enabled, expected in (
+            (path, {"attachment-list-no-entry"}, no_entry),
+            (path, {"attachment-list-other-bug"}, other),
+            (path, set(), value),
+            ("/rest/bug/attachment/1", {"attachment-list-no-entry"}, value),
+        ):
+            body, _ = apply_rewrite_hooks("GET", route, payload, enabled)
+            self.assertEqual(json.loads(body), expected)
 
     def test_dispatcher_keeps_mode_hooks_disabled_by_default(self):
         payload = b'{"version":"5.0.6"}'

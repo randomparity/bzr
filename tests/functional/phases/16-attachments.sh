@@ -660,6 +660,117 @@ unset _AC_ATTACH_ID _AC_ATTACH_OK _AC_ATTACH_ROUTE _AC_BULK_FILE
 unset _AC_BODY_FETCH_BEFORE _AC_BODY_FETCH_AFTER
 echo ""
 
+# ── Several bugs (issue #1446) ───────────────────────────────────────
+LIST_A=$(make_bug --product FuncTestProd --component Backend --op-sys All --platform All \
+    --summary "attachment multi A" --description "Multi-bug attachment fixture")
+LIST_B=$(make_bug --product FuncTestProd --component Backend --op-sys All --platform All \
+    --summary "attachment multi B" --description "Multi-bug attachment fixture")
+LIST_EMPTY=$(make_bug --product FuncTestProd --component Backend --op-sys All --platform All \
+    --summary "attachment multi empty" --description "Never gets an attachment")
+
+test_begin "fixture-multi-bug-attachments" "fixture: two bugs with one attachment each"
+if [[ -n "$LIST_A" && -n "$LIST_B" && -n "$LIST_EMPTY" ]]; then
+    run_bzr attachment upload "$LIST_A" "$FUNC_ATTACH_FILE" --summary "multi A file"
+    if assert_success; then
+        run_bzr attachment upload "$LIST_B" "$FUNC_ATTACH_FILE" --summary "multi B file"
+        if assert_success; then test_pass; fi
+    fi
+else test_fail "could not create the attachment bugs"; fi
+
+for _LIST_API in rest xmlrpc; do
+    case "$_LIST_API" in
+        rest)
+            test_begin "multi-bug-attachment-list-rest" "multi-bug attachment list keeps order, duplicates and bug_id (REST)"
+            ;;
+        xmlrpc)
+            test_begin "multi-bug-attachment-list-xmlrpc" "multi-bug attachment list keeps order, duplicates and bug_id (XML-RPC)"
+            ;;
+    esac
+    run_bzr --api "$_LIST_API" attachment list "$LIST_B" "$LIST_EMPTY" "$LIST_A" "$LIST_B"
+    if assert_success &&
+        assert_json "map(.bug_id) == [$LIST_B, $LIST_A, $LIST_B]" "true" &&
+        assert_json 'map(.summary) | join(",")' "multi B file,multi A file,multi B file"; then
+        test_pass
+    fi
+done
+unset _LIST_API
+
+test_begin "multi-bug-attachment-list-fields-keep-bug-id" "multi-bug attachment list keeps bug_id through field selection"
+run_bzr attachment list "$LIST_A" "$LIST_B" --fields summary
+if assert_success && assert_json 'map(keys | join(",")) | unique | join(";")' "bug_id,summary" &&
+    assert_stderr_contains "keeping bug_id"; then
+    run_bzr attachment list "$LIST_A" "$LIST_B" --exclude-fields bug_id
+    if assert_success && assert_json "map(.bug_id) == [$LIST_A, $LIST_B]" "true" &&
+        assert_stderr_contains "keeping bug_id"; then test_pass; fi
+fi
+
+test_begin "multi-bug-attachment-list-ndjson" "multi-bug attachment list NDJSON carries bug_id"
+run_bzr_raw --output ndjson attachment list "$LIST_A" "$LIST_B"
+if assert_success && assert_ndjson_line_count 2; then
+    if jq -se "map(.bug_id) == [$LIST_A, $LIST_B]" "$BZR_STDOUT" >/dev/null; then
+        test_pass
+    else test_fail "NDJSON records lack ordered bug_id"; fi
+fi
+
+test_begin "multi-bug-attachment-list-table" "multi-bug attachment list table groups by bug"
+run_bzr_raw --output table attachment list "$LIST_A" "$LIST_EMPTY"
+if assert_success && assert_stdout_contains "Bug #$LIST_A" &&
+    assert_stdout_contains "multi A file" && assert_stdout_contains "Bug #$LIST_EMPTY" &&
+    assert_stdout_contains "No attachments\."; then test_pass; fi
+
+test_begin "attachment-list-bug-without-attachments" "attachment list of a bug without attachments succeeds"
+run_bzr attachment list "$LIST_EMPTY"
+if assert_success && assert_json '.' '[]'; then test_pass; fi
+
+test_begin "multi-bug-attachment-list-missing-bug-aborts" "multi-bug attachment list aborts on a missing bug"
+run_bzr_raw --json attachment list "$LIST_A" 99999999
+if assert_exit_code 4 && assert_stderr_json '.error.api_code' "101" &&
+    assert_stdout_empty; then test_pass; fi
+
+test_begin "multi-bug-attachment-list-permissive-skips" "multi-bug attachment list --permissive skips a missing bug"
+run_bzr attachment list 99999999 "$LIST_A" --permissive
+if assert_success && assert_json "map(.bug_id) == [$LIST_A]" "true" &&
+    assert_stderr_contains "bug 99999999: " &&
+    assert_stderr_contains "1 of 2 bugs could not be read"; then test_pass; fi
+
+test_begin "attachment-list-permissive-single-id-rejected" "attachment list --permissive with one ID exits 7"
+run_bzr attachment list "$LIST_A" --permissive
+if assert_exit_code 7; then test_pass; fi
+
+test_begin "credentialless-multi-bug-attachment-list" "credentialless multi-bug attachment list"
+run_bzr_raw --json --server public attachment list "$LIST_A" "$LIST_B"
+if assert_success &&
+    assert_json "map(.bug_id) == [$LIST_A, $LIST_B]" "true"; then test_pass; fi
+
+# Stock Bugzilla always answers for the requested bug, so the proxy supplies the
+# answers that do not (ADR 0256).
+test_begin "attachment-list-missing-entry-exits-2" "attachment list exits 2 when the server returns no entry"
+export BZR_FUNC_REDHAT_MODE=attachment-list-no-entry
+if redhat_shape_start "$BZ_PORT"; then
+    run_bzr --api rest --server-url "http://127.0.0.1:$REDHAT_SHAPE_PORT" attachment list "$LIST_A"
+    if assert_exit_code 2 && assert_stderr_json '.error.type' "not_found" &&
+        assert_stdout_empty; then
+        run_bzr --api rest --server-url "http://127.0.0.1:$REDHAT_SHAPE_PORT" \
+            attachment list "$LIST_A" "$LIST_B" --permissive
+        if assert_success && assert_json '.' '[]' &&
+            assert_stderr_contains "2 of 2 bugs could not be read"; then test_pass; fi
+    fi
+    redhat_shape_stop
+else test_fail "response-shape proxy did not become ready: $REDHAT_SHAPE_LOG"; fi
+
+test_begin "attachment-list-other-bug-exits-10" "attachment list exits 10 when the server returns another bug's attachment"
+export BZR_FUNC_REDHAT_MODE=attachment-list-other-bug
+if redhat_shape_start "$BZ_PORT"; then
+    run_bzr --api rest --server-url "http://127.0.0.1:$REDHAT_SHAPE_PORT" attachment list "$LIST_A"
+    if assert_exit_code 10 && assert_stdout_empty; then
+        run_bzr --api rest --server-url "http://127.0.0.1:$REDHAT_SHAPE_PORT" \
+            attachment list "$LIST_A" "$LIST_B" --permissive
+        if assert_exit_code 10 && assert_stdout_empty; then test_pass; fi
+    fi
+    redhat_shape_stop
+else test_fail "response-shape proxy did not become ready: $REDHAT_SHAPE_LOG"; fi
+unset BZR_FUNC_REDHAT_MODE LIST_A LIST_B LIST_EMPTY
+
 _assert_attachment_mutation_results() {
     local format="$1"
     # shellcheck disable=SC2034 # Failure rendering reads this dynamically scoped context.
