@@ -4,6 +4,13 @@
 set -euo pipefail
 branch=refs/heads/ci-metrics
 
+branch_tip() { # remote: prints nothing when the branch does not exist
+  local tip
+  # Command substitution turns errexit off, so return the failure.
+  tip=$(git ls-remote "$1" "$branch") || return
+  printf '%s\n' "${tip%%[[:space:]]*}"
+}
+
 open_tip() { # remote sha dir: an empty sha leaves an unborn branch
   git init --quiet "$3"
   if [[ -n $2 ]]; then
@@ -15,8 +22,7 @@ open_tip() { # remote sha dir: an empty sha leaves an unborn branch
 # Print the branch tip, or nothing when the branch does not exist.
 read_history() { # remote output-dir
   local tip checkout series
-  tip=$(git ls-remote "$1" "$branch")
-  tip=${tip%%[[:space:]]*}
+  tip=$(branch_tip "$1")
   checkout=$scratch/history
   open_tip "$1" "$tip" "$checkout"
   mkdir -p "$2"
@@ -41,13 +47,23 @@ fetch_runs() { # owner/repository output-dir
   done <<<$'ci.yml push\nfunctional-tests.yml schedule'
 }
 
-# Append on top of the tip that read_history printed. The push is not forced, so
-# it fails when another publication has moved the branch since then.
+# Append on top of the tip that read_history printed. The tip and the records come
+# from a job that runs dependency code, while this one holds a write token: use only
+# the real branch tip and regular files. The unforced push catches a later move.
 publish() { # remote tip records-dir
-  local checkout=$scratch/publish month series
+  local checkout=$scratch/publish current month series
+  current=$(branch_tip "$1")
+  if [[ $2 != "$current" ]]; then
+    echo "ci-metrics is at '$current', not at '$2'; re-run the whole workflow" >&2
+    return 1
+  fi
   month=$(date -u +%Y-%m)
   open_tip "$1" "$2" "$checkout"
   for series in ci rust; do
+    if [[ -L $3/$series.jsonl || -L $checkout/$series-$month.jsonl ]]; then
+      echo "refusing a symbolic link for the $series records" >&2
+      return 1
+    fi
     if [[ -s $3/$series.jsonl ]]; then
       cat "$3/$series.jsonl" >>"$checkout/$series-$month.jsonl"
     fi

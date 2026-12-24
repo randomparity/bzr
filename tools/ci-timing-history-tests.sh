@@ -28,12 +28,13 @@ expect_history() { # ci rust
   [[ $(<"$fixtures/history/ci.jsonl") == "$1" ]] || fail 'wrong CI history'
   [[ $(<"$fixtures/history/rust.jsonl") == "$2" ]] || fail 'wrong Rust history'
 }
-expect_refusal() { # base
+expect_refusal() { # base reason
   local before
   before=$(tip)
-  if bash "$script" publish "$remote" "$1" "$fixtures/records" 2>/dev/null; then
-    fail "published on a base that is not the tip: '$1'"
+  if bash "$script" publish "$remote" "$1" "$fixtures/records" 2>"$fixtures/errors"; then
+    fail "published on '$1'; expected: $2"
   fi
+  grep -qF "$2" "$fixtures/errors" || fail "refused '$1' for another reason than: $2"
   [[ $(tip) == "$before" ]] || fail 'a refused publication moved the branch'
 }
 
@@ -52,8 +53,17 @@ git -C "$fixtures/old" -c user.name=test -c user.email=test@example.com commit -
 git -C "$fixtures/old" push --quiet origin ci-metrics
 second=$(tip)
 records $'ci 3\n' $'rust 1\n'
-expect_refusal "$first"
-expect_refusal ''
+expect_refusal "$first" 're-run the whole workflow'
+expect_refusal '' 're-run the whole workflow'
+# Any other commit is refused before its files are checked out.
+git -C "$fixtures/old" -c user.name=test -c user.email=test@example.com \
+  commit --quiet --allow-empty -m ahead
+git -C "$fixtures/old" push --quiet origin HEAD:refs/heads/other
+expect_refusal "$(git -C "$bare" rev-parse other)" 're-run the whole workflow'
+mv "$fixtures/records/ci.jsonl" "$fixtures/records/target"
+ln -s target "$fixtures/records/ci.jsonl"
+expect_refusal "$second" 'symbolic link'
+records $'ci 3\n' $'rust 1\n'
 bash "$script" publish "$remote" "$second" "$fixtures/records"
 expect_history $'ci 0\nci 1\nci 2\nci 3' 'rust 1'
 [[ $(git -C "$bare" rev-parse ci-metrics~1) == "$second" ]] || fail 'history was rewritten'

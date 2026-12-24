@@ -129,8 +129,9 @@ downloads the records and appends them on the tip that `collect` read.
    reviewed content and with GitHub.
 3. Controls: typed parsing; Markdown escaping of names; run IDs come from `gh`
    as numbers, and file paths use only them; `collect` has a read-only token and
-   keeps no Git credential; `publish` builds nothing and appends two named files
-   without evaluating their content; the push is not forced.
+   keeps no Git credential; `publish` builds nothing, stops unless the tip from
+   `collect` is the current tip of `ci-metrics`, refuses symbolic links, and appends
+   two named files without evaluating their content; the push is not forced.
 4. Out of scope: a compromised `collect` can add false timing lines to
    `ci-metrics`. Nothing executes that branch, and the lines can be reverted.
 

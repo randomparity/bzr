@@ -25,8 +25,9 @@ shapes. Shell runs `gh` and `git` only.
 The collecting job builds and runs repository code with a read-only token. A
 second job, limited to the schedule on main, holds `contents: write`; it checks
 out the publication script and appends data files, and builds nothing. It
-commits on top of the branch tip that the collecting job read and pushes without
-force, so a moved tip fails the publication instead of duplicating records.
+confirms that the branch tip is still the one that the collecting job read, commits
+on top of it and pushes without force. A moved or invented tip therefore fails the
+publication.
 
 A failed run is recorded and shown. It is not compared, used as a baseline, or
 turned into a timing alert, because the source workflow already reports it.
