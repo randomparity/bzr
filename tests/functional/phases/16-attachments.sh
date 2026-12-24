@@ -466,6 +466,52 @@ if [[ -n "${_AID:-}" ]]; then
     fi
 else test_skip "no attachment id"; fi
 
+# A separate attachment, because later checks read the state of $_AID.
+_JID=""
+test_begin "attachment-update-from-json-file" "attachment update --from-json reads a file"
+if [[ -n "$_AB" ]]; then
+    run_bzr attachment upload "$_AB" "$_AF" --summary "json target"
+    if assert_success && assert_json_exists '.id'; then
+        _JID=$(jq -r '.id' "$BZR_STDOUT")
+        _AJSON="$FUNC_CONFIG_DIR/attachment-update.json"
+        write_json_fixture "$_AJSON" "{\"id\":$_JID,\"summary\":\"json summary\",
+            \"file_name\":\"json.txt\",\"content_type\":\"text/csv\",\"is_private\":true,
+            \"is_obsolete\":true,\"flags\":[\"bzr-attachment-review+\"]}"
+        run_bzr attachment update --from-json "$_AJSON"
+        if assert_success && assert_json '.id' "$_JID"; then
+            run_bzr attachment view "$_JID"
+            if assert_json '.summary' "json summary" && assert_json '.file_name' "json.txt" &&
+                assert_json '.content_type' "text/csv" && assert_json '.is_private' true &&
+                assert_json '.is_obsolete' true && assert_json '.flags | length' 1 &&
+                assert_json '.flags[0] | .name + .status' "bzr-attachment-review+"; then
+                test_pass
+            fi
+        fi
+        rm -f "$_AJSON"
+        unset _AJSON
+    fi
+else test_skip "no attachment host bug"; fi
+
+test_begin "attachment-update-from-json-stdin" "attachment JSON on stdin: false is sent, omitted is kept"
+if [[ -n "$_JID" ]]; then
+    run_bzr attachment update "$_JID" --from-json - --summary "cli summary" \
+        <<<'{"summary":"json loses","is_obsolete":false}'
+    if assert_success; then
+        run_bzr attachment view "$_JID"
+        if assert_json '.summary' "cli summary" && assert_json '.is_obsolete' false &&
+            assert_json '.is_private' true && assert_json '.file_name' "json.txt"; then
+            run_bzr attachment update "$_JID" --from-json - <<<'{"is_private":false}'
+            if assert_success; then
+                run_bzr attachment view "$_JID"
+                if assert_json '.is_private' false && assert_json '.summary' "cli summary"; then
+                    test_pass
+                fi
+            fi
+        fi
+    fi
+else test_skip "no attachment id"; fi
+unset _JID
+
 _assert_transport_timestamp_parity() {
     local resource="$1"
     local filter="$2"

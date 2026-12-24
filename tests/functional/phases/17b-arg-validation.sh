@@ -277,7 +277,48 @@ if _offline_preview_rejects "more than once" attachment upload 1 1 "$_DRY_DIR/fi
         if assert_exit_code 6 && assert_stdout_empty; then test_pass; fi
     fi
 fi
-rm -f "$_DRY_DIR/fix.patch"
+
+write_json_fixture "$_DRY_DIR/update.json" '{"id":7,"summary":"json","is_obsolete":false,
+    "is_private":true,"flags":["review?(a@test.bzr)"]}'
+_json_changes='"summary":"json","is_obsolete":false'
+_json_flags='"flags":[{"name":"review","status":"?","requestee":"a@test.bzr"}]'
+
+test_begin "dry-run-attachment-update-json-offline" "preview JSON attachment changes without credentials"
+_head='{"resource":"attachment","action":"dry-run","ids":[7],"changes":{'
+if _offline_preview_matches "${_head}${_json_changes},\"is_private\":true,${_json_flags}}}" \
+    attachment update --from-json "$_DRY_DIR/update.json" &&
+    _offline_preview_matches "${_head}${_json_changes},\"is_private\":false,
+        \"flags\":[{\"name\":\"other\",\"status\":\"+\"}]}}" \
+        attachment update --from-json "$_DRY_DIR/update.json" --no-private --flag other+; then
+    test_pass
+fi
+unset _head _json_changes _json_flags
+
+test_begin "attachment-update-json-rejects-invalid-input" "invalid attachment JSON exits 7 offline"
+_JSON_INVALID_OK=1
+for _JSON_INPUT in '{' '[]' '[{"id":7,"summary":"x"}]' 'null' '{"id":7}' '{"id":7,"flags":[]}' \
+    '{"summary":"x"}' '{"id":7,"summary":"x","data":"x"}' '{"id":"7","summary":"x"}' \
+    '{"id":7,"is_private":"false"}' '{"id":7,"flags":"review+"}' '{"id":7,"flags":["review"]}'; do
+    for _JSON_MODE in --no-input --dry-run; do
+        run_bzr --server-url http://127.0.0.1:1 "$_JSON_MODE" attachment update --from-json - \
+            <<<"$_JSON_INPUT"
+        if ! assert_exit_code 7 || ! assert_stdout_empty; then
+            _JSON_INVALID_OK=0
+            break 2
+        fi
+    done
+done
+if [[ $_JSON_INVALID_OK == 1 ]] &&
+    _offline_preview_rejects "cannot combine" \
+        attachment update 7 --from-json "$_DRY_DIR/update.json" &&
+    _offline_preview_rejects "could not be read" \
+        attachment update --from-json "$_DRY_DIR/missing.json"; then
+    run_bzr attachment update --summary x
+    if assert_exit_code 2; then test_pass; fi
+fi
+unset _JSON_INVALID_OK _JSON_INPUT _JSON_MODE
+
+rm -f "$_DRY_DIR/fix.patch" "$_DRY_DIR/update.json"
 rmdir "$_DRY_DIR"
 unset _DRY_DIR
 unset -f _offline_preview_matches _offline_preview_rejects _preview_equals
