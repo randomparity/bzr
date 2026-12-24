@@ -1,0 +1,141 @@
+name: CI Timing
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 8 * * *'
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Override rust-toolchain.toml as well as installing the intended compiler.
+  RUSTUP_TOOLCHAIN: 1.89.0
+  REMOTE: ${{ github.server_url }}/${{ github.repository }}.git
+
+# Publications depend on the history that their run read, so scheduled runs queue.
+concurrency:
+  group: ci-timing-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    name: Collect timings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tip: ${{ steps.history.outputs.tip }}
+      records: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install native dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # v1
+        with:
+          toolchain: 1.89.0
+
+      - name: Build xtask
+        run: |
+          set -euo pipefail
+          cargo fetch --locked
+          cargo build --locked --offline -p xtask
+
+      - name: Read the metrics branch
+        id: history
+        run: |
+          set -euo pipefail
+          tip=$(bash tools/ci-timing-history.sh read "$REMOTE" "$RUNNER_TEMP/history")
+          echo "tip=$tip" >>"$GITHUB_OUTPUT"
+          mkdir "$RUNNER_TEMP/records" "$RUNNER_TEMP/reports"
+
+      - name: Fetch completed runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci-timing-history.sh fetch "$GITHUB_REPOSITORY" "$RUNNER_TEMP/api"
+
+      # Status 1 is a warning, which only the summary shows. The last step reports errors.
+      - name: Compare workflow durations
+        id: ci
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          status=0
+          target/debug/xtask ci-timing --api "$RUNNER_TEMP/api" \
+            --history "$RUNNER_TEMP/history/ci.jsonl" \
+            --jsonl "$RUNNER_TEMP/records/ci.jsonl" \
+            --markdown "$RUNNER_TEMP/reports/ci.md" || status=$?
+          ((status <= 1))
+
+      - name: Measure Rust tests
+        id: rust
+        continue-on-error: true
+        timeout-minutes: 90
+        run: |
+          set -euo pipefail
+          history=()
+          if [[ -s $RUNNER_TEMP/history/rust.jsonl ]]; then
+            history=(--history "$RUNNER_TEMP/history/rust.jsonl")
+          fi
+          status=0
+          target/debug/xtask test-runtime collect --context github-ubuntu-24.04 \
+            "${history[@]}" \
+            --jsonl "$RUNNER_TEMP/records/rust.jsonl" \
+            --markdown "$RUNNER_TEMP/reports/rust.md" || status=$?
+          ((status <= 1))
+
+      - name: Summarize
+        run: cat /dev/null "$RUNNER_TEMP"/reports/* >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        id: upload
+        with:
+          name: ci-timing-records
+          path: ${{ runner.temp }}/records
+          if-no-files-found: error
+
+      - name: Report timing errors
+        if: steps.ci.outcome != 'success' || steps.rust.outcome != 'success'
+        run: |
+          echo '::error::A timing comparison or measurement failed; see the summary and the step logs.'
+          exit 1
+
+  publish:
+    name: Publish records
+    needs: collect
+    # A timing error fails collect after its upload; its records are still published.
+    if: >-
+      !cancelled() && github.event_name == 'schedule' &&
+      github.ref == 'refs/heads/main' && needs.collect.outputs.records != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: ci-timing-records
+          path: ${{ runner.temp }}/records
+
+      - name: Append to the metrics branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TIP: ${{ needs.collect.outputs.tip }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          bash tools/ci-timing-history.sh publish "$REMOTE" "$TIP" "$RUNNER_TEMP/records"

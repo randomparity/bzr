@@ -87,7 +87,7 @@ impl Run {
             "unsupported runtime schema; recollect with this tool"
         );
         ensure!(
-            self.timestamp_ms > 0 && !self.commit.is_empty(),
+            self.timestamp_ms > 0 && !self.commit.trim().is_empty(),
             "missing run identity"
         );
         ensure!(

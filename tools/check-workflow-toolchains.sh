@@ -2,7 +2,7 @@
 set -euo pipefail
 workflows=${1:-.github/workflows}
 pin='dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # v1'
-for policy in 'functional-tests.yml 1.89.0 3' 'release.yml stable 4'; do
+for policy in 'ci-timing.yml 1.89.0 1' 'functional-tests.yml 1.89.0 3' 'release.yml stable 4'; do
   read -r file compiler count <<<"$policy"
   awk -v compiler="$compiler" -v expected="$count" -v pin="$pin" '
     /^[[:space:]]*RUSTUP_TOOLCHAIN:/ {
