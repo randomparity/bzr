@@ -65,8 +65,8 @@ next:  {"id":1,"summary":"Bug 1"}
   from a bug. Field selection never applies to a failure.
 - **Exit code.** Unchanged. Without `--permissive` the first failure ends the command with that
   error's exit code, the error on stderr and nothing on stdout, so failure lines never appear.
-  With `--permissive`, an ID that is not found, invalid or not accessible becomes a failure line and
-  the command exits 0, even if every line is a failure. Any other error still ends the command
+  With `--permissive`, an ID that the server reports as not found, invalid or not accessible becomes
+  a failure line and the command exits 0, even if every line is a failure. Any other error still ends the command
   with nothing on stdout. `exit_code` in a line describes that bug, not the command.
 
 ### Action names
@@ -114,8 +114,8 @@ keep describing `--json`, a bug line follows `bug`, and a failure line follows t
 in `multi-bug-view`.
 
 For the four reads (not `skills install`) an NDJSON line is then no longer the `--json` `data`
-payload. The implementing change therefore also updates the advice on pinned automation in `docs/bzr-cli.md` and
-the `bzr-reference` skill.
+payload. The implementing change therefore also updates the advice on pinned automation in
+`docs/bzr-cli.md` and the `bzr-reference` skill.
 
 Related work:
 
