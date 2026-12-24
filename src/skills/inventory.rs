@@ -116,8 +116,12 @@ pub(crate) fn inventory_for(
         ));
     }
     // The root is the user's choice, so links in it are resolved, as install does. A root that
-    // cannot be resolved is inspected as given.
-    let resolved = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    // opens without following links keeps its path, so resolving cannot turn a mapped Windows
+    // drive into a share path. A root that cannot be resolved is inspected as given.
+    let resolved = match Reader::open(root) {
+        Ok(_) => root.to_path_buf(),
+        Err(_) => root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
+    };
     let destinations = installer::destinations_for(agent, scope, home)?;
     let inspected = installer::destinations_for(agent, &InstallScope::Project(resolved), None)?;
     let mut records = inventory()?;

@@ -14,8 +14,9 @@ as `/home`, is a link.
 
 ## Decision
 
-- `inventory_for` resolves the selected root with `Path::canonicalize`, as install does,
-  and starts the held no-follow traversal from the result.
+- When the no-follow reader cannot open the selected root, `inventory_for` resolves it with
+  `Path::canonicalize`, as install does, and starts the held no-follow traversal from the
+  result. A root that opens as given is not resolved.
 - Below the root nothing changes: links and reparse points are never followed and make a
   skill `foreign`.
 - When the root cannot be resolved, inspection uses the path as given and today's result
@@ -25,8 +26,8 @@ as `/home`, is a link.
 
 ## Consequences
 
-- Reported paths can differ from those `skills install` prints, which are resolved. Messages
-  for filesystem errors name the resolved path.
+- Reported paths can differ from those `skills install` prints, which are resolved. For a
+  linked root, messages for filesystem errors name the resolved path.
 - The user's choice of root now decides which links are trusted. A link swapped after
   resolution is not followed, because the reader still rejects links on the resolved path.
 - The reader opens each directory on the resolved path for reading. When a linked root
@@ -35,6 +36,9 @@ as `/home`, is a link.
 
 ## Considered & rejected
 
+- **Resolve every root.** judgment: unlinked roots list correctly today. Resolving them adds
+  risk, such as a mapped Windows drive turning into a share path with unreadable parents
+  (not tested), for no gain.
 - **Leave listing unchanged and document it.** judgment: the listing is wrong for every
   system whose `/home` is a link.
 - **Report the resolved path.** verified: at 6d753526 on Linux, `--project real/.` reports
