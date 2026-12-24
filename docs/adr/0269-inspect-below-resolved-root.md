@@ -14,9 +14,9 @@ as `/home`, is a link.
 
 ## Decision
 
-- When the no-follow reader cannot open the selected root, `inventory_for` resolves it with
-  `Path::canonicalize`, as install does, and starts the held no-follow traversal from the
-  result. A root that opens as given is not resolved.
+- When the no-follow reader rejects the selected root because of a link, `inventory_for`
+  resolves it with `Path::canonicalize`, as install does, and starts the held no-follow
+  traversal from the result. No other root is resolved.
 - Below the root nothing changes: links and reparse points are never followed and make a
   skill `foreign`.
 - When the root cannot be resolved, inspection uses the path as given and today's result
@@ -33,6 +33,7 @@ as `/home`, is a link.
 - The reader opens each directory on the resolved path for reading. When a linked root
   resolves but the target or one of its parents is not readable, listing now fails with a
   filesystem error, as it does for the target's own path, instead of `foreign`.
+- On Windows, a root whose resolved path still contains a reparse point stays `foreign`.
 
 ## Considered & rejected
 

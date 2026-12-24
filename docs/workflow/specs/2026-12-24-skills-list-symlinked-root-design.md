@@ -10,8 +10,8 @@ links below the root (ADR 0254) and changing `skills install` are out of scope.
 ## Design
 
 `inventory_for` in `src/skills/inventory.rs` owns the change. After its absolute and Unicode
-checks it opens the selected root with the no-follow reader. If that fails, it canonicalizes
-the root, and falls back to the given root when that fails too.
+checks it opens the selected root with the no-follow reader. If the reader rejects a link, it
+canonicalizes the root, and falls back to the given root when that fails.
 It derives a second destination list from the resolved root with
 `installer::destinations_for`, opens those paths, and reports the paths derived from the
 selected root. The command layer, the reader and the installer do not change. This is a clean
