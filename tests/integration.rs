@@ -4464,6 +4464,9 @@ async fn validation_field_review_real_comment_file_sources() {
 #[path = "integration/bug_input_sources.rs"]
 mod bug_input_sources;
 
+#[path = "integration/small_mutation_previews.rs"]
+mod small_mutation_previews;
+
 fn component_update_json_process(
     config: &std::path::Path,
     source: &str,

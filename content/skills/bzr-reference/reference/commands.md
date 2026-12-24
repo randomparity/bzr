@@ -35,6 +35,7 @@ Operate on bugs.
   - Comments are not included — use `bzr comment list <id>` for those.
 - `bzr bug tag 12345 --add triage [--remove stale]`
   - Mutates personal tags through XML-RPC `Bug.update_tags`; requires credentials.
+    `--dry-run` previews the change offline without them.
 - `bzr bug search "memory leak" [--json]`
 - `bzr bug create --product Foo --component bar --summary "..." --description "..."`
   - Field parity with update in one call: `--alias --url --whiteboard
@@ -165,7 +166,8 @@ Operate on bugs.
   - Omitting it posts a **public** comment. If a private comment is what was
     asked for, never fall back to posting without the flag; that discloses the
     body.
-- `bzr comment tag 98765 --add needs-info`
+  - `--dry-run` previews the comment offline; it reads the same body source.
+- `bzr comment tag 98765 --add needs-info` (`--dry-run` previews offline)
 - `bzr comment search-tags <text>`
 
 ## attachment
@@ -260,6 +262,7 @@ Operate on bugs.
 - `bzr group list-users --group testers [--details] [--json]`
 - `bzr group view testers [--json]`     # name, description, active flag, ID
 - `bzr group add-user --group testers --user alice@example.com`
+  - `--dry-run` previews `add-user` and `remove-user` offline.
 - `bzr group remove-user ...` / `bzr group create ...` / `bzr group update ...`
 
 ## whoami

@@ -79,12 +79,18 @@ pub(crate) enum CommentAction {
     /// retractions are not possible via the REST API. To flag a
     /// comment for review, use `bzr comment tag`.
     ///
+    /// `--dry-run` reads the body from the same sources, including
+    /// stdin and `$EDITOR`, and previews the comment without
+    /// connecting to the server. It does not keep the text, or check
+    /// that the bug exists or that you may comment on it.
+    ///
     /// Examples:
     ///
     ///   bzr comment add 12345 --body "Reproduced on RHEL 9.4"
     ///   echo "see also #6789" | bzr comment add 12345 --body -
     ///   bzr comment add 12345 --body-file notes.txt
     ///   bzr comment add 12345     # opens $EDITOR
+    ///   bzr --dry-run comment add 12345 --body-file notes.txt
     ///
     /// See bzr-comment-list(1) for the existing thread and
     /// bzr-comment-tag(1) for tagging comments after they're posted.
@@ -124,13 +130,15 @@ pub(crate) enum CommentAction {
     ///
     /// Tag visibility and edit permissions depend on server
     /// configuration -- some installations restrict tag editing to
-    /// users in a specific group.
+    /// users in a specific group. `--dry-run` previews the requested
+    /// changes without connecting, so it checks neither.
     ///
     /// Examples:
     ///
     ///   bzr comment tag 200 --add spam
     ///   bzr comment tag 200 --add useful --remove spam
     ///   bzr comment tag 200 --add tag1 --add tag2
+    ///   bzr --dry-run comment tag 200 --remove spam
     ///
     /// See bzr-comment-search-tags(1) to find comments by tag.
     #[command(verbatim_doc_comment)]

@@ -114,3 +114,62 @@ async fn comment_tag_table_escapes_server_returned_tags() {
         "Tags on comment #100: needinfo, boom\\u{1b}[2J\\u{202e}tail\n"
     );
 }
+
+async fn preview(add: Vec<String>, remove: Vec<String>, format: OutputFormat) -> String {
+    let (_tmp, config_path) = crate::test_helpers::setup_empty_isolated_env();
+    let mut io = crate::test_helpers::CapturedIo::new();
+    crate::commands::comment::execute(
+        &CommentAction::Tag {
+            comment_id: 7,
+            add,
+            remove,
+        },
+        &crate::commands::runtime::invocation::CommandContext::new(None, format, None)
+            .with_config_path_override(Some(config_path))
+            .with_dry_run(true),
+        &mut io.writers(),
+    )
+    .await
+    .unwrap();
+    io.out_str().to_string()
+}
+
+#[tokio::test]
+async fn comment_tag_dry_run_previews_without_a_server() {
+    let out = preview(
+        vec!["useful".into()],
+        vec!["spam".into()],
+        OutputFormat::Json,
+    )
+    .await;
+    assert_eq!(
+        crate::test_helpers::json_envelope_data(&out),
+        serde_json::json!({
+            "resource": "comment",
+            "action": "dry-run",
+            "ids": [7],
+            "changes": {"add": ["useful"], "remove": ["spam"]},
+        })
+    );
+    let out = preview(vec![], vec!["spam".into()], OutputFormat::Table).await;
+    assert_eq!(out, "Would update tags on comment #7: remove spam\n");
+}
+
+#[tokio::test]
+async fn comment_tag_dry_run_without_changes_is_rejected() {
+    let mut io = crate::test_helpers::CapturedIo::new();
+    let error = crate::commands::comment::execute(
+        &CommentAction::Tag {
+            comment_id: 7,
+            add: vec![],
+            remove: vec![],
+        },
+        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
+            .with_dry_run(true),
+        &mut io.writers(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.exit_code(), 7);
+    assert!(error.to_string().contains("no comment tag changes"));
+}

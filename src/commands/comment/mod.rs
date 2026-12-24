@@ -18,8 +18,8 @@ pub(crate) fn capabilities(action: &CommentAction) -> CommandCapabilities {
         CommentAction::List { .. } | CommentAction::SearchTags { .. } => {
             CommandCapabilities::anonymous()
         }
-        CommentAction::Add { .. } => CommandCapabilities::authenticated("comment add"),
-        CommentAction::Tag { .. } => CommandCapabilities::authenticated("comment tag"),
+        CommentAction::Add { .. } => CommandCapabilities::COMMENT_ADD,
+        CommentAction::Tag { .. } => CommandCapabilities::COMMENT_TAG,
     }
 }
 

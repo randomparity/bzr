@@ -5,6 +5,8 @@
 pub(crate) mod protocol;
 mod resources;
 
+pub(crate) use resources::xmlrpc_id;
+
 #[cfg(test)]
 #[path = "mod_tests.rs"]
 mod tests;

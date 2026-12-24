@@ -1,6 +1,6 @@
 ---
 name: bzr-dry-run-confirm
-description: Use when mutating Bugzilla data with bzr — preview every write with global --dry-run, verify the JSON payload with jq, then re-run without the flag to commit. Covers bug create/update/clone/resolve/close/reopen/dup, product/user/group create+update, component create and RHBZ-only update, batch previews via --from-json, exit-code triage, and --yes batch-confirm semantics.
+description: Use when mutating Bugzilla data with bzr — preview every write with global --dry-run, verify the JSON payload with jq, then re-run without the flag to commit. Covers bug create/update/clone/resolve/close/reopen/dup, product/user/group create+update, component create and RHBZ-only update, bug tag, comment add/tag, group membership, batch previews via --from-json, exit-code triage, and --yes batch-confirm semantics.
 ---
 
 # Dry-run, verify, then commit
@@ -38,11 +38,26 @@ The dry-run payload is a `DryRunResult`: with `--json` it arrives inside the
 versioned envelope as `{"schema_version":…,"data":{"resource":"bug",
 "action":"dry-run","ids":[42],"changes":{…}}}` where `changes` is the exact
 request body the write API would receive (`ids` lists affected existing bugs,
-empty for creates). The exception is `bug external-bug`: its `changes` is an
-operation summary (`operation`, `tracker_id`, `external_id`, plus `status` and
-`description` for add/update), not the XML-RPC request body. With
-`--output ndjson` the record is bare — read `.action`/`.changes` directly, no
+empty for creates). These commands differ:
+
+| Command | `ids` | `changes` |
+|---|---|---|
+| `bug external-bug` | the bug | `operation`, `tracker_id`, `external_id`, plus `status` and `description` for add/update |
+| `bug tag` | the bug | `add`, `remove` (each only when requested) |
+| `comment tag` | the comment | `add`, `remove` (each only when requested) |
+| `comment add` | empty | `bug_id`, `comment`, `is_private` |
+| `group add-user` / `remove-user` | empty | `operation`, `user`, `group` |
+
+With `--output ndjson` the record is bare — read `.action`/`.changes` directly, no
 `.data`.
+
+**A preview does not predict server-side refusals.** Exit 0 means the input is
+valid, not that the write will succeed: a missing bug, comment, user or group, a
+tag the server rejects and a missing permission all surface only on the real run.
+
+`comment add --dry-run` reads its body the way the real command does. Prefer
+`--body-file PATH`, which both runs can read; piped stdin is consumed by the
+preview and must be supplied again.
 
 Never pipe the dry-run into the real run blindly: parse it first. The
 verification step is not optional — that is the point of this skill.
@@ -146,7 +161,9 @@ a TTY and non-TTY runs retain their ordinary bypass. Two rules still matter:
 ## Mutation surface
 
 Supported by `--dry-run`: `bug create`, `bug update`, `bug clone`,
-`bug resolve`, `bug close`, `bug reopen`, `bug dup`, and `create`/`update`
+`bug resolve`, `bug close`, `bug reopen`, `bug dup`, `bug tag`,
+`bug external-bug`, `comment add`, `comment tag`, `group add-user`,
+`group remove-user`, and `create`/`update`
 for `product`, `user`, and `group`, plus `component create` and RHBZ-only
 `component update`.
 

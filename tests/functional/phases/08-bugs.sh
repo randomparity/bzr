@@ -405,6 +405,18 @@ if [[ -n "$BUG1" ]]; then
     unset _BUG_TAG
 else test_skip "no BUG1"; fi
 
+test_begin "bug-tag-dry-run-writes-nothing" "bug tag --dry-run leaves the tags unchanged"
+if [[ -n "$BUG1" ]]; then
+    _BUG_TAG="functional-dry-run-${BUG1}"
+    run_bzr --api xmlrpc --dry-run bug tag "$BUG1" --add "$_BUG_TAG"
+    if assert_success && assert_json '.action' dry-run && assert_json '.ids[0]' "$BUG1" &&
+        assert_json '.changes.add[0]' "$_BUG_TAG"; then
+        run_bzr --api xmlrpc bug view "$BUG1" --fields tags
+        if assert_success && assert_stdout_not_contains "$_BUG_TAG"; then test_pass; fi
+    fi
+    unset _BUG_TAG
+else test_skip "no BUG1"; fi
+
 test_begin "bug-tag-no-changes-exit-7" "bug tag requires an add or remove value"
 if [[ -n "$BUG1" ]]; then
     run_bzr bug tag "$BUG1"

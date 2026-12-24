@@ -9,6 +9,9 @@ pub(crate) enum GroupAction {
     /// On Bugzilla 5.3+, this operation uses POST internally
     /// (handled automatically by bzr).
     ///
+    /// `--dry-run` previews the change without connecting to the
+    /// server. It does not check that the user or group exists.
+    ///
     /// Examples:
     ///
     ///   bzr group add-user --group editbugs --user alice@example.com
@@ -32,6 +35,9 @@ pub(crate) enum GroupAction {
     /// be a login name, an email address, or a numeric user ID.
     /// Removing a user from a group does not delete or disable the
     /// account -- only their group membership is revoked.
+    ///
+    /// `--dry-run` previews the change without connecting to the
+    /// server. It does not check that the user or group exists.
     ///
     /// Examples:
     ///
