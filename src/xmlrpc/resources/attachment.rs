@@ -27,6 +27,12 @@ const ATTACHMENT_LIST_FIELDS: &[&str] = &[
 
 impl XmlRpcClient {
     pub async fn get_attachments(&self, bug_id: u64) -> Result<Vec<Attachment>> {
+        Ok(self.find_attachments(bug_id).await?.unwrap_or_default())
+    }
+
+    /// `None` when the answer has no entry for the bug, unlike a bug that has
+    /// no attachments.
+    pub(crate) async fn find_attachments(&self, bug_id: u64) -> Result<Option<Vec<Attachment>>> {
         let mut rpc_params = BTreeMap::new();
         let bug_id_value = xmlrpc_id(bug_id, "bug ID")?;
         rpc_params.insert("ids".into(), Value::Array(vec![bug_id_value]));
@@ -76,9 +82,9 @@ impl XmlRpcClient {
     }
 }
 
-fn extract_attachments(response: &Value, bug_id: u64) -> Result<Vec<Attachment>> {
+fn extract_attachments(response: &Value, bug_id: u64) -> Result<Option<Vec<Attachment>>> {
     let Some(bug_entry) = lookup_bug_entry(response, bug_id)? else {
-        return Ok(Vec::new());
+        return Ok(None);
     };
 
     let attachments_arr = bug_entry
@@ -89,7 +95,7 @@ fn extract_attachments(response: &Value, bug_id: u64) -> Result<Vec<Attachment>>
     for a in attachments_arr {
         attachments.push(value_to_attachment(a)?);
     }
-    Ok(attachments)
+    Ok(Some(attachments))
 }
 
 fn extract_attachment_by_id(response: &Value, attachment_id: u64) -> Result<Attachment> {

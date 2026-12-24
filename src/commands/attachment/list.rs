@@ -19,7 +19,7 @@ pub(super) async fn handle(
         w.err,
     )?;
     let client = crate::commands::runtime::shared::connect_and_configure(ctx).await?;
-    let attachments = client.get_attachments(bug_id).await?;
+    let attachments = client.list_attachments(bug_id).await?;
     write_attachments(&attachments, format, &projection, w.out);
     Ok(())
 }

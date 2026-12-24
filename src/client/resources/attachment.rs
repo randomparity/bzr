@@ -147,6 +147,37 @@ fn extract_flat_envelope(value: &serde_json::Value) -> Result<Vec<Attachment>> {
     Ok(resp.attachments)
 }
 
+fn bug_not_found(bug_id: u64) -> BzrError {
+    BzrError::NotFound {
+        resource: "bug",
+        id: bug_id.to_string(),
+    }
+}
+
+/// Drop `bugs` entries for other bugs, so the envelope readers can only see the
+/// requested one. An empty map beside a flat `attachments` array is left for the
+/// flat reader (issue #135).
+fn retain_requested_bug(value: &mut serde_json::Value, bug_id: u64) -> Result<()> {
+    let flat = value
+        .get("attachments")
+        .is_some_and(serde_json::Value::is_array);
+    let Some(bugs) = value
+        .get_mut("bugs")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return Ok(());
+    };
+    if bugs.is_empty() && flat {
+        return Ok(());
+    }
+    let key = bug_id.to_string();
+    bugs.retain(|id, _| *id == key);
+    if bugs.is_empty() {
+        return Err(bug_not_found(bug_id));
+    }
+    Ok(())
+}
+
 impl BugzillaClient {
     /// In Hybrid mode, attachments are fetched via XML-RPC
     /// `Bug.attachments` rather than REST. Private attachments come
@@ -173,15 +204,53 @@ impl BugzillaClient {
         Ok(attachments)
     }
 
-    async fn get_attachments_rest(&self, bug_id: u64) -> Result<Vec<Attachment>> {
-        let value = self
-            .get_json_query(
-                &format!("bug/{bug_id}/attachment"),
-                &[("exclude_fields", "data")],
+    /// [`Self::get_attachments`] for a caller that attributes the records to
+    /// `bug_id`: an answer without that bug is `NotFound`, and a record of
+    /// another bug is `DataIntegrity` (ADR 0256). Records keep an absent
+    /// `bug_id`.
+    pub(crate) async fn list_attachments(&self, bug_id: u64) -> Result<Vec<Attachment>> {
+        let mut attachments = self
+            .dispatch_xmlrpc_first(
+                &format!("attachment list (bug {bug_id})"),
+                || async {
+                    let mut value = self.get_attachments_value(bug_id).await?;
+                    retain_requested_bug(&mut value, bug_id)?;
+                    Self::extract_attachments(&value)
+                },
+                || async {
+                    self.xmlrpc_client()
+                        .find_attachments(bug_id)
+                        .await?
+                        .ok_or_else(|| bug_not_found(bug_id))
+                },
             )
             .await?;
+        for attachment in &mut attachments {
+            if let Some(id) = attachment.bug_id.filter(|id| *id != bug_id) {
+                return Err(BzrError::DataIntegrity(format!(
+                    "server returned an attachment of bug {id} when bug {bug_id} was requested"
+                )));
+            }
+            attachment.data = None;
+        }
+        Ok(attachments)
+    }
+
+    async fn get_attachments_rest(&self, bug_id: u64) -> Result<Vec<Attachment>> {
+        Self::extract_attachments(&self.get_attachments_value(bug_id).await?)
+    }
+
+    async fn get_attachments_value(&self, bug_id: u64) -> Result<serde_json::Value> {
+        self.get_json_query(
+            &format!("bug/{bug_id}/attachment"),
+            &[("exclude_fields", "data")],
+        )
+        .await
+    }
+
+    fn extract_attachments(value: &serde_json::Value) -> Result<Vec<Attachment>> {
         Self::try_envelopes(
-            &value,
+            value,
             &[
                 ("bugs", extract_bugs_envelope),
                 ("attachments", extract_flat_envelope),

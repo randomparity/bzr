@@ -1245,3 +1245,138 @@ async fn attachment_stream_metadata_omits_data_in_xmlrpc_requests() {
     assert_eq!(attachment.id, 756);
     assert!(attachment.data.is_none());
 }
+
+// ── Issue #1446: `list_attachments` checks which bug the records belong to ──
+
+fn record(id: u64, bug_id: Option<u64>) -> serde_json::Value {
+    let mut value = serde_json::json!({"id": id, "file_name": "a.txt", "data": "YQ=="});
+    if let Some(bug_id) = bug_id {
+        value["bug_id"] = bug_id.into();
+    }
+    value
+}
+
+async fn list_rest(body: serde_json::Value) -> crate::error::Result<Vec<(u64, Option<u64>)>> {
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug/42/attachment"))
+        .and(query_param("exclude_fields", "data"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .mount(&mock)
+        .await;
+    let listed = test_client(&mock.uri()).list_attachments(42).await?;
+    assert!(listed.iter().all(|a| a.data.is_none()));
+    Ok(listed.iter().map(|a| (a.id, a.bug_id)).collect())
+}
+
+#[tokio::test]
+async fn list_attachments_rest_reads_only_the_requested_bug() {
+    let own = record(1, Some(42));
+    let other = record(7, Some(7));
+    for (body, expected) in [
+        (serde_json::json!({"bugs": {"42": []}}), vec![]),
+        (
+            serde_json::json!({"bugs": {"7": [other], "42": [own], "99": []}}),
+            vec![(1, Some(42))],
+        ),
+        (
+            serde_json::json!({"bugs": {"42": [record(1, None)]}}),
+            vec![(1, None)],
+        ),
+        (
+            serde_json::json!({"bugs": {}, "attachments": [own]}),
+            vec![(1, Some(42))],
+        ),
+        (serde_json::json!({"bugs": {}, "attachments": []}), vec![]),
+        (
+            serde_json::json!({"attachments": [record(1, None)]}),
+            vec![(1, None)],
+        ),
+    ] {
+        assert_eq!(list_rest(body.clone()).await.unwrap(), expected, "{body}");
+    }
+}
+
+#[tokio::test]
+async fn list_attachments_rest_reports_a_missing_or_wrong_bug() {
+    let own = record(1, Some(42));
+    let other = record(7, Some(7));
+    for (body, exit) in [
+        (serde_json::json!({"bugs": {"7": [other]}}), 2),
+        (
+            serde_json::json!({"bugs": {"7": []}, "attachments": [own]}),
+            2,
+        ),
+        (serde_json::json!({"bugs": {}, "attachments": {}}), 2),
+        (serde_json::json!({"bugs": {}}), 2),
+        (serde_json::json!({"bugs": {"42": [own, other]}}), 10),
+        (serde_json::json!({"attachments": [other]}), 10),
+        (serde_json::json!({"bugs": {"42": [{"id": "x"}]}}), 8),
+        (serde_json::json!({"unrelated": true}), 8),
+    ] {
+        let error = list_rest(body.clone()).await.unwrap_err();
+        assert_eq!(error.exit_code(), exit, "{body}: {error}");
+        assert_eq!(error.is_permissive_bug_view_error(), exit == 2, "{body}");
+    }
+}
+
+fn xmlrpc_bugs_response(bugs: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\"?><methodResponse><params><param><value><struct>{bugs}\
+        </struct></value></param></params></methodResponse>"
+    )
+}
+
+#[tokio::test]
+async fn list_attachments_xmlrpc_reports_a_missing_or_wrong_bug() {
+    let empty_map =
+        xmlrpc_bugs_response("<member><name>bugs</name><value><struct></struct></value></member>");
+    let own = xmlrpc_attachments_response(&[7]);
+    let bug_42 = "<member><name>bug_id</name><value><int>42</int></value></member>";
+    for (body, expected) in [
+        (own.clone(), Ok(vec![Some(42)])),
+        (own.replace(bug_42, ""), Ok(vec![None])),
+        (xmlrpc_attachments_response(&[]), Ok(vec![])),
+        (empty_map, Err(2)),
+        (xmlrpc_bugs_response(""), Err(2)),
+        (own.replace("<name>42</name>", "<name>43</name>"), Err(2)),
+        (own.replace(bug_42, &bug_42.replace("42", "43")), Err(10)),
+    ] {
+        let mock = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/xmlrpc.cgi"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body.clone()))
+            .mount(&mock)
+            .await;
+        let listed = test_client_xmlrpc(&mock.uri())
+            .list_attachments(42)
+            .await
+            .map(|all| all.iter().map(|a| a.bug_id).collect::<Vec<_>>())
+            .map_err(|error| error.exit_code());
+        assert_eq!(listed, expected, "{body}");
+    }
+}
+
+/// `attachment download --bug` still reads through the unchecked call.
+#[tokio::test]
+async fn get_attachments_keeps_accepting_another_bugs_answer() {
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug/42/attachment"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({"bugs": {"7": [record(7, Some(7))]}})),
+        )
+        .mount(&mock)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(xmlrpc_bugs_response("")))
+        .mount(&mock)
+        .await;
+
+    let rest = test_client(&mock.uri()).get_attachments(42).await.unwrap();
+    assert_eq!(rest[0].bug_id, Some(7));
+    let xmlrpc = test_client_xmlrpc(&mock.uri());
+    assert!(xmlrpc.get_attachments(42).await.unwrap().is_empty());
+}
