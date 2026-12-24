@@ -129,13 +129,14 @@ async fn hybrid_xmlrpc_transport_error_falls_back_to_rest_for_attachment_list() 
         .respond_with(
             ResponseTemplate::new(200).set_body_json(rest_attachments_response_json(&[10, 11])),
         )
-        .expect(1)
+        .expect(2)
         .mount(&mock)
         .await;
 
     let client = test_client_hybrid(&mock.uri());
     let attachments = client.get_attachments(42).await.unwrap();
     assert_eq!(attachments.len(), 2);
+    assert_eq!(client.list_attachments(42).await.unwrap().len(), 2);
     assert_eq!(attachments[0].file_name.as_deref(), Some("rest-10.txt"));
     assert!(attachments
         .iter()
@@ -156,7 +157,7 @@ async fn hybrid_xmlrpc_fault_does_not_fall_back_to_rest_for_attachment_list() {
             ResponseTemplate::new(200)
                 .set_body_string(xmlrpc_fault_response(410, "You are not authorized")),
         )
-        .expect(1)
+        .expect(2)
         .mount(&mock)
         .await;
     Mock::given(method("GET"))
@@ -169,6 +170,10 @@ async fn hybrid_xmlrpc_fault_does_not_fall_back_to_rest_for_attachment_list() {
         .await;
 
     let client = test_client_hybrid(&mock.uri());
+    assert_eq!(
+        client.list_attachments(42).await.unwrap_err().exit_code(),
+        4
+    );
     let err = client.get_attachments(42).await.unwrap_err();
     assert!(
         matches!(&err, BzrError::Api { code, .. } if *code == 410),
@@ -1348,12 +1353,15 @@ async fn list_attachments_xmlrpc_reports_a_missing_or_wrong_bug() {
             .respond_with(ResponseTemplate::new(200).set_body_string(body.clone()))
             .mount(&mock)
             .await;
-        let listed = test_client_xmlrpc(&mock.uri())
-            .list_attachments(42)
-            .await
-            .map(|all| all.iter().map(|a| a.bug_id).collect::<Vec<_>>())
-            .map_err(|error| error.exit_code());
-        assert_eq!(listed, expected, "{body}");
+        // No REST answer is mounted, so a Hybrid read that used REST would exit 5.
+        for client in [test_client_xmlrpc, test_client_hybrid] {
+            let listed = client(&mock.uri())
+                .list_attachments(42)
+                .await
+                .map(|all| all.iter().map(|a| a.bug_id).collect::<Vec<_>>())
+                .map_err(|error| error.exit_code());
+            assert_eq!(listed, expected, "{body}");
+        }
     }
 }
 
