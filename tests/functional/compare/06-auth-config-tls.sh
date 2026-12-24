@@ -161,8 +161,9 @@ declare -F r11_bugzillarc_control >/dev/null || r11_bugzillarc_control() {
         '[fixture.invalid/rest]\nuser=substring\n' \
         >>"$COMPARE_EXCHANGE_DIR/r11-config.rc"
     chmod 600 "$COMPARE_EXCHANGE_DIR"/r11-*.rc
-    "$PYBZ_RUNTIME" exec -e R11_FIXTURE_OMIT_SYSTEM_RC="${R11_FIXTURE_OMIT_SYSTEM_RC:-0}" \
-        "$sidecar" python -c '
+    # Only container root can write /etc/bugzillarc.
+    "$PYBZ_RUNTIME" exec --user 0 \
+        -e R11_FIXTURE_OMIT_SYSTEM_RC="${R11_FIXTURE_OMIT_SYSTEM_RC:-0}" "$sidecar" python -c '
 import json
 import os
 import pathlib

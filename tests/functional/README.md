@@ -181,6 +181,13 @@ use their selected executable throughout, including the authentication controls.
 Stock and RHBZ comparison runners mount only the exchange at `/work`. Host bzr
 configuration stays in a separate private directory.
 
+The files that the sidecar writes to `/work` belong to the user who runs the comparison.
+Before it starts the sidecar, the runner lets a short container create one file there. If
+container root is mapped to you, as with rootless Podman and rootless Docker, the sidecar
+runs as root. If the file belongs to someone else, as with a Docker daemon that runs as
+root, the sidecar runs with your user and group ID. Docker with `userns-remap` is not
+supported.
+
 On macOS, keep Docker Desktop or the Podman machine running with `/tmp` shared. The
 first incompatible executable triggers a rebuild from a snapshot of the working
 sources: tracked and untracked, non-ignored files under `Makefile`,
