@@ -111,6 +111,32 @@ async fn get_bug_history_empty() {
 }
 
 #[tokio::test]
+async fn get_bug_history_checks_the_returned_identity() {
+    let mock = MockServer::start().await;
+    for (id, bugs) in [
+        (41, serde_json::json!([])),
+        (42, serde_json::json!([{"id": 7, "history": []}])),
+        (43, serde_json::json!([{"history": []}])),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("/rest/bug/{id}/history")))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "bugs": bugs })),
+            )
+            .mount(&mock)
+            .await;
+    }
+
+    let client = test_client(&mock.uri());
+    let missing = client.get_bug_history_since(41, None).await.unwrap_err();
+    assert_eq!(missing.exit_code(), 2, "{missing}");
+    let mismatched = client.get_bug_history_since(42, None).await.unwrap_err();
+    assert_eq!(mismatched.exit_code(), 10, "{mismatched}");
+    // No `id` cannot contradict the one bug the request named.
+    assert!(client.get_bug_history_since(43, None).await.is_ok());
+}
+
+#[tokio::test]
 async fn get_bug_history_with_attachment_id() {
     let mock = MockServer::start().await;
     Mock::given(method("GET"))
