@@ -36,6 +36,8 @@ once per bug, and `--comment-private` is a second request.
 - The key names match the attachment and comment keys of a compound `bug create` preview.
 - A preview of a pipe consumes it, and a preview does not detect a read error in the middle of
   a regular file.
+- A kernel pseudo-file that reports a false, non-zero size (sysfs reports 4096) previews with
+  that size.
 
 ## Considered & rejected
 

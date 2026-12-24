@@ -12,7 +12,7 @@ enveloped under `--json`, one bare record under `--output ndjson`, one line in a
 ```text
 Would upload 'trace.log' (120 bytes, text/plain) to bug #42
 Would upload 'fix.patch' (120 bytes, text/plain) to bugs #42, #43: private, patch, private comment, flag review?(a@b.c)
-Would update attachment #7: is_obsolete=true, summary="new"
+Would update attachment #7: summary="new", is_obsolete=true
 ```
 
 The upload line names each option that was given: `private`, `patch`, `comment` or
@@ -67,6 +67,7 @@ A comment is read as the upload reads it, so a preview consumes piped stdin.
      server refuses, or a caller without permission. The operator chose offline previews.
    - The file may change between the preview and the upload; nothing is kept.
    - A read error past the start of a regular file appears only in the upload.
+   - A pseudo-file with a false, non-zero metadata size (sysfs) previews with that size.
    - A pipe is consumed, and an endless source does not finish in either mode.
    - Output shows a private comment's text to the person who typed it.
 4. **Covered elsewhere** — JSON input for updates: #1378; `skills install`: #1465; the compound

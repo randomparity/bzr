@@ -116,7 +116,8 @@ Verification:
 1. CLI guide: a preview paragraph and example per command, two schema-table rows, and
    attachments in the `--dry-run` row. Help text: one paragraph and one example per command.
 2. Skills: drop the attachment gap from the failure modes, the attachment note and the triage
-   skill; add both commands to the preview table and the mutation surface.
+   skill; add both commands to the preview table, the stdin warning, the frontmatter and the
+   mutation surface, and to the `--dry-run` list and attachment entries of `bzr-reference`.
 3. `make skills-test`, `make lint`; commit `docs(cli): describe attachment previews`.
 
 This plan is removed in the last commit before review.
