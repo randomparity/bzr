@@ -113,8 +113,8 @@ from `bzr --json schema` first. No new schema is published: `multi-bug-view` and
 keep describing `--json`, a bug line follows `bug`, and a failure line follows the items of `failed`
 in `multi-bug-view`.
 
-For these four commands an NDJSON line is then no longer the `--json` `data` payload. The
-implementing change therefore also updates the advice on pinned automation in `docs/bzr-cli.md` and
+For the four reads (not `skills install`) an NDJSON line is then no longer the `--json` `data`
+payload. The implementing change therefore also updates the advice on pinned automation in `docs/bzr-cli.md` and
 the `bzr-reference` skill.
 
 Related work:
@@ -122,11 +122,12 @@ Related work:
 - **#1445 (ADR 0255) and #1446 (ADR 0256).** `bug history` and `attachment list` with several IDs
   already print flat records with `bug_id`, and stay as they are. Their skipped bugs appear only
   on stderr. One bug gives any number of records there, so a line cannot stand for a bug.
-- **#1376 (#1466 to #1468).** Template and query lists select fields inside each entry. `name` is
-  not one of them: an NDJSON line keeps it whatever is selected, and an entry that lacks the
-  selected fields still prints its line. Invalid selections still exit 7 (ADR 0010).
-  `comment search-tags` gets no `--fields` or `--exclude-fields`, because a tag is a string and
-  has no fields; #1376 should drop it from its list.
+- **#1376 (#1466 to #1468).** None of this exists yet. #1468 will let template and query lists
+  select fields inside each entry. `name` will not be one of them: an NDJSON line will keep it
+  whatever is selected, and an entry that lacks the selected fields will still print its line.
+  Invalid selections will exit 7 (ADR 0010). `comment search-tags` will get no `--fields` or
+  `--exclude-fields`, because a tag is a string and has no fields; #1376 should drop it from its
+  list.
 - **ADR 0243** changes the exit code for all-unknown `bug view --fields` in the same major.
 
 ### Future acceptance tests
