@@ -10,11 +10,14 @@ live CLI. `drift-check.sh` compares only `commands.yml` with `bzr --help`, so
 ## Scope
 
 - Each `See` list names one page per direct subcommand of its group; the top
-  level names one per command group. Groups with subcommands but no list gain one.
+  level names one per command group. Groups declared
+  there with subcommands but no list gain one.
 - `--tls-pin-clear` prose names every flag in its `conflicts_with_all`.
 - `commands.md` writes each `commands.yml` command as a literal
-  `bzr [global flags] <group> <verb>`, and documents `--field`/`--field-json`.
-- `collect.py` and its test constant move to 4.0.12.
+  `bzr [global flags] <group> <verb>`, and documents `--field`/`--field-json`
+  on `bug create` and `bug update`.
+- `collect.py`, the test constant in `test_collect.py` and the fixture runner
+  move to 4.0.12.
 - `drift-check.sh` gains a second input, the reference (default: `commands.md`
   beside the manifest), and fails naming each manifest command it lacks. No
   ownership change: the existing drift script is extended.
@@ -25,14 +28,14 @@ Excluded: adding `collect.py` to the schema-version lockstep check (operator).
 
 - Actors and deployments: bzr users and agents reading help, man pages and the
   installed skill; CI and developers running `make skills-test`.
-- Invariants and assets at stake: documented invocations parse; the check never
-  passes while a manifest command is absent from the reference.
+- Invariants and assets at stake: documented invocations parse; with a binary
+  available, the check never passes while a manifest command is absent.
 - Accepted failure classes:
   - A literal mention in any context satisfies the check; it proves presence,
     not the quality of the text.
   - `See` lists stay hand-written and can drift again; verified once here.
   - Nested subcommands (`bug external-bug add`) are outside `commands.yml` depth.
-- Covered elsewhere: flag spelling in skills by `flag-drift-check.sh`.
+- Covered elsewhere: flag spelling in skills by `skills-flag-check.sh`.
 
 ## Success
 
@@ -54,5 +57,9 @@ Excluded: adding `collect.py` to the schema-version lockstep check (operator).
 - Schema version constant. Mode: task-test-not-applicable; a literal whose only
   reader compares the major component, so 4.0.0 and 4.0.12 behave alike and
   lockstep enforcement is excluded.
+- Flag text. Mode: task-test-not-applicable; prose, checked once against
+  `bug create`/`bug update` help.
 - `See` lists and TLS prose. Mode: task-test-not-applicable; doc comments with no
   executable consumer beyond rendering, compared once against generated man pages.
+
+`make functional-test` runs before the PR: help and skills ship in the binary.
