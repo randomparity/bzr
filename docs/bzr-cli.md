@@ -1835,9 +1835,10 @@ attachment has no ID yet, so `ids` is empty and `changes.bug_ids` lists every ta
 
 `flags` is present only with `--flag`; `comment` and `comment_private` only with a
 comment. The comment is read from the same source as in the upload, so a preview
-consumes piped stdin. A missing or unreadable file exits 6 as in the upload. The
-preview does not check that the bugs exist, or that the server accepts the file's size
-or type, the flags or your permissions.
+consumes piped stdin. A `FILE` that is a pipe is also consumed, because its bytes are
+counted. A missing or unreadable file exits 6 as in the upload. The preview does not
+check that the bugs exist, or that the server accepts the file's size or type, the
+flags or your permissions.
 
 ### `bzr attachment update`
 
