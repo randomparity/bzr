@@ -26,8 +26,10 @@ if [[ -n "$BUG1" ]]; then
 else test_skip "no BUG1"; fi
 
 # Run `comment add "$BUG1"` with a PTY on stdin; "$@" are env assignments.
+# _ADD_FLAGS holds extra global flags.
+_ADD_FLAGS=()
 _comment_add_at_tty() {
-    env "$@" python3 - "$BZR_BIN" "$BUG1" <<'PYTHON'
+    env "$@" python3 - "$BZR_BIN" "$BUG1" "${_ADD_FLAGS[@]}" <<'PYTHON'
 import os
 import subprocess
 import sys
@@ -35,7 +37,7 @@ import sys
 master, slave = os.openpty()
 try:
     os.umask(0o022)
-    command = [sys.argv[1], "--json", "comment", "add", sys.argv[2]]
+    command = [sys.argv[1], "--json", *sys.argv[3:], "comment", "add", sys.argv[2]]
     code = subprocess.run(command, stdin=slave, timeout=90).returncode
 finally:
     os.close(slave)
@@ -66,6 +68,29 @@ SH
     else
         test_fail "interactive comment add failed its editor permission check or submission"
     fi
+else test_skip "no BUG1"; fi
+
+test_begin "comment-add-dry-run-editor" "comment add --dry-run previews the editor text"
+if [[ -n "$BUG1" ]]; then
+    _DRY_EDITOR="$FUNC_CONFIG_DIR/dry-run-editor"
+    cat >"$_DRY_EDITOR" <<'SH'
+#!/bin/sh
+printf '%s\n' "Dry-run editor fixture" > "$1"
+SH
+    chmod 700 "$_DRY_EDITOR"
+    _ADD_FLAGS=(--dry-run)
+    if _comment_add_at_tty EDITOR="$_DRY_EDITOR" >"$FUNC_CONFIG_DIR/dry-run-preview" &&
+        jq -e '.data.changes.comment == "Dry-run editor fixture"' \
+            "$FUNC_CONFIG_DIR/dry-run-preview" >/dev/null; then
+        run_bzr comment list "$BUG1"
+        if assert_success && assert_stdout_not_contains "Dry-run editor fixture"; then
+            test_pass
+        fi
+    else
+        test_fail "editor text was not previewed"
+    fi
+    _ADD_FLAGS=()
+    unset _DRY_EDITOR
 else test_skip "no BUG1"; fi
 
 # A quoted program path with a space plus a quoted argument (ADR 0150).
@@ -419,6 +444,22 @@ if [[ -n "$BUG1" ]]; then
     fi
 else test_skip "no BUG1"; fi
 
+test_begin "comment-tag-dry-run-writes-nothing" "comment tag --dry-run leaves the tags unchanged"
+if [[ -n "$BUG1" ]] && [[ -n "${COMMENT_ID:-}" ]] && [[ "$COMMENT_ID" != "null" ]]; then
+    run_bzr --dry-run comment tag "$COMMENT_ID" --add previewed --remove important
+    if assert_success && assert_json '.ids[0]' "$COMMENT_ID" &&
+        assert_json '.changes.add[0]' previewed; then
+        run_bzr comment list "$BUG1"
+        if assert_success &&
+            jq -e --argjson id "$COMMENT_ID" 'any(.[]; .id == $id and .tags == ["important"])' \
+                "$BZR_STDOUT" >/dev/null; then
+            test_pass
+        else
+            test_fail "the preview changed the comment's tags"
+        fi
+    fi
+else test_skip "no BUG1 or comment ID"; fi
+
 test_begin "comment-tag-remove" "comment tag --remove"
 if [[ -n "${COMMENT_ID:-}" ]] && [[ "$COMMENT_ID" != "null" ]]; then
     run_bzr comment tag "$COMMENT_ID" --remove important
@@ -602,6 +643,19 @@ run_bzr comment add "$_CB" --body-file - <"$_CBF"
 if assert_success; then
     run_bzr comment list "$_CB"
     if assert_stdout_contains "body via stdin dash"; then test_pass; fi
+fi
+
+test_begin "comment-add-dry-run-posts-nothing" "comment add --dry-run previews file and stdin bodies"
+printf 'previewed body' >"$_CBF"
+run_bzr --dry-run comment add "$_CB" --body-file "$_CBF"
+if assert_success && assert_json '.changes.comment' "previewed body"; then
+    run_bzr --dry-run comment add "$_CB" --body-file - <"$_CBF"
+    if assert_success && assert_json '.changes.comment' "previewed body" &&
+        assert_json '.changes.bug_id' "$_CB"; then
+        run_bzr comment list "$_CB"
+        if assert_success && assert_stdout_contains "body via stdin dash" &&
+            assert_stdout_not_contains "previewed body"; then test_pass; fi
+    fi
 fi
 
 rm -f "$_CBF"

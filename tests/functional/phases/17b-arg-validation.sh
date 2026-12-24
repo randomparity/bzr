@@ -117,6 +117,7 @@ test_begin "dry-run-on-non-mutation-exit-7" "--dry-run on non-mutation (exit 7)"
 run_bzr --dry-run server info
 if assert_exit_code 7 &&
     assert_stderr_contains "bug external-bug" &&
+    assert_stderr_contains "comment add" &&
     assert_stderr_contains "component update"; then test_pass; fi
 
 test_begin "dry-run-help-lists-support" "dry-run help lists supported commands"
@@ -142,16 +143,15 @@ _preview_equals() {
     fi
 }
 
-_external_bug_preview_matches() {
-    local verb=$1 expected
-    expected=$(jq -cS . <<<"$2")
-    shift 2
-    run_bzr --server-url http://127.0.0.1:1 --dry-run bug external-bug "$verb" "$@"
+_offline_preview_matches() {
+    local expected
+    expected=$(jq -cS . <<<"$1")
+    shift
+    run_bzr --server-url http://127.0.0.1:1 --dry-run "$@"
     assert_success || return 1
     assert_raw_json 'keys | join(",")' "data,schema_version" || return 1
     _preview_equals "$expected" || return 1
-    run_bzr_raw --server-url http://127.0.0.1:1 --output ndjson --dry-run \
-        bug external-bug "$verb" "$@"
+    run_bzr_raw --server-url http://127.0.0.1:1 --output ndjson --dry-run "$@"
     assert_success || return 1
     assert_ndjson_line_count 1 || return 1
     assert_raw_json 'has("schema_version")' false || return 1
@@ -164,14 +164,64 @@ _head='{"resource":"external_bug","action":"dry-run","ids":[1],"changes":{"opera
 _target='"tracker_id":7,"external_id":"EXT-1"'
 _write="${_target},\"status\":\"NEW\",\"description\":\"  café \\\"ready\\\"  \"}}"
 _link=(1 --tracker 7 --external-id EXT-1)
-if _external_bug_preview_matches add "${_head}\"add\",${_write}" \
-    "${_link[@]}" --status NEW --description "$_text" &&
-    _external_bug_preview_matches update "${_head}\"update\",${_write}" \
-        "${_link[@]}" --status NEW --description "$_text" &&
-    _external_bug_preview_matches remove "${_head}\"remove\",${_target}}}" "${_link[@]}"; then
+if _offline_preview_matches "${_head}\"add\",${_write}" \
+    bug external-bug add "${_link[@]}" --status NEW --description "$_text" &&
+    _offline_preview_matches "${_head}\"update\",${_write}" \
+        bug external-bug update "${_link[@]}" --status NEW --description "$_text" &&
+    _offline_preview_matches "${_head}\"remove\",${_target}}}" \
+        bug external-bug remove "${_link[@]}"; then
     test_pass
 fi
 unset _text _head _target _write _link
+
+test_begin "dry-run-tag-changes-offline" "preview bug and comment tag changes without credentials"
+if _offline_preview_matches '{"resource":"bug","action":"dry-run","ids":[1],
+    "changes":{"add":["new one"],"remove":["old"]}}' \
+    bug tag 1 --add "new one" --remove old &&
+    _offline_preview_matches '{"resource":"comment","action":"dry-run","ids":[7],
+        "changes":{"remove":["spam"]}}' comment tag 7 --remove spam; then
+    test_pass
+fi
+
+test_begin "dry-run-comment-add-offline" "preview a private comment without credentials"
+if _offline_preview_matches '{"resource":"comment","action":"dry-run","ids":[],
+    "changes":{"bug_id":1,"comment":"café  \"ready\"","is_private":true}}' \
+    comment add 1 --body 'café  "ready"' --private; then
+    test_pass
+fi
+
+test_begin "dry-run-group-membership-offline" "preview membership changes without credentials"
+_head='{"resource":"group","action":"dry-run","ids":[],"changes":{"operation":'
+_who='"user":"nobody@test.bzr","group":"no such group"}}'
+if _offline_preview_matches "${_head}\"add\",${_who}" \
+    group add-user --group "no such group" --user nobody@test.bzr &&
+    _offline_preview_matches "${_head}\"remove\",${_who}" \
+        group remove-user --group "no such group" --user nobody@test.bzr; then
+    test_pass
+fi
+unset _head _who
+
+# Each command must fail with its own message, not the unsupported-command
+# refusal, which also exits 7.
+_offline_preview_rejects() {
+    local message=$1
+    shift
+    run_bzr --server-url http://127.0.0.1:1 --dry-run "$@"
+    assert_exit_code 7 && assert_stdout_empty && assert_stderr_contains "$message"
+}
+
+test_begin "dry-run-small-mutations-reject-invalid-input" "invalid input fails offline"
+if _offline_preview_rejects "no bug tag changes" bug tag 1 &&
+    _offline_preview_rejects "XML-RPC signed integer range" \
+        bug tag 9223372036854775808 --add new &&
+    _offline_preview_rejects "no comment tag changes" comment tag 7 &&
+    _offline_preview_rejects "empty comment" comment add 1 --body " " &&
+    _offline_preview_rejects "no comment body supplied" --no-input comment add 1 &&
+    _offline_preview_rejects "user identifier" group add-user --group g --user . &&
+    _offline_preview_rejects "user identifier" group remove-user --group g --user ""; then
+    test_pass
+fi
+unset -f _offline_preview_matches _offline_preview_rejects _preview_equals
 
 _FLAG_REQUESTEE_STATUS="requestee requires status '?'"
 

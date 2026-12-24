@@ -107,6 +107,13 @@ test_begin "group-add-user-empty-identifier" "group add-user rejects an empty us
 run_bzr group add-user --group functest-grp --user ""
 if assert_exit_code 7 && assert_stderr_contains "cannot be used in a REST path"; then test_pass; fi
 
+test_begin "group-add-user-dry-run" "group add-user --dry-run adds nobody"
+run_bzr --dry-run group add-user --group functest-grp --user "$NONMEMBER_EMAIL"
+if assert_success && assert_json '.changes.operation' add &&
+  assert_json '.changes.user' "$NONMEMBER_EMAIL" &&
+  assert_json '.changes.group' functest-grp &&
+  assert_user_group_membership "$NONMEMBER_EMAIL" functest-grp out; then test_pass; fi
+
 test_begin "group-add-user" "group add-user"
 run_bzr group add-user --group functest-grp --user testuser@test.bzr
 if assert_success; then test_pass; fi
@@ -221,6 +228,11 @@ unset _GR_PROXY_URL _GR_LIST_OK _GR_DETAIL_OK _GR_ANON_OK
 test_begin "group-remove-user-empty-identifier" "group remove-user rejects an empty user identifier"
 run_bzr group remove-user --group functest-grp --user ""
 if assert_exit_code 7 && assert_stderr_contains "cannot be used in a REST path"; then test_pass; fi
+
+test_begin "group-remove-user-dry-run" "group remove-user --dry-run removes nobody"
+run_bzr --dry-run group remove-user --group functest-grp --user testuser@test.bzr
+if assert_success && assert_json '.changes.operation' remove &&
+  assert_user_group_membership "testuser@test.bzr" functest-grp in; then test_pass; fi
 
 test_begin "group-remove-user" "group remove-user"
 run_bzr group remove-user --group functest-grp --user testuser@test.bzr
