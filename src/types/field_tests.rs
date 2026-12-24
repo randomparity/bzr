@@ -1,8 +1,38 @@
 #![expect(clippy::unwrap_used)]
 
 use super::{
-    FieldName, FieldNameSource, FieldValue, StatusTransition, FIELD_NAME_FIELDS, FIELD_VALUE_FIELDS,
+    history_field_key, FieldName, FieldNameSource, FieldValue, StatusTransition, FIELD_ALIASES,
+    FIELD_NAME_FIELDS, FIELD_VALUE_FIELDS,
 };
+
+#[test]
+fn history_field_key_joins_aliases_and_server_spellings() {
+    // (requested name, field_name as the server emits it)
+    for (requested, emitted) in [
+        ("BUG_STATUS", "status"),
+        ("status", "bug_status"),
+        ("bug_severity", "severity"),
+        ("severity", "bug_severity"),
+        ("Assignee", "assigned_to"),
+        ("group", "groups"),
+        ("bug_group", "groups"),
+        ("file_loc", "url"),
+        ("milestone", "target_milestone"),
+        (" CF_Release ", "cf_release"),
+        ("attachments.isobsolete", "attachments.isobsolete"),
+    ] {
+        assert_eq!(
+            history_field_key(requested),
+            history_field_key(emitted),
+            "{requested} should match {emitted}"
+        );
+    }
+    for (alias, api_name) in FIELD_ALIASES {
+        assert_eq!(history_field_key(alias), history_field_key(api_name));
+    }
+    assert_ne!(history_field_key("cf_status"), history_field_key("status"));
+    assert_ne!(history_field_key("priority"), history_field_key("severity"));
+}
 
 #[test]
 fn field_name_source_serializes_lowercase() {

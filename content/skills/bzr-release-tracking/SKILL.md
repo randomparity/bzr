@@ -46,20 +46,23 @@ branch point, the triage freeze, last week's review). `bug history <id>
 
 ```
 # Every target_milestone change on one bug: when, who, old -> new
-bzr bug history 12345 --json \
+bzr bug history 12345 --field target_milestone --json \
   | jq -r '.data[]
-      | select(.field == "target_milestone")
       | "\(.when)\t\(.who)\t\(.old_value // "-") -> \(.new_value // "-")"'
 
-# Only changes since the branch point
-bzr bug history 12345 --since 2026-08-01 --json \
-  | jq -r '.data[] | select(.field == "target_milestone") | "\(.who) moved it to \(.new_value)"'
+# Several bugs in one call, only changes since the branch point
+bzr bug history 12345 12346 12347 --field target_milestone \
+  --since 2026-08-01 --permissive --json \
+  | jq -r '.data[] | "#\(.bug_id): \(.who) moved it to \(.new_value)"'
 ```
 
 Each record carries `when`, `who`, `field`, `old_value`, `new_value`, and
 `comment_id` (best-effort correlation to the comment announcing the change;
-`null` when there is none). To sweep the whole milestone for drift, stream the
-bugs first (section 5's loop shape) and run the history filter per bug.
+`null` when there is none). With two or more IDs it also carries `bug_id`. To
+sweep the whole milestone for drift, list its bug IDs first, then pass them to one
+`bug history` call. For a single ID, drop `--permissive` (it exits 7) and label the
+records yourself, because they have no `bug_id`. Bugs that `--permissive` skipped are
+named only on stderr: report them as unread, not as unmoved.
 
 To see where a bug went instead of where it was, flip the negation:
 `--target-milestone \!9.0 --changed-since <baseline>` lists bugs that changed

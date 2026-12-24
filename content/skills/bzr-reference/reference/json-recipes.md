@@ -1,7 +1,7 @@
 # bzr --json + jq recipes
 
 All read paths support `--json`. Output is wrapped in a versioned envelope —
-`{"schema_version": "4.0.12", "data": <payload>}` — so read fields under `.data`.
+`{"schema_version": "4.0.13", "data": <payload>}` — so read fields under `.data`.
 Pipe to `jq`. (`--output ndjson` records stay bare; see below.)
 
 **Pipeline trap:** every recipe below is `bzr ... | jq ...`. `$?` after a
@@ -63,8 +63,12 @@ bzr bug adjacency 00123 release/2026 missing-alias --json \
   | jq '{requests: .data.requests, bugs: [.data.bugs[] | {id, blocks, depends_on}]}'
 
 # Who last touched the status field (history records are flattened, one per field)
-bzr bug history 12345 --json \
-  | jq -r '.data[] | select(.field=="status") | "\(.when) \(.who) \(.old_value)->\(.new_value)"'
+bzr bug history 12345 --field status --json \
+  | jq -r '.data[] | "\(.when) \(.who) \(.old_value)->\(.new_value)"'
+
+# The same across several bugs; only multi-ID records carry bug_id
+bzr bug history 12345 12346 --field status --json \
+  | jq -r '.data[] | "\(.bug_id) \(.when) \(.old_value)->\(.new_value)"'
 
 # What the server will let you do, before planning a mutation
 bzr server capabilities --json | jq '.data.status_transitions'

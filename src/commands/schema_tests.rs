@@ -28,8 +28,8 @@ use crate::output::resources::attachment::{
     UploadTarget,
 };
 use crate::output::resources::bug::{
-    BatchCreateResult, BatchFailure, BatchResult, BugViewFailure, CompoundCreateResult,
-    CompoundUpdateResult, CreateFailure, MultiBugViewResult, SubStepFailure,
+    BatchCreateResult, BatchFailure, BatchResult, BugHistoryRecord, BugViewFailure,
+    CompoundCreateResult, CompoundUpdateResult, CreateFailure, MultiBugViewResult, SubStepFailure,
 };
 use crate::output::resources::comment::{SearchResult, TagResult};
 use crate::output::resources::config::ConfigResult;
@@ -1136,7 +1136,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.12");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.13");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -1329,8 +1329,6 @@ fn comment_schema_rejects_non_string_tag() {
 
 #[test]
 fn history_record_conforms() {
-    // Maximal: comment_id populated so the closed-schema bijection exercises
-    // every declared property.
     let record = HistoryRecord {
         when: "2026-06-01T14:22:01Z".into(),
         who: "alice@example.com".into(),
@@ -1339,7 +1337,16 @@ fn history_record_conforms() {
         new_value: Some("ASSIGNED".into()),
         comment_id: Some(42),
     };
-    assert_conforms("history", &to_value(&record));
+    // Single-ID output carries no `bug_id`.
+    let single = to_value(&record);
+    assert!(single.get("bug_id").is_none());
+    assert!(schema_accepts("history", &single));
+    // Maximal: multi-ID attribution plus a comment_id, so the closed-schema
+    // bijection exercises every declared property.
+    assert_conforms(
+        "history",
+        &to_value(&BugHistoryRecord { bug_id: 7, record }),
+    );
 }
 
 #[test]
@@ -2068,7 +2075,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.12","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.13","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2092,7 +2099,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.12","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.13","data":[],"meta":meta})
             ),
             "{meta}"
         );

@@ -712,9 +712,9 @@ fn parse_bug_history() {
     let cli = Cli::try_parse_from(["bzr", "bug", "history", "42"]).unwrap();
     match cli.command {
         Commands::Bug {
-            action: BugAction::History(super::HistoryArgs { id, since }),
+            action: BugAction::History(super::HistoryArgs { ids, since, .. }),
         } => {
-            assert_eq!(id, 42);
+            assert_eq!(ids, [42]);
             assert!(since.is_none());
         }
         _ => panic!("expected Bug History"),

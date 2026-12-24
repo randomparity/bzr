@@ -25,8 +25,30 @@ fn parse_error_kind(args: &[&str]) -> ErrorKind {
 #[test]
 fn parse_history_id_only() {
     let history = history_args(&["bzr", "bug", "history", "12345"]);
-    assert_eq!(history.id, 12345);
+    assert_eq!(history.ids, [12345]);
     assert!(history.since.is_none());
+    assert!(history.fields.is_empty());
+    assert!(!history.permissive);
+}
+
+#[test]
+fn parse_history_several_ids_and_fields() {
+    let history = history_args(&[
+        "bzr",
+        "bug",
+        "history",
+        "9",
+        "7",
+        "9",
+        "--field",
+        "status",
+        "--field",
+        "cf_release",
+        "--permissive",
+    ]);
+    assert_eq!(history.ids, [9, 7, 9]);
+    assert_eq!(history.fields, ["status", "cf_release"]);
+    assert!(history.permissive);
 }
 
 #[test]
@@ -39,7 +61,7 @@ fn parse_history_with_since() {
         "--since",
         "2026-04-15T00:00:00Z",
     ]);
-    assert_eq!(history.id, 12345);
+    assert_eq!(history.ids, [12345]);
     assert_eq!(history.since.as_deref(), Some("2026-04-15T00:00:00Z"));
 }
 

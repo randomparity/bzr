@@ -167,14 +167,20 @@ queries or make local configuration changes.
 
 ## Supplement only requested evidence
 
-For an admitted root ID, use at most one history read and one links read, only
-when the selected check requires them:
+For the admitted root IDs, use at most one history call for the whole set and one
+links read per ID, only when the selected check requires them:
 
 ```
 bzr bug view "$id" --json --fields "$detail_fields"
-bzr bug history "$id" --since "$baseline" --json
+bzr bug history "$id" "$other_id" --field "$field" --since "$baseline" --permissive --json
 bzr bug links "$id" --relation depends_on --json
 ```
+
+Pass every admitted root ID to the history call and repeat `--field` for each
+operator-named transition field. Records from two or more IDs carry `bug_id`. For a
+single root ID, omit `--permissive` (it exits 7); its records have no `bug_id`. A bug
+that `--permissive` reports on stderr as skipped has a failed history read, so its
+check is unknown.
 
 Sort root IDs numerically. Record skipped IDs and the count when the cap is
 reached. Treat missing or unreadable dependency targets as unknown; only

@@ -76,6 +76,9 @@ pub(crate) async fn execute(
     if let BugAction::Adjacency(args) = action {
         adjacency::validate(args)?;
     }
+    if let BugAction::History(args) = action {
+        history::validate(args)?;
+    }
 
     // `--web` resolves the bug's URL from local config and opens (or prints)
     // it — no auth, no network, no field selection. Short-circuit before any

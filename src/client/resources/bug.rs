@@ -52,6 +52,8 @@ struct HistoryResponse {
 
 #[derive(Deserialize)]
 struct HistoryBugEntry {
+    #[serde(default)]
+    id: Option<u64>,
     history: Vec<HistoryEntry>,
 }
 
@@ -142,12 +144,20 @@ impl BugzillaClient {
         } else {
             self.get_json(&format!("bug/{bug_id}/history")).await?
         };
-        let history = data
-            .bugs
-            .into_iter()
-            .next()
-            .map_or_else(Vec::new, |b| b.history);
-        Ok(history)
+        // Callers label these changes with the requested ID, so another bug's row
+        // must not pass as this one's (ADR 0255).
+        let Some(row) = data.bugs.into_iter().next() else {
+            return Err(BzrError::NotFound {
+                resource: "bug",
+                id: bug_id.to_string(),
+            });
+        };
+        match row.id {
+            Some(id) if id != bug_id => Err(BzrError::DataIntegrity(format!(
+                "server returned history for bug {id} when bug {bug_id} was requested"
+            ))),
+            _ => Ok(row.history),
+        }
     }
 
     pub(crate) fn begin_bug_search(&self, params: &SearchParams) -> BugSearch<'_> {

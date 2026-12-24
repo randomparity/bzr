@@ -407,7 +407,7 @@ pub(crate) enum BugAction {
     /// Search bugs using Bugzilla quicksearch or by parsing a Bugzilla URL.
     #[command(long_about = search::LONG_ABOUT)]
     Search(SearchArgs),
-    /// Show the change history for a single bug.
+    /// Show the change history for one or more bugs.
     #[command(long_about = history::LONG_ABOUT)]
     History(HistoryArgs),
     /// Print a bug's relationship graph (related bugs across all link types).
