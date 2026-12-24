@@ -18,8 +18,8 @@ The attachment previews (#1464) will face the same question.
 - A preview is offline. It reads the body sources the real command reads, checks what the
   client checks before sending, and stops before it loads a server or a credential. It
   never predicts a server-side refusal.
-- `ids` holds existing records of the kind named by `resource`, and nothing else. A target
-  that is not such a record is a named key in `changes`.
+- In the previews below, `ids` holds existing records of the kind named by `resource`, and
+  nothing else. A target that is not such a record is a named key in `changes`.
 
   | Command | `resource` | `ids` | `changes` |
   |---|---|---|---|
@@ -36,6 +36,8 @@ The attachment previews (#1464) will face the same question.
 ## Consequences
 
 - `schemas/dry-run-result.json` already accepts these objects, so `SCHEMA_VERSION` stays.
+- Older name-keyed previews do not follow this rule: `product update` and `group update`
+  name their target only in the table line. They are unchanged.
 - `external_bug` keeps its bug ID in `ids`: it has no record ID of its own (ADR 0143).
 - With no usable credential, a real command given an invalid user or bug ID now exits 7
   instead of reporting the credential first.

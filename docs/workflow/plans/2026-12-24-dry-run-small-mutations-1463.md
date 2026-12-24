@@ -29,7 +29,7 @@ Spec: `docs/workflow/specs/2026-12-24-dry-run-small-mutations-1463-design.md`; c
 | `src/lib.rs`, `src/lib_tests.rs`, `src/commands/{comment,group,bug}/mod_tests.rs`, `src/commands/schema_tests.rs`, handler tests | comment example, inventory, schema, behavior |
 | `tests/integration.rs`, `tests/integration/small_mutation_previews.rs` | process tests for bodies and exit codes |
 | `tests/functional/phases/{07-groups,08-bugs,15-comments,17b-arg-validation}.sh` | live and credentialless coverage |
-| `src/cli/{mod,comment,group}.rs`, `src/cli/bug/tag.rs`, `docs/bzr-cli.md`, `README.md`, `content/skills/{bzr-dry-run-confirm,bzr-reference,bzr-triage-bug}/` | documentation |
+| `src/cli/{mod,comment,group}.rs`, `src/cli/bug/tag.rs`, `docs/bzr-cli.md`, `content/skills/{bzr-dry-run-confirm,bzr-reference,bzr-triage-bug}/` | documentation |
 
 ## Task 1: previews in the five handlers
 
@@ -48,7 +48,9 @@ Verification:
 
 - `Mode: focused-test` — exact `changes`, `ids` and table lines. Handler tests named `*_dry_run_*`.
   Red: the preview tries to connect and errors. Green: `make test-one T=dry_run`.
-- `Mode: focused-test` — invalid IDs and users exit 7 in both modes. Same files. Red: exit 0.
+- `Mode: focused-test` — invalid IDs and users give the input error in both modes, with no server
+  configured. Same files; assert the message or `error.field`, since the refusal also exits 7.
+  Red: the refusal message or a configuration error.
 - `Mode: focused-test` — capability, help and refusal lists. `lib_tests.rs`
   `dry_run_inventory_matches_dispatch_help_and_refusal`. Red: the five fixtures are refused.
 - `Mode: focused-test` — schema conformance. `schema_tests.rs` `small_mutation_previews_conform`.
@@ -104,7 +106,8 @@ Steps:
    `MembershipChanges<'a> { operation, user, group }`, and `preview_membership`. Each handler
    first calls `encode_rest_identifier(user, "user")?`.
 8. Update the example in the `ensure_dry_run_supported` comment in `src/lib.rs` to
-   `attachment upload`, which still refuses the flag.
+   `attachment upload`, which still refuses the flag, and retarget
+   `dispatch_rejects_dry_run_on_group_membership_mutation` to it.
 9. `make test-fast`, `make lint`; commit `feat(cli): preview comment, tag and membership changes`.
 
 Rollback: revert the commit; nothing is persisted.
@@ -116,7 +119,8 @@ Green: `make functional-test`.
 
 1. `17b`: extend the external-bug helper into one that takes the command words, and check the
    five previews in JSON and NDJSON against `http://127.0.0.1:1` with no credential; check exit 7
-   for an oversized bug ID, a `.` user, an empty body and `--no-input` with no body.
+   and the specific message for an oversized bug ID, a `.` user, an empty body and
+   `--no-input` with no body.
 2. `08`, `15`, `07`: run each preview against the live server, then read the bug tags, the comment
    list, the comment tags and the group members back to show that nothing changed. `15` also
    previews through a real `$EDITOR` at a pseudo-terminal.

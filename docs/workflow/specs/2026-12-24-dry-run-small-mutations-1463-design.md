@@ -53,7 +53,7 @@ pipe), then `$EDITOR` at a terminal. The editor supplies input, so it is not a c
 - `src/client/resources/bug.rs`: `BugzillaClient::validate_bug_tag_id`, over the existing
   `xmlrpc_id`, so commands stay behind the client boundary. No caller moves; the client keeps
   its own checks.
-- Documentation: CLI guide, help text, README, `bzr-dry-run-confirm`, `bzr-reference` and
+- Documentation: CLI guide, help text, `bzr-dry-run-confirm`, `bzr-reference` and
   `bzr-triage-bug` skills. No schema change.
 
 ## Failure model
@@ -79,7 +79,8 @@ No trust boundary is added: the preview serializes local arguments and local inp
    the same object.
 2. Each preview satisfies `schemas/dry-run-result.json`.
 3. Each preview exits 0 with an unreachable `--server-url` and no credential.
-4. Each row of the validation table gives the same exit code with and without `--dry-run`.
+4. Each row of the validation table gives the same error with and without `--dry-run`, before
+   any request.
 5. Stdin, file and editor bodies appear unchanged in `changes.comment`, and no comment is posted.
 6. `--help` and the refusal message list the five commands; the CLI guide and the skill say that
    server-side refusals are not predicted.
