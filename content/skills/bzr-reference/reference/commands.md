@@ -197,9 +197,12 @@ Operate on bugs.
     "comment_private"` means the attachment landed and only the privacy flip
     failed — do not retry it, Bugzilla has no attachment-delete call and a
     retry leaves a second, permanent attachment on the bug.
+  - `--dry-run` previews every target, the file name, size and MIME type offline,
+    without the file content.
 - `bzr attachment update <id> ...`
   - Boolean grammar: `--patch`/`--no-patch`, `--private`/`--no-private`,
     `--obsolete`/`--no-obsolete` (omit both forms to leave a property unchanged).
+  - `--dry-run` previews the request body offline.
 
 ## config
 - `bzr config import-bugzillarc [--path <file>]`

@@ -118,6 +118,7 @@ run_bzr --dry-run server info
 if assert_exit_code 7 &&
     assert_stderr_contains "bug external-bug" &&
     assert_stderr_contains "comment add" &&
+    assert_stderr_contains "attachment upload" &&
     assert_stderr_contains "component update"; then test_pass; fi
 
 test_begin "dry-run-help-lists-support" "dry-run help lists supported commands"
@@ -221,6 +222,64 @@ if _offline_preview_rejects "no bug tag changes" bug tag 1 &&
     _offline_preview_rejects "user identifier" group remove-user --group g --user ""; then
     test_pass
 fi
+
+_DRY_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/dry-attachments.XXXXXX")
+printf 'preview bytes' >"$_DRY_DIR/fix.patch"
+
+test_begin "dry-run-attachments-offline" "preview attachment changes without credentials"
+_head='{"resource":"attachment","action":"dry-run","ids":[],"changes":{"bug_ids":'
+_file='"file_name":"fix.patch","size":13'
+if _offline_preview_matches "${_head}[1],${_file},\"summary\":\"fix.patch\",
+    \"content_type\":\"text/x-diff\",\"is_private\":false,\"is_patch\":false}}" \
+    attachment upload 1 "$_DRY_DIR/fix.patch" &&
+    _offline_preview_matches "${_head}[1,2],${_file},\"summary\":\"Fix\",
+        \"content_type\":\"text/plain\",\"is_private\":true,\"is_patch\":true,
+        \"flags\":[{\"name\":\"review\",\"status\":\"?\",\"requestee\":\"a@test.bzr\"}],
+        \"comment\":\"see this\",\"comment_private\":true}}" \
+        attachment upload 1 2 "$_DRY_DIR/fix.patch" --summary Fix --private --patch \
+        --comment "see this" --comment-private --flag "review?(a@test.bzr)" &&
+    _offline_preview_matches '{"resource":"attachment","action":"dry-run","ids":[7],
+        "changes":{"summary":"new","is_obsolete":true}}' \
+        attachment update 7 --summary new --obsolete; then
+    test_pass
+fi
+unset _head _file
+
+test_begin "dry-run-attachment-upload-table" "table preview names every target and option"
+run_bzr_raw --output table --server-url http://127.0.0.1:1 --dry-run attachment upload 1 2 \
+    "$_DRY_DIR/fix.patch" --private --comment-file - <<<"private note"
+if assert_success && assert_stdout_contains \
+    "Would upload 'fix.patch' (13 bytes, text/x-diff) to bugs #1, #2: private, comment"; then
+    test_pass
+fi
+
+test_begin "dry-run-attachment-upload-no-acknowledgement" "a large preview needs no --yes"
+run_bzr --server-url http://127.0.0.1:1 --no-input attachment upload \
+    1 2 3 4 5 6 7 8 9 10 11 "$_DRY_DIR/fix.patch"
+if assert_exit_code 7 && assert_stderr_contains --yes; then
+    run_bzr --server-url http://127.0.0.1:1 --no-input --dry-run attachment upload \
+        1 2 3 4 5 6 7 8 9 10 11 "$_DRY_DIR/fix.patch"
+    if assert_success && assert_json '.changes.bug_ids | length' 11; then test_pass; fi
+fi
+
+test_begin "dry-run-attachments-reject-invalid-input" "invalid attachment input fails offline"
+if _offline_preview_rejects "more than once" attachment upload 1 1 "$_DRY_DIR/fix.patch" &&
+    _offline_preview_rejects "invalid flag" \
+        attachment upload 1 "$_DRY_DIR/fix.patch" --flag review &&
+    _offline_preview_rejects "--comment-private requires" \
+        attachment upload 1 "$_DRY_DIR/fix.patch" --comment-private &&
+    _offline_preview_rejects "could not be read" \
+        attachment upload 1 "$_DRY_DIR/fix.patch" --comment-file "$_DRY_DIR/missing" &&
+    _offline_preview_rejects "no attachment fields to update" attachment update 7; then
+    run_bzr --server-url http://127.0.0.1:1 --dry-run attachment upload 1 "$_DRY_DIR/missing"
+    if assert_exit_code 6 && assert_stdout_empty; then
+        run_bzr --server-url http://127.0.0.1:1 --dry-run attachment upload 1 "$_DRY_DIR"
+        if assert_exit_code 6 && assert_stdout_empty; then test_pass; fi
+    fi
+fi
+rm -f "$_DRY_DIR/fix.patch"
+rmdir "$_DRY_DIR"
+unset _DRY_DIR
 unset -f _offline_preview_matches _offline_preview_rejects _preview_equals
 
 _FLAG_REQUESTEE_STATUS="requestee requires status '?'"
@@ -245,8 +304,7 @@ if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then 
 
 test_begin "attachment-update-rejects-requestee" "attachment update rejects clear with requestee"
 # Phases run isolated, so no attachment ID is shared here. The flag check
-# precedes any request (attachment update has no --dry-run), so a bypass
-# would not exit 7 with the requestee message.
+# precedes any request, so a bypass would not exit 7 with the requestee message.
 run_bzr attachment update 1 --flag "bzr-attachment-reviewX($ADMIN_EMAIL)"
 if assert_exit_code 7 && assert_stderr_contains "$_FLAG_REQUESTEE_STATUS"; then test_pass; fi
 

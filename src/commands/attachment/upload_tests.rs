@@ -1422,3 +1422,174 @@ fn write_batch_upload_table_escapes_per_item_errors() {
         "no raw control may reach stderr: {err:?}"
     );
 }
+
+async fn preview(
+    upload: UploadArgs,
+    format: OutputFormat,
+    no_input: bool,
+) -> crate::error::Result<String> {
+    let (_tmp, config_path) = setup_empty_isolated_env();
+    let mut io = crate::test_helpers::CapturedIo::new();
+    crate::commands::attachment::execute(
+        &AttachmentAction::Upload(upload),
+        &crate::commands::runtime::invocation::CommandContext::new(None, format, None)
+            .with_config_path_override(Some(config_path))
+            .with_no_input(no_input)
+            .with_dry_run(true),
+        &mut io.writers(),
+    )
+    .await?;
+    assert_eq!(io.err_str(), "");
+    Ok(io.out_str().to_string())
+}
+
+fn preview_args(bug_ids: Vec<u64>, file: &std::path::Path) -> UploadArgs {
+    UploadArgs {
+        bug_ids,
+        file: file.to_string_lossy().into_owned(),
+        summary: None,
+        content_type: None,
+        private: false,
+        no_private: false,
+        patch: false,
+        no_patch: false,
+        comment: None,
+        comment_file: None,
+        comment_private: false,
+        flag: vec![],
+    }
+}
+
+fn preview_file(name: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let file = tmp.path().join(name);
+    std::fs::write(&file, "FILE-CONTENT").unwrap();
+    (tmp, file)
+}
+
+#[tokio::test]
+async fn attachment_upload_dry_run_previews_the_defaults() {
+    let (_tmp, file) = preview_file("trace.log");
+
+    let out = preview(preview_args(vec![42], &file), OutputFormat::Json, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        crate::test_helpers::json_envelope_data(&out),
+        serde_json::json!({
+            "resource": "attachment",
+            "action": "dry-run",
+            "ids": [],
+            "changes": {
+                "bug_ids": [42],
+                "file_name": "trace.log",
+                "summary": "trace.log",
+                "content_type": "text/plain",
+                "size": 12,
+                "is_private": false,
+                "is_patch": false,
+            },
+        })
+    );
+    let out = preview(preview_args(vec![42], &file), OutputFormat::Table, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        out,
+        "Would upload 'trace.log' (12 bytes, text/plain) to bug #42\n"
+    );
+}
+
+#[tokio::test]
+async fn attachment_upload_dry_run_previews_every_option() {
+    let (_tmp, file) = preview_file("fix.bin");
+    let args = |comment_private| UploadArgs {
+        summary: Some("Fix".into()),
+        content_type: Some("text/x-diff".into()),
+        private: true,
+        patch: true,
+        comment: Some("see this".into()),
+        comment_private,
+        flag: vec!["review?(a@b.c)".into(), "ok+".into()],
+        ..preview_args(vec![43, 42], &file)
+    };
+
+    for (comment_private, comment) in [(false, "comment"), (true, "private comment")] {
+        let out = preview(args(comment_private), OutputFormat::Json, false)
+            .await
+            .unwrap();
+        assert_eq!(
+            crate::test_helpers::json_envelope_data(&out)["changes"],
+            serde_json::json!({
+                "bug_ids": [43, 42],
+                "file_name": "fix.bin",
+                "summary": "Fix",
+                "content_type": "text/x-diff",
+                "size": 12,
+                "is_private": true,
+                "is_patch": true,
+                "flags": [
+                    {"name": "review", "status": "?", "requestee": "a@b.c"},
+                    {"name": "ok", "status": "+"},
+                ],
+                "comment": "see this",
+                "comment_private": comment_private,
+            })
+        );
+        let out = preview(args(comment_private), OutputFormat::Table, false)
+            .await
+            .unwrap();
+        assert_eq!(
+            out,
+            format!(
+                "Would upload 'fix.bin' (12 bytes, text/x-diff) to bugs #43, #42: \
+                 private, patch, {comment}, flag review?(a@b.c), flag ok+\n"
+            )
+        );
+    }
+}
+
+#[tokio::test]
+async fn attachment_upload_dry_run_never_prints_the_file_content() {
+    use base64::Engine as _;
+    let (_tmp, file) = preview_file("trace.log");
+    let encoded = base64::engine::general_purpose::STANDARD.encode("FILE-CONTENT");
+    for format in [
+        OutputFormat::Json,
+        OutputFormat::Ndjson,
+        OutputFormat::Table,
+    ] {
+        let out = preview(preview_args(vec![42], &file), format, false)
+            .await
+            .unwrap();
+        assert!(
+            !out.contains("FILE-CONTENT") && !out.contains(&encoded),
+            "{out}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn attachment_upload_dry_run_needs_no_batch_acknowledgement() {
+    let (_tmp, file) = preview_file("trace.log");
+    let bugs: Vec<u64> = (1..=11).collect();
+    let out = preview(preview_args(bugs.clone(), &file), OutputFormat::Json, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        crate::test_helpers::json_envelope_data(&out)["changes"]["bug_ids"],
+        serde_json::json!(bugs)
+    );
+}
+
+#[tokio::test]
+async fn attachment_upload_dry_run_table_escapes_typed_text() {
+    let (_tmp, file) = preview_file("trace.log");
+    let args = UploadArgs {
+        content_type: Some("text/\u{1b}[31m".into()),
+        flag: vec!["re\u{7}view+".into()],
+        ..preview_args(vec![42], &file)
+    };
+    let out = preview(args, OutputFormat::Table, false).await.unwrap();
+    assert!(!out.contains('\u{1b}') && !out.contains('\u{7}'), "{out:?}");
+}

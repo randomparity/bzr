@@ -4464,6 +4464,8 @@ async fn validation_field_review_real_comment_file_sources() {
 #[path = "integration/bug_input_sources.rs"]
 mod bug_input_sources;
 
+#[path = "integration/attachment_previews.rs"]
+mod attachment_previews;
 #[path = "integration/small_mutation_previews.rs"]
 mod small_mutation_previews;
 

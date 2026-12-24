@@ -210,3 +210,58 @@ async fn attachment_update_invalid_flag_fails_before_connect() {
         "local flag parse error should win over config lookup, got: {err}"
     );
 }
+
+#[tokio::test]
+async fn attachment_update_dry_run_previews_the_request_body() {
+    let (_tmp, config_path) = setup_empty_isolated_env();
+    let action = AttachmentAction::Update(AttachmentUpdateArgs {
+        id: 7,
+        summary: Some("new \u{1b}[31m".into()),
+        file_name: Some("b.txt".into()),
+        content_type: Some("text/plain".into()),
+        obsolete: true,
+        no_obsolete: false,
+        patch: false,
+        no_patch: true,
+        private: true,
+        no_private: false,
+        flag: vec!["review+".into()],
+    });
+    let run = async |format| {
+        let mut io = crate::test_helpers::CapturedIo::new();
+        crate::commands::attachment::execute(
+            &action,
+            &crate::commands::runtime::invocation::CommandContext::new(None, format, None)
+                .with_config_path_override(Some(config_path.clone()))
+                .with_dry_run(true),
+            &mut io.writers(),
+        )
+        .await
+        .unwrap();
+        io.out_str().to_string()
+    };
+
+    assert_eq!(
+        crate::test_helpers::json_envelope_data(&run(OutputFormat::Json).await),
+        serde_json::json!({
+            "resource": "attachment",
+            "action": "dry-run",
+            "ids": [7],
+            "changes": {
+                "summary": "new \u{1b}[31m",
+                "file_name": "b.txt",
+                "content_type": "text/plain",
+                "is_obsolete": true,
+                "is_patch": false,
+                "is_private": true,
+                "flags": [{"name": "review", "status": "+"}],
+            },
+        })
+    );
+    assert_eq!(
+        run(OutputFormat::Table).await,
+        "Would update attachment #7: summary=\"new \\u001b[31m\", file_name=\"b.txt\", \
+         content_type=\"text/plain\", is_obsolete=true, is_patch=false, is_private=true, \
+         flags=[{\"name\":\"review\",\"status\":\"+\"}]\n"
+    );
+}

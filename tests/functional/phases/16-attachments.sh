@@ -409,6 +409,44 @@ if assert_success; then
     if assert_success && assert_json '.summary' "viewme"; then test_pass; fi
 fi
 
+# Save the attachments and comments of $_AB and the attachments of a second
+# bug in file $1, so a preview can be shown to change none of them.
+_attachment_state() {
+    run_bzr attachment list "$_AB" "$BUG1"
+    assert_success || return 1
+    cat "$BZR_STDOUT" >"$1"
+    run_bzr comment list "$_AB"
+    assert_success || return 1
+    cat "$BZR_STDOUT" >>"$1"
+}
+
+test_begin "attachment-dry-run-writes-nothing" "attachment previews leave the server unchanged"
+if [[ -n "$BUG1" ]] && [[ -n "${_AID:-}" ]]; then
+    _BEFORE="$FUNC_CONFIG_DIR/attachments-before"
+    if _attachment_state "$_BEFORE"; then
+        run_bzr --dry-run attachment upload "$_AB" "$BUG1" "$_AF" --summary "previewed" --private \
+            --patch --comment "previewed comment" --comment-private --flag "bzr-attachment-review?"
+        if assert_success && assert_json '.changes.bug_ids | join(",")' "$_AB,$BUG1" &&
+            assert_json '.changes.size' 16 && assert_json '.changes.content_type' text/plain &&
+            assert_stdout_not_contains "attachment bytes"; then
+            run_bzr --dry-run attachment update "$_AID" --summary "previewed" --obsolete
+            if assert_success && assert_json '.ids[0]' "$_AID" &&
+                assert_json '.changes.is_obsolete' true; then
+                if _attachment_state "$_BEFORE.new"; then
+                    if cmp -s "$_BEFORE" "$_BEFORE.new"; then
+                        test_pass
+                    else
+                        test_fail "a preview changed the attachments or comments"
+                    fi
+                fi
+            fi
+        fi
+    fi
+    rm -f "$_BEFORE" "$_BEFORE.new"
+    unset _BEFORE
+else test_skip "no BUG1 or no attachment id"; fi
+unset -f _attachment_state
+
 test_begin "attachment-update-file-name-round-trips" "attachment update --file-name round-trips"
 if [[ -n "${_AID:-}" ]]; then
     run_bzr attachment update "$_AID" --file-name "renamed-att.bin"

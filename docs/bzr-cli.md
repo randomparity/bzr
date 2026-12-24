@@ -53,7 +53,7 @@ For installation and quick start, see [README.md](../README.md).
 | `--timeout <SECS>` | Per-request timeout in seconds (default 30). Takes precedence over `BZR_TIMEOUT`. The 10s connect timeout is unaffected. |
 | `--retry <N>` | For cloneable requests in the shared REST and XML-RPC retry loop, retry transient failures up to N times with exponential backoff honoring `Retry-After`. HTTP 429/5xx responses and read timeouts are retried only for safe reads — REST GET/HEAD and the XML-RPC read methods `Bug.get`, `Bug.search`, `Bug.comments`, `Bug.attachments`, `Group.get`, and `Bugzilla.extensions` — because a write may already have been applied. Connect failures may retry any request; a later redirect/auth hop failure does not prove the original write was never received. Default 0 (disabled); max 10. The final response keeps its usual error type and details. |
 | `--progress <FORMAT>` | Emit structured progress events on stderr for long operations. `ndjson` streams newline-delimited JSON (`page`/`batch`/`done`, and `error` on failure) during `bug list`/`search --paginate`, `query run --paginate`, and `bug create`/`update --from-json` array form. stdout is unaffected; Without the flag no progress events are emitted; truncated NDJSON results still emit their automatic result notice. Only `ndjson` is supported. Intended for non-verbose runs, since `-v` log lines interleave on the same stream. |
-| `--dry-run` | Preview a supported mutation without writing. Resolves and validates the request without calling the write API. JSON output includes `"action":"dry-run"` and command-specific preview details. Exits 0 on a valid request; that does not predict whether the server will accept it, because permissions and the existence of the bug, comment, user or group are not checked. See `bzr --help` for the complete list of supported commands, including the `bug external-bug` subcommands. On any other command it exits 7. `bug clone` still reads the source bug to build the preview. |
+| `--dry-run` | Preview a supported mutation without writing. Resolves and validates the request without calling the write API. JSON output includes `"action":"dry-run"` and command-specific preview details. Exits 0 on a valid request; that does not predict whether the server will accept it, because permissions and the existence of the bug, comment, attachment, user or group are not checked. See `bzr --help` for the complete list of supported commands, including the `bug external-bug` subcommands. On any other command it exits 7. `bug clone` still reads the source bug to build the preview. |
 | `--no-input` | Disable prompts, editor launches and ambient stdin reads. Missing input exits 7 with explicit source flags; intentional `-` selectors and secret stdin flags still read stdin. Command-backed credentials are refused; use an environment-backed key. No implicit TLS trust or pin updates; `config set-server --tls-pin-now` exits 7. Pin/issuer refusals exit 13, other verification errors remain original. |
 | `-y, --yes` | Skip the confirmation prompt for a large batch mutation. A `bug update`/`resolve`/`close`/`reopen` or `attachment upload` targeting more than 10 bugs prompts for confirmation at an interactive terminal; `--yes` bypasses it. With `--no-input`, more than 10 targets require `--yes` regardless of terminal status, including JSON batch create; supported dry runs need no acknowledgement. Without `--no-input`, piped batch runs retain their automatic bypass. `config migrate-to-keyring` always requires `--yes` or `-y`, in any global-flag placement. |
 | `-v, --verbose` | Increase log verbosity (`-v`=info, `-vv`=debug, `-vvv`=trace; `RUST_LOG` overrides) |
@@ -1771,6 +1771,7 @@ printf '%s\n' "Generated test log" | bzr attachment upload 12345 logs.txt --comm
 bzr attachment upload 12345 patch.diff --comment "sensitive context" --comment-private
 bzr attachment upload 12345 fix.patch --patch
 bzr attachment upload 12345 67890 24680 patch.diff --summary "Backport"
+bzr --dry-run attachment upload 12345 67890 24680 patch.diff
 ```
 
 | Option | Required | Description |
@@ -1819,6 +1820,26 @@ all-numeric argument list the last token is always taken as the file, so
 `bzr attachment upload 12345 67890` means bug `12345` and a file named `67890`,
 not two bugs with a missing file.
 
+**Preview:** `--dry-run` checks the file and the options and reports the upload
+without connecting or reading credentials. It needs no confirmation or `--yes`,
+whatever the number of bugs. The file's content is neither loaded nor printed. The
+attachment has no ID yet, so `ids` is empty and `changes.bug_ids` lists every target:
+
+```json
+{"resource": "attachment", "action": "dry-run", "ids": [],
+ "changes": {"bug_ids": [12345, 67890], "file_name": "fix.patch", "summary": "Backport",
+             "content_type": "text/plain", "size": 2048, "is_private": false, "is_patch": true,
+             "flags": [{"name": "review", "status": "?"}],
+             "comment": "see #6789", "comment_private": true}}
+```
+
+`flags` is present only with `--flag`; `comment` and `comment_private` only with a
+comment. The comment is read from the same source as in the upload, so a preview
+consumes piped stdin. A `FILE` that is a pipe is also consumed, because its bytes are
+counted. A missing or unreadable file exits 6 as in the upload. The preview does not
+check that the bugs exist, or that the server accepts the file's size or type, the
+flags or your permissions.
+
 ### `bzr attachment update`
 
 Update metadata on an existing attachment.
@@ -1828,6 +1849,16 @@ bzr attachment update 67890 --summary "Updated patch"
 bzr attachment update 67890 --obsolete
 bzr attachment update 67890 --no-private
 bzr attachment update 67890 --flag "review+"
+bzr --dry-run attachment update 67890 --obsolete
+```
+
+`--dry-run` previews the change without connecting or reading credentials. It does
+not check that the attachment exists. `changes` is the request body, with only the
+requested fields:
+
+```json
+{"resource": "attachment", "action": "dry-run", "ids": [67890],
+ "changes": {"is_obsolete": true}}
 ```
 
 Each boolean property is a `--x` / `--no-x` pair: pass `--x` to set it true,
@@ -3327,6 +3358,8 @@ schema for the operation and input shape.
 | `bug tag` with `--dry-run` | `dry-run-result` | Bug ID in `ids` |
 | `comment tag` with `--dry-run` | `dry-run-result` | Comment ID in `ids` |
 | `comment add` with `--dry-run` | `dry-run-result` | `changes.bug_id`; empty `ids` |
+| `attachment upload` with `--dry-run` | `dry-run-result` | `changes.bug_ids`; empty `ids` |
+| `attachment update` with `--dry-run` | `dry-run-result` | Attachment ID in `ids` |
 | `group add-user`, `group remove-user` with `--dry-run` | `dry-run-result` | `changes.user` and `changes.group`; empty `ids` |
 | `component update` | `component-update-result` | `product` and `component` |
 | `component update --dry-run` | `component-update-dry-run-result` | `product` and `component` |

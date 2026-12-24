@@ -18,8 +18,8 @@ pub(crate) fn capabilities(action: &AttachmentAction) -> CommandCapabilities {
         AttachmentAction::List { .. }
         | AttachmentAction::View { .. }
         | AttachmentAction::Download { .. } => CommandCapabilities::anonymous(),
-        AttachmentAction::Upload(_) => CommandCapabilities::authenticated("attachment upload"),
-        AttachmentAction::Update(_) => CommandCapabilities::authenticated("attachment update"),
+        AttachmentAction::Upload(_) => CommandCapabilities::ATTACHMENT_UPLOAD,
+        AttachmentAction::Update(_) => CommandCapabilities::ATTACHMENT_UPDATE,
     }
 }
 
