@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::cli::{AgentTarget, InstallArgs, SkillsAction, SkillsListArgs};
 use crate::commands::runtime::invocation::CommandContext;
 use crate::error::{BzrError, Result};
+use crate::output::escape_terminal_controls;
 use crate::output::resources::skills::{
     write_skills_install, write_skills_install_preview, write_skills_list, SkillsDestinationResult,
     SkillsInstallPreview, SkillsInstallResult,
@@ -254,7 +255,7 @@ fn preview_install(
     };
     write_skills_install_preview(&preview, ctx.format(), w.table_width(), w.out);
     for warning in outcome.warnings {
-        let _ = writeln!(w.err, "{warning}");
+        let _ = writeln!(w.err, "{}", escape_terminal_controls(&warning));
     }
     outcome.refusal.map_or(Ok(()), Err)
 }
