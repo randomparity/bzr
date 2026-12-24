@@ -36,8 +36,9 @@ line in a CI file is one run attempt with its jobs and steps; durations are whol
 seconds, or null when GitHub reported no complete interval.
 [ADR 0270](../adr/0270-ci-timing-history.md) records the contract.
 
-The workflow stops with an error when a stored line is invalid. To repair the
-branch, revert the commit that added the line.
+An invalid stored line stops its own series and fails the workflow; the other
+series is still recorded. To repair the branch, delete the line in a new commit
+on `ci-metrics`.
 
 If only the publishing job is re-run after a newer publication, its push is
 rejected. Re-run the whole workflow instead.
