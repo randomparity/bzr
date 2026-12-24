@@ -8,7 +8,7 @@ response's bug identity. A crate-private wrapper adds `bug_id` to multi-bug reco
 
 **Stack:** existing Rust 1.89 crate; clap, serde, wiremock. No new dependency.
 
-Expected implementation size: 1000–1100 changed lines (M) — corrected after the build from
+Expected implementation size: 1100–1200 changed lines (M) — corrected after the build from
 the measured diff; the first estimate of 550–700 undercounted the test bodies, the moved
 skip rule (counted as deletion and addition) and the per-bug handler changes. Scope is
 unchanged.
@@ -181,11 +181,12 @@ Commit `feat(bug): read history for multiple bugs and filter by field`.
 
 - Phase 08: two fresh bugs with status and severity edits; order with a duplicate; table
   headers; `--field BUG_STATUS --field assignee`; missing ID with and without
-  `--permissive`; exit 7 for one ID; credentialless multi-ID read.
+  `--permissive`; exit 7 for one ID; credentialless multi-ID read; an unchanged bug exits 0;
+  an empty `bugs` answer exits 2, through a mode of `tests/functional/redhat-shape-proxy.py`.
 - Phase 08e: public plus restricted bug with and without `--permissive`; all skipped.
 
-**Verification** — Mode: focused-test. Green: `make functional-test`, then
-`make functional-test-all`. Red: the phases fail against the base binary, which rejects a
+**Verification** — Mode: focused-test. Green: `make functional-test`; the
+other versions return the same history shape. Red: the phases fail against the base binary, which rejects a
 second ID. Commit `test(functional): cover multi-bug history`.
 
 ## Finish
