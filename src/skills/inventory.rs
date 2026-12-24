@@ -115,7 +115,16 @@ pub(crate) fn inventory_for(
                 .into(),
         ));
     }
+    // The root is the user's choice, so links in it are resolved, as install does. Any other
+    // root keeps its path, so resolving cannot turn a mapped Windows drive into a share path. A
+    // link that cannot be resolved is inspected as given.
+    let resolved = match Reader::open(root) {
+        Err(error) if reader::is_unsafe(&error) => root.canonicalize().ok(),
+        _ => None,
+    };
+    let resolved = resolved.unwrap_or_else(|| root.to_path_buf());
     let destinations = installer::destinations_for(agent, scope, home)?;
+    let inspected = installer::destinations_for(agent, &InstallScope::Project(resolved), None)?;
     let mut records = inventory()?;
     for record in &mut records {
         let prefix = format!("{}/", record.name);
@@ -127,12 +136,12 @@ pub(crate) fn inventory_for(
                     .map(|path| (path, file.bytes))
             })
             .collect();
-        for destination in &destinations {
+        for (destination, inspected) in destinations.iter().zip(&inspected) {
             let path = destination.path.join(&record.name);
             record.installations.push(InstallationRecord {
                 layout: destination.layout.into(),
                 path: path.display().to_string(),
-                status: inspect(&path, &record.name, &files)?,
+                status: inspect(&inspected.path.join(&record.name), &record.name, &files)?,
             });
         }
     }

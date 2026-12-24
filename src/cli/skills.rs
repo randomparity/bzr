@@ -46,7 +46,7 @@ pub(crate) struct SkillsListArgs {
         group = "list_scope"
     )]
     pub global: bool,
-    /// Inspect installations below this project without following links.
+    /// Inspect installations below this project; the path itself may be a link.
     #[arg(
         long,
         value_name = "PATH",
@@ -65,8 +65,9 @@ pub(crate) enum SkillsAction {
     /// Unscoped listing works offline without resolving installation roots.
     /// Inspection requires --agent and exactly one of --global or --project PATH.
     /// It reports installed, outdated, missing or foreign from actual content.
-    /// It never follows links or reparse points, writes or locks; concurrent
-    /// changes can yield a mixed observation.
+    /// The home or project path may be a link. Links and reparse points below it
+    /// are never followed. Inspection never writes or locks; concurrent changes
+    /// can yield a mixed observation.
     ///
     /// Examples:
     ///
