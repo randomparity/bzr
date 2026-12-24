@@ -257,7 +257,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── tag <COMMENT_ID> [--add <TAG>...] [--remove <TAG>...]
 │   └── search-tags <QUERY>
 ├── attachment
-│   ├── list <BUG_ID> [--fields <F>] [--exclude-fields <F>]
+│   ├── list <BUG_ID>... [--permissive] [--fields <F>] [--exclude-fields <F>]
 │   ├── view <ATTACHMENT_ID>
 │   ├── download <ATTACHMENT_ID> [--bug <ID>] [--ignore-obsolete] [-o|--out <FILE>] [--out-dir <DIR>]
 │   ├── upload <BUG_ID>... <FILE> [--summary <S>] [--content-type <MIME>] [--comment <BODY>]
@@ -1593,17 +1593,42 @@ bzr --json comment search-tags needs-info
 
 ### `bzr attachment list`
 
-List all attachments on a bug.
+List the attachments on one or more bugs.
 
 ```bash
 bzr attachment list 12345
+bzr attachment list 12345 12346 12347
+bzr attachment list 12345 12346 --permissive
 bzr --json attachment list 12345
 bzr --json attachment list 12345 --fields file_name,size   # metadata index only
 ```
 
-`--fields`/`--exclude-fields` select JSON keys for `--json`/`ndjson` output; see
-[Field Projection](#field-projection---fields----exclude-fields). `data` is never
-populated by `attachment list`, so `--fields data` yields empty objects.
+| Option | Required | Description |
+|--------|----------|-------------|
+| `<BUG_ID>...` | Yes | Bug ID(s), read one at a time in argument order. A repeated ID is printed again. |
+| `--permissive` | No | Multi-ID only: report missing or inaccessible bugs on stderr and exit 0 instead of aborting. With a single ID, exits 7. |
+| `--fields <F>` | No | Comma-separated JSON keys to keep (`--json`/`ndjson` only). On a multi-ID call `bug_id` is kept regardless, with a note on stderr. See [Field Projection](#field-projection---fields----exclude-fields). |
+| `--exclude-fields <F>` | No | Comma-separated JSON keys to drop (`--json`/`ndjson` only). Cannot drop `bug_id` on a multi-ID call. |
+
+`data` is never populated by `attachment list`, so `--fields data` yields empty
+objects for a single ID.
+
+With several IDs, table output puts a `Bug #N` header above each bug. `--json` and
+`--output ndjson` stay flat, and every record carries `bug_id`, filled in from the
+requested ID when the server omits it. A single-ID record shows what the server
+sent, so `bug_id` can be `null` there.
+
+With `--permissive`, each skipped bug gets one line on stderr, followed by a line
+such as `2 of 3 bugs could not be read`. The exit code is 0 even when every bug is
+skipped; stdout is then `data: []` under `--json`, `No attachments.` in table mode,
+and empty under `--output ndjson`. Skipped bugs do not appear on stdout.
+Authentication, transport, TLS and data-integrity failures always abort, and so
+does the first per-bug failure without `--permissive`.
+
+A bug that exists but has no attachments is a success. If the server's answer has
+no entry for a requested bug, the command exits 2 (`not_found`), for a single ID
+too; with several IDs, `--permissive` skips that bug instead. If the answer holds
+an attachment that belongs to another bug, the command exits 10.
 
 ### `bzr attachment view`
 

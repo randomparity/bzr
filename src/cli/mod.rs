@@ -463,7 +463,7 @@ pub(crate) enum Commands {
     ///
     /// Examples:
     ///
-    ///   bzr attachment list 12345
+    ///   bzr attachment list 12345 12346
     ///   bzr attachment download 9876 --out patch.diff
     ///   bzr attachment upload 12345 patch.diff --summary "Fix crash"
     ///

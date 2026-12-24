@@ -140,24 +140,54 @@ pub(crate) struct UpdateArgs {
 
 #[derive(Subcommand)]
 pub(crate) enum AttachmentAction {
-    /// List all attachments on a bug.
+    /// List the attachments on one or more bugs.
     ///
     /// Prints attachment ID, summary, file name, MIME type, size,
     /// creator, and creation date for every attachment on the given
-    /// bug. Use `--json` for a structured listing suitable for
+    /// bugs. Use `--json` for a structured listing suitable for
     /// scripting.
+    ///
+    /// Multi-ID: the bugs are read one at a time in argument order,
+    /// and a repeated ID is printed again. Table output separates
+    /// them with a `Bug #N` header. JSON output stays one flat array
+    /// whose records each carry `bug_id`. On a multi-ID call
+    /// `bug_id` is kept even when `--fields` or `--exclude-fields`
+    /// would drop it; a note goes to stderr when that happens.
+    ///
+    /// `--permissive` (multi-ID only) reports missing or
+    /// inaccessible bugs as one line each on stderr plus a count,
+    /// and exits 0. Without it the first such failure aborts.
+    /// Authentication, transport, TLS and data-integrity failures
+    /// always abort. Skipped bugs appear only on stderr, so check it
+    /// before treating an absent bug as one without attachments.
+    ///
+    /// A bug without attachments is a success. If the server's answer
+    /// has no entry for a requested bug the command exits 2, and if it
+    /// holds another bug's attachment it exits 10, for one ID too.
     ///
     /// Examples:
     ///
     ///   bzr attachment list 12345
+    ///   bzr attachment list 12345 12346 12347
+    ///   bzr attachment list 12345 12346 --permissive
     ///   bzr attachment list 12345 --json | jq -r '.data[].id'
+    ///   bzr attachment list 12345 12346 --json --fields id,summary
     ///
     /// See bzr-attachment-download(1) to fetch one and
     /// bzr-attachment-upload(1) to add a new attachment.
     #[command(verbatim_doc_comment)]
     List {
-        /// Bug ID
-        bug_id: u64,
+        /// Bug ID(s)
+        #[arg(required = true, num_args = 1..)]
+        bug_ids: Vec<u64>,
+        /// Continue past per-bug failures (multi-ID only).
+        ///
+        /// Missing or inaccessible bugs are reported one per line
+        /// on stderr and the command exits 0. Without this flag the
+        /// first per-bug failure aborts. Rejected with exit code 7
+        /// when only one bug ID is given.
+        #[arg(long)]
+        permissive: bool,
         #[command(flatten)]
         projection: crate::cli::ProjectionArgs,
     },

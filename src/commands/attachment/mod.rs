@@ -48,9 +48,11 @@ pub(crate) async fn execute(
     let format = ctx.format();
 
     match action {
-        AttachmentAction::List { bug_id, projection } => {
-            list::handle(ctx, *bug_id, format, projection, w).await?;
-        }
+        AttachmentAction::List {
+            bug_ids,
+            permissive,
+            projection,
+        } => list::handle((bug_ids, *permissive), projection, ctx, w).await?,
         AttachmentAction::View { attachment_id } => {
             view::handle(ctx, *attachment_id, format, w).await?;
         }

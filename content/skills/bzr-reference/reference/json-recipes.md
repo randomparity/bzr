@@ -33,6 +33,9 @@ bzr bug view 12345 --json | jq -r '.data.assigned_to, .data.status'
 # Attachment file names on a bug
 bzr attachment list 12345 --json | jq -r '.data[].file_name'
 
+# The same across several bugs in one call
+bzr attachment list 12345 12346 --json | jq -r '.data[] | "\(.bug_id) \(.file_name)"'
+
 # Component update input schema (RHBZ updates require an API key)
 bzr schema component-update-input
 # Targets may come from JSON or flags; repeated targets must agree.

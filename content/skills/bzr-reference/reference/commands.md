@@ -169,7 +169,12 @@ Operate on bugs.
 - `bzr comment search-tags <text>`
 
 ## attachment
-- `bzr attachment list 12345 [--json]`
+- `bzr attachment list 12345 [12346 ...] [--permissive] [--json]`
+  - Multi-ID JSON stays one flat array and every record carries `bug_id`, even when
+    `--fields` or `--exclude-fields` would drop it.
+  - `--permissive` is multi-ID only (exit 7 with one ID). Skipped bugs go to stderr
+    with a count and the exit code stays 0, so read stderr before treating a bug
+    with no records as having no attachments.
 - `bzr attachment view <id> [--json]`           # one attachment's metadata
 - `bzr attachment download 12345`
 - `bzr attachment download <id> --out - > attachment.bin`
