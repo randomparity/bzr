@@ -674,6 +674,34 @@ if [[ -n "$HISTORY_A" && -n "$HISTORY_B" ]]; then
     fi
 else test_fail "could not create the history bugs"; fi
 
+test_begin "bug-history-unchanged-bug-succeeds" "history of a bug without changes is a successful empty read"
+HISTORY_NEW=$(make_bug --product FuncTestProd --component Backend --op-sys All --platform All \
+    --summary "history unchanged" --description "Never changed")
+run_bzr bug history "$HISTORY_NEW"
+if assert_success && assert_json '.' '[]'; then
+    run_bzr_raw --output table bug history "$HISTORY_NEW" "$HISTORY_A"
+    if assert_success && assert_stdout_contains "No history for bug #$HISTORY_NEW\."; then
+        test_pass
+    fi
+fi
+
+# Stock Bugzilla faults on a missing bug, so the proxy supplies the answer that
+# has no row for the requested bug (ADR 0255).
+test_begin "bug-history-missing-row-exits-2" "bug history exits 2 when the server returns no record"
+export BZR_FUNC_REDHAT_MODE=empty-history-rows
+if redhat_shape_start "$BZ_PORT"; then
+    run_bzr --api rest --server-url "http://127.0.0.1:$REDHAT_SHAPE_PORT" bug history "$HISTORY_A"
+    if assert_exit_code 2 && assert_stderr_json '.error.type' "not_found" &&
+        assert_stdout_empty; then
+        run_bzr --api rest --server-url "http://127.0.0.1:$REDHAT_SHAPE_PORT" \
+            bug history "$HISTORY_A" "$HISTORY_B" --permissive
+        if assert_success && assert_json '.' '[]' &&
+            assert_stderr_contains "2 of 2 bugs could not be read"; then test_pass; fi
+    fi
+    redhat_shape_stop
+else test_fail "response-shape proxy did not become ready: $REDHAT_SHAPE_LOG"; fi
+unset BZR_FUNC_REDHAT_MODE
+
 test_begin "multi-bug-history-json-order-and-attribution" "multi-bug history keeps order, duplicates and bug_id"
 run_bzr bug history "$HISTORY_B" "$HISTORY_A" "$HISTORY_B" --field status
 if assert_success &&

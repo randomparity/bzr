@@ -542,6 +542,21 @@ def _run_cc_objects_hook(_method, path, body):
     return shaped, [("cc-objects", route, changed)]
 
 
+def _history_hook_matches(method, path, enabled_modes):
+    route = urllib.parse.urlsplit(path).path
+    return (
+        "empty-history-rows" in enabled_modes
+        and method == "GET"
+        and re.fullmatch(r"/rest/bug/[0-9]+/history", route) is not None
+    )
+
+
+def _run_history_hook(_method, path, _body):
+    """Answer without a row for the requested bug."""
+    route = urllib.parse.urlsplit(path).path
+    return b'{"bugs":[]}', [("empty-history-rows", route, 1)]
+
+
 def _run_user_group_hook(method, path, body):
     shaped, route, changed = shape_user_group_response(method, path, body)
     return shaped, [("user-group-shaped", route, changed)] if changed else []
@@ -563,6 +578,7 @@ REWRITE_HOOKS = (
     (_hook_matches(mode="saved-search"), _run_saved_search_hook),
     (_attachment_hook_matches, _run_attachment_hook),
     (_hook_matches(("/rest/bug",), method="GET", mode="cc-objects"), _run_cc_objects_hook),
+    (_history_hook_matches, _run_history_hook),
     (_hook_matches(), _run_metadata_hook),
     (_hook_matches(), _run_user_group_hook),
 )
@@ -733,6 +749,7 @@ def make_handler(backend_port):
     cc_objects_mode = os.environ.get("BZR_FUNC_REDHAT_MODE") == "cc-objects"
     bearer_auth_mode = os.environ.get("BZR_FUNC_REDHAT_MODE") == "bearer-auth"
     saved_search_mode = os.environ.get("BZR_FUNC_REDHAT_MODE") == "saved-search"
+    empty_history_mode = os.environ.get("BZR_FUNC_REDHAT_MODE") == "empty-history-rows"
 
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -822,6 +839,7 @@ def make_handler(backend_port):
                             ("attachment-comment", attachment_comment_mode),
                             ("cc-objects", cc_objects_mode),
                             ("saved-search", saved_search_mode),
+                            ("empty-history-rows", empty_history_mode),
                         ) if enabled},
                     )
                 except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -904,6 +922,17 @@ class ShapeTests(unittest.TestCase):
             "Backend", "Backend-redhat-secondary"
         ])
         self.assertEqual(evidence, [])
+
+    def test_empty_history_mode_drops_only_history_rows(self):
+        payload = b'{"bugs":[{"id":7,"history":[]}]}'
+        modes = {"empty-history-rows"}
+        for path, enabled, expected in (
+            ("/rest/bug/7/history", modes, b'{"bugs":[]}'),
+            ("/rest/bug/7/history", set(), payload),
+            ("/rest/bug/7", modes, payload),
+        ):
+            body, _ = apply_rewrite_hooks("GET", path, payload, enabled)
+            self.assertEqual(json.loads(body), json.loads(expected))
 
     def test_dispatcher_keeps_mode_hooks_disabled_by_default(self):
         payload = b'{"version":"5.0.6"}'

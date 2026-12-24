@@ -635,6 +635,22 @@ async fn permissive_history_skips_and_counts_unreadable_bugs() {
 }
 
 #[tokio::test]
+async fn single_history_separates_a_missing_row_from_an_unchanged_bug() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    let no_row = ResponseTemplate::new(200).set_body_json(json!({"bugs": []}));
+    mount(&mock, 7, no_row).await;
+    mount_history(&mock, 9, &[]).await;
+
+    for format in [OutputFormat::Table, OutputFormat::Json] {
+        let missing = run(history_args(&[7]), format, &config_path).await;
+        assert_eq!((missing.exit, missing.out.as_str()), (2, ""));
+        let unchanged = run(history_args(&[9]), format, &config_path).await;
+        assert_eq!(unchanged.exit, 0, "{}", unchanged.err);
+        assert!(!unchanged.out.is_empty());
+    }
+}
+
+#[tokio::test]
 async fn permissive_history_with_one_id_exits_7_before_any_request() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
     let args = HistoryArgs {
