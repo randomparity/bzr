@@ -40,6 +40,7 @@ EOF
 chmod +x "$WORK/bzr"
 
 # Reference naming every command path the manifest cases use.
+# shellcheck disable=SC2016  # literal Markdown backticks, nothing to expand
 FULL_REFERENCE='- `bzr bug list` / `bzr bug view` / `bzr bug 2fa` / `bzr bug invented`
 - `bzr schema` / `bzr 2fa` / `bzr invented`
 '
