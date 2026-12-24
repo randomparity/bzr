@@ -660,8 +660,10 @@ if [[ -n "$BUG1" ]]; then
 else test_skip "no BUG1"; fi
 
 # ── Several bugs and --field (issue #1445) ───────────────────────────
-HISTORY_A=$(make_bug --product FuncTestProd --component Backend --op-sys All --platform All --summary "history multi A")
-HISTORY_B=$(make_bug --product FuncTestProd --component Backend --op-sys All --platform All --summary "history multi B")
+HISTORY_A=$(make_bug --product FuncTestProd --component Backend --op-sys All --platform All \
+    --summary "history multi A" --description "Multi-bug history fixture")
+HISTORY_B=$(make_bug --product FuncTestProd --component Backend --op-sys All --platform All \
+    --summary "history multi B" --description "Multi-bug history fixture")
 
 test_begin "fixture-multi-bug-history" "fixture: two bugs with status and severity changes"
 if [[ -n "$HISTORY_A" && -n "$HISTORY_B" ]]; then
@@ -689,7 +691,7 @@ if assert_success && assert_ndjson_line_count 2; then
 fi
 
 test_begin "multi-bug-history-table-groups-by-bug" "multi-bug history table groups by bug"
-run_bzr_raw bug history "$HISTORY_A" "$HISTORY_B"
+run_bzr_raw --output table bug history "$HISTORY_A" "$HISTORY_B"
 if assert_success && assert_stdout_contains "Bug #$HISTORY_A" &&
     assert_stdout_contains "Bug #$HISTORY_B"; then test_pass; fi
 
