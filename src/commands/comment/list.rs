@@ -1,10 +1,8 @@
 use crate::commands::runtime::invocation::CommandContext;
-use crate::commands::runtime::shared::{validate_permissive, PermissiveReads};
+use crate::commands::runtime::shared::{list_per_bug, retain_bug_id, validate_permissive};
 use crate::error::Result;
-use crate::output::resources::comment::{write_comment_bug_header, write_comments};
+use crate::output::resources::comment::write_comments;
 use crate::output::writers::Writers;
-use crate::types::comment::Comment;
-use crate::types::OutputFormat;
 
 /// Arguments for `comment list`, bundled so the handler keeps one parameter per
 /// concern -- mirrors `add::AddArgs`.
@@ -34,58 +32,21 @@ pub(super) async fn handle(
         crate::types::comment::COMMENT_FIELDS,
         w.err,
     )?;
-    // The flat array is attributable only through each record's bug_id, and the
-    // projection would otherwise strip it -- `--fields id,creator` is the
-    // documented token-saving form. Retain it, and say so once.
-    if bug_ids.len() > 1 && projection.would_drop("bug_id") {
-        projection.retain_key("bug_id");
-        let _ = writeln!(
-            w.err,
-            "keeping bug_id; it is what attributes each comment to its bug"
-        );
-    }
+    retain_bug_id(&mut projection, bug_ids, "comment", w.err);
     let canonical_since = crate::validation::parse_optional_date(since, "--since")?;
     let client = crate::commands::runtime::shared::connect_and_configure(ctx).await?;
-
-    // Table output is written per bug so each thread carries a header; JSON and
-    // NDJSON accumulate so the payload stays one valid array.
-    let table = matches!(ctx.format(), OutputFormat::Table);
-    let mut collected: Vec<Comment> = Vec::new();
-    let mut wrote_any = false;
-    let mut reads = PermissiveReads::new(permissive);
-    for &bug_id in bug_ids {
-        let read = client
-            .get_comments_since(bug_id, canonical_since.as_deref())
-            .await;
-        let Some(fetched) = reads.accept(bug_id, read, w.err)? else {
-            continue;
-        };
-        if table {
-            if bug_ids.len() > 1 {
-                // Keyed on what has been written, not the loop index, so a bug
-                // skipped at index 0 leaves no stray leading blank line.
-                if wrote_any {
-                    let _ = writeln!(w.out);
-                }
-                write_comment_bug_header(bug_id, w.out);
-            }
-            write_comments(&fetched, ctx.format(), &projection, w.out);
-            wrote_any = true;
-        } else {
-            collected.extend(fetched);
-        }
-    }
-    if table {
-        if !wrote_any {
-            // Every bug failed under --permissive. One empty-slice call keeps
-            // the "No comments." contract a single ID has always had.
-            write_comments(&[], ctx.format(), &projection, w.out);
-        }
-    } else {
-        write_comments(&collected, ctx.format(), &projection, w.out);
-    }
-    reads.report(bug_ids.len(), w.err);
-    Ok(())
+    list_per_bug(
+        (bug_ids, permissive),
+        ctx.format(),
+        w,
+        async |bug_id| {
+            client
+                .get_comments_since(bug_id, canonical_since.as_deref())
+                .await
+        },
+        |comments, out| write_comments(comments, ctx.format(), &projection, out),
+    )
+    .await
 }
 
 #[cfg(test)]

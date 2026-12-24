@@ -418,8 +418,8 @@ bzr --output json bug search "memory leak" | jq '.data[].id'
 # Extract assignee from a bug
 bzr --output json bug view 12345 | jq -r '.data.assigned_to'
 
-# List attachment filenames
-bzr --output json attachment list 12345 | jq -r '.data[].file_name'
+# List attachment filenames across bugs
+bzr --output json attachment list 12345 12346 | jq -r '.data[] | "\(.bug_id) \(.file_name)"'
 
 # Get product component names
 bzr --output json product view Fedora | jq -r '.data.components[].name'

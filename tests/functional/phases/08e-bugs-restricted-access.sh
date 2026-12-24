@@ -234,6 +234,26 @@ if [[ -n "$RESTRICTED_BUG" && -n "${_RL_PUBLIC:-}" ]]; then
         assert_stdout_empty; then test_pass; fi
 else test_skip "no restricted bug"; fi
 
+test_begin "permissive-attachment-list-skips-restricted-bug" "multi-bug attachment list --permissive skips a restricted bug"
+if [[ -n "$RESTRICTED_BUG" && -n "${_RL_PUBLIC:-}" ]]; then
+    run_bzr_raw --json --server restricted attachment list "$_RL_PUBLIC" "$RESTRICTED_BUG" --permissive
+    if assert_success && assert_json '.' '[]' &&
+        assert_stderr_contains "bug $RESTRICTED_BUG: " &&
+        assert_stderr_contains "1 of 2 bugs could not be read"; then
+        # Every bug skipped is still a successful, empty read.
+        run_bzr_raw --json --server public attachment list "$RESTRICTED_BUG" "$RESTRICTED_BUG" --permissive
+        if assert_success && assert_json '.' '[]' &&
+            assert_stderr_contains "2 of 2 bugs could not be read"; then test_pass; fi
+    fi
+else test_skip "no restricted bug"; fi
+
+test_begin "strict-attachment-list-aborts-on-restricted-bug" "multi-bug attachment list without --permissive aborts on a restricted bug"
+if [[ -n "$RESTRICTED_BUG" && -n "${_RL_PUBLIC:-}" ]]; then
+    run_bzr_raw --json --server restricted attachment list "$_RL_PUBLIC" "$RESTRICTED_BUG"
+    if assert_exit_code 4 && assert_stderr_json '.error.api_code' "102" &&
+        assert_stdout_empty; then test_pass; fi
+else test_skip "no restricted bug"; fi
+
 test_begin "group-member-sees-the-restricted-bug" "group member sees the restricted bug"
 # The reporter's actual scenario, and the direction the suite could not
 # reach before: access granted purely by group membership, not by being the

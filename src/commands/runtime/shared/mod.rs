@@ -20,7 +20,7 @@ pub(crate) use field_catalogue::{
     accepted_bug_fields, connect_and_validate_bug_fields, validate_bug_fields,
 };
 pub(crate) use merge::{merge_set, merge_vec};
-pub(crate) use multi_bug::{validate_permissive, PermissiveReads};
+pub(crate) use multi_bug::{list_per_bug, retain_bug_id, validate_permissive, PermissiveReads};
 
 #[cfg(test)]
 #[path = "mod_tests.rs"]

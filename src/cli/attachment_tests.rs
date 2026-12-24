@@ -20,11 +20,26 @@ fn parse_error_kind(args: &[&str]) -> ErrorKind {
 }
 
 #[test]
-fn parse_attachment_list_binds_numeric_bug_id() {
-    match attachment_action(&["bzr", "attachment", "list", "12345"]) {
-        AttachmentAction::List { bug_id, .. } => assert_eq!(bug_id, 12345),
-        _ => panic!("expected List"),
+fn parse_attachment_list_binds_bug_ids_in_order() {
+    let one: &[&str] = &["bzr", "attachment", "list", "12345"];
+    let several: &[&str] = &["bzr", "attachment", "list", "9", "7", "9", "--permissive"];
+    for (args, ids, flag) in [(one, &[12345][..], false), (several, &[9, 7, 9][..], true)] {
+        match attachment_action(args) {
+            AttachmentAction::List {
+                bug_ids,
+                permissive,
+                ..
+            } => {
+                assert_eq!(bug_ids, ids);
+                assert_eq!(permissive, flag);
+            }
+            _ => panic!("expected List"),
+        }
     }
+    assert_eq!(
+        parse_error_kind(&["bzr", "attachment", "list"]),
+        ErrorKind::MissingRequiredArgument
+    );
 }
 
 #[test]

@@ -43,9 +43,11 @@
 1	diagnostic	src/client/auth/whoami.rs	probe_whoami	tracing :: warn ! (limit_bytes , \"whoami response body exceeds the response-body limit\")	reviewed exception: existing probe_whoami trace fields/captures; no new raw expression is authorized by this entry
 1	diagnostic	src/client/mod.rs	dispatch_xmlrpc_first	tracing :: info ! (op , error = % e , \"XML-RPC {op} failed, retrying via REST\")	reviewed exception: existing dispatch_xmlrpc_first trace fields/captures; no new raw expression is authorized by this entry
 1	diagnostic	src/client/mod.rs	new	tracing :: debug ! (base_url = safe_base_url (base_url) . as_str () , ? auth_method , % api_mode , \"created Bugzilla client\")	safe URL: existing sanitized URL helper; reviewed status and new context preserve output
+1	diagnostic	src/client/resources/attachment.rs	bug_not_found	BzrError :: NotFound { resource : \"bug\" , id : bug_id . to_string () , }	intentional output: missing attachment entry names only the requested integer bug ID; preserve public error contract
 1	diagnostic	src/client/resources/attachment.rs	download_attachment	BzrError :: DataIntegrity (format ! (\"attachment #{attachment_id} has no file_name\"))	reviewed exception: existing download_attachment parse/validation diagnostic; preserve output, new raw expressions require separate review
 1	diagnostic	src/client/resources/attachment.rs	extract_bugs_envelope	BzrError :: Deserialize (format ! (\"attachments `bugs` envelope: {e}\"))	reviewed exception: existing extract_bugs_envelope parse/validation diagnostic; preserve output, new raw expressions require separate review
 1	diagnostic	src/client/resources/attachment.rs	extract_flat_envelope	BzrError :: Deserialize (format ! (\"attachments flat envelope: {e}\"))	reviewed exception: existing extract_flat_envelope parse/validation diagnostic; preserve output, new raw expressions require separate review
+1	diagnostic	src/client/resources/attachment.rs	list_attachments	BzrError :: DataIntegrity (format ! (\"server returned an attachment of bug {id} when bug {bug_id} was requested\"))	intentional output: identity mismatch names only the returned and requested integer bug IDs; no response text
 1	diagnostic	src/client/resources/attachment.rs	select_attachment	BzrError :: Deserialize (format ! (\"attachment by-ID `attachments` array: {error}\"))	reviewed exception: existing select_attachment parse/validation diagnostic; preserve output, new raw expressions require separate review
 1	diagnostic	src/client/resources/attachment.rs	select_attachment	BzrError :: Deserialize (format ! (\"attachment by-ID `attachments` object entry: {error}\"))	reviewed exception: existing select_attachment parse/validation diagnostic; preserve output, new raw expressions require separate review
 1	diagnostic	src/client/resources/attachment.rs	select_attachment	BzrError :: Deserialize (format ! (\"attachment by-ID `attachments` object key {attachment_id} contains ID {}\" , attachment . id))	reviewed exception: existing select_attachment parse/validation diagnostic; preserve output, new raw expressions require separate review
@@ -188,9 +190,9 @@
 1	key	src/client/resources/attachment.rs	download_attachment	filename	non-key: downloaded filename/payload result pair; preserves intentional attachment output
 1	key	src/client/resources/attachment.rs	download_attachment_rest	attachment	non-key: metadata/payload result pair; not a request field
 1	key	src/client/resources/attachment.rs	get_attachment_metadata_rest	\"exclude_fields\"	public: exclude_fields is ordinary Bugzilla request/filter data, not an authentication field
-1	key	src/client/resources/attachment.rs	get_attachments_rest	\"attachments\"	non-key: response envelope selector passed to try_envelopes; never an outgoing request field
-1	key	src/client/resources/attachment.rs	get_attachments_rest	\"bugs\"	non-key: response envelope selector passed to try_envelopes; never an outgoing request field
-1	key	src/client/resources/attachment.rs	get_attachments_rest	\"exclude_fields\"	public: exclude_fields is ordinary Bugzilla request/filter data, not an authentication field
+1	key	src/client/resources/attachment.rs	extract_attachments	\"attachments\"	non-key: response envelope selector passed to try_envelopes; never an outgoing request field
+1	key	src/client/resources/attachment.rs	extract_attachments	\"bugs\"	non-key: response envelope selector passed to try_envelopes; never an outgoing request field
+1	key	src/client/resources/attachment.rs	get_attachments_value	\"exclude_fields\"	public: exclude_fields is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/bug.rs	get_bug	inc . as_deref ()	non-key: include/exclude projection context pair; emitted query names classified separately
 1	key	src/client/resources/bug.rs	get_bug_history_since	\"new_since\"	public: new_since is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/bug.rs	get_bug_links_nodes_rest	\"id\"	public: id is ordinary Bugzilla request/filter data, not an authentication field
@@ -259,8 +261,8 @@
 1	key	src/xmlrpc/resources/attachment.rs	download_attachment	attachment	non-key: metadata/payload result pair; not a request field
 1	key	src/xmlrpc/resources/attachment.rs	get_attachment_metadata	\"attachment_ids\" . into ()	public: attachment_ids is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/attachment.rs	get_attachment_metadata	\"exclude_fields\" . into ()	public: exclude_fields is ordinary Bugzilla request/filter data, not an authentication field
-1	key	src/xmlrpc/resources/attachment.rs	get_attachments	\"ids\" . into ()	public: ids is ordinary Bugzilla request/filter data, not an authentication field
-1	key	src/xmlrpc/resources/attachment.rs	get_attachments	\"include_fields\" . into ()	public: include_fields is ordinary Bugzilla request/filter data, not an authentication field
+1	key	src/xmlrpc/resources/attachment.rs	find_attachments	\"ids\" . into ()	public: ids is ordinary Bugzilla request/filter data, not an authentication field
+1	key	src/xmlrpc/resources/attachment.rs	find_attachments	\"include_fields\" . into ()	public: include_fields is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	add_external_bug	\"bug_ids\" . into ()	public: bug_ids is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	add_external_bug	\"ext_bz_bug_id\" . into ()	public: ext_bz_bug_id is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	add_external_bug	\"ext_description\" . into ()	public: ext_description is ordinary Bugzilla request/filter data, not an authentication field
@@ -327,7 +329,7 @@
 1	key-source	src/client/auth/whoami.rs	detect_whoami_auth	& [(AUTH_QUERY_PARAM , api_key)]	reviewed query source: detect_whoami_auth argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/request.rs	get_json_query	query	public dynamic: get_json_query consumes query; its uniform pair producers are independently classified
 1	key-source	src/client/resources/attachment.rs	get_attachment_metadata_rest	& [(\"exclude_fields\" , \"data\")]	reviewed query source: get_attachment_metadata_rest argument; visible pairs are classified separately, opaque pairs require explicit source review
-1	key-source	src/client/resources/attachment.rs	get_attachments_rest	& [(\"exclude_fields\" , \"data\")]	reviewed query source: get_attachments_rest argument; visible pairs are classified separately, opaque pairs require explicit source review
+1	key-source	src/client/resources/attachment.rs	get_attachments_value	& [(\"exclude_fields\" , \"data\")]	reviewed query source: get_attachments_value argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/bug.rs	get_bug_history_since	& [(\"new_since\" , since)]	reviewed query source: get_bug_history_since argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/bug.rs	get_bug_links_nodes_rest	& [(\"id\" , id)]	reviewed query source: get_bug_links_nodes_rest argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/bug.rs	get_bug_links_nodes_rest	& [(\"include_fields\" , LINKS_INCLUDE_FIELDS)]	reviewed query source: get_bug_links_nodes_rest argument; visible pairs are classified separately, opaque pairs require explicit source review

@@ -54,7 +54,8 @@ fn resolve_bool_flag_neither_is_none() {
 #[test]
 fn capabilities_are_anonymous_for_reads() {
     let list = capabilities(&AttachmentAction::List {
-        bug_id: 1,
+        bug_ids: vec![1],
+        permissive: false,
         projection: crate::cli::ProjectionArgs::default(),
     });
     assert!(!list.supports_dry_run());
