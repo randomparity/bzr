@@ -29,7 +29,7 @@ else test_skip "no BUG1"; fi
 # _ADD_FLAGS holds extra global flags.
 _ADD_FLAGS=()
 _comment_add_at_tty() {
-    env "$@" python3 - "$BZR_BIN" "$BUG1" "${_ADD_FLAGS[@]}" <<'PYTHON'
+    env "$@" python3 - "$BZR_BIN" "$BUG1" ${_ADD_FLAGS[@]+"${_ADD_FLAGS[@]}"} <<'PYTHON'
 import os
 import subprocess
 import sys
