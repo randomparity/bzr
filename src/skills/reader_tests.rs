@@ -82,7 +82,8 @@ fn reader_rejects_links_and_replacement() {
 fn reader_rejects_special_entries_without_reading() {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt as _;
-    let temp = tempfile::tempdir().unwrap();
+    // Unix socket address limits must not depend on the caller's TMPDIR length.
+    let temp = tempfile::tempdir_in("/tmp").unwrap();
     let root = temp.path().canonicalize().unwrap();
     let fifo = CString::new(root.join("fifo").as_os_str().as_bytes()).unwrap();
     // SAFETY: CString is NUL-terminated and lives through this local fixture call.
@@ -94,10 +95,6 @@ fn reader_rejects_special_entries_without_reading() {
         std::io::Error::last_os_error()
     );
     let socket_path = root.join("s");
-    assert!(
-        socket_path.as_os_str().as_bytes().len() < 104,
-        "socket fixture requires a shorter TMPDIR"
-    );
     let socket = std::os::unix::net::UnixListener::bind(socket_path).unwrap();
     let reader = Reader::open(&root).unwrap();
     for name in ["fifo", "s"] {
@@ -331,6 +328,26 @@ fn windows_reference_statuses(
         .iter()
         .map(|installation| installation.status)
         .collect()
+}
+
+#[cfg(windows)]
+#[test]
+fn reader_windows_parent_selectors_match_direct_inventory() {
+    use crate::output::resources::skills::InstallationStatus::Installed;
+    let temp = tempfile::tempdir().unwrap();
+    let canonical = temp.path().canonicalize().unwrap();
+    let printed = canonical.to_str().unwrap();
+    let root = std::path::PathBuf::from(printed.strip_prefix(r"\\?\").unwrap());
+    managed_windows_reference(&root);
+    fs::create_dir(root.join("nested")).unwrap();
+    let direct = windows_reference_statuses(&root);
+    assert_eq!(direct, [Installed, Installed]);
+    assert_eq!(windows_reference_statuses(&root.join(r"nested\..")), direct);
+    assert_eq!(windows_reference_statuses(&root.join(r"absent\..")), direct);
+    assert!(!root.join("absent").exists());
+    assert_eq!(windows_reference_statuses(&canonical), direct);
+    let volume = root.ancestors().last().unwrap();
+    assert!(Reader::open(volume).unwrap().metadata().unwrap().is_dir());
 }
 
 #[cfg(windows)]

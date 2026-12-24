@@ -3,8 +3,9 @@
 ## Problem and authority
 
 [#1444](https://github.com/randomparity/bzr/issues/1444) extends the bundled-only
-listing from #1443. Authority is the complete [frozen charter](https://github.com/randomparity/bzr/issues/1444#issuecomment-8007720690).
+listing from #1443. Authority is the complete [frozen charter](https://github.com/randomparity/bzr/issues/1444#issuecomment-8013628352).
 Root approved: “Approve read-only installed skill inspection and schema 4.0.12”.
+D272 approved: “Approve both path corrections and verification”.
 D231 also approved: “Include the existing inventory integration assertion”.
 D37/D38 define content-based statuses and foreign continuation; D244/D250 approve
 held Unix/Windows readers, no lock/write, and observational concurrency.
@@ -25,7 +26,11 @@ Add optional list arguments beside install: `--agent` requires exactly one of
 `--global` or `--project PATH`; either scope requires agent. An unscoped invocation
 resolves no filesystem root. Global resolves home only; relative project resolves
 current directory only; absolute project resolves neither. Do not canonicalize
-inspection roots: traverse their path components with held handles. Existing
+inspection roots: traverse their path components with held handles. On Windows,
+first use filesystem-free `std::path::absolute` normalization for ordinary paths;
+preserve drive/UNC roots and verbatim behavior. Unix traversal stays unchanged.
+Reject selected non-Unicode roots with input exit 7 before inspection so string
+paths identify the observed targets. Existing
 installer scope resolution and validation remain unchanged.
 
 ## Public contract

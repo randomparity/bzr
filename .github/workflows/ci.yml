@@ -266,12 +266,15 @@ jobs:
             "skills::reader::tests::reader_windows_missing_lookup_errors_are_specific",
             "skills::reader::tests::reader_windows_inventory_continues_after_reparse",
             "skills::reader::tests::reader_windows_managed_reparse_is_foreign",
+            "skills::reader::tests::reader_windows_parent_selectors_match_direct_inventory",
             "skills::reader::tests::reader_windows_rejects_reparse_and_replacement",
             "skills::reader::tests::reader_windows_held_root_ignores_in_place_reparse",
             "skills::reader::tests::reader_windows_rejects_malformed_directory_records",
             "skills::inventory::tests::installed_inventory_compares_names_bytes_and_not_provenance",
             "skills::inventory::tests::installed_inventory_windows_share_error_surfaces",
-            "skills::inventory::tests::installed_inventory_os_read_error_has_path_context"
+            "skills::inventory::tests::installed_inventory_os_read_error_has_path_context",
+            "skills::inventory::tests::installed_inventory_rejects_non_unicode_roots_before_inspection",
+            "commands::skills::tests::skills_list_windows_parent_project_matches_direct"
           )
           foreach ($test in $expected) {
             if ($listed -cnotcontains "${test}: test") {
@@ -279,6 +282,12 @@ jobs:
             }
           }
           $proofCases = @(
+            @{
+              Source = "src/skills/reader.rs"
+              Anchor = "let path = std::path::absolute(path)?;"
+              Replacement = "let path = path.to_path_buf();"
+              Test = "skills::reader::tests::reader_windows_parent_selectors_match_direct_inventory"
+            },
             @{
               Source = "src/skills/reader.rs"
               Anchor = "code == Some(ERROR_PATH_NOT_FOUND.cast_signed())"
@@ -323,6 +332,10 @@ jobs:
           cargo test --locked --features test-helpers --lib skills::reader --quiet -- --include-ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --features test-helpers --lib skills::inventory --quiet -- --include-ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --features test-helpers --lib `
+            commands::skills::tests::skills_list_windows_parent_project_matches_direct `
+            --quiet -- --exact --include-ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test native editor fixtures
         shell: pwsh

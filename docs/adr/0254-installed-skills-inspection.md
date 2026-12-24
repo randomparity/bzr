@@ -18,6 +18,10 @@ destination resolution and sentinel parsing through crate-local access. Add priv
 read-only platform readers: Unix held directories with relative open/enumeration;
 Windows RootDirectory-relative opens rejecting reparses and handle enumeration.
 Retain the inspected root from ownership validation through content comparison.
+Under D272, ordinary Windows parent paths are normalized with filesystem-free
+`std::path::absolute` before held traversal, preserving drive/UNC roots and verbatim
+behavior. Unix traversal is unchanged. Non-Unicode selected roots fail with input
+exit 7 rather than producing a lossy target string.
 
 Expose optional agent plus exactly one scope through `skills list`; add installation
 layout/path/status entries using installed/outdated/missing/foreign. Metadata

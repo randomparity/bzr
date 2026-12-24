@@ -3077,9 +3077,12 @@ names and bytes match are `installed`; managed differences are `outdated`; absen
 targets are `missing`; unverifiable ownership, links/reparse points or unsupported
 entries are `foreign`. Source version/commit differences alone are not drift.
 Listing continues past foreign entries and reports genuine filesystem errors.
-Inspection does not canonicalize roots or follow links/reparse points. It writes
-nothing, takes no lock and makes no atomic snapshot promise: concurrent changes
-can yield a mixed observation. It never reads Bugzilla configuration or credentials
+Inspection normalizes ordinary Windows parent paths lexically. This
+preserves drive/UNC roots and verbatim behavior, and leaves Unix traversal unchanged.
+Inspection does not canonicalize roots or follow links/reparse points.
+Selected roots that cannot be represented as Unicode fail with input exit code 7.
+Inspection writes nothing, takes no lock and makes no atomic snapshot promise:
+concurrent changes can yield a mixed observation. It never reads Bugzilla configuration or credentials
 or contacts a Bugzilla server. Listing never installs, repairs or removes skills.
 
 The digest hashes each skill's embedded files sorted by full relative path, including

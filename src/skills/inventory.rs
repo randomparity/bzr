@@ -98,6 +98,17 @@ pub(crate) fn inventory_for(
     home: Option<&Path>,
 ) -> Result<Vec<SkillRecord>> {
     let root = installer::selected_root(scope, home)?;
+    if root.to_str().is_none() {
+        #[expect(
+            clippy::unnecessary_debug_formatting,
+            reason = "escape non-Unicode input without displaying a different path"
+        )]
+        let message = format!(
+            "resolve skill-list inspection root {root:?}: path is not Unicode; \
+             use a Unicode home or project path"
+        );
+        return Err(BzrError::input(message));
+    }
     if !root.is_absolute() {
         return Err(BzrError::input(
             "skill-list inspection requires an absolute root; use an absolute home or project path"

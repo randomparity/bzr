@@ -5,6 +5,33 @@ use super::{embedded, inventory, records_from_payload, EmbeddedFile};
 const ENTRY: &[u8] = b"---\ndescription: Example\n---\n";
 
 #[test]
+fn installed_inventory_rejects_non_unicode_roots_before_inspection() {
+    use crate::cli::AgentTarget;
+    use crate::commands::skills::InstallScope;
+    #[cfg(unix)]
+    let leaf = {
+        use std::os::unix::ffi::OsStringExt as _;
+        std::ffi::OsString::from_vec(vec![b'r', 0xff])
+    };
+    #[cfg(windows)]
+    let leaf = {
+        use std::os::windows::ffi::OsStringExt as _;
+        std::ffi::OsString::from_wide(&[114, 0xd800])
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap().join(leaf);
+    for scope in [InstallScope::Project(root.clone()), InstallScope::Global] {
+        let error = super::inventory_for(AgentTarget::All, &scope, Some(&root)).unwrap_err();
+        assert_eq!(error.exit_code(), 7);
+        let message = error.to_string();
+        assert!(message.contains("skill-list inspection"));
+        assert!(message.contains("Unicode"));
+        assert!(message.contains("use a Unicode home or project path"));
+        assert!(!root.exists());
+    }
+}
+
+#[test]
 fn bundled_inventory_hash_matches_independent_framed_vector() {
     let records = records_from_payload(&[
         EmbeddedFile {

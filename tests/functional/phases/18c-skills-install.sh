@@ -212,6 +212,16 @@ if assert_success && assert_stderr_empty &&
     else test_fail "incomplete selectors were accepted"; fi
   else test_fail "missing inspection root was created or misreported"; fi
 else test_fail "global inspection did not use the isolated HOME"; fi
+test_begin "skills-list-non-unicode-root-exits-seven" "scoped list rejects unrepresentable roots"
+_SK_INVALID_ROOT="$_SK_INSPECT/"$'invalid-\xff'
+BZR_API_KEY='' run_bzr_raw skills list --agent codex --project "$_SK_INVALID_ROOT"
+if assert_exit_code 7 && assert_stderr_contains "Unicode" &&
+  [[ ! -e "$_SK_INVALID_ROOT" ]]; then
+  test_pass
+else
+  test_fail "non-Unicode inspection root was accepted or created"
+fi
+unset _SK_INVALID_ROOT
 unset _SK_INSPECT _SK_MATCHED
 unset -f _sk_inspection_snapshot
 

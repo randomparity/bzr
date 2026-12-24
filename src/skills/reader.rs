@@ -21,6 +21,10 @@ impl Reader {
                 "expected absolute path",
             ));
         }
+        #[cfg(windows)]
+        let path = std::path::absolute(path)?;
+        #[cfg(windows)]
+        let path = path.as_path();
         let mut anchor = PathBuf::new();
         for component in path.components() {
             match component {

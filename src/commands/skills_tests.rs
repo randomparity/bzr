@@ -639,6 +639,83 @@ fn skills_list_resolves_only_selected_root() {
     assert!(!root.join("missing-project").exists());
 }
 
+#[cfg(windows)]
+#[test]
+fn skills_list_windows_parent_project_matches_direct() {
+    use crate::cli::{SkillsAction, SkillsListArgs};
+    let temp = tempfile::tempdir().unwrap();
+    let canonical = temp.path().canonicalize().unwrap();
+    let root = PathBuf::from(canonical.to_str().unwrap().strip_prefix(r"\\?\").unwrap());
+    crate::skills::installer::install(crate::skills::installer::InstallRequest {
+        agent: AgentTarget::Codex,
+        scope: super::InstallScope::Project(root.clone()),
+        home: None,
+    })
+    .unwrap();
+    let nested = root.join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    let context =
+        crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None);
+    let list = |project: PathBuf, cwd: PathBuf| {
+        let args = SkillsListArgs {
+            agent: Some(AgentTarget::Codex),
+            global: false,
+            project: Some(project),
+        };
+        let mut io = crate::test_helpers::CapturedIo::new();
+        super::execute_with_resolvers(
+            &SkillsAction::List(args),
+            &context,
+            &mut io.writers(),
+            |_| panic!("listing must not install"),
+            (|| Ok(cwd), || panic!("project must not resolve home")),
+        )
+        .unwrap();
+        crate::test_helpers::json_envelope_data(io.out_str())
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| record["installations"][0]["status"].clone())
+            .collect::<Vec<_>>()
+    };
+    let direct = list(root.clone(), root.clone());
+    assert!(!direct.is_empty());
+    assert!(direct.iter().all(|status| status == "installed"));
+    assert_eq!(list(PathBuf::from(".."), nested), direct);
+}
+
+#[cfg(unix)]
+#[test]
+fn skills_list_rejects_non_unicode_current_directory() {
+    use crate::cli::{SkillsAction, SkillsListArgs};
+    use std::os::unix::ffi::OsStringExt as _;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join(std::ffi::OsString::from_vec(vec![0xff]));
+    let args = SkillsListArgs {
+        agent: Some(AgentTarget::Codex),
+        global: false,
+        project: Some(PathBuf::from(".")),
+    };
+    let context =
+        crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None);
+    let mut io = crate::test_helpers::CapturedIo::new();
+    let error = super::execute_with_resolvers(
+        &SkillsAction::List(args),
+        &context,
+        &mut io.writers(),
+        |_| panic!("listing must not install"),
+        (
+            || Ok(root.clone()),
+            || panic!("project must not resolve home"),
+        ),
+    )
+    .unwrap_err();
+    assert_eq!(error.exit_code(), 7);
+    assert!(error.to_string().contains("Unicode"));
+    assert!(io.out_str().is_empty());
+    assert!(!root.exists());
+}
+
 #[test]
 fn skills_list_input_errors_preserve_roots_and_context() {
     use crate::cli::{SkillsAction, SkillsListArgs};
