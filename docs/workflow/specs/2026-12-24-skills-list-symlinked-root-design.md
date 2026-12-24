@@ -21,10 +21,12 @@ extension: no caller migrates and no path becomes obsolete.
 - S1. For a linked project, a project below a linked parent and a linked home, each skill
   that `skills install` placed reports `installed`, under the selected path.
 - S2. A link below the root reports `foreign`, whether or not the root is a link.
-- S3. A missing root reports `missing`; a dangling or looping root link reports `foreign`.
-- S4. `docs/bzr-cli.md`, `README.md` and `skills list --help` say that the selected root is
-  resolved and that links below it are not followed. The embedded skills do not state the
-  old behavior and stay unchanged.
+- S3. A root that cannot be resolved keeps today's result: `missing` for an absent folder
+  with no link on its path; `foreign` for a dangling or looping link, or an absent folder
+  below a linked parent.
+- S4. `docs/bzr-cli.md`, `README.md`, `skills list --help` and the embedded
+  `bzr-reference/reference/commands.md` say that the selected root is resolved and that
+  links below it are not followed.
 
 Unit tests cover S1 to S3 on Unix and a junction root on Windows. Phase 18c covers S1 and S2
 with the real binary and without credentials.
@@ -35,9 +37,9 @@ with the real binary and without credentials.
    Windows, listing their own home or project folder.
 2. **Invariants and assets:** listing writes nothing; links below the root are not followed;
    the record schema does not change.
-3. **Accepted failure classes:** a root link swapped during a listing can yield a mixed
-   observation, as ADR 0254 already allows; a non-Unicode root fails with exit 7 even when
-   its target is Unicode; reported paths can differ from the resolved ones install prints.
+3. **Accepted failure classes:** a resolved path with an unreadable parent fails with a
+   filesystem error, as the same unlinked path does today; a non-Unicode root fails with
+   exit 7 even when its target is Unicode; reported paths can differ from the resolved ones install prints.
 4. **Covered elsewhere:** links below the root: ADR 0254. Install behavior: the operator.
 
 ### Threat model

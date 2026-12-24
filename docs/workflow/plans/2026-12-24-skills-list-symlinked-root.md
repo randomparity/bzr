@@ -11,14 +11,15 @@ Expected implementation size: 110–150 changed lines (S) — file map below, mo
 
 No new dependency, schema change or `SCHEMA_VERSION` bump. Links below the root are never
 followed. Unit tests stay in `_tests.rs` siblings. Guardrails: `make lint`, `make test`,
-`make functional-test`. Spec: `../specs/2026-12-24-skills-list-symlinked-root-design.md`.
+`make skills-test`, `make functional-test`. Spec: `../specs/2026-12-24-skills-list-symlinked-root-design.md`.
 
 ## Files
 
 - `src/skills/inventory.rs`: resolve the root in `inventory_for` (owner stays the same).
 - `src/skills/inventory_tests.rs`, `src/skills/reader_tests.rs`: Unix and Windows cases.
 - `tests/functional/phases/18c-skills-install.sh`: real-binary case.
-- `docs/bzr-cli.md`, `README.md`, `src/cli/skills.rs`: wording.
+- `docs/bzr-cli.md`, `README.md`, `src/cli/skills.rs`,
+  `content/skills/bzr-reference/reference/commands.md`: wording.
 
 ## Task 1: resolve the selected root
 
@@ -48,12 +49,12 @@ Steps:
    the link as home; each record is `Installed` with a path below the selected root. Case two
    replaces `.claude` with a link to a moved copy and lists through the real and the linked
    root (`Foreign`), then lists an absent root (`Missing`), a dangling and a looping link
-   (`Foreign`). Run the green command; expect case one to fail on `Foreign`.
+   and an absent folder below a link (`Foreign`). Run the green command; expect case one to fail on `Foreign`.
 2. In `inventory_for`, after the absolute check:
 
    ```rust
    // The root is the user's choice, so links in it are resolved, as install does. A root that
-   // cannot be resolved is inspected as given, and the reader reports why.
+   // cannot be resolved is inspected as given.
    let resolved = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
    let inspected = installer::destinations_for(agent, &InstallScope::Project(resolved), None)?;
    ```

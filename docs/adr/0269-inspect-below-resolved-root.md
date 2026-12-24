@@ -18,9 +18,9 @@ as `/home`, is a link.
   and starts the held no-follow traversal from the result.
 - Below the root nothing changes: links and reparse points are never followed and make a
   skill `foreign`.
-- When the root cannot be resolved, inspection uses the path as given. A missing root still
-  reports `missing`, a dangling or looping link still reports `foreign`, and other
-  filesystem errors still surface from the reader.
+- When the root cannot be resolved, inspection uses the path as given and today's result
+  stands: `foreign` if the reader meets a link on that path, otherwise `missing` or the
+  filesystem error. A missing folder below a linked parent therefore reports `foreign`.
 - Reported paths, and the absolute and Unicode checks, keep using the root as selected.
 
 ## Consequences
@@ -28,8 +28,9 @@ as `/home`, is a link.
 - Reported paths can differ from those `skills install` prints, which are resolved.
 - The user's choice of root now decides which links are trusted. A link swapped after
   resolution is not followed, because the reader still rejects links on the resolved path.
-- A linked root whose target cannot be read now yields a filesystem error, as the target's
-  own path does, instead of `foreign`.
+- The reader opens each directory on the resolved path for reading. When a linked root
+  resolves but the target or one of its parents is not readable, listing now fails with a
+  filesystem error, as it does for the target's own path, instead of `foreign`.
 
 ## Considered & rejected
 
