@@ -229,6 +229,7 @@ ci-shell-tools:
 
 check-shell: ## Lint shell scripts and run script self-tests
 	no_proxy=127.0.0.1 python3 tests/functional/redhat-shape-proxy.py --self-test
+	bash tools/ci-timing-history-tests.sh
 	bash tools/compare-sha256-tests.sh
 	bash tools/functional-build-tests.sh
 	bash tools/functional-fixture-temp-tests.sh

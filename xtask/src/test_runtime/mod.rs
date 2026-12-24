@@ -1,8 +1,8 @@
 mod collect;
-mod comparison;
+pub mod comparison;
 mod parse;
-mod record;
-mod report;
+pub mod record;
+pub mod report;
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -139,7 +139,7 @@ fn load_history(path: Option<&Path>) -> Result<Vec<Run>> {
         .map(Option::unwrap_or_default)
 }
 
-fn fresh_output(path: &Path) -> Result<File> {
+pub fn fresh_output(path: &Path) -> Result<File> {
     OpenOptions::new()
         .write(true)
         .create_new(true)

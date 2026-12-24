@@ -6,6 +6,7 @@ fixtures=$(mktemp -d)
 trap 'rm -r "$fixtures"' EXIT
 checker="$script_dir/check-workflow-toolchains.sh"
 reset_fixture() {
+  cp "$root/.github/workflows/ci-timing.yml" "$fixtures/ci-timing.yml"
   cp "$root/.github/workflows/functional-tests.yml" "$fixtures/functional-tests.yml"
   cp "$root/.github/workflows/release.yml" "$fixtures/release.yml"
 }
@@ -37,7 +38,7 @@ reject_mutation() {
 }
 reset_fixture
 bash "$checker" "$fixtures"
-for policy in 'functional-tests.yml 3' 'release.yml 4'; do
+for policy in 'ci-timing.yml 1' 'functional-tests.yml 3' 'release.yml 4'; do
   read -r file count <<<"$policy"
   for ((index = 1; index <= count; index++)); do
     reset_fixture
