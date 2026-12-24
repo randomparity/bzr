@@ -26,7 +26,7 @@ def main():
         sys.stderr.write(
             json.dumps(
                 {
-                    "schema_version": "4.0.0",
+                    "schema_version": "4.0.12",
                     "error": {
                         "type": "input",
                         "message": "fixture has no response for command",

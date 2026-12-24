@@ -1,12 +1,15 @@
 #!/bin/sh
 # Compare the manifest with top-level commands and direct verbs from bzr help.
-# Missing or extra command paths are errors in either direction.
-# Usage: drift-check.sh [MANIFEST]   env: BZR_BIN overrides the bzr binary path.
+# Missing or extra command paths are errors in either direction. Every manifest
+# command must also appear as "bzr [--flag [value]] <command>" in the reference.
+# Usage: drift-check.sh [MANIFEST [REFERENCE]]   env: BZR_BIN overrides the bzr
+# binary path. REFERENCE defaults to commands.md beside MANIFEST.
 set -efu
 
 # shellcheck disable=SC1007  # CDPATH= is a per-command env var, not an assignment
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 MANIFEST="${1:-$HERE/../../content/skills/bzr-reference/reference/commands.yml}"
+REFERENCE="${2:-$(dirname -- "$MANIFEST")/commands.md}"
 BZR="${BZR_BIN:-bzr}"
 
 if ! command -v "$BZR" >/dev/null 2>&1; then
@@ -45,10 +48,28 @@ inventory=$(
   done
 ) || exit 1
 
-BZR_HELP_INVENTORY=$inventory awk '
+if [ ! -f "$REFERENCE" ] || [ ! -r "$REFERENCE" ]; then
+  printf 'drift-check: ERROR cannot read reference %s\n' "$REFERENCE" >&2
+  exit 1
+fi
+
+BZR_HELP_INVENTORY=$inventory BZR_REFERENCE=$(cat -- "$REFERENCE") awk '
   BEGIN {
     count = split(ENVIRON["BZR_HELP_INVENTORY"], paths, "\n")
     for (i = 1; i <= count; i++) actual[paths[i]] = 1
+    lines = split(ENVIRON["BZR_REFERENCE"], reference, "\n")
+  }
+  function referenced(path,    pattern, i) {
+    pattern = path
+    gsub(/ /, " +", pattern)
+    pattern = "(^|[^[:alnum:]_-])bzr( +--[a-z-]+( +[^ -][^ ]*)?)* +" pattern "($|[^[:alnum:]-])"
+    for (i = 1; i <= lines; i++) if (reference[i] ~ pattern) return 1
+    return 0
+  }
+  function require(path) {
+    if (referenced(path)) return
+    printf "drift-check: ERROR manifest command \"%s\" missing from reference\n", path
+    failed = 1
   }
   function check(path) {
     documented[path] = 1
@@ -62,7 +83,11 @@ BZR_HELP_INVENTORY=$inventory awk '
     sub(/\r$/, "")
     sub(/:/, " ")
     check($1)
-    for (i = 2; i <= NF; i++) check($1 " " $i)
+    for (i = 2; i <= NF; i++) {
+      check($1 " " $i)
+      require($1 " " $i)
+    }
+    if (NF == 1) require($1)
     next
   }
   {

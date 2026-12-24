@@ -49,6 +49,11 @@ Operate on bugs.
   - `--comment-tag <tag>` (repeatable) tags the bug's first comment (the
     description); requires a description from any source, or it's exit 7.
   - `bzr bug create --from-json <path|->`   # one object = one bug; an array batches
+  - `--field <KEY=VALUE>` (repeatable, sent as a string) and `--field-json
+    <path|->` (object of names to JSON values, for multi-select, boolean and
+    numeric fields) set any field the server declares, including `cf_*`.
+    Unknown names, or a key given twice by these or a dedicated flag, exit 7.
+    `bzr field list` names the accepted fields.
 - `bzr bug clone 12345`
   - `--description-file <path|->` overrides from a UTF-8 file or stdin;
     conflicts with literal `--description` (whose `-` remains literal).
@@ -70,9 +75,15 @@ Operate on bugs.
     after the update (Bugzilla's `Bug.update` doesn't reliably honor tags
     inline) — do not retry with the same `--comment` text if only tagging
     fails, or the comment posts twice. `--minor-update` suppresses bugmail.
+  - `--field <KEY=VALUE>` / `--field-json <path|->` work as on `bug create`;
+    `--field key=` sends the empty string, which clears the field.
 - `bzr bug resolve 12345 [--as WONTFIX]` (sugar over `update`)
-- `bzr bug close 12345 [--status CLOSED]` / `reopen 12345 [--status REOPENED]`
-  (default to stock statuses VERIFIED / CONFIRMED) / `dup 12345 100`
+- `bzr bug close 12345 [--status CLOSED]` / `bzr bug reopen 12345 [--status REOPENED]`
+  (default to stock statuses VERIFIED / CONFIRMED) / `bzr bug dup 12345 100`
+- `bzr bug external-bug <add|update|remove> <id> ...`
+  - RHBZ ExternalBugs links over XML-RPC; run `--help` on a subcommand for its
+    flags. Requires an API key and a server that advertises the extension;
+    stock Bugzilla is refused before any write.
 - `bzr bug history 12345 [--since 2025-01-01]`
   - Under `--json`/`--output ndjson` this emits **flattened** records: one per
     changed field, with `when`/`who`/`field`/`old_value`/`new_value`/`comment_id`.
@@ -233,6 +244,8 @@ Operate on bugs.
 - `bzr user create ...` / `bzr user update ...`
 
 ## group
+- `bzr group list-users --group testers [--details] [--json]`
+- `bzr group view testers [--json]`     # name, description, active flag, ID
 - `bzr group add-user --group testers --user alice@example.com`
 - `bzr group remove-user ...` / `bzr group create ...` / `bzr group update ...`
 
