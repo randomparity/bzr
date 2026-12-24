@@ -70,7 +70,9 @@ Commit: `refactor(comment): share the per-bug list loop`.
 
 ## Task 2: Check attachment identity for lists
 
-Files: both `resources/attachment.rs` files, their tests, `tools/http-diagnostics/policy.tsv`.
+Files: both `resources/attachment.rs` files, their tests, `tools/http-diagnostics/policy.tsv`,
+and `src/commands/attachment/list.rs`, whose one-ID call becomes `list_attachments` here so the
+new method has a production caller and this commit is the single-ID fix.
 Produces: `BugzillaClient::list_attachments(&self, bug_id: u64) -> Result<Vec<Attachment>>`,
 `pub(crate)`. Consumes the existing `dispatch_xmlrpc_first`, `get_json_query`,
 `try_envelopes`, `lookup_bug_entry`.
