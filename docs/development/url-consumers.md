@@ -41,7 +41,7 @@ owns the embedded Python guard; #1436 owns Rust approvals and this reconciliatio
 | src/commands/auth.rs | Captured endpoint identity before storing auth state; shared by server_url. |
 | src/commands/runtime/shared/connection/detect.rs | Detection persists only into discovery matching the captured connection URL; shared by server_url. |
 | src/commands/runtime/shared/field_catalogue.rs and src/commands/bug/update/execute.rs | Consume endpoint-bound discovery; shared by server_url. |
-| src/commands/runtime/shared/capability.rs | Endpoint-bound persistence #1427; inline safe display uses HTTP safe_url with local trailing-slash trimming. |
+| src/commands/runtime/shared/capability.rs | Endpoint-bound persistence #1427; inline safe display uses HTTP safe_base_url (ADR0273) with local trailing-slash trimming. |
 | src/commands/runtime/shared/connection/tls_trust.rs | Shared parsed scheme and target hostname for existing trust decisions. |
 | src/commands/config/import_bugzillarc.rs | Imported URL parsing/host naming and exact-string existing-profile matching with specialized input rules; shared by server_url. |
 | src/commands/config/keyring.rs and migrate.rs | Retain raw profile URL reads from each command’s existing loaded or updated config; the result shows the URL without its login and with a mark for its query (ADR0272/0273). No endpoint comparison is introduced. |
