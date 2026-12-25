@@ -1206,7 +1206,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.16");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.17");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -2259,7 +2259,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.16","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.17","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2283,7 +2283,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.16","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.17","data":[],"meta":meta})
             ),
             "{meta}"
         );

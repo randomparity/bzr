@@ -1,7 +1,7 @@
 # 18-completion-schema
 # Sourced by run-tests.sh in order; assumes lib.sh helpers and the
 # orchestrator preamble (constants, shared globals, cleanup trap).
-# Reads: BUG1 and the test/public servers. Creates: none.
+# Reads: BUG1 and the test/public servers. Creates: two linked bugs.
 # shellcheck shell=bash
 # shellcheck disable=SC2016
 
@@ -71,6 +71,9 @@ if assert_success && assert_json_valid &&
     assert_schema_list_contains "query-list" &&
     assert_schema_list_contains "template" &&
     assert_schema_list_contains "template-list" &&
+    assert_schema_list_contains "bug-link" &&
+    assert_schema_list_contains "server-info" &&
+    assert_schema_list_contains "progress-event" &&
     assert_schema_list_contains "error"; then test_pass; fi
 
 test_begin "schema-bug-valid-draft-2020-12-schema" "schema bug (valid draft 2020-12 schema)"
@@ -318,15 +321,15 @@ test_begin "schema-typed-mutation-results" "typed result schemas require markers
 if _check_typed_mutation_schemas; then test_pass; fi
 unset -f _check_typed_mutation_schemas
 
-# ── Local read schemas (issue #1469), without a server or credentials ──
+# ── Live output against its schemas (issues #1469 and #1470) ──
 # The harness has no JSON Schema validator, so this covers the keywords that
-# these six documents use and fails on any other one.
-_LOCAL_SCHEMA_CHECK='
+# the schemas checked below use and fails on any other one.
+_SCHEMA_CHECK='
 def valid($schema; $root):
     . as $value
     | ($schema | keys - ["$defs", "$id", "$ref", "$schema", "additionalProperties", "allOf",
-        "const", "description", "enum", "if", "items", "maxItems", "minItems", "minimum",
-        "properties", "required", "then", "title", "type"]) as $other
+        "const", "description", "else", "enum", "if", "items", "maxItems", "maximum", "minItems",
+        "minimum", "oneOf", "properties", "required", "then", "title", "type"]) as $other
     | if $other != [] then error("unsupported keyword: \($other)") else . end
     | (if $schema | has("$ref")
         then valid($root["$defs"][$schema["$ref"] | ltrimstr("#/$defs/")]; $root) else true end)
@@ -335,8 +338,12 @@ def valid($schema; $root):
     and (($schema | has("const") | not) or $schema.const == $value)
     and ($schema.enum == null or ($schema.enum | index([$value])) != null)
     and all($schema.allOf[]?; . as $member | $value | valid($member; $root))
-    and (if $schema.if and valid($schema.if; $root) then valid($schema.then; $root) else true end)
-    and (type != "number" or . >= ($schema.minimum // .))
+    and ($schema.oneOf == null or
+        ([$schema.oneOf[] as $member | select(valid($member; $root))] | length) == 1)
+    and (if $schema.if == null then true
+        elif valid($schema.if; $root) then valid($schema.then // {}; $root)
+        else valid($schema.else // {}; $root) end)
+    and (type != "number" or (. >= ($schema.minimum // .) and . <= ($schema.maximum // .)))
     and (type != "array" or (length >= ($schema.minItems // 0)
         and length <= ($schema.maxItems // length)
         and all(.[]; valid($schema.items // {}; $root))))
@@ -350,29 +357,37 @@ def valid($schema; $root):
 $schema[0] as $root
 '
 
-# _check_local_read <schema> <jq edit that must be rejected> <bzr args...>
-# `field-alias` describes one element of the printed array.
-_check_local_read() {
-    local schema="$1" edit="$2"
-    local file="$FUNC_CONFIG_DIR/local-read-schema.json" records='.'
-    shift 2
-    if [[ "$schema" == field-alias ]]; then records='.[]'; fi
+_SCHEMA_DOC="$FUNC_CONFIG_DIR/checked-schema.json"
+_SCHEMA_RECORDS="$FUNC_CONFIG_DIR/checked-records.json"
+
+# _check_schema_records <schema> <records filter> <jq edit that must be rejected> <file>
+# Leaves the schema document in BZR_STDOUT, so <file> must be a different file.
+_check_schema_records() {
+    local schema="$1" records="$2" edit="$3" file="$4"
     run_bzr_raw schema "$schema"
     assert_success || return 1
-    cp "$BZR_STDOUT" "$file"
+    cp "$BZR_STDOUT" "$_SCHEMA_DOC"
+    if ! jq -e --slurpfile schema "$_SCHEMA_DOC" \
+        "$_SCHEMA_CHECK | all($records; valid(\$root; \$root))" "$file" >/dev/null; then
+        test_fail "output does not match schema $schema: $(head -c 300 "$file")"
+        return 1
+    fi
+    if ! jq -e --slurpfile schema "$_SCHEMA_DOC" \
+        "$_SCHEMA_CHECK | $edit | any($records; valid(\$root; \$root) | not)" \
+        "$file" >/dev/null; then
+        test_fail "schema $schema accepts the output after the edit $edit"
+        return 1
+    fi
+}
+
+# _check_read <schema> <records filter> <jq edit that must be rejected> <bzr args...>
+_check_read() {
+    local schema="$1" records="$2" edit="$3"
+    shift 3
     run_bzr_raw --json "$@"
     assert_success || return 1
-    if ! jq -e --slurpfile schema "$file" \
-        "$_LOCAL_SCHEMA_CHECK | all($records; valid(\$root; \$root))" "$BZR_STDOUT" >/dev/null; then
-        test_fail "output of '$*' does not match schema $schema"
-        return 1
-    fi
-    if ! jq -e --slurpfile schema "$file" \
-        "$_LOCAL_SCHEMA_CHECK | $edit | any($records; valid(\$root; \$root) | not)" \
-        "$BZR_STDOUT" >/dev/null; then
-        test_fail "schema $schema accepts '$*' after the edit $edit"
-        return 1
-    fi
+    cp "$BZR_STDOUT" "$_SCHEMA_RECORDS"
+    _check_schema_records "$schema" "$records" "$edit" "$_SCHEMA_RECORDS"
 }
 
 _LOCAL_READ_CONFIG="$FUNC_CONFIG_DIR/local-read-schemas.toml"
@@ -414,30 +429,113 @@ TOML
 
 _check_local_reads() {
     local none="$FUNC_CONFIG_DIR/local-read-schemas-none.toml" key='.servers.stored.api_key'
-    _check_local_read config "$key = \"local-read-stored-key\"" \
+    # `field-alias` describes one element of the printed array.
+    _check_read config . "$key = \"local-read-stored-key\"" \
+        --config "$_LOCAL_READ_CONFIG" config show || return 1
+    if grep -q "local-read-stored" "$_SCHEMA_RECORDS" ||
+        ! jq -e "$key == \"***\"" "$_SCHEMA_RECORDS" >/dev/null; then
+        test_fail "config show does not hide the stored credentials"
+        return 1
+    fi
+    _check_read config . '.servers.token.extra = 1' \
         --config "$_LOCAL_READ_CONFIG" config show &&
-        assert_stdout_not_contains "local-read-stored" &&
-        assert_json "$key" '***' &&
-        _check_local_read config '.servers.token.extra = 1' \
-            --config "$_LOCAL_READ_CONFIG" config show &&
-        _check_local_read config 'del(.default_server)' --config "$none" config show &&
-        _check_local_read field-alias '.[0].alias = 1' --config "$none" field aliases &&
-        _check_local_read template-list '.full.cc = []' \
+        _check_read config . 'del(.default_server)' --config "$none" config show &&
+        _check_read field-alias '.[]' '.[0].alias = 1' --config "$none" field aliases &&
+        _check_read template-list . '.full.cc = []' \
             --config "$_LOCAL_READ_CONFIG" template list &&
-        _check_local_read template-list '.x = []' --config "$none" template list &&
-        _check_local_read template 'del(.name)' \
+        _check_read template-list . '.x = []' --config "$none" template list &&
+        _check_read template . 'del(.name)' \
             --config "$_LOCAL_READ_CONFIG" template show full &&
-        _check_local_read template '.kind = "list"' \
+        _check_read template . '.kind = "list"' \
             --config "$_LOCAL_READ_CONFIG" template show product &&
-        _check_local_read query-list 'del(.product.kind)' \
+        _check_read query-list . 'del(.product.kind)' \
             --config "$_LOCAL_READ_CONFIG" query list &&
-        _check_local_read query-list '.x = {}' --config "$none" query list &&
-        _check_local_read query '.raw_params[0] += ["x"]' \
+        _check_read query-list . '.x = {}' --config "$none" query list &&
+        _check_read query . '.raw_params[0] += ["x"]' \
             --config "$_LOCAL_READ_CONFIG" query show full &&
-        _check_local_read query '.kind = "filter"' \
+        _check_read query . '.kind = "filter"' \
             --config "$_LOCAL_READ_CONFIG" query show product
 }
 test_begin "credentialless-local-read-schemas" "local read output matches its published schemas"
 if _check_local_reads; then test_pass; fi
-unset -f _check_local_reads _check_local_read
-unset _LOCAL_SCHEMA_CHECK _LOCAL_READ_CONFIG
+unset -f _check_local_reads
+unset _LOCAL_READ_CONFIG
+
+_SCHEMA_MARKER=$(unique_name schema-links)
+_SCHEMA_BUG_A=$(make_bug --marker "$_SCHEMA_MARKER" --product FuncTestProd --component Backend \
+    --summary "schema link source" --description "schema links" --op-sys All --platform All)
+_SCHEMA_BUG_B=$(make_bug --marker "$_SCHEMA_MARKER" --product FuncTestProd --component Backend \
+    --summary "schema link target" --description "schema links" --op-sys All --platform All \
+    --blocks "$_SCHEMA_BUG_A")
+
+_check_link_server_schemas() {
+    local extensions=0
+    if [[ -z "$_SCHEMA_BUG_A" || -z "$_SCHEMA_BUG_B" ]]; then
+        test_fail "the linked bugs were not created"
+        return 1
+    fi
+    _check_read bug-link '.[]' '.[0].direction = "in"' \
+        --server public bug links "$_SCHEMA_BUG_A" &&
+        _check_read bug-link '.[]' '.[0].relation = "depends_on"' \
+            --server public bug links "$_SCHEMA_BUG_B" &&
+        _check_read server-info . 'del(.extensions)' \
+            --server-url "$BZ_URL" --api rest server info &&
+        _check_read server-info . '.version = null' \
+            --server-url "$BZ_URL" --api xmlrpc server info || return 1
+    if ! BZR_FUNC_REDHAT_MODE=server-capabilities redhat_shape_start "$BZ_PORT"; then
+        test_fail "extension fixture did not become ready: $REDHAT_SHAPE_LOG"
+        return 1
+    fi
+    if _check_read server-info . '.extensions.AlphaOrder.version = 1' \
+        --server-url "http://127.0.0.1:${REDHAT_SHAPE_PORT}" server info; then
+        extensions=1
+    fi
+    redhat_shape_stop || return 1
+    [[ $extensions -eq 1 ]]
+}
+test_begin "credentialless-link-server-schemas" "links and server info match their published schemas"
+if _check_link_server_schemas; then test_pass; fi
+
+# _check_events <events in order> <jq edit that must be rejected> <exit code> <bzr args...>
+# Reads stderr as a consumer does: only the lines that are objects with `event`.
+_check_events() {
+    local expected="$1" edit="$2" code="$3"
+    shift 3
+    run_bzr_raw "$@"
+    assert_exit_code "$code" || return 1
+    jq -Rn '[inputs | fromjson? | select(type == "object" and has("event"))]' \
+        "$BZR_STDERR" >"$_SCHEMA_RECORDS"
+    if ! jq -e --arg expected "$expected" \
+        '(map(.event) | join(",")) == $expected' "$_SCHEMA_RECORDS" >/dev/null; then
+        test_fail "expected events $expected, got $(jq -c 'map(.event)' "$_SCHEMA_RECORDS")"
+        return 1
+    fi
+    _check_schema_records progress-event '.[]' "$edit" "$_SCHEMA_RECORDS"
+}
+
+_check_public_progress_events() {
+    _check_events page,page,page,done '.[0].n = 0' 0 \
+        --server public --progress ndjson bug list --whiteboard "$_SCHEMA_MARKER" \
+        --paginate --limit 1 &&
+        _check_events truncated 'del(.[0].next_offset)' 0 \
+            --server public --output ndjson bug list --whiteboard "$_SCHEMA_MARKER" --limit 1 &&
+        _check_events error '.[0].event = "failed"' 3 \
+            --server public --progress ndjson whoami
+}
+test_begin "credentialless-progress-event-schema" "public progress events match their published schema"
+if _check_public_progress_events; then test_pass; fi
+
+_check_progress_events() {
+    local batch="$FUNC_CONFIG_DIR/progress-event-batch.json"
+    printf '[{"id":%s,"priority":"High"},{"id":%s,"priority":"High"}]' \
+        "$_SCHEMA_BUG_A" "$_SCHEMA_BUG_B" >"$batch"
+    _check_events batch,batch,done 'del(.[0].failed)' 0 \
+        --progress ndjson bug update --from-json "$batch" &&
+        _check_events truncated '.[0].categories.reported = {}' 0 \
+            --output ndjson bug my --created --cc --limit 1
+}
+test_begin "progress-event-schema" "batch and category events match their published schema"
+if _check_progress_events; then test_pass; fi
+unset -f _check_link_server_schemas _check_public_progress_events _check_progress_events
+unset -f _check_events _check_read _check_schema_records
+unset _SCHEMA_CHECK _SCHEMA_DOC _SCHEMA_RECORDS _SCHEMA_MARKER _SCHEMA_BUG_A _SCHEMA_BUG_B
