@@ -3027,7 +3027,7 @@ async fn resource_values_match_commands() {
             .await;
     }
 
-    let mut commands = vec![
+    let commands = vec![
         ("action-result", "bug create --product P --component C --summary s --description d --version 1 --op-sys All --platform All"),
         ("action-result", "bug clone 1 --no-comment"),
         ("action-result", "bug update 1 --priority high"),
@@ -3048,9 +3048,11 @@ async fn resource_values_match_commands() {
         ("config-result", "config remove-server other"),
     ];
     #[cfg(feature = "keyring")]
-    {
-        crate::credentials::keyring::install_test_store();
-        commands.extend([
+    crate::credentials::keyring::install_test_store();
+    #[cfg(feature = "keyring")]
+    let commands = [
+        commands,
+        vec![
             (
                 "config-result",
                 "config migrate-to-keyring test --service schema-1470",
@@ -3060,8 +3062,9 @@ async fn resource_values_match_commands() {
                 "config set-keyring test --service schema-1470 --api-key-env CARGO_MANIFEST_DIR",
             ),
             ("config-result", "config unset-keyring test"),
-        ]);
-    }
+        ],
+    ]
+    .concat();
 
     let mut emitted = std::collections::BTreeMap::new();
     for (schema, command) in commands {
