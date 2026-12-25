@@ -45,7 +45,11 @@ print fewer:
 
 No command prints a removed value under these schemas, so no output stops validating. The
 description of `config-result` also names the keyring commands, which print it. The copied
-`action` lists have the same defect. The issue does not name them; they are reported, not changed.
+`action` lists, and the `resource` lists of other result schemas, have the same defect. The issue
+does not name them; they are reported, not changed.
+
+The shorter lists narrow the published schemas without a change to what commands print, so the version
+change stays a patch.
 
 ## Descriptions
 
