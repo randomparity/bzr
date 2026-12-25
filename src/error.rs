@@ -89,9 +89,6 @@ pub enum BzrError {
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
 
-    #[error("TOML parse error: {0}")]
-    TomlParse(#[from] toml::de::Error),
-
     #[error("TOML serialize error: {0}")]
     TomlSerialize(#[from] toml::ser::Error),
 
@@ -416,9 +413,7 @@ impl BzrError {
 
     pub fn exit_code(&self) -> i32 {
         match self.underlying() {
-            BzrError::Config(_) | BzrError::TomlParse(_) | BzrError::TomlSerialize(_) => {
-                EXIT_CODE_CONFIG
-            }
+            BzrError::Config(_) | BzrError::TomlSerialize(_) => EXIT_CODE_CONFIG,
             BzrError::Api { .. }
             | BzrError::XmlRpc(_)
             | BzrError::XmlRpcFault { .. }
@@ -442,9 +437,7 @@ impl BzrError {
 
     pub fn error_type(&self) -> &'static str {
         match self.underlying() {
-            BzrError::Config(_) | BzrError::TomlParse(_) | BzrError::TomlSerialize(_) => {
-                ERROR_TYPE_CONFIG
-            }
+            BzrError::Config(_) | BzrError::TomlSerialize(_) => ERROR_TYPE_CONFIG,
             BzrError::Api { .. }
             | BzrError::XmlRpc(_)
             | BzrError::XmlRpcFault { .. }
@@ -580,7 +573,6 @@ impl BzrError {
             BzrError::Config(_)
             | BzrError::Http(_)
             | BzrError::Io(_)
-            | BzrError::TomlParse(_)
             | BzrError::TomlSerialize(_)
             | BzrError::XmlRpc(_)
             | BzrError::Deserialize(_)
