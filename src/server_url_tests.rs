@@ -755,7 +755,6 @@ fn server_url_with_hidden_parts_replaces_every_request_url() {
         ),
         ("https://https://USR:PW\\D@h.test/../x", "https://https//x"),
         ("https://https://USR:PW\\D@h.test/..", "https://https//"),
-        ("https://https://USR:PW\\D@h.test/.. ", "https://https//"),
         (
             "https://https://USR:PW\\D@h.test/a/../b?t=SEC#SEC",
             "https://https//h.test/b?...#...",
@@ -770,6 +769,18 @@ fn server_url_with_hidden_parts_replaces_every_request_url() {
         let _ = xmlrpc(base);
         let target = Url::parse("https://h.test/login").unwrap();
         assert_eq!(super::request_display(&target), expected);
+    }
+    // The parser drops a trailing space, but a request joins its path to it.
+    for base in [
+        "https://https://USR:PWD@h.test/.. ",
+        "https://https://USR:PW\\D@h.test/.. ",
+    ] {
+        assert_eq!(super::base_diagnostic(base).unwrap(), "https://https//");
+        for target in targets_that_repeat(base) {
+            let expected = "https://https//h.test/..%20/...";
+            assert_eq!(super::request_display(&target), expected, "{target}");
+            assert_eq!(super::diagnostic_display(&target), expected, "{target}");
+        }
     }
     super::forget_last_base();
     let request = Url::parse("http://intranet//a?own=x").unwrap();

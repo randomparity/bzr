@@ -83,7 +83,7 @@
 1	url	src/server_url.rs	base_diagnostic	url . fragment ()	marks a query or fragment of the server URL for display (ADR0273)
 1	url	src/server_url.rs	shown_request	shown . trim_end_matches (\'/\')	builds the text that replaces request URLs in output; never a destination (ADR0273)
 1	url	src/server_url.rs	shown_request	url . path ()	builds the text that replaces request URLs in output; never a destination (ADR0273)
-1	url	src/server_url.rs	shown_request	url :: Url :: parse (base)	builds the text that replaces request URLs in output; never a destination (ADR0273)
+1	url	src/server_url.rs	shown_request	url :: Url :: parse (& base)	builds the text that replaces request URLs in output; never a destination (ADR0273)
 1	url	src/server_url.rs	origin_and_path	url :: Url :: parse (& for_display (text))	path without a login for display (ADR0273)
 1	url	src/commands/config/update_server.rs	write_preview	changes . cleared_fields . join (\", \")	non-URL rendering of validated explicit CLI field names; no destination construction
 1	url	src/commands/config/update_server.rs	write_preview	changes . updated_fields . join (\", \")	non-URL rendering of validated explicit CLI field names; no destination construction

@@ -258,8 +258,11 @@ pub(crate) fn forget_last_base() {
 /// fragment is hidden. A redirect can repeat that part in any place, so nothing of the request URL
 /// is shown (ADR0273). The client sends an ordinary login as a header, so no request URL has it.
 fn shown_request(base: &str) -> Option<String> {
-    let url = url::Url::parse(base).ok()?;
-    let shown = base_diagnostic(base)?;
+    // As in a request: without the separator, the parser drops trailing spaces from the path.
+    let separator = if base.contains(['?', '#']) { "" } else { "/" };
+    let base = format!("{base}{separator}");
+    let url = url::Url::parse(&base).ok()?;
+    let shown = base_diagnostic(&base)?;
     let hidden = shown != format!("{}{}", origin_display(&url), url.path());
     hidden.then(|| format!("{}/...", shown.trim_end_matches('/')))
 }
