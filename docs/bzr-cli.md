@@ -166,6 +166,8 @@ Semantics:
 - An unknown field name in either flag, or a selection that leaves no keys, exits
   with code 7. Selecting a key a given record does not carry yields a sparse
   object (e.g. `--fields data` on `attachment list`, where bodies are not loaded).
+- `bzr schema` describes unselected output. A selection can omit keys that a schema
+  lists as required.
 
 Valid field names per verb:
 

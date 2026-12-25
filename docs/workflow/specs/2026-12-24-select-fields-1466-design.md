@@ -64,7 +64,7 @@ bytes. The client clears `data` before output, so `--fields data` prints `{}`.
   `bug links` therefore open their own connection, as `bug search` already does, instead of
   receiving one from the shared read path.
 - `src/output/`: the writers take the projection and apply it to the serialized records.
-- Documentation: CLI reference, README, help, the `bzr-reference` skill. No schema change.
+- Documentation: CLI reference, help, the `bzr-reference` skill. No schema change.
 
 ## Failure model
 
