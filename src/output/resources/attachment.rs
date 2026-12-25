@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::output::formatting::{
     disable_color_for_tests, escape_terminal_controls, render_flags_inline, write_field,
-    write_formatted, write_formatted_projected, write_optional_field,
+    write_formatted_projected, write_optional_field,
 };
 use crate::output::resources::batch_error::BatchErrorDetails;
 use crate::output::result_types::{ActionKind, ResourceKind};
@@ -81,8 +81,13 @@ pub fn write_attachments<W: Write + ?Sized>(
 
 /// Render a single attachment's metadata (no bytes). Table output is a
 /// detail block; JSON is the `Attachment` object with `data` omitted.
-pub fn write_attachment<W: Write + ?Sized>(a: &Attachment, format: OutputFormat, out: &mut W) {
-    write_formatted(a, format, out, |a, out| {
+pub fn write_attachment<W: Write + ?Sized>(
+    a: &Attachment,
+    format: OutputFormat,
+    projection: &FieldProjection,
+    out: &mut W,
+) {
+    write_formatted_projected(a, format, projection, out, |a, out| {
         write_attachment_header(a, out);
         let bug = a
             .bug_id

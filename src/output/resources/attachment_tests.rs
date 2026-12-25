@@ -39,7 +39,12 @@ fn write_attachment_detail_shows_flags() {
         requestee: None,
     }];
     let mut buf = Vec::new();
-    write_attachment(&a, OutputFormat::Table, &mut buf);
+    write_attachment(
+        &a,
+        OutputFormat::Table,
+        &crate::validation::fields::FieldProjection::none(),
+        &mut buf,
+    );
     let output = String::from_utf8(buf).unwrap();
 
     assert!(output.contains("Flags"), "got: {output}");

@@ -53,9 +53,10 @@ pub(crate) async fn execute(
             permissive,
             projection,
         } => list::handle((bug_ids, *permissive), projection, ctx, w).await?,
-        AttachmentAction::View { attachment_id } => {
-            view::handle(ctx, *attachment_id, format, w).await?;
-        }
+        AttachmentAction::View {
+            attachment_id,
+            projection,
+        } => view::handle(ctx, *attachment_id, projection, w).await?,
         AttachmentAction::Download {
             ids,
             bug_ids,

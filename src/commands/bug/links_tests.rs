@@ -4,7 +4,7 @@ use serde_json::Value;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
-use crate::cli::LinksArgs;
+use crate::cli::{LinksArgs, ProjectionArgs};
 use crate::commands::runtime::invocation::CommandContext;
 use crate::error::BzrError;
 use crate::test_helpers::{setup_isolated_env, CapturedIo};
@@ -22,6 +22,20 @@ fn links_action(
         recursive,
         depth,
         relation,
+        projection: ProjectionArgs::default(),
+    })
+}
+
+fn links_selecting(fields: Option<&str>, exclude_fields: Option<&str>) -> crate::cli::BugAction {
+    crate::cli::BugAction::Links(LinksArgs {
+        id: 1,
+        recursive: false,
+        depth: 1,
+        relation: None,
+        projection: ProjectionArgs {
+            fields: fields.map(Into::into),
+            exclude_fields: exclude_fields.map(Into::into),
+        },
     })
 }
 
@@ -341,7 +355,14 @@ async fn links_no_relations_table_prints_message() {
 #[tokio::test]
 async fn links_metadata_reports_empty_and_cap_without_cursor() {
     use crate::types::bug::LINKS_MAX_NODES;
-    for count in [0, LINKS_MAX_NODES, LINKS_MAX_NODES + 1] {
+    let cases = [
+        (links_action(1, false, 1, None), 6),
+        (links_selecting(Some("id"), None), 1),
+    ];
+    for (count, (action, keys)) in [0, LINKS_MAX_NODES, LINKS_MAX_NODES + 1]
+        .into_iter()
+        .flat_map(|count| cases.iter().map(move |case| (count, case)))
+    {
         for format in [OutputFormat::Json, OutputFormat::Ndjson] {
             let (mock, _tmp, config_path) = setup_isolated_env().await;
             let neighbors: Vec<_> = (2..count + 2).collect();
@@ -360,8 +381,7 @@ async fn links_metadata_reports_empty_and_cap_without_cursor() {
                 .respond_with(node_body(&serde_json::json!(nodes)))
                 .mount(&mock)
                 .await;
-            let (out, err, result) =
-                run(&links_action(1, false, 1, None), format, &config_path).await;
+            let (out, err, result) = run(action, format, &config_path).await;
             result.unwrap();
             let truncated = count > LINKS_MAX_NODES;
             if format == OutputFormat::Json {
@@ -384,6 +404,7 @@ async fn links_metadata_reports_empty_and_cap_without_cursor() {
                 for line in out.lines() {
                     let row: Value = serde_json::from_str(line).unwrap();
                     assert!(row.get("id").is_some() && row.get("meta").is_none());
+                    assert_eq!(row.as_object().unwrap().len(), *keys);
                 }
             } else {
                 assert_eq!(out.lines().count(), count);
@@ -391,4 +412,111 @@ async fn links_metadata_reports_empty_and_cap_without_cursor() {
             }
         }
     }
+}
+
+// ── --fields / --exclude-fields (#1466) ──────────────────────────────
+
+/// Bug 1 depends on bug 2.
+async fn mount_pair(mock: &wiremock::MockServer) {
+    mount_root(mock, 1, &serde_json::json!({"id": 1, "depends_on": [2]})).await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug"))
+        .and(query_param("id", "2"))
+        .respond_with(node_body(
+            &serde_json::json!([{"id": 2, "summary": "dep", "status": "NEW"}]),
+        ))
+        .mount(mock)
+        .await;
+}
+
+#[tokio::test]
+async fn links_default_bytes() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    mount_pair(&mock).await;
+    let version = crate::output::SCHEMA_VERSION;
+    let action = links_action(1, false, 1, None);
+
+    let (json, _, _) = run(&action, OutputFormat::Json, &config_path).await;
+    let expected = format!(
+        r#"{{
+  "schema_version": "{version}",
+  "data": [
+    {{
+      "id": 2,
+      "relation": "depends_on",
+      "direction": "out",
+      "depth": 1,
+      "summary": "dep",
+      "status": "NEW"
+    }}
+  ],
+  "meta": {{
+    "truncated": false,
+    "limit": 1000
+  }}
+}}
+"#
+    );
+    assert_eq!(json, expected);
+
+    let (ndjson, _, _) = run(&action, OutputFormat::Ndjson, &config_path).await;
+    assert_eq!(
+        ndjson,
+        concat!(
+            r#"{"id":2,"relation":"depends_on","direction":"out","depth":1,"summary":"dep","status":"NEW"}"#,
+            "\n"
+        )
+    );
+}
+
+#[tokio::test]
+async fn links_projects_json_and_ndjson() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    mount_pair(&mock).await;
+    let action = links_selecting(Some("id,relation,depth"), Some("depth"));
+
+    let (json, err, result) = run(&action, OutputFormat::Json, &config_path).await;
+    result.unwrap();
+    assert_eq!(err, "");
+    let json: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        json["data"],
+        serde_json::json!([{"id": 2, "relation": "depends_on"}])
+    );
+
+    let (ndjson, _, result) = run(&action, OutputFormat::Ndjson, &config_path).await;
+    result.unwrap();
+    assert_eq!(ndjson, "{\"id\":2,\"relation\":\"depends_on\"}\n");
+}
+
+#[tokio::test]
+async fn links_rejects_bad_selection_before_any_request() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    for (fields, exclude) in [
+        (Some("truncated"), None),
+        (None, Some("nope")),
+        (Some("id"), Some("id")),
+    ] {
+        for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+            let action = links_selecting(fields, exclude);
+            let (out, _, result) = run(&action, format, &config_path).await;
+            assert_eq!((result.unwrap_err().exit_code(), out.as_str()), (7, ""));
+        }
+    }
+    let requests = mock.received_requests().await.unwrap();
+    assert!(requests.is_empty(), "{requests:?}");
+}
+
+#[tokio::test]
+async fn links_table_warns_and_ignores_selection() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    mount_pair(&mock).await;
+    let plain = links_action(1, false, 1, None);
+    let (plain, _, _) = run(&plain, OutputFormat::Table, &config_path).await;
+    let selected = links_selecting(Some("id"), None);
+    let (out, err, result) = run(&selected, OutputFormat::Table, &config_path).await;
+    result.unwrap();
+    assert_eq!(out, plain);
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(err.contains("ignoring for table output"));
 }

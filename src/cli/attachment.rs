@@ -208,6 +208,7 @@ pub(crate) enum AttachmentAction {
     ///
     ///   bzr attachment view 9876
     ///   bzr --json attachment view 9876 | jq '.data.summary, .data.size'
+    ///   bzr --json attachment view 9876 --fields summary,size
     ///
     /// See bzr-attachment-list(1) to discover attachment IDs for a bug and
     /// bzr-attachment-download(1) to fetch the bytes.
@@ -215,6 +216,8 @@ pub(crate) enum AttachmentAction {
     View {
         /// Attachment ID
         attachment_id: u64,
+        #[command(flatten)]
+        projection: crate::cli::ProjectionArgs,
     },
 
     /// Download attachments to disk.

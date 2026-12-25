@@ -2,7 +2,10 @@ use std::collections::HashMap;
 
 use crate::cli::HistoryArgs;
 use crate::client::BugzillaClient;
-use crate::commands::runtime::shared::{validate_permissive, PermissiveReads};
+use crate::commands::runtime::invocation::CommandContext;
+use crate::commands::runtime::shared::{
+    connect_and_configure, retain_bug_id, validate_permissive, PermissiveReads,
+};
 use crate::error::{BzrError, Result};
 use crate::output::escape_terminal_controls;
 use crate::output::resources::bug::{
@@ -10,14 +13,14 @@ use crate::output::resources::bug::{
 };
 use crate::output::resources::comment::write_comment_bug_header;
 use crate::output::writers::Writers;
-use crate::types::output::OutputFormat;
+use crate::types::bug::HISTORY_FIELDS;
 use crate::types::{history_field_key, Comment, HistoryEntry, HistoryRecord};
 use crate::validation::{parse_optional_date, timestamp_compare_key};
 
 /// Reject unusable arguments before connecting.
-pub(super) fn validate(args: &HistoryArgs) -> Result<()> {
+fn validate(args: &HistoryArgs) -> Result<()> {
     validate_permissive(&args.ids, args.permissive)?;
-    if args.fields.iter().any(|field| field.trim().is_empty()) {
+    if args.field.iter().any(|field| field.trim().is_empty()) {
         return Err(BzrError::input_field(
             "--field requires a field name".into(),
             "field",
@@ -28,13 +31,23 @@ pub(super) fn validate(args: &HistoryArgs) -> Result<()> {
 }
 
 pub(super) async fn handle(
-    client: &BugzillaClient,
     args: &HistoryArgs,
-    format: OutputFormat,
+    ctx: &CommandContext,
     w: &mut Writers<'_>,
 ) -> Result<()> {
+    validate(args)?;
+    let format = ctx.format();
+    let mut projection = crate::validation::fields::projection_for(
+        format,
+        args.projection.fields.as_deref(),
+        args.projection.exclude_fields.as_deref(),
+        HISTORY_FIELDS,
+        w.err,
+    )?;
+    retain_bug_id(&mut projection, &args.ids, "change", w.err);
+    let client = connect_and_configure(ctx).await?;
     let since = parse_optional_date(args.since.as_deref(), "--since")?;
-    let filter: Vec<String> = args.fields.iter().map(|f| history_field_key(f)).collect();
+    let filter: Vec<String> = args.field.iter().map(|f| history_field_key(f)).collect();
     let multi = args.ids.len() > 1;
 
     // Tables are written per bug; the JSON family accumulates so the payload
@@ -49,7 +62,7 @@ pub(super) async fn handle(
         };
         retain_fields(&mut history, &filter);
         if format.is_json_family() {
-            let records = history_records(client, bug_id, multi, &history, w).await;
+            let records = history_records(&client, bug_id, multi, &history, w).await;
             collected.extend(
                 records
                     .into_iter()
@@ -72,10 +85,10 @@ pub(super) async fn handle(
     }
     if format.is_json_family() {
         if multi {
-            write_bug_history_json(&collected, format, w.out);
+            write_bug_history_json(&collected, format, &projection, w.out);
         } else {
             let records: Vec<HistoryRecord> = collected.into_iter().map(|r| r.record).collect();
-            write_history_json(&records, format, w.out);
+            write_history_json(&records, format, &projection, w.out);
         }
     }
     reads.report(args.ids.len(), w.err);

@@ -501,3 +501,21 @@ fn alias_see_also_rest_rejects_invalid_arrays() {
         }
     }
 }
+
+#[test]
+fn history_fields_matches_serialized_keys() {
+    let record = crate::output::resources::bug::BugHistoryRecord {
+        bug_id: 1,
+        record: HistoryRecord {
+            when: String::new(),
+            who: String::new(),
+            field: String::new(),
+            old_value: None,
+            new_value: None,
+            comment_id: None,
+        },
+    };
+    let value = serde_json::to_value(&record).unwrap();
+    let serialized: Vec<_> = value.as_object().unwrap().keys().collect();
+    assert_eq!(serialized, HISTORY_FIELDS);
+}

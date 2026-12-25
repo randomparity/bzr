@@ -15,6 +15,14 @@ them with a `Bug #N` header. JSON output stays one flat array
 in which each record also carries `bug_id`. Single-ID records
 have no `bug_id`.
 
+`--field` chooses changes; `--fields` chooses JSON keys. With
+both, the changes are filtered first. On a multi-ID call
+`bug_id` is kept even when `--fields` or `--exclude-fields`
+would drop it; a note goes to stderr when that happens. With
+one ID the record has no `bug_id`, so `--fields bug_id` alone
+prints empty objects and `--exclude-fields bug_id` changes
+nothing.
+
 `--permissive` (multi-ID only) reports missing or
 inaccessible bugs as one line each on stderr plus a count,
 and exits 0. Without it the first such failure aborts.
@@ -30,6 +38,7 @@ Examples:
   bzr bug history 12345 12346 --field target_milestone --json
   bzr bug history 12345 12346 --field status --field assignee
   bzr bug history 12345 12346 --permissive
+  bzr bug history 12345 --field status --json --fields when,new_value
 
 See bzr-bug-view(1) for the current state of a bug.";
 
@@ -49,9 +58,10 @@ pub(crate) struct HistoryArgs {
     /// accepts elsewhere (`bug_status`, `assignee`). Custom
     /// `cf_*` fields work too. Flag changes are reported as
     /// `flagtypes.name`. A name that history does not use
-    /// matches nothing and is not an error.
-    #[arg(long = "field", value_name = "NAME")]
-    pub fields: Vec<String>,
+    /// matches nothing and is not an error. To choose which JSON
+    /// keys are printed, use `--fields`.
+    #[arg(long, value_name = "NAME")]
+    pub field: Vec<String>,
     /// Continue past per-bug failures (multi-ID only).
     ///
     /// Missing or inaccessible bugs are reported one per line
@@ -60,6 +70,8 @@ pub(crate) struct HistoryArgs {
     /// when only one bug ID is given.
     #[arg(long)]
     pub permissive: bool,
+    #[command(flatten)]
+    pub projection: crate::cli::ProjectionArgs,
 }
 
 #[cfg(test)]

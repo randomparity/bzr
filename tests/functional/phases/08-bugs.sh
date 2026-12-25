@@ -767,6 +767,51 @@ run_bzr_raw --json --server public bug history "$HISTORY_A" "$HISTORY_B" --field
 if assert_success &&
     assert_json "map(.bug_id) == [$HISTORY_A, $HISTORY_B]" "true"; then test_pass; fi
 
+# ── Field selection (issue #1466) ────────────────────────────────────
+test_begin "bug-history-fields-json" "bug history --fields keeps the named keys after --field"
+run_bzr bug history "$HISTORY_A" --field status --fields field,new_value
+if assert_success &&
+    assert_json '. == [{"field": "status", "new_value": "IN_PROGRESS"}]' "true"; then
+    run_bzr bug history "$HISTORY_A" --exclude-fields bug_id,comment_id
+    if assert_success && assert_json 'map(keys | join(",")) | unique | join(";")' \
+        "field,new_value,old_value,when,who"; then test_pass; fi
+fi
+
+test_begin "multi-bug-history-fields-keep-bug-id" "multi-bug history keeps bug_id through field selection"
+run_bzr bug history "$HISTORY_A" "$HISTORY_B" --field status --fields new_value
+if assert_success && assert_json 'map(keys | join(",")) | unique | join(";")' "bug_id,new_value" &&
+    assert_stderr_contains "keeping bug_id"; then
+    run_bzr_raw --output ndjson bug history "$HISTORY_A" "$HISTORY_B" --field status \
+        --exclude-fields bug_id
+    if assert_success && assert_ndjson_line_count 2 && assert_stderr_contains "keeping bug_id"; then
+        if jq -se "map(.bug_id) == [$HISTORY_A, $HISTORY_B]" "$BZR_STDOUT" >/dev/null; then
+            test_pass
+        else test_fail "NDJSON records lack ordered bug_id"; fi
+    fi
+fi
+
+test_begin "multi-bug-history-fields-permissive" "multi-bug history --permissive with field selection"
+run_bzr bug history 99999999 "$HISTORY_A" --field status --fields bug_id,new_value --permissive
+if assert_success &&
+    assert_json ". == [{\"bug_id\": $HISTORY_A, \"new_value\": \"IN_PROGRESS\"}]" "true" &&
+    assert_stderr_contains "1 of 2 bugs could not be read"; then test_pass; fi
+
+test_begin "bug-history-fields-rejected" "bug history rejects unknown and empty field selections"
+run_bzr_raw --json bug history "$HISTORY_A" --fields bogus
+if assert_exit_code 7 && assert_stderr_json '.error.field' "--fields" && assert_stdout_empty; then
+    run_bzr_raw --json bug history "$HISTORY_A" --fields who --exclude-fields who
+    if assert_exit_code 7 && assert_stdout_empty; then test_pass; fi
+fi
+
+test_begin "bug-history-fields-table-warning" "bug history table output ignores --fields with a warning"
+run_bzr_raw --output table bug history "$HISTORY_A" --fields new_value
+if assert_success && assert_stdout_contains "IN_PROGRESS" && assert_stdout_contains "status" &&
+    assert_stderr_contains "--fields"; then test_pass; fi
+
+test_begin "credentialless-bug-history-fields" "credentialless bug history --fields"
+run_bzr_raw --json --server public bug history "$HISTORY_A" --field status --fields new_value
+if assert_success && assert_json '. == [{"new_value": "IN_PROGRESS"}]' "true"; then test_pass; fi
+
 test_begin "bug-list-changed-since-recent-activity" "bug list --changed-since (recent activity)"
 if [[ -n "$BUG2" ]]; then
     run_bzr bug view "$BUG2"

@@ -122,6 +122,16 @@ pub(super) fn write_formatted<T, W>(
     }
 }
 
+/// Serialize `value` and trim it to `projection`.
+pub(super) fn projected_value<T: Serialize + ?Sized>(
+    value: &T,
+    projection: &crate::validation::fields::FieldProjection,
+) -> Value {
+    let mut value = serde_json::to_value(value).expect("serializable to JSON");
+    projection.apply(&mut value);
+    value
+}
+
 /// Like [`write_formatted`], but trims the JSON-family output to `projection`
 /// before writing. The table arm renders via `table_fn` unchanged (projection
 /// is a no-op on table output).
@@ -137,16 +147,8 @@ pub(super) fn write_formatted_projected<T, W>(
 {
     disable_color_for_tests();
     match format {
-        OutputFormat::Json => {
-            let mut value = serde_json::to_value(value).expect("serializable to JSON");
-            projection.apply(&mut value);
-            write_json(&value, out);
-        }
-        OutputFormat::Ndjson => {
-            let mut value = serde_json::to_value(value).expect("serializable to JSON");
-            projection.apply(&mut value);
-            write_ndjson_value(&value, out);
-        }
+        OutputFormat::Json => write_json(&projected_value(value, projection), out),
+        OutputFormat::Ndjson => write_ndjson_value(&projected_value(value, projection), out),
         OutputFormat::Table => table_fn(value, out),
     }
 }

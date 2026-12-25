@@ -159,3 +159,18 @@ fn bug_link_serializes_in_documented_key_order() {
         r#"{"id":12346,"relation":"depends_on","direction":"out","depth":1,"summary":"s","status":"NEW"}"#
     );
 }
+
+#[test]
+fn bug_link_fields_matches_serialized_keys() {
+    let link = BugLink {
+        id: 1,
+        relation: LinkRelation::DependsOn,
+        direction: LinkRelation::DependsOn.direction(),
+        depth: 1,
+        summary: None,
+        status: None,
+    };
+    let value = serde_json::to_value(&link).unwrap();
+    let serialized: Vec<_> = value.as_object().unwrap().keys().collect();
+    assert_eq!(serialized, crate::types::bug::BUG_LINK_FIELDS);
+}

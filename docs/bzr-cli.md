@@ -166,6 +166,8 @@ Semantics:
 - An unknown field name in either flag, or a selection that leaves no keys, exits
   with code 7. Selecting a key a given record does not carry yields a sparse
   object (e.g. `--fields data` on `attachment list`, where bodies are not loaded).
+- `bzr schema` describes unselected output. A selection can omit keys that a schema
+  lists as required.
 
 Valid field names per verb:
 
@@ -173,6 +175,9 @@ Valid field names per verb:
 |------|-------------|
 | `comment list` | `id`, `bug_id`, `text`, `creator`, `creation_time`, `count`, `is_private`, `attachment_id`, `tags` |
 | `attachment list` | `id`, `bug_id`, `file_name`, `summary`, `content_type`, `creator`, `creation_time`, `last_change_time`, `size`, `is_obsolete`, `is_private`, `is_patch`, `flags`, `data` |
+| `attachment view` | The `attachment list` names; `data` is accepted but never present |
+| `bug history` | `bug_id`, `when`, `who`, `field`, `old_value`, `new_value`, `comment_id` |
+| `bug links` | `id`, `relation`, `direction`, `depth`, `summary`, `status` |
 | `product list` / `product view` | `id`, `name`, `description`, `is_active`, `components`, `versions`, `milestones` |
 | `component list` / `component view` | `id`, `name`, `description`, `is_active`, `default_assignee` |
 | `user search` | `id`, `name`, `real_name`, `email`, `groups`, `can_login` |
@@ -201,8 +206,8 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── tag <ID> --add <TAG>... [--remove <TAG>...]
 │   ├── search [<QUERY>] [--from-url <URL>] [--save-as [NAME]] [--limit <N>] [--offset <N>] [--paginate] [--count] [--fields <F>] [--exclude-fields <F>]
 │   │          [--saved-search <NAME>] [--sharer <ID>] [--sort <FIELD>] [--order asc|desc]
-│   ├── history <ID>... [--since <DATE>] [--field <NAME>...] [--permissive]
-│   ├── links <ID> [--recursive] [--depth <N>] [--relation <TYPE>]
+│   ├── history <ID>... [--since <DATE>] [--field <NAME>...] [--permissive] [--fields <F>] [--exclude-fields <F>]
+│   ├── links <ID> [--recursive] [--depth <N>] [--relation <TYPE>] [--fields <F>] [--exclude-fields <F>]
 │   ├── adjacency <ID_OR_ALIAS>...
 │   ├── my [--created] [--cc] [--all] [--status <S>...] [--product <P>...] [--component <C>...]
 │   │       [--priority <P>...] [--severity <S>...] [--resolution <R>...] [--version <V>...]
@@ -258,7 +263,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   └── search-tags <QUERY>
 ├── attachment
 │   ├── list <BUG_ID>... [--permissive] [--fields <F>] [--exclude-fields <F>]
-│   ├── view <ATTACHMENT_ID>
+│   ├── view <ATTACHMENT_ID> [--fields <F>] [--exclude-fields <F>]
 │   ├── download <ATTACHMENT_ID> [--bug <ID>] [--ignore-obsolete] [-o|--out <FILE>] [--out-dir <DIR>]
 │   ├── upload <BUG_ID>... <FILE> [--summary <S>] [--content-type <MIME>] [--comment <BODY>]
 │   │                          [--comment-file <PATH>] [--comment-private]
@@ -720,6 +725,7 @@ bzr --json bug history 12345
 bzr bug history 12345 --output ndjson
 bzr bug history 12345 12346 12347 --field status --field assignee
 bzr bug history 12345 12346 --field target_milestone --permissive --json
+bzr --json bug history 12345 --field status --fields when,new_value
 ```
 
 | Option | Required | Description |
@@ -728,6 +734,13 @@ bzr bug history 12345 12346 --field target_milestone --permissive --json
 | `--since <DATE>` | No | Only show changes after this date (ISO 8601) |
 | `--field <NAME>` | No | Only show changes to this field. Repeat it to match any of several fields. A blank name exits 7. |
 | `--permissive` | No | Multi-ID only: report missing or inaccessible bugs on stderr and exit 0 instead of aborting. With a single ID, exits 7. |
+| `--fields <F>` | No | Comma-separated JSON keys to keep (`--json`/`ndjson` only). On a multi-ID call `bug_id` is kept regardless, with a note on stderr. See [Field Projection](#field-projection---fields----exclude-fields). |
+| `--exclude-fields <F>` | No | Comma-separated JSON keys to drop (`--json`/`ndjson` only). Cannot drop `bug_id` on a multi-ID call. |
+
+`--field` chooses changes; `--fields` chooses JSON keys. With both, the changes are
+filtered first. Naming `bug_id` in `--fields` or `--exclude-fields` is accepted for
+any number of IDs. A single-ID record has no such key, so there `--fields bug_id`
+alone yields empty objects and `--exclude-fields bug_id` changes nothing.
 
 `--field` compares names without regard to case and resolves the aliases bzr
 accepts elsewhere, so `status` and `bug_status`, `severity` and `bug_severity`,
@@ -782,6 +795,7 @@ bzr bug links 12345
 bzr bug links 12345 --recursive --depth 2 --output ndjson
 bzr bug links 12345 --relation depends_on
 bzr --json bug links 12345
+bzr --json bug links 12345 --fields id,relation
 ```
 
 | Option | Required | Default | Description |
@@ -790,6 +804,10 @@ bzr --json bug links 12345
 | `--recursive` | No | | Walk the relationship graph breadth-first instead of one hop |
 | `--depth <N>` | No | 1 | Maximum hop distance from the root (`1`–`10`); requires `--recursive`. Values outside the range, or `--depth` without `--recursive`, are usage errors (exit 2). |
 | `--relation <TYPE>` | No | | Restrict traversal and output to one relationship type. One of `depends_on`, `blocks`, `dupe_of`, `duplicates`, `regressed_by`, `regressions`; an unknown value is a usage error (exit 2). |
+| `--fields <F>` | No | | Comma-separated JSON keys to keep (`--json`/`ndjson` only). See [Field Projection](#field-projection---fields----exclude-fields). |
+| `--exclude-fields <F>` | No | | Comma-separated JSON keys to drop (`--json`/`ndjson` only). |
+
+Field selection trims the records only: `meta` and the truncation notice stay complete.
 
 Each record has the shape:
 
@@ -1670,7 +1688,14 @@ always present (empty `[]` when there are none).
 ```bash
 bzr attachment view 9876
 bzr --json attachment view 9876 | jq '.data.summary, .data.size'
+bzr --json attachment view 9876 --fields summary,size
 ```
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `<ATTACHMENT_ID>` | Yes | Attachment ID |
+| `--fields <F>` | No | Comma-separated JSON keys to keep (`--json`/`ndjson` only). `data` is never loaded, so `--fields data` yields an empty object. See [Field Projection](#field-projection---fields----exclude-fields). |
+| `--exclude-fields <F>` | No | Comma-separated JSON keys to drop (`--json`/`ndjson` only). |
 
 ### `bzr attachment download`
 

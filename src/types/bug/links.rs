@@ -120,6 +120,10 @@ pub struct BugLink {
     pub status: Option<String>,
 }
 
+/// JSON keys of [`BugLink`], for `--fields` / `--exclude-fields` validation on
+/// `bug links`.
+pub const BUG_LINK_FIELDS: &[&str] = &["id", "relation", "direction", "depth", "summary", "status"];
+
 impl Serialize for BugLink {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(Some(6))?;

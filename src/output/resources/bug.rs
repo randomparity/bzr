@@ -6,9 +6,10 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::output::formatting::{
-    disable_color_for_tests, escape_terminal_controls, render_flags_inline, shorten_email,
-    truncate, write_divider, write_field, write_formatted, write_json_family,
-    write_json_with_metadata, write_status_field, write_table_records, SUMMARY_TRUNCATE_WIDTH,
+    disable_color_for_tests, escape_terminal_controls, projected_value, render_flags_inline,
+    shorten_email, truncate, write_divider, write_field, write_formatted_projected,
+    write_json_family, write_json_with_metadata, write_status_field, write_table_records,
+    SUMMARY_TRUNCATE_WIDTH,
 };
 use crate::output::pagination::ResultMetadata;
 use crate::output::resources::batch_error::BatchErrorDetails;
@@ -20,6 +21,7 @@ use crate::types::bug::{
     HistoryRecord, SelectedBugField,
 };
 use crate::types::output::OutputFormat;
+use crate::validation::fields::FieldProjection;
 
 /// Requested bug-tag delta; these lists are not the resulting tag set.
 #[derive(Debug, Serialize)]
@@ -525,9 +527,10 @@ pub fn write_history_table<W: Write + ?Sized>(history: &[HistoryEntry], out: &mu
 pub fn write_history_json<W: Write + ?Sized>(
     records: &[HistoryRecord],
     format: OutputFormat,
+    projection: &FieldProjection,
     out: &mut W,
 ) {
-    write_json_family(records, format, out);
+    write_json_family(&projected_value(records, projection), format, out);
 }
 
 /// One history record attributed to its bug, for multi-ID output. Single-ID
@@ -543,27 +546,29 @@ pub(crate) struct BugHistoryRecord {
 pub(crate) fn write_bug_history_json<W: Write + ?Sized>(
     records: &[BugHistoryRecord],
     format: OutputFormat,
+    projection: &FieldProjection,
     out: &mut W,
 ) {
-    write_json_family(records, format, out);
+    write_json_family(&projected_value(records, projection), format, out);
 }
 
 /// Render relationship records (`bug links`). JSON/ndjson serialize the slice;
 /// table mode prints a fixed six-column grid. JSON includes metadata even for
-/// an empty slice; empty tables/NDJSON have no rows. The command supplies the
-/// empty-table message so it can name the root id.
+/// an empty slice, and `projection` trims the records only, never the metadata;
+/// empty tables/NDJSON have no rows. The command supplies the empty-table
+/// message so it can name the root id.
 pub fn write_bug_links<W: Write + ?Sized>(
     links: &[BugLink],
     metadata: &ResultMetadata,
-    format: OutputFormat,
+    (format, projection): (OutputFormat, &FieldProjection),
     width: Option<usize>,
     out: &mut W,
 ) {
     if format == OutputFormat::Json {
-        write_json_with_metadata(links, Some(metadata), out);
+        write_json_with_metadata(&projected_value(links, projection), Some(metadata), out);
         return;
     }
-    write_formatted(links, format, out, |links, out| {
+    write_formatted_projected(links, format, projection, out, |links, out| {
         if links.is_empty() {
             return;
         }

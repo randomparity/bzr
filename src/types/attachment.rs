@@ -38,8 +38,8 @@ pub struct Attachment {
 }
 
 /// Serde JSON keys of [`Attachment`], for `--fields` / `--exclude-fields`
-/// validation on `attachment list`. `data` is only populated by
-/// `attachment download`; selecting it on `attachment list` yields empty
+/// validation on `attachment list` and `attachment view`. `data` is only
+/// populated by `attachment download`; selecting it on those two yields empty
 /// objects (gh-style sparse projection).
 pub const ATTACHMENT_FIELDS: &[&str] = &[
     "id",
