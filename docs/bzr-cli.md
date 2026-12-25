@@ -3665,8 +3665,8 @@ Two outputs are deliberately **not** enveloped:
 - **`--output ndjson`** — streamed records (and the single-line error) stay bare,
   one compact value per line, with no `schema_version`. Read the contract version
   out of band via `bzr schema --json` (`.schema_version`) or `bzr --version`.
-- **`bzr schema <name>`** — prints the raw JSON-Schema document verbatim. Only the
-  bare `bzr schema` *list* is enveloped.
+- **`bzr schema <name>`** — prints the raw JSON-Schema document verbatim. The bare
+  `bzr schema` *list*, `--commands` and `--for` are enveloped.
 
 ### Mutation result discriminators
 
