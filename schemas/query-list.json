@@ -49,7 +49,7 @@
           "maxItems": 2,
           "items": { "type": "string" }
         },
-        "description": "Query parameters without a key of their own, as pairs of name and value. Left out when empty."
+        "description": "Query parameters passed to Bugzilla, as pairs of name and value. For a query saved from a URL, this can include quicksearch, order and time filters. Left out when empty."
       },
       "creation_time": {
         "type": "string",

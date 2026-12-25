@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/randomparity/bzr/schemas/config-result.json",
   "title": "ConfigResult",
-  "description": "Result of `config set-server`/`update-server`/`set-default`/`rename-server`/`remove-server`.",
+  "description": "Result of `config set-server`/`update-server`/`set-default`/`rename-server`/`remove-server`/`set-keyring`/`unset-keyring`/`migrate-to-keyring`.",
   "type": "object",
   "properties": {
     "name": {
@@ -13,7 +13,7 @@
     },
     "resource": {
       "type": "string",
-      "enum": ["bug", "attachment", "comment", "user", "group", "product", "component", "server"]
+      "enum": ["server"]
     },
     "action": {
       "type": "string",
