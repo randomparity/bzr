@@ -281,13 +281,17 @@ impl Config {
 }
 
 /// Start of a parser message, and the text shown in its place.
-const PARSE_PROBLEMS: [(&str, &str); 6] = [
+const PARSE_PROBLEMS: [(&str, &str); 7] = [
     (
         "invalid type",
         "a value has the wrong type or is out of range",
     ),
     (
         "invalid value:",
+        "a value has the wrong type or is out of range",
+    ),
+    (
+        "wanted string or table",
         "a value has the wrong type or is out of range",
     ),
     (
@@ -316,7 +320,7 @@ fn describe_parse_error(content: &str, error: &toml::de::Error) -> String {
         .find(|(prefix, _)| message.starts_with(prefix))
         .map_or(
             "not valid in a bzr config; check for a missing quote, bracket or `=`, \
-             text without quotes, or a key used twice",
+             text without quotes, a backslash in double quotes, or a key used twice",
             |(_, problem)| *problem,
         );
     let Some(span) = error.span() else {

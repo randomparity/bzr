@@ -765,7 +765,8 @@ const FAKE_KEY: &str = "FAKE-KEY-123";
 const WRONG_TYPE: &str = "a value has the wrong type or is out of range";
 const REPEATED: &str = "a key or table is defined more than once";
 const UNRECOGNIZED: &str = "not valid in a bzr config; check for a missing quote, bracket \
-                            or `=`, text without quotes, or a key used twice";
+                            or `=`, text without quotes, a backslash in double quotes, \
+                            or a key used twice";
 
 #[test]
 fn config_parse_error_gives_position_and_fixed_text_only() {
@@ -797,6 +798,16 @@ fn config_parse_error_gives_position_and_fixed_text_only() {
             format!("{server}api_mode = \"{FAKE_KEY}\"\n"),
             "line 3, column 12",
             "a value is not one of the accepted choices",
+        ),
+        (
+            format!("{server}api_mode = [\"{FAKE_KEY}\"]\n"),
+            "line 3, column 12",
+            WRONG_TYPE,
+        ),
+        (
+            format!("{server}tls_ca_cert = \"C:\\certs\\{FAKE_KEY}\"\n"),
+            "line 3, column 19",
+            UNRECOGNIZED,
         ),
         (
             format!("{server}api_key = {FAKE_KEY}\n"),
