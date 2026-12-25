@@ -52,6 +52,64 @@ if assert_success && assert_json_exists '.id' &&
   assert_json_exists '.server_name' &&
   assert_json '.auth_mode' 'api_key'; then test_pass; fi
 
+# ── Field selection (issue #1467) ────────────────────────────────────
+test_begin "whoami-fields" "whoami --fields and --exclude-fields keep the named keys"
+run_bzr whoami --fields auth_mode,server_name,id --exclude-fields id
+if assert_success && assert_json 'keys | join(",")' "auth_mode,server_name" &&
+  assert_json '.auth_mode' 'api_key'; then
+  run_bzr_raw --output ndjson whoami --exclude-fields server_name,auth_mode
+  if assert_success && assert_ndjson_line_count 1 &&
+    assert_json 'keys | join(",")' "id,login,name,real_name"; then test_pass; fi
+fi
+
+test_begin "server-capabilities-fields" "server capabilities --fields keeps nested lists whole"
+run_bzr server capabilities --fields status_transitions,max_attachment_size
+if assert_success && assert_json 'keys | join(",")' "max_attachment_size,status_transitions" &&
+  assert_json 'all(.status_transitions[]; has("from") and has("can_change_to"))' 'true'; then
+  test_pass
+fi
+
+test_begin "identity-server-fields-rejected" "whoami and server reads reject unknown and empty selections"
+_SA_FIELDS_OK=1
+for _SA_FIELDS_CMD in "whoami" "server info" "server capabilities"; do
+  # shellcheck disable=SC2086 # each entry is a command with its verb
+  run_bzr_raw --json $_SA_FIELDS_CMD --fields bogus
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' "--fields" &&
+    assert_stdout_empty; }; then
+    _SA_FIELDS_OK=0
+    break
+  fi
+  # shellcheck disable=SC2086 # each entry is a command with its verb
+  run_bzr_raw --json $_SA_FIELDS_CMD --exclude-fields bogus
+  if ! { assert_exit_code 7 && assert_stderr_json '.error.field' "--exclude-fields"; }; then
+    _SA_FIELDS_OK=0
+    break
+  fi
+done
+if [[ $_SA_FIELDS_OK -eq 1 ]]; then
+  run_bzr_raw --json whoami --fields id --exclude-fields id
+  if assert_exit_code 7 && assert_stdout_empty; then
+    run_bzr_raw --json server info --exclude-fields version,extensions
+    if assert_exit_code 7 && assert_stdout_empty; then
+      run_bzr_raw --json server capabilities --fields version --exclude-fields version
+      if assert_exit_code 7 && assert_stdout_empty; then test_pass; fi
+    fi
+  fi
+fi
+unset _SA_FIELDS_OK _SA_FIELDS_CMD
+
+test_begin "identity-server-fields-table-warning" "table output ignores --fields with a warning"
+run_bzr_raw --output table whoami --fields id
+if assert_success && assert_stdout_contains "Auth" && assert_stderr_contains "--fields"; then
+  run_bzr_raw --output table server info --fields extensions
+  if assert_success && assert_stdout_contains "Bugzilla version:" &&
+    assert_stderr_contains "--fields"; then
+    run_bzr_raw --output table server capabilities --fields version
+    if assert_success && assert_stdout_contains "Status transitions" &&
+      assert_stderr_contains "--fields"; then test_pass; fi
+  fi
+fi
+
 # First network use of the `auto` server, which is what runs auth detection --
 # keep this case ahead of `server-auto-whoami`. `config set-server` does no
 # network I/O, so detection has not run before this point. The valid_login
@@ -189,6 +247,27 @@ if assert_success && assert_json_exists '.version' &&
 test_begin "credentialless-named-whoami-fails-before-network-auth" "credentialless named whoami fails before network auth"
 run_bzr_raw --json --server public whoami
 if assert_exit_code 3 && assert_stderr_contains "requires credentials"; then test_pass; fi
+
+test_begin "credentialless-server-fields" "credentialless server reads select fields"
+run_bzr_raw --json --server public server info --fields version
+if assert_success && assert_json 'keys | join(",")' "version"; then
+  run_bzr_raw --output ndjson --server public server info --exclude-fields version
+  if assert_success && assert_ndjson_line_count 1 &&
+    assert_json 'keys | join(",")' "extensions"; then
+    run_bzr_raw --output ndjson --server public server capabilities \
+      --fields version,max_attachment_size
+    if assert_success && assert_ndjson_line_count 1 &&
+      assert_json 'keys | join(",")' "max_attachment_size,version" &&
+      assert_json '.max_attachment_size' 'null'; then test_pass; fi
+  fi
+fi
+
+test_begin "credentialless-whoami-fields-rejected-first" "an invalid whoami selection is reported before missing credentials"
+run_bzr_raw --json --server public whoami --fields bogus
+if assert_exit_code 7 && assert_stderr_json '.error.field' "--fields"; then
+  run_bzr_raw --json --server public whoami --fields id
+  if assert_exit_code 3 && assert_stderr_contains "requires credentials"; then test_pass; fi
+fi
 
 test_begin "credentialless-named-write-fails-before-mutation" "credentialless named write fails before mutation"
 run_bzr_raw --json --server public bug create \

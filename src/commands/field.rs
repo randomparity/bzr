@@ -1,7 +1,9 @@
 use crate::cli::FieldAction;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::error::Result;
-use crate::output::resources::field::{write_field_aliases, write_field_names, write_field_values};
+use crate::output::resources::field::{
+    write_field_aliases, write_field_names, write_field_values, FIELD_ALIAS_FIELDS,
+};
 use crate::output::writers::Writers;
 use crate::types::{OutputFormat, FIELD_ALIASES};
 
@@ -12,8 +14,15 @@ pub(crate) async fn execute(
 ) -> Result<()> {
     let format = ctx.format();
     match action {
-        FieldAction::Aliases => {
-            write_field_aliases(FIELD_ALIASES, format, w.table_width(), w.out);
+        FieldAction::Aliases { projection } => {
+            let projection = crate::validation::fields::projection_for(
+                format,
+                projection.fields.as_deref(),
+                projection.exclude_fields.as_deref(),
+                FIELD_ALIAS_FIELDS,
+                w.err,
+            )?;
+            write_field_aliases(FIELD_ALIASES, format, &projection, w.table_width(), w.out);
             return Ok(());
         }
         FieldAction::List { name, projection } => {

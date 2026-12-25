@@ -150,7 +150,7 @@ membership commands, before any connection and also under `--dry-run`. For a pro
 
 ## Field Projection (`--fields` / `--exclude-fields`)
 
-Most read verbs accept `--fields <a,b,c>` and `--exclude-fields <a,b,c>` to select
+Most read verbs, and `whoami`, accept `--fields <a,b,c>` and `--exclude-fields <a,b,c>` to select
 which JSON keys are emitted, so agents can fetch only what they need. These flags
 affect `--json` and `--output ndjson` only: the output object (or each element of
 an output array) is trimmed to the selected keys. With table output they are a
@@ -186,6 +186,10 @@ Valid field names per verb:
 | `classification list` / `classification view` | `id`, `name`, `description`, `sort_key`, `products` |
 | `field list <name>` | `name`, `sort_key`, `is_active`, `can_change_to` |
 | `field list` (no argument) | `name`, `source` |
+| `field aliases` | `alias`, `api_name` |
+| `whoami` | `id`, `name`, `real_name`, `login`, `server_name`, `auth_mode` |
+| `server info` | `version`, `extensions` |
+| `server capabilities` | `version`, `api_modes`, `auth_modes`, `max_attachment_size`, `status_transitions`, `flag_types`, `custom_fields`, `supports_comments`, `supports_attachments`, `supports_history`, `supports_flag_requests` |
 
 `bzr bug list`/`view`/`search`/`my` and `query run` also accept these flags with
 alias-aware field names; see their sections.
@@ -278,7 +282,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── create [--from-json <PATH>] [--name <N>] [--description <D>] [--version <V>] [--is-open <BOOL>]
 │   └── update [<NAME>] [--from-json <PATH>] [--description <D>] [--default-milestone <M>] [--is-open <BOOL>]
 ├── field
-│   ├── aliases
+│   ├── aliases [--fields <F>] [--exclude-fields <F>]
 │   └── list [<FIELD_NAME>] [--fields <F>] [--exclude-fields <F>]
 ├── user
 │   ├── search <QUERY> [--details] [--fields <F>] [--exclude-fields <F>]
@@ -292,12 +296,13 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── view <GROUP> [--fields <F>] [--exclude-fields <F>]
 │   ├── create [--from-json <PATH>] [--name <N>] [--description <D>] [--is-active <BOOL>]
 │   └── update [<GROUP>] [--from-json <PATH>] [--description <D>] [--is-active <BOOL>]
-├── whoami
+├── whoami [--fields <F>] [--exclude-fields <F>]
 ├── auth
 │   ├── login --email <EMAIL> [--password <PASSWORD> | --password-env <ENV> | --password-stdin] [--restrict-login]
 │   └── logout
 ├── server
-│   └── info
+│   ├── info [--fields <F>] [--exclude-fields <F>]
+│   └── capabilities [--fields <F>] [--exclude-fields <F>]
 ├── classification
 │   ├── list [--fields <F>] [--exclude-fields <F>]
 │   └── view <NAME> [--fields <F>] [--exclude-fields <F>]
@@ -2071,7 +2076,13 @@ Show all available field name aliases and their corresponding API field names.
 ```bash
 bzr field aliases
 bzr --json field aliases
+bzr --output ndjson field aliases --fields alias
 ```
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--fields <F>` | No | Comma-separated JSON keys to keep (`--json`/`ndjson` only). See [Field Projection](#field-projection---fields----exclude-fields). |
+| `--exclude-fields <F>` | No | Comma-separated JSON keys to drop (`--json`/`ndjson` only). |
 
 ---
 
@@ -2254,7 +2265,13 @@ against, and how the connection authenticated.
 ```bash
 bzr whoami
 bzr --json whoami
+bzr --json whoami --fields server_name,auth_mode
 ```
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--fields <F>` | No | Comma-separated JSON keys to keep (`--json`/`ndjson` only). See [Field Projection](#field-projection---fields----exclude-fields). |
+| `--exclude-fields <F>` | No | Comma-separated JSON keys to drop (`--json`/`ndjson` only). |
 
 `whoami` takes no subcommand. (The former no-op `whoami show` alias was
 removed in favor of the single bare form.)
@@ -2300,7 +2317,15 @@ Show server version and installed extensions.
 ```bash
 bzr server info
 bzr --json server info
+bzr --json server info --fields version
 ```
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--fields <F>` | No | Comma-separated JSON keys to keep (`--json`/`ndjson` only). See [Field Projection](#field-projection---fields----exclude-fields). |
+| `--exclude-fields <F>` | No | Comma-separated JSON keys to drop (`--json`/`ndjson` only). |
+
+The `extensions` map is kept or dropped whole.
 
 ### `bzr server capabilities`
 
@@ -2321,7 +2346,17 @@ coexist with `flag_types: null`.
 bzr server capabilities --json
 bzr --server-url https://bugzilla.example.com server capabilities --json
 bzr server capabilities --json | jq .data.status_transitions
+bzr server capabilities --json --fields api_modes,status_transitions
 ```
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--fields <F>` | No | Comma-separated JSON keys to keep (`--json`/`ndjson` only). See [Field Projection](#field-projection---fields----exclude-fields). |
+| `--exclude-fields <F>` | No | Comma-separated JSON keys to drop (`--json`/`ndjson` only). |
+
+Only top-level keys can be selected; `status_transitions`, `flag_types` and
+`custom_fields` are kept or dropped whole. A selection changes the output, not the
+requests bzr makes.
 
 Example output:
 

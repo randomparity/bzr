@@ -198,3 +198,20 @@ fn whoami_output_serializes_absent_identity_fields_as_null() {
     assert_eq!(serialized["server_name"], "(inline)");
     assert_eq!(serialized["auth_mode"], "anonymous");
 }
+
+#[test]
+fn whoami_fields_match_serialized_keys() {
+    let output = WhoamiOutput {
+        identity: WhoamiResponse {
+            id: 1,
+            name: None,
+            real_name: None,
+            login: None,
+        },
+        server_name: String::new(),
+        auth_mode: crate::types::AuthMode::ApiKey,
+    };
+    let value = serde_json::to_value(&output).unwrap();
+    let serialized: Vec<_> = value.as_object().unwrap().keys().collect();
+    assert_eq!(serialized, WHOAMI_FIELDS);
+}

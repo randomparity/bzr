@@ -34,6 +34,22 @@ pub struct ServerCapabilities {
     pub supports_flag_requests: bool,
 }
 
+/// Serde JSON keys of [`ServerCapabilities`], for `--fields` /
+/// `--exclude-fields` validation on `server capabilities`.
+pub const SERVER_CAPABILITIES_FIELDS: &[&str] = &[
+    "version",
+    "api_modes",
+    "auth_modes",
+    "max_attachment_size",
+    "status_transitions",
+    "flag_types",
+    "custom_fields",
+    "supports_comments",
+    "supports_attachments",
+    "supports_history",
+    "supports_flag_requests",
+];
+
 /// One status and the set of statuses it may transition to.
 #[derive(Debug, Serialize)]
 #[non_exhaustive]

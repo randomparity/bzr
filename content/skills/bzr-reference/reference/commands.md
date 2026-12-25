@@ -262,7 +262,7 @@ Operate on bugs.
 
 ## field
 - `bzr field list status [--json]`     # valid values / transitions
-- `bzr field aliases`
+- `bzr field aliases [--json]`         # keys: `alias`, `api_name`
 
 ## user
 - `bzr user search "alice" [--json]`
@@ -281,6 +281,7 @@ Operate on bugs.
     user fields: `server_name` (the resolved server, or the inline one) and
     `auth_mode`. Use them to confirm *which* server a key resolved against
     before a write.
+  - `--fields server_name,auth_mode` prints only those two keys.
 
 ## server
 - `bzr server info [--json]`           # version and extensions
@@ -290,6 +291,8 @@ Operate on bugs.
     does not expose anonymously (e.g. `max_attachment_size`) come back `null`
     rather than failing; `flag_types` is `null` today. Works without an API key.
     `bzr schema server-capabilities` is the contract.
+  - Both take `--fields`/`--exclude-fields`, for top-level keys only: `extensions`,
+    `status_transitions` and `custom_fields` are kept or dropped whole.
 
 ## classification
 - `bzr classification list [--json]`          # all classifications

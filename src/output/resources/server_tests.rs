@@ -2,6 +2,7 @@
 
 use crate::types::{CustomFieldSummary, OutputFormat, ServerCapabilities, StatusTransitionSummary};
 use crate::types::{ServerExtensions, ServerVersion};
+use crate::validation::fields::FieldProjection;
 
 fn sample_capabilities() -> ServerCapabilities {
     ServerCapabilities {
@@ -30,7 +31,12 @@ fn sample_capabilities() -> ServerCapabilities {
 fn capabilities_json_round_trips_documented_shape() {
     let caps = sample_capabilities();
     let mut out: Vec<u8> = Vec::new();
-    super::write_server_capabilities(&caps, OutputFormat::Json, &mut out);
+    super::write_server_capabilities(
+        &caps,
+        OutputFormat::Json,
+        &FieldProjection::none(),
+        &mut out,
+    );
 
     let parsed: serde_json::Value =
         crate::test_helpers::json_envelope_data(std::str::from_utf8(&out).unwrap());
@@ -47,7 +53,12 @@ fn capabilities_json_round_trips_documented_shape() {
 fn capabilities_table_renders_key_fields() {
     let caps = sample_capabilities();
     let mut out: Vec<u8> = Vec::new();
-    super::write_server_capabilities(&caps, OutputFormat::Table, &mut out);
+    super::write_server_capabilities(
+        &caps,
+        OutputFormat::Table,
+        &FieldProjection::none(),
+        &mut out,
+    );
 
     let text = String::from_utf8(out).unwrap();
     assert!(text.contains("5.0.4"));
@@ -62,7 +73,12 @@ fn capabilities_table_shows_unknown_for_absent_attachment_size() {
     let mut caps = sample_capabilities();
     caps.max_attachment_size = None;
     let mut out: Vec<u8> = Vec::new();
-    super::write_server_capabilities(&caps, OutputFormat::Table, &mut out);
+    super::write_server_capabilities(
+        &caps,
+        OutputFormat::Table,
+        &FieldProjection::none(),
+        &mut out,
+    );
 
     let text = String::from_utf8(out).unwrap();
     assert!(text.to_lowercase().contains("unknown"));
@@ -92,7 +108,12 @@ fn server_info_sorts_extensions_by_displayed_name() {
             extensions: ServerExtensions { extensions },
         };
         let mut out = Vec::new();
-        super::write_server_info(&response, OutputFormat::Table, &mut out);
+        super::write_server_info(
+            &response,
+            OutputFormat::Table,
+            &FieldProjection::none(),
+            &mut out,
+        );
         let text = String::from_utf8(out).unwrap();
         let rows: Vec<_> = text.lines().filter(|line| line.starts_with("  ")).collect();
         assert_eq!(
@@ -103,13 +124,17 @@ fn server_info_sorts_extensions_by_displayed_name() {
 }
 
 #[test]
-fn server_info_text_format_no_extensions() {
+fn server_info_fields_match_serialized_keys() {
     let empty = std::collections::HashMap::new();
     let info = super::ServerInfo {
         version: "4.0",
         extensions: &empty,
     };
     assert!(info.extensions.is_empty());
+
+    let value = serde_json::to_value(&info).unwrap();
+    let serialized: Vec<_> = value.as_object().unwrap().keys().collect();
+    assert_eq!(serialized, super::SERVER_INFO_FIELDS);
 }
 
 #[test]
@@ -158,7 +183,12 @@ fn server_writers_table_escape_terminal_controls() {
     caps.custom_fields[0].values = vec![PROBE.into()];
 
     let mut out: Vec<u8> = Vec::new();
-    super::write_server_capabilities(&caps, OutputFormat::Table, &mut out);
+    super::write_server_capabilities(
+        &caps,
+        OutputFormat::Table,
+        &FieldProjection::none(),
+        &mut out,
+    );
     assert_escaped(
         &String::from_utf8(out).unwrap(),
         "write_server_capabilities",
@@ -178,6 +208,11 @@ fn server_writers_table_escape_terminal_controls() {
         extensions: ServerExtensions { extensions },
     };
     let mut out: Vec<u8> = Vec::new();
-    super::write_server_info(&response, OutputFormat::Table, &mut out);
+    super::write_server_info(
+        &response,
+        OutputFormat::Table,
+        &FieldProjection::none(),
+        &mut out,
+    );
     assert_escaped(&String::from_utf8(out).unwrap(), "write_server_info");
 }

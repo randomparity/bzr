@@ -23,7 +23,7 @@ fn parse_error_kind(args: &[&str]) -> ErrorKind {
 fn parse_field_aliases() {
     assert!(matches!(
         field_action(&["bzr", "field", "aliases"]),
-        FieldAction::Aliases
+        FieldAction::Aliases { .. }
     ));
 }
 
@@ -39,7 +39,7 @@ fn parse_field_aliases_rejects_positional() {
 fn parse_field_list_binds_name() {
     match field_action(&["bzr", "field", "list", "status"]) {
         FieldAction::List { name, .. } => assert_eq!(name.as_deref(), Some("status")),
-        FieldAction::Aliases => panic!("expected List"),
+        FieldAction::Aliases { .. } => panic!("expected List"),
     }
 }
 
@@ -47,7 +47,7 @@ fn parse_field_list_binds_name() {
 fn parse_field_list_preserves_canonical_name() {
     match field_action(&["bzr", "field", "list", "bug_severity"]) {
         FieldAction::List { name, .. } => assert_eq!(name.as_deref(), Some("bug_severity")),
-        FieldAction::Aliases => panic!("expected List"),
+        FieldAction::Aliases { .. } => panic!("expected List"),
     }
 }
 
@@ -57,7 +57,7 @@ fn parse_field_list_preserves_canonical_name() {
 fn parse_field_list_without_a_name_is_the_listing_form() {
     match field_action(&["bzr", "field", "list"]) {
         FieldAction::List { name, .. } => assert_eq!(name, None),
-        FieldAction::Aliases => panic!("expected List"),
+        FieldAction::Aliases { .. } => panic!("expected List"),
     }
 }
 
@@ -67,4 +67,23 @@ fn parse_field_rejects_unknown_action() {
         parse_error_kind(&["bzr", "field", "values"]),
         ErrorKind::InvalidSubcommand
     );
+}
+
+#[test]
+fn parse_field_aliases_field_selection() {
+    match field_action(&[
+        "bzr",
+        "field",
+        "aliases",
+        "--fields",
+        "alias",
+        "--exclude-fields",
+        "x",
+    ]) {
+        FieldAction::Aliases { projection } => {
+            assert_eq!(projection.fields.as_deref(), Some("alias"));
+            assert_eq!(projection.exclude_fields.as_deref(), Some("x"));
+        }
+        FieldAction::List { .. } => panic!("expected Aliases"),
+    }
 }

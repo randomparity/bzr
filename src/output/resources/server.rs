@@ -3,10 +3,11 @@ use std::io::Write;
 use colored::Colorize;
 use serde::Serialize;
 
-use crate::output::formatting::{escape_terminal_controls, write_formatted, yes_no};
+use crate::output::formatting::{escape_terminal_controls, write_formatted_projected, yes_no};
 use crate::types::capabilities::ServerCapabilities;
 use crate::types::output::OutputFormat;
 use crate::types::server_info::{ExtensionInfo, ServerInfoResponse};
+use crate::validation::fields::FieldProjection;
 
 /// Combined server information for display.
 #[derive(Serialize)]
@@ -15,6 +16,10 @@ struct ServerInfo<'a> {
     version: &'a str,
     extensions: &'a std::collections::HashMap<String, ExtensionInfo>,
 }
+
+/// JSON keys of [`ServerInfo`], for `--fields` / `--exclude-fields` validation
+/// on `server info`.
+pub(crate) const SERVER_INFO_FIELDS: &[&str] = &["version", "extensions"];
 
 impl<'a> From<&'a ServerInfoResponse> for ServerInfo<'a> {
     fn from(info: &'a ServerInfoResponse) -> Self {
@@ -28,10 +33,11 @@ impl<'a> From<&'a ServerInfoResponse> for ServerInfo<'a> {
 pub fn write_server_info<W: Write + ?Sized>(
     response: &ServerInfoResponse,
     format: OutputFormat,
+    projection: &FieldProjection,
     out: &mut W,
 ) {
     let info = ServerInfo::from(response);
-    write_formatted(&info, format, out, |info, out| {
+    write_formatted_projected(&info, format, projection, out, |info, out| {
         let _ = writeln!(
             out,
             "{} {}",
@@ -63,9 +69,10 @@ pub fn write_server_info<W: Write + ?Sized>(
 pub fn write_server_capabilities<W: Write + ?Sized>(
     caps: &ServerCapabilities,
     format: OutputFormat,
+    projection: &FieldProjection,
     out: &mut W,
 ) {
-    write_formatted(caps, format, out, |caps, out| {
+    write_formatted_projected(caps, format, projection, out, |caps, out| {
         write_capabilities_table(caps, out);
     });
 }

@@ -17,18 +17,27 @@ pub(crate) enum ServerAction {
     /// the presence of optional extensions before invoking commands
     /// that depend on them.
     ///
+    /// `--fields` and `--exclude-fields` select top-level JSON keys
+    /// only: `version` and `extensions`. The extension map is kept or
+    /// dropped whole.
+    ///
     /// Examples:
     ///
     ///   bzr server info
     ///   bzr --server staging server info --json
     ///   bzr server info --json | jq .data.extensions
+    ///   bzr server info --json --fields version
     ///
-    /// Exit codes: 0 on success, 5 on HTTP/network error, 9 on
-    /// auth failure, 13 on TLS pin mismatch.
+    /// Exit codes: 0 on success, 5 on HTTP/network error, 7 on an
+    /// invalid field selection, 9 on auth failure, 13 on TLS pin
+    /// mismatch.
     ///
     /// See bzr-whoami(1) for an authentication smoke test.
     #[command(verbatim_doc_comment)]
-    Info,
+    Info {
+        #[command(flatten)]
+        projection: crate::cli::ProjectionArgs,
+    },
 
     /// Dump the connected server's capability surface as structured JSON.
     ///
@@ -46,16 +55,26 @@ pub(crate) enum ServerAction {
     /// Best paired with --json or --output ndjson; the default table form
     /// is a human-readable summary.
     ///
+    /// `--fields` and `--exclude-fields` select top-level JSON keys
+    /// only. Lists such as status_transitions and custom_fields are kept
+    /// or dropped whole, and the server is asked for the same data either
+    /// way.
+    ///
     /// Examples:
     ///
     ///   bzr server capabilities --json
     ///   bzr --server-url <https://bugzilla.example.com> server capabilities --json
     ///   bzr server capabilities --json | jq '.data.status_transitions'
+    ///   bzr server capabilities --json --fields api_modes,status_transitions
     ///
-    /// Exit codes: 0 on success, 5 on HTTP/network error, 9 on auth
-    /// failure, 13 on TLS pin mismatch.
+    /// Exit codes: 0 on success, 5 on HTTP/network error, 7 on an
+    /// invalid field selection, 9 on auth failure, 13 on TLS pin
+    /// mismatch.
     #[command(verbatim_doc_comment)]
-    Capabilities,
+    Capabilities {
+        #[command(flatten)]
+        projection: crate::cli::ProjectionArgs,
+    },
 }
 
 #[cfg(test)]

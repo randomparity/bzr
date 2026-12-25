@@ -73,7 +73,9 @@ async fn field_list_returns_values() {
 async fn field_aliases_succeeds_without_server() {
     // No ENV_LOCK: `FieldAction::Aliases` returns the static FIELD_ALIASES list
     // and never loads config or reads the environment.
-    let action = FieldAction::Aliases;
+    let action = FieldAction::Aliases {
+        projection: ProjectionArgs::default(),
+    };
     let mut __io_a2 = crate::test_helpers::CapturedIo::new();
     let result = super::execute(
         &action,
@@ -356,4 +358,86 @@ async fn field_list_no_argument_rejects_unknown_projection() {
     // `sort_key` is a FieldValue key, not a FieldName key.
     let err = result.unwrap_err();
     assert_eq!(err.exit_code(), 7);
+}
+
+// ── --fields / --exclude-fields (#1467) ──────────────────────────────
+
+/// Run `field aliases` without any config: it never connects.
+async fn run_aliases(
+    fields: Option<&str>,
+    exclude_fields: Option<&str>,
+    format: OutputFormat,
+) -> (String, String, i32) {
+    let action = FieldAction::Aliases {
+        projection: ProjectionArgs {
+            fields: fields.map(Into::into),
+            exclude_fields: exclude_fields.map(Into::into),
+        },
+    };
+    let mut io = crate::test_helpers::CapturedIo::new();
+    let result = super::execute(
+        &action,
+        &crate::commands::runtime::invocation::CommandContext::new(None, format, None),
+        &mut io.writers(),
+    )
+    .await;
+    let exit = result.map_or_else(|e| e.exit_code(), |()| 0);
+    (io.out_str().to_string(), io.err_str().to_string(), exit)
+}
+
+#[tokio::test]
+async fn field_aliases_default_bytes() {
+    let rows = crate::types::FIELD_ALIASES
+        .iter()
+        .map(|(alias, api_name)| format!(r#"{{"alias":"{alias}","api_name":"{api_name}"}}"#));
+    let expected = rows.clone().map(|row| row + "\n").collect::<String>();
+    let (ndjson, _, _) = run_aliases(None, None, OutputFormat::Ndjson).await;
+    assert_eq!(ndjson, expected);
+
+    let version = crate::output::SCHEMA_VERSION;
+    let data = rows.collect::<Vec<_>>().join(",");
+    let envelope: serde_json::Value = serde_json::from_str(&format!(
+        r#"{{"schema_version":"{version}","data":[{data}]}}"#
+    ))
+    .unwrap();
+    let (json, _, _) = run_aliases(None, None, OutputFormat::Json).await;
+    assert_eq!(json, format!("{envelope:#}\n"));
+}
+
+#[tokio::test]
+async fn field_aliases_selection_projects_json_and_ndjson() {
+    for (fields, exclude) in [(Some("alias"), None), (None, Some("api_name"))] {
+        let (json, err, exit) = run_aliases(fields, exclude, OutputFormat::Json).await;
+        assert_eq!((exit, err.as_str()), (0, ""));
+        let rows = crate::test_helpers::json_envelope_data(&json);
+        assert_eq!(rows[0], serde_json::json!({"alias": "file_loc"}));
+        let count = rows.as_array().unwrap().len();
+        assert_eq!(count, crate::types::FIELD_ALIASES.len());
+        let (ndjson, _, _) = run_aliases(fields, exclude, OutputFormat::Ndjson).await;
+        assert_eq!(ndjson.lines().count(), count);
+        assert_eq!(ndjson.lines().next(), Some(r#"{"alias":"file_loc"}"#));
+    }
+}
+
+#[tokio::test]
+async fn field_aliases_rejects_bad_selection() {
+    for (fields, exclude) in [
+        (Some("name"), None),
+        (None, Some("nope")),
+        (None, Some("alias,api_name")),
+    ] {
+        for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+            let (out, _, exit) = run_aliases(fields, exclude, format).await;
+            assert_eq!((exit, out.as_str()), (7, ""));
+        }
+    }
+}
+
+#[tokio::test]
+async fn field_aliases_table_warns_and_ignores_selection() {
+    let (plain, _, _) = run_aliases(None, None, OutputFormat::Table).await;
+    let (out, err, exit) = run_aliases(Some("alias"), None, OutputFormat::Table).await;
+    assert_eq!((exit, out), (0, plain));
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(err.contains("ignoring for table output"));
 }

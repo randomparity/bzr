@@ -179,7 +179,9 @@ async fn dispatch_command(
         cli::Commands::Field { action } => commands::field::execute(action, &ctx, w).await,
         cli::Commands::User { action } => commands::user::execute(action, &ctx, w).await,
         cli::Commands::Group { action } => commands::group::execute(action, &ctx, w).await,
-        cli::Commands::Whoami => commands::whoami::execute(&ctx, w).await,
+        cli::Commands::Whoami { projection } => {
+            commands::whoami::execute(projection, &ctx, w).await
+        }
         cli::Commands::Server { action } => commands::server::execute(action, &ctx, w).await,
         cli::Commands::Classification { action } => {
             commands::classification::execute(action, &ctx, w).await
@@ -299,7 +301,7 @@ fn command_capabilities(
         cli::Commands::Component { action } => commands::component::capabilities(action),
         cli::Commands::User { action } => commands::user::capabilities(action),
         cli::Commands::Group { action } => commands::group::capabilities(action),
-        cli::Commands::Whoami => {
+        cli::Commands::Whoami { .. } => {
             commands::runtime::invocation::CommandCapabilities::authenticated("whoami")
         }
         cli::Commands::Config {

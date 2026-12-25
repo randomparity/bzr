@@ -182,15 +182,15 @@ pub(crate) fn is_replay_safe(cli: &Cli) -> bool {
             action: GroupAction::View { .. } | GroupAction::ListUsers { .. },
         }
         | Commands::Field {
-            action: FieldAction::Aliases | FieldAction::List { .. },
+            action: FieldAction::Aliases { .. } | FieldAction::List { .. },
         }
         | Commands::Classification {
             action: ClassificationAction::List { .. } | ClassificationAction::View { .. },
         }
         | Commands::Server {
-            action: ServerAction::Info | ServerAction::Capabilities,
+            action: ServerAction::Info { .. } | ServerAction::Capabilities { .. },
         }
-        | Commands::Whoami => true,
+        | Commands::Whoami { .. } => true,
         _ => false,
     }
 }
