@@ -44,8 +44,8 @@ owns the embedded Python guard; #1436 owns Rust approvals and this reconciliatio
 | src/commands/runtime/shared/capability.rs | Endpoint-bound persistence #1427; inline safe display uses HTTP safe_url with local trailing-slash trimming. |
 | src/commands/runtime/shared/connection/tls_trust.rs | Shared parsed scheme and target hostname for existing trust decisions. |
 | src/commands/config/import_bugzillarc.rs | Imported URL parsing/host naming and exact-string existing-profile matching with specialized input rules; shared by server_url. |
-| src/commands/config/keyring.rs and migrate.rs | Retain raw profile URL reporting reads from each command’s existing loaded or updated config; no endpoint comparison is introduced. |
-| src/output/resources/config.rs | Configured profile URL display preserves raw spelling. |
+| src/commands/config/keyring.rs and migrate.rs | Retain raw profile URL reads from each command’s existing loaded or updated config; the result shows the URL without its login (ADR0272). No endpoint comparison is introduced. |
+| src/output/resources/config.rs | Configured profile URL display preserves raw spelling, without the login (ADR0272); shared by server_url. |
 | src/commands/runtime/input/url_parser.rs and src/commands/query/mod.rs | Search URL import, saved-query delegation and hostname metadata; shared by server_url. |
 | src/commands/bug/search.rs | Compare imported and resolved destination hostnames; shared by server_url. |
 | src/commands/bug/view.rs | Named/inline web links, with ADR0230's inline-only validation; shared by server_url. |

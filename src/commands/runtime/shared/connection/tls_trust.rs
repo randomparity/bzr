@@ -55,7 +55,11 @@ pub(super) async fn probe_tls(
     request_timeout: std::time::Duration,
 ) -> Result<()> {
     let client = crate::tls::build_probe_client(tls_config, request_timeout)?;
-    match client.head(url).send().await {
+    match client
+        .head(crate::server_url::sendable(url).as_ref())
+        .send()
+        .await
+    {
         Ok(_) => Ok(()),
         Err(e) => Err(BzrError::Http(e)),
     }

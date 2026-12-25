@@ -11,8 +11,6 @@
 1	url	src/client/transport.rs	strip_auth_query_param	url . query_pairs_mut ()	transport-owned auth query removal via library pairs preserves existing auth policy
 1	url	src/client/transport.rs	strip_auth_query_param	url . set_query (None)	transport-owned auth query removal via library pairs preserves existing auth policy
 1	url	src/commands/config/import_bugzillarc.rs	explicit_section_url	parsed . host_str ()	bugzillarc specialized authority/userinfo grammar; profile aliases retain exact-string reuse
-1	url	src/commands/config/import_bugzillarc.rs	explicit_section_url	parsed . password ()	bugzillarc specialized authority/userinfo grammar; profile aliases retain exact-string reuse
-1	url	src/commands/config/import_bugzillarc.rs	explicit_section_url	parsed . username ()	bugzillarc specialized authority/userinfo grammar; profile aliases retain exact-string reuse
 1	url	src/commands/config/import_bugzillarc.rs	explicit_section_url	url :: Url :: parse (section)	bugzillarc specialized authority/userinfo grammar; profile aliases retain exact-string reuse
 1	url	src/commands/config/import_bugzillarc.rs	resolved_servers	url :: Url :: parse (& url)	bugzillarc parsing validates imported profile under specialized existing grammar
 1	url	src/commands/runtime/input/url_parser.rs	parse_buglist_url	Url :: parse (& cleaned)	search importer retains CGI path validation and shell escape handling, not installation validation
@@ -31,6 +29,7 @@
 1	url	src/error/recovery.rs	has_known_inline_route	base . query ()	inline retry eligibility is existing HTTP(S)/query/fragment policy, not endpoint equality
 2	url	src/error/recovery.rs	has_known_inline_route	base . scheme ()	inline retry eligibility is existing HTTP(S)/query/fragment policy, not endpoint equality
 1	url	src/error/recovery.rs	has_known_inline_route	reqwest :: Url :: parse (base)	inline retry eligibility is existing HTTP(S)/query/fragment policy, not endpoint equality
+1	url	src/server_url.rs	authority_start	rest . trim_start_matches (| c | matches ! (c , \'/\' | \'\\\\\') || is_dropped_by_parser (c))	shared location of a login in the raw spelling of a base URL (ADR0272)
 1	url	src/server_url.rs	bug_web_url	\"{}/show_bug.cgi?id={}\"	shared raw named-profile browser joining with exact identifier encoding (ADR0232)
 1	url	src/server_url.rs	diagnostic_display	url . path ()	shared origin/path display behind typed safe diagnostic facade (ADR0233)
 1	url	src/server_url.rs	encode_path	utf8_percent_encode (segment , NON_ALPHANUMERIC)	shared exact NON_ALPHANUMERIC encoder retains raw identifier escaping
@@ -49,6 +48,8 @@
 1	url	src/server_url.rs	inline_web_base	url . query ()	shared inline-only HTTP(S), host, query and fragment eligibility (ADR0230/0232)
 2	url	src/server_url.rs	inline_web_base	url . scheme ()	shared inline-only HTTP(S), host, query and fragment eligibility (ADR0230/0232)
 1	url	src/server_url.rs	inline_web_base	url :: Url :: parse (base)	shared inline-only HTTP(S), host, query and fragment eligibility (ADR0230/0232)
+1	url	src/server_url.rs	login_span	rest . trim_start_matches ([\'/\' , \'\\\\\'])	shared location of a login in the raw spelling of a base URL (ADR0272)
+1	url	src/server_url.rs	login_span	url :: Url :: parse (base)	shared location of a login in the raw spelling of a base URL (ADR0272)
 1	url	src/server_url.rs	origin_display	url . origin ()	shared origin serialization for diagnostics, not request construction (ADR0233)
 1	url	src/server_url.rs	rest	\"rest/{}\"	shared REST suffix construction and preserved raw identifier contract (ADR0231)
 1	url	src/server_url.rs	rest	encoded_path . trim_start_matches (\'/\')	shared REST suffix construction and preserved raw identifier contract (ADR0231)
@@ -56,6 +57,10 @@
 1	url	src/server_url.rs	same_tuple_origin	right . origin ()	shared tuple origin equality, opaque origin cannot authorize (ADR0233)
 1	url	src/server_url.rs	scheme	url . scheme ()	shared parsed scheme; caller retains trust-probe eligibility
 1	url	src/server_url.rs	scheme	url :: Url :: parse (base)	shared parsed scheme; caller retains trust-probe eligibility
+1	url	src/server_url.rs	sendable	percent_encoding :: percent_decode_str (text)	shared removal of a login that reqwest leaves in request URLs (ADR0272)
+1	url	src/server_url.rs	sendable	url . password ()	shared removal of a login that reqwest leaves in request URLs (ADR0272)
+2	url	src/server_url.rs	sendable	url . username ()	shared removal of a login that reqwest leaves in request URLs (ADR0272)
+1	url	src/server_url.rs	sendable	url :: Url :: parse (base)	shared removal of a login that reqwest leaves in request URLs (ADR0272)
 1	url	src/server_url.rs	xmlrpc	\"xmlrpc.cgi\"	shared XML-RPC endpoint suffix (ADR0231)
 1	url	src/tls/mod.rs	validate_redirect	initial . host_str ()	TLS retains HTTP-upgrade host/port guidance and redirect limits; authorization delegates tuple origin
 1	url	src/tls/mod.rs	validate_redirect	initial . port ()	TLS retains HTTP-upgrade host/port guidance and redirect limits; authorization delegates tuple origin

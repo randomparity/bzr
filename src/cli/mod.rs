@@ -120,7 +120,7 @@ pub struct Cli {
     /// public read-only commands, but required for writes and identity-derived
     /// commands. Conflicts with `--server` (a named server and an inline one
     /// are mutually exclusive). Pairs with `--config` for sandboxed throwaway
-    /// runs.
+    /// runs. A login in the URL is sent to the server and never printed.
     ///
     ///   bzr --server-url <https://bz.example.com> \
     ///     --server-api-key-env BZR_KEY bug view 123

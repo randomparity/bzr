@@ -38,6 +38,23 @@ if assert_success; then
   fi
 fi
 
+test_begin "server-url-login-not-printed" "server URLs with a login work and are not printed"
+_LOGIN_URL="http://fixture-user:fixture-pass@${BZ_URL#http://}"
+printf 'default_server = "old"\n[servers.old]\nurl = "%s"\n' "$_LOGIN_URL" \
+  >"$_UPDATE_LIVE_DIR/url-login.toml"
+_url_login_not_printed() {
+  assert_success && assert_json_exists '.version' &&
+    assert_stdout_not_contains "fixture-user" && assert_stdout_not_contains "fixture-pass" &&
+    assert_stderr_not_contains "fixture-user" && assert_stderr_not_contains "fixture-pass"
+}
+run_bzr -vvv --config "$_UPDATE_LIVE_DIR/url-login.toml" server info
+if _url_login_not_printed; then
+  run_bzr -vvv --server-url "$_LOGIN_URL" server info
+  if _url_login_not_printed; then test_pass; fi
+fi
+unset _LOGIN_URL
+unset -f _url_login_not_printed
+
 test_begin "server-capabilities" "server capabilities"
 run_bzr server capabilities
 if assert_success && assert_json_exists '.version' &&
