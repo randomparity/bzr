@@ -82,6 +82,17 @@ pub struct WhoamiOutput {
     pub auth_mode: AuthMode,
 }
 
+/// Serialized JSON keys of [`WhoamiOutput`] (the identity is flattened), for
+/// `--fields` / `--exclude-fields` validation on `whoami`.
+pub const WHOAMI_FIELDS: &[&str] = &[
+    "id",
+    "name",
+    "real_name",
+    "login",
+    "server_name",
+    "auth_mode",
+];
+
 impl From<BugzillaUser> for WhoamiResponse {
     fn from(user: BugzillaUser) -> Self {
         Self {

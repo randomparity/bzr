@@ -151,7 +151,12 @@ fn capture_users_detailed(format: OutputFormat, users: &[BugzillaUser]) -> Strin
 
 fn capture_whoami(format: OutputFormat, whoami: &WhoamiOutput) -> String {
     let mut buf = Vec::new();
-    write_whoami(whoami, format, &mut buf);
+    write_whoami(
+        whoami,
+        format,
+        &crate::validation::fields::FieldProjection::none(),
+        &mut buf,
+    );
     String::from_utf8(buf).unwrap()
 }
 

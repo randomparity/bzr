@@ -18,12 +18,16 @@ pub(crate) enum FieldAction {
     ///
     ///   bzr field aliases
     ///   bzr field aliases --json
+    ///   bzr field aliases --output ndjson --fields alias
     ///
     /// See bzr-field-list(1), which enumerates the field names this
     /// server accepts when given no argument, and one field's legal
     /// values when given a name. Aliases apply to the named form only.
     #[command(verbatim_doc_comment)]
-    Aliases,
+    Aliases {
+        #[command(flatten)]
+        projection: crate::cli::ProjectionArgs,
+    },
 
     /// List the field names this server accepts, or one field's legal values.
     ///

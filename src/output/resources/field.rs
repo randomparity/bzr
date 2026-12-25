@@ -2,9 +2,7 @@ use std::io::Write;
 
 use serde::Serialize;
 
-use crate::output::formatting::{
-    opt_yes_no, write_formatted, write_formatted_projected, write_table_records,
-};
+use crate::output::formatting::{opt_yes_no, write_formatted_projected, write_table_records};
 use crate::types::{FieldName, FieldValue, OutputFormat};
 use crate::validation::fields::FieldProjection;
 
@@ -81,9 +79,14 @@ struct FieldAliasRow {
     api_name: &'static str,
 }
 
+/// JSON keys of [`FieldAliasRow`], for `--fields` / `--exclude-fields`
+/// validation on `field aliases`.
+pub(crate) const FIELD_ALIAS_FIELDS: &[&str] = &["alias", "api_name"];
+
 pub fn write_field_aliases<W: Write + ?Sized>(
     aliases: &[(&'static str, &'static str)],
     format: OutputFormat,
+    projection: &FieldProjection,
     table_width: Option<usize>,
     out: &mut W,
 ) {
@@ -91,7 +94,7 @@ pub fn write_field_aliases<W: Write + ?Sized>(
         .iter()
         .map(|&(alias, api_name)| FieldAliasRow { alias, api_name })
         .collect();
-    write_formatted(&rows, format, out, |rows, out| {
+    write_formatted_projected(&rows, format, projection, out, |rows, out| {
         write_table_records(
             FIELD_ALIAS_HEADERS,
             rows.iter()

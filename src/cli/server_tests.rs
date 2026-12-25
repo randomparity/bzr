@@ -23,7 +23,7 @@ fn parse_error_kind(args: &[&str]) -> ErrorKind {
 fn parse_server_info() {
     assert!(matches!(
         server_action(&["bzr", "server", "info"]),
-        ServerAction::Info
+        ServerAction::Info { .. }
     ));
 }
 
@@ -31,7 +31,7 @@ fn parse_server_info() {
 fn parse_server_capabilities() {
     assert!(matches!(
         server_action(&["bzr", "server", "capabilities"]),
-        ServerAction::Capabilities
+        ServerAction::Capabilities { .. }
     ));
 }
 
@@ -65,4 +65,23 @@ fn parse_server_rejects_unknown_action() {
         parse_error_kind(&["bzr", "server", "status"]),
         ErrorKind::InvalidSubcommand
     );
+}
+
+#[test]
+fn parse_server_field_selection() {
+    for verb in ["info", "capabilities"] {
+        let args = [
+            "bzr",
+            "server",
+            verb,
+            "--fields",
+            "version",
+            "--exclude-fields",
+            "extensions",
+        ];
+        let (ServerAction::Info { projection } | ServerAction::Capabilities { projection }) =
+            server_action(&args);
+        assert_eq!(projection.fields.as_deref(), Some("version"));
+        assert_eq!(projection.exclude_fields.as_deref(), Some("extensions"));
+    }
 }

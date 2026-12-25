@@ -5,7 +5,7 @@ use colored::Colorize;
 use crate::client::UserDetailLevel;
 
 use crate::output::formatting::{
-    escape_terminal_controls, opt_yes_no, write_field, write_formatted, write_formatted_projected,
+    escape_terminal_controls, opt_yes_no, write_field, write_formatted_projected,
     write_optional_field, write_records_or_empty, TableSpec,
 };
 use crate::types::output::OutputFormat;
@@ -102,8 +102,13 @@ pub fn write_users(
     });
 }
 
-pub fn write_whoami<W: Write + ?Sized>(whoami: &WhoamiOutput, format: OutputFormat, out: &mut W) {
-    write_formatted(whoami, format, out, |whoami, out| {
+pub fn write_whoami<W: Write + ?Sized>(
+    whoami: &WhoamiOutput,
+    format: OutputFormat,
+    projection: &FieldProjection,
+    out: &mut W,
+) {
+    write_formatted_projected(whoami, format, projection, out, |whoami, out| {
         let _ = writeln!(
             out,
             "{} {}",

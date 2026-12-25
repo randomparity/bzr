@@ -122,7 +122,8 @@ if unsure.
 
 ## Project to cut tokens with `--fields`
 
-Every list/view read verb accepts `--fields <a,b,c>` / `--exclude-fields <a,b,c>`
+Every list/view read verb, `whoami`, `server info`/`capabilities` and
+`field aliases` accept `--fields <a,b,c>` / `--exclude-fields <a,b,c>`
 to trim the JSON object to the keys you actually need. Field names are the verb's
 `--json` keys (top-level only). This cuts tokens and latency on large results —
 a 200-comment thread fetched for a tag index, an attachment list fetched for file
@@ -137,6 +138,9 @@ bzr attachment list 12345 --output ndjson --fields file_name,size
 
 # When a bug changed status, without the other keys
 bzr bug history 12345 --field status --json --fields when,new_value | jq '.data'
+
+# What the server supports, without the long custom-field list
+bzr server capabilities --json --exclude-fields custom_fields | jq '.data'
 
 # Drop noisy nested keys instead of listing every key you want
 bzr product view Fedora --json --exclude-fields components,versions,milestones | jq '.data'

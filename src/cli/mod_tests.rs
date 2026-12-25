@@ -677,7 +677,7 @@ fn parse_unknown_command_fails() {
 #[test]
 fn parse_whoami() {
     let cli = Cli::try_parse_from(["bzr", "whoami"]).unwrap();
-    assert!(matches!(cli.command, Commands::Whoami));
+    assert!(matches!(cli.command, Commands::Whoami { .. }));
     // The redundant `show` subcommand was removed (#323).
     assert!(Cli::try_parse_from(["bzr", "whoami", "show"]).is_err());
 }
@@ -1382,7 +1382,7 @@ fn parse_server_info() {
     assert!(matches!(
         cli.command,
         Commands::Server {
-            action: ServerAction::Info
+            action: ServerAction::Info { .. }
         }
     ));
 }
@@ -2173,7 +2173,7 @@ fn parse_set_server_tls_pin_clear_conflicts_with_tls_pin_now() {
 #[test]
 fn parse_whoami_without_subcommand() {
     let cli = Cli::try_parse_from(["bzr", "whoami"]).unwrap();
-    assert!(matches!(cli.command, Commands::Whoami));
+    assert!(matches!(cli.command, Commands::Whoami { .. }));
 }
 
 #[test]
@@ -3386,4 +3386,24 @@ fn progress_help_distinguishes_automatic_truncation_notices() {
         "{help}"
     );
     assert!(!help.contains("stays silent"), "{help}");
+}
+
+#[test]
+fn parse_whoami_field_selection() {
+    let cli = Cli::try_parse_from([
+        "bzr",
+        "whoami",
+        "--fields",
+        "id",
+        "--exclude-fields",
+        "name",
+    ])
+    .unwrap();
+    match cli.command {
+        Commands::Whoami { projection } => {
+            assert_eq!(projection.fields.as_deref(), Some("id"));
+            assert_eq!(projection.exclude_fields.as_deref(), Some("name"));
+        }
+        _ => panic!("expected Commands::Whoami"),
+    }
 }

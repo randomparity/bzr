@@ -92,7 +92,13 @@ fn capture_values(format: OutputFormat, values: &[FieldValue]) -> String {
 
 fn capture_aliases(format: OutputFormat, aliases: &[(&'static str, &'static str)]) -> String {
     let mut buf = Vec::new();
-    write_field_aliases(aliases, format, None, &mut buf);
+    write_field_aliases(
+        aliases,
+        format,
+        &crate::validation::fields::FieldProjection::none(),
+        None,
+        &mut buf,
+    );
     String::from_utf8(buf).unwrap()
 }
 
@@ -169,6 +175,8 @@ fn write_field_aliases_json_serialization() {
     assert_eq!(arr[0]["api_name"], "bug_status");
     assert_eq!(arr[1]["alias"], "severity");
     assert_eq!(arr[1]["api_name"], "bug_severity");
+    let serialized: Vec<_> = arr[0].as_object().unwrap().keys().collect();
+    assert_eq!(serialized, super::FIELD_ALIAS_FIELDS);
 }
 
 #[test]

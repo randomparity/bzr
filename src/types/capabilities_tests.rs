@@ -75,6 +75,8 @@ fn serializes_all_keys_with_null_and_renamed_type() {
     };
 
     let value = serde_json::to_value(&caps).unwrap();
+    let serialized: Vec<_> = value.as_object().unwrap().keys().collect();
+    assert_eq!(serialized, super::SERVER_CAPABILITIES_FIELDS);
 
     // Nullable keys must be present (not omitted) so agents can branch on value.
     assert!(value
