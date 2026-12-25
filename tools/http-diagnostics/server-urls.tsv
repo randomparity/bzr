@@ -68,6 +68,8 @@
 1	url	src/server_url.rs	has_base_extras	\"/xmlrpc.cgi\"	recognizes a server URL query or fragment in a request URL for display (ADR0273)
 1	url	src/server_url.rs	has_base_extras	url . fragment ()	recognizes a server URL query or fragment in a request URL for display (ADR0273)
 1	url	src/server_url.rs	has_base_extras	url . query ()	recognizes a server URL query or fragment in a request URL for display (ADR0273)
+1	url	src/server_url.rs	request_display	\"/rest/\"	recognizes bzr's own query in a request URL for error text (ADR0273)
+1	url	src/server_url.rs	request_display	url . path ()	recognizes bzr's own query in a request URL for error text (ADR0273)
 1	url	src/server_url.rs	login_at	rest . trim_start_matches ([\'/\' , \'\\\\\'])	shared location of a login in the raw spelling of a base URL (ADR0272)
 1	url	src/server_url.rs	login_span	url :: Url :: parse (& format ! (\"https://{}\" , & base [start ..]))	shared search of a second host part for a login; never a destination (ADR0273)
 1	url	src/server_url.rs	login_span	url ?. host_str ()	shared search of a second host part for a login; never a destination (ADR0273)

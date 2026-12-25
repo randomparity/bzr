@@ -137,19 +137,16 @@ fn parse_host(base: &str, start: usize) -> Option<url::Url> {
         .filter(|url| start > 0 && url.has_host())
 }
 
-/// Start of the host part after a doubled scheme: `host` can be a scheme name, and slashes follow.
+/// Start of the host part after a doubled scheme: `host` is one word, and slashes follow.
 fn second_authority(base: &str, start: usize, host: &str) -> Option<usize> {
     let known = host == "http" || host == "https";
-    let scheme_like = host.starts_with(|c: char| c.is_ascii_alphabetic())
-        && host
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-'));
+    let one_word = !host.contains('.') && !host.starts_with('[');
     let rest = &base[start..];
     let rest = &rest[rest.find(['/', '\\', '?', '#'])?..];
     let next = rest.trim_start_matches(|c| matches!(c, '/' | '\\') || is_dropped_by_parser(c));
     let slashes = rest[..rest.len() - next.len()].matches(['/', '\\']).count();
     let has_host = !next.is_empty() && !next.starts_with(['?', '#']);
-    (scheme_like && has_host && slashes >= if known { 1 } else { 2 })
+    (one_word && has_host && slashes >= if known { 1 } else { 2 })
         .then_some(base.len() - next.len())
 }
 
@@ -254,9 +251,12 @@ fn has_base_extras(url: &url::Url) -> bool {
         .any(|text| text.contains("/rest/") || text.contains("/xmlrpc.cgi"))
 }
 
-/// A request URL for error text: only the parts that come from the server URL are hidden.
+/// A request URL for error text: only the parts that come from the server URL are hidden. The
+/// client drops the fragment from the URL of some errors, and the API path with it. So a query is
+/// bzr's own only if a REST path comes before it.
 pub(crate) fn request_display(url: &url::Url) -> Cow<'_, str> {
-    if has_base_extras(url) {
+    let rest_path = url.path().split_once("/rest/");
+    if has_base_extras(url) || rest_path.is_none_or(|(_, resource)| resource.is_empty()) {
         for_display(url.as_str())
     } else {
         without_login(url.as_str())

@@ -215,6 +215,30 @@ async fn format_http_error_marks_only_the_query_of_the_server_url() {
     }
 }
 
+#[tokio::test]
+async fn redirect_errors_mark_the_query_of_a_server_url_with_a_fragment() {
+    let server = wiremock::MockServer::start().await;
+    let target = server.uri().replace("http:", "https:");
+    wiremock::Mock::given(wiremock::matchers::any())
+        .respond_with(wiremock::ResponseTemplate::new(301).insert_header("Location", target))
+        .mount(&server)
+        .await;
+    for extra in ["?token=SEC#SEC", "?token=SEC#", "?token=SEC"] {
+        let base = format!("{}/bz{extra}", server.uri());
+        let tls = crate::tls::TlsConfig::default();
+        let client = crate::tls::build_tls_client(&tls, crate::http::REQUEST_TIMEOUT).unwrap();
+        for request in [
+            crate::server_url::rest(&base, "bug"),
+            crate::server_url::xmlrpc(&base),
+        ] {
+            let request = client.get(request).query(&[("product", "a/b")]);
+            let formatted = format_http_error(&request.send().await.unwrap_err());
+            assert!(!formatted.contains("SEC"), "{formatted}");
+            assert!(formatted.contains("/bz?...): refusing"), "{formatted}");
+        }
+    }
+}
+
 #[test]
 fn is_permissive_bug_view_error_true_for_notfound() {
     let err = BzrError::NotFound {

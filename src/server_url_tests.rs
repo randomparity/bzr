@@ -543,6 +543,11 @@ const LOGINS: &[(&str, &str)] = &[
     ),
     ("https://htps://USR:PWD@h.test", "https://htps://h.test"),
     ("https://htps//USR:PWD@h.test", "https://htps//h.test"),
+    ("https://https;//USR:PWD@h.test", "https://https;//h.test"),
+    (
+        "https://url=https://USR:PWD@h.test",
+        "https://url=https://h.test",
+    ),
     (
         "x://https://https://USR:PWD@h.test",
         "x://https://https://h.test",
@@ -725,6 +730,12 @@ fn server_url_parts_in_request_urls_are_marked() {
                 let shown = format!("https://h.test{}{mark}", bare.path());
                 assert_eq!(super::request_display(&request), shown);
                 assert_eq!(super::diagnostic_display(&request), shown);
+                // Errors after the request is sent have no fragment.
+                request.set_fragment(None);
+                assert_eq!(
+                    super::request_display(&request),
+                    format!("https://h.test{}?...", bare.path())
+                );
             }
         }
     }

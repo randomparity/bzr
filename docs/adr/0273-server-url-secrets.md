@@ -16,14 +16,16 @@ so the login check missed it. The query and fragment were printed.
 
 - The request that only reads a certificate goes to the scheme, host and port of the URL. This
   happens in the shared function, so no caller can pass more.
-- If the host is one word that could be a scheme (letters, digits, `+` and `-`, no dot), two or
-  more slashes after it start a second host part, which is searched for a login too. For `http`
-  and `https`, one slash is enough. So the rule also finds a misspelled second scheme.
+- If the host is one word (no dot and no IP address), two or more slashes after it start a second
+  host part, which is searched for a login too. For `http` and `https`, one slash is enough. So the
+  rule also finds a misspelled second scheme.
 - Output shows a query as `?...` and a fragment as `#...`. An empty one stays as it is.
 - A request URL can also have bzr's own query, which is treated as before: request errors show it,
   logs and response errors leave it out without a mark. The query and fragment are the server URL's
   if one of them contains `/rest/` or `/xmlrpc.cgi`, because the API path is added to the end of the
   server URL. bzr adds no fragment and writes `/` in its own query as `%2F`.
+- The HTTP client drops the fragment, and the API path in it, from the URLs of redirect errors and
+  responses. So request errors also hide every query that does not follow a `/rest/` resource path.
 
 `src/server_url.rs` owns these rules. `bug view --web` keeps the query, because its link needs it.
 
@@ -37,6 +39,11 @@ so the login check missed it. The query and fragment were printed.
   another host and port (`https://https://user:12/34@host`) and is then not found.
 - If a URL does not parse and has `?` or `#` before its last `@`, output shows `?...` in place of
   that text and all that follows, because it can be part of the query.
+- An error after a redirect to a page outside the API also shows that page's query as `?...`.
+- Response logs show no `#...`, and no `?...` if the server URL also has a `#`. The log line for the
+  new client shows both.
+- If the path of a server URL already names a REST resource and the URL has a query and a `#`
+  (`https://host/rest/bug?a=b#c`), request errors can show the query.
 - A new request that is sent before the certificate is trusted must also use the origin only.
 
 ## Considered & rejected

@@ -21,6 +21,7 @@ All rules stay in `src/server_url.rs`.
 - `for_display(base)` is `without_login` plus `?...` and `#...`. It replaces `without_login` in
   every caller that prints a base URL, except `bug_web_url`.
 - `request_display(url)` serves HTTP error text: `for_display`, but bzr's own query stays.
+  A query is bzr's own only after a `/rest/` resource path.
 - `diagnostic_display(url)` (origin and path of request URLs, for logs and response errors) appends
   the marks for a query or fragment of the server URL, and drops the path when it holds a login.
   `base_diagnostic(url)` does the same for a bare server URL, where every query is the server's.
@@ -35,9 +36,10 @@ All rules stay in `src/server_url.rs`.
 | `format_http_error` | `request_display` |
 | `safe_base_url` in `src/client/mod.rs`, `server_label` in `capability.rs` | `base_diagnostic` |
 
-The charter's surface does not name four files that its criteria need. Criterion 3:
+The charter's surface does not name five files that its criteria need. Criterion 3:
 `connection/tls_trust.rs`, because `probe_tls` requests the bare server URL and its query would look
-like bzr's own; `src/client/mod.rs` and `capability.rs`, because they print the server URL. Criterion
+like bzr's own; `src/client/mod.rs` and `capability.rs`, because they print the server URL, and
+`src/http.rs`, which owns the type that they print. Criterion
 1: phase 02c, the only one with a TLS server. No schema changes: `url` stays a string without a
 description. No ownership moves.
 
