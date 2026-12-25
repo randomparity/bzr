@@ -4381,6 +4381,7 @@ async fn unusable_server_logins_are_never_printed() {
         "http://%FFUSR:PWD@127.0.0.1:1",
         "http://:PWD%FF@127.0.0.1:1",
         "http://USR:PWD@127.0.0.1:port",
+        "http://USR:PWD%40127.0.0.1:1",
         "USR:PWD@127.0.0.1:1",
         "htps:///USR:PWD@127.0.0.1:1",
     ] {

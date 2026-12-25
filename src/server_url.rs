@@ -103,18 +103,24 @@ pub(crate) fn bug_web_url(base: &str, id: &str) -> String {
 fn login_span(base: &str) -> Option<Range<usize>> {
     let start = authority_start(base);
     let rest = &base[start..];
-    let authority = match url::Url::parse(base) {
-        Ok(url) if start > 0 && url.has_host() => {
-            let special = url.is_special();
-            rest.split(|c| matches!(c, '/' | '?' | '#') || (special && c == '\\'))
-                .next()
-                .unwrap_or_default()
+    let authority = |special: bool| {
+        rest.split(|c| matches!(c, '/' | '?' | '#') || (special && c == '\\'))
+            .next()
+            .unwrap_or_default()
+    };
+    let mut at = "@";
+    let text = match url::Url::parse(base) {
+        Ok(url) if start > 0 && url.has_host() => authority(url.is_special()),
+        // An encoded `@` in the authority makes the host invalid.
+        Err(_) if start > 0 && !rest.contains('@') => {
+            at = "%40";
+            authority(true)
         }
         // Otherwise only the last `@` surely follows the login.
         _ => rest,
     };
-    let (login, _) = authority.rsplit_once('@')?;
-    let end = start + login.len() + 1;
+    let (login, _) = text.rsplit_once(at)?;
+    let end = start + login.len() + at.len();
     let mut text = login.chars().filter(|c| !is_dropped_by_parser(*c));
     // "https://@host" and "https://:@host" have an empty login.
     let empty = matches!((text.next(), text.next()), (None | Some(':'), None));

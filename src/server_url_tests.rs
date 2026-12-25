@@ -516,6 +516,8 @@ const LOGINS: &[(&str, &str)] = &[
     ("https://USR:PWD@h.test:port/bz", "https://h.test:port/bz"),
     ("https://USR:P/W?D#@h.test", "https://h.test"),
     ("https://USR:PWD@", "https://"),
+    ("https://USR:PWD%40h.test/a", "https://h.test/a"),
+    ("https://USR%40h.test", "https://h.test"),
     ("USR:PWD@h.test/bz", "h.test/bz"),
     ("USR@h.test", "h.test"),
     ("//USR:PWD@h.test", "h.test"),
@@ -551,6 +553,11 @@ fn server_url_without_login_keeps_its_spelling() {
     for base in bases
         .filter(|base| !base.starts_with("mailto:") && !base.contains("user:pass@"))
         .chain(["https://@h.test", "https://:@h.test", "h.test:80", "", "@"])
+        .chain([
+            "https://h.test:port/a%40b",
+            "h.test/a%40b",
+            "https://%40h.test",
+        ])
     {
         assert_eq!(super::without_login(base), base);
         super::refuse_login(base, "the server URL", None).unwrap();
