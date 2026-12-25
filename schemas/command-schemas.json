@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/randomparity/bzr/schemas/command-schemas.json",
   "title": "CommandSchemas",
-  "description": "The published schemas that apply to one command, as `bzr schema --for` prints them and as an element of the array that `bzr schema --commands` prints. A list holds every schema that the command can use in that role; the record does not say which flags select it. When a command prints an array, or NDJSON records, the output schema describes one element. Two schemas apply to every command and are not listed: `envelope` around `--json` output, and `error`.",
+  "description": "The published schemas that apply to one command, as `bzr schema --for` prints them and as an element of the array that `bzr schema --commands` prints. A list holds every schema that the command can use in that role; the record does not say which flags select it. When a command prints an array, or NDJSON records, the output schema describes one element. Two shared schemas are not listed: `envelope`, which wraps a `--json` result but not a completion script or a printed schema document, and `error`, which any command can print.",
   "type": "object",
   "properties": {
     "command": { "type": "string", "description": "The command as typed after `bzr`, without arguments." },

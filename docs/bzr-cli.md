@@ -3561,9 +3561,10 @@ bzr --output ndjson schema --commands       # one record per command
 - Each list holds every schema that the command can use in that role. The record
   does not say which flags select a schema.
 - When a command prints an array, or NDJSON records, the schema describes one element.
-- Two schemas apply to every command and are not listed: `envelope`, which wraps
-  `--json` output, and `error`. A failure of any command also prints the `error` event
-  of `progress-event` under `--progress ndjson`.
+- Two shared schemas are not listed: `envelope`, which wraps a `--json` result but not a
+  completion script or a printed schema document, and `error`, which any command can print.
+  A failure of any command also prints the `error` event of `progress-event` under
+  `--progress ndjson`.
 - Table output leaves out the empty lists.
 - An unknown command exits 7. A group such as `bug` also exits 7, and the message
   names its commands.
