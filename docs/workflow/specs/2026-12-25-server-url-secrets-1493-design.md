@@ -21,8 +21,9 @@ All rules stay in `src/server_url.rs`.
 - `for_display(base)` is `without_login` plus `?...` and `#...`. It replaces `without_login` in
   every caller that prints a base URL, except `bug_web_url`.
 - `request_display(url)` serves HTTP error text: `for_display`, but bzr's own query stays.
-- `diagnostic_display(url)` (origin and path, for logs and response errors) appends the marks for a
-  query or fragment that is not bzr's own, and drops the path when it holds a login.
+- `diagnostic_display(url)` (origin and path of request URLs, for logs and response errors) appends
+  the marks for a query or fragment of the server URL, and drops the path when it holds a login.
+  `base_diagnostic(url)` does the same for a bare server URL, where every query is the server's.
 - `error_for(base, error)` puts the displayed base URL into an error of the two TLS probes. The
   text for the certificate request keeps the path that it has today.
 
@@ -32,11 +33,13 @@ All rules stay in `src/server_url.rs`.
 | `probe_tls` | request unchanged; error through `error_for` |
 | `ConfigResult::configured`, `ServerDisplayInfo`, `set-server` text, `extract_hostname` fallback, "no certificate captured" | `for_display` |
 | `format_http_error` | `request_display` |
+| `safe_base_url` in `src/client/mod.rs`, `server_label` in `capability.rs` | `base_diagnostic` |
 
-`probe_tls` is in `connection/tls_trust.rs`, which the charter's surface does not name. Criterion 3
-needs it: its request is the bare server URL, so `https://host/rest/x?token=value` looks like a
-request with bzr's own query. No schema changes: `url` stays a string without a description. No
-ownership moves.
+The charter's surface does not name four files that its criteria need. Criterion 3:
+`connection/tls_trust.rs`, because `probe_tls` requests the bare server URL and its query would look
+like bzr's own; `src/client/mod.rs` and `capability.rs`, because they print the server URL. Criterion
+1: phase 02c, the only one with a TLS server. No schema changes: `url` stays a string without a
+description. No ownership moves.
 
 ## Failure model
 

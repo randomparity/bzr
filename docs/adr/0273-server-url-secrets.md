@@ -16,27 +16,25 @@ so the login check missed it. The query and fragment were printed.
 
 - The request that only reads a certificate goes to the scheme, host and port of the URL. This
   happens in the shared function, so no caller can pass more.
-- Two or more slashes directly after the host start a second host part, which is searched for a
-  login too, unless a query or fragment follows. If the host is named `http` or `https`, one slash
-  is enough. The rule does not depend on how the second scheme is spelled.
+- If the host is one word that could be a scheme (letters, digits, `+` and `-`, no dot), two or
+  more slashes after it start a second host part, which is searched for a login too. For `http`
+  and `https`, one slash is enough. So the rule also finds a misspelled second scheme.
 - Output shows a query as `?...` and a fragment as `#...`. An empty one stays as it is.
-- bzr's own query in a request URL is treated as before: request errors show it, logs and response
-  errors leave it out without a mark. A query counts as bzr's own only if the path contains
-  `/rest/`, the query has no plain `/`, and there is no fragment. bzr adds no fragment and writes
-  `/` as `%2F`. When a server URL has a query or fragment, the API path is added to the end of that
-  text, so it has a plain `/` or a fragment.
+- A request URL can also have bzr's own query, which is treated as before: request errors show it,
+  logs and response errors leave it out without a mark. In a request URL, the query is the server
+  URL's if it contains `/rest/` or `/xmlrpc.cgi`, or if there is a fragment: the API path is added to
+  the end of a server URL's query or fragment. bzr adds no fragment and writes `/` as `%2F`.
 
 `src/server_url.rs` owns these rules. `bug view --web` keeps the query, because its link needs it.
 
 ## Consequences
 
-- A URL such as `https://host//a@b` counts as one with a login: saving it is refused and output
-  hides `a@`.
+- A URL such as `https://localhost//a@b` counts as one with a login: saving it is refused and
+  output hides `a@`. With a dot in the host name it does not.
 - A login after a complete URL in a path (`https://host/https://user:password@other`) stays
   visible. Such paths can be legitimate.
 - As ADR 0272 already has it for one scheme, a login with a plain `/`, `?` or `#` can parse as
   another host and port (`https://https://user:12/34@host`) and is then not found.
-- Messages about a redirect to a page outside the API show `?...` for that page's query.
 - If a URL does not parse and has `?` or `#` before its last `@`, output shows `?...` in place of
   that text and all that follows, because it can be part of the query.
 - A new request that is sent before the certificate is trusted must also use the origin only.
