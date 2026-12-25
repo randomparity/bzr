@@ -2,7 +2,7 @@
 
 Global (place before the subcommand): `--json` (force JSON; long form
 `--output json`), `--output ndjson` (one compact record per line, for `jq -c`),
-`--dry-run` (preview supported mutations or config update-server, no write),
+`--dry-run` (preview supported mutations, config update-server or skills install, no write),
 `-y`/`--yes` (skip the batch confirmation prompt), `--timeout <secs>`, `--retry <n>`, `--config <path>`
 (alternate config.toml), and stateless inline server flags:
 `--server-url <url>` (credentials optional for public read-only commands),
@@ -118,7 +118,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.14` envelope with `.data.requests` and
+    sections. JSON is the `4.0.15` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and
@@ -354,3 +354,7 @@ Operate on bugs.
   - The binary installs its bundled skills offline. `standard`, `bob`, and
     `codex` use `.agents/skills`. `claude` uses `.claude/skills`. `all` installs
     both layouts. The project path must already exist.
+  - `--dry-run` reports create, replace or refuse for each destination and skill, offline
+    and without a write or a lock. A refusal still prints the report, then exits 10 (6 for an
+    I/O error); `unverified` lists what only the install can show. Schema:
+    `skills-install-preview`.

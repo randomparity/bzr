@@ -62,6 +62,7 @@ if assert_success && assert_json_valid &&
     assert_schema_list_contains "auth-result" &&
     assert_schema_list_contains "saved-result" &&
     assert_schema_list_contains "config-import-result" &&
+    assert_schema_list_contains "skills-install-preview" &&
     assert_schema_list_contains "skills-install-result" &&
     assert_schema_list_contains "bug-tag-result" &&
     assert_schema_list_contains "error"; then test_pass; fi
@@ -298,7 +299,7 @@ if assert_success && assert_json '.type' object &&
 _check_typed_mutation_schemas() {
     local schema
     for schema in auth-result saved-result config-import-result \
-        skills-install-result bug-tag-result; do
+        skills-install-preview skills-install-result bug-tag-result; do
         run_bzr_raw schema "$schema"
         assert_success || return 1
         assert_json '.["$schema"]' https://json-schema.org/draft/2020-12/schema || return 1

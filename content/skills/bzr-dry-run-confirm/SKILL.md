@@ -1,6 +1,6 @@
 ---
 name: bzr-dry-run-confirm
-description: Use when mutating Bugzilla data with bzr — preview every write with global --dry-run, verify the JSON payload with jq, then re-run without the flag to commit. Covers bug create/update/clone/resolve/close/reopen/dup, product/user/group create+update, component create and RHBZ-only update, bug tag, comment add/tag, attachment upload/update, group membership, batch previews via --from-json, exit-code triage, and --yes batch-confirm semantics.
+description: Use when mutating Bugzilla data with bzr — preview every write with global --dry-run, verify the JSON payload with jq, then re-run without the flag to commit. Covers bug create/update/clone/resolve/close/reopen/dup, product/user/group create+update, component create and RHBZ-only update, bug tag, comment add/tag, attachment upload/update, group membership, skills install, batch previews via --from-json, exit-code triage, and --yes batch-confirm semantics.
 ---
 
 # Dry-run, verify, then commit
@@ -48,6 +48,12 @@ empty for creates). These commands differ:
 | `comment add` | empty | `bug_id`, `comment`, `is_private` |
 | `attachment upload` | empty | `bug_ids` (every target), `file_name`, `summary`, `content_type`, `size`, `is_private`, `is_patch`, plus `flags`, `comment`, `comment_private` when given; never the file content |
 | `group add-user` / `remove-user` | empty | `operation`, `user`, `group` |
+
+`skills install` changes local files, not Bugzilla, and its preview has its own shape
+(`bzr schema skills-install-preview`): `destinations[]` with an `action` for each
+destination and skill, and no `ids` or `changes`. If the install would refuse a target,
+the report is on stdout, `.data.refused` is true and the exit code is 10, or 6 for an
+I/O error. Read `unverified` too: it lists what only the real run can show.
 
 With `--output ndjson` the record is bare — read `.action`/`.changes` directly, no
 `.data`.
@@ -130,6 +136,7 @@ Errors print to stderr as structured JSON under `error` (with `--json`), or
 | 7 | `input` | `InputValidation` — request rejected before any API call; names `field`/`value` |
 | 5 | `http` | `HttpStatus` — server rejected the request (auth, permissions, bad state) |
 | 4 | `api` | Bugzilla API error surfaced from the response body |
+| 10 | `data_integrity` | `skills install` would refuse a target — read the report on stdout |
 
 Exit 7 also fires when `--dry-run` is used on an unsupported command (for
 example `template save`) — the tool refuses to silently ignore
@@ -169,8 +176,8 @@ Supported by `--dry-run`: `bug create`, `bug update`, `bug clone`,
 `bug external-bug`, `comment add`, `comment tag`, `attachment upload`,
 `attachment update`, `group add-user`,
 `group remove-user`, and `create`/`update`
-for `product`, `user`, and `group`, plus `component create` and RHBZ-only
-`component update`.
+for `product`, `user`, and `group`, plus `component create`, RHBZ-only
+`component update` and `skills install`.
 
 With `attachment update --from-json`, the preview merges the command-line options
 into the JSON first, so `changes` holds exactly what the update would send.

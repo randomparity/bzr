@@ -53,7 +53,7 @@ For installation and quick start, see [README.md](../README.md).
 | `--timeout <SECS>` | Per-request timeout in seconds (default 30). Takes precedence over `BZR_TIMEOUT`. The 10s connect timeout is unaffected. |
 | `--retry <N>` | For cloneable requests in the shared REST and XML-RPC retry loop, retry transient failures up to N times with exponential backoff honoring `Retry-After`. HTTP 429/5xx responses and read timeouts are retried only for safe reads — REST GET/HEAD and the XML-RPC read methods `Bug.get`, `Bug.search`, `Bug.comments`, `Bug.attachments`, `Group.get`, and `Bugzilla.extensions` — because a write may already have been applied. Connect failures may retry any request; a later redirect/auth hop failure does not prove the original write was never received. Default 0 (disabled); max 10. The final response keeps its usual error type and details. |
 | `--progress <FORMAT>` | Emit structured progress events on stderr for long operations. `ndjson` streams newline-delimited JSON (`page`/`batch`/`done`, and `error` on failure) during `bug list`/`search --paginate`, `query run --paginate`, and `bug create`/`update --from-json` array form. stdout is unaffected; Without the flag no progress events are emitted; truncated NDJSON results still emit their automatic result notice. Only `ndjson` is supported. Intended for non-verbose runs, since `-v` log lines interleave on the same stream. |
-| `--dry-run` | Preview a supported mutation without writing. Resolves and validates the request without calling the write API. JSON output includes `"action":"dry-run"` and command-specific preview details. Exits 0 on a valid request; that does not predict whether the server will accept it, because permissions and the existence of the bug, comment, attachment, user or group are not checked. See `bzr --help` for the complete list of supported commands, including the `bug external-bug` subcommands. On any other command it exits 7. `bug clone` still reads the source bug to build the preview. |
+| `--dry-run` | Preview a supported mutation without writing. Resolves and validates the request without calling the write API. JSON output includes `"action":"dry-run"` and command-specific preview details. Exits 0 on a valid request; that does not predict whether the server will accept it, because permissions and the existence of the bug, comment, attachment, user or group are not checked. `skills install` also reports what it would refuse, and then exits 10, or 6 for an I/O error. See `bzr --help` for the complete list of supported commands, including the `bug external-bug` subcommands. On any other command it exits 7. `bug clone` still reads the source bug to build the preview. |
 | `--no-input` | Disable prompts, editor launches and ambient stdin reads. Missing input exits 7 with explicit source flags; intentional `-` selectors and secret stdin flags still read stdin. Command-backed credentials are refused; use an environment-backed key. No implicit TLS trust or pin updates; `config set-server --tls-pin-now` exits 7. Pin/issuer refusals exit 13, other verification errors remain original. |
 | `-y, --yes` | Skip the confirmation prompt for a large batch mutation. A `bug update`/`resolve`/`close`/`reopen` or `attachment upload` targeting more than 10 bugs prompts for confirmation at an interactive terminal; `--yes` bypasses it. With `--no-input`, more than 10 targets require `--yes` regardless of terminal status, including JSON batch create; supported dry runs need no acknowledgement. Without `--no-input`, piped batch runs retain their automatic bypass. `config migrate-to-keyring` always requires `--yes` or `-y`, in any global-flag placement. |
 | `-v, --verbose` | Increase log verbosity (`-v`=info, `-vv`=debug, `-vvv`=trace; `RUST_LOG` overrides) |
@@ -858,11 +858,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.14` envelope contains a closed result object:
+Under `--json`, the usual `4.0.15` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.14",
+  "schema_version": "4.0.15",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -3192,6 +3192,9 @@ bzr skills install --agent codex --global
 
 # Install both supported layouts beneath the current repository
 bzr skills install --agent all --project .
+
+# Preview the same install without writing
+bzr skills install --agent all --project . --dry-run
 ```
 
 `skills list` records contain `name`, `description`, `source_version`,
@@ -3256,6 +3259,31 @@ standalone installer. It refuses a same-named foreign directory or any symlinked
 destination component; there is no force flag. Successful table output names each
 skill and destination. JSON uses the normal envelope, while NDJSON emits one bare
 compact result object.
+
+`--dry-run` reports the planned action for each destination (`create`, `use` or
+`refuse`) and skill (`create`, `replace` or `refuse`), with the reason for each
+refusal. It runs the install's own checks offline and writes nothing: no directory,
+lock or permission change. JSON and NDJSON follow `bzr schema skills-install-preview`:
+
+```json
+{"resource": "skills", "action": "dry-run", "agent": "codex", "scope": "project",
+ "project": "/work/p", "refused": false,
+ "destinations": [{"layout": "agents", "path": "/work/p/.agents/skills",
+   "action": "use", "reason": null,
+   "skills": [{"name": "bzr-reference", "action": "replace", "reason": null}],
+   "unverified": [{"check": "write-access", "detail": "…"}]}]}
+```
+
+- One refusal stops the whole install, so `refused` is then true and no skill would be
+  installed, also where other rows say `create` or `replace`. The report is still printed
+  on stdout; the command then fails with the first of the install's errors that it can
+  establish: exit 10, or 6 for an I/O error. An `unverified` lock can make the install
+  stop earlier with a different error. Without a refusal it exits 0.
+- `unverified` lists what only a write or a lock can show: `write-access`, `lock` (an
+  install lock exists; it may be held, be stale or have an unusable PID file) and
+  `staging-permissions`. Exit 0 does not promise that these succeed.
+- `replace` discards local edits in a managed copy. `skills list --agent … --project …`
+  shows edited copies as `outdated`.
 
 Run one installer at a time per destination. A failed restore reports the locations of
 recoverable files. On Windows the installed skill and its contents inherit destination
@@ -3362,6 +3390,7 @@ mutation/result envelopes `action-result`, `batch-result`,
 `membership-result`, `count-result`, `download-result`, `upload-result`,
 `attachment-download-batch-result`, `attachment-upload-batch-result`,
 `auth-result`, `saved-result`, `config-import-result`, `skills-install-result`,
+`skills-install-preview`,
 `config-result`, `search-result`, `dry-run-result`, `batch-bug-dry-run-result`,
 `external-bug-result`, `component-update-result`, `component-update-dry-run-result`,
 `error` and the structured input contracts
@@ -3385,6 +3414,7 @@ schema for the operation and input shape.
 | `group add-user`, `group remove-user` with `--dry-run` | `dry-run-result` | `changes.user` and `changes.group`; empty `ids` |
 | `component update` | `component-update-result` | `product` and `component` |
 | `component update --dry-run` | `component-update-dry-run-result` | `product` and `component` |
+| `skills install --dry-run` | `skills-install-preview` | `path` and `name` |
 | `bug create --from-json` array with `--dry-run` | `batch-bug-dry-run-result` | Empty `ids` |
 | `bug update --from-json` array with `--dry-run` | `batch-bug-dry-run-result` | Ordered `ids` |
 
@@ -3430,7 +3460,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.14",
+  "schema_version": "4.0.15",
   "data": <the command's payload>
 }
 ```
@@ -3448,7 +3478,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.14",
+  "schema_version": "4.0.15",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",
@@ -3497,7 +3527,8 @@ schemas do not accept newly added properties.
 ### Structured error body
 
 When a command fails under `--json` / `--output ndjson`, the structured `error`
-object is written to **stderr** (stdout carries success payloads only; detect
+object is written to **stderr** (stdout carries success payloads, and the report of a
+batch or `skills install --dry-run` that then fails; detect
 failure via the exit code, then read `error` from stderr). Its schema is
 published as `bzr schema error`. Ordinary machine output contains one error
 document. On dispatch failures, explicit `--progress ndjson` retains its separate

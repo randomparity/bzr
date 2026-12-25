@@ -798,3 +798,61 @@ fn skills_list_input_errors_preserve_roots_and_context() {
         "{error}"
     );
 }
+
+fn run_preview(args: &InstallArgs, format: OutputFormat) -> (crate::error::Result<()>, String) {
+    let ctx = crate::commands::runtime::invocation::CommandContext::new(None, format, None)
+        .with_dry_run(true);
+    let mut io = crate::test_helpers::CapturedIo::new();
+    let result = execute_install_with(args, &ctx, &mut io.writers(), |_| {
+        panic!("a preview must not install")
+    });
+    (result, io.out_str().to_string())
+}
+
+#[test]
+fn skills_install_preview_reports_without_installing() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let (result, output) = run_preview(&project_args(temp.path()), OutputFormat::Json);
+
+    result.unwrap();
+    let report: serde_json::Value = serde_json::from_str(&output).unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    assert_eq!(report["data"]["project"], root.to_str().unwrap());
+    assert_eq!(report["data"]["refused"], false);
+    assert_eq!(report["data"]["destinations"][0]["action"], "create");
+    assert!(std::fs::read_dir(temp.path()).unwrap().next().is_none());
+}
+
+#[test]
+fn skills_install_preview_prints_the_report_before_the_refusal() {
+    let temp = tempfile::TempDir::new().unwrap();
+    std::fs::create_dir_all(temp.path().join(".agents/skills/bzr-reference")).unwrap();
+    for format in [
+        OutputFormat::Table,
+        OutputFormat::Json,
+        OutputFormat::Ndjson,
+    ] {
+        let (result, output) = run_preview(&project_args(temp.path()), format);
+        let error = result.unwrap_err();
+        assert_eq!(error.exit_code(), 10);
+        assert!(error.to_string().ends_with("dry run: nothing was written"));
+        assert!(output.contains("ownership sentinel is invalid"), "{output}");
+    }
+}
+
+#[test]
+fn skills_install_preview_examples_stay_previews() {
+    let mut err = Vec::new();
+    let mut terminal = TerminalState::new(false, false);
+    terminal.dry_run = true;
+    let cwd = Path::new("/work");
+    resolve_scope(&missing_scope_args(), terminal, None, cwd, &mut err).unwrap_err();
+    assert_eq!(
+        String::from_utf8(err).unwrap(),
+        concat!(
+            "Examples:\n",
+            "  bzr skills install --agent all --global --dry-run\n",
+            "  bzr skills install --agent all --project . --dry-run\n",
+        )
+    );
+}

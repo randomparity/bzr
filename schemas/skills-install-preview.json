@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/skills-install-preview.json",
+  "title": "SkillsInstallPreview",
+  "description": "Planned actions of a bundled-skill installation that was not performed; a refused preview exits with the install's code.",
+  "type": "object",
+  "properties": {
+    "resource": {
+      "const": "skills"
+    },
+    "action": {
+      "const": "dry-run"
+    },
+    "agent": {
+      "enum": [
+        "standard",
+        "bob",
+        "codex",
+        "claude",
+        "all"
+      ]
+    },
+    "scope": {
+      "enum": [
+        "global",
+        "project"
+      ]
+    },
+    "project": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "refused": {
+      "type": "boolean",
+      "description": "True when the install would stop without installing any skill."
+    },
+    "destinations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "layout": {
+            "enum": [
+              "agents",
+              "claude"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "create",
+              "use",
+              "refuse"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "action": {
+                  "enum": [
+                    "create",
+                    "replace",
+                    "refuse"
+                  ]
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "action",
+                "reason"
+              ],
+              "additionalProperties": false,
+              "if": {
+                "properties": {
+                  "action": {
+                    "const": "refuse"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "reason": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          },
+          "unverified": {
+            "type": "array",
+            "description": "Checks that need a write or a lock, so the preview cannot decide them.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "check": {
+                  "enum": [
+                    "write-access",
+                    "lock",
+                    "staging-permissions"
+                  ]
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "check",
+                "detail"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "layout",
+          "path",
+          "action",
+          "reason",
+          "skills",
+          "unverified"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "action": {
+              "const": "refuse"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "reason": {
+              "type": "string"
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "reason": {
+              "type": "null"
+            }
+          }
+        }
+      }
+    }
+  },
+  "required": [
+    "resource",
+    "action",
+    "agent",
+    "scope",
+    "project",
+    "refused",
+    "destinations"
+  ],
+  "additionalProperties": false
+}

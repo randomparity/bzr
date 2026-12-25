@@ -6,12 +6,14 @@ use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 
 use super::{
-    acquire_destination_lock, destinations_for, install_with_ops, read_pid_bytes, DestinationLock,
-    FileOperations, InstallRequest, PID_MARKER_MAX_BYTES, SENTINEL_MAX_BYTES,
+    acquire_destination_lock, destinations_for, install_with_ops, preview_with_ops, read_pid_bytes,
+    DestinationLock, FileOperations, InstallRequest, PreviewOutcome, PID_MARKER_MAX_BYTES,
+    SENTINEL_MAX_BYTES,
 };
 use crate::cli::AgentTarget;
 use crate::commands::skills::InstallScope;
 use crate::error::BzrError;
+use crate::output::resources::skills::{DestinationPreview, PreviewAction, UnverifiedCheck};
 use crate::skills::embedded;
 
 const SKILL: &str = "bzr-bulk-triage";
@@ -2018,4 +2020,317 @@ fn macos_probe_failures_warn_once_and_success_is_silent() {
         stderr: Vec::new(),
     };
     assert!(super::macos_staging_warning(destination, Ok(success)).is_none());
+}
+
+const DRY_RUN_SUFFIX: &str = "; dry run: nothing was written";
+
+type RefusalCase<'a> = (&'a str, &'a dyn Fn(&Path));
+type TreeEntry = ((String, Vec<u8>), std::time::SystemTime, fs::Permissions);
+
+fn tree(root: &Path) -> Vec<(PathBuf, TreeEntry)> {
+    let observe = |path: &Path| {
+        let metadata = fs::symlink_metadata(path).unwrap();
+        (metadata.modified().unwrap(), metadata.permissions())
+    };
+    let (modified, permissions) = observe(root);
+    let mut entries = vec![(
+        PathBuf::new(),
+        (("root".into(), Vec::new()), modified, permissions),
+    )];
+    for (path, content) in snapshot(root) {
+        let (modified, permissions) = observe(&root.join(&path));
+        entries.push((path, (content, modified, permissions)));
+    }
+    entries
+}
+
+fn preview_unchanged(root: &Path, failure: Failure) -> PreviewOutcome {
+    let before = tree(root);
+    let outcome =
+        preview_with_ops(request(root, AgentTarget::All), &mut TestOps::new(failure)).unwrap();
+    assert_eq!(tree(root), before);
+    outcome
+}
+
+fn assert_install_refuses_alike(root: &Path, failure: Failure, outcome: &PreviewOutcome) {
+    let refusal = outcome.refusal.as_ref().unwrap();
+    let error =
+        install_with_ops(request(root, AgentTarget::All), &mut TestOps::new(failure)).unwrap_err();
+    assert_eq!(refusal.exit_code(), error.exit_code());
+    assert_eq!(refusal.to_string(), format!("{error}{DRY_RUN_SUFFIX}"));
+}
+
+fn checks(destination: &DestinationPreview) -> Vec<UnverifiedCheck> {
+    destination
+        .unverified
+        .iter()
+        .map(|item| item.check)
+        .collect()
+}
+
+fn always_unverified(exists: bool) -> Vec<UnverifiedCheck> {
+    let mut expected = vec![UnverifiedCheck::WriteAccess];
+    if cfg!(target_os = "linux") || !exists {
+        expected.push(UnverifiedCheck::StagingPermissions);
+    }
+    expected
+}
+
+#[test]
+fn preview_plans_creation_and_replacement_as_the_install_performs_them() {
+    let temp = tempfile::TempDir::new().unwrap();
+    create_owned(temp.path(), SKILL);
+
+    let outcome = preview_unchanged(temp.path(), Failure::None);
+
+    assert!(outcome.refusal.is_none());
+    let [agents, claude] = outcome.destinations.as_slice() else {
+        panic!("expected both layouts");
+    };
+    assert_eq!(agents.action, PreviewAction::Use);
+    assert_eq!(claude.action, PreviewAction::Create);
+    assert_eq!(checks(agents), always_unverified(true));
+    assert_eq!(checks(claude), always_unverified(false));
+    for skill in &agents.skills {
+        let expected = if skill.name == SKILL {
+            PreviewAction::Replace
+        } else {
+            PreviewAction::Create
+        };
+        assert_eq!(skill.action, expected, "{}", skill.name);
+    }
+    assert!(claude
+        .skills
+        .iter()
+        .all(|skill| skill.action == PreviewAction::Create));
+
+    let installed = install_with_ops(
+        request(temp.path(), AgentTarget::All),
+        &mut TestOps::new(Failure::None),
+    )
+    .unwrap();
+    for (preview, installed) in outcome.destinations.iter().zip(&installed.destinations) {
+        assert_eq!(preview.path, installed.path.display().to_string());
+        let names: Vec<_> = preview.skills.iter().map(|skill| &skill.name).collect();
+        assert_eq!(names, installed.installed.iter().collect::<Vec<_>>());
+    }
+    let again = preview_unchanged(temp.path(), Failure::None);
+    assert!(again.destinations.iter().all(|destination| destination
+        .skills
+        .iter()
+        .all(|skill| skill.action == PreviewAction::Replace)));
+}
+
+#[test]
+fn preview_reports_a_refused_target_beside_the_others() {
+    let foreign_directory = |target: &Path| fs::create_dir(target).unwrap();
+    let foreign_file = |target: &Path| fs::write(target, b"foreign").unwrap();
+    let mut cases: Vec<RefusalCase> = vec![
+        ("ownership sentinel is invalid", &foreign_directory),
+        ("target is not a directory", &foreign_file),
+    ];
+    #[cfg(unix)]
+    let link = |target: &Path| std::os::unix::fs::symlink("elsewhere", target).unwrap();
+    #[cfg(unix)]
+    cases.push(("target is a symbolic link", &link));
+    for (reason, prepare) in cases.drain(..) {
+        let temp = tempfile::TempDir::new().unwrap();
+        fs::create_dir_all(destination(temp.path())).unwrap();
+        prepare(&target(temp.path()));
+
+        let outcome = preview_unchanged(temp.path(), Failure::None);
+
+        let agents = &outcome.destinations[0];
+        assert_eq!((agents.action, &agents.reason), (PreviewAction::Use, &None));
+        for skill in &agents.skills {
+            if skill.name == SKILL {
+                assert_eq!(skill.action, PreviewAction::Refuse);
+                assert!(skill.reason.as_ref().unwrap().contains(reason));
+            } else {
+                assert_eq!(
+                    (skill.action, &skill.reason),
+                    (PreviewAction::Create, &None)
+                );
+            }
+        }
+        assert_install_refuses_alike(temp.path(), Failure::None, &outcome);
+    }
+}
+
+#[test]
+fn preview_refuses_targets_that_reach_another_mount() {
+    for failure in [Failure::MountAtTarget, Failure::MountCheckError] {
+        let temp = tempfile::TempDir::new().unwrap();
+        create_owned(temp.path(), SKILL);
+
+        let outcome = preview_unchanged(temp.path(), failure);
+
+        let refused = &outcome.destinations[0].skills[0];
+        assert_eq!(
+            (refused.name.as_str(), refused.action),
+            (SKILL, PreviewAction::Refuse)
+        );
+        let error = run(temp.path(), failure).unwrap_err().to_string();
+        let refusal = outcome.refusal.unwrap().to_string();
+        // The injected mount is met inside the transaction, which adds its own detail.
+        assert!(
+            error.starts_with(refusal.strip_suffix(DRY_RUN_SUFFIX).unwrap()),
+            "{error}"
+        );
+    }
+}
+
+fn assert_destination_refused(outcome: &PreviewOutcome, reason: &str) {
+    let agents = &outcome.destinations[0];
+    assert_eq!(agents.action, PreviewAction::Refuse);
+    assert!(
+        agents.reason.as_ref().unwrap().contains(reason),
+        "{agents:?}"
+    );
+    assert!(agents.unverified.is_empty());
+    assert!(agents
+        .skills
+        .iter()
+        .all(|skill| skill.action == PreviewAction::Refuse && skill.reason == agents.reason));
+    assert_eq!(outcome.destinations[1].action, PreviewAction::Create);
+}
+
+#[test]
+fn preview_refuses_a_destination_the_install_cannot_enter() {
+    let file = |root: &Path| fs::write(root.join(".agents"), b"file").unwrap();
+    let lock_file = |root: &Path| {
+        fs::create_dir_all(destination(root)).unwrap();
+        fs::write(destination(root).join(".bzr-skill.lock"), b"file").unwrap();
+    };
+    let lock_without_pid = |root: &Path| {
+        fs::create_dir_all(destination(root).join(".bzr-skill.lock")).unwrap();
+    };
+    let lock_with_extra = |root: &Path| {
+        let lock = destination(root).join(".bzr-skill.lock");
+        fs::create_dir_all(lock.join("extra")).unwrap();
+        fs::write(lock.join("pid"), b"999999999\n").unwrap();
+    };
+    let mut cases: Vec<RefusalCase> = vec![
+        ("is not a directory", &file),
+        (
+            "lock path is a symbolic link or not a directory",
+            &lock_file,
+        ),
+        ("is missing or unreadable", &lock_without_pid),
+        ("unexpected entry", &lock_with_extra),
+    ];
+    #[cfg(unix)]
+    let link = |root: &Path| {
+        fs::create_dir(root.join("real")).unwrap();
+        std::os::unix::fs::symlink("real", root.join(".agents")).unwrap();
+    };
+    #[cfg(unix)]
+    cases.push(("is a symbolic link", &link));
+    for (reason, prepare) in cases.drain(..) {
+        let temp = tempfile::TempDir::new().unwrap();
+        prepare(temp.path());
+        let outcome = preview_unchanged(temp.path(), Failure::None);
+        assert_destination_refused(&outcome, reason);
+        assert_install_refuses_alike(temp.path(), Failure::None, &outcome);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn preview_keeps_the_io_exit_code_of_an_unreadable_component() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let temp = tempfile::TempDir::new().unwrap();
+    let agents = temp.path().join(".agents");
+    fs::create_dir(&agents).unwrap();
+    fs::set_permissions(&agents, fs::Permissions::from_mode(0o000)).unwrap();
+    let outcome = preview_with_ops(
+        request(temp.path(), AgentTarget::All),
+        &mut TestOps::new(Failure::None),
+    )
+    .unwrap();
+    assert_eq!(outcome.refusal.as_ref().unwrap().exit_code(), 6);
+    assert_install_refuses_alike(temp.path(), Failure::None, &outcome);
+    fs::set_permissions(&agents, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_destination_refused(&outcome, "inspect destination component");
+}
+
+#[test]
+fn preview_leaves_a_held_or_stale_lock_undecided() {
+    let temp = tempfile::TempDir::new().unwrap();
+    fs::create_dir_all(destination(temp.path())).unwrap();
+    let expect_undecided = || {
+        let outcome = preview_unchanged(temp.path(), Failure::None);
+        assert!(outcome.refusal.is_none());
+        let agents = &outcome.destinations[0];
+        assert_eq!(agents.action, PreviewAction::Use);
+        assert_eq!(agents.unverified[0].check, UnverifiedCheck::Lock);
+        assert!(!checks(&outcome.destinations[1]).contains(&UnverifiedCheck::Lock));
+    };
+    let mut held = acquire_destination_lock(&destination(temp.path())).unwrap();
+    #[cfg(unix)]
+    expect_undecided();
+    held.release(&mut TestOps::new(Failure::None)).unwrap();
+
+    let lock = destination(temp.path()).join(".bzr-skill.lock");
+    fs::create_dir(&lock).unwrap();
+    for pid in ["999999999\n", "malformed"] {
+        fs::write(lock.join("pid"), pid).unwrap();
+        expect_undecided();
+    }
+}
+
+#[test]
+fn preview_returns_the_error_the_install_meets_first() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let agents = destination(temp.path());
+    let claude = temp.path().join(".claude/skills");
+    fs::create_dir_all(agents.join(".bzr-skill.lock")).unwrap();
+    fs::create_dir_all(claude.join(SKILL)).unwrap();
+
+    let outcome = preview_unchanged(temp.path(), Failure::None);
+
+    assert_eq!(outcome.destinations[0].action, PreviewAction::Refuse);
+    assert_eq!(
+        outcome.destinations[1].skills[0].action,
+        PreviewAction::Refuse
+    );
+    let refusal = outcome.refusal.as_ref().unwrap().to_string();
+    assert!(
+        refusal.contains("refusing foreign skill target"),
+        "{refusal}"
+    );
+    assert_install_refuses_alike(temp.path(), Failure::None, &outcome);
+}
+
+#[cfg(windows)]
+#[test]
+fn preview_refuses_a_volume_without_persistent_acls() {
+    let temp = tempfile::TempDir::new().unwrap();
+    fs::create_dir_all(temp.path().join(".claude/skills")).unwrap();
+    let outcome = preview_unchanged(temp.path(), Failure::SecondVolumeWithoutAcls);
+    assert_eq!(outcome.destinations[1].action, PreviewAction::Refuse);
+    assert_install_refuses_alike(temp.path(), Failure::SecondVolumeWithoutAcls, &outcome);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn preview_warns_about_a_shared_macos_destination() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let agents = destination(temp.path());
+    fs::create_dir_all(&agents).unwrap();
+    let grant = "everyone allow write,file_inherit,directory_inherit";
+    let status = std::process::Command::new("/bin/chmod")
+        .args(["+a", grant])
+        .arg(&agents)
+        .status();
+    assert!(status.unwrap().success());
+
+    let outcome = preview_unchanged(temp.path(), Failure::None);
+
+    assert!(outcome.refusal.is_none());
+    let [warning] = outcome.warnings.as_slice() else {
+        panic!("expected one warning: {:?}", outcome.warnings);
+    };
+    assert!(warning.contains(&agents.display().to_string()), "{warning}");
 }

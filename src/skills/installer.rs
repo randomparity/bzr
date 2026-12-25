@@ -17,6 +17,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::cli::AgentTarget;
 use crate::commands::skills::InstallScope;
 use crate::error::{BzrError, Result};
+use crate::output::resources::skills::{
+    DestinationPreview, PreviewAction, SkillPreview, UnverifiedCheck, UnverifiedItem,
+};
 use crate::skills::embedded;
 
 pub(crate) const SENTINEL: &str = ".bzr-skill-managed";
@@ -46,6 +49,14 @@ pub(crate) struct InstalledDestination {
 pub(crate) struct InstallOutcome {
     pub(crate) destinations: Vec<InstalledDestination>,
     pub(crate) warnings: Vec<String>,
+}
+
+/// The planned actions, and the first error that would stop the installation.
+#[derive(Debug)]
+pub(crate) struct PreviewOutcome {
+    pub(crate) destinations: Vec<DestinationPreview>,
+    pub(crate) warnings: Vec<String>,
+    pub(crate) refusal: Option<BzrError>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -186,6 +197,163 @@ fn install_with_ops<O: FileOperations>(
     })
 }
 
+/// Report what [`install`] would do, without a write or a lock (ADR 0263).
+pub(crate) fn preview(request: InstallRequest) -> Result<PreviewOutcome> {
+    preview_with_ops(request, &mut StdFileOperations)
+}
+
+/// Checks run in the order of [`install_with_ops`], so the first error is the install's.
+fn preview_with_ops(
+    request: InstallRequest,
+    ops: &mut impl FileOperations,
+) -> Result<PreviewOutcome> {
+    let InstallRequest { agent, scope, home } = request;
+    let resolved = destinations_for(agent, &scope, home.as_deref())?;
+    let root = selected_root(&scope, home.as_deref())?;
+    let skills = embedded::skill_names();
+    let mut refusal = None;
+    let mut warnings = Vec::new();
+
+    let mut destinations: Vec<_> = resolved
+        .iter()
+        .map(|destination| preview_targets(root, destination, &skills, ops, &mut refusal))
+        .collect();
+    let existing = |preview: &DestinationPreview| preview.action == PreviewAction::Use;
+    for (preview, destination) in destinations.iter_mut().zip(&resolved) {
+        if existing(preview) {
+            if let Err(error) = preview_permissions(&destination.path, ops, &mut warnings) {
+                refuse_destination(preview, error, &mut refusal);
+            }
+        }
+    }
+    for (preview, destination) in destinations.iter_mut().zip(&resolved) {
+        if existing(preview) {
+            match preview_lock(&destination.path) {
+                Ok(item) => preview.unverified.extend(item),
+                Err(error) => refuse_destination(preview, error, &mut refusal),
+            }
+        }
+        if preview.action != PreviewAction::Refuse {
+            preview.unverified.extend(write_checks(preview.action));
+        }
+    }
+
+    Ok(PreviewOutcome {
+        destinations,
+        warnings,
+        refusal: refusal.map(|error| append_detail(error, "dry run: nothing was written")),
+    })
+}
+
+fn preview_targets(
+    root: &Path,
+    destination: &ResolvedDestination,
+    skills: &[&str],
+    ops: &mut impl FileOperations,
+    refusal: &mut Option<BzrError>,
+) -> DestinationPreview {
+    let planned = skills.iter().map(|skill| SkillPreview {
+        name: (*skill).to_string(),
+        action: PreviewAction::Create,
+        reason: None,
+    });
+    let mut preview = DestinationPreview {
+        layout: destination.layout.into(),
+        path: destination.path.display().to_string(),
+        action: PreviewAction::Create,
+        reason: None,
+        skills: planned.collect(),
+        unverified: Vec::new(),
+    };
+    if let Err(error) = validate_components(root, &destination.path) {
+        refuse_destination(&mut preview, error, refusal);
+        return preview;
+    }
+    if fs::symlink_metadata(&destination.path).is_ok() {
+        preview.action = PreviewAction::Use;
+    }
+    for skill in &mut preview.skills {
+        match preflight_target(&destination.path.join(&skill.name), &skill.name, ops) {
+            Ok(true) => skill.action = PreviewAction::Replace,
+            Ok(false) => {}
+            Err(error) => {
+                skill.action = PreviewAction::Refuse;
+                skill.reason = Some(error.to_string());
+                refusal.get_or_insert(error);
+            }
+        }
+    }
+    preview
+}
+
+/// A skill that already has its own reason keeps it.
+fn refuse_destination(
+    preview: &mut DestinationPreview,
+    error: BzrError,
+    refusal: &mut Option<BzrError>,
+) {
+    let reason = error.to_string();
+    refusal.get_or_insert(error);
+    preview.action = PreviewAction::Refuse;
+    for skill in &mut preview.skills {
+        skill.action = PreviewAction::Refuse;
+        skill.reason.get_or_insert_with(|| reason.clone());
+    }
+    preview.reason = Some(reason);
+}
+
+#[cfg_attr(
+    not(windows),
+    expect(clippy::unnecessary_wraps, reason = "only the Windows check can fail")
+)]
+fn preview_permissions(
+    destination: &Path,
+    ops: &mut impl FileOperations,
+    warnings: &mut Vec<String>,
+) -> Result<()> {
+    #[cfg(windows)]
+    ops.require_persistent_acls(destination)
+        .map_err(|error| io_error("check destination ACL support", destination, error))?;
+    #[cfg(target_os = "macos")]
+    warnings.extend(check_macos_staging_permissions(destination));
+    let _ = (destination, ops, warnings);
+    Ok(())
+}
+
+/// Only taking the lock tells a held one from a stale one, so a valid layout stays undecided.
+fn preview_lock(destination: &Path) -> Result<Option<UnverifiedItem>> {
+    let lock_path = destination.join(LOCK_DIRECTORY);
+    if matches!(fs::symlink_metadata(&lock_path),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+    {
+        return Ok(None);
+    }
+    inspect_existing_lock(&lock_path)?;
+    Ok(Some(UnverifiedItem {
+        check: UnverifiedCheck::Lock,
+        detail: format!(
+            "an install lock exists at '{}'; it may be held by a running install, be stale, \
+             or have an unusable PID file",
+            lock_path.display()
+        ),
+    }))
+}
+
+fn write_checks(action: PreviewAction) -> impl Iterator<Item = UnverifiedItem> {
+    let staging = cfg!(target_os = "linux") || action == PreviewAction::Create;
+    let write_access = UnverifiedItem {
+        check: UnverifiedCheck::WriteAccess,
+        detail: "only a write shows whether the destination is writable".into(),
+    };
+    let staging = staging.then(|| UnverifiedItem {
+        check: UnverifiedCheck::StagingPermissions,
+        detail: "only an install shows the owner, permissions and ACL support of its staging \
+                 directory"
+            .into(),
+    });
+    std::iter::once(write_access).chain(staging)
+}
+
 pub(crate) fn selected_root<'a>(
     scope: &'a InstallScope,
     home: Option<&'a Path>,
@@ -235,12 +403,18 @@ pub(crate) fn destinations_for(
 fn preflight_destination(root: &Path, destination: &Path, skills: &[&str]) -> Result<()> {
     validate_components(root, destination)?;
     for skill in skills {
-        let target = destination.join(skill);
-        if inspect_target(&target, skill, &mut StdFileOperations)? {
-            require_mount_free(&target, &mut StdFileOperations)?;
-        }
+        preflight_target(&destination.join(skill), skill, &mut StdFileOperations)?;
     }
     Ok(())
+}
+
+/// True when the install would replace a managed copy, false when it would create one.
+fn preflight_target(target: &Path, skill: &str, ops: &mut impl FileOperations) -> Result<bool> {
+    let managed = inspect_target(target, skill, ops)?;
+    if managed {
+        require_mount_free(target, ops)?;
+    }
+    Ok(managed)
 }
 
 /// Why `path` cannot be removed as one mount, or `None` when it can (ADR 0149).
@@ -681,6 +855,17 @@ fn publication_error(
 }
 
 fn recover_or_refuse_existing_lock(lock_path: &Path) -> Result<()> {
+    let pid_path = inspect_existing_lock(lock_path)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&pid_path)
+        .map_err(|error| pid_open_error(lock_path, &pid_path, error))?;
+    recover_open_lock(lock_path, &pid_path, file)
+}
+
+/// Check what can be known without opening the PID file, and return its path.
+fn inspect_existing_lock(lock_path: &Path) -> Result<PathBuf> {
     let lock_metadata = fs::symlink_metadata(lock_path)
         .map_err(|error| io_error("inspect destination lock", lock_path, error))?;
     if lock_metadata.file_type().is_symlink() || !lock_metadata.is_dir() {
@@ -710,12 +895,7 @@ fn recover_or_refuse_existing_lock(lock_path: &Path) -> Result<()> {
             PID_MARKER_MAX_BYTES
         )));
     }
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&pid_path)
-        .map_err(|error| pid_open_error(lock_path, &pid_path, error))?;
-    recover_open_lock(lock_path, &pid_path, file)
+    Ok(pid_path)
 }
 
 fn recover_open_lock(lock_path: &Path, pid_path: &Path, file: File) -> Result<()> {

@@ -471,6 +471,7 @@ fn command_capabilities_cover_each_explicit_anonymous_top_level_arm() {
         &["bzr", "query", "list"],
         &["bzr", "completion", "bash"],
         &["bzr", "schema"],
+        &["bzr", "skills", "list"],
     ];
     for argv in cases {
         let cli = cli::Cli::try_parse_from(*argv).unwrap();
@@ -518,6 +519,7 @@ fn dry_run_inventory_matches_dispatch_help_and_refusal() {
         "group create --name G --description d",
         "group update G",
         "config update-server test --email new@example.test",
+        "skills install --agent all --global",
     ];
     let mut supported = BTreeSet::new();
     for fixture in fixtures {
@@ -529,11 +531,12 @@ fn dry_run_inventory_matches_dispatch_help_and_refusal() {
             ensure_dry_run_supported(&cli, capabilities).is_ok(),
             "{fixture}"
         );
-        let expected_credential = if name == "config update-server" {
-            None
-        } else {
-            Some(name.as_str())
-        };
+        let expected_credential =
+            if ["config update-server", "skills install"].contains(&name.as_str()) {
+                None
+            } else {
+                Some(name.as_str())
+            };
         assert_eq!(capabilities.credential_requirement(), expected_credential);
         supported.insert(name);
     }

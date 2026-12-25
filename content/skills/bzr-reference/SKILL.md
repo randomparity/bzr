@@ -127,7 +127,7 @@ These work on any command (place them before the subcommand):
   line) for streaming into `jq -c` or agents.
 - `--dry-run` — preview supported bug mutations, bug and comment tags, new
   comments, attachment upload/update, group membership, product/user/group
-  create/update, and component create/update without writing; prints the would-be payload. It does not predict
+  create/update, component create/update, and `skills install` without writing; prints the would-be payload. It does not predict
   whether the server will accept the change.
 - `-y` / `--yes` — skip the confirmation prompt for a batch mutation touching
   more than 10 bugs (interactive terminals only).

@@ -149,6 +149,21 @@ check_volume on
 check_volume off
 echo "ok - macOS volume ownership controls"
 
+# A preview gives the install's warning and leaves the destination untouched.
+check_preview() {
+  before=$(/bin/ls -ldeT "$1" "$1/.agents" "$1/.agents/skills")
+  "$BZR_BIN" skills install --agent standard --project "$1" --dry-run >"$ROOT/out" 2>"$ROOT/err"
+  [ "$(/bin/ls -ldeT "$1" "$1/.agents" "$1/.agents/skills")" = "$before" ]
+  [ -z "$(ls -A "$1/.agents/skills")" ]
+  if [ "$2" = shared ]; then
+    [ "$(grep -c 'warning: other principals can modify skills installed at' "$ROOT/err")" -eq 1 ]
+    [ "$(wc -l <"$ROOT/err" | tr -d ' ')" -eq 1 ]
+  else
+    [ ! -s "$ROOT/err" ]
+  fi
+  echo "ok - rust macOS $2 ACL preview"
+}
+
 for installer in $installers; do
   for policy in ordinary owner deny local readonly shared; do
     root="$ROOT/$installer $policy"
@@ -161,6 +176,7 @@ for installer in $installers; do
     readonly) chmod +a 'everyone allow read,file_inherit,directory_inherit' "$dest" ;;
     shared) chmod +a 'everyone allow write,file_inherit,directory_inherit' "$dest" ;;
     esac
+    if [ "$installer" = rust ]; then check_preview "$root" "$policy"; fi
     install "$installer" "$root" >"$ROOT/out" 2>"$ROOT/err"
     if [ "$policy" = shared ]; then
       check_install "$dest" off

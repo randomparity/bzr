@@ -2027,6 +2027,38 @@ async fn e2e_skills_install_ignores_malformed_config_and_needs_no_server() {
 }
 
 #[tokio::test]
+async fn skills_install_preview_binary_needs_no_config_and_writes_nothing() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let project = tmp.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let malformed_config = tmp.path().join("malformed-config.toml");
+    std::fs::write(&malformed_config, b"not = [valid toml\n").unwrap();
+    let project_arg = project.to_str().unwrap();
+    let mut args = vec![
+        "bzr",
+        "--config",
+        malformed_config.to_str().unwrap(),
+        "--dry-run",
+    ];
+    args.extend([
+        "skills",
+        "install",
+        "--agent",
+        "all",
+        "--project",
+        project_arg,
+    ]);
+
+    let (result, output) = dispatch_cli_with_output(None, &args).await;
+
+    assert!(result.is_ok(), "{result:?}");
+    let data = bzr::test_helpers::json_envelope_data(&output);
+    assert_eq!(data["action"], "dry-run");
+    assert_eq!(data["destinations"].as_array().unwrap().len(), 2);
+    assert!(std::fs::read_dir(&project).unwrap().next().is_none());
+}
+
+#[tokio::test]
 async fn e2e_server_info_via_cli_args() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
 
