@@ -180,7 +180,7 @@ fn capture_history_table(history: &[HistoryEntry]) -> String {
 
 fn capture_history_json(records: &[HistoryRecord], format: OutputFormat) -> String {
     let mut buf = Vec::new();
-    write_history_json(records, format, &mut buf);
+    write_history_json(records, format, &FieldProjection::none(), &mut buf);
     String::from_utf8(buf).unwrap()
 }
 
@@ -1787,7 +1787,7 @@ fn write_bug_links_ndjson_is_one_object_per_line() {
     write_bug_links(
         &sample_links(),
         &COMPLETE_LINKS_METADATA,
-        OutputFormat::Ndjson,
+        (OutputFormat::Ndjson, &FieldProjection::none()),
         None,
         &mut buf,
     );
@@ -1802,7 +1802,7 @@ fn write_bug_links_json_is_array() {
     write_bug_links(
         &sample_links(),
         &COMPLETE_LINKS_METADATA,
-        OutputFormat::Json,
+        (OutputFormat::Json, &FieldProjection::none()),
         None,
         &mut buf,
     );
@@ -1818,7 +1818,7 @@ fn write_bug_links_table_has_headers_and_row() {
     write_bug_links(
         &sample_links(),
         &COMPLETE_LINKS_METADATA,
-        OutputFormat::Table,
+        (OutputFormat::Table, &FieldProjection::none()),
         None,
         &mut buf,
     );
@@ -1838,7 +1838,7 @@ fn bug_table_width_links_wrap_to_the_injected_width() {
     write_bug_links(
         &links,
         &COMPLETE_LINKS_METADATA,
-        OutputFormat::Table,
+        (OutputFormat::Table, &FieldProjection::none()),
         Some(40),
         &mut buf,
     );
@@ -1859,28 +1859,28 @@ fn write_bug_links_json_override_preserves_structured_values() {
     write_bug_links(
         &links,
         &COMPLETE_LINKS_METADATA,
-        OutputFormat::Json,
+        (OutputFormat::Json, &FieldProjection::none()),
         None,
         &mut json_unbounded,
     );
     write_bug_links(
         &links,
         &COMPLETE_LINKS_METADATA,
-        OutputFormat::Json,
+        (OutputFormat::Json, &FieldProjection::none()),
         Some(40),
         &mut json_bounded,
     );
     write_bug_links(
         &links,
         &COMPLETE_LINKS_METADATA,
-        OutputFormat::Ndjson,
+        (OutputFormat::Ndjson, &FieldProjection::none()),
         None,
         &mut ndjson_unbounded,
     );
     write_bug_links(
         &links,
         &COMPLETE_LINKS_METADATA,
-        OutputFormat::Ndjson,
+        (OutputFormat::Ndjson, &FieldProjection::none()),
         Some(40),
         &mut ndjson_bounded,
     );
@@ -1962,7 +1962,7 @@ fn bug_writers_table_escapes_terminal_controls() {
     write_bug_links(
         &links,
         &COMPLETE_LINKS_METADATA,
-        OutputFormat::Table,
+        (OutputFormat::Table, &FieldProjection::none()),
         None,
         &mut buf,
     );

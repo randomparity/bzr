@@ -1,18 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cli::LinksArgs;
-use crate::client::BugzillaClient;
+use crate::commands::runtime::invocation::CommandContext;
+use crate::commands::runtime::shared::connect_and_configure;
 use crate::error::Result;
 use crate::output::pagination::ResultMetadata;
 use crate::output::resources::bug::write_bug_links;
 use crate::output::writers::Writers;
-use crate::types::bug::{BugLink, BugLinksNode, LinkRelation, LINKS_MAX_NODES};
+use crate::types::bug::{BugLink, BugLinksNode, LinkRelation, BUG_LINK_FIELDS, LINKS_MAX_NODES};
 use crate::types::output::OutputFormat;
 
 pub(super) async fn handle(
-    client: &BugzillaClient,
     args: &LinksArgs,
-    format: OutputFormat,
+    ctx: &CommandContext,
     w: &mut Writers<'_>,
 ) -> Result<()> {
     let LinksArgs {
@@ -20,7 +20,17 @@ pub(super) async fn handle(
         recursive,
         depth,
         relation,
+        projection,
     } = args;
+    let format = ctx.format();
+    let projection = crate::validation::fields::projection_for(
+        format,
+        projection.fields.as_deref(),
+        projection.exclude_fields.as_deref(),
+        BUG_LINK_FIELDS,
+        w.err,
+    )?;
+    let client = connect_and_configure(ctx).await?;
     let max_depth = if *recursive { *depth } else { 1 };
 
     // The root is read on the faultable direct endpoint so a bug the caller
@@ -95,7 +105,13 @@ pub(super) async fn handle(
             "stopped at LINKS_MAX_NODES ({LINKS_MAX_NODES}) related bugs; results may be incomplete"
         );
     }
-    write_bug_links(&results, &metadata, format, w.table_width(), w.out);
+    write_bug_links(
+        &results,
+        &metadata,
+        (format, &projection),
+        w.table_width(),
+        w.out,
+    );
     if results.is_empty() && matches!(format, OutputFormat::Table) {
         let _ = writeln!(w.out, "No related bugs for #{id}.");
     }

@@ -33,3 +33,18 @@ fn links_relation_invalid_rejected() {
     let err = parse(&["bzr", "bug", "links", "42", "--relation", "bogus"]).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::ValueValidation);
 }
+
+#[test]
+fn links_accepts_projection() {
+    assert!(parse(&[
+        "bzr",
+        "bug",
+        "links",
+        "42",
+        "--fields",
+        "id,depth",
+        "--exclude-fields",
+        "depth",
+    ])
+    .is_ok());
+}

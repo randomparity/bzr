@@ -27,7 +27,7 @@ fn parse_history_id_only() {
     let history = history_args(&["bzr", "bug", "history", "12345"]);
     assert_eq!(history.ids, [12345]);
     assert!(history.since.is_none());
-    assert!(history.fields.is_empty());
+    assert!(history.field.is_empty());
     assert!(!history.permissive);
 }
 
@@ -47,7 +47,7 @@ fn parse_history_several_ids_and_fields() {
         "--permissive",
     ]);
     assert_eq!(history.ids, [9, 7, 9]);
-    assert_eq!(history.fields, ["status", "cf_release"]);
+    assert_eq!(history.field, ["status", "cf_release"]);
     assert!(history.permissive);
 }
 
@@ -78,5 +78,33 @@ fn history_rejects_non_numeric_id() {
     assert_eq!(
         parse_error_kind(&["bzr", "bug", "history", "not-a-number"]),
         ErrorKind::ValueValidation
+    );
+}
+
+#[test]
+fn history_field_and_fields_are_separate() {
+    let history = history_args(&[
+        "bzr",
+        "bug",
+        "history",
+        "7",
+        "--field",
+        "status",
+        "--fields",
+        "when,new_value",
+        "--exclude-fields",
+        "when",
+    ]);
+    assert_eq!(history.field, ["status"]);
+    assert_eq!(history.projection.fields.as_deref(), Some("when,new_value"));
+    assert_eq!(history.projection.exclude_fields.as_deref(), Some("when"));
+
+    let help = Cli::try_parse_from(["bzr", "bug", "history", "--help"])
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        help.contains("`--field` chooses changes; `--fields` chooses JSON keys"),
+        "{help}"
     );
 }

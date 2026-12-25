@@ -5,7 +5,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use super::flatten_history;
-use crate::cli::{BugAction, HistoryArgs};
+use crate::cli::{BugAction, HistoryArgs, ProjectionArgs};
 use crate::test_helpers::setup_isolated_env;
 use crate::types::{Comment, FieldChange, HistoryEntry, OutputFormat};
 
@@ -43,8 +43,9 @@ fn history_args(ids: &[u64]) -> HistoryArgs {
     HistoryArgs {
         ids: ids.to_vec(),
         since: None,
-        fields: Vec::new(),
+        field: Vec::new(),
         permissive: false,
+        projection: ProjectionArgs::default(),
     }
 }
 
@@ -566,7 +567,7 @@ async fn history_field_filter_matches_any_name_and_keeps_server_names() {
     mount_comments(&mock, &[7]).await;
 
     let args = |ids: &[u64], fields: &[&str]| HistoryArgs {
-        fields: fields.iter().map(ToString::to_string).collect(),
+        field: fields.iter().map(ToString::to_string).collect(),
         ..history_args(ids)
     };
     let names = ["BUG_STATUS", "bug_severity", "assignee", "CF_release"];
@@ -696,4 +697,191 @@ async fn multi_history_comment_warning_names_the_bug() {
     assert_eq!(column(&run.records(), "bug_id"), [7, 9]);
     assert_eq!(run.err.matches("comment_id will be null").count(), 1);
     assert!(run.err.starts_with("bug 9: warning: "), "{}", run.err);
+}
+
+// ── --fields / --exclude-fields (#1466) ──────────────────────────────
+
+#[tokio::test]
+async fn history_default_bytes() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    mount_history(&mock, 7, &[("status", "seven")]).await;
+    mount_comments(&mock, &[7]).await;
+    let version = crate::output::SCHEMA_VERSION;
+
+    let json = run(history_args(&[7]), OutputFormat::Json, &config_path).await;
+    let expected = format!(
+        r#"{{
+  "schema_version": "{version}",
+  "data": [
+    {{
+      "when": "2026-06-01T14:22:01Z",
+      "who": "alice@example.com",
+      "field": "status",
+      "old_value": "old",
+      "new_value": "seven",
+      "comment_id": null
+    }}
+  ]
+}}
+"#
+    );
+    assert_eq!((json.out, json.err.as_str()), (expected, ""));
+
+    let line = r#""when":"2026-06-01T14:22:01Z","who":"alice@example.com","field":"status","old_value":"old","new_value":"seven","comment_id":null}"#;
+    let one = run(history_args(&[7]), OutputFormat::Ndjson, &config_path).await;
+    assert_eq!(one.out, format!("{{{line}\n"));
+    let two = run(history_args(&[7, 7]), OutputFormat::Ndjson, &config_path).await;
+    assert_eq!(two.out, format!("{{\"bug_id\":7,{line}\n").repeat(2));
+}
+
+fn select(fields: Option<&str>, exclude_fields: Option<&str>) -> ProjectionArgs {
+    ProjectionArgs {
+        fields: fields.map(Into::into),
+        exclude_fields: exclude_fields.map(Into::into),
+    }
+}
+
+fn selecting(ids: &[u64], fields: Option<&str>, exclude_fields: Option<&str>) -> HistoryArgs {
+    HistoryArgs {
+        projection: select(fields, exclude_fields),
+        ..history_args(ids)
+    }
+}
+
+#[tokio::test]
+async fn history_projects_json_and_ndjson_after_the_field_filter() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    mount_history(&mock, 7, &[("status", "seven"), ("priority", "P1")]).await;
+    mount_comments(&mock, &[7]).await;
+    let args = || HistoryArgs {
+        field: vec!["status".into()],
+        ..selecting(&[7], Some("field,new_value,who"), Some("who"))
+    };
+
+    let json = run(args(), OutputFormat::Json, &config_path).await;
+    assert_eq!((json.exit, json.err.as_str()), (0, ""));
+    assert_eq!(
+        json.records(),
+        [json!({"field": "status", "new_value": "seven"})]
+    );
+
+    // Two changes, one of them filtered out: one line.
+    let ndjson = run(args(), OutputFormat::Ndjson, &config_path).await;
+    let line: Value = serde_json::from_str(&ndjson.out).unwrap();
+    assert_eq!(line, json!({"field": "status", "new_value": "seven"}));
+}
+
+#[tokio::test]
+async fn multi_history_keeps_bug_id_through_selection() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    mount_history(&mock, 7, &[("status", "seven")]).await;
+    mount_history(&mock, 9, &[("status", "nine")]).await;
+    mount_comments(&mock, &[7, 9]).await;
+    let expected = [
+        json!({"bug_id": 9, "new_value": "nine"}),
+        json!({"bug_id": 7, "new_value": "seven"}),
+    ];
+    for (fields, exclude, notes) in [
+        (Some("new_value"), None, 1),
+        (Some("new_value,bug_id"), Some("bug_id"), 1),
+        (None, Some("when,who,field,old_value,comment_id,bug_id"), 1),
+        (Some("bug_id,new_value"), None, 0),
+        (None, Some("when,who,field,old_value,comment_id"), 0),
+    ] {
+        for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+            let args = selecting(&[9, 7], fields, exclude);
+            let run = run(args, format, &config_path).await;
+            assert_eq!(run.exit, 0, "{}", run.err);
+            let records = if format == OutputFormat::Json {
+                run.records()
+            } else {
+                let lines = run.out.lines();
+                lines.map(|l| serde_json::from_str(l).unwrap()).collect()
+            };
+            assert_eq!(records, expected);
+            let note = "keeping bug_id; it is what attributes each change to its bug";
+            assert_eq!(run.err.matches(note).count(), notes, "{}", run.err);
+        }
+    }
+}
+
+#[tokio::test]
+async fn single_history_bug_id_selection_is_sparse() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    mount_history(&mock, 7, &[("status", "seven")]).await;
+    mount_comments(&mock, &[7]).await;
+    let full = run(history_args(&[7]), OutputFormat::Json, &config_path).await;
+
+    for (fields, exclude, expected) in [
+        (Some("bug_id,field"), None, json!({"field": "status"})),
+        (Some("bug_id"), None, json!({})),
+        (None, Some("bug_id"), full.records()[0].clone()),
+    ] {
+        let args = selecting(&[7], fields, exclude);
+        let run = run(args, OutputFormat::Json, &config_path).await;
+        assert_eq!((run.exit, run.err.as_str()), (0, ""));
+        assert_eq!(run.records(), [expected]);
+    }
+}
+
+#[tokio::test]
+async fn history_rejects_bad_selection_before_any_request() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    for (fields, exclude) in [
+        (Some("status"), None),
+        (None, Some("nope")),
+        (Some("who"), Some("who")),
+        // `bug_id` is not put back into a selection that names nothing else.
+        (Some("bug_id"), Some("bug_id")),
+    ] {
+        for ids in [&[7][..], &[7, 9]] {
+            for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+                let run = run(selecting(ids, fields, exclude), format, &config_path).await;
+                assert_eq!((run.exit, run.out.as_str()), (7, ""), "{fields:?}");
+            }
+        }
+    }
+    let requests = mock.received_requests().await.unwrap();
+    assert!(requests.is_empty(), "{requests:?}");
+}
+
+#[tokio::test]
+async fn history_table_warns_and_ignores_selection() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    mount_history(&mock, 7, &[("status", "seven")]).await;
+    mount_history(&mock, 9, &[]).await;
+    let plain = run(history_args(&[7, 9]), OutputFormat::Table, &config_path).await;
+    let args = selecting(&[7, 9], Some("who"), None);
+    let selected = run(args, OutputFormat::Table, &config_path).await;
+
+    assert_eq!((selected.exit, selected.out), (0, plain.out));
+    assert_eq!(plain.err, "");
+    assert_eq!(selected.err.lines().count(), 1, "{}", selected.err);
+    assert!(selected.err.contains("ignoring for table output"));
+}
+
+#[tokio::test]
+async fn permissive_and_empty_history_with_selection() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    mount_history(&mock, 7, &[("status", "seven")]).await;
+    mount_history(&mock, 9, &[]).await;
+    mount_comments(&mock, &[7]).await;
+    mount_inaccessible(&mock, 8).await;
+    let args = |ids: &[u64], permissive| HistoryArgs {
+        permissive,
+        ..selecting(ids, Some("new_value"), None)
+    };
+
+    let some = run(args(&[8, 7, 9], true), OutputFormat::Json, &config_path).await;
+    assert_eq!(some.exit, 0, "{}", some.err);
+    assert_eq!(some.records(), [json!({"bug_id": 7, "new_value": "seven"})]);
+    assert!(some.err.ends_with("1 of 3 bugs could not be read\n"));
+
+    for (ids, permissive) in [(&[9][..], false), (&[9, 9], false), (&[8, 8], true)] {
+        let json = run(args(ids, permissive), OutputFormat::Json, &config_path).await;
+        assert_eq!(json.exit, 0, "{}", json.err);
+        assert!(json.records().is_empty());
+        let ndjson = run(args(ids, permissive), OutputFormat::Ndjson, &config_path).await;
+        assert_eq!((ndjson.exit, ndjson.out.as_str()), (0, ""));
+    }
 }

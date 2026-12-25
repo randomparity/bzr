@@ -53,7 +53,7 @@ fn parse_attachment_list_rejects_non_numeric_bug_id() {
 #[test]
 fn parse_attachment_view_binds_attachment_id() {
     match attachment_action(&["bzr", "attachment", "view", "9876"]) {
-        AttachmentAction::View { attachment_id } => assert_eq!(attachment_id, 9876),
+        AttachmentAction::View { attachment_id, .. } => assert_eq!(attachment_id, 9876),
         _ => panic!("expected View"),
     }
 }
@@ -496,5 +496,26 @@ fn parse_attachment_update_from_json_relaxes_id() {
             }
             _ => panic!("expected Update"),
         }
+    }
+}
+
+#[test]
+fn attachment_view_accepts_projection() {
+    let args = [
+        "bzr",
+        "attachment",
+        "view",
+        "9876",
+        "--fields",
+        "id,size",
+        "--exclude-fields",
+        "id",
+    ];
+    match attachment_action(&args) {
+        AttachmentAction::View { projection, .. } => {
+            assert_eq!(projection.fields.as_deref(), Some("id,size"));
+            assert_eq!(projection.exclude_fields.as_deref(), Some("id"));
+        }
+        _ => panic!("expected AttachmentAction::View"),
     }
 }

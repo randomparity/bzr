@@ -23,7 +23,8 @@ pub use fields::{
 pub(crate) use normalized_search::{force_id_fields, NormalizedBugSearch};
 
 pub use links::{
-    BugLink, BugLinksNode, LinkRelation, LINKS_ID_CHUNK, LINKS_INCLUDE_FIELDS, LINKS_MAX_NODES,
+    BugLink, BugLinksNode, LinkRelation, BUG_LINK_FIELDS, LINKS_ID_CHUNK, LINKS_INCLUDE_FIELDS,
+    LINKS_MAX_NODES,
 };
 pub use payload::{
     CommentUpdate, CreateBugParams, ExtraBugFields, IdListUpdate, StringListUpdate, UpdateBugParams,
@@ -366,6 +367,19 @@ pub struct HistoryRecord {
     pub new_value: Option<String>,
     pub comment_id: Option<u64>,
 }
+
+/// JSON keys of a `bug history` record, for `--fields` / `--exclude-fields`
+/// validation. `bug_id` is accepted for any number of bug IDs, but only
+/// multi-ID records carry it (ADR 0255).
+pub const HISTORY_FIELDS: &[&str] = &[
+    "bug_id",
+    "when",
+    "who",
+    "field",
+    "old_value",
+    "new_value",
+    "comment_id",
+];
 
 #[cfg(test)]
 #[path = "bug_tests.rs"]

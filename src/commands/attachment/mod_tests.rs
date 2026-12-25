@@ -62,7 +62,10 @@ fn capabilities_are_anonymous_for_reads() {
     assert!(!list.supports_dry_run());
     assert_eq!(list.credential_requirement(), None);
 
-    let view = capabilities(&AttachmentAction::View { attachment_id: 1 });
+    let view = capabilities(&AttachmentAction::View {
+        attachment_id: 1,
+        projection: crate::cli::ProjectionArgs::default(),
+    });
     assert!(!view.supports_dry_run());
     assert_eq!(view.credential_requirement(), None);
 

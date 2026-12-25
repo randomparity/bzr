@@ -95,13 +95,17 @@ Operate on bugs.
   - `--field` is repeatable and matches any named field, ignoring case. Aliases
     (`bug_status`, `assignee`) and `cf_*` names work; flag changes are named
     `flagtypes.name`. An unknown name matches nothing, with exit 0.
+  - `--fields`/`--exclude-fields` choose JSON keys; `--field` chooses changes. On a
+    multi-ID call `bug_id` is kept even when either flag would drop it. With one ID,
+    `--fields bug_id` alone gives `{}` records.
   - `--permissive` is multi-ID only (exit 7 with one ID). Skipped bugs go to stderr
     with a count and the exit code stays 0, so read stderr before treating a bug
     with no records as unchanged.
 - `bzr bug links 12345`   # the bug's relationship graph, one record per related bug
   - Covers all six relationship types: `depends_on`, `blocks`, `dupe_of`,
     `duplicates`, `regressed_by`, `regressions`. Each record carries `id`,
-    `relation`, `direction`, `depth`, `summary`, `status`.
+    `relation`, `direction`, `depth`, `summary`, `status`. `--fields`/`--exclude-fields`
+    trim the records; `.meta` stays complete.
   - `--recursive --depth <1..=10>` walks breadth-first and cycle-safe instead of
     one hop; `--relation <type>` restricts traversal and output to one type.
     Read-only; works without an API key.
@@ -177,7 +181,7 @@ Operate on bugs.
   - `--permissive` is multi-ID only (exit 7 with one ID). Skipped bugs go to stderr
     with a count and the exit code stays 0, so read stderr before treating a bug
     with no records as having no attachments.
-- `bzr attachment view <id> [--json]`           # one attachment's metadata
+- `bzr attachment view <id> [--json] [--fields summary,size]`   # one attachment's metadata
 - `bzr attachment download 12345`
 - `bzr attachment download <id> --out - > attachment.bin`
   - `--out -` streams one attachment's raw bytes to stdout and suppresses result output.
