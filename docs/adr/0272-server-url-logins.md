@@ -20,10 +20,10 @@ Basic authentication, so a profile may depend on it. bzr saved such URLs and pri
 - Output shows a base URL without its login and otherwise as it was spelled. Nothing marks the
   removal.
 - `bug view --web` opens the same URL that it prints. The browser never gets the login.
-- When bzr cannot tell where a login ends (the URL does not parse, or has no `//`), all text
+- When bzr cannot tell where a login ends (the URL does not parse, or has no host), all text
   before the last `@` counts as login.
-- A login that the HTTP client cannot send (user name not UTF-8) is removed before the request,
-  because the client leaves it in the URL that it logs.
+- A login that the HTTP client cannot send (the user name, or a password without a user name, is
+  not UTF-8) is removed before the request, because the client leaves it in the URL that it logs.
 
 `src/server_url.rs` owns the check and the display form.
 

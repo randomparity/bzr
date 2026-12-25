@@ -9,9 +9,9 @@ bzr saves and prints server URLs that contain a login. Runs with made-up logins 
 
 - `config set-server`, the keyring commands' JSON results, `config show` and `bug view --web`
   print the stored URL.
-- An HTTP error prints a login when the URL has no `//` (`user:pw@host`) or when the user name is
-  not UTF-8 (`%FF`). The client does not send the login in either case.
-- `-vv` prints part of a login for `user:pw@host`. `RUST_LOG=trace` prints a non-UTF-8 one.
+- An HTTP error prints a login when the URL has no host (`user:pw@host`, `htps:///user:pw@host`),
+  or when the client cannot decode it (`%FF:pw@`, `:%FF@`). The client does not send it then.
+- `-vv` prints part of a login for a URL without a host. `RUST_LOG=trace` prints an undecodable one.
 - Two TLS messages fall back to the raw URL.
 
 ## Design
@@ -20,11 +20,12 @@ bzr saves and prints server URLs that contain a login. Runs with made-up logins 
 
 - `login_span(base)` finds the login in the text as spelled. The authority starts after the scheme
   and slashes and ends where the `url` crate ends it. The login ends at its last `@`. If the URL
-  does not parse or has no authority, the text up to the last `@` anywhere counts. An empty login
+  does not parse or has no host, the text up to the last `@` anywhere counts. An empty login
   (`https://@host`, `https://:@host`) is not a login.
 - `without_login(base)` returns the text without that span, or the same text.
 - `refuse_login(url, what)` returns an input error (exit 7) that names `what`, without a value.
-- `sendable(base)` removes a login only when its user name is not UTF-8. The wire does not change.
+- `sendable(base)` removes a login only when the client would keep it in the URL: the user name is
+  not UTF-8, or it is empty and the password is not UTF-8. The wire does not change.
 
 | Caller | Change |
 | --- | --- |
@@ -34,7 +35,7 @@ bzr saves and prints server URLs that contain a login. Runs with made-up logins 
 | `bug_web_url`: printed and opened | `without_login` |
 | `extract_hostname` fallback, "no certificate captured" error | `without_login` |
 | HTTP error text: the URL that the client attached | `without_login` |
-| `diagnostic_display`: a URL without an authority that has a login shows no path | `login_span` |
+| `diagnostic_display`: a URL without a host that has a login shows no path | `login_span` |
 | `endpoint`, both TLS probes | `sendable` |
 
 `update-server` results keep omitting `url`. No schema changes: `url` stays a string.
@@ -66,5 +67,6 @@ history or bzr's own arguments.
 2. A hand-written profile with a login loads, sends the same `Authorization` header, and accepts
    `update-server --email`, `set-default` and `rename-server`; the stored URL keeps its bytes.
 3. For the same login forms, `config show`, `bug view --web`, failed requests and `-vvv` logs do
-   not contain the login, for stored and inline URLs. The host stays visible.
+   not contain the login, for stored and inline URLs, and `RUST_LOG=trace` does not show an undecodable one. The host stays
+   visible.
 4. Each base in `tests/fixtures/server_urls.json` without a login is displayed unchanged.
