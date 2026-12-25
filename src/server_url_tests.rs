@@ -752,6 +752,18 @@ fn server_url_parts_in_request_urls_are_marked() {
     );
 }
 
+#[test]
+fn server_url_certificate_request_keeps_urls_that_the_client_refuses() {
+    for (base, request) in [
+        ("https://USR:PWD@h.test:8443/bz?a#b", "https://h.test:8443"),
+        ("blob:https://h.test/bz", "blob:https://h.test/bz"),
+        ("mailto:a@h.test", "mailto:a@h.test"),
+        ("h.test", "h.test"),
+    ] {
+        assert_eq!(super::certificate_request(base), request);
+    }
+}
+
 proptest::proptest! {
     #[test]
     fn server_url_parsed_logins_never_survive(base in r"(https?://){0,2}(https?|ftp|ws|x|):?[/\\\\]{0,3}[a@:/\\\\?#%\t\[ ]{0,8}h\.test[@:/a]{0,3}") {

@@ -71,7 +71,7 @@ pub(crate) fn certificate_probe_origin(base: &str) -> Result<String> {
 pub(crate) fn certificate_request(base: &str) -> Cow<'_, str> {
     url::Url::parse(base)
         .ok()
-        .filter(|url| url.origin().is_tuple())
+        .filter(|url| url.has_host() && url.origin().is_tuple())
         .map_or(Cow::Borrowed(base), |url| Cow::Owned(origin_display(&url)))
 }
 
