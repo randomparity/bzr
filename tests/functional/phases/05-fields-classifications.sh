@@ -66,6 +66,30 @@ test_begin "field-aliases" "field aliases"
 run_bzr field aliases
 if assert_success && assert_stdout_contains "status" && assert_stdout_contains "bug_status"; then test_pass; fi
 
+# Field selection (issue #1467). The alias table is built in, so these runs need
+# no credentials.
+test_begin "credentialless-field-aliases-fields" "field aliases selects JSON keys"
+run_bzr_raw --json --server public field aliases --fields alias
+if assert_success && assert_json 'map(keys | join(",")) | unique | join(";")' "alias" &&
+    assert_json 'any(.[]; .alias == "status")' "true"; then
+    run_bzr_raw --output ndjson --server public field aliases --exclude-fields alias
+    if assert_success && assert_stdout_contains '{"api_name":"bug_status"}' &&
+        assert_stdout_not_contains '"alias"'; then test_pass; fi
+fi
+
+test_begin "field-aliases-fields-rejected" "field aliases rejects unknown and empty selections"
+run_bzr_raw --json field aliases --fields bogus
+if assert_exit_code 7 && assert_stderr_json '.error.field' "--fields" && assert_stdout_empty; then
+    run_bzr_raw --json field aliases --exclude-fields alias,api_name
+    if assert_exit_code 7 && assert_stderr_json '.error.field' "--exclude-fields" &&
+        assert_stdout_empty; then test_pass; fi
+fi
+
+test_begin "field-aliases-fields-table-warning" "field aliases table output ignores --fields with a warning"
+run_bzr_raw --output table field aliases --fields alias
+if assert_success && assert_stdout_contains "bug_status" &&
+    assert_stderr_contains "--fields"; then test_pass; fi
+
 # `field list` with no argument enumerates the whole accepted --field set: the
 # server's catalogue names and the REST names bzr models (ADR 0062, issue #718).
 # Asserting BOTH sources appear is what discriminates the union from either half
