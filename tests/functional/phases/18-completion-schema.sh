@@ -469,7 +469,6 @@ _SCHEMA_BUG_B=$(make_bug --marker "$_SCHEMA_MARKER" --product FuncTestProd --com
     --blocks "$_SCHEMA_BUG_A")
 
 _check_link_server_schemas() {
-    local extensions=0
     if [[ -z "$_SCHEMA_BUG_A" || -z "$_SCHEMA_BUG_B" ]]; then
         test_fail "the linked bugs were not created"
         return 1
@@ -486,12 +485,15 @@ _check_link_server_schemas() {
         test_fail "extension fixture did not become ready: $REDHAT_SHAPE_LOG"
         return 1
     fi
-    if _check_read server-info . '.extensions.AlphaOrder.version = 1' \
+    if ! _check_read server-info . '.extensions.AlphaOrder.version = 1' \
         --server-url "http://127.0.0.1:${REDHAT_SHAPE_PORT}" server info; then
-        extensions=1
+        redhat_shape_stop
+        return 1
     fi
-    redhat_shape_stop || return 1
-    [[ $extensions -eq 1 ]]
+    if ! redhat_shape_stop; then
+        test_fail "extension fixture did not stop: $REDHAT_SHAPE_LOG"
+        return 1
+    fi
 }
 test_begin "credentialless-link-server-schemas" "links and server info match their published schemas"
 if _check_link_server_schemas; then test_pass; fi
