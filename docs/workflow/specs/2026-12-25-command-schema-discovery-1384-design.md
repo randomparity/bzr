@@ -68,7 +68,7 @@ owns the table and the lookup, and prints through the existing `write_result`. N
   validates against its named schema, and the set of (command, role, schema) that ran equals the
   registry's `output`, `dry_run` and `progress` lists. The only exceptions are the keyring commands
   named above. An array must not be empty. `bug` is an open schema, so an output with that name must
-  only have keys that the schema declares.
+  have `id`, `product` and `summary`.
 - Input truth: each command with `--from-json` previews a payload that its registered schema accepts.
   For the object-only schemas the payload has every declared key, and the parsers reject unknown
   keys, so another command's schema fails. Each name is also `<command>-input`.

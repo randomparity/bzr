@@ -16,8 +16,9 @@ part of the published JSON contract, so its shape and its meaning need one rule.
    same record: `command`, `input`, `output`, `dry_run`, `progress` and `note`.
 2. The four lists hold every schema that the command can use in that role. The record does not say
    which flags select a schema.
-3. The record states what has no schema. An empty list means that the role has none; `note` explains
-   an output that no schema describes, and is null otherwise.
+3. The record states what has no schema. An empty list means that the role has none, apart from the
+   shapes in rule 4; `note` explains a command whose usual output no schema describes, and is null
+   otherwise.
 4. Shapes that any command can print are not in the records: the `envelope` around `--json` output,
    the `error` object, and the `error` event of `--progress ndjson`. `progress` names the schema only
    for commands that print other events.
