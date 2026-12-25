@@ -85,6 +85,7 @@
 1	url	src/server_url.rs	impl[ShownBase]::new	url . query ()	parsed and shown parts of the server URL for display, not a request (ADR0273)
 1	url	src/server_url.rs	impl[ShownBase]::new	url :: Url :: parse (& for_display (base))	parsed and shown parts of the server URL for display, not a request (ADR0273)
 1	url	src/server_url.rs	impl[ShownBase]::new	url :: Url :: parse (base)	parsed and shown parts of the server URL for display, not a request (ADR0273)
+1	url	src/server_url.rs	impl[ShownBase]::may_be_repeated_in	url . path ()	recognizes a redirect target that can repeat a hidden server URL path (ADR0273)
 1	url	src/server_url.rs	impl[ShownBase]::request_path	url . path ()	replaces the server URL path in a displayed request URL (ADR0273)
 1	url	src/server_url.rs	origin_and_path	url :: Url :: parse (& for_display (url . as_str ()))	path without a login for display (ADR0273)
 1	url	src/server_url.rs	request_display	url . query ()	keeps bzr's own query in error text (ADR0273)

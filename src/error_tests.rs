@@ -246,6 +246,34 @@ async fn redirect_errors_mark_the_query_of_a_server_url_with_a_fragment() {
     }
 }
 
+#[tokio::test]
+async fn redirect_errors_hide_a_login_that_the_target_query_repeats() {
+    let server = wiremock::MockServer::start().await;
+    for (path, target) in [
+        ("^/login$", "https://sso.example.test/"),
+        ("", "/login?return=%2F%2FUSR%3APWD%40h.test%2Frest%2Fbug"),
+    ] {
+        wiremock::Mock::given(wiremock::matchers::path_regex(path))
+            .respond_with(wiremock::ResponseTemplate::new(302).insert_header("Location", target))
+            .mount(&server)
+            .await;
+    }
+    let origin = format!("http://localhost:{}", server.address().port());
+    let tls = crate::tls::TlsConfig::default();
+    let client = crate::tls::build_tls_client(&tls, crate::http::REQUEST_TIMEOUT).unwrap();
+    for (base, shown) in [
+        ("//USR:PWD@h.test", "/...?...): refusing"),
+        ("/bz", "/login?return=%2F%2FUSR"),
+    ] {
+        let request = client.get(crate::server_url::rest(&format!("{origin}{base}"), "bug"));
+        let formatted = format_http_error(&request.send().await.unwrap_err());
+        assert!(
+            formatted.contains(&format!("{origin}{shown}")),
+            "{formatted}"
+        );
+    }
+}
+
 #[test]
 fn is_permissive_bug_view_error_true_for_notfound() {
     let err = BzrError::NotFound {

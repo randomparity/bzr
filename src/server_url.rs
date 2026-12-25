@@ -287,16 +287,29 @@ impl ShownBase {
         self.path != self.shown_path || !self.query.is_empty() || !self.fragment.is_empty()
     }
 
+    /// Whether `url` is a redirect target that can repeat the hidden path in another form.
+    fn may_be_repeated_in(&self, url: &url::Url) -> bool {
+        self.path != self.shown_path && !url.path().starts_with(without_last_slash(&self.path))
+    }
+
     /// Origin and path of a request to this server.
     fn request_path(&self, url: &url::Url) -> String {
-        let prefix = |path: &str| path.strip_suffix('/').unwrap_or(path).to_owned();
-        match url.path().strip_prefix(&prefix(&self.path)) {
-            Some(rest) => format!("{}{}{rest}", origin_display(url), prefix(&self.shown_path)),
-            // A redirect can repeat the hidden text in another form.
-            None if self.path != self.shown_path => format!("{}/...", origin_display(url)),
+        if self.may_be_repeated_in(url) {
+            return format!("{}/...", origin_display(url));
+        }
+        match url.path().strip_prefix(without_last_slash(&self.path)) {
+            Some(rest) => format!(
+                "{}{}{rest}",
+                origin_display(url),
+                without_last_slash(&self.shown_path)
+            ),
             None => origin_and_path(url),
         }
     }
+}
+
+fn without_last_slash(path: &str) -> &str {
+    path.strip_suffix('/').unwrap_or(path)
 }
 
 /// A request URL for error text: only the parts that come from the server URL are hidden.
@@ -304,7 +317,13 @@ pub(crate) fn request_display(url: &url::Url) -> String {
     LAST_BASE.with(|slot| match &*slot.borrow() {
         Some(base) => {
             let own_query = url.query().filter(|_| base.query.is_empty());
-            let own_query = own_query.map_or_else(String::new, |query| format!("?{query}"));
+            let own_query = own_query.map_or_else(String::new, |query| {
+                if !query.is_empty() && base.may_be_repeated_in(url) {
+                    "?...".to_owned()
+                } else {
+                    format!("?{query}")
+                }
+            });
             let path = base.request_path(url);
             format!("{path}{own_query}{}{}", base.query, base.fragment)
         }
