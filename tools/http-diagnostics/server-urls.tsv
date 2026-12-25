@@ -48,6 +48,7 @@
 1	url	src/server_url.rs	inline_web_base	url . query ()	shared inline-only HTTP(S), host, query and fragment eligibility (ADR0230/0232)
 2	url	src/server_url.rs	inline_web_base	url . scheme ()	shared inline-only HTTP(S), host, query and fragment eligibility (ADR0230/0232)
 1	url	src/server_url.rs	inline_web_base	url :: Url :: parse (base)	shared inline-only HTTP(S), host, query and fragment eligibility (ADR0230/0232)
+1	url	src/server_url.rs	login_span	rest . trim_start_matches ([\'/\' , \'\\\\\'])	shared location of a login in the raw spelling of a base URL (ADR0272)
 1	url	src/server_url.rs	login_span	url :: Url :: parse (base)	shared location of a login in the raw spelling of a base URL (ADR0272)
 1	url	src/server_url.rs	origin_display	url . origin ()	shared origin serialization for diagnostics, not request construction (ADR0233)
 1	url	src/server_url.rs	rest	\"rest/{}\"	shared REST suffix construction and preserved raw identifier contract (ADR0231)
