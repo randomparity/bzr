@@ -570,6 +570,32 @@ fi
 rm -rf "$_DIAG_DIR"
 unset _DIAG_DIR _DIAG_CONFIG
 
+# A config that cannot be parsed must not print its content, which can hold keys (ADR 0271).
+_PARSE_CONFIG="$FUNC_CONFIG_DIR/config-parse-error.toml"
+
+# _parse_error_hides_key <position> <toml-lines>
+_parse_error_hides_key() {
+    local format
+    printf '[servers.a]\nurl = "http://example.invalid"\n%b\n' "$2" >"$_PARSE_CONFIG"
+    chmod 600 "$_PARSE_CONFIG"
+    for format in table json; do
+        RUST_LOG=trace run_bzr_raw --output "$format" -vvv --config "$_PARSE_CONFIG" config show
+        assert_exit_code 3 && assert_stdout_empty &&
+            assert_stderr_not_contains 'FAKE-KEY' &&
+            assert_stderr_contains "parse config file '$_PARSE_CONFIG': $1: " || return 1
+    done
+    assert_stderr_json '.error.type' 'config'
+}
+
+test_begin "credentialless-config-parse-error-hides-values" "config parse errors hide file content"
+if _parse_error_hides_key 'line 3, column 24' 'api_key = "FAKE-KEY-123' &&
+    _parse_error_hides_key 'line 3, column 11' 'api_key = ["FAKE-KEY-123"]' &&
+    _parse_error_hides_key 'line 4, column 1' 'api_key = "FAKE-KEY-123"\napi_key = "FAKE-KEY-123"'; then
+    test_pass
+fi
+unset -f _parse_error_hides_key
+unset _PARSE_CONFIG
+
 echo ""
 
 test_begin "config-import-mutation-result-ndjson" "credentialless import NDJSON result"
