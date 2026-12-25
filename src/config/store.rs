@@ -138,7 +138,11 @@ impl Config {
         let path = Self::path_at(path_override)?;
         match fs::read_to_string(&path) {
             Ok(content) => toml::from_str(&content).map_err(|e| {
-                BzrError::config(format!("parse config file '{}': {e}", path.display()))
+                BzrError::config(format!(
+                    "parse config file '{}': {}",
+                    path.display(),
+                    describe_parse_error(&content, &e)
+                ))
             }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
             Err(e) => Err(io_with_context(
@@ -274,6 +278,63 @@ impl Config {
             }
         }
     }
+}
+
+/// Start of a parser message, and the text shown in its place.
+const PARSE_PROBLEMS: [(&str, &str); 7] = [
+    (
+        "invalid type",
+        "a value has the wrong type or is out of range",
+    ),
+    (
+        "invalid value:",
+        "a value has the wrong type or is out of range",
+    ),
+    (
+        "wanted string or table",
+        "a value has the wrong type or is out of range",
+    ),
+    (
+        "unknown variant",
+        "a value is not one of the accepted choices",
+    ),
+    (
+        "missing field",
+        "a required setting is missing; each server needs a `url`",
+    ),
+    ("duplicate key", "a key or table is defined more than once"),
+    (
+        "invalid pinned auth_method",
+        "invalid pinned auth_method; use header or query_param",
+    ),
+];
+
+/// Describe a parse failure without text from the file or the parser (ADR 0271).
+///
+/// The file can hold credentials. The parser's `Display` quotes the source line and its
+/// `message()` can quote a value, so neither may reach the returned text.
+fn describe_parse_error(content: &str, error: &toml::de::Error) -> String {
+    let message = error.message();
+    let problem = PARSE_PROBLEMS
+        .iter()
+        .find(|(prefix, _)| message.starts_with(prefix))
+        .map_or(
+            "not valid in a bzr config; check for a missing quote, bracket or `=`, \
+             text without quotes, a backslash in double quotes, or a key used twice",
+            |(_, problem)| *problem,
+        );
+    let Some(span) = error.span() else {
+        return problem.to_owned();
+    };
+    let (line, column) = content
+        .char_indices()
+        .take_while(|(index, _)| *index < span.start)
+        .fold((1, 1), |(line, column), (_, character)| match character {
+            '\n' => (line + 1, 1),
+            '\r' => (line, column),
+            _ => (line, column + 1),
+        });
+    format!("line {line}, column {column}: {problem}")
 }
 
 /// Atomically write `content` to `path`: write a uniquely-named sibling

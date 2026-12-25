@@ -43,13 +43,6 @@ fn exit_code_io() {
 }
 
 #[test]
-fn exit_code_toml_parse() {
-    let toml_err: std::result::Result<toml::Value, _> = toml::from_str("{{bad");
-    let err = BzrError::TomlParse(toml_err.unwrap_err());
-    assert_eq!(err.exit_code(), 3);
-}
-
-#[test]
 fn error_type_config() {
     let err = BzrError::Config("x".into());
     assert_eq!(err.error_type(), "config");
@@ -79,13 +72,6 @@ fn exit_code_not_found() {
     assert_eq!(err.exit_code(), 2);
     assert_eq!(err.error_type(), "not_found");
     assert_eq!(err.to_string(), "bug not found: 42");
-}
-
-#[test]
-fn error_type_toml_parse() {
-    let toml_err: std::result::Result<toml::Value, _> = toml::from_str("{{bad");
-    let err = BzrError::TomlParse(toml_err.unwrap_err());
-    assert_eq!(err.error_type(), "config");
 }
 
 #[test]

@@ -149,12 +149,12 @@ output.
   generates `embedded_skills.rs` from `content/skills/`, so editing a skill
   means regenerating (any `cargo build` does it) and `make skills-test` runs
   the agent-skills package/drift/installer/lint checks.
-- **`error.rs`** — `BzrError` enum (thiserror) with 20 variants: `Http`,
-  `Config`, `Api`, `Io`, `TomlParse`, `TomlSerialize`, `XmlRpc`, `NotFound`,
+- **`error.rs`** — `BzrError` enum (thiserror) variants: `Http`,
+  `Config`, `Api`, `Io`, `TomlSerialize`, `XmlRpc`, `NotFound`,
   `HttpStatus`, `ResponseTooLarge`, `InputValidation`, `Deserialize`, `Auth`, `DataIntegrity`,
   `BatchPartialFailure`, `Keyring`, `PinMismatch`, `IssuerChanged`,
   `MidAirCollision`, `UnsupportedServerCapability`. `exit_code()` and
-  `error_type()` are grouped, not per-variant: `Config`/`TomlParse`/
+  `error_type()` are grouped, not per-variant: `Config`/
   `TomlSerialize` share 3/`config`, `Api`/`XmlRpc` share 4/`api`,
   `Http`/`HttpStatus` share 5/`http`, and `PinMismatch`/`IssuerChanged`
   share 13/`tls`; the rest map individually. `Result<T>` type alias.

@@ -328,8 +328,8 @@ fn format_dispatch_error_input_field_carries_field_and_value() {
 
 #[test]
 fn format_dispatch_error_universal_keys_present_and_correct_across_variants() {
-    // Foreign-wrapped variants (Http(reqwest::Error), TomlParse) have no public
-    // constructor and are covered transitively by the shared formatter path.
+    // The foreign-wrapped variant Http(reqwest::Error) has no public
+    // constructor and is covered transitively by the shared formatter path.
     let errors = [
         BzrError::Config("c".into()),
         BzrError::input("bad flag".into()),
