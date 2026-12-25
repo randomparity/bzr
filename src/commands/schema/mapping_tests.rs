@@ -75,7 +75,7 @@ fn mapping_explains_output_without_a_schema() {
         .map(|entry| entry.command)
         .collect();
     assert_eq!(noted, ["completion", "schema"]);
-    for entry in COMMAND_SCHEMAS {
+    for entry in COMMAND_SCHEMAS.iter() {
         assert!(
             !entry.output.is_empty() || entry.note.is_some(),
             "{} has neither an output schema nor a note",
@@ -93,7 +93,7 @@ fn mapping_roles_match_the_command_options() {
     let previews: Vec<_> = crate::commands::runtime::invocation::capabilities::DRY_RUN_COMMANDS
         .split(", ")
         .collect();
-    for ((path, definition), entry) in command_tree().iter().zip(COMMAND_SCHEMAS) {
+    for ((path, definition), entry) in command_tree().iter().zip(COMMAND_SCHEMAS.iter()) {
         let takes_json = definition
             .get_arguments()
             .any(|arg| arg.get_long() == Some("from-json"));

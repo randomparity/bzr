@@ -1,5 +1,7 @@
 //! Which published schemas apply to each command (ADR 0258).
 
+use std::sync::LazyLock;
+
 use serde::Serialize;
 
 use crate::error::{BzrError, Result};
@@ -22,7 +24,7 @@ pub(super) struct CommandSchemas {
 }
 
 /// A command that only prints results; the methods below add the other roles.
-const fn command(command: &'static str, output: Names) -> CommandSchemas {
+fn command(command: &'static str, output: Names) -> CommandSchemas {
     CommandSchemas {
         command,
         input: &[],
@@ -34,25 +36,25 @@ const fn command(command: &'static str, output: Names) -> CommandSchemas {
 }
 
 impl CommandSchemas {
-    const fn input(mut self, input: Names) -> Self {
+    fn input(mut self, input: Names) -> Self {
         self.input = input;
         self
     }
 
-    const fn dry_run(mut self, dry_run: Names) -> Self {
+    fn dry_run(mut self, dry_run: Names) -> Self {
         self.dry_run = dry_run;
         self
     }
 
     /// Prints events of its own on stderr. The `error` event does not count:
     /// any command can print it under `--progress`.
-    const fn progress(mut self) -> Self {
+    fn progress(mut self) -> Self {
         self.progress = &["progress-event"];
         self
     }
 
     /// Explains output that no schema describes.
-    const fn note(mut self, note: &'static str) -> Self {
+    fn note(mut self, note: &'static str) -> Self {
         self.note = Some(note);
         self
     }
@@ -77,7 +79,8 @@ impl CommandSchemas {
 
 /// Every command that runs, sorted by name. The tests compare this table with
 /// the clap tree, the schema registry and the output of real commands.
-pub(super) const COMMAND_SCHEMAS: &[CommandSchemas] = &[
+pub(super) static COMMAND_SCHEMAS: LazyLock<Vec<CommandSchemas>> = LazyLock::new(|| {
+    vec![
     command(
         "attachment download",
         &["download-result", "attachment-download-batch-result"],
@@ -199,7 +202,8 @@ pub(super) const COMMAND_SCHEMAS: &[CommandSchemas] = &[
         .input(&["user-update-input"])
         .dry_run(&["dry-run-result"]),
     command("whoami", &["whoami"]),
-];
+]
+});
 
 /// Write the record of every command.
 pub(super) fn write_all(format: OutputFormat, w: &mut Writers<'_>) {
@@ -207,7 +211,7 @@ pub(super) fn write_all(format: OutputFormat, w: &mut Writers<'_>) {
         .iter()
         .map(CommandSchemas::describe)
         .collect();
-    write_result(COMMAND_SCHEMAS, &blocks.join("\n"), format, w.out);
+    write_result(&*COMMAND_SCHEMAS, &blocks.join("\n"), format, w.out);
 }
 
 /// Write the record of one command, named by its path after `bzr`.
