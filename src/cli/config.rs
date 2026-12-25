@@ -57,7 +57,10 @@ pub(crate) enum ConfigAction {
     SetServer {
         /// Server alias name
         name: String,
-        /// Server URL
+        /// Server URL, without a user name or password.
+        ///
+        /// A URL that contains a login is refused (exit 7), because it would
+        /// be saved in the config file.
         #[arg(long)]
         url: String,
         /// API key, stored inline in the config file.
@@ -219,7 +222,7 @@ pub(crate) enum ConfigAction {
     UpdateServer {
         /// Existing server alias.
         name: String,
-        /// Replace the saved URL.
+        /// Replace the saved URL. A URL with a user name or password is refused.
         #[arg(long)]
         url: Option<String>,
         /// Replace credentials with an inline API key; prefer environment indirection.

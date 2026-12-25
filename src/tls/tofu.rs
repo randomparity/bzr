@@ -94,12 +94,17 @@ pub(crate) async fn probe_server_cert(
         .build()
         .map_err(|e| BzrError::config(format!("failed to build TLS probe client: {e}")))?;
 
-    client.head(url).send().await?;
+    client
+        .head(crate::server_url::sendable(url).as_ref())
+        .send()
+        .await?;
 
-    let (der, issuer) = capture
-        .captured
-        .get()
-        .ok_or_else(|| BzrError::config(format!("no certificate captured from {url}")))?;
+    let (der, issuer) = capture.captured.get().ok_or_else(|| {
+        BzrError::config(format!(
+            "no certificate captured from {}",
+            crate::server_url::without_login(url)
+        ))
+    })?;
 
     let fingerprint = compute_fingerprint(der);
     let issuer_der_b64 = extract_issuer_der(der)

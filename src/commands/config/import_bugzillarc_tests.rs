@@ -264,39 +264,44 @@ fn hostname_sections_preserve_explicit_default_ports() {
 }
 
 #[test]
-fn hostname_sections_preserve_userinfo() {
-    let sections = parse_sections(
-        "[DEFAULT]\nurl=https://user:password@bugs.example.test/rest\n[bugs.example.test]\napi_key=wrong\n[user:password@bugs.example.test]\napi_key=right\n",
-        Path::new("fixture"),
-    )
-    .unwrap();
-
-    let servers = resolved_servers(&sections).unwrap();
-
-    assert_eq!(servers[0].api_key.as_deref(), Some("right"));
+fn default_url_rejects_logins() {
+    for url in [
+        "https://USR:PWD@bugs.example.test/rest",
+        "https://USR@bugs.example.test",
+        "https://:PWD@bugs.example.test",
+        "https://USR:P%40WD@bugs.example.test:443",
+        "https://USR:PWD@bugs.example.test:port",
+    ] {
+        for body in [format!("[DEFAULT]\nurl={url}\n"), format!("[{url}]\n")] {
+            let sections = parse_sections(&body, Path::new("fixture")).unwrap();
+            let error = resolved_servers(&sections).unwrap_err();
+            assert_eq!(error.exit_code(), 7);
+            let message = error.to_string();
+            assert!(message.contains("must not contain credentials"));
+            assert!(!message.contains("USR") && !message.contains("PWD"));
+        }
+    }
 }
 
 #[test]
-fn hostname_sections_preserve_default_ports_with_userinfo_and_ipv6() {
-    let userinfo = parse_sections(
-        "[DEFAULT]\nurl=https://user:password@bugs.example.test:443/rest\n[user:password@bugs.example.test]\napi_key=wrong\n[user:password@bugs.example.test:443]\napi_key=right\n",
-        Path::new("fixture"),
-    )
-    .unwrap();
-    let ipv6 = parse_sections(
-        "[DEFAULT]\nurl=http://[2001:db8::1]:80/rest\n[[2001:db8::1]]\napi_key=wrong\n[[2001:db8::1]:80]\napi_key=right\n",
-        Path::new("fixture"),
-    )
-    .unwrap();
-
-    assert_eq!(
-        resolved_servers(&userinfo).unwrap()[0].api_key.as_deref(),
-        Some("right")
-    );
-    assert_eq!(
-        resolved_servers(&ipv6).unwrap()[0].api_key.as_deref(),
-        Some("right")
-    );
+fn hostname_sections_preserve_default_ports_with_ipv6() {
+    for (url, section) in [
+        ("https://bugs.example.test:443/rest", "bugs.example.test"),
+        ("http://[2001:db8::1]:80/rest", "[2001:db8::1]"),
+    ] {
+        let port = if url.starts_with("https") { 443 } else { 80 };
+        let sections = parse_sections(
+            &format!(
+                "[DEFAULT]\nurl={url}\n[{section}]\napi_key=wrong\n[{section}:{port}]\napi_key=right\n"
+            ),
+            Path::new("fixture"),
+        )
+        .unwrap();
+        assert_eq!(
+            resolved_servers(&sections).unwrap()[0].api_key.as_deref(),
+            Some("right")
+        );
+    }
 }
 
 #[test]

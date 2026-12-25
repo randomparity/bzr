@@ -495,3 +495,136 @@ fn certificate_probe_origin_strips_non_origin_components() {
         assert!(!error.to_string().contains(input));
     }
 }
+
+/// Spelling with a made-up login, and the same spelling without it.
+const LOGINS: &[(&str, &str)] = &[
+    ("https://USR:PWD@h.test/bz/", "https://h.test/bz/"),
+    ("https://USR@h.test", "https://h.test"),
+    ("https://USR:@h.test", "https://h.test"),
+    ("https://:PWD@h.test", "https://h.test"),
+    ("https://U%40SR:P%2FWD@H.test:443", "https://H.test:443"),
+    (
+        "https://U@SR:P@WD@h.test/a@b?c=d@e",
+        "https://h.test/a@b?c=d@e",
+    ),
+    ("HTTPS:USR:PWD@h.test", "HTTPS:h.test"),
+    (" https:\\\\USR:PWD@h.test\\bz", " https:\\\\h.test\\bz"),
+    ("ht\ttp:/\n/USR:PWD@h.test", "ht\ttp:/\n/h.test"),
+    ("https://%FF:PWD@h.test", "https://h.test"),
+    ("https://:PWD%FF@h.test", "https://h.test"),
+    // These have no host, or do not parse.
+    ("https://USR:PWD@h.test:port/bz", "https://h.test:port/bz"),
+    ("https://USR:P/W?D#@h.test", "https://h.test"),
+    ("https://USR:PWD@", "https://"),
+    ("https://USR:PWD%40h.test/a", "https://h.test/a"),
+    ("https://USR%40h.test", "https://h.test"),
+    ("https://USR@ex.test:PWD%40h.test", "https://h.test"),
+    ("https://USR:P@PWD%40h.test/x", "https://h.test/x"),
+    ("htps:///USR:PWD%40h.test", "htps://h.test"),
+    ("//USR:PWD%40h.test", "h.test"),
+    ("USR:PWD%40h.test/a%40b", "h.test/a%40b"),
+    ("USR:PWD@h.test/bz", "h.test/bz"),
+    ("USR@h.test", "h.test"),
+    ("//USR:PWD@h.test", "h.test"),
+    ("htps:///USR:PWD@h.test", "htps://h.test"),
+    ("htps//USR:PWD@h.test", "h.test"),
+];
+
+#[test]
+fn server_url_login_is_removed_and_refused() {
+    for (base, expected) in LOGINS {
+        assert_eq!(super::without_login(base), *expected, "{base:?}");
+        let error = super::refuse_login(base, "the server URL", Some("--url")).unwrap_err();
+        assert_eq!((error.exit_code(), error.error_type()), (7, "input"));
+        let detail = error.structured_detail();
+        assert_eq!(detail["field"], "--url");
+        assert!(!detail.contains_key("value"));
+        for secret in ["USR", "PWD", "h.test"] {
+            assert!(!error.to_string().contains(secret), "{base:?}: {error}");
+        }
+        let link = super::bug_web_url(base, "1");
+        assert!(!link.contains("USR") && !link.contains("PWD"), "{link}");
+        if let Ok(url) = Url::parse(base) {
+            let shown = super::diagnostic_display(&url);
+            assert!(!shown.contains("USR") && !shown.contains("PWD"), "{shown}");
+        }
+    }
+}
+
+#[test]
+fn server_url_login_is_removed_from_every_url_shape() {
+    for scheme in [
+        "https://",
+        "http:",
+        "https:/\\",
+        "x://",
+        "x:///",
+        "x:",
+        "//",
+        "",
+    ] {
+        for login in [
+            "USR",
+            "USR:PWD",
+            ":PWD",
+            "USR@a.test:PWD",
+            "USR%40a.test:PWD",
+        ] {
+            for at in ["@", "%40"] {
+                for host in ["h.test", "h.test:port/a@b", "h.test/a%40b", "[::1]:80?a"] {
+                    let base = format!("{scheme}{login}{at}{host}");
+                    let clean = super::without_login(&base);
+                    assert!(
+                        !clean.contains("USR") && !clean.contains("PWD"),
+                        "{base} -> {clean}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn server_url_without_login_keeps_its_spelling() {
+    let fixture = cases();
+    let bases = fixture.bases.iter().map(|case| case.base.as_str());
+    for base in bases
+        .filter(|base| !base.starts_with("mailto:") && !base.contains("user:pass@"))
+        .chain(["https://@h.test", "https://:@h.test", "h.test:80", "", "@"])
+        .chain([
+            "https://h.test:port/a%40b",
+            "h.test/a%40b",
+            "https://%40h.test",
+        ])
+    {
+        assert_eq!(super::without_login(base), base);
+        super::refuse_login(base, "the server URL", None).unwrap();
+        assert_eq!(super::sendable(base), base);
+    }
+}
+
+#[test]
+fn server_url_requests_drop_only_logins_the_client_cannot_send() {
+    for (base, sent) in [
+        ("https://USR:PWD@h.test", "https://USR:PWD@h.test/rest/bug"),
+        ("https://USR:%FF@h.test", "https://USR:%FF@h.test/rest/bug"),
+        ("https://%FF:PWD@h.test", "https://h.test/rest/bug"),
+        ("https://:PWD%FF@h.test", "https://h.test/rest/bug"),
+    ] {
+        assert_eq!(rest(base, "bug"), sent);
+    }
+}
+
+proptest::proptest! {
+    #[test]
+    fn server_url_parsed_logins_never_survive(base in r"(https?|ftp|ws|x|):?[/\\\\]{0,3}[a@:/\\\\?#%\t\[ ]{0,8}h\.test[@:/a]{0,3}") {
+        let clean = super::without_login(&base);
+        if let Ok(url) = Url::parse(&clean) {
+            let has_login = !url.username().is_empty() || url.password().is_some();
+            proptest::prop_assert!(!has_login, "{base:?} -> {clean:?}");
+        }
+        if clean == base.as_str() {
+            super::refuse_login(&base, "the server URL", None).unwrap();
+        }
+    }
+}

@@ -16,8 +16,8 @@ use bzr::ENV_LOCK;
 
 use clap::Parser;
 
-use wiremock::matchers::{method, path, query_param};
-use wiremock::{Mock, ResponseTemplate};
+use wiremock::matchers::{header, method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 #[test]
 fn types_root_reexports_column_spec() {
@@ -4304,6 +4304,106 @@ async fn validation_field_review_projection_sources() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Runs the binary with logs on and checks that no output holds the made-up login.
+async fn run_without_login_output(config: &std::path::Path, log: &str, args: &[&str]) -> String {
+    let mut shown = String::new();
+    for format in ["table", "json", "ndjson"] {
+        let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"))
+            .env_remove("BZR_SERVER")
+            .env_remove("no_proxy")
+            .env("NO_PROXY", "127.0.0.1,localhost")
+            .env("RUST_LOG", log)
+            .arg("--config")
+            .arg(config)
+            .args(["--no-input", "--output", format])
+            .args(args)
+            .output()
+            .await
+            .unwrap();
+        let text =
+            String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+        for secret in ["USR", "PWD", "VVNSOlBXRA"] {
+            assert!(!text.contains(secret), "{args:?} {format}: {text}");
+        }
+        shown.push_str(&text);
+    }
+    shown
+}
+
+#[tokio::test]
+async fn stored_server_login_is_sent_but_never_printed() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/rest/version"))
+        .and(header("Authorization", "Basic VVNSOlBXRA=="))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"version": "5.3"})),
+        )
+        .expect(6..)
+        .mount(&server)
+        .await;
+    let host = server.address().to_string();
+    let url = format!("http://USR:PWD@{host}");
+    let root = tempfile::tempdir().unwrap();
+    let config = write_config_to(&root, &format!("[servers.old]\nurl = \"{url}\"\n"));
+
+    for args in [
+        &["config", "show"][..],
+        &[
+            "config",
+            "update-server",
+            "old",
+            "--email",
+            "a@example.test",
+        ],
+        &["config", "set-default", "old"],
+        &["bug", "view", "1", "--web"],
+        &["config", "rename-server", "old", "old"],
+        &["--api", "rest", "server", "info"],
+        &["--server-url", &url, "--api", "rest", "server", "info"],
+        &["--server-url", &url, "bug", "view", "1", "--web"],
+    ] {
+        let shown = run_without_login_output(&config, "trace", args).await;
+        if args.contains(&"--web") || args.contains(&"show") {
+            assert_eq!(shown.matches(&format!("http://{host}")).count(), 3);
+        }
+    }
+    let saved = std::fs::read_to_string(&config).unwrap();
+    assert!(saved.contains(&url));
+}
+
+#[tokio::test]
+async fn unusable_server_logins_are_never_printed() {
+    let root = tempfile::tempdir().unwrap();
+    for url in [
+        "http://%FFUSR:PWD@127.0.0.1:1",
+        "http://:PWD%FF@127.0.0.1:1",
+        "http://USR:PWD@127.0.0.1:port",
+        "http://USR:PWD%40127.0.0.1:1",
+        "USR@ex.test:PWD%40127.0.0.1:1",
+        "USR:PWD@127.0.0.1:1",
+        "htps:///USR:PWD@127.0.0.1:1",
+    ] {
+        let config = write_config_to(
+            &root,
+            &format!("default_server = \"old\"\n[servers.old]\nurl = \"{url}\"\n"),
+        );
+        for api in ["rest", "xmlrpc"] {
+            for command in [
+                &["bug", "view", "1"][..],
+                &["bug", "view", "1", "--web"],
+                &["server", "info"],
+                &["config", "show"],
+            ] {
+                let named = [&["--api", api][..], command].concat();
+                run_without_login_output(&config, "trace", &named).await;
+                let inline = [&["--server-url", url][..], &named].concat();
+                run_without_login_output(&config, "trace", &inline).await;
+            }
+        }
+    }
 }
 
 #[tokio::test]
