@@ -43,6 +43,7 @@ async fn template_save_and_show() {
     // Show the saved template
     let action = TemplateAction::Show {
         name: "test-tmpl".into(),
+        projection: crate::cli::ProjectionArgs::default(),
     };
     let mut __io_a2 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::template::execute(
@@ -145,6 +146,7 @@ async fn template_save_and_show_create_metadata_fields() {
     let result = crate::commands::template::execute(
         &TemplateAction::Show {
             name: "routing".into(),
+            projection: crate::cli::ProjectionArgs::default(),
         },
         &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
             .with_config_path_override(Some(config_path.clone())),

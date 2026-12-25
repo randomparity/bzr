@@ -148,6 +148,38 @@ struct SavedQueryWire<'a> {
     order: &'a Option<String>,
 }
 
+/// JSON keys of a serialized [`SavedQuery`], for `--fields` / `--exclude-fields`
+/// validation on `query list` and `query show`.
+pub const QUERY_FIELDS: &[&str] = &[
+    "kind",
+    "product",
+    "component",
+    "status",
+    "assignee",
+    "creator",
+    "priority",
+    "severity",
+    "quicksearch",
+    "limit",
+    "fields",
+    "exclude_fields",
+    "source_url",
+    "server",
+    "raw_params",
+    "creation_time",
+    "last_change_time",
+    "whiteboard",
+    "target_milestone",
+    "version",
+    "op_sys",
+    "platform",
+    "resolution",
+    "qa_contact",
+    "url",
+    "tags",
+    "order",
+];
+
 impl Serialize for SavedQuery {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         SavedQueryWire {

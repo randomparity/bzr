@@ -166,13 +166,13 @@ fn template_summary_line_without_fields_is_name_only() {
 
 fn capture_detail(name: &str, template: &BugTemplate, format: OutputFormat) -> String {
     let mut buf = Vec::new();
-    write_template_detail(name, template, format, &mut buf);
+    write_template_detail(name, template, format, &FieldProjection::none(), &mut buf);
     String::from_utf8(buf).unwrap()
 }
 
 fn capture_list(templates: &HashMap<String, BugTemplate>, format: OutputFormat) -> String {
     let mut buf = Vec::new();
-    write_template_list(templates, format, &mut buf);
+    write_template_list(templates, format, &FieldProjection::none(), &mut buf);
     String::from_utf8(buf).unwrap()
 }
 

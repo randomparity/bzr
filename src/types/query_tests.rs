@@ -375,3 +375,41 @@ product = ["Firefox"]
     assert!(parsed.url.is_empty());
     assert!(parsed.tags.is_empty());
 }
+
+#[test]
+fn query_fields_match_serialized_keys() {
+    let one = || vec!["x".to_string()];
+    let some = || Some("x".to_string());
+    // No `..Default::default()`: a new stored field must be added here too.
+    let query = SavedQuery {
+        product: one(),
+        component: one(),
+        status: one(),
+        assignee: one(),
+        creator: one(),
+        priority: one(),
+        severity: one(),
+        quicksearch: some(),
+        limit: Some(1),
+        fields: some(),
+        exclude_fields: some(),
+        source_url: some(),
+        server: some(),
+        raw_params: vec![("k".into(), "v".into())],
+        creation_time: some(),
+        last_change_time: some(),
+        whiteboard: one(),
+        target_milestone: one(),
+        version: one(),
+        op_sys: one(),
+        platform: one(),
+        resolution: one(),
+        qa_contact: one(),
+        url: one(),
+        tags: one(),
+        order: some(),
+    };
+    let value = serde_json::to_value(&query).unwrap();
+    let serialized: Vec<_> = value.as_object().unwrap().keys().collect();
+    assert_eq!(serialized, crate::types::query::QUERY_FIELDS);
+}

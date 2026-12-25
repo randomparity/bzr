@@ -419,7 +419,12 @@ fn make_display_info(
 
 fn capture_write_config(view: &ConfigView) -> String {
     let mut buf = Vec::new();
-    write_config(view, OutputFormat::Table, &mut buf);
+    write_config(
+        view,
+        OutputFormat::Table,
+        &FieldProjection::none(),
+        &mut buf,
+    );
     String::from_utf8(buf).unwrap()
 }
 
@@ -596,4 +601,16 @@ fn config_result_configured_updated_json_shape() {
     let json: serde_json::Value = serde_json::to_value(&result).unwrap();
     assert_eq!(json["is_default"], false);
     assert_eq!(json["action"], "updated");
+}
+
+#[test]
+fn config_fields_match_serialized_keys() {
+    let view = ConfigView {
+        config_file: String::new(),
+        default_server: None,
+        servers: std::collections::BTreeMap::new(),
+    };
+    let value = serde_json::to_value(&view).unwrap();
+    let serialized: Vec<_> = value.as_object().unwrap().keys().collect();
+    assert_eq!(serialized, CONFIG_FIELDS);
 }

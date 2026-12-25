@@ -150,7 +150,7 @@ membership commands, before any connection and also under `--dry-run`. For a pro
 
 ## Field Projection (`--fields` / `--exclude-fields`)
 
-Most read verbs, and `whoami`, accept `--fields <a,b,c>` and `--exclude-fields <a,b,c>` to select
+Most read verbs, including `whoami`, accept `--fields <a,b,c>` and `--exclude-fields <a,b,c>` to select
 which JSON keys are emitted, so agents can fetch only what they need. These flags
 affect `--json` and `--output ndjson` only: the output object (or each element of
 an output array) is trimmed to the selected keys. With table output they are a
@@ -163,6 +163,9 @@ Semantics:
   removed from it.
 - Field names are each verb's documented `--json` keys (top-level only — a nested
   object or array such as a product's `components` is kept or dropped whole).
+- `template list` and `query list` print one object keyed by entry name. There the flags select
+  keys inside each entry. Every entry name stays, an entry without the selected keys prints `{}`,
+  and `name` is not a field name.
 - An unknown field name in either flag, or a selection that leaves no keys, exits
   with code 7. Selecting a key a given record does not carry yields a sparse
   object (e.g. `--fields data` on `attachment list`, where bodies are not loaded).
@@ -190,6 +193,11 @@ Valid field names per verb:
 | `whoami` | `id`, `name`, `real_name`, `login`, `server_name`, `auth_mode` |
 | `server info` | `version`, `extensions` |
 | `server capabilities` | `version`, `api_modes`, `auth_modes`, `max_attachment_size`, `status_transitions`, `flag_types`, `custom_fields`, `supports_comments`, `supports_attachments`, `supports_history`, `supports_flag_requests` |
+| `config show` | `config_file`, `default_server`, `servers` |
+| `template list` | `product`, `component`, `version`, `priority`, `severity`, `assignee`, `op_sys`, `rep_platform`, `description`, `url`, `whiteboard`, `target_milestone`, `deadline`, `cc`, `keywords`, `groups`, `flags` |
+| `template show` | `name` and the `template list` names |
+| `query list` | `kind`, `product`, `component`, `status`, `assignee`, `creator`, `priority`, `severity`, `quicksearch`, `limit`, `fields`, `exclude_fields`, `source_url`, `server`, `raw_params`, `creation_time`, `last_change_time`, `whiteboard`, `target_milestone`, `version`, `op_sys`, `platform`, `resolution`, `qa_contact`, `url`, `tags`, `order` |
+| `query show` | `name` and the `query list` names |
 
 `bzr bug list`/`view`/`search`/`my` and `query run` also accept these flags with
 alias-aware field names; see their sections.
@@ -326,7 +334,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── set-default <NAME>
 │   ├── remove-server <NAME>
 │   ├── rename-server <OLD> <NEW>
-│   └── show
+│   └── show [--fields <F>] [--exclude-fields <F>]
 ├── template
 │   ├── save <NAME> [--product <P>] [--component <C>] [--version <V>] [--priority <P>]
 │   │               [--severity <S>] [--assignee <A>] [--op-sys <OS>] [--rep-platform <PLAT>]
@@ -334,8 +342,8 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   │               [--target-milestone <M>]
 │   │               [--deadline <DATE>] [--cc <C>...] [--keywords <K>...]
 │   │               [--groups <G>...] [--flag <F>...]
-│   ├── list
-│   ├── show <NAME>
+│   ├── list [--fields <F>] [--exclude-fields <F>]
+│   ├── show <NAME> [--fields <F>] [--exclude-fields <F>]
 │   ├── update <NAME> [--product <P>] [--component <C>] [--version <V>] [--priority <P>]
 │   │                 [--severity <S>] [--assignee <A>] [--op-sys <OS>] [--rep-platform <PLAT>]
 │   │                 [--description <D>] [--url <U>] [--whiteboard <W>]
@@ -352,8 +360,8 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   │               [--url <U>] [--tag <TAG>...])
 │   │               [--limit <N>] [--fields <F>] [--exclude-fields <F>]
 │   │               [--created-since <D>] [--changed-since <D>] [--sort <FIELD>] [--order asc|desc]
-│   ├── list
-│   ├── show <NAME>
+│   ├── list [--fields <F>] [--exclude-fields <F>]
+│   ├── show <NAME> [--fields <F>] [--exclude-fields <F>]
 │   ├── update <NAME> (--from-url <URL> |
 │   │                 (--search <Q> | [--product <P>...] [--component <C>...]
 │   │                 [--status <S>...] [--assignee <A>...] [--creator <C>...] [--priority <P>...]
@@ -2774,7 +2782,16 @@ next connection.
 ```bash
 bzr config show
 bzr --json config show
+bzr --json config show --fields config_file,default_server
 ```
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--fields <F>` | No | Comma-separated JSON keys to keep (`--json`/`ndjson` only). See [Field Projection](#field-projection---fields----exclude-fields). |
+| `--exclude-fields <F>` | No | Comma-separated JSON keys to drop (`--json`/`ndjson` only). |
+
+The `servers` map is kept or dropped whole; keys inside a server, such as `url`, cannot be
+selected. A selection does not change the masking of credentials.
 
 ### `bzr config set-keyring <server> [--service NAME] [--account NAME]`
 
@@ -3004,10 +3021,22 @@ List all saved templates.
 ```bash
 bzr template list
 bzr --json template list
+bzr --json template list --fields product,component
 ```
 
-JSON output includes every stored template field, including the create metadata
-fields. Unset fields are omitted from the saved config and from JSON values.
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--fields <F>` | No | Comma-separated JSON keys to keep (`--json`/`ndjson` only). See [Field Projection](#field-projection---fields----exclude-fields). |
+| `--exclude-fields <F>` | No | Comma-separated JSON keys to drop (`--json`/`ndjson` only). |
+
+The flags select keys inside each template. Every template name stays in the output:
+
+```json
+{"fedora-kernel":{"product":"Fedora","component":"kernel"},"triage-only":{}}
+```
+
+Without these flags, JSON output includes every stored template field, including
+the create metadata fields. Unset fields are omitted from the saved config and from JSON values.
 
 ### `bzr template show`
 
@@ -3016,7 +3045,13 @@ Show details of a template.
 ```bash
 bzr template show security-bug
 bzr --json template show security-bug
+bzr --json template show security-bug --exclude-fields description
 ```
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--fields <F>` | No | Comma-separated JSON keys to keep (`--json`/`ndjson` only). See [Field Projection](#field-projection---fields----exclude-fields). |
+| `--exclude-fields <F>` | No | Comma-separated JSON keys to drop (`--json`/`ndjson` only). |
 
 Use `--json` when an agent needs the full stored-default object, including
 `url`, `whiteboard`, `target_milestone`, `deadline`, `cc`, `keywords`,
@@ -3112,7 +3147,17 @@ List all saved queries.
 
 ```bash
 bzr query list
+bzr --json query list --fields kind,product
 ```
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--fields <F>` | No | Comma-separated JSON keys to keep (`--json`/`ndjson` only). See [Field Projection](#field-projection---fields----exclude-fields). |
+| `--exclude-fields <F>` | No | Comma-separated JSON keys to drop (`--json`/`ndjson` only). |
+
+The flags select keys inside each saved query, and every query name stays in the output. They do
+not select bug fields: a saved query stores that choice under its own keys `fields` and
+`exclude_fields`, and `query run` applies it.
 
 ### `bzr query show`
 
@@ -3120,7 +3165,16 @@ Show details of a saved query.
 
 ```bash
 bzr query show firefox-new
+bzr --json query show firefox-new --fields kind,fields,exclude_fields
 ```
+
+| Option | Required | Description |
+|--------|----------|-------------|
+| `--fields <F>` | No | Comma-separated JSON keys to keep (`--json`/`ndjson` only). See [Field Projection](#field-projection---fields----exclude-fields). |
+| `--exclude-fields <F>` | No | Comma-separated JSON keys to drop (`--json`/`ndjson` only). |
+
+The flags select keys of the saved query. The keys `fields` and `exclude_fields` hold the bug
+fields that `query run` selects.
 
 For URL-sourced queries (saved with `--from-url`), the output also includes the
 original source URL, the associated server name, and a count of raw passthrough

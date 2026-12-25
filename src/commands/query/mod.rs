@@ -10,7 +10,8 @@ use crate::config::Config;
 use crate::error::Result;
 use crate::output::resources::query::{write_query_detail, write_query_list, write_query_saved};
 use crate::output::writers::Writers;
-use crate::types::query::SavedQuery;
+use crate::types::query::{SavedQuery, QUERY_FIELDS};
+use crate::validation::fields::projection_for;
 
 mod run;
 mod save;
@@ -23,18 +24,36 @@ pub(crate) async fn execute(
 ) -> Result<()> {
     match action {
         QueryAction::Save(args) => save::handle(args, ctx, w),
-        QueryAction::List => saved::list(
-            ctx,
-            |config| &config.queries,
-            |entries| write_query_list(entries, ctx.format(), w.out),
-        ),
-        QueryAction::Show(ShowArgs { name }) => saved::show(
-            ctx,
-            "query",
-            name,
-            |config| &config.queries,
-            |value| write_query_detail(name, value, ctx.format(), w.out),
-        ),
+        QueryAction::List { projection } => {
+            let projection = projection_for(
+                ctx.format(),
+                projection.fields.as_deref(),
+                projection.exclude_fields.as_deref(),
+                QUERY_FIELDS,
+                w.err,
+            )?;
+            saved::list(
+                ctx,
+                |config| &config.queries,
+                |entries| write_query_list(entries, ctx.format(), &projection, w.out),
+            )
+        }
+        QueryAction::Show(ShowArgs { name, projection }) => {
+            let projection = projection_for(
+                ctx.format(),
+                projection.fields.as_deref(),
+                projection.exclude_fields.as_deref(),
+                &[&["name"], QUERY_FIELDS].concat(),
+                w.err,
+            )?;
+            saved::show(
+                ctx,
+                "query",
+                name,
+                |config| &config.queries,
+                |value| write_query_detail(name, value, ctx.format(), &projection, w.out),
+            )
+        }
         QueryAction::Update(args) => update::handle(args, ctx, w),
         QueryAction::Delete(DeleteArgs { name }) => saved::delete(
             ctx,

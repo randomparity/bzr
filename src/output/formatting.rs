@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::Write;
 
@@ -151,6 +152,29 @@ pub(super) fn write_formatted_projected<T, W>(
         OutputFormat::Ndjson => write_ndjson_value(&projected_value(value, projection), out),
         OutputFormat::Table => table_fn(value, out),
     }
+}
+
+/// Like [`write_formatted_projected`], for a map keyed by names the user chose:
+/// the projection trims each entry, and every name stays (ADR 0266).
+pub(super) fn write_entries_projected<T, S, W>(
+    entries: &HashMap<String, T, S>,
+    format: OutputFormat,
+    projection: &crate::validation::fields::FieldProjection,
+    out: &mut W,
+    table_fn: impl FnOnce(&HashMap<String, T, S>, &mut W),
+) where
+    T: Serialize,
+    W: Write + ?Sized,
+{
+    if !format.is_json_family() {
+        table_fn(entries, out);
+        return;
+    }
+    let projected: serde_json::Map<String, Value> = entries
+        .iter()
+        .map(|(name, entry)| (name.clone(), projected_value(entry, projection)))
+        .collect();
+    write_json_family(&projected, format, out);
 }
 
 /// The single table entry point: build, escape, optionally wrap, write.

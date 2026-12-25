@@ -201,14 +201,14 @@ fn parse_query_save_rejects_from_url_with_filter_flag() {
 fn parse_query_list() {
     assert!(matches!(
         query_action(&["bzr", "query", "list"]),
-        QueryAction::List
+        QueryAction::List { .. }
     ));
 }
 
 #[test]
 fn parse_query_show_binds_name() {
     match query_action(&["bzr", "query", "show", "fx"]) {
-        QueryAction::Show(ShowArgs { name }) => assert_eq!(name, "fx"),
+        QueryAction::Show(ShowArgs { name, .. }) => assert_eq!(name, "fx"),
         _ => panic!("expected Show"),
     }
 }

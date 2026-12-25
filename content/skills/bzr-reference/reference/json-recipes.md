@@ -122,12 +122,14 @@ if unsure.
 
 ## Project to cut tokens with `--fields`
 
-Most list/view read verbs, `whoami`, `server info`/`capabilities` and
-`field aliases` accept `--fields <a,b,c>` / `--exclude-fields <a,b,c>`
+Most list/view read verbs, `whoami`, `server info`/`capabilities`,
+`field aliases`, `config show` and `template`/`query` `list`/`show` accept `--fields <a,b,c>` / `--exclude-fields <a,b,c>`
 to trim the JSON object to the keys you actually need. Field names are the verb's
 `--json` keys (top-level only). This cuts tokens and latency on large results —
 a 200-comment thread fetched for a tag index, an attachment list fetched for file
-names and sizes — without post-filtering in `jq`.
+names and sizes — without post-filtering in `jq`. `template list` and `query list`
+print an object keyed by name; there the flags select keys inside each entry, and
+every name stays.
 
 ```
 # Comment thread as a lightweight index (no bodies)
@@ -141,6 +143,9 @@ bzr bug history 12345 --field status --json --fields when,new_value | jq '.data'
 
 # What the server supports, without the long custom-field list
 bzr server capabilities --json --exclude-fields custom_fields | jq '.data'
+
+# Which product each saved template files against
+bzr template list --json --fields product | jq '.data'
 
 # Drop noisy nested keys instead of listing every key you want
 bzr product view Fedora --json --exclude-fields components,versions,milestones | jq '.data'

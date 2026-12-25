@@ -105,7 +105,7 @@ pub(crate) async fn execute(
             .await
         }
         ConfigAction::SetDefault { name } => set_default::handle(name.as_str(), ctx, w),
-        ConfigAction::Show => show::handle(ctx, w),
+        ConfigAction::Show { projection } => show::handle(projection, ctx, w),
         ConfigAction::SetKeyring {
             name,
             service,

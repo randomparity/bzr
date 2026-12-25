@@ -60,7 +60,9 @@ async fn query_list_emits_saved_query_names() {
     let mut __io3 = crate::test_helpers::CapturedIo::new();
 
     let result = crate::commands::query::execute(
-        &QueryAction::List,
+        &QueryAction::List {
+            projection: crate::cli::ProjectionArgs::default(),
+        },
         &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
             .with_config_path_override(Some(config_path.clone())),
         &mut __io3.writers(),
@@ -79,7 +81,9 @@ async fn query_list_emits_saved_query_names() {
 async fn query_list_empty() {
     let (_mock, _tmp, config_path) = setup_isolated_env().await;
 
-    let action = QueryAction::List;
+    let action = QueryAction::List {
+        projection: crate::cli::ProjectionArgs::default(),
+    };
     let mut __io_a6 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &action,
@@ -116,7 +120,9 @@ async fn query_list_table_sorts_entries_by_name() {
     let mut __io7 = crate::test_helpers::CapturedIo::new();
 
     let result = crate::commands::query::execute(
-        &QueryAction::List,
+        &QueryAction::List {
+            projection: crate::cli::ProjectionArgs::default(),
+        },
         &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Table, None)
             .with_config_path_override(Some(config_path.clone())),
         &mut __io7.writers(),

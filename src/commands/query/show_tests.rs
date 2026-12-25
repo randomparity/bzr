@@ -12,6 +12,7 @@ async fn query_show_unknown_errors() {
     let err = crate::commands::query::execute(
         &QueryAction::Show(ShowArgs {
             name: "missing".into(),
+            projection: crate::cli::ProjectionArgs::default(),
         }),
         &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
             .with_config_path_override(Some(config_path.clone())),

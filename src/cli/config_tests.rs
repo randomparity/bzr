@@ -441,7 +441,7 @@ fn parse_config_set_default_binds_name() {
 fn parse_config_show() {
     assert!(matches!(
         config_action(&["bzr", "config", "show"]),
-        ConfigAction::Show
+        ConfigAction::Show { .. }
     ));
 }
 

@@ -421,9 +421,15 @@ async fn credential_command_set_show_and_migration_are_passive() {
         ""
     );
     let mut io = CapturedIo::new();
-    execute(&ConfigAction::Show, &ctx, &mut io.writers())
-        .await
-        .unwrap();
+    execute(
+        &ConfigAction::Show {
+            projection: crate::cli::ProjectionArgs::default(),
+        },
+        &ctx,
+        &mut io.writers(),
+    )
+    .await
+    .unwrap();
     assert!(io.out_str().contains("never-execute-bzr-fixture"));
     let show: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
     assert_eq!(show["data"]["servers"]["work"]["api_key_source"], "command");

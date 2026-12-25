@@ -10,7 +10,8 @@ use crate::output::resources::template::{
     write_template_detail, write_template_list, write_template_saved,
 };
 use crate::output::writers::Writers;
-use crate::types::template::BugTemplate;
+use crate::types::template::{BugTemplate, TEMPLATE_FIELDS};
+use crate::validation::fields::projection_for;
 
 mod save;
 mod update;
@@ -26,18 +27,36 @@ pub(crate) async fn execute(
 ) -> Result<()> {
     match action {
         TemplateAction::Save { name, fields } => save::handle(name, fields, ctx, w),
-        TemplateAction::List => saved::list(
-            ctx,
-            |config| &config.templates,
-            |entries| write_template_list(entries, ctx.format(), w.out),
-        ),
-        TemplateAction::Show { name } => saved::show(
-            ctx,
-            "template",
-            name,
-            |config| &config.templates,
-            |value| write_template_detail(name, value, ctx.format(), w.out),
-        ),
+        TemplateAction::List { projection } => {
+            let projection = projection_for(
+                ctx.format(),
+                projection.fields.as_deref(),
+                projection.exclude_fields.as_deref(),
+                TEMPLATE_FIELDS,
+                w.err,
+            )?;
+            saved::list(
+                ctx,
+                |config| &config.templates,
+                |entries| write_template_list(entries, ctx.format(), &projection, w.out),
+            )
+        }
+        TemplateAction::Show { name, projection } => {
+            let projection = projection_for(
+                ctx.format(),
+                projection.fields.as_deref(),
+                projection.exclude_fields.as_deref(),
+                &[&["name"], TEMPLATE_FIELDS].concat(),
+                w.err,
+            )?;
+            saved::show(
+                ctx,
+                "template",
+                name,
+                |config| &config.templates,
+                |value| write_template_detail(name, value, ctx.format(), &projection, w.out),
+            )
+        }
         TemplateAction::Update(args) => update::handle(args, ctx, w),
         TemplateAction::Delete { name } => saved::delete(
             ctx,
