@@ -18,11 +18,7 @@ pub(crate) fn xmlrpc(base: &str) -> String {
 }
 
 fn endpoint(base: &str, suffix: &str) -> String {
-    let key = endpoint_key(base);
-    let hidden = for_display(key) != key;
-    let shown = hidden.then(|| base_diagnostic(key)).flatten();
-    let shown = shown.map(|shown| format!("{}/...", shown.trim_end_matches('/')));
-    LAST_BASE.with(|slot| *slot.borrow_mut() = shown);
+    LAST_BASE.with(|slot| *slot.borrow_mut() = shown_request(endpoint_key(base)));
     // Parse after adding the separator so trailing spaces/backslashes keep their wire meaning.
     let base = sendable(base);
     let prepared = format!("{}/", base.trim_end_matches('/'));
@@ -250,14 +246,22 @@ fn mark(text: &str) -> Cow<'_, str> {
 }
 
 thread_local! {
-    /// The text that replaces each request URL in output if a part of the server URL is hidden. A
-    /// redirect can repeat the hidden part in any place, so nothing of the request URL is shown
-    /// (ADR0273). Dispatch clears it (ADR0180).
+    /// The `shown_request` of the last server URL. Dispatch clears it (ADR0180).
     static LAST_BASE: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 pub(crate) fn forget_last_base() {
     LAST_BASE.with(|slot| *slot.borrow_mut() = None);
+}
+
+/// The text that replaces each request URL in output if a part of the server URL's path, query or
+/// fragment is hidden. A redirect can repeat that part in any place, so nothing of the request URL
+/// is shown (ADR0273). The client sends an ordinary login as a header, so no request URL has it.
+fn shown_request(base: &str) -> Option<String> {
+    let url = url::Url::parse(base).ok()?;
+    let shown = base_diagnostic(base)?;
+    let hidden = shown != format!("{}{}", origin_display(&url), url.path());
+    hidden.then(|| format!("{}/...", shown.trim_end_matches('/')))
 }
 
 fn last_base() -> Option<String> {

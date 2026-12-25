@@ -734,7 +734,12 @@ fn server_url_with_hidden_parts_replaces_every_request_url() {
             "https://h.test/rest/?...#...",
         ),
         ("https://h.test?t=SEC#", "https://h.test/?..."),
-        ("https://USR:PWD@h.test/bz", "https://h.test/bz"),
+        ("https://USR:PWD@h.test/bz?t=SEC", "https://h.test/bz?..."),
+        ("https://%FF:PWD@h.test/bz#SEC", "https://h.test/bz#..."),
+        (
+            "https://USR:PWD@https://USR:PWD@h.test/bz",
+            "https://https//h.test/bz",
+        ),
         (
             "https://https://USR:PWD@h.test/bz",
             "https://https//h.test/bz",
@@ -772,6 +777,33 @@ fn server_url_with_hidden_parts_replaces_every_request_url() {
 }
 
 #[test]
+fn server_url_with_an_ordinary_login_keeps_the_endpoint() {
+    for base in [
+        "https://USR:PWD@h.test/bz",
+        "https://USR:PWD@h.test/bz/?",
+        "https://USR:PWD@h.test:8443//a",
+        "https://USR:PWD%40h.test",
+        "https://%FF:PWD@h.test/bz",
+        "https://:PWD%FF@h.test",
+    ] {
+        let clean = super::without_login(base).into_owned();
+        for target in targets_that_repeat(&clean) {
+            let _ = rest(base, "bug");
+            // A redirect target can also contain the login in front of its host.
+            for login in ["", "USR"] {
+                let mut sent = target.clone();
+                sent.set_username(login).unwrap();
+                sent.set_password((!login.is_empty()).then_some("PWD"))
+                    .unwrap();
+                assert_eq!(super::request_display(&sent), target.as_str());
+                let origin_and_path = target.as_str().split('?').next().unwrap();
+                assert_eq!(super::diagnostic_display(&sent), origin_and_path);
+            }
+        }
+    }
+}
+
+#[test]
 fn ordinary_server_url_keeps_every_request_url() {
     for base in [
         "https://h.test",
@@ -780,7 +812,7 @@ fn ordinary_server_url_keeps_every_request_url() {
         "https://h.test//a@b",
         "http://intranet//bz",
     ] {
-        let _ = rest("https://USR:PWD@h.test/bz", "bug");
+        let _ = rest("https://h.test/bz?t=SEC", "bug");
         for mut target in targets_that_repeat(base) {
             target.query_pairs_mut().append_pair("quicksearch", "a/b@c");
             assert_eq!(super::request_display(&target), target.as_str());

@@ -22,10 +22,12 @@ so the login check missed it. The query and fragment were printed.
 - Output shows a query as `?...` and a fragment as `#...`. An empty one stays as it is.
 - A request URL alone does not tell which part came from the server URL: the parser can split a
   login into path segments, the client drops the fragment, and a redirect target can repeat any part
-  in another form, on every path. So the function that builds every API request URL remembers the
-  display form of the server URL if output must hide a part of it. Errors and logs then show that
-  form and `/...` in place of each request URL. If nothing is hidden, request URLs are shown as
-  before. The memory is thread-local, and dispatch clears it like the API key (ADR 0016, ADR 0180).
+  in another form, on every path. So if output must hide a part of the path, query or fragment of
+  the parsed server URL, the function that builds every API request URL remembers its display form.
+  Errors and logs then show that form and `/...` in place of each request URL. The memory is
+  thread-local, and dispatch clears it like the API key (ADR 0016, ADR 0180).
+- An ordinary login (`https://user:password@host`) is sent as a header and is in no request URL. If
+  nothing else is hidden, errors and logs show request URLs without a login, as before.
 
 `src/server_url.rs` owns these rules. `bug view --web` keeps the query, because its link needs
 it, and removes a login before it parses the URL.
@@ -42,8 +44,11 @@ it, and removes a login before it parses the URL.
   that text and all that follows, because it can be part of the query.
 - If a URL does not parse, an encoded `@` is found only in its first host part. bzr sends nothing to
   such a URL, but `config show` can print the login.
-- If the server URL has a login, query or fragment, request errors and logs do not show the endpoint
-  or bzr's own query, for example the search terms.
+- If the server URL has a query, a fragment or a login in its path, request errors and logs do not
+  show the endpoint or bzr's own query, for example the search terms.
+- Text that the server sends back is printed as before, in ordinary errors and in `-vvv` logs. If it
+  repeats the request address, it can show a query or a login in the path of the server URL.
+  Accepted by the operator: hiding this text would also hide real Bugzilla messages.
 - A new request that is sent before the certificate is trusted must also use the origin only.
 
 ## Considered & rejected

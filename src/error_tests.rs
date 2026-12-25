@@ -254,7 +254,12 @@ async fn redirect_errors_hide_a_login_that_the_target_repeats() {
     let tls = crate::tls::TlsConfig::default();
     let client = crate::tls::build_tls_client(&tls, crate::http::REQUEST_TIMEOUT).unwrap();
     let repeated = "%2F%2FUSR%3APWD%40h.test%2Frest%2Fbug";
-    for (base, shown) in [("//USR:PWD@h.test", Some("//h.test/...")), ("/bz", None)] {
+    for (login, base, shown) in [
+        ("", "//USR:PWD@h.test", Some("//h.test/...")),
+        ("USR:PWD@", "//USR:PWD@h.test", Some("//h.test/...")),
+        ("USR:PWD@", "/bz", None),
+        ("", "/bz", None),
+    ] {
         for target in [
             format!("{base}/rest/bug?login=1&return={repeated}"),
             format!("{base}/login?return={repeated}"),
@@ -264,7 +269,8 @@ async fn redirect_errors_hide_a_login_that_the_target_repeats() {
         ] {
             let server = wiremock::MockServer::start().await;
             let origin = format!("http://localhost:{}", server.address().port());
-            let request = client.get(crate::server_url::rest(&format!("{origin}{base}"), "bug"));
+            let request = format!("http://{login}{}{base}", &origin["http://".len()..]);
+            let request = client.get(crate::server_url::rest(&request, "bug"));
             // The first redirect repeats the login, and the client refuses the second one.
             let target_url = format!("{origin}{target}");
             for (location, times) in [(&*target_url, 1), ("https://sso.example.test/", 2)] {
