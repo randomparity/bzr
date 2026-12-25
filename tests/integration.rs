@@ -4306,7 +4306,6 @@ async fn validation_field_review_projection_sources() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// Runs the binary with logs on and checks that no output holds the made-up login.
 /// Run bzr, check that nothing prints a part of the made-up URLs, and return output and exit code.
 async fn run_without_url_secrets(
     config: &std::path::Path,
