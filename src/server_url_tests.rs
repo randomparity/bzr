@@ -794,6 +794,9 @@ fn server_url_second_host_parts_leave_no_secret_in_request_urls() {
         super::request_display(&request),
         "https://https//x/rest/bug"
     );
+    let merged = Url::parse("https://https/USR:PW/x/rest/bug").unwrap();
+    assert_eq!(super::request_display(&merged), "https://https/...");
+    assert_eq!(super::diagnostic_display(&merged), "https://https/...");
     super::forget_last_base();
     let request = Url::parse("http://intranet//a?own=x").unwrap();
     assert_eq!(super::request_display(&request), request.as_str());

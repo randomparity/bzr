@@ -292,6 +292,8 @@ impl ShownBase {
         let prefix = |path: &str| path.strip_suffix('/').unwrap_or(path).to_owned();
         match url.path().strip_prefix(&prefix(&self.path)) {
             Some(rest) => format!("{}{}{rest}", origin_display(url), prefix(&self.shown_path)),
+            // A redirect can repeat the hidden text in another form.
+            None if self.path != self.shown_path => format!("{}/...", origin_display(url)),
             None => origin_and_path(url),
         }
     }

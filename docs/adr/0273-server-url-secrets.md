@@ -43,7 +43,8 @@ it, and removes a login before it parses the URL.
 - If a URL does not parse, an encoded `@` is found only in its first host part. bzr sends nothing to
   such a URL, but `config show` can print the login.
 - If the server URL has a query, request errors hide bzr's own query too, because it is joined to it.
-- A redirect target that repeats a changed form of such a path is text from the server and is shown.
+- If output must hide a part of the server URL's path, a redirect target with another path is shown
+  as `/...`, because it can repeat the hidden text in another form.
 - A new request that is sent before the certificate is trusted must also use the origin only.
 
 ## Considered & rejected
