@@ -616,9 +616,9 @@ pub(crate) enum Commands {
     ///   bzr --server staging whoami
     ///   bzr whoami --json --fields server_name,auth_mode
     ///
-    /// Exit codes: 0 on success, 7 on an invalid field selection,
-    /// 9 on auth failure (key invalid or missing), 13 on TLS pin
-    /// mismatch.
+    /// Exit codes: 0 on success, 3 when no credentials are configured,
+    /// 7 on an invalid field selection, 9 on auth failure (key
+    /// invalid), 13 on TLS pin mismatch.
     #[command(verbatim_doc_comment)]
     Whoami {
         #[command(flatten)]
