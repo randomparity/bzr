@@ -3035,8 +3035,8 @@ The flags select keys inside each template. Every template name stays in the out
 {"fedora-kernel":{"product":"Fedora","component":"kernel"},"triage-only":{}}
 ```
 
-JSON output includes every stored template field, including the create metadata
-fields. Unset fields are omitted from the saved config and from JSON values.
+Without these flags, JSON output includes every stored template field, including
+the create metadata fields. Unset fields are omitted from the saved config and from JSON values.
 
 ### `bzr template show`
 

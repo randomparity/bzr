@@ -242,7 +242,7 @@ pub(crate) enum QueryAction {
     Save(SaveArgs),
     /// List all saved queries.
     ///
-    /// Prints each query's name, kind (filter / search / url), and a
+    /// Prints each query's name, kind (list / search / url), and a
     /// short summary of its parameters. Use `--json` for a structured
     /// listing: an object whose keys are the query names.
     ///
