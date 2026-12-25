@@ -409,6 +409,34 @@ if assert_success; then
     if assert_success && assert_json '.summary' "viewme"; then test_pass; fi
 fi
 
+# ── Field selection (issue #1466) ────────────────────────────────────
+test_begin "attachment-view-fields" "attachment view field selection on both transports"
+run_bzr --api rest attachment view "$_AID" --fields size,summary
+if assert_success && assert_json '. == {"summary": "viewme", "size": 16}' "true"; then
+    run_bzr --api xmlrpc attachment view "$_AID" --fields summary,data
+    if assert_success && assert_json '. == {"summary": "viewme"}' "true"; then
+        run_bzr_raw --output ndjson attachment view "$_AID" --exclude-fields flags,creator
+        if assert_success && assert_ndjson_line_count 1 && assert_json '.summary' "viewme" &&
+            assert_json 'has("flags") or has("creator")' "false"; then test_pass; fi
+    fi
+fi
+
+test_begin "attachment-view-fields-rejected" "attachment view rejects unknown and empty field selections"
+run_bzr_raw --json attachment view "$_AID" --fields bogus
+if assert_exit_code 7 && assert_stderr_json '.error.field' "--fields" && assert_stdout_empty; then
+    run_bzr_raw --json attachment view "$_AID" --fields id --exclude-fields id
+    if assert_exit_code 7 && assert_stdout_empty; then test_pass; fi
+fi
+
+test_begin "attachment-view-fields-table-warning" "attachment view table output ignores --fields with a warning"
+run_bzr_raw --output table attachment view "$_AID" --fields id
+if assert_success && assert_stdout_contains "viewme" &&
+    assert_stderr_contains "--fields"; then test_pass; fi
+
+test_begin "credentialless-attachment-view-fields" "credentialless attachment view field selection"
+run_bzr_raw --json --server public attachment view "$_AID" --fields summary
+if assert_success && assert_json '. == {"summary": "viewme"}' "true"; then test_pass; fi
+
 # Save the attachments and comments of $_AB and the attachments of a second
 # bug in file $1, so a preview can be shown to change none of them.
 _attachment_state() {

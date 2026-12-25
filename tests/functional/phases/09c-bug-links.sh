@@ -300,3 +300,31 @@ test_begin "bug-links-ndjson-bare-records" "complete links NDJSON has no notice"
 run_bzr_raw --server public --output ndjson bug links "$LINK_A"
 if assert_success && assert_stderr_empty &&
     assert_raw_json '.relation' depends_on && assert_raw_json 'has("meta")' false; then test_pass; fi
+
+# ── Field selection (issue #1466) ────────────────────────────────────
+test_begin "bug-links-fields-json" "links field selection leaves metadata complete"
+run_bzr bug links "$LINK_A" --fields id,relation
+if assert_success &&
+    assert_json ". == [{\"id\": $LINK_B, \"relation\": \"depends_on\"}]" "true" &&
+    assert_raw_json '.meta.truncated' false && assert_raw_json '.meta.limit' 1000; then
+    run_bzr bug links "$LINK_C" --relation depends_on --fields id
+    if assert_success && assert_json_array_length '.' 0 &&
+        assert_raw_json '.meta.truncated' false; then test_pass; fi
+fi
+
+test_begin "bug-links-fields-rejected" "links rejects unknown and empty field selections"
+run_bzr_raw --json bug links "$LINK_A" --exclude-fields bogus
+if assert_exit_code 7 && assert_stderr_json '.error.field' "--exclude-fields"; then
+    run_bzr_raw --json bug links "$LINK_A" --fields id --exclude-fields id
+    if assert_exit_code 7; then test_pass; fi
+fi
+
+test_begin "bug-links-fields-table-warning" "links table output ignores --fields with a warning"
+run_bzr_raw --output table bug links "$LINK_A" --fields id
+if assert_success && assert_stdout_contains "depends_on" &&
+    assert_stderr_contains "--fields"; then test_pass; fi
+
+test_begin "credentialless-bug-links-fields-ndjson" "credentialless links NDJSON field selection"
+run_bzr_raw --server public --output ndjson bug links "$LINK_A" --exclude-fields summary,status
+if assert_success && assert_ndjson_line_count 1 && assert_stderr_empty &&
+    assert_json 'keys | join(",")' "depth,direction,id,relation"; then test_pass; fi
