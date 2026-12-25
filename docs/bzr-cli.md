@@ -385,7 +385,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   └── install --agent <standard|bob|codex|claude|all>
 │               (--global | --project <PATH>)
 ├── completion <bash|zsh|fish|powershell>
-└── schema [NAME]
+└── schema [NAME | --commands | --for <COMMAND>]
 ```
 
 ---
@@ -896,11 +896,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.17` envelope contains a closed result object:
+Under `--json`, the usual `4.0.18` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.17",
+  "schema_version": "4.0.18",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -3520,11 +3520,15 @@ This command is local: it makes no network calls and needs no configured server.
 
 ```
 bzr schema [NAME]
+bzr schema --commands
+bzr schema --for <COMMAND>
 ```
 
 | Argument | Required | Description |
 |----------|----------|-------------|
 | `[NAME]` | No | Schema to print. Omit to list the available schema names. |
+| `--commands` | No | List every command with the schemas that apply to it. Conflicts with `[NAME]` and `--for`. |
+| `--for <COMMAND>` | No | Show the schemas that apply to one command. Quote a command of more than one word. Conflicts with `[NAME]`. |
 
 Run without a name to list the available schemas; pass one to print it:
 
@@ -3544,10 +3548,46 @@ Listing honors `--output`: a name-per-line table at a TTY, a JSON array under
 emits the schema document verbatim. An unknown name exits 7 with the list of
 valid names.
 
-Available schemas: `bug`, `bug-adjacency`, `comment`, `attachment`, `product`, `component`,
+### Schemas of a command
+
+`--for` shows which schemas apply to one command, and `--commands` shows the same
+record for every command:
+
+```bash
+bzr schema --for "bug update"               # one command
+bzr --json schema --for "bug update" | jq -r '.data.dry_run[]'
+bzr --output ndjson schema --commands       # one record per command
+```
+
+| Field | Contents |
+|-------|----------|
+| `command` | The command as typed after `bzr`, without arguments. |
+| `input` | Schemas of the payload that `--from-json` accepts. |
+| `output` | Schemas of the JSON result on stdout. |
+| `dry_run` | Schemas of the JSON preview under `--dry-run`. Empty when the command has no preview. |
+| `progress` | Schemas of the events that the command itself prints on stderr. |
+| `note` | What the command prints that no schema describes, or `null`. |
+
+- Each list holds every schema that the command can use in that role. The record
+  does not say which flags select a schema.
+- When a command prints an array, or NDJSON records, the schema describes one element.
+- Two shared schemas are not listed: `envelope`, which wraps a `--json` result but not a
+  completion script or a printed schema document, and `error`, which any command can print.
+  A failure of any command also prints the `error` event of `progress-event` under
+  `--progress ndjson`.
+- Table output leaves out the empty lists.
+- An unknown command exits 7. A group such as `bug` also exits 7, and the message
+  names its commands.
+
+`bzr schema command-schemas` prints the schema of a record.
+
+### Available schemas
+
+`bug`, `bug-adjacency`, `comment`, `attachment`, `product`, `component`,
 `classification`, `user`, `group`, `skills-list`, `field-name`, `field-value`, `field-alias`,
 `whoami`, `config`, `template`, `template-list`, `query`, `query-list`, `bug-link`,
-`server-info` (read shapes); `progress-event` (one JSON event on stderr); and the
+`server-info` (read shapes); `command-schemas` (the schemas of one command);
+`progress-event` (one JSON event on stderr); and the
 mutation/result envelopes `action-result`, `batch-result`,
 `batch-create-result`, `compound-create-result`, `compound-update-result`,
 `multi-bug-view`, `bug-web-url`, `tag-result`, `bug-tag-result`,
@@ -3624,7 +3664,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.17",
+  "schema_version": "4.0.18",
   "data": <the command's payload>
 }
 ```
@@ -3642,7 +3682,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.17",
+  "schema_version": "4.0.18",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",
@@ -3658,8 +3698,8 @@ Two outputs are deliberately **not** enveloped:
 - **`--output ndjson`** — streamed records (and the single-line error) stay bare,
   one compact value per line, with no `schema_version`. Read the contract version
   out of band via `bzr schema --json` (`.schema_version`) or `bzr --version`.
-- **`bzr schema <name>`** — prints the raw JSON-Schema document verbatim. Only the
-  bare `bzr schema` *list* is enveloped.
+- **`bzr schema <name>`** — prints the raw JSON-Schema document verbatim. The bare
+  `bzr schema` *list*, `--commands` and `--for` are enveloped.
 
 ### Mutation result discriminators
 
@@ -3958,7 +3998,8 @@ The ADR shows the current and planned output and how to adapt a script.
 
 `bzr schema` prints checked-in JSON Schemas (draft 2020-12) describing the
 `--json` shape of each command family, so an agent can validate output
-against a contract instead of branching per command. See
+against a contract instead of branching per command. `bzr schema --for "<command>"`
+names the schemas of a command. See
 [`bzr schema`](#bzr-schema----published-json-schemas).
 
 ### Error output

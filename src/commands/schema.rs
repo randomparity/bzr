@@ -7,12 +7,16 @@
 //! time; drift tests validate representative serialized values and structured
 //! input parsers against them, so a contract change fails CI until the schema is
 //! updated.
+//!
+//! The `mapping` module says which of these schemas apply to each command.
 
 use crate::commands::runtime::invocation::CommandContext;
 use crate::error::{BzrError, Result};
 use crate::output::result_types::write_result;
 use crate::output::writers::Writers;
 use crate::types::output::OutputFormat;
+
+mod mapping;
 
 /// Every published schema as `(name, schema-json)`, embedded from `schemas/`.
 /// Names are agent-facing and stable; keep this list sorted for the `schema`
@@ -76,6 +80,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
     (
         "classification",
         include_str!("../../schemas/classification.json"),
+    ),
+    (
+        "command-schemas",
+        include_str!("../../schemas/command-schemas.json"),
     ),
     ("comment", include_str!("../../schemas/comment.json")),
     ("component", include_str!("../../schemas/component.json")),
@@ -243,6 +251,20 @@ pub async fn execute(name: Option<&str>, ctx: &CommandContext, w: &mut Writers<'
         return Ok(());
     };
     write_one(name, w)
+}
+
+/// Print the schemas that apply to `command`, or to every command when it is
+/// `None`.
+pub(crate) fn write_mapping(
+    command: Option<&str>,
+    ctx: &CommandContext,
+    w: &mut Writers<'_>,
+) -> Result<()> {
+    let Some(command) = command else {
+        mapping::write_all(ctx.format(), w);
+        return Ok(());
+    };
+    mapping::write_for(command, ctx.format(), w)
 }
 
 /// Write a single named schema verbatim. A schema is itself a JSON document, so
