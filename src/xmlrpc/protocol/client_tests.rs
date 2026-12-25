@@ -425,7 +425,7 @@ async fn xmlrpc_debug_log_omits_base_url_userinfo() {
 
     let log = capture.output();
     assert!(
-        log.contains("/xmlrpc.cgi"),
+        log.contains(&format!("url=\"{}/...\"", server.uri())),
         "response URL must be logged: {log}"
     );
     assert!(

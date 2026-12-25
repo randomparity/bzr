@@ -21,11 +21,11 @@ so the login check missed it. The query and fragment were printed.
   rule also finds a misspelled second scheme.
 - Output shows a query as `?...` and a fragment as `#...`. An empty one stays as it is.
 - A request URL alone does not tell which part came from the server URL: the parser can split a
-  login into path segments, and the client drops the fragment. So the function that builds every API
-  request URL remembers the server URL if output must hide a part of it. The display of a request
-  URL replaces the path of that server URL with its display form and shows the marks. Other request
-  URLs are shown as before. The memory is thread-local, and dispatch clears it like the API key
-  (ADR 0016, ADR 0180).
+  login into path segments, the client drops the fragment, and a redirect target can repeat any part
+  in another form, on every path. So the function that builds every API request URL remembers the
+  display form of the server URL if output must hide a part of it. Errors and logs then show that
+  form and `/...` in place of each request URL. If nothing is hidden, request URLs are shown as
+  before. The memory is thread-local, and dispatch clears it like the API key (ADR 0016, ADR 0180).
 
 `src/server_url.rs` owns these rules. `bug view --web` keeps the query, because its link needs
 it, and removes a login before it parses the URL.
@@ -42,9 +42,8 @@ it, and removes a login before it parses the URL.
   that text and all that follows, because it can be part of the query.
 - If a URL does not parse, an encoded `@` is found only in its first host part. bzr sends nothing to
   such a URL, but `config show` can print the login.
-- If the server URL has a query, request errors hide bzr's own query too, because it is joined to it.
-- If output must hide a part of the server URL's path, a redirect target with another path is shown
-  as `/...` and its query as `?...`, because both can repeat the hidden text in another form.
+- If the server URL has a login, query or fragment, request errors and logs do not show the endpoint
+  or bzr's own query, for example the search terms.
 - A new request that is sent before the certificate is trusted must also use the origin only.
 
 ## Considered & rejected
@@ -55,6 +54,8 @@ it, and removes a login before it parses the URL.
   such as `user:pa` are left. Matching pieces that short would damage unrelated output.
 - **Recognize the server URL's query by `/rest/` in a request URL.** verified: redirect errors lost
   the mark and printed the query.
+- **Replace only the parts of a request URL that can repeat hidden text.** verified: a redirect
+  target on or below the server URL's path repeated the login in its query and in its path.
 - **Match the text `https://https://`.** judgment: misses other spellings, and the client's
   serialized form, which has no second colon.
 - **Refuse any `@` in a path.** judgment: breaks valid installation paths.

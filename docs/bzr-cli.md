@@ -2653,6 +2653,9 @@ A server URL can be saved with a query or fragment, but requests to it usually f
 adds the API path to the end. Output shows a query as `?...` and a fragment as `#...`. Only the
 links of `bug view --web` contain them in full.
 
+If a server URL has a login, query or fragment, request errors and logs show only the server URL
+without these parts, followed by `/...`. They do not show the API path or the search terms.
+
 #### TLS Options
 
 | Flag | Description |

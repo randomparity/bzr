@@ -199,8 +199,11 @@ async fn format_http_error_includes_source_chain() {
 #[tokio::test]
 async fn format_http_error_marks_only_the_query_of_the_server_url() {
     for (base, query) in [
-        ("http://127.0.0.1:1/rest/?token=SEC#SEC", "/?...#..."),
-        ("http://127.0.0.1:1/bz?token=SEC", "/bz?..."),
+        (
+            "http://127.0.0.1:1/rest/?token=SEC#SEC",
+            "/rest/?...#.../...",
+        ),
+        ("http://127.0.0.1:1/bz?token=SEC", "/bz?.../..."),
         ("http://127.0.0.1:1/bz", "/bz/rest/bug?product=a%2Fb"),
     ] {
         let err = reqwest::Client::new()
@@ -239,7 +242,7 @@ async fn redirect_errors_mark_the_query_of_a_server_url_with_a_fragment() {
             let formatted = format_http_error(&request.send().await.unwrap_err());
             assert!(!formatted.contains("SEC"), "{formatted}");
             assert!(
-                formatted.contains(&format!("/bz{mark}): refusing")),
+                formatted.contains(&format!("/bz{mark}/...): refusing")),
                 "{formatted}"
             );
         }
@@ -247,30 +250,36 @@ async fn redirect_errors_mark_the_query_of_a_server_url_with_a_fragment() {
 }
 
 #[tokio::test]
-async fn redirect_errors_hide_a_login_that_the_target_query_repeats() {
-    let server = wiremock::MockServer::start().await;
-    for (path, target) in [
-        ("^/login$", "https://sso.example.test/"),
-        ("", "/login?return=%2F%2FUSR%3APWD%40h.test%2Frest%2Fbug"),
-    ] {
-        wiremock::Mock::given(wiremock::matchers::path_regex(path))
-            .respond_with(wiremock::ResponseTemplate::new(302).insert_header("Location", target))
-            .mount(&server)
-            .await;
-    }
-    let origin = format!("http://localhost:{}", server.address().port());
+async fn redirect_errors_hide_a_login_that_the_target_repeats() {
     let tls = crate::tls::TlsConfig::default();
     let client = crate::tls::build_tls_client(&tls, crate::http::REQUEST_TIMEOUT).unwrap();
-    for (base, shown) in [
-        ("//USR:PWD@h.test", "/...?...): refusing"),
-        ("/bz", "/login?return=%2F%2FUSR"),
-    ] {
-        let request = client.get(crate::server_url::rest(&format!("{origin}{base}"), "bug"));
-        let formatted = format_http_error(&request.send().await.unwrap_err());
-        assert!(
-            formatted.contains(&format!("{origin}{shown}")),
-            "{formatted}"
-        );
+    let repeated = "%2F%2FUSR%3APWD%40h.test%2Frest%2Fbug";
+    for (base, shown) in [("//USR:PWD@h.test", Some("//h.test/...")), ("/bz", None)] {
+        for target in [
+            format!("{base}/rest/bug?login=1&return={repeated}"),
+            format!("{base}/login?return={repeated}"),
+            format!("{base}/login/{repeated}"),
+            format!("/login?return={repeated}"),
+            format!("/login/{repeated}"),
+        ] {
+            let server = wiremock::MockServer::start().await;
+            let origin = format!("http://localhost:{}", server.address().port());
+            let request = client.get(crate::server_url::rest(&format!("{origin}{base}"), "bug"));
+            // The first redirect repeats the login, and the client refuses the second one.
+            let target_url = format!("{origin}{target}");
+            for (location, times) in [(&*target_url, 1), ("https://sso.example.test/", 2)] {
+                let redirect =
+                    wiremock::ResponseTemplate::new(302).insert_header("Location", location);
+                wiremock::Mock::given(wiremock::matchers::any())
+                    .respond_with(redirect)
+                    .up_to_n_times(times)
+                    .mount(&server)
+                    .await;
+            }
+            let formatted = format_http_error(&request.send().await.unwrap_err());
+            let shown = format!("({origin}{}): refusing", shown.unwrap_or(&target));
+            assert!(formatted.contains(&shown), "{formatted}");
+        }
     }
 }
 

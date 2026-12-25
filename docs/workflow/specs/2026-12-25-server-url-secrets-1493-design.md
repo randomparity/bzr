@@ -20,13 +20,13 @@ All rules stay in `src/server_url.rs`.
 - `sendable(base)` changes requests, so it removes only a login in the first host part, as now.
 - `for_display(base)` is `without_login` plus `?...` and `#...`. It replaces `without_login` in
   every caller that prints a base URL, except `bug_web_url`.
-- `endpoint(base, suffix)`, which builds every API request URL, remembers a `ShownBase` if output
-  must hide a part of `base`: its parsed path, the shown path and the two marks.
-- `request_display(url)` serves HTTP error text: with a remembered base, the shown path replaces the
-  base path and the marks are added; bzr's own query stays unless the base has a query.
-- `diagnostic_display(url)` (origin and path of request URLs, for logs and response errors) appends
-  the marks in the same way, without bzr's own query.
-  `base_diagnostic(base)` does the same for a bare server URL, from its spelled text.
+- `base_diagnostic(base)` returns origin, path and the two marks of a server URL, without logins.
+- `endpoint(base, suffix)`, which builds every API request URL, remembers `base_diagnostic(base)` and
+  `/...` if output must hide a part of `base`.
+- `request_display(url)` serves HTTP error text, and `diagnostic_display(url)` serves logs and
+  response errors. Both return the remembered text if there is one, whatever `url` is, because a
+  redirect target can repeat the hidden part anywhere. Otherwise the first returns the URL without
+  a login, and the second its origin and path.
 - `error_for(base, error)` puts the displayed base URL into an error of the two TLS probes. The
   text for the certificate request keeps the path that it has today.
 
@@ -76,7 +76,7 @@ scope: someone who can read the config file or bzr's arguments.
    with a login: exit 7, no part of the login in the output, config unchanged. A stored one is
    never printed by `config show`, request errors, `bug view --web` or trace logs.
 3. For `?token=value#part`, the same commands print `?...#...` and never the content, except the
-   web link. Saved bytes and request URLs are unchanged.
+   web link. Request errors and logs for a server URL with a hidden part print `/...` after it. Saved bytes and request URLs are unchanged.
 4. Every base in `tests/fixtures/server_urls.json` without a login, query or fragment is displayed
    as today. For an ordinary server, request errors keep bzr's own query, and logs and response
    errors show origin and path without a mark.

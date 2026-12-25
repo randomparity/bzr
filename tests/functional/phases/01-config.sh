@@ -159,7 +159,7 @@ fi
 
 test_begin "config-url-login-connect-error" "a connection error does not print the login"
 run_bzr -vvv --server-url "http://fixture-user:fixture-pass@127.0.0.1:1" server info
-if assert_exit_code 5 && assert_stderr_contains "127.0.0.1" && _login_not_printed; then
+if assert_exit_code 5 && assert_stderr_contains "http://127.0.0.1:1/...)" && _login_not_printed; then
     test_pass
 fi
 
@@ -179,7 +179,8 @@ if assert_success && _login_not_printed && assert_file_contains "$_LOGIN_CONFIG"
     if assert_success && assert_json '.servers.extra.url' "$BZ_URL/?...#..." &&
         _login_not_printed; then
         run_bzr -vvv --server-url "http://127.0.0.1:1/?token=fixture-user#fixture-pass" server info
-        if assert_exit_code 5 && assert_stderr_contains "127.0.0.1" && _login_not_printed; then
+        if assert_exit_code 5 && assert_stderr_contains "http://127.0.0.1:1/?...#.../...)" &&
+            _login_not_printed; then
             test_pass
         fi
     fi

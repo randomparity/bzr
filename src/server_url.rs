@@ -18,8 +18,11 @@ pub(crate) fn xmlrpc(base: &str) -> String {
 }
 
 fn endpoint(base: &str, suffix: &str) -> String {
-    let shown = ShownBase::new(&format!("{}/", endpoint_key(base)));
-    LAST_BASE.with(|slot| *slot.borrow_mut() = shown.filter(ShownBase::hides_text));
+    let key = endpoint_key(base);
+    let hidden = for_display(key) != key;
+    let shown = hidden.then(|| base_diagnostic(key)).flatten();
+    let shown = shown.map(|shown| format!("{}/...", shown.trim_end_matches('/')));
+    LAST_BASE.with(|slot| *slot.borrow_mut() = shown);
     // Parse after adding the separator so trailing spaces/backslashes keep their wire meaning.
     let base = sendable(base);
     let prepared = format!("{}/", base.trim_end_matches('/'));
@@ -246,89 +249,24 @@ fn mark(text: &str) -> Cow<'_, str> {
     }
 }
 
-/// How output shows a server URL whose text it must partly hide.
-struct ShownBase {
-    /// The path as the parser reads it: it can hold a login after a doubled scheme.
-    path: String,
-    shown_path: String,
-    query: &'static str,
-    fragment: &'static str,
-}
-
 thread_local! {
-    /// The server URL of the last request, if output hides a part of it. A request URL alone does
-    /// not tell which part came from the server URL (ADR0273). Dispatch clears it (ADR0180).
-    static LAST_BASE: RefCell<Option<ShownBase>> = const { RefCell::new(None) };
+    /// The text that replaces each request URL in output if a part of the server URL is hidden. A
+    /// redirect can repeat the hidden part in any place, so nothing of the request URL is shown
+    /// (ADR0273). Dispatch clears it (ADR0180).
+    static LAST_BASE: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 pub(crate) fn forget_last_base() {
     LAST_BASE.with(|slot| *slot.borrow_mut() = None);
 }
 
-impl ShownBase {
-    fn new(base: &str) -> Option<Self> {
-        let url = url::Url::parse(base).ok()?;
-        // Requests add a separator to the base, also after an empty query.
-        let filled = |text: Option<&str>| text.is_some_and(|text| !matches!(text, "" | "/"));
-        // Without a host, the parser puts a login into the path.
-        let has_path = url.has_host() || login_span(base).is_none();
-        let shown = url::Url::parse(&for_display(base)).ok();
-        Some(Self {
-            path: url.path().to_owned(),
-            shown_path: shown
-                .filter(|_| has_path)
-                .map_or_else(String::new, |shown| shown.path().to_owned()),
-            query: if filled(url.query()) { "?..." } else { "" },
-            fragment: if filled(url.fragment()) { "#..." } else { "" },
-        })
-    }
-
-    fn hides_text(&self) -> bool {
-        self.path != self.shown_path || !self.query.is_empty() || !self.fragment.is_empty()
-    }
-
-    /// Whether `url` is a redirect target that can repeat the hidden path in another form.
-    fn may_be_repeated_in(&self, url: &url::Url) -> bool {
-        self.path != self.shown_path && !url.path().starts_with(without_last_slash(&self.path))
-    }
-
-    /// Origin and path of a request to this server.
-    fn request_path(&self, url: &url::Url) -> String {
-        if self.may_be_repeated_in(url) {
-            return format!("{}/...", origin_display(url));
-        }
-        match url.path().strip_prefix(without_last_slash(&self.path)) {
-            Some(rest) => format!(
-                "{}{}{rest}",
-                origin_display(url),
-                without_last_slash(&self.shown_path)
-            ),
-            None => origin_and_path(url),
-        }
-    }
+fn last_base() -> Option<String> {
+    LAST_BASE.with(|slot| slot.borrow().clone())
 }
 
-fn without_last_slash(path: &str) -> &str {
-    path.strip_suffix('/').unwrap_or(path)
-}
-
-/// A request URL for error text: only the parts that come from the server URL are hidden.
+/// A request URL for error text.
 pub(crate) fn request_display(url: &url::Url) -> String {
-    LAST_BASE.with(|slot| match &*slot.borrow() {
-        Some(base) => {
-            let own_query = url.query().filter(|_| base.query.is_empty());
-            let own_query = own_query.map_or_else(String::new, |query| {
-                if !query.is_empty() && base.may_be_repeated_in(url) {
-                    "?...".to_owned()
-                } else {
-                    format!("?{query}")
-                }
-            });
-            let path = base.request_path(url);
-            format!("{path}{own_query}{}{}", base.query, base.fragment)
-        }
-        None => without_login(url.as_str()).into_owned(),
-    })
+    last_base().unwrap_or_else(|| without_login(url.as_str()).into_owned())
 }
 
 /// Reject a URL that would save a login in the config file. The error never repeats the URL.
@@ -385,28 +323,24 @@ pub(crate) fn origin_display(url: &url::Url) -> String {
 
 /// Diagnostic components of a request URL; this is not a request destination.
 pub(crate) fn diagnostic_display(url: &url::Url) -> String {
-    LAST_BASE.with(|slot| match &*slot.borrow() {
-        Some(base) => format!("{}{}{}", base.request_path(url), base.query, base.fragment),
-        None => origin_and_path(url),
-    })
+    last_base().unwrap_or_else(|| origin_and_path(url, url.as_str()))
 }
 
 /// Diagnostic components of a server URL, with a mark for its query and fragment.
 pub(crate) fn base_diagnostic(base: &str) -> Option<String> {
     let url = url::Url::parse(base).ok()?;
-    let shown = ShownBase::new(base)?;
-    let origin = origin_display(&url);
-    Some(format!(
-        "{origin}{}{}{}",
-        shown.shown_path, shown.query, shown.fragment
-    ))
+    let filled = |part: Option<&str>| part.is_some_and(|part| !part.is_empty());
+    let query = if filled(url.query()) { "?..." } else { "" };
+    let fragment = if filled(url.fragment()) { "#..." } else { "" };
+    Some(format!("{}{query}{fragment}", origin_and_path(&url, base)))
 }
 
-/// The parser puts a login into the path if the URL has no host or a doubled scheme.
-fn origin_and_path(url: &url::Url) -> String {
+/// `url` is parsed from `text`. The parser puts a login into the path if the URL has no host or a
+/// doubled scheme.
+fn origin_and_path(url: &url::Url, text: &str) -> String {
     let mut shown = origin_display(url);
-    if url.has_host() || login_span(url.as_str()).is_none() {
-        if let Ok(clean) = url::Url::parse(&for_display(url.as_str())) {
+    if url.has_host() || login_span(text).is_none() {
+        if let Ok(clean) = url::Url::parse(&for_display(text)) {
             shown.push_str(clean.path());
         }
     }

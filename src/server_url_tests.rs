@@ -704,61 +704,42 @@ fn server_url_query_and_fragment_are_marked_without_their_content() {
     }
 }
 
-#[test]
-fn server_url_parts_in_request_urls_are_marked() {
-    for path in ["", "/bz", "/rest/bug", "/xmlrpc.cgi"] {
-        for (extra, query, fragment) in [
-            ("?t=SEC", "?...", ""),
-            ("#SEC", "?product=a%2Fb", "#..."),
-            ("?t=SEC#SEC", "?...", "#..."),
-            ("?t=SEC#", "?...", ""),
+/// Every place where a redirect target can repeat the path or query of `base`.
+fn targets_that_repeat(base: &str) -> Vec<Url> {
+    let sent = Url::parse(&rest(base, "bug")).unwrap();
+    let repeated = super::encode_path(sent.as_str());
+    let mut targets = vec![sent.clone()];
+    for path in [sent.path(), &format!("{}/x", sent.path()), "/login"] {
+        for (path, query) in [
+            (path.to_owned(), Some(&*repeated)),
+            (format!("{path}/{repeated}"), None),
         ] {
-            let base = format!("https://h.test{path}{extra}");
-            let bare = Url::parse(&base).unwrap();
-            let base_query = if extra.starts_with('?') { query } else { "" };
-            let shown = format!("https://h.test{}", bare.path());
-            assert_eq!(
-                super::base_diagnostic(&base).unwrap(),
-                format!("{shown}{base_query}{fragment}")
-            );
-            for request in [rest(&base, "bug"), xmlrpc(&base)] {
-                let mut request = Url::parse(&request).unwrap();
-                request.query_pairs_mut().append_pair("product", "a/b");
-                // Errors after the request is sent have no fragment.
-                for sent in [false, true] {
-                    if sent {
-                        request.set_fragment(None);
-                    }
-                    assert_eq!(
-                        super::request_display(&request),
-                        format!("{shown}{query}{fragment}")
-                    );
-                    assert_eq!(
-                        super::diagnostic_display(&request),
-                        format!("{shown}{base_query}{fragment}")
-                    );
-                }
-            }
+            let mut target = sent.clone();
+            target.set_path(&path);
+            target.set_query(query);
+            target.set_fragment(None);
+            targets.push(target);
         }
     }
-    let mut own = Url::parse(&rest("https://USR:PWD@h.test/bz", "bug")).unwrap();
-    own.query_pairs_mut()
-        .append_pair("quicksearch", "a/rest/b@c");
-    assert_eq!(
-        super::request_display(&own),
-        "https://h.test/bz/rest/bug?quicksearch=a%2Frest%2Fb%40c"
-    );
-    assert_eq!(
-        super::diagnostic_display(&own),
-        "https://h.test/bz/rest/bug"
-    );
-    let redirected = Url::parse("https://h.test/login?next=x").unwrap();
-    assert_eq!(super::request_display(&redirected), redirected.as_str());
+    targets
 }
 
 #[test]
-fn server_url_second_host_parts_leave_no_secret_in_request_urls() {
+fn server_url_with_hidden_parts_replaces_every_request_url() {
     for (base, shown) in [
+        ("https://h.test/bz?t=SEC", "https://h.test/bz?..."),
+        ("https://h.test/bz/#SEC", "https://h.test/bz/#..."),
+        (
+            "https://h.test/rest/?t=SEC#SEC",
+            "https://h.test/rest/?...#...",
+        ),
+        ("https://h.test?t=SEC#", "https://h.test/?..."),
+        ("https://USR:PWD@h.test/bz", "https://h.test/bz"),
+        (
+            "https://https://USR:PWD@h.test/bz",
+            "https://https//h.test/bz",
+        ),
+        ("http://intranet//USR:PWD@h.test", "http://intranet//h.test"),
         (
             "http://intranet//bug%20tracker/?t=ab@SEC",
             "http://intranet//?...",
@@ -776,30 +757,37 @@ fn server_url_second_host_parts_leave_no_secret_in_request_urls() {
         ),
     ] {
         assert_eq!(super::base_diagnostic(base).unwrap(), shown, "{base}");
-        for request in [rest(base, "bug"), xmlrpc(base)] {
-            let request = Url::parse(&request).unwrap();
-            for text in [
-                super::request_display(&request),
-                super::diagnostic_display(&request),
-            ] {
-                assert!(
-                    !["USR", "PW", "D@", "SEC"].iter().any(|s| text.contains(s)),
-                    "{text}"
-                );
-            }
+        let expected = format!("{}/...", shown.trim_end_matches('/'));
+        for target in targets_that_repeat(base) {
+            assert_eq!(super::request_display(&target), expected, "{target}");
+            assert_eq!(super::diagnostic_display(&target), expected, "{target}");
         }
+        let _ = xmlrpc(base);
+        let target = Url::parse("https://h.test/login").unwrap();
+        assert_eq!(super::request_display(&target), expected);
     }
-    let request = Url::parse(&rest("https://https://USR:PW\\D@h.test/../x", "bug")).unwrap();
-    assert_eq!(
-        super::request_display(&request),
-        "https://https//x/rest/bug"
-    );
-    let merged = Url::parse("https://https/USR:PW/x/rest/bug").unwrap();
-    assert_eq!(super::request_display(&merged), "https://https/...");
-    assert_eq!(super::diagnostic_display(&merged), "https://https/...");
     super::forget_last_base();
     let request = Url::parse("http://intranet//a?own=x").unwrap();
     assert_eq!(super::request_display(&request), request.as_str());
+}
+
+#[test]
+fn ordinary_server_url_keeps_every_request_url() {
+    for base in [
+        "https://h.test",
+        "https://h.test/bz/",
+        "https://h.test/?#",
+        "https://h.test//a@b",
+        "http://intranet//bz",
+    ] {
+        let _ = rest("https://USR:PWD@h.test/bz", "bug");
+        for mut target in targets_that_repeat(base) {
+            target.query_pairs_mut().append_pair("quicksearch", "a/b@c");
+            assert_eq!(super::request_display(&target), target.as_str());
+            let origin_and_path = target.as_str().split('?').next().unwrap();
+            assert_eq!(super::diagnostic_display(&target), origin_and_path);
+        }
+    }
 }
 
 #[test]
