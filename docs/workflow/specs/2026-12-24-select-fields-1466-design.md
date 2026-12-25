@@ -42,7 +42,7 @@ The single-ID row follows the documented rule for a key that a record does not c
 ### `--fields` beside `--field`
 
 `--field status` keeps the changes to `status`; `--fields when,new_value` chooses the JSON keys of
-each record. They combine: filter first, then select. The help of both says so. In JSON,
+each record. They combine: filter first, then select. The long help of `bug history` says so. In JSON,
 `--fields status` exits 7 and lists the valid names. The Rust member for `--field` is renamed to
 `field`, because its clap ID would collide with the one of `--fields`.
 
