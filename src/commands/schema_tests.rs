@@ -1206,7 +1206,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.16");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.17");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -2259,7 +2259,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.16","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.17","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2283,7 +2283,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.16","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.17","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2773,5 +2773,313 @@ fn local_read_schema_properties_match_field_lists() {
         assert_eq!(name.unwrap()["type"], "string");
         assert_eq!(record["properties"], entry["properties"]);
         assert_eq!(record["$defs"], list["$defs"]);
+    }
+}
+
+// ── Links, server info and progress events (issue #1470) ─────────────
+
+#[test]
+fn link_server_progress_schema_bug_link() {
+    use crate::types::bug::{BugLink, LinkRelation, BUG_LINK_FIELDS};
+
+    let links: Vec<_> = LinkRelation::ALL
+        .into_iter()
+        .zip([Some("text".to_owned()), None].into_iter().cycle())
+        .map(|(relation, text)| BugLink {
+            id: 2,
+            relation,
+            direction: relation.direction(),
+            depth: 10,
+            summary: text.clone(),
+            status: text,
+        })
+        .collect();
+    let metadata = crate::output::pagination::ResultMetadata::Links {
+        truncated: false,
+        limit: crate::types::bug::LINKS_MAX_NODES,
+    };
+    let records = printed(|projection, out| {
+        crate::output::resources::bug::write_bug_links(
+            &links,
+            &metadata,
+            (OutputFormat::Json, projection),
+            None,
+            out,
+        );
+    });
+    let records = records.as_array().unwrap();
+    assert_eq!(records.len(), LinkRelation::ALL.len());
+    for record in records {
+        assert_conforms("bug-link", record);
+        let reversed = if record["direction"] == "in" {
+            "out"
+        } else {
+            "in"
+        };
+        assert_rejects_edit("bug-link", record, "", "direction", Some(json!(reversed)));
+    }
+
+    let schema = schema_for("bug-link");
+    assert_eq!(
+        property_names(&schema),
+        BUG_LINK_FIELDS.iter().copied().collect()
+    );
+    for key in BUG_LINK_FIELDS {
+        assert_rejects_edit("bug-link", &records[0], "", key, None);
+    }
+    for (key, wrong) in [
+        ("extra", json!(1)),
+        ("id", json!("2")),
+        ("relation", json!("see_also")),
+        ("depth", json!(0)),
+        ("depth", json!(11)),
+        ("summary", json!(1)),
+        ("status", json!(["NEW"])),
+    ] {
+        assert_rejects_edit("bug-link", &records[0], "", key, Some(wrong));
+    }
+}
+
+#[test]
+fn link_server_progress_schema_server_info() {
+    use crate::output::resources::server::{write_server_info, SERVER_INFO_FIELDS};
+
+    let shown = |extensions: Value| {
+        let response = crate::types::ServerInfoResponse {
+            version: serde_json::from_value(json!({"version": "5.2+"})).unwrap(),
+            extensions: serde_json::from_value(json!({"extensions": extensions})).unwrap(),
+        };
+        printed(|projection, out| {
+            write_server_info(&response, OutputFormat::Json, projection, out);
+        })
+    };
+    assert_conforms("server-info", &shown(json!({})));
+    // A server can send more than the version; bzr does not print it.
+    let info = shown(json!({"Voting": {"version": "1.0", "author": "x"}, "product": {}}));
+    assert_conforms("server-info", &info);
+    assert_eq!(info["extensions"]["Voting"], json!({"version": "1.0"}));
+    assert_eq!(info["extensions"]["product"], json!({"version": null}));
+
+    assert_eq!(
+        property_names(&schema_for("server-info")),
+        SERVER_INFO_FIELDS.iter().copied().collect()
+    );
+    for (pointer, key, wrong) in [
+        ("", "version", None),
+        ("", "extensions", None),
+        ("", "version", Some(json!(null))),
+        ("", "extensions", Some(json!([]))),
+        ("", "extra", Some(json!(1))),
+        ("/extensions", "Voting", Some(json!("1.0"))),
+        ("/extensions/Voting", "version", None),
+        ("/extensions/Voting", "version", Some(json!(1))),
+        ("/extensions/Voting", "author", Some(json!("x"))),
+    ] {
+        assert_rejects_edit("server-info", &info, pointer, key, wrong);
+    }
+}
+
+/// One line for each event and each metadata shape of `truncated`, from the real emitters.
+fn emitted_events() -> Vec<Value> {
+    use crate::output::pagination::{PageMetadata, ResultMetadata};
+    use crate::output::progress;
+    use crate::types::ProgressFormat::Ndjson;
+
+    let window = |truncated, limit| PageMetadata::new(truncated, limit, None);
+    let mut err = Vec::new();
+    for metadata in [
+        ResultMetadata::Search(PageMetadata::new(true, Some(1), Some(u32::MAX - 1))),
+        ResultMetadata::Categories {
+            truncated: true,
+            categories: [
+                ("assigned", window(false, None)),
+                ("created", window(true, Some(2))),
+                ("cc", window(false, Some(2))),
+            ]
+            .into(),
+        },
+        ResultMetadata::Categories {
+            truncated: true,
+            categories: [
+                ("created", window(true, Some(2))),
+                ("cc", window(true, Some(2))),
+            ]
+            .into(),
+        },
+        ResultMetadata::Links {
+            truncated: true,
+            limit: crate::types::bug::LINKS_MAX_NODES,
+        },
+    ] {
+        progress::truncated_event(&metadata, &mut err);
+    }
+    progress::page_event(Some(Ndjson), &mut err, 1, 0);
+    let counts = progress::BatchProgress {
+        n: 1,
+        total: 2,
+        ok: 1,
+        failed: 3,
+    };
+    progress::batch_event(Some(Ndjson), &mut err, &counts);
+    progress::done_event(Some(Ndjson), &mut err, 0);
+    for error in [
+        crate::error::BzrError::config("x"),
+        crate::error::BzrError::ResponseTooLarge {
+            operation: "x".into(),
+            limit_bytes: 1,
+            status: None,
+        },
+    ] {
+        progress::error_event(
+            Some(Ndjson),
+            &mut err,
+            error.error_type(),
+            error.exit_code(),
+        );
+    }
+    String::from_utf8(err)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn link_server_progress_schema_events() {
+    let name = "progress-event";
+    let events = emitted_events();
+    assert_eq!(events.len(), 9);
+    for event in &events {
+        assert_accepts(name, event);
+        for key in event.as_object().unwrap().keys() {
+            assert_rejects_edit(name, event, "", key, None);
+            assert_rejects_edit(name, event, "", key, Some(json!([])));
+        }
+        assert_rejects_edit(name, event, "", "extra", Some(json!(1)));
+        assert_rejects_edit(name, event, "", "event", Some(json!("other")));
+        if event["event"] == "truncated" {
+            assert_rejects_edit(name, event, "", "truncated", Some(json!(false)));
+        }
+    }
+
+    let categories = events
+        .iter()
+        .find(|event| event["categories"]["assigned"].is_object())
+        .unwrap();
+    for (pointer, key, wrong) in [
+        ("/categories", "created", None),
+        ("/categories", "cc", None),
+        ("/categories", "reported", Some(json!({}))),
+        ("/categories/assigned", "next_offset", Some(json!(1))),
+        ("/categories/created", "next_offset", None),
+    ] {
+        assert_rejects_edit(name, categories, pointer, key, wrong);
+    }
+}
+
+#[test]
+fn link_server_progress_schema_copies_envelope_metadata_rules() {
+    let event = schema_for("progress-event");
+    let envelope = schema_for("envelope");
+    assert_eq!(
+        event["$defs"]["page"]["oneOf"],
+        envelope["$defs"]["page"]["oneOf"]
+    );
+    let shapes = envelope["properties"]["meta"]["oneOf"].as_array().unwrap();
+    assert_eq!(shapes[0]["$ref"], "#/$defs/page");
+    for (branch, shape) in [
+        ("truncated_search", &envelope["$defs"]["page"]["oneOf"][1]),
+        ("truncated_links", &shapes[1]),
+        ("truncated_categories", &shapes[2]),
+    ] {
+        let mut expected = shape["properties"].clone();
+        expected["event"] = json!({"const": "truncated"});
+        expected["truncated"] = json!({"const": true});
+        assert_eq!(event["$defs"][branch]["properties"], expected, "{branch}");
+    }
+}
+
+/// Each command that prints one of these schemas, against a server that accepts every write.
+#[tokio::test]
+async fn resource_values_match_commands() {
+    use wiremock::matchers::{method, path_regex};
+    use wiremock::{Mock, ResponseTemplate};
+
+    let (server, _tmp, config) = crate::test_helpers::setup_isolated_env().await;
+    let id = json!({"id": 7, "ids": [7]});
+    let updated = json!({"bugs": [], "attachments": [], "users": [], "groups": [], "products": []});
+    let read = json!({"bugs": [{
+        "id": 1, "summary": "s", "product": "P", "component": "C", "version": "1",
+    }]});
+    let comments = json!({"bugs": {"1": {"comments": []}}});
+    // The first mock that matches answers, so the general ones come last.
+    for (verb, path, body) in [
+        ("PUT", "/tags$", json!(["new"])),
+        ("GET", "/comment$", comments),
+        ("POST", "", id),
+        ("PUT", "", updated),
+        ("GET", "", read),
+    ] {
+        Mock::given(method(verb))
+            .and(path_regex(path))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(&server)
+            .await;
+    }
+
+    let commands = vec![
+        ("action-result", "bug create --product P --component C --summary s --description d --version 1 --op-sys All --platform All"),
+        ("action-result", "bug clone 1 --no-comment"),
+        ("action-result", "bug update 1 --priority high"),
+        ("action-result", "comment add 1 --body text"),
+        ("action-result", "attachment update 7 --obsolete"),
+        ("action-result", "user create --email a@example.com"),
+        ("action-result", "user update a@example.com --real-name A"),
+        ("action-result", "group create --name g --description d"),
+        ("action-result", "group update g --description d"),
+        ("action-result", "product create --name P --description d"),
+        ("action-result", "product update P --description d"),
+        ("action-result", "component create --product P --name C --description d --default-assignee a@example.com"),
+        ("tag-result", "comment tag 7 --add new"),
+        ("config-result", "config set-server extra --url https://extra.example --api-key-env CARGO_MANIFEST_DIR"),
+        ("config-result", "config update-server extra --email a@example.com"),
+        ("config-result", "config set-default test"),
+        ("config-result", "config rename-server extra other"),
+        ("config-result", "config remove-server other"),
+    ];
+    #[cfg(feature = "keyring")]
+    crate::credentials::keyring::install_test_store();
+    #[cfg(feature = "keyring")]
+    let commands = [
+        commands,
+        vec![
+            (
+                "config-result",
+                "config migrate-to-keyring test --service schema-1470",
+            ),
+            (
+                "config-result",
+                "config set-keyring test --service schema-1470 --api-key-env CARGO_MANIFEST_DIR",
+            ),
+            ("config-result", "config unset-keyring test"),
+        ],
+    ]
+    .concat();
+
+    let mut emitted = std::collections::BTreeMap::new();
+    for (schema, command) in commands {
+        let args: Vec<_> = std::iter::once("--yes").chain(command.split(' ')).collect();
+        let data = mutation_data(&config, &args).await;
+        assert_accepts(schema, &data);
+        emitted
+            .entry(schema)
+            .or_insert_with(std::collections::BTreeSet::new)
+            .insert(data["resource"].as_str().unwrap().to_owned());
+    }
+    for (schema, resources) in emitted {
+        let allowed: std::collections::BTreeSet<String> =
+            serde_json::from_value(schema_for(schema)["properties"]["resource"]["enum"].clone())
+                .unwrap();
+        assert_eq!(allowed, resources, "{schema}");
     }
 }

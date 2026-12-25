@@ -138,7 +138,8 @@ These work on any command (place them before the subcommand):
   --paginate`, `batch`/`done` for `bug create`/`update --from-json` array form,
   and a terminal `error` on failure. stdout is unaffected, so combine it with
   `--json`/`--output ndjson` and parse stderr line-by-line (skip lines without an
-  `event` key) to show "page N / item N of M" while a batch runs.
+  `event` key) to show "page N / item N of M" while a batch runs. `bzr schema
+  progress-event` describes each event.
 - `--config <path>` — use an alternate `config.toml` (sandboxes the run).
 - `--server-url <url>` (+ `--server-api-key-env <env>`, optional
   `--server-email <email>`) — a fully stateless inline server, no config file
