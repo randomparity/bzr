@@ -77,6 +77,7 @@ pub(crate) struct DispatchRedactionGuard;
 impl DispatchRedactionGuard {
     pub(crate) fn new() -> Self {
         clear_active_api_key();
+        crate::server_url::forget_last_base();
         Self
     }
 }
@@ -84,6 +85,7 @@ impl DispatchRedactionGuard {
 impl Drop for DispatchRedactionGuard {
     fn drop(&mut self) {
         clear_active_api_key();
+        crate::server_url::forget_last_base();
     }
 }
 

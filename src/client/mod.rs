@@ -55,10 +55,8 @@ pub(super) struct UserSearchResponse {
 }
 
 fn safe_base_url(base: &str) -> crate::http::SafeDiagnosticUrl {
-    reqwest::Url::parse(base).map_or_else(
-        |_| crate::http::SafeDiagnosticUrl::label("<invalid URL>"),
-        |url| crate::http::safe_base_url(&url),
-    )
+    crate::http::safe_base_url(base)
+        .unwrap_or_else(|| crate::http::SafeDiagnosticUrl::label("<invalid URL>"))
 }
 
 pub(crate) fn parse_adjacency_numeric(requested: &str) -> Option<i64> {

@@ -85,15 +85,10 @@ fn server_label(ctx: &CommandContext, client: &BugzillaClient) -> String {
     if let Some(inline) = ctx.inline_server() {
         // No query content: an inline URL can carry an API key in a query
         // parameter, and this string reaches stderr and the JSON error body.
-        return match reqwest::Url::parse(&inline.url) {
-            Ok(url) => format!(
-                "at {}",
-                crate::http::safe_base_url(&url)
-                    .as_str()
-                    .trim_end_matches('/')
-            ),
-            Err(_) => UNKNOWN_SERVER_LABEL.to_string(),
-        };
+        return crate::http::safe_base_url(&inline.url).map_or_else(
+            || UNKNOWN_SERVER_LABEL.to_string(),
+            |url| format!("at {}", url.as_str().trim_end_matches('/')),
+        );
     }
     format!("'{}'", client.server_name())
 }

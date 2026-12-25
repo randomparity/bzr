@@ -4444,10 +4444,11 @@ async fn unusable_server_logins_are_never_printed() {
         "htps:///USR:PWD@127.0.0.1:1",
         // A second host part, without a name to look up.
         "http://localhost:1//USR:PWD@h.test",
+        r"http://localhost:1//USR:PWD\D@h.test/../x",
     ] {
         let config = write_config_to(
             &root,
-            &format!("default_server = \"old\"\n[servers.old]\nurl = \"{url}\"\n"),
+            &format!("default_server = \"old\"\n[servers.old]\nurl = '{url}'\n"),
         );
         for api in ["rest", "xmlrpc"] {
             for command in [

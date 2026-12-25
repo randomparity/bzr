@@ -2637,9 +2637,9 @@ and does not check it.
 
 This includes a URL with a doubled scheme, such as `https://https://user:password@host`.
 
-Write `/`, `?` and `#` in a user name or password as `%2F`, `%3F` and `%23`. As plain characters
-they end the host part of the URL, so bzr can read such a URL as one without a login. It then saves
-the URL and prints all of it up to the first `?` or `#`.
+Write `/`, `\`, `?` and `#` in a user name or password as `%2F`, `%5C`, `%3F` and `%23`. As plain
+characters they end the host part of the URL, so bzr can read such a URL as one without a login. It
+then saves the URL and prints all of it up to the first `?` or `#`.
 
 `--server-url` accepts a login for one invocation. A login that is already in the config file keeps
 working. bzr sends both to the server, but leaves them out of all output, including logs. When bzr

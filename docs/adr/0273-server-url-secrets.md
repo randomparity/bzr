@@ -20,14 +20,15 @@ so the login check missed it. The query and fragment were printed.
   host part, which is searched for a login too. For `http` and `https`, one slash is enough. So the
   rule also finds a misspelled second scheme.
 - Output shows a query as `?...` and a fragment as `#...`. An empty one stays as it is.
-- A request URL can also have bzr's own query, which is treated as before: request errors show it,
-  logs and response errors leave it out without a mark. The query and fragment are the server URL's
-  if one of them contains `/rest/` or `/xmlrpc.cgi`, because the API path is added to the end of the
-  server URL. bzr adds no fragment and writes `/` in its own query as `%2F`.
-- The HTTP client drops the fragment, and the API path in it, from the URLs of redirect errors and
-  responses. So request errors also hide every query that does not follow a `/rest/` resource path.
+- A request URL alone does not tell which part came from the server URL: the parser can split a
+  login into path segments, and the client drops the fragment. So the function that builds every API
+  request URL remembers the server URL if output must hide a part of it. The display of a request
+  URL replaces the path of that server URL with its display form and shows the marks. Other request
+  URLs are shown as before. The memory is thread-local, and dispatch clears it like the API key
+  (ADR 0016, ADR 0180).
 
-`src/server_url.rs` owns these rules. `bug view --web` keeps the query, because its link needs it.
+`src/server_url.rs` owns these rules. `bug view --web` keeps the query, because its link needs
+it, and removes a login before it parses the URL.
 
 ## Consequences
 
@@ -35,19 +36,24 @@ so the login check missed it. The query and fragment were printed.
   output hides `a@`. With a dot in the host name it does not.
 - A login after a complete URL in a path (`https://host/https://user:password@other`) stays
   visible. Such paths can be legitimate.
-- As ADR 0272 already has it for one scheme, a login with a plain `/`, `?` or `#` can parse as
+- As ADR 0272 already has it for one scheme, a login with a plain `/`, `\`, `?` or `#` can parse as
   another host and port (`https://https://user:12/34@host`) and is then not found.
 - If a URL does not parse and has `?` or `#` before its last `@`, output shows `?...` in place of
   that text and all that follows, because it can be part of the query.
-- An error after a redirect to a page outside the API also shows that page's query as `?...`.
-- Response logs show no `#...`, and no `?...` if the server URL also has a `#`. The log line for the
-  new client shows both.
-- If the path of a server URL already names a REST resource and the URL has a query and a `#`
-  (`https://host/rest/bug?a=b#c`), request errors can show the query.
+- If a URL does not parse, an encoded `@` is found only in its first host part. bzr sends nothing to
+  such a URL, but `config show` can print the login.
+- If the server URL has a query, request errors hide bzr's own query too, because it is joined to it.
+- A redirect target that repeats a changed form of such a path is text from the server and is shown.
 - A new request that is sent before the certificate is trusted must also use the origin only.
 
 ## Considered & rejected
 
+- **Pass the server URL to every place that prints a request URL.** judgment: about a dozen send
+  and log sites, and a new one can forget it.
+- **Redact the login text in all output, like the API key.** judgment: after parsing, only pieces
+  such as `user:pa` are left. Matching pieces that short would damage unrelated output.
+- **Recognize the server URL's query by `/rest/` in a request URL.** verified: redirect errors lost
+  the mark and printed the query.
 - **Match the text `https://https://`.** judgment: misses other spellings, and the client's
   serialized form, which has no second colon.
 - **Refuse any `@` in a path.** judgment: breaks valid installation paths.

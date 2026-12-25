@@ -170,8 +170,9 @@ impl std::fmt::Debug for SafeDiagnosticUrl {
 pub(crate) fn safe_url(url: &reqwest::Url) -> SafeDiagnosticUrl {
     SafeDiagnosticUrl(crate::server_url::diagnostic_display(url))
 }
-pub(crate) fn safe_base_url(url: &reqwest::Url) -> SafeDiagnosticUrl {
-    SafeDiagnosticUrl(crate::server_url::base_diagnostic(url))
+/// `None` if the server URL does not parse.
+pub(crate) fn safe_base_url(base: &str) -> Option<SafeDiagnosticUrl> {
+    crate::server_url::base_diagnostic(base).map(SafeDiagnosticUrl)
 }
 
 pub(crate) struct SafeDiagnosticText(String);

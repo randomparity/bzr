@@ -706,36 +706,38 @@ fn server_url_query_and_fragment_are_marked_without_their_content() {
 
 #[test]
 fn server_url_parts_in_request_urls_are_marked() {
-    for path in ["", "/bz", "/rest/", "/xmlrpc.cgi"] {
-        for (extra, mark) in [
-            ("?t=SEC", "?..."),
-            ("#SEC", "#..."),
-            ("?t=SEC#SEC", "?...#..."),
+    for path in ["", "/bz", "/rest/bug", "/xmlrpc.cgi"] {
+        for (extra, query, fragment) in [
+            ("?t=SEC", "?...", ""),
+            ("#SEC", "?product=a%2Fb", "#..."),
+            ("?t=SEC#SEC", "?...", "#..."),
+            ("?t=SEC#", "?...", ""),
         ] {
             let base = format!("https://h.test{path}{extra}");
-            let shown = format!(
-                "https://h.test{}{mark}",
-                if path.is_empty() { "/" } else { path }
-            );
             let bare = Url::parse(&base).unwrap();
-            assert_eq!(super::base_diagnostic(&bare), shown);
+            let base_query = if extra.starts_with('?') { query } else { "" };
+            let shown = format!("https://h.test{}", bare.path());
+            assert_eq!(
+                super::base_diagnostic(&base).unwrap(),
+                format!("{shown}{base_query}{fragment}")
+            );
             for request in [rest(&base, "bug"), xmlrpc(&base)] {
                 let mut request = Url::parse(&request).unwrap();
                 request.query_pairs_mut().append_pair("product", "a/b");
-                let mark = if mark.starts_with('?') {
-                    mark
-                } else {
-                    "?...#..."
-                };
-                let shown = format!("https://h.test{}{mark}", bare.path());
-                assert_eq!(super::request_display(&request), shown);
-                assert_eq!(super::diagnostic_display(&request), shown);
                 // Errors after the request is sent have no fragment.
-                request.set_fragment(None);
-                assert_eq!(
-                    super::request_display(&request),
-                    format!("https://h.test{}?...", bare.path())
-                );
+                for sent in [false, true] {
+                    if sent {
+                        request.set_fragment(None);
+                    }
+                    assert_eq!(
+                        super::request_display(&request),
+                        format!("{shown}{query}{fragment}")
+                    );
+                    assert_eq!(
+                        super::diagnostic_display(&request),
+                        format!("{shown}{base_query}{fragment}")
+                    );
+                }
             }
         }
     }
@@ -750,6 +752,51 @@ fn server_url_parts_in_request_urls_are_marked() {
         super::diagnostic_display(&own),
         "https://h.test/bz/rest/bug"
     );
+    let redirected = Url::parse("https://h.test/login?next=x").unwrap();
+    assert_eq!(super::request_display(&redirected), redirected.as_str());
+}
+
+#[test]
+fn server_url_second_host_parts_leave_no_secret_in_request_urls() {
+    for (base, shown) in [
+        (
+            "http://intranet//bug%20tracker/?t=ab@SEC",
+            "http://intranet//?...",
+        ),
+        (
+            "https://https://h.test:84x/?t=ab@SEC",
+            "https://https//?...",
+        ),
+        ("https://https://USR:PW\\D@h.test/../x", "https://https//x"),
+        ("https://https://USR:PW\\D@h.test/..", "https://https//"),
+        ("https://https://USR:PW\\D@h.test/.. ", "https://https//"),
+        (
+            "https://https://USR:PW\\D@h.test/a/../b?t=SEC#SEC",
+            "https://https//h.test/b?...#...",
+        ),
+    ] {
+        assert_eq!(super::base_diagnostic(base).unwrap(), shown, "{base}");
+        for request in [rest(base, "bug"), xmlrpc(base)] {
+            let request = Url::parse(&request).unwrap();
+            for text in [
+                super::request_display(&request),
+                super::diagnostic_display(&request),
+            ] {
+                assert!(
+                    !["USR", "PW", "D@", "SEC"].iter().any(|s| text.contains(s)),
+                    "{text}"
+                );
+            }
+        }
+    }
+    let request = Url::parse(&rest("https://https://USR:PW\\D@h.test/../x", "bug")).unwrap();
+    assert_eq!(
+        super::request_display(&request),
+        "https://https//x/rest/bug"
+    );
+    super::forget_last_base();
+    let request = Url::parse("http://intranet//a?own=x").unwrap();
+    assert_eq!(super::request_display(&request), request.as_str());
 }
 
 #[test]
