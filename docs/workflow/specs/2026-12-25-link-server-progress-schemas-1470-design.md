@@ -2,7 +2,7 @@
 
 [ADR 0007](../../adr/0007-json-output-schema-version-envelope.md) governs new schemas: an additive
 change, so `SCHEMA_VERSION` goes from 4.0.16 to 4.0.17.
-[ADR 0011](../../adr/0011-structured-progress-stream.md) and
+[ADR 0011](../../adr/0011-progress-ndjson-stream.md) and
 [ADR 0244](../../adr/0244-machine-readable-truncation.md) define the events. No new decision needs a
 record.
 
@@ -43,7 +43,8 @@ print fewer:
 | `tag-result` | `comment` | the other seven |
 | `config-result` | `server` | the other seven |
 
-No command prints a removed value under these schemas, so no output stops validating. The copied
+No command prints a removed value under these schemas, so no output stops validating. The
+description of `config-result` also names the keyring commands, which print it. The copied
 `action` lists have the same defect. The issue does not name them; they are reported, not changed.
 
 ## Descriptions
@@ -62,7 +63,8 @@ No command prints a removed value under these schemas, so no output stops valida
    - At least one category of a categories event is truncated. The schema does not state it, because
      `envelope` does not.
    - The tests run the commands that emit the three result schemas today. A new command that prints
-     one of them needs its own row in the test table.
+     one of them needs its own row in the test table. The keyring commands run against the in-memory
+     test store, so a build without the `keyring` feature does not test them.
    - A live server cannot reach the 1,000-bug cap cheaply, so unit tests cover the links event.
    - The schemas describe unselected output, as the CLI guide says.
 4. **Covered elsewhere** — output shape changes: #1382; command-to-schema mapping: #1384.
@@ -71,7 +73,8 @@ No command prints a removed value under these schemas, so no output stops valida
 
 - Drift tests validate the bytes of the real writers and emitters, and reject a missing key, an
   unknown key, a wrong type, a wrong `relation` and `direction` pair, and an unknown event.
-- The declared keys equal `BUG_LINK_FIELDS` and `SERVER_INFO_FIELDS`.
+- The declared keys equal `BUG_LINK_FIELDS` and `SERVER_INFO_FIELDS`. The page rule equals the one in
+  `envelope`.
 - A test matches on `ProgressEvent` and `ResultMetadata` without a wildcard, so a new variant does
   not compile until the test lists it; the listed events equal those in the schema.
 - For each of the three result schemas, a table of commands runs against a mock server or a config
