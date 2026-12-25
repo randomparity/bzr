@@ -74,6 +74,7 @@ if assert_success && assert_json_valid &&
     assert_schema_list_contains "bug-link" &&
     assert_schema_list_contains "server-info" &&
     assert_schema_list_contains "progress-event" &&
+    assert_schema_list_contains "command-schemas" &&
     assert_schema_list_contains "error"; then test_pass; fi
 
 test_begin "schema-bug-valid-draft-2020-12-schema" "schema bug (valid draft 2020-12 schema)"
@@ -460,6 +461,77 @@ test_begin "credentialless-local-read-schemas" "local read output matches its pu
 if _check_local_reads; then test_pass; fi
 unset -f _check_local_reads
 unset _LOCAL_READ_CONFIG
+
+# ── Schemas of a command (issue #1384), without a config file ──
+_NO_CONFIG="$FUNC_CONFIG_DIR/absent.toml"
+
+_check_command_schemas() {
+    local all="$FUNC_CONFIG_DIR/command-schemas.json" command count=0
+    _check_read command-schemas '.[]' '.[0].output = "bug"' \
+        --config "$_NO_CONFIG" schema --commands || return 1
+    cp "$_SCHEMA_RECORDS" "$all"
+    run_bzr --config "$_NO_CONFIG" schema
+    assert_success || return 1
+    if ! jq -e --slurpfile names "$BZR_STDOUT" \
+        '[.[] | .input, .output, .dry_run, .progress | .[]] - $names[0] == []' \
+        "$all" >/dev/null; then
+        test_fail "the mapping names a schema that is not published"
+        return 1
+    fi
+    while IFS= read -r command; do
+        run_bzr --config "$_NO_CONFIG" schema --for "$command"
+        assert_success || return 1
+        if ! jq -e --arg command "$command" --slurpfile one "$BZR_STDOUT" \
+            '[.[] | select(.command == $command)] == $one' "$all" >/dev/null; then
+            test_fail "--for and --commands differ for $command"
+            return 1
+        fi
+        count=$((count + 1))
+    done < <(jq -r '.[].command' "$all")
+    if [[ $count -eq 0 ]]; then
+        test_fail "the mapping is empty"
+        return 1
+    fi
+    run_bzr_raw --config "$_NO_CONFIG" --output ndjson schema --commands
+    assert_success && assert_ndjson_line_count "$count"
+}
+test_begin "credentialless-schema-commands" "schema --commands and --for agree"
+if _check_command_schemas; then test_pass; fi
+
+test_begin "credentialless-schema-for-roles" "schema --for names the schema of each role"
+run_bzr --config "$_NO_CONFIG" schema --for "component update"
+if assert_success &&
+    assert_json '. == {command:"component update", input:["component-update-input"],
+      output:["component-update-result"], dry_run:["component-update-dry-run-result"],
+      progress:[], note:null}' true; then test_pass; fi
+
+test_begin "credentialless-schema-for-table" "schema --for table output and a command without a schema"
+run_bzr_raw --config "$_NO_CONFIG" --output table schema --for completion
+if assert_success && assert_stdout_contains "note: prints a shell script, not JSON"; then
+    run_bzr_raw --config "$_NO_CONFIG" --output table schema --for "bug create"
+    if assert_success && assert_stdout_contains "input: bug-create-input"; then test_pass; fi
+fi
+
+test_begin "credentialless-schema-for-unknown" "schema --for rejects an unknown command and a group"
+run_bzr --config "$_NO_CONFIG" schema --for "bug nosuch"
+if assert_exit_code 7 && assert_stderr_json '.error.type' input &&
+    assert_stderr_json '.error.field' "--for" &&
+    assert_stderr_contains "bzr schema --commands"; then
+    run_bzr --config "$_NO_CONFIG" schema --for bug
+    if assert_exit_code 7 && assert_stderr_contains "bug update"; then test_pass; fi
+fi
+
+test_begin "credentialless-schema-option-conflicts" "schema modes exclude each other"
+run_bzr --config "$_NO_CONFIG" schema --commands --for "bug view"
+if assert_exit_code 2; then
+    run_bzr --config "$_NO_CONFIG" schema bug --commands
+    if assert_exit_code 2; then
+        run_bzr --config "$_NO_CONFIG" schema bug --for "bug view"
+        if assert_exit_code 2; then test_pass; fi
+    fi
+fi
+unset -f _check_command_schemas
+unset _NO_CONFIG
 
 _SCHEMA_MARKER=$(unique_name schema-links)
 _SCHEMA_BUG_A=$(make_bug --marker "$_SCHEMA_MARKER" --product FuncTestProd --component Backend \

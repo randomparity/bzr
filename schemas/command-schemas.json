@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/command-schemas.json",
+  "title": "CommandSchemas",
+  "description": "The published schemas that apply to one command, as `bzr schema --for` prints them and as an element of the array that `bzr schema --commands` prints. A list holds every schema that the command can use in that role; the record does not say which flags select it. When a command prints an array, or NDJSON records, the output schema describes one element. Two shared schemas are not listed: `envelope`, which wraps a `--json` result but not a completion script or a printed schema document, and `error`, which any command can print.",
+  "type": "object",
+  "properties": {
+    "command": { "type": "string", "description": "The command as typed after `bzr`, without arguments." },
+    "input": { "$ref": "#/$defs/names", "description": "Schemas of the payload that `--from-json` accepts." },
+    "output": { "$ref": "#/$defs/names", "description": "Schemas of the JSON result on stdout." },
+    "dry_run": { "$ref": "#/$defs/names", "description": "Schemas of the JSON preview on stdout under `--dry-run`. Empty when the command has no preview." },
+    "progress": { "$ref": "#/$defs/names", "description": "Schemas of the events that the command itself prints on stderr. A failure of any command also prints the `error` event of `progress-event` under `--progress ndjson`; that is not listed." },
+    "note": { "type": ["string", "null"], "description": "What the command prints that no schema describes, or null." }
+  },
+  "required": ["command", "input", "output", "dry_run", "progress", "note"],
+  "additionalProperties": false,
+  "$defs": {
+    "names": {
+      "type": "array",
+      "items": { "type": "string", "description": "A name that `bzr schema <name>` accepts." }
+    }
+  }
+}

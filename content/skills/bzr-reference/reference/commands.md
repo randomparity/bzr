@@ -122,7 +122,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.17` envelope with `.data.requests` and
+    sections. JSON is the `4.0.18` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and
@@ -343,6 +343,8 @@ Operate on bugs.
 
 ## schema
 - `bzr schema`            # list the published JSON Schema names — the authoritative list
+- `bzr schema --for "bug update"`  # the input, output, dry-run and progress schemas of one command
+- `bzr schema --commands` # the same record for every command; `command-schemas` is its schema
 - `bzr schema bug`        # print one schema (draft 2020-12) for `--json` output
 - `bzr schema bug-create-input`  # `bug create --from-json` payload
 - `bzr schema bug-update-input`  # `bug update --from-json` payload
