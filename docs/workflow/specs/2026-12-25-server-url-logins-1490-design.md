@@ -29,14 +29,14 @@ bzr saves and prints server URLs that contain a login. Runs with made-up logins 
 
 | Caller | Change |
 | --- | --- |
-| `set-server`, `update-server`: first step, so previews and `--tls-pin-now` too | `refuse_login` |
+| `set-server` (after the `--tls-pin-clear` branch, which saves no URL) and `update-server`, before anything else | `refuse_login` |
 | `import-bugzillarc`: section URLs (replaces its own check) and `DEFAULT` `url` | `refuse_login` |
 | `ConfigResult::configured`, `ServerDisplayInfo` | `without_login` |
 | `bug_web_url`: printed and opened | `without_login` |
 | `extract_hostname` fallback, "no certificate captured" error | `without_login` |
 | HTTP error text: the URL that the client attached | `without_login` |
 | `diagnostic_display`: a URL without a host that has a login shows no path | `login_span` |
-| `endpoint`, both TLS probes | `sendable` |
+| `endpoint`; the TLS probes in `src/tls/tofu.rs` and `connection/tls_trust.rs` | `sendable` |
 
 `update-server` results keep omitting `url`. No schema changes: `url` stays a string.
 
@@ -69,4 +69,5 @@ history or bzr's own arguments.
 3. For the same login forms, `config show`, `bug view --web`, failed requests and `-vvv` logs do
    not contain the login, for stored and inline URLs, and `RUST_LOG=trace` does not show an undecodable one. The host stays
    visible.
-4. Each base in `tests/fixtures/server_urls.json` without a login is displayed unchanged.
+4. Each base in `tests/fixtures/server_urls.json` without a login is displayed unchanged. The two
+   `mailto:` bases have no host, so their part before `@` counts as a login.

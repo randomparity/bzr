@@ -354,6 +354,9 @@ where
     Fut: Future<Output = Result<CapturedPin>>,
     C: FnOnce() -> Result<bool>,
 {
+    if let Some(url) = args.url {
+        crate::server_url::refuse_login(url, "the server URL", Some("--url"))?;
+    }
     let command = args.validate_request()?;
     let mut preview = Config::read_unvalidated_at(ctx.config_path_override())?;
     let before = preview

@@ -77,6 +77,7 @@ pub(super) async fn handle(
     if tls_pin_clear {
         return clear_pin(name, ctx, w);
     }
+    crate::server_url::refuse_login(url, "the server URL", Some("--url"))?;
 
     let parsed_command = args.parse_command_source()?;
     let is_update = Config::load_at(ctx.config_path_override())?

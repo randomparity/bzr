@@ -37,7 +37,7 @@ For installation and quick start, see [README.md](../README.md).
 | Option | Description |
 |--------|-------------|
 | `--server <NAME>` | Select a named server explicitly, ahead of inference, `BZR_SERVER` and the configured default. Mutually exclusive with `--server-url`. |
-| `--server-url <URL>` | Connect to an ad-hoc server by URL, without using config. Defines an ephemeral server for this one invocation: nothing is read from or written to the config file. `--server-api-key-env` is optional for read-only commands and required for writes and identity-derived commands; conflicts with `--server`. Pairs with `--config` for sandboxed throwaway runs. |
+| `--server-url <URL>` | Connect to an ad-hoc server by URL, without using config. Defines an ephemeral server for this one invocation: nothing is read from or written to the config file. `--server-api-key-env` is optional for read-only commands and required for writes and identity-derived commands; conflicts with `--server`. Pairs with `--config` for sandboxed throwaway runs. The URL may contain a [login](#logins-in-server-urls); bzr never prints it. |
 | `--server-api-key-env <ENV>` | Environment variable holding the API key for `--server-url`. The key is read from this variable, never passed as a literal flag, so the secret stays out of the process argument list. Only meaningful with `--server-url`. |
 | `--server-email <EMAIL>` | Login email for `--server-url`, for the Bugzilla 5.0/5.2 whoami fallback. Bugzilla 5.3+/BMO-derived servers use native `whoami`. Optional; only meaningful with `--server-url`. |
 | `--server-tls-insecure` | Accept invalid TLS certificates for one `--server-url` invocation. Mutually exclusive with the other `--server-tls-*` trust options and never persisted. |
@@ -620,6 +620,9 @@ with a host and no query or fragment; invalid values exit 7. Ports and installat
 subpaths are retained. Local inline links use the parsed URL: ASCII edge whitespace
 and tab/newline characters are normalized, host names are normalized, and default
 ports may be omitted.
+
+If the server URL contains a [login](#logins-in-server-urls), the link does not, whether it is
+printed or opened. A server that needs HTTP Basic authentication asks for it in the browser.
 
 With `--web --json`, `data` is an array of `{"id": "12345", "url": "…"}` records,
 including for one ID. `--output ndjson` emits one record per line. IDs stay as the original
@@ -2525,7 +2528,8 @@ override behavior. A file without `DEFAULT.url` may instead contain one or more 
 full HTTP(S) URLs; each such section becomes a server using only that section's import settings.
 Other section names are not URL targets in this mode. Settings in `DEFAULT` do not become credentials
 for section-only targets, so credentials are never routed by a substring match or shared default.
-A malformed URL section is rejected before bzr writes configuration.
+A malformed URL section is rejected before bzr writes configuration. A `DEFAULT.url` or URL section
+that contains a [login](#logins-in-server-urls) is refused with exit 7.
 
 ```bash
 bzr config import-bugzillarc
@@ -2618,6 +2622,18 @@ The first server added is automatically set as the default.
 | `--auth-method <METHOD>` | No | Override auto-detected auth method (`header` or `query_param`) |
 | `--tls-insecure` | No | Disable TLS certificate verification (self-signed, expired, wrong hostname) |
 | `--tls-insecure-acknowledged` | No | Suppress this warning; requires `--tls-insecure` and explicit user authorization for agents |
+
+#### Logins in server URLs
+
+A server URL can contain a user name or password for HTTP Basic authentication, such as
+`https://user:password@bugzilla.example.com`. `set-server`, `update-server` and
+`import-bugzillarc` refuse to save such a URL (exit 7). `set-server --tls-pin-clear` saves no URL
+and does not check it.
+
+`--server-url` accepts a login for one invocation. A login that is already in the config file keeps
+working. bzr sends both to the server, but leaves them out of all output, including logs. When bzr
+cannot tell where a login ends, because the URL does not parse or has no host, it hides all
+text before the last `@`.
 
 #### TLS Options
 
@@ -2728,6 +2744,8 @@ multiple sources, and setting/clearing the same field are rejected.
 
 Successful JSON and NDJSON results omit the optional `url` field so an unrelated edit does not
 echo credentials stored in the URL. The saved URL is preserved; `set-server` output is unchanged.
+A new `--url` that contains a [login](#logins-in-server-urls) is refused with exit 7, also with
+`--dry-run`. A login that is already saved does not block other edits.
 
 An endpoint change requires explicit credential clear/replacement and explicit clearing or
 replacement of existing TLS overrides. Only trailing-slash differences count as the same
@@ -2763,7 +2781,7 @@ confirming; it does not validate a certificate that has not been observed.
 ### `bzr config show`
 
 Display the current configuration. Inline API keys and tokens appear as `***` in table,
-JSON, and NDJSON output.
+JSON, and NDJSON output. A [login](#logins-in-server-urls) in a server URL is left out.
 
 On stock Bugzilla 5.0 and 5.2, an explicitly pinned REST header profile can receive
 HTTP 401 and Bugzilla code 102 for a restricted bug the member can read. bzr reports

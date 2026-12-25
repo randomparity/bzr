@@ -614,3 +614,9 @@ fn config_fields_match_serialized_keys() {
     let serialized: Vec<_> = value.as_object().unwrap().keys().collect();
     assert_eq!(serialized, CONFIG_FIELDS);
 }
+
+#[test]
+fn configured_result_leaves_out_url_login() {
+    let result = ConfigResult::configured("x", "https://USR:PWD@h.test:443/bz", true, "c", true);
+    assert_eq!(result.url.as_deref(), Some("https://h.test:443/bz"));
+}

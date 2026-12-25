@@ -193,6 +193,7 @@ fn resolved_servers(sections: &Sections) -> Result<Vec<ImportedServer>> {
     let Some(url) = defaults.get("url").filter(|url| !url.is_empty()).cloned() else {
         return resolved_explicit_url_sections(sections);
     };
+    crate::server_url::refuse_login(&url, "bugzillarc DEFAULT url", None)?;
     url::Url::parse(&url)
         .map_err(|error| BzrError::input(format!("bugzillarc DEFAULT url is invalid: {error}")))?;
     let authority = raw_authority(&url);
@@ -222,16 +223,12 @@ fn explicit_section_url(section: &str) -> Result<Option<String>> {
     if !section.contains("://") && !section.starts_with("http:") && !section.starts_with("https:") {
         return Ok(None);
     }
+    crate::server_url::refuse_login(section, "bugzillarc section URL", None)?;
     let parsed = url::Url::parse(section)
         .map_err(|error| BzrError::input(format!("bugzillarc section URL is invalid: {error}")))?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
         return Err(BzrError::input(
             "bugzillarc section URL must be an absolute HTTP(S) URL".into(),
-        ));
-    }
-    if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(BzrError::input(
-            "bugzillarc section URL must not contain credentials".into(),
         ));
     }
     Ok(Some(section.into()))

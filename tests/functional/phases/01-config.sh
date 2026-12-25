@@ -96,6 +96,79 @@ fi
 rm -rf "$_SECTION_CREDENTIAL_DIR"
 unset _SECTION_CREDENTIAL_DIR _SECTION_CREDENTIAL_RC _SECTION_CREDENTIAL_CONFIG
 
+# A made-up login in a server URL is refused when saved and never printed. No credentials.
+_LOGIN_DIR=$(mktemp -d /tmp/bzr-func-url-login.XXXXXX)
+_LOGIN_CONFIG="$_LOGIN_DIR/config.toml"
+_LOGIN_URL="http://fixture-user:fixture-pass@${BZ_URL#http://}"
+
+_login_not_printed() {
+    assert_stdout_not_contains "fixture-user" && assert_stdout_not_contains "fixture-pass" &&
+        assert_stderr_not_contains "fixture-user" && assert_stderr_not_contains "fixture-pass"
+}
+
+test_begin "config-url-login-refused" "saving a server URL with a login is refused"
+printf '[servers.plain]\nurl = "%s"\n' "$BZ_URL" >"$_LOGIN_CONFIG"
+cp "$_LOGIN_CONFIG" "$_LOGIN_DIR/before.toml"
+printf '[DEFAULT]\nurl=%s\n' "$_LOGIN_URL" >"$_LOGIN_DIR/bugzillarc"
+_LOGIN_OK=true
+for _LOGIN_CASE in set update preview import; do
+    case "$_LOGIN_CASE" in
+    set) run_bzr --config "$_LOGIN_CONFIG" config set-server new --url "$_LOGIN_URL" ;;
+    update) run_bzr --config "$_LOGIN_CONFIG" config update-server plain --url "$_LOGIN_URL" ;;
+    preview)
+        run_bzr --config "$_LOGIN_CONFIG" --dry-run config update-server plain --url "$_LOGIN_URL"
+        ;;
+    import)
+        run_bzr --config "$_LOGIN_CONFIG" config import-bugzillarc --path "$_LOGIN_DIR/bugzillarc"
+        ;;
+    esac
+    if ! assert_exit_code 7 || ! assert_stderr_contains "must not contain credentials" ||
+        ! _login_not_printed; then
+        _LOGIN_OK=false
+        break
+    fi
+done
+if [[ "$_LOGIN_OK" == true ]]; then
+    if cmp -s "$_LOGIN_CONFIG" "$_LOGIN_DIR/before.toml"; then
+        test_pass
+    else
+        test_fail "a refused URL changed the configuration"
+    fi
+fi
+
+printf 'default_server = "old"\n[servers.old]\nurl = "%s"\n' "$_LOGIN_URL" >"$_LOGIN_CONFIG"
+test_begin "config-url-login-stored-profile" "a stored URL with a login works and is not printed"
+run_bzr -vvv --config "$_LOGIN_CONFIG" server info
+if assert_success && _login_not_printed; then
+    run_bzr --config "$_LOGIN_CONFIG" config update-server old --email fixture@example.test
+    if assert_success && _login_not_printed && assert_file_contains "$_LOGIN_CONFIG" "$_LOGIN_URL"; then
+        run_bzr --config "$_LOGIN_CONFIG" config show
+        if assert_success && assert_json '.servers.old.url' "$BZ_URL" && _login_not_printed; then
+            test_pass
+        fi
+    fi
+fi
+
+test_begin "config-url-login-web-link" "bug view --web prints links without the login"
+run_bzr --config "$_LOGIN_CONFIG" bug view 1 --web
+if assert_success && assert_json '.[0].url' "$BZ_URL/show_bug.cgi?id=1" && _login_not_printed; then
+    run_bzr --server-url "$_LOGIN_URL" bug view 1 --web
+    if assert_success && assert_json '.[0].url' "$BZ_URL/show_bug.cgi?id=1" &&
+        _login_not_printed; then test_pass; fi
+fi
+
+test_begin "config-url-login-inline-server" "--server-url accepts a login without printing it"
+run_bzr -vvv --server-url "$_LOGIN_URL" server info
+if assert_success && _login_not_printed; then
+    run_bzr -vvv --server-url "http://fixture-user:fixture-pass@127.0.0.1:1" server info
+    if assert_exit_code 5 && assert_stderr_contains "127.0.0.1" && _login_not_printed; then
+        test_pass
+    fi
+fi
+rm -rf "$_LOGIN_DIR"
+unset _LOGIN_DIR _LOGIN_CONFIG _LOGIN_URL _LOGIN_OK _LOGIN_CASE
+unset -f _login_not_printed
+
 test_begin "config-set-default-alt" "config set-default alt"
 run_bzr config set-default alt
 if assert_success; then test_pass; fi

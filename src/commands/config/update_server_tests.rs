@@ -510,7 +510,7 @@ async fn update_server_capture_failure_and_cancel_leave_bytes_untouched() {
 #[tokio::test]
 async fn update_server_capture_uses_proposed_origin_and_preserves_saved_url() {
     let (_tmp, path) = fixture(server());
-    let target = "https://user:synthetic@b.example.test:8443/team?synthetic=value#fragment";
+    let target = "https://b.example.test:8443/team?synthetic=value#fragment";
     let mut io = CapturedIo::new();
     super::handle_with_capture(
         &pin_args(Some(target)),
@@ -534,7 +534,7 @@ async fn update_server_capture_uses_proposed_origin_and_preserves_saved_url() {
     assert_eq!(s.tls_pin_issuer_der.as_deref(), Some("synthetic-der"));
     assert!(io.err_str().contains("https://b.example.test:8443"));
     assert!(io.err_str().contains(PIN));
-    assert!(!io.err_str().contains("user:"));
+    assert!(!io.err_str().contains("synthetic=value"));
     assert!(!io.err_str().contains("FAKE"));
     assert!(!io.err_str().contains('\u{202e}'));
 }
@@ -862,5 +862,26 @@ async fn update_server_capture_display_failure_prevents_confirmation_and_write()
         assert!(!confirmed.get());
         assert!(out.is_empty());
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+}
+
+#[tokio::test]
+async fn update_server_refuses_logins_and_keeps_config() {
+    let (_tmp, path) = fixture(server());
+    let before = std::fs::read(&path).unwrap();
+    for dry in [false, true] {
+        for url in [
+            "https://USR:PWD@b.example.test",
+            "https://USR@a.example.test/team",
+        ] {
+            let (result, io) = run(&path, &["--url", url], dry).await;
+            let error = result.unwrap_err();
+            assert_eq!((error.exit_code(), error.error_type()), (7, "input"));
+            let detail = serde_json::Value::from(error.structured_detail()).to_string();
+            for text in [&error.to_string(), &detail, io.out_str(), io.err_str()] {
+                assert!(!text.contains("USR") && !text.contains("PWD"), "{text}");
+            }
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
     }
 }

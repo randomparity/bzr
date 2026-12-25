@@ -463,3 +463,26 @@ async fn credential_command_invalid_json_does_not_create_server() {
     assert!(err.to_string().contains("JSON array of strings"));
     assert!(!path.exists());
 }
+
+#[tokio::test]
+async fn set_server_refuses_logins_before_saving() {
+    let (_tmp, config_path) = setup_empty_isolated_env();
+    for tls_pin_now in [false, true] {
+        let mut io = CapturedIo::new();
+        let action = Sv {
+            tls_pin_now,
+            ..Sv::new("x", "https://USR:PWD@x.example.test")
+        }
+        .into_action();
+        let error = execute(
+            &action,
+            &ctx_at(&config_path, OutputFormat::Json),
+            &mut io.writers(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.exit_code(), 7);
+        assert!(error.to_string().contains("must not contain credentials"));
+        assert!(!load_config_at(&config_path).servers.contains_key("x"));
+    }
+}

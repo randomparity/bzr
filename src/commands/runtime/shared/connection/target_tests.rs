@@ -761,3 +761,12 @@ async fn assert_pinned_header_hint_case(
     }
     assert_eq!(mock.received_requests().await.unwrap().len(), 1);
 }
+
+#[test]
+fn displayed_hostname_never_holds_a_login() {
+    assert_eq!(
+        super::extract_hostname("https://USR:PWD@h.test/bz"),
+        "h.test"
+    );
+    assert_eq!(super::extract_hostname("USR:PWD@h.test/bz"), "h.test/bz");
+}
