@@ -60,6 +60,17 @@ case "$1 $2" in
   [[ -e $STATE/containers/$name ]] || exit 125
   [[ $3 != --format ]] || cat "$STATE/containers/$name"
   ;;
+# The ownership check mounts the exchange and creates one file in it.
+'run --rm')
+  [[ ! -e $STATE/probe-fails ]] || exit 125
+  [[ $5 == --volume && $6 == *:/work:Z && ${*: -2:1} == touch && $name == /work/* ]] || exit 94
+  probe=${6%:/work:Z}/${name#/work/}
+  if [[ -e $STATE/foreign-root ]]; then
+    ln -s /etc/passwd "$probe" # Owned by root, so not by this caller.
+  elif [[ ! -e $STATE/probe-unshared ]]; then
+    : >"$probe"
+  fi
+  ;;
 'run -d')
   printf 'false\n' >"$STATE/containers/$4"
   [[ ! -e $STATE/run-fails ]] || exit 126
@@ -195,8 +206,12 @@ sidecar=$(in_checkout one pybz_sidecar_name)
 printf 'true\n' >"$STATE/containers/server"
 # shellcheck disable=SC2016 # Expanded by the checkout shell.
 in_checkout one 'pybz_sidecar_start podman server; [[ $PYBZ_RUNTIME == podman ]]'
-[[ $(grep '^run ' "$STATE/trace" | grep -o -- '--volume' | wc -l) -eq 1 ]] ||
+[[ $(grep '^run -d ' "$STATE/trace" | grep -o -- '--volume' | wc -l) -eq 1 ]] ||
   fail 'the sidecar mounts something besides its exchange directory'
+sidecar_run=$(grep '^run -d ' "$STATE/trace")
+[[ $sidecar_run != *--user* ]] || fail 'caller-owned files still changed the sidecar user'
+owner_probe="$workspace/one/tests/functional/.sidecar-owner"
+[[ ! -e $owner_probe ]] || fail 'the ownership check left its file behind'
 # shellcheck disable=SC2016 # Expanded by the checkout shell.
 in_checkout one 'if pybz_sidecar_start podman server; then exit 1; fi; [[ -z $PYBZ_RUNTIME ]]' \
   2>"$workspace/err" || fail 'a refused run took ownership of the running sidecar'
@@ -211,4 +226,26 @@ in_checkout one 'if pybz_sidecar_start podman server; then exit 1; fi
   [[ $PYBZ_RUNTIME == podman ]] && pybz_sidecar_stop podman' ||
   fail 'a failed start left its sidecar unowned'
 [[ ! -e $STATE/containers/$sidecar ]] || fail 'a failed start left its sidecar behind'
+
+if [[ $EUID -ne 0 ]]; then
+  new_state
+  printf 'true\n' >"$STATE/containers/server"
+  : >"$STATE/foreign-root"
+  in_checkout one 'pybz_sidecar_start podman server'
+  sidecar_run=$(grep '^run -d ' "$STATE/trace")
+  [[ $sidecar_run == *" --user $(id -u):$(id -g) --env HOME=/tmp "* ]] ||
+    fail 'foreign-owned files did not select the calling user'
+  [[ ! -L $owner_probe ]] || fail 'the ownership check left a foreign-owned file behind'
+fi
+
+for failure in probe-fails probe-unshared; do
+  new_state
+  printf 'true\n' >"$STATE/containers/server"
+  : >"$STATE/$failure"
+  # shellcheck disable=SC2016 # Expanded by the checkout shell.
+  in_checkout one 'if pybz_sidecar_start podman server; then exit 1; fi; [[ -z $PYBZ_RUNTIME ]]' \
+    2>"$workspace/err" || fail "$failure: the start did not fail before it owned a sidecar"
+  grep -Fq 'could not create a file in' "$workspace/err" || fail "$failure: no diagnostic"
+  [[ ! -e $STATE/containers/$sidecar ]] || fail "$failure: a sidecar was created"
+done
 printf 'Functional reclaim checks passed.\n'

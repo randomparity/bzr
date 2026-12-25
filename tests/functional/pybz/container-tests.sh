@@ -1650,7 +1650,7 @@ run_namespace_proxy_helper_fixture() (
         sh:*pybz-proxy-stop*) FAKE_PROXY_ALIVE=0 ;;
         sh:*pybz-auth-cache-clear*) ;;
         python:*) [[ $FAKE_PROXY_READY -eq 1 ]] ;;
-        sh:*pybz-redhat-alias*) ;;
+        0:sh) [[ $2 == --user && ${7:-} == *pybz-redhat-alias* ]] ;;
         *) return 2 ;;
         esac
     }
@@ -4632,7 +4632,7 @@ run_failed_sidecar_start_fixture() (
         exit "$status"' EXIT
     sidecar=$(pybz_sidecar_name)
     unstartable_runtime() {
-        if [[ $1 == run ]]; then
+        if [[ $1 == run && $2 == -d ]]; then
             "$real_runtime" "$@" /nonexistent-command
         else
             "$real_runtime" "$@"
@@ -4785,6 +4785,7 @@ run_container_fixture() (
     local collision_error
     local collision_status
     local replacement_id
+    local foreign
 
     runtime=$(container_runtime) || {
         printf 'no container runtime available\n' >&2
@@ -4861,7 +4862,10 @@ run_container_fixture() (
     "$runtime" exec "$sidecar" sh -c \
         'test ! -e "$HOME/.cache/bzr-comparison/python-bugzilla-token" &&
 test ! -e "$HOME/.cache/bzr-comparison/python-bugzilla-stale-token"'
-    return 0
+    pybz_redhat_alias_install
+    "$runtime" exec "$sidecar" grep -Fq bugzilla.redhat.com /etc/hosts
+    foreign=$(find "$fixture_root" ! -user "$(id -u)")
+    assert_equals '' "$foreign" "host files that the caller does not own"
 )
 
 run_container_environment_fixture() (
