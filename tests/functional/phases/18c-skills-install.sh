@@ -46,7 +46,7 @@ test_begin "skills-list-offline-json-matches-embedded-payload" "skills list hash
 HOME="$_SK_LIST_ROOT/missing-home" XDG_CONFIG_HOME="$_SK_LIST_ROOT/missing-home" BZR_API_KEY='' \
   run_bzr --config "$_SK_LIST_CONFIG" --server-url http://127.0.0.1:9 skills list
 if assert_success && assert_stderr_empty &&
-  assert_raw_json '.schema_version' "4.0.15" &&
+  assert_raw_json '.schema_version' "4.0.16" &&
   python3 -I - "$REPO_ROOT/content/skills" "$BZR_STDOUT" <<'INVENTORY'
 import hashlib
 import json

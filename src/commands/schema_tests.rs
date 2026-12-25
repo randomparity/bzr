@@ -41,8 +41,9 @@ use crate::test_helpers::CapturedIo;
 use crate::types::{
     Attachment, AuthMode, BugAdjacencyBug, BugAdjacencyError, BugAdjacencyRequest,
     BugAdjacencyResult, BugzillaUser, Classification, Comment, Component, CustomFieldSummary,
-    FieldName, FieldNameSource, FieldValue, FlagTypeSummary, GroupInfo, HistoryRecord, Product,
-    ServerCapabilities, StatusTransitionSummary, WhoamiOutput, WhoamiResponse,
+    FieldName, FieldNameSource, FieldValue, FlagTypeSummary, GroupInfo, HistoryRecord,
+    OutputFormat, Product, ServerCapabilities, StatusTransitionSummary, WhoamiOutput,
+    WhoamiResponse,
 };
 
 /// Look up a schema body by registry name.
@@ -126,6 +127,23 @@ fn all_of_requires_each_member() {
 }
 
 #[test]
+fn additional_property_schema_checks_undeclared_keys() {
+    let schema = json!({
+        "properties": {"known": {"type": "integer"}},
+        "additionalProperties": {"type": "string"},
+    });
+    assert_supported_keywords("map", &schema);
+    assert!(accepts(&schema, &json!({"known": 1, "other": "text"})));
+    assert!(!accepts(&schema, &json!({"known": 1, "other": 1})));
+}
+
+#[test]
+#[should_panic(expected = "map: unsupported schema keyword 'future'")]
+fn additional_property_schema_rejects_unknown_keywords() {
+    assert_supported_keywords("map", &json!({"additionalProperties": {"future": 1}}));
+}
+
+#[test]
 fn successful_references_and_alternatives_still_check_siblings() {
     let reference = json!({"$defs":{"any":{}}, "$ref":"#/$defs/any", "const":1});
     let alternative = json!({"oneOf":[{"type":"integer"}], "const":1});
@@ -204,11 +222,10 @@ fn assert_supported_keywords(name: &str, schema: &Value) {
                     assert_supported_keywords(name, child);
                 }
             }
-            "items" | "if" | "then" | "else" => assert_supported_keywords(name, argument),
-            "additionalProperties" => assert!(
-                argument.is_boolean(),
-                "{name}: unsupported additionalProperties {argument}"
-            ),
+            "additionalProperties" if argument.is_boolean() => {}
+            "items" | "if" | "then" | "else" | "additionalProperties" => {
+                assert_supported_keywords(name, argument);
+            }
             "pattern" => assert!(
                 [VERSION_PATTERN, SKILL_DIGEST_PATTERN, SKILL_COMMIT_PATTERN]
                     .iter()
@@ -400,11 +417,15 @@ fn object_constraints_match(schema: &Value, value: &Value, root: &Value) -> bool
         {
             return false;
         }
-        if schema.get("additionalProperties") == Some(&Value::Bool(false))
-            && object
-                .keys()
-                .any(|key| properties.is_none_or(|known| !known.contains_key(key)))
-        {
+        let mut undeclared = object
+            .iter()
+            .filter(|(key, _)| properties.is_none_or(|known| !known.contains_key(*key)));
+        let undeclared_match = match schema.get("additionalProperties") {
+            Some(Value::Bool(false)) => undeclared.next().is_none(),
+            Some(Value::Bool(true)) | None => true,
+            Some(extra) => undeclared.all(|(_, item)| value_matches_schema(extra, item, root)),
+        };
+        if !undeclared_match {
             return false;
         }
         if properties.is_some_and(|known| {
@@ -1185,7 +1206,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.15");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.16");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -2238,7 +2259,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.15","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.16","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2262,7 +2283,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.15","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.16","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2364,5 +2385,393 @@ fn skill_inventory_schema_enforces_installations() {
     for value in [json!(null), json!({}), json!([null]), json!([1])] {
         record["installations"] = value;
         assert!(!schema_accepts("skills-list", &record));
+    }
+}
+
+// ── Local read commands (issue #1469) ────────────────────────────────
+
+/// The `data` that a writer prints under `--json` without a field selection.
+fn printed(write: impl FnOnce(&crate::validation::fields::FieldProjection, &mut Vec<u8>)) -> Value {
+    let mut out = Vec::new();
+    write(
+        &crate::validation::fields::FieldProjection::none(),
+        &mut out,
+    );
+    let mut envelope: Value = serde_json::from_slice(&out).unwrap();
+    envelope["data"].take()
+}
+
+fn assert_accepts(name: &str, value: &Value) {
+    assert!(schema_accepts(name, value), "{name} rejected {value}");
+}
+
+/// Assert that `name` rejects `value` once `pointer` (an object in it) has `key`
+/// set to `replacement`, or removed for `None`.
+fn assert_rejects_edit(
+    name: &str,
+    value: &Value,
+    pointer: &str,
+    key: &str,
+    replacement: Option<Value>,
+) {
+    let mut edited = value.clone();
+    let object = edited
+        .pointer_mut(pointer)
+        .unwrap()
+        .as_object_mut()
+        .unwrap();
+    match replacement {
+        Some(replacement) => object.insert(key.to_owned(), replacement),
+        None => object.remove(key),
+    };
+    assert_ne!(&edited, value, "{name}: the edit of {key} changed nothing");
+    assert!(!schema_accepts(name, &edited), "{name} accepted {edited}");
+}
+
+fn property_names(schema: &Value) -> std::collections::BTreeSet<&str> {
+    schema["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect()
+}
+
+/// `config show` output for a config file that `Config::load_at` accepts.
+fn shown_config(toml: &str) -> Value {
+    let config: crate::config::Config = toml::from_str(toml).unwrap();
+    config.validate().unwrap();
+    let path = std::path::Path::new("/home/user/.config/bzr/config.toml");
+    let view = crate::output::resources::config::ConfigView::from_config(&config, path);
+    printed(|projection, out| {
+        crate::output::resources::config::write_config(&view, OutputFormat::Json, projection, out);
+    })
+}
+
+/// One server for each credential source, `auth_method_source` and TLS setting.
+/// A new optional server key needs an entry here: a key that no server prints is not checked.
+const EVERY_SERVER_SHAPE: &str = r#"
+default_server = "env"
+[servers.none]
+url = "https://none.example"
+[servers.inline]
+url = "https://inline.example"
+email = "user@example.com"
+api_key = "stored-secret"
+auth_method = "query_param"
+auth_method_source = "pinned"
+tls_insecure = true
+[servers.env]
+url = "https://env.example"
+api_key_env = "BZR_KEY"
+auth_method = "header"
+auth_method_source = "differential-probe"
+tls_ca_cert = "Cargo.toml"
+[servers.command]
+url = "https://command.example"
+api_key_command = ["pass", "show", "bugzilla"]
+auth_method = "header"
+auth_method_source = "from-the-future"
+tls_pin_sha256 = "sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+tls_pin_issuer = "CN=Example CA"
+[servers.keyring]
+url = "https://keyring.example"
+api_key_keyring = {}
+[servers.keyring-account]
+url = "https://keyring.example"
+api_key_keyring = { service = "bzr", account = "me" }
+[servers.token]
+url = "https://token.example"
+token = "stored-secret"
+"#;
+
+#[test]
+fn local_read_schema_config_accepts_every_server_shape() {
+    let shown = shown_config(EVERY_SERVER_SHAPE);
+    assert_conforms("config", &shown);
+    assert!(!shown.to_string().contains("stored-secret"));
+
+    let servers = shown["servers"].as_object().unwrap();
+    let printed_values = |key: &str| -> std::collections::BTreeSet<&str> {
+        servers
+            .values()
+            .filter_map(|server| server[key].as_str())
+            .collect()
+    };
+    let schema = schema_for("config");
+    let server = &schema["$defs"]["server"];
+    for key in ["api_key_source", "auth_method", "auth_method_source"] {
+        let declared = server["properties"][key]["enum"].as_array().unwrap();
+        assert_eq!(
+            declared
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<std::collections::BTreeSet<_>>(),
+            printed_values(key),
+            "{key}"
+        );
+    }
+    let printed_keys: std::collections::BTreeSet<&str> = servers
+        .values()
+        .flat_map(|server| server.as_object().unwrap().keys().map(String::as_str))
+        .collect();
+    assert_eq!(property_names(server), printed_keys);
+
+    let empty = shown_config("");
+    assert_eq!(empty["default_server"], Value::Null);
+    assert_accepts("config", &empty);
+}
+
+#[test]
+fn local_read_schema_config_rejects_wrong_shapes_and_stored_keys() {
+    let shown = shown_config(EVERY_SERVER_SHAPE);
+    for key in ["config_file", "default_server", "servers"] {
+        assert_rejects_edit("config", &shown, "", key, None);
+    }
+    for key in ["url", "email", "api_key", "api_key_source"] {
+        assert_rejects_edit("config", &shown, "/servers/none", key, None);
+    }
+    assert_rejects_edit("config", &shown, "", "extra", Some(json!(1)));
+    assert_rejects_edit("config", &shown, "", "servers", Some(json!([])));
+    for (key, wrong) in [
+        ("token", json!("stored-secret")),
+        ("url", json!(null)),
+        ("auth_method", json!("cookie")),
+        ("tls_insecure", json!(false)),
+    ] {
+        assert_rejects_edit("config", &shown, "/servers/none", key, Some(wrong));
+    }
+    for server in ["inline", "token", "none"] {
+        let pointer = format!("/servers/{server}");
+        let stored = Some(json!("stored-secret"));
+        assert_rejects_edit("config", &shown, &pointer, "api_key", stored);
+    }
+}
+
+#[test]
+fn local_read_schema_field_alias() {
+    let rows = printed(|projection, out| {
+        crate::output::resources::field::write_field_aliases(
+            crate::types::FIELD_ALIASES,
+            OutputFormat::Json,
+            projection,
+            None,
+            out,
+        );
+    });
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), crate::types::FIELD_ALIASES.len());
+    for row in rows {
+        assert_conforms("field-alias", row);
+    }
+    assert_rejects_edit("field-alias", &rows[0], "", "api_name", None);
+    assert_rejects_edit("field-alias", &rows[0], "", "extra", Some(json!("x")));
+    assert_rejects_edit("field-alias", &rows[0], "", "alias", Some(json!(7)));
+}
+
+/// What `<resource> list` prints for a TOML table of entries, and what
+/// `<resource> show` prints for each of them.
+fn shown_templates(toml: &str) -> (Value, Vec<Value>) {
+    use crate::output::resources::template::{write_template_detail, write_template_list};
+    let entries: std::collections::HashMap<String, crate::types::template::BugTemplate> =
+        toml::from_str(toml).unwrap();
+    let list = printed(|projection, out| {
+        write_template_list(&entries, OutputFormat::Json, projection, out);
+    });
+    let records = entries
+        .iter()
+        .map(|(name, entry)| {
+            printed(|projection, out| {
+                write_template_detail(name, entry, OutputFormat::Json, projection, out);
+            })
+        })
+        .collect();
+    (list, records)
+}
+
+fn shown_queries(toml: &str) -> (Value, Vec<Value>) {
+    use crate::output::resources::query::{write_query_detail, write_query_list};
+    let entries: std::collections::HashMap<String, crate::types::query::SavedQuery> =
+        toml::from_str(toml).unwrap();
+    let list = printed(|projection, out| {
+        write_query_list(&entries, OutputFormat::Json, projection, out);
+    });
+    let records = entries
+        .iter()
+        .map(|(name, entry)| {
+            printed(|projection, out| {
+                write_query_detail(name, entry, OutputFormat::Json, projection, out);
+            })
+        })
+        .collect();
+    (list, records)
+}
+
+const FULL_TEMPLATE: &str = r#"
+[full]
+product = "p"
+component = "c"
+version = "v"
+priority = "high"
+severity = "low"
+assignee = "a@example.com"
+op_sys = "Linux"
+rep_platform = "PC"
+description = "d"
+url = "not a url"
+whiteboard = "w"
+target_milestone = "M1"
+deadline = "not a date"
+cc = ["a"]
+keywords = ["k"]
+groups = ["g"]
+flags = ["review?"]
+"#;
+
+#[test]
+fn local_read_schema_template() {
+    let (list, records) = shown_templates(FULL_TEMPLATE);
+    assert_accepts("template-list", &list);
+    let full = &records[0];
+    assert_conforms("template", full);
+
+    // Entries named like a field, one without stored keys and one with empty lists.
+    let (sparse, records) = shown_templates("[product]\n[name]\ncc = []\n");
+    assert_eq!(sparse, json!({"product": {}, "name": {}}));
+    assert_accepts("template-list", &sparse);
+    for record in &records {
+        assert_accepts("template", record);
+    }
+    let (empty, _) = shown_templates("");
+    assert_eq!(empty, json!({}));
+    assert_accepts("template-list", &empty);
+
+    assert_rejects_edit("template", full, "", "name", None);
+    for (name, value, pointer) in [("template", full, ""), ("template-list", &list, "/full")] {
+        for (key, wrong) in [
+            ("extra", json!("x")),
+            ("product", json!(["p"])),
+            ("version", json!(null)),
+            ("cc", json!("a")),
+            ("flags", json!([1])),
+            ("groups", json!([])),
+        ] {
+            assert_rejects_edit(name, value, pointer, key, Some(wrong));
+        }
+    }
+    // A list entry has no `name`, and the list is not an array.
+    assert_rejects_edit("template-list", &list, "/full", "name", Some(json!("full")));
+    assert!(!schema_accepts("template-list", &json!([])));
+}
+
+const FULL_QUERY: &str = r#"
+[full]
+product = ["p"]
+component = ["c"]
+status = ["NEW"]
+assignee = ["a"]
+creator = ["b"]
+priority = ["high"]
+severity = ["low"]
+quicksearch = "crash"
+limit = 4294967295
+fields = "id"
+exclude_fields = "summary"
+source_url = "not a url"
+server = "gone"
+raw_params = [["f1", "bug_id"], ["v1", ""]]
+creation_time = "not a date"
+last_change_time = "2026-01-01T00:00:00Z"
+whiteboard = ["w"]
+target_milestone = ["M1"]
+version = ["v"]
+op_sys = ["Linux"]
+platform = ["PC"]
+resolution = [""]
+qa_contact = ["q"]
+url = ["u"]
+tags = ["t"]
+order = "bug_id"
+"#;
+
+#[test]
+fn local_read_schema_query() {
+    let (list, records) = shown_queries(FULL_QUERY);
+    assert_accepts("query-list", &list);
+    let full = &records[0];
+    assert_conforms("query", full);
+
+    // An entry without filters still has its computed kind; a stored one is ignored.
+    let (sparse, records) = shown_queries(
+        "[product]\nkind = \"stale\"\n[name]\nquicksearch = \"\"\nlimit = 0\nstatus = []\n",
+    );
+    assert_eq!(
+        sparse,
+        json!({
+            "product": {"kind": "list"},
+            "name": {"kind": "search", "quicksearch": "", "limit": 0},
+        })
+    );
+    assert_accepts("query-list", &sparse);
+    for record in &records {
+        assert_accepts("query", record);
+    }
+    let (empty, _) = shown_queries("");
+    assert_eq!(empty, json!({}));
+    assert_accepts("query-list", &empty);
+
+    assert_rejects_edit("query", full, "", "name", None);
+    for (name, value, pointer) in [("query", full, ""), ("query-list", &list, "/full")] {
+        assert_rejects_edit(name, value, pointer, "kind", None);
+        for (key, wrong) in [
+            ("extra", json!("x")),
+            ("kind", json!("filter")),
+            ("product", json!("p")),
+            ("status", json!([])),
+            ("limit", json!(-1)),
+            ("limit", json!("10")),
+            ("order", json!(null)),
+            ("raw_params", json!([["f1"]])),
+            ("raw_params", json!([["f1", "bug_id", "x"]])),
+            ("raw_params", json!([{"f1": "bug_id"}])),
+        ] {
+            assert_rejects_edit(name, value, pointer, key, Some(wrong));
+        }
+    }
+    assert_rejects_edit("query-list", &list, "/full", "name", Some(json!("full")));
+    assert!(!schema_accepts("query-list", &json!([])));
+}
+
+#[test]
+fn local_read_schema_properties_match_field_lists() {
+    use std::collections::BTreeSet;
+
+    let declared = |fields: &[&'static str]| fields.iter().copied().collect::<BTreeSet<_>>();
+    assert_eq!(
+        property_names(&schema_for("config")),
+        declared(crate::output::resources::config::CONFIG_FIELDS)
+    );
+    assert_eq!(
+        property_names(&schema_for("field-alias")),
+        declared(crate::output::resources::field::FIELD_ALIAS_FIELDS)
+    );
+    for (record, list, fields) in [
+        (
+            "template",
+            "template-list",
+            crate::types::template::TEMPLATE_FIELDS,
+        ),
+        ("query", "query-list", crate::types::query::QUERY_FIELDS),
+    ] {
+        let mut record = schema_for(record);
+        let list = schema_for(list);
+        let entry = &list["additionalProperties"];
+        assert_eq!(property_names(entry), declared(fields));
+
+        // One entry has the same keys and constraints in both documents.
+        let name = record["properties"].as_object_mut().unwrap().remove("name");
+        assert_eq!(name.unwrap()["type"], "string");
+        assert_eq!(record["properties"], entry["properties"]);
+        assert_eq!(record["$defs"], list["$defs"]);
     }
 }

@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/config.json",
+  "title": "Config",
+  "description": "The configuration as `bzr config show` displays it. Stored API keys and tokens are masked. Saved templates and queries are not included.",
+  "type": "object",
+  "properties": {
+    "config_file": {
+      "type": "string",
+      "description": "Path of the config file."
+    },
+    "default_server": {
+      "type": ["string", "null"],
+      "description": "Name of the default server, or null when none is set."
+    },
+    "servers": {
+      "type": "object",
+      "description": "The configured servers, keyed by name.",
+      "additionalProperties": { "$ref": "#/$defs/server" }
+    }
+  },
+  "required": ["config_file", "default_server", "servers"],
+  "additionalProperties": false,
+  "$defs": {
+    "server": {
+      "type": "object",
+      "description": "One configured server.",
+      "properties": {
+        "url": { "type": "string" },
+        "email": {
+          "type": ["string", "null"]
+        },
+        "api_key": {
+          "type": "string",
+          "description": "How the credential is configured, for display. `inline` and `token`: always `***`, in place of the stored value. `env`: the variable name. `command`: the argument list as JSON text; it is shown as configured, so keep secrets out of it. `keyring`: `<service>/<account>`; without a configured account it ends in the literal `<server-name>`, which stands for this server's key in `servers`. `none`: `none`."
+        },
+        "api_key_source": {
+          "type": "string",
+          "enum": ["inline", "env", "command", "keyring", "token", "none"]
+        },
+        "auth_method": {
+          "type": "string",
+          "enum": ["header", "query_param"],
+          "description": "The stored authentication method. Left out when none is stored."
+        },
+        "auth_method_source": {
+          "type": "string",
+          "enum": ["pinned", "detected", "unstamped"],
+          "description": "Where `auth_method` comes from: `pinned` by the user, `detected` and confirmed by bzr, or `unstamped`, which bzr detects again. Left out without `auth_method`."
+        },
+        "tls_insecure": {
+          "const": true,
+          "description": "Certificate verification is disabled. Left out when it is enabled."
+        },
+        "tls_ca_cert": {
+          "type": "string",
+          "description": "Path of the CA certificate file."
+        },
+        "tls_pin": {
+          "type": "string",
+          "description": "The certificate pin, followed by the issuer in parentheses when one is stored."
+        }
+      },
+      "required": ["url", "email", "api_key", "api_key_source"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "api_key_source": {
+                "enum": ["inline", "token"]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "api_key": { "const": "***" }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "api_key_source": { "const": "none" }
+            }
+          },
+          "then": {
+            "properties": {
+              "api_key": { "const": "none" }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

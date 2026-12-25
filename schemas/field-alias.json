@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/field-alias.json",
+  "title": "FieldAlias",
+  "description": "A bug field alias and the API field name it stands for: one element of the array that `bzr field aliases` prints.",
+  "type": "object",
+  "properties": {
+    "alias": { "type": "string" },
+    "api_name": { "type": "string" }
+  },
+  "required": ["alias", "api_name"],
+  "additionalProperties": false
+}

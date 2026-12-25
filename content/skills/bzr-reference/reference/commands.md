@@ -122,7 +122,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.15` envelope with `.data.requests` and
+    sections. JSON is the `4.0.16` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and
@@ -350,7 +350,10 @@ Operate on bugs.
 - `bzr schema attachment-update-input`  # `attachment update --from-json` payload
 - `bzr schema error`      # common JSON/NDJSON error envelope
 - `bzr schema envelope`   # the `{schema_version, data}` wrapper itself
-- Also published: `history`, `whoami`, `server-capabilities`,
+- `bzr schema config`     # `config show`; stored API keys and tokens print as `***`
+- `bzr schema template`   # `template show`; `template-list` is the `template list` object
+- `bzr schema query`      # `query show`; `query-list` is the `query list` object
+- Also published: `history`, `whoami`, `server-capabilities`, `field-alias`,
   `compound-create-result`, and one per resource and result type. Run
   `bzr schema` rather than trusting a list in prose.
 
