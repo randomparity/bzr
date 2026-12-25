@@ -20,9 +20,9 @@ bzr saves and prints server URLs that contain a login. Runs with made-up logins 
 
 - `login_span(base)` finds the login in the text as spelled. The authority starts after the scheme
   and slashes and ends where the `url` crate ends it. The login ends at its last `@`. If the URL
-  does not parse or has no host, the text up to the last `@` anywhere counts. If a URL
-  that does not parse has no `@`, the last `%40` in its authority ends the login
-  (`https://user:pw%40host`). An empty login (`https://@host`, `https://:@host`) is not a login.
+  does not parse or has no host, the text up to the last `@` anywhere counts. A later
+  `%40` in the authority ends the login instead (`https://user:pw%40host`), because no HTTP host
+  can contain it. An empty login (`https://@host`, `https://:@host`) is not a login.
 - `without_login(base)` returns the text without that span, or the same text.
 - `refuse_login(url, what)` returns an input error (exit 7) that names `what`, without a value.
 - `sendable(base)` removes a login only when the client would keep it in the URL: the user name is

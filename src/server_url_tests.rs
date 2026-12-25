@@ -518,6 +518,11 @@ const LOGINS: &[(&str, &str)] = &[
     ("https://USR:PWD@", "https://"),
     ("https://USR:PWD%40h.test/a", "https://h.test/a"),
     ("https://USR%40h.test", "https://h.test"),
+    ("https://USR@ex.test:PWD%40h.test", "https://h.test"),
+    ("https://USR:P@PWD%40h.test/x", "https://h.test/x"),
+    ("htps:///USR:PWD%40h.test", "htps://h.test"),
+    ("//USR:PWD%40h.test", "h.test"),
+    ("USR:PWD%40h.test/a%40b", "h.test/a%40b"),
     ("USR:PWD@h.test/bz", "h.test/bz"),
     ("USR@h.test", "h.test"),
     ("//USR:PWD@h.test", "h.test"),
@@ -542,6 +547,39 @@ fn server_url_login_is_removed_and_refused() {
         if let Ok(url) = Url::parse(base) {
             let shown = super::diagnostic_display(&url);
             assert!(!shown.contains("USR") && !shown.contains("PWD"), "{shown}");
+        }
+    }
+}
+
+#[test]
+fn server_url_login_is_removed_from_every_url_shape() {
+    for scheme in [
+        "https://",
+        "http:",
+        "https:/\\",
+        "x://",
+        "x:///",
+        "x:",
+        "//",
+        "",
+    ] {
+        for login in [
+            "USR",
+            "USR:PWD",
+            ":PWD",
+            "USR@a.test:PWD",
+            "USR%40a.test:PWD",
+        ] {
+            for at in ["@", "%40"] {
+                for host in ["h.test", "h.test:port/a@b", "h.test/a%40b", "[::1]:80?a"] {
+                    let base = format!("{scheme}{login}{at}{host}");
+                    let clean = super::without_login(&base);
+                    assert!(
+                        !clean.contains("USR") && !clean.contains("PWD"),
+                        "{base} -> {clean}"
+                    );
+                }
+            }
         }
     }
 }

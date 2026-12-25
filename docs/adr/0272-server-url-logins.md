@@ -22,8 +22,8 @@ Basic authentication, so a profile may depend on it. bzr saved such URLs and pri
   removal.
 - `bug view --web` opens the same URL that it prints. The browser never gets the login.
 - When bzr cannot tell where a login ends (the URL does not parse, or has no host), all text
-  before the last `@` counts as login. If it has no `@`, an encoded one (`%40`) in the host part
-  is read the same way.
+  before the last `@` counts as login. An encoded `@` (`%40`) in the host part also ends a login,
+  because no HTTP host can contain it.
 - A login that the HTTP client cannot send (the user name, or a password without a user name, is
   not UTF-8) is removed before the request, because the client leaves it in the URL that it logs.
 

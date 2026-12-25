@@ -103,27 +103,25 @@ pub(crate) fn bug_web_url(base: &str, id: &str) -> String {
 fn login_span(base: &str) -> Option<Range<usize>> {
     let start = authority_start(base);
     let rest = &base[start..];
-    let authority = |special: bool| {
-        rest.split(|c| matches!(c, '/' | '?' | '#') || (special && c == '\\'))
-            .next()
-            .unwrap_or_default()
-    };
-    let mut at = "@";
-    let text = match url::Url::parse(base) {
-        Ok(url) if start > 0 && url.has_host() => authority(url.is_special()),
-        // An encoded `@` in the authority makes the host invalid.
-        Err(_) if start > 0 && !rest.contains('@') => {
-            at = "%40";
-            authority(true)
-        }
-        // Otherwise only the last `@` surely follows the login.
-        _ => rest,
-    };
-    let (login, _) = text.rsplit_once(at)?;
-    let end = start + login.len() + at.len();
-    let mut text = login.chars().filter(|c| !is_dropped_by_parser(*c));
+    let host = url::Url::parse(base)
+        .ok()
+        .filter(|url| start > 0 && url.has_host());
+    let backslash_ends = host.as_ref().is_none_or(url::Url::is_special);
+    let authority = rest.trim_start_matches(['/', '\\']);
+    let authority_end = rest.len() - authority.len()
+        + authority
+            .find(|c| matches!(c, '/' | '?' | '#') || (backslash_ends && c == '\\'))
+            .unwrap_or(authority.len());
+    // Without a host, only the last `@` surely follows the login.
+    let plain_end = host.map_or(rest.len(), |_| authority_end);
+    let plain = rest[..plain_end].rfind('@');
+    // No HTTP host can contain an encoded `@`.
+    let encoded = rest[..authority_end].rfind("%40");
+    let at = plain.max(encoded)?;
+    let end = start + at + if rest[at..].starts_with('@') { 1 } else { 3 };
+    let mut login = rest[..at].chars().filter(|c| !is_dropped_by_parser(*c));
     // "https://@host" and "https://:@host" have an empty login.
-    let empty = matches!((text.next(), text.next()), (None | Some(':'), None));
+    let empty = matches!((login.next(), login.next()), (None | Some(':'), None));
     (!empty).then_some(start..end)
 }
 
