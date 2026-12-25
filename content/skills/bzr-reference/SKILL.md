@@ -157,8 +157,9 @@ of being ignored. Bugs support object and array payloads; admin resources
 and `attachment update` accept one object payload. The attachment ID comes from
 the argument or from JSON `id`, never both. For `component update`, each product and component
 target may come from flags or JSON; repeated targets must agree.
-Use `bzr schema <name>` to inspect the contract, e.g. `bug-create-input`,
-`bug-update-input`, `product-update-input`, `component-create-input`,
+Use `bzr schema --for "<command>"` to find the schemas of a command, for example
+`bzr --json schema --for "bug update"`, and `bzr schema <name>` to inspect one,
+e.g. `bug-create-input`, `bug-update-input`, `product-update-input`, `component-create-input`,
 `component-update-input`, `attachment-update-input`, or `error`. Output shapes are published too —
 `envelope` (the `{schema_version, data}` wrapper), `history`, `whoami`,
 `server-capabilities`, `compound-create-result`, and one per resource. `bzr

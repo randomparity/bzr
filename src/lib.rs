@@ -190,7 +190,14 @@ async fn dispatch_command(
         cli::Commands::Template { action } => commands::template::execute(action, &ctx, w).await,
         cli::Commands::Query { action } => commands::query::execute(action, &ctx, w).await,
         cli::Commands::Completion { shell } => commands::completion::execute(*shell, &ctx, w).await,
-        cli::Commands::Schema { name } => commands::schema::execute(name.as_deref(), &ctx, w).await,
+        cli::Commands::Schema {
+            name,
+            commands: false,
+            for_command: None,
+        } => commands::schema::execute(name.as_deref(), &ctx, w).await,
+        cli::Commands::Schema { for_command, .. } => {
+            commands::schema::write_mapping(for_command.as_deref(), &ctx, w)
+        }
         cli::Commands::Skills { action } => commands::skills::execute(action, &ctx, w).await,
     };
     result

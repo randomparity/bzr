@@ -791,11 +791,32 @@ pub(crate) enum Commands {
     ///   bzr schema bug-create-input  # `bug create --from-json` payload
     ///   bzr schema batch-result   # the batch `bug update` envelope
     ///
+    /// To find the schemas of a command, use --for with the command in quotes,
+    /// or --commands for every command:
+    ///
+    ///   bzr schema --for "bug update"
+    ///   bzr --json schema --commands
+    ///
+    /// Each record names the `input`, `output`, `dry_run` and `progress` schemas
+    /// that the command can use, without the flags that select them. When a
+    /// command prints an array, its schema describes one element.
+    /// `bzr schema command-schemas` prints the schema of a record.
+    ///
     /// Purely local: no config, network, or auth.
     #[command(verbatim_doc_comment)]
     Schema {
         /// Schema name to print; omit to list all available schema names.
         name: Option<String>,
+
+        /// List every command with the schemas that apply to it.
+        #[arg(long, conflicts_with_all = ["name", "for_command"])]
+        commands: bool,
+
+        /// Show the schemas that apply to one command, for example "bug update".
+        ///
+        /// Quote a command of more than one word. An unknown command exits 7.
+        #[arg(long = "for", value_name = "COMMAND", conflicts_with = "name")]
+        for_command: Option<String>,
     },
 
     /// List or install bzr's bundled agent skills.

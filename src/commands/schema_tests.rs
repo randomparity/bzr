@@ -47,7 +47,7 @@ use crate::types::{
 };
 
 /// Look up a schema body by registry name.
-fn schema_for(name: &str) -> Value {
+pub(super) fn schema_for(name: &str) -> Value {
     let (_, body) = SCHEMAS
         .iter()
         .find(|(n, _)| *n == name)
@@ -108,7 +108,7 @@ fn serialized_fixture<T: serde::de::DeserializeOwned + serde::Serialize>(wire: V
     to_value(&serde_json::from_value::<T>(wire).unwrap())
 }
 
-fn schema_accepts(name: &str, value: &Value) -> bool {
+pub(super) fn schema_accepts(name: &str, value: &Value) -> bool {
     accepts(&schema_for(name), value)
 }
 
@@ -1206,7 +1206,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.17");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.18");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -2259,7 +2259,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.17","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.18","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2283,7 +2283,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.17","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.18","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2401,7 +2401,7 @@ fn printed(write: impl FnOnce(&crate::validation::fields::FieldProjection, &mut 
     envelope["data"].take()
 }
 
-fn assert_accepts(name: &str, value: &Value) {
+pub(super) fn assert_accepts(name: &str, value: &Value) {
     assert!(schema_accepts(name, value), "{name} rejected {value}");
 }
 
@@ -2428,7 +2428,7 @@ fn assert_rejects_edit(
     assert!(!schema_accepts(name, &edited), "{name} accepted {edited}");
 }
 
-fn property_names(schema: &Value) -> std::collections::BTreeSet<&str> {
+pub(super) fn property_names(schema: &Value) -> std::collections::BTreeSet<&str> {
     schema["properties"]
         .as_object()
         .unwrap()

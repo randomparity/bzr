@@ -1080,7 +1080,7 @@ for _WEB_SERVER in test public; do
       _WEB_MACHINE_OK=0
     elif ! jq -e -s --arg format "$_WEB_FORMAT" --arg base "$BZ_URL" --arg id "$BUG1" '
       (if $format == "json" then
-        if length == 1 and .[0].schema_version == "4.0.17" then .[0].data else null end
+        if length == 1 and .[0].schema_version == "4.0.18" then .[0].data else null end
        else . end) == [
         {id:"alias&value",url:($base+"/show_bug.cgi?id=alias%26value")},
         {id:$id,url:($base+"/show_bug.cgi?id="+$id)},
