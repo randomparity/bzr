@@ -122,7 +122,7 @@ if unsure.
 
 ## Project to cut tokens with `--fields`
 
-Every list/view read verb, `whoami`, `server info`/`capabilities` and
+Most list/view read verbs, `whoami`, `server info`/`capabilities` and
 `field aliases` accept `--fields <a,b,c>` / `--exclude-fields <a,b,c>`
 to trim the JSON object to the keys you actually need. Field names are the verb's
 `--json` keys (top-level only). This cuts tokens and latency on large results —
