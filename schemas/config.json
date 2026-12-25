@@ -41,7 +41,7 @@
         "auth_method": {
           "type": "string",
           "enum": ["header", "query_param"],
-          "description": "The stored authentication method. Left out when none is stored."
+          "description": "The stored authentication method. Left out when none is stored for the current URL."
         },
         "auth_method_source": {
           "type": "string",

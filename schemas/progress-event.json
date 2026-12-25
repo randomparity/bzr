@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/progress-event.json",
+  "title": "ProgressEvent",
+  "description": "One JSON line on stderr: a progress event of `--progress ndjson`, or the notice that a result under `--output ndjson` is truncated. `event` names the kind. `truncated` does not need `--progress`; the other events do. Stderr can also carry other lines, such as the error object, warnings and logs, so read only the lines that are JSON objects with an `event` key.",
+  "type": "object",
+  "oneOf": [
+    { "$ref": "#/$defs/truncated_search" },
+    { "$ref": "#/$defs/truncated_categories" },
+    { "$ref": "#/$defs/truncated_links" },
+    { "$ref": "#/$defs/page_event" },
+    { "$ref": "#/$defs/batch_event" },
+    { "$ref": "#/$defs/done_event" },
+    { "$ref": "#/$defs/error_event" }
+  ],
+  "$defs": {
+    "page": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "truncated": { "const": false },
+            "limit": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+            "offset": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+          },
+          "required": ["truncated", "offset"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "truncated": { "const": true },
+            "limit": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+            "offset": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+            "next_offset": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+          },
+          "required": ["truncated", "limit", "offset", "next_offset"],
+          "additionalProperties": false
+        }
+      ],
+      "description": "The window of one `bug my` category. The rule is the one in the `envelope` schema."
+    },
+    "truncated_search": {
+      "type": "object",
+      "description": "Notice for a search. `next_offset` is the `--offset` of the next page.",
+      "properties": {
+        "event": { "const": "truncated" },
+        "truncated": { "const": true },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+        "offset": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "next_offset": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+      },
+      "required": ["event", "truncated", "limit", "offset", "next_offset"],
+      "additionalProperties": false
+    },
+    "truncated_categories": {
+      "type": "object",
+      "description": "Notice for `bug my` with several categories. At least one category is truncated; each has its own window.",
+      "properties": {
+        "event": { "const": "truncated" },
+        "truncated": { "const": true },
+        "categories": {
+          "type": "object",
+          "properties": {
+            "assigned": { "$ref": "#/$defs/page" },
+            "created": { "$ref": "#/$defs/page" },
+            "cc": { "$ref": "#/$defs/page" }
+          },
+          "required": ["created", "cc"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["event", "truncated", "categories"],
+      "additionalProperties": false
+    },
+    "truncated_links": {
+      "type": "object",
+      "description": "Notice for `bug links`. `limit` is the maximum number of related bugs in one run.",
+      "properties": {
+        "event": { "const": "truncated" },
+        "truncated": { "const": true },
+        "limit": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["event", "truncated", "limit"],
+      "additionalProperties": false
+    },
+    "page_event": {
+      "type": "object",
+      "description": "A page of a `--paginate` run of `bug list`, `bug search` or `query run` was read. In a successful run the last page is empty.",
+      "properties": {
+        "event": { "const": "page" },
+        "n": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "Number of the page, from 1."
+        },
+        "fetched": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Bugs read so far."
+        }
+      },
+      "required": ["event", "n", "fetched"],
+      "additionalProperties": false
+    },
+    "batch_event": {
+      "type": "object",
+      "description": "One element of an array passed to `bug create --from-json` or `bug update --from-json` was tried.",
+      "properties": {
+        "event": { "const": "batch" },
+        "n": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of the element, from 1."
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Elements in the array."
+        },
+        "ok": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Bugs created so far, or bugs updated without a failure."
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Failures so far. For `bug create`, each failed follow-up step of a created bug also counts, so `ok` and `failed` can add up to more than `n`."
+        }
+      },
+      "required": ["event", "n", "total", "ok", "failed"],
+      "additionalProperties": false
+    },
+    "done_event": {
+      "type": "object",
+      "description": "A `--paginate` run of `bug list`, `bug search` or `query run`, or a `--from-json` array run, succeeded. It is the last event.",
+      "properties": {
+        "event": { "const": "done" },
+        "fetched": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Bugs read, or elements in the array."
+        }
+      },
+      "required": ["event", "fetched"],
+      "additionalProperties": false
+    },
+    "error_event": {
+      "type": "object",
+      "description": "The command failed. It is the last event; the error itself follows on stderr.",
+      "properties": {
+        "event": { "const": "error" },
+        "error_type": {
+          "type": "string",
+          "description": "The same value as `error.type` in the `error` schema."
+        },
+        "exit_code": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "description": "Exit code of the command."
+        }
+      },
+      "required": ["event", "error_type", "exit_code"],
+      "additionalProperties": false
+    }
+  }
+}

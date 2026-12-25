@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/server-info.json",
+  "title": "ServerInfo",
+  "description": "Server version and installed extensions, as `bzr server info` prints them.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "string",
+      "description": "The Bugzilla version as the server reports it."
+    },
+    "extensions": {
+      "type": "object",
+      "description": "The extensions that the server reports, keyed by name. Empty when it reports none.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": ["string", "null"],
+            "description": "Null when the server reports no version for the extension."
+          }
+        },
+        "required": ["version"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["version", "extensions"],
+  "additionalProperties": false
+}

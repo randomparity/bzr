@@ -83,3 +83,74 @@ fn truncated_metadata_event_is_automatic() {
     );
     assert_eq!(String::from_utf8(bytes).unwrap().lines().count(), 1);
 }
+
+/// Neither match has a wildcard: a new event or metadata shape does not compile until
+/// it has a name here, and this test then fails until the published schema has a branch.
+#[test]
+fn published_schema_lists_every_event() {
+    use super::ProgressEvent;
+    use crate::output::pagination::{PageMetadata, ResultMetadata};
+
+    let branch = |event: &ProgressEvent<'_>| match event {
+        ProgressEvent::Truncated { metadata } => match metadata {
+            ResultMetadata::Search(_) => "truncated_search",
+            ResultMetadata::Categories { .. } => "truncated_categories",
+            ResultMetadata::Links { .. } => "truncated_links",
+        },
+        ProgressEvent::Page { .. } => "page_event",
+        ProgressEvent::Batch { .. } => "batch_event",
+        ProgressEvent::Done { .. } => "done_event",
+        ProgressEvent::Error { .. } => "error_event",
+    };
+    let page = PageMetadata::new(true, Some(1), None);
+    let metadata = [
+        ResultMetadata::Search(page),
+        ResultMetadata::Categories {
+            truncated: true,
+            categories: std::collections::BTreeMap::new(),
+        },
+        ResultMetadata::Links {
+            truncated: true,
+            limit: 1,
+        },
+    ];
+    let mut events: Vec<_> = metadata
+        .iter()
+        .map(|metadata| ProgressEvent::Truncated { metadata })
+        .collect();
+    events.extend([
+        ProgressEvent::Page { n: 1, fetched: 0 },
+        ProgressEvent::Batch {
+            n: 1,
+            total: 1,
+            ok: 1,
+            failed: 0,
+        },
+        ProgressEvent::Done { fetched: 0 },
+        ProgressEvent::Error {
+            error_type: "api",
+            exit_code: 4,
+        },
+    ]);
+
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../../schemas/progress-event.json")).unwrap();
+    let listed: Vec<_> = schema["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["$ref"].as_str().unwrap().to_owned())
+        .collect();
+    let expected: Vec<_> = events
+        .iter()
+        .map(|event| format!("#/$defs/{}", branch(event)))
+        .collect();
+    assert_eq!(listed, expected);
+    for event in &events {
+        let value = serde_json::to_value(event).unwrap();
+        assert_eq!(
+            schema["$defs"][branch(event)]["properties"]["event"]["const"],
+            value["event"]
+        );
+    }
+}

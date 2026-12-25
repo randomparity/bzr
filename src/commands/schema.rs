@@ -60,6 +60,7 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         "bug-create-input",
         include_str!("../../schemas/bug-create-input.json"),
     ),
+    ("bug-link", include_str!("../../schemas/bug-link.json")),
     (
         "bug-tag-result",
         include_str!("../../schemas/bug-tag-result.json"),
@@ -165,6 +166,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         "product-update-input",
         include_str!("../../schemas/product-update-input.json"),
     ),
+    (
+        "progress-event",
+        include_str!("../../schemas/progress-event.json"),
+    ),
     ("query", include_str!("../../schemas/query.json")),
     ("query-list", include_str!("../../schemas/query-list.json")),
     (
@@ -178,6 +183,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
     (
         "server-capabilities",
         include_str!("../../schemas/server-capabilities.json"),
+    ),
+    (
+        "server-info",
+        include_str!("../../schemas/server-info.json"),
     ),
     (
         "skills-install-preview",
