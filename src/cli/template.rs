@@ -192,17 +192,27 @@ pub(crate) enum TemplateAction {
     /// List all saved templates.
     ///
     /// Prints each template's name and a short summary of its
-    /// stored defaults. Use `--json` for a structured listing.
+    /// stored defaults. Use `--json` for a structured listing: an
+    /// object whose keys are the template names.
+    ///
+    /// `--fields` and `--exclude-fields` select JSON keys inside each
+    /// template, such as `product`. Every template name stays in the
+    /// output, also when a template has none of the selected fields,
+    /// and `name` itself is not a field here.
     ///
     /// Examples:
     ///
     ///   bzr template list
     ///   bzr template list --json | jq -r '.data | keys[]'
+    ///   bzr template list --json --fields product,component
     ///
     /// See bzr-template-show(1) for the full parameters of one
     /// template.
     #[command(verbatim_doc_comment)]
-    List,
+    List {
+        #[command(flatten)]
+        projection: crate::cli::ProjectionArgs,
+    },
 
     /// Show the stored defaults of one saved template.
     ///
@@ -210,10 +220,14 @@ pub(crate) enum TemplateAction {
     /// stores. Useful for verifying what `bzr bug create
     /// --template <name>` will pre-fill.
     ///
+    /// `--fields` and `--exclude-fields` select the JSON keys to
+    /// print: `name` and the stored fields.
+    ///
     /// Examples:
     ///
     ///   bzr template show security-bug
     ///   bzr template show security-bug --json
+    ///   bzr template show security-bug --json --exclude-fields description
     ///
     /// See bzr-template-list(1) for the inventory and
     /// bzr-bug-create(1) to apply a template.
@@ -221,6 +235,8 @@ pub(crate) enum TemplateAction {
     Show {
         /// Template name
         name: String,
+        #[command(flatten)]
+        projection: crate::cli::ProjectionArgs,
     },
 
     /// Delete a saved template.

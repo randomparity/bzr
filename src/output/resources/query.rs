@@ -3,9 +3,11 @@ use std::io::Write;
 
 use crate::types::output::OutputFormat;
 use crate::types::query::{QueryKind, SavedQuery};
+use crate::validation::fields::FieldProjection;
 
 use crate::output::formatting::{
-    escape_terminal_controls, write_field, write_formatted, write_list_field, write_optional_field,
+    escape_terminal_controls, write_entries_projected, write_field, write_formatted_projected,
+    write_list_field, write_optional_field,
 };
 
 fn kind_label(kind: QueryKind) -> &'static str {
@@ -67,9 +69,10 @@ pub fn write_query_saved<W: Write + ?Sized>(
 pub fn write_query_list<W: Write + ?Sized, S: ::std::hash::BuildHasher>(
     queries: &HashMap<String, SavedQuery, S>,
     format: OutputFormat,
+    projection: &FieldProjection,
     out: &mut W,
 ) {
-    write_formatted(queries, format, out, |queries, out| {
+    write_entries_projected(queries, format, projection, out, |queries, out| {
         if queries.is_empty() {
             let _ = writeln!(out, "No saved queries configured.");
             return;
@@ -91,6 +94,7 @@ pub fn write_query_detail<W: Write + ?Sized>(
     name: &str,
     query: &SavedQuery,
     format: OutputFormat,
+    projection: &FieldProjection,
     out: &mut W,
 ) {
     #[derive(serde::Serialize)]
@@ -101,7 +105,7 @@ pub fn write_query_detail<W: Write + ?Sized>(
     }
 
     let view = QueryView { name, query };
-    write_formatted(&view, format, out, |view, out| {
+    write_formatted_projected(&view, format, projection, out, |view, out| {
         write_field(out, "Name", view.name);
         write_field(out, "Kind", kind_label(view.query.kind()));
         write_optional_field(out, "Source URL", view.query.source_url.as_deref());

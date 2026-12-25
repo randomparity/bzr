@@ -241,6 +241,8 @@ Operate on bugs.
     `--tls-pin-now --dry-run` is pending capture only. Real capture requires confirmation,
     refuses `--no-input`, and probes only the proposed HTTPS origin before guarded persistence.
 - `bzr config show`
+  - `--fields`/`--exclude-fields` select `config_file`, `default_server` or `servers`; the
+    server map is kept or dropped whole. Credentials stay masked.
 - `bzr config set-default my-bz`
 - `bzr config set-keyring my-bz [--api-key-env <ENV> | --api-key-stdin]`
   / `bzr config unset-keyring my-bz`
@@ -317,6 +319,8 @@ Operate on bugs.
 - `bzr template update fedora-kernel --component drm --cc triage@example.com`
   - Merge fields in place; `--clear <field>` unsets a stored field.
 - `bzr template list` / `bzr template show <name>` / `bzr template delete <name>`
+  - `list` and `show` take `--fields`/`--exclude-fields`. In `list` they select keys inside each
+    template: every name stays, and `name` is a field only in `show`.
 - Apply at create: `bzr bug create --template fedora-kernel --summary "..."`
 
 ## query
@@ -328,6 +332,9 @@ Operate on bugs.
     `--limit`, `--fields`, dates, and sort order.
 - `bzr query run my-open [--json]`
 - `bzr query list` / `bzr query show <name>` / `bzr query delete <name>`
+  - `list` and `show` take `--fields`/`--exclude-fields`, with the same rule as `template`. They
+    select keys of the saved query (`kind`, `product`, ...), not bug fields; its stored keys
+    `fields` and `exclude_fields` hold those.
 
 ## completion
 - `bzr completion <bash|zsh|fish|powershell|elvish>`   # prints a completion script (local, no network)

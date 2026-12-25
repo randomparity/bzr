@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used)]
+
 use crate::types::template::BugTemplate;
 
 fn full_template() -> BugTemplate {
@@ -89,4 +91,11 @@ fn clear_field_resets_supported_names_and_aliases() {
 
     assert!(template.is_empty());
     assert!(!template.clear_field("bogus"));
+}
+
+#[test]
+fn template_fields_match_serialized_keys() {
+    let value = serde_json::to_value(full_template()).unwrap();
+    let serialized: Vec<_> = value.as_object().unwrap().keys().collect();
+    assert_eq!(serialized, crate::types::template::TEMPLATE_FIELDS);
 }

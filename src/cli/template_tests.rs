@@ -156,14 +156,14 @@ fn parse_template_update_requires_name() {
 fn parse_template_list() {
     assert!(matches!(
         template_action(&["bzr", "template", "list"]),
-        TemplateAction::List
+        TemplateAction::List { .. }
     ));
 }
 
 #[test]
 fn parse_template_show_binds_name() {
     match template_action(&["bzr", "template", "show", "sec"]) {
-        TemplateAction::Show { name } => assert_eq!(name, "sec"),
+        TemplateAction::Show { name, .. } => assert_eq!(name, "sec"),
         _ => panic!("expected Show"),
     }
 }

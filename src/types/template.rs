@@ -40,6 +40,28 @@ pub struct BugTemplate {
     pub flags: Vec<String>,
 }
 
+/// Serde JSON keys of [`BugTemplate`], for `--fields` / `--exclude-fields`
+/// validation on `template list` and `template show`.
+pub const TEMPLATE_FIELDS: &[&str] = &[
+    "product",
+    "component",
+    "version",
+    "priority",
+    "severity",
+    "assignee",
+    "op_sys",
+    "rep_platform",
+    "description",
+    "url",
+    "whiteboard",
+    "target_milestone",
+    "deadline",
+    "cc",
+    "keywords",
+    "groups",
+    "flags",
+];
+
 const CLEARABLE_FIELDS: &[&str] = &[
     "product",
     "component",

@@ -51,3 +51,7 @@ pub(crate) fn delete<T>(
 pub(crate) fn missing(kind: &str, name: &str) -> BzrError {
     BzrError::config(format!("{kind} '{name}' not found"))
 }
+
+#[cfg(test)]
+#[path = "saved_tests.rs"]
+mod tests;

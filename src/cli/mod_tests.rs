@@ -1523,7 +1523,7 @@ fn parse_config_show() {
     assert!(matches!(
         cli.command,
         Commands::Config {
-            action: ConfigAction::Show
+            action: ConfigAction::Show { .. }
         }
     ));
 }
@@ -1973,7 +1973,7 @@ fn parse_query_list() {
     assert!(matches!(
         cli.command,
         Commands::Query {
-            action: QueryAction::List
+            action: QueryAction::List { .. }
         }
     ));
 }
@@ -1983,7 +1983,7 @@ fn parse_query_show() {
     let cli = Cli::try_parse_from(["bzr", "query", "show", "firefox-new"]).unwrap();
     match cli.command {
         Commands::Query {
-            action: QueryAction::Show(super::ShowArgs { name }),
+            action: QueryAction::Show(super::ShowArgs { name, .. }),
         } => {
             assert_eq!(name, "firefox-new");
         }

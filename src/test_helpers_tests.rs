@@ -216,7 +216,13 @@ async fn run_config_action_json_at_reports_the_given_path() {
     let (_tmp, config_path) = setup_empty_isolated_env();
     seed_inline_server_at(&config_path, "alpha", "https://alpha.example", "key-a").await;
 
-    let data = run_config_action_json_at(&config_path, crate::cli::ConfigAction::Show).await;
+    let data = run_config_action_json_at(
+        &config_path,
+        crate::cli::ConfigAction::Show {
+            projection: crate::cli::ProjectionArgs::default(),
+        },
+    )
+    .await;
 
     assert_eq!(
         data.get("config_file").and_then(serde_json::Value::as_str),

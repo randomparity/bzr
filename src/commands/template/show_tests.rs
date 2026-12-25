@@ -12,6 +12,7 @@ async fn template_show_unknown_errors() {
     let err = crate::commands::template::execute(
         &TemplateAction::Show {
             name: "missing".into(),
+            projection: crate::cli::ProjectionArgs::default(),
         },
         &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
             .with_config_path_override(Some(config_path.clone())),

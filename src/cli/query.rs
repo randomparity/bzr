@@ -80,6 +80,8 @@ pub(crate) struct SaveArgs {
 pub(crate) struct ShowArgs {
     /// Query name
     pub name: String,
+    #[command(flatten)]
+    pub projection: crate::cli::ProjectionArgs,
 }
 
 /// Arguments for `query delete`.
@@ -242,16 +244,27 @@ pub(crate) enum QueryAction {
     ///
     /// Prints each query's name, kind (filter / search / url), and a
     /// short summary of its parameters. Use `--json` for a structured
-    /// listing.
+    /// listing: an object whose keys are the query names.
+    ///
+    /// `--fields` and `--exclude-fields` select JSON keys inside each
+    /// saved query, such as `kind` or `product`. Every query name stays
+    /// in the output, also when a query has none of the selected fields,
+    /// and `name` itself is not a field here. They do not select bug
+    /// fields: a saved query stores that choice under its own keys
+    /// `fields` and `exclude_fields`, and `bzr query run` applies it.
     ///
     /// Examples:
     ///
     ///   bzr query list
     ///   bzr query list --json | jq -r '.data | keys[]'
+    ///   bzr query list --json --fields kind,product
     ///
     /// See bzr-query-show(1) for the full parameters of one query.
     #[command(verbatim_doc_comment)]
-    List,
+    List {
+        #[command(flatten)]
+        projection: crate::cli::ProjectionArgs,
+    },
 
     /// Show the parameters of one saved query.
     ///
@@ -259,10 +272,17 @@ pub(crate) enum QueryAction {
     /// any raw URL pass-through values. Useful for verifying what
     /// `bzr query run <name>` will execute.
     ///
+    /// `--fields` and `--exclude-fields` select the JSON keys to
+    /// print: `name`, `kind` and the stored parameters. They do not
+    /// select bug fields: the saved query stores that choice under its
+    /// own keys `fields` and `exclude_fields`, and `bzr query run`
+    /// applies it.
+    ///
     /// Examples:
     ///
     ///   bzr query show firefox-new
     ///   bzr query show firefox-new --json
+    ///   bzr query show firefox-new --json --fields kind,fields,exclude_fields
     ///
     /// See bzr-query-run(1) to execute and bzr-query-list(1) for
     /// the inventory.

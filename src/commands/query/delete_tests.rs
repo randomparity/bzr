@@ -98,6 +98,7 @@ async fn query_delete_removes_saved_query() {
 
     let show_action = QueryAction::Show(ShowArgs {
         name: "delete-me".into(),
+        projection: crate::cli::ProjectionArgs::default(),
     });
     let err = crate::commands::query::execute(
         &show_action,

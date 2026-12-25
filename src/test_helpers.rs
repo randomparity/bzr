@@ -378,6 +378,28 @@ pub(crate) async fn run_config_action_json_at(
     json_envelope_data(io.out_str())
 }
 
+/// Parse `args` as a `bzr` command line and dispatch it against an explicit
+/// config path (ADR-0002). Returns stdout, stderr and the exit code.
+///
+/// # Panics
+///
+/// Panics if `args` is not a valid command line.
+#[cfg(test)]
+#[expect(clippy::unwrap_used)]
+pub(crate) async fn run_cli_at(
+    config_path: &std::path::Path,
+    format: crate::types::output::OutputFormat,
+    args: &[&str],
+) -> (String, String, i32) {
+    let path = config_path.to_str().unwrap();
+    let args = [&["bzr", "--config", path], args].concat();
+    let cli = <crate::cli::Cli as clap::Parser>::try_parse_from(args).unwrap();
+    let mut io = CapturedIo::new();
+    let result = dispatch(&cli, format, &mut io.writers()).await;
+    let exit = result.map_or_else(|e| e.exit_code(), |()| 0);
+    (io.out_str().to_string(), io.err_str().to_string(), exit)
+}
+
 /// Seed a keyring-backed secret for `server` against an explicit config path
 /// (ADR-0002), storing it under the caller-supplied keychain `service`.
 ///

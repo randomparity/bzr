@@ -296,14 +296,23 @@ pub(crate) enum ConfigAction {
     /// default server, and which credential channel each server
     /// uses.
     ///
+    /// `--fields` and `--exclude-fields` select top-level JSON keys
+    /// only: `config_file`, `default_server` and `servers`. The map
+    /// of servers is kept or dropped whole; a key inside a server,
+    /// such as `url`, cannot be selected.
+    ///
     /// Examples:
     ///
     ///   bzr config show
     ///   bzr config show --json | jq -r '.data.servers[] | .url'
+    ///   bzr config show --json --fields config_file,default_server
     ///
     /// See bzr-config-set-server(1) to add or modify entries.
     #[command(verbatim_doc_comment)]
-    Show,
+    Show {
+        #[command(flatten)]
+        projection: crate::cli::ProjectionArgs,
+    },
 
     /// Store an API key for a server in the OS keychain.
     ///

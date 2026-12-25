@@ -215,7 +215,10 @@ async fn run_action_output(
 
 async fn show_query_json(name: &str, config_path: &Path) -> serde_json::Value {
     let output = run_action_output(
-        &QueryAction::Show(ShowArgs { name: name.into() }),
+        &QueryAction::Show(ShowArgs {
+            name: name.into(),
+            projection: crate::cli::ProjectionArgs::default(),
+        }),
         OutputFormat::Json,
         config_path,
     )
@@ -313,7 +316,14 @@ async fn query_update_search_reports_effective_search_kind() {
     let shown = show_query_json("q", &config_path).await;
     assert_eq!(shown["kind"], "search");
 
-    let listed = run_action_output(&QueryAction::List, OutputFormat::Table, &config_path).await;
+    let listed = run_action_output(
+        &QueryAction::List {
+            projection: crate::cli::ProjectionArgs::default(),
+        },
+        OutputFormat::Table,
+        &config_path,
+    )
+    .await;
     assert!(
         listed.contains("q (kind=search"),
         "expected query list to report search kind, got: {listed:?}"
@@ -345,7 +355,14 @@ async fn query_update_clear_search_reports_effective_list_kind() {
     let shown = show_query_json("q", &config_path).await;
     assert_eq!(shown["kind"], "list");
 
-    let listed = run_action_output(&QueryAction::List, OutputFormat::Table, &config_path).await;
+    let listed = run_action_output(
+        &QueryAction::List {
+            projection: crate::cli::ProjectionArgs::default(),
+        },
+        OutputFormat::Table,
+        &config_path,
+    )
+    .await;
     assert!(
         listed.contains("q (kind=list"),
         "expected query list to report list kind, got: {listed:?}"

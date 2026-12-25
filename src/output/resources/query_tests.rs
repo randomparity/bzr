@@ -7,7 +7,7 @@ use crate::types::{OutputFormat, SavedQuery};
 
 fn capture_detail(name: &str, query: &SavedQuery, format: OutputFormat) -> String {
     let mut buf = Vec::new();
-    write_query_detail(name, query, format, &mut buf);
+    write_query_detail(name, query, format, &FieldProjection::none(), &mut buf);
     String::from_utf8(buf).unwrap()
 }
 
@@ -364,7 +364,12 @@ fn query_writers_table_escape_terminal_controls() {
     let mut queries = HashMap::new();
     queries.insert(PROBE.to_string(), hostile_query());
     let mut buf = Vec::new();
-    write_query_list(&queries, OutputFormat::Table, &mut buf);
+    write_query_list(
+        &queries,
+        OutputFormat::Table,
+        &FieldProjection::none(),
+        &mut buf,
+    );
     assert_escaped(&String::from_utf8(buf).unwrap(), "write_query_list");
 
     assert_escaped(

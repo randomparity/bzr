@@ -27,7 +27,9 @@ fn save_action(name: &str) -> TemplateAction {
 async fn template_list_empty() {
     let (_mock, _tmp, config_path) = setup_isolated_env().await;
 
-    let action = TemplateAction::List;
+    let action = TemplateAction::List {
+        projection: crate::cli::ProjectionArgs::default(),
+    };
     let mut __io_a3 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::template::execute(
         &action,
@@ -56,7 +58,9 @@ async fn template_list_renders_saved_template() {
 
     let mut io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::template::execute(
-        &TemplateAction::List,
+        &TemplateAction::List {
+            projection: crate::cli::ProjectionArgs::default(),
+        },
         &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
             .with_config_path_override(Some(config_path.clone())),
         &mut io.writers(),
@@ -96,7 +100,9 @@ async fn template_list_table_sorts_entries_by_name() {
     let mut __io8 = crate::test_helpers::CapturedIo::new();
 
     let result = crate::commands::template::execute(
-        &TemplateAction::List,
+        &TemplateAction::List {
+            projection: crate::cli::ProjectionArgs::default(),
+        },
         &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Table, None)
             .with_config_path_override(Some(config_path.clone())),
         &mut __io8.writers(),

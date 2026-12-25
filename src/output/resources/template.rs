@@ -3,9 +3,11 @@ use std::io::Write;
 
 use crate::types::output::OutputFormat;
 use crate::types::template::BugTemplate;
+use crate::validation::fields::FieldProjection;
 
 use crate::output::formatting::{
-    escape_terminal_controls, write_field, write_formatted, write_list_field, write_optional_field,
+    escape_terminal_controls, write_entries_projected, write_field, write_formatted_projected,
+    write_list_field, write_optional_field,
 };
 
 fn template_saved_message(name: &str, verb: &str) -> String {
@@ -54,9 +56,10 @@ pub fn write_template_saved<W: Write + ?Sized>(
 pub fn write_template_list<W: Write + ?Sized, S: ::std::hash::BuildHasher>(
     templates: &HashMap<String, BugTemplate, S>,
     format: OutputFormat,
+    projection: &FieldProjection,
     out: &mut W,
 ) {
-    write_formatted(templates, format, out, |templates, out| {
+    write_entries_projected(templates, format, projection, out, |templates, out| {
         if templates.is_empty() {
             let _ = writeln!(out, "No templates configured.");
             return;
@@ -80,6 +83,7 @@ pub fn write_template_detail<W: Write + ?Sized>(
     name: &str,
     template: &BugTemplate,
     format: OutputFormat,
+    projection: &FieldProjection,
     out: &mut W,
 ) {
     #[derive(serde::Serialize)]
@@ -90,7 +94,7 @@ pub fn write_template_detail<W: Write + ?Sized>(
     }
 
     let view = TemplateView { name, template };
-    write_formatted(&view, format, out, |view, out| {
+    write_formatted_projected(&view, format, projection, out, |view, out| {
         write_field(out, "Name", view.name);
         write_optional_field(out, "Product", view.template.product.as_deref());
         write_optional_field(out, "Component", view.template.component.as_deref());

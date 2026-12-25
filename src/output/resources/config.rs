@@ -6,11 +6,12 @@ use crate::config::{
     CredentialSource, KeyringAccount, AUTH_METHOD_SOURCE_DETECTED, AUTH_METHOD_SOURCE_PINNED,
 };
 use crate::output::formatting::{
-    escape_terminal_controls, write_field, write_formatted, write_optional_field,
+    escape_terminal_controls, write_field, write_formatted_projected, write_optional_field,
 };
 use crate::output::result_types::{ActionKind, ResourceKind};
 use crate::types::output::OutputFormat;
 use crate::types::transport::AuthMethod;
+use crate::validation::fields::FieldProjection;
 
 const CREDENTIAL_MASK: &str = "***";
 
@@ -158,6 +159,10 @@ pub struct ConfigView {
     pub servers: std::collections::BTreeMap<String, ServerDisplayInfo>,
 }
 
+/// Serde JSON keys of [`ConfigView`], for `--fields` / `--exclude-fields`
+/// validation on `config show`.
+pub const CONFIG_FIELDS: &[&str] = &["config_file", "default_server", "servers"];
+
 impl ConfigView {
     pub fn from_config(config: &crate::config::Config, path: &std::path::Path) -> Self {
         let servers = config
@@ -207,8 +212,13 @@ fn write_server(out: &mut (impl Write + ?Sized), name: &str, s: &ServerDisplayIn
     }
 }
 
-pub fn write_config<W: Write + ?Sized>(view: &ConfigView, format: OutputFormat, out: &mut W) {
-    write_formatted(view, format, out, |v, out| {
+pub fn write_config<W: Write + ?Sized>(
+    view: &ConfigView,
+    format: OutputFormat,
+    projection: &FieldProjection,
+    out: &mut W,
+) {
+    write_formatted_projected(view, format, projection, out, |v, out| {
         let _ = writeln!(
             out,
             "Config file: {}\n",

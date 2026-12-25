@@ -163,6 +163,7 @@ async fn query_save_and_show() {
 
     let action = QueryAction::Show(ShowArgs {
         name: "test-q".into(),
+        projection: crate::cli::ProjectionArgs::default(),
     });
     let mut __io_a2 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
@@ -231,6 +232,7 @@ async fn query_save_persists_every_field() {
 
     let action = QueryAction::Show(ShowArgs {
         name: "comprehensive".into(),
+        projection: crate::cli::ProjectionArgs::default(),
     });
     let mut __io_a3 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
@@ -273,6 +275,7 @@ async fn query_save_search_kind() {
 
     let action = QueryAction::Show(ShowArgs {
         name: "crashes".into(),
+        projection: crate::cli::ProjectionArgs::default(),
     });
     let mut __io_a5 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
