@@ -2630,6 +2630,10 @@ A server URL can contain a user name or password for HTTP Basic authentication, 
 `import-bugzillarc` refuse to save such a URL (exit 7). `set-server --tls-pin-clear` saves no URL
 and does not check it.
 
+Write `/`, `?` and `#` in a user name or password as `%2F`, `%3F` and `%23`. As plain characters
+they end the host part of the URL, so bzr can read such a URL as one without a login, and then
+saves and prints all of it.
+
 `--server-url` accepts a login for one invocation. A login that is already in the config file keeps
 working. bzr sends both to the server, but leaves them out of all output, including logs. When bzr
 cannot tell where a login ends, because the URL does not parse or has no host, it hides all
