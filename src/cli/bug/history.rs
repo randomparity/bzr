@@ -19,8 +19,9 @@ have no `bug_id`.
 both, the changes are filtered first. On a multi-ID call
 `bug_id` is kept even when `--fields` or `--exclude-fields`
 would drop it; a note goes to stderr when that happens. With
-one ID, naming `bug_id` is accepted but has no effect,
-because the record has no such key.
+one ID the record has no `bug_id`, so `--fields bug_id` alone
+prints empty objects and `--exclude-fields bug_id` changes
+nothing.
 
 `--permissive` (multi-ID only) reports missing or
 inaccessible bugs as one line each on stderr plus a count,
