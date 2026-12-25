@@ -29,6 +29,8 @@ bzr query show <NAME>     [--fields <F>] [--exclude-fields <F>]
 - Table output prints the existing warning once and is otherwise unchanged.
 - `servers` is kept or dropped whole. The help of `config show` says that names inside it cannot be
   selected.
+- The help of both lists, the CLI guide and the skill recipe say that there the flags select keys
+  inside each entry, that the names always stay, and that `name` is not selectable.
 - A saved query has stored keys named `fields` and `exclude_fields`: what `query run` selects from
   bugs. The new flags select keys of the saved query itself. The help of both query commands says so.
 
@@ -76,5 +78,6 @@ view, so it cannot print a masked value.
 Unit tests cover, for the five commands: JSON, NDJSON, the table warning, an unknown field, an empty
 selection and exact default bytes. They also cover empty lists, entries without the selected fields,
 entries named `product` and `name`, the stored `fields` key of a query, and masked credentials under
-a selection. Functional phases 01, 13 and 14 repeat the main cases with a config that has no
-credentials, and check masking with one that has.
+a selection. The rejected selections run against a malformed config file, and expect exit 7. Functional
+phases 01, 13 and 14 repeat the main cases with a config that has no credentials, and check masking
+with one that has.
