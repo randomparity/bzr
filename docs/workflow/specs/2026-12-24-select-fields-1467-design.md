@@ -32,7 +32,8 @@ bzr field aliases        [--fields <F>] [--exclude-fields <F>]
 ## Components
 
 - `src/cli/`: the shared `ProjectionArgs` on the four variants, which become struct variants, and
-  help text. Patterns in `src/lib.rs` and `src/error/recovery.rs` follow.
+  help text. The exit-code lists in the help of `whoami` and the `server` commands gain 7. Patterns
+  in `src/lib.rs` and `src/error/recovery.rs` follow.
 - Key lists, each beside its serialized type, with a test against the serialized keys:
   `WHOAMI_FIELDS` in `src/types/user.rs` (the identity is flattened, so the test serializes
   `WhoamiOutput`), `SERVER_CAPABILITIES_FIELDS` in `src/types/capabilities.rs`,
