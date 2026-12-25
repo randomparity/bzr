@@ -65,6 +65,12 @@ if assert_success && assert_json_valid &&
     assert_schema_list_contains "skills-install-preview" &&
     assert_schema_list_contains "skills-install-result" &&
     assert_schema_list_contains "bug-tag-result" &&
+    assert_schema_list_contains "config" &&
+    assert_schema_list_contains "field-alias" &&
+    assert_schema_list_contains "query" &&
+    assert_schema_list_contains "query-list" &&
+    assert_schema_list_contains "template" &&
+    assert_schema_list_contains "template-list" &&
     assert_schema_list_contains "error"; then test_pass; fi
 
 test_begin "schema-bug-valid-draft-2020-12-schema" "schema bug (valid draft 2020-12 schema)"
@@ -311,3 +317,127 @@ _check_typed_mutation_schemas() {
 test_begin "schema-typed-mutation-results" "typed result schemas require markers"
 if _check_typed_mutation_schemas; then test_pass; fi
 unset -f _check_typed_mutation_schemas
+
+# ── Local read schemas (issue #1469), without a server or credentials ──
+# The harness has no JSON Schema validator, so this covers the keywords that
+# these six documents use and fails on any other one.
+_LOCAL_SCHEMA_CHECK='
+def valid($schema; $root):
+    . as $value
+    | ($schema | keys - ["$defs", "$id", "$ref", "$schema", "additionalProperties", "allOf",
+        "const", "description", "enum", "if", "items", "maxItems", "minItems", "minimum",
+        "properties", "required", "then", "title", "type"]) as $other
+    | if $other != [] then error("unsupported keyword: \($other)") else . end
+    | (if $schema | has("$ref")
+        then valid($root["$defs"][$schema["$ref"] | ltrimstr("#/$defs/")]; $root) else true end)
+    and ($schema.type // null | . == null or
+        ([.] | flatten | index($value | type | if . == "number" then "integer" else . end)) != null)
+    and (($schema | has("const") | not) or $schema.const == $value)
+    and ($schema.enum == null or ($schema.enum | index([$value])) != null)
+    and all($schema.allOf[]?; . as $member | $value | valid($member; $root))
+    and (if $schema.if and valid($schema.if; $root) then valid($schema.then; $root) else true end)
+    and (type != "number" or . >= ($schema.minimum // .))
+    and (type != "array" or (length >= ($schema.minItems // 0)
+        and length <= ($schema.maxItems // length)
+        and all(.[]; valid($schema.items // {}; $root))))
+    and (type != "object" or (($schema.required // []) - keys == []
+        and all(to_entries[]; .key as $key
+            | (if $schema.properties // {} | has($key) then $schema.properties[$key]
+                else $schema.additionalProperties end) as $rule
+            | if $rule == false then false
+              elif $rule == null or $rule == true then true
+              else .value | valid($rule; $root) end)));
+$schema[0] as $root
+'
+
+# _check_local_read <schema> <jq edit that must be rejected> <bzr args...>
+# `field-alias` describes one element of the printed array.
+_check_local_read() {
+    local schema="$1" edit="$2"
+    local file="$FUNC_CONFIG_DIR/local-read-schema.json" records='.'
+    shift 2
+    if [[ "$schema" == field-alias ]]; then records='.[]'; fi
+    run_bzr_raw schema "$schema"
+    assert_success || return 1
+    cp "$BZR_STDOUT" "$file"
+    run_bzr_raw --json "$@"
+    assert_success || return 1
+    if ! jq -e --slurpfile schema "$file" \
+        "$_LOCAL_SCHEMA_CHECK | all($records; valid(\$root; \$root))" "$BZR_STDOUT" >/dev/null; then
+        test_fail "output of '$*' does not match schema $schema"
+        return 1
+    fi
+    if ! jq -e --slurpfile schema "$file" \
+        "$_LOCAL_SCHEMA_CHECK | $edit | any($records; valid(\$root; \$root) | not)" \
+        "$BZR_STDOUT" >/dev/null; then
+        test_fail "schema $schema accepts '$*' after the edit $edit"
+        return 1
+    fi
+}
+
+_LOCAL_READ_CONFIG="$FUNC_CONFIG_DIR/local-read-schemas.toml"
+cat >"$_LOCAL_READ_CONFIG" <<'TOML'
+default_server = "plain"
+[servers.plain]
+url = "https://plain.example"
+[servers.stored]
+url = "https://stored.example"
+email = "user@example.com"
+api_key = "local-read-stored-key"
+auth_method = "header"
+auth_method_source = "pinned"
+tls_insecure = true
+[servers.token]
+url = "https://token.example"
+token = "local-read-stored-token"
+[servers.command]
+url = "https://command.example"
+api_key_command = ["pass", "show", "bugzilla"]
+[servers.keyring]
+url = "https://keyring.example"
+api_key_keyring = {}
+[templates.product]
+[templates.full]
+product = "Fedora"
+deadline = "someday"
+cc = ["a@example.com"]
+flags = ["review?"]
+[queries.product]
+[queries.full]
+product = ["Fedora"]
+quicksearch = "crash"
+limit = 10
+fields = "id,summary"
+raw_params = [["f1", "bug_id"]]
+last_change_time = "someday"
+TOML
+
+_check_local_reads() {
+    local none="$FUNC_CONFIG_DIR/local-read-schemas-none.toml" key='.servers.stored.api_key'
+    _check_local_read config "$key = \"local-read-stored-key\"" \
+        --config "$_LOCAL_READ_CONFIG" config show &&
+        assert_stdout_not_contains "local-read-stored" &&
+        assert_json "$key" '***' &&
+        _check_local_read config '.servers.token.extra = 1' \
+            --config "$_LOCAL_READ_CONFIG" config show &&
+        _check_local_read config 'del(.default_server)' --config "$none" config show &&
+        _check_local_read field-alias '.[0].alias = 1' --config "$none" field aliases &&
+        _check_local_read template-list '.full.cc = []' \
+            --config "$_LOCAL_READ_CONFIG" template list &&
+        _check_local_read template-list '.x = []' --config "$none" template list &&
+        _check_local_read template 'del(.name)' \
+            --config "$_LOCAL_READ_CONFIG" template show full &&
+        _check_local_read template '.kind = "list"' \
+            --config "$_LOCAL_READ_CONFIG" template show product &&
+        _check_local_read query-list 'del(.product.kind)' \
+            --config "$_LOCAL_READ_CONFIG" query list &&
+        _check_local_read query-list '.x = {}' --config "$none" query list &&
+        _check_local_read query '.raw_params[0] += ["x"]' \
+            --config "$_LOCAL_READ_CONFIG" query show full &&
+        _check_local_read query '.kind = "filter"' \
+            --config "$_LOCAL_READ_CONFIG" query show product
+}
+test_begin "credentialless-local-read-schemas" "local read output matches its published schemas"
+if _check_local_reads; then test_pass; fi
+unset -f _check_local_reads _check_local_read
+unset _LOCAL_SCHEMA_CHECK _LOCAL_READ_CONFIG
