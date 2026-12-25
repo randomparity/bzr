@@ -29,8 +29,7 @@ The other rules of ADR 0010 apply unchanged.
   without the selected fields still has its line.
 - With the same flags, `show` can print a record without `name`, and a list cannot. The accepted
   field names of a list are those of `show` without `name`.
-- A later command that prints a map keyed by user-chosen names follows rules 1 and 2.
-  `config show` does not: its map of servers is a nested value, kept or dropped whole.
+- `config show` is not such a list: its map of servers is a nested value, kept or dropped whole.
 
 ## Considered & rejected
 
