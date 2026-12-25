@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/template-list.json",
+  "title": "TemplateList",
+  "description": "The saved templates as `bzr template list` prints them: one object keyed by template name, empty when none is saved. An entry has the keys of the `template` schema without `name`. Keys without a stored value are left out.",
+  "type": "object",
+  "additionalProperties": {
+    "type": "object",
+    "properties": {
+      "product": { "type": "string" },
+      "component": { "type": "string" },
+      "version": { "type": "string" },
+      "priority": { "type": "string" },
+      "severity": { "type": "string" },
+      "assignee": { "type": "string" },
+      "op_sys": { "type": "string" },
+      "rep_platform": { "type": "string" },
+      "description": { "type": "string" },
+      "url": { "type": "string" },
+      "whiteboard": { "type": "string" },
+      "target_milestone": { "type": "string" },
+      "deadline": {
+        "type": "string",
+        "description": "As stored. A hand-edited config file can hold text that is not a date."
+      },
+      "cc": { "$ref": "#/$defs/strings" },
+      "keywords": { "$ref": "#/$defs/strings" },
+      "groups": { "$ref": "#/$defs/strings" },
+      "flags": { "$ref": "#/$defs/strings" }
+    },
+    "additionalProperties": false
+  },
+  "$defs": {
+    "strings": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string" },
+      "description": "Left out when empty."
+    }
+  }
+}

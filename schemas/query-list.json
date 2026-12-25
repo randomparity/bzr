@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/query-list.json",
+  "title": "QueryList",
+  "description": "The saved queries as `bzr query list` prints them: one object keyed by query name, empty when none is saved. An entry has the keys of the `query` schema without `name`. Keys without a stored value are left out.",
+  "type": "object",
+  "additionalProperties": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": ["list", "search", "url"],
+        "description": "Computed from the stored keys: `url` with `source_url` or `raw_params`, otherwise `search` with `quicksearch`, otherwise `list`."
+      },
+      "product": { "$ref": "#/$defs/strings" },
+      "component": { "$ref": "#/$defs/strings" },
+      "status": { "$ref": "#/$defs/strings" },
+      "assignee": { "$ref": "#/$defs/strings" },
+      "creator": { "$ref": "#/$defs/strings" },
+      "priority": { "$ref": "#/$defs/strings" },
+      "severity": { "$ref": "#/$defs/strings" },
+      "quicksearch": { "type": "string" },
+      "limit": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "fields": {
+        "type": "string",
+        "description": "Comma-separated bug fields that `bzr query run` selects."
+      },
+      "exclude_fields": {
+        "type": "string",
+        "description": "Comma-separated bug fields that `bzr query run` leaves out."
+      },
+      "source_url": {
+        "type": "string",
+        "description": "The Bugzilla URL that the query was made from."
+      },
+      "server": {
+        "type": "string",
+        "description": "Name of the server that the query belongs to."
+      },
+      "raw_params": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "string" }
+        },
+        "description": "Query parameters without a key of their own, as pairs of name and value. Left out when empty."
+      },
+      "creation_time": {
+        "type": "string",
+        "description": "As stored. A hand-edited config file can hold text that is not a date."
+      },
+      "last_change_time": {
+        "type": "string",
+        "description": "As stored. A hand-edited config file can hold text that is not a date."
+      },
+      "whiteboard": { "$ref": "#/$defs/strings" },
+      "target_milestone": { "$ref": "#/$defs/strings" },
+      "version": { "$ref": "#/$defs/strings" },
+      "op_sys": { "$ref": "#/$defs/strings" },
+      "platform": { "$ref": "#/$defs/strings" },
+      "resolution": { "$ref": "#/$defs/strings" },
+      "qa_contact": { "$ref": "#/$defs/strings" },
+      "url": { "$ref": "#/$defs/strings" },
+      "tags": { "$ref": "#/$defs/strings" },
+      "order": { "type": "string" }
+    },
+    "required": ["kind"],
+    "additionalProperties": false
+  },
+  "$defs": {
+    "strings": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string" },
+      "description": "Left out when empty."
+    }
+  }
+}

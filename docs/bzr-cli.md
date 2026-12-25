@@ -889,11 +889,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.15` envelope contains a closed result object:
+Under `--json`, the usual `4.0.16` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.15",
+  "schema_version": "4.0.16",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -2092,6 +2092,8 @@ bzr --output ndjson field aliases --fields alias
 | `--fields <F>` | No | Comma-separated JSON keys to keep (`--json`/`ndjson` only). See [Field Projection](#field-projection---fields----exclude-fields). |
 | `--exclude-fields <F>` | No | Comma-separated JSON keys to drop (`--json`/`ndjson` only). |
 
+Schema: `bzr schema field-alias` (one element of the array).
+
 ---
 
 ## `bzr user` -- User Operations
@@ -2793,6 +2795,8 @@ bzr --json config show --fields config_file,default_server
 The `servers` map is kept or dropped whole; keys inside a server, such as `url`, cannot be
 selected. A selection does not change the masking of credentials.
 
+Schema: `bzr schema config`.
+
 ### `bzr config set-keyring <server> [--service NAME] [--account NAME]`
 
 Store an API key for a previously-configured server in the OS keychain
@@ -3038,6 +3042,8 @@ The flags select keys inside each template. Every template name stays in the out
 Without these flags, JSON output includes every stored template field, including
 the create metadata fields. Unset fields are omitted from the saved config and from JSON values.
 
+Schema: `bzr schema template-list` (the whole object, keyed by name).
+
 ### `bzr template show`
 
 Show details of a template.
@@ -3056,6 +3062,8 @@ bzr --json template show security-bug --exclude-fields description
 Use `--json` when an agent needs the full stored-default object, including
 `url`, `whiteboard`, `target_milestone`, `deadline`, `cc`, `keywords`,
 `groups`, and `flags`.
+
+Schema: `bzr schema template`.
 
 ### `bzr template update`
 
@@ -3159,6 +3167,8 @@ The flags select keys inside each saved query, and every query name stays in the
 not select bug fields: a saved query stores that choice under its own keys `fields` and
 `exclude_fields`, and `query run` applies it.
 
+Schema: `bzr schema query-list` (the whole object, keyed by name).
+
 ### `bzr query show`
 
 Show details of a saved query.
@@ -3179,6 +3189,8 @@ fields that `query run` selects.
 For URL-sourced queries (saved with `--from-url`), the output also includes the
 original source URL, the associated server name, and a count of raw passthrough
 parameters. In JSON format, the full list of raw parameters is included.
+
+Schema: `bzr schema query`.
 
 ### `bzr query update`
 
@@ -3496,8 +3508,8 @@ emits the schema document verbatim. An unknown name exits 7 with the list of
 valid names.
 
 Available schemas: `bug`, `bug-adjacency`, `comment`, `attachment`, `product`, `component`,
-`classification`, `user`, `group`, `skills-list`, `field-name`, `field-value`, `whoami`
-(read shapes); and the
+`classification`, `user`, `group`, `skills-list`, `field-name`, `field-value`, `field-alias`,
+`whoami`, `config`, `template`, `template-list`, `query`, `query-list` (read shapes); and the
 mutation/result envelopes `action-result`, `batch-result`,
 `batch-create-result`, `compound-create-result`, `compound-update-result`,
 `multi-bug-view`, `bug-web-url`, `tag-result`, `bug-tag-result`,
@@ -3574,7 +3586,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.15",
+  "schema_version": "4.0.16",
   "data": <the command's payload>
 }
 ```
@@ -3592,7 +3604,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.15",
+  "schema_version": "4.0.16",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",

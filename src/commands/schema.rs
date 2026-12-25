@@ -102,6 +102,7 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         "compound-update-result",
         include_str!("../../schemas/compound-update-result.json"),
     ),
+    ("config", include_str!("../../schemas/config.json")),
     (
         "config-import-result",
         include_str!("../../schemas/config-import-result.json"),
@@ -127,6 +128,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
     (
         "external-bug-result",
         include_str!("../../schemas/external-bug-result.json"),
+    ),
+    (
+        "field-alias",
+        include_str!("../../schemas/field-alias.json"),
     ),
     ("field-name", include_str!("../../schemas/field-name.json")),
     (
@@ -160,6 +165,8 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         "product-update-input",
         include_str!("../../schemas/product-update-input.json"),
     ),
+    ("query", include_str!("../../schemas/query.json")),
+    ("query-list", include_str!("../../schemas/query-list.json")),
     (
         "saved-result",
         include_str!("../../schemas/saved-result.json"),
@@ -185,6 +192,11 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../schemas/skills-list.json"),
     ),
     ("tag-result", include_str!("../../schemas/tag-result.json")),
+    ("template", include_str!("../../schemas/template.json")),
+    (
+        "template-list",
+        include_str!("../../schemas/template-list.json"),
+    ),
     (
         "upload-result",
         include_str!("../../schemas/upload-result.json"),
