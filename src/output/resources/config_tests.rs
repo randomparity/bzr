@@ -619,4 +619,6 @@ fn config_fields_match_serialized_keys() {
 fn configured_result_leaves_out_url_login() {
     let result = ConfigResult::configured("x", "https://USR:PWD@h.test:443/bz", true, "c", true);
     assert_eq!(result.url.as_deref(), Some("https://h.test:443/bz"));
+    let result = ConfigResult::configured("x", "https://h.test/bz?token=SEC#SEC", true, "c", true);
+    assert_eq!(result.url.as_deref(), Some("https://h.test/bz?...#..."));
 }

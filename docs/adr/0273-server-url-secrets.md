@@ -21,9 +21,9 @@ so the login check missed it. The query and fragment were printed.
   and `https`, one slash is enough. So the rule also finds a misspelled second scheme.
 - Output shows a query as `?...` and a fragment as `#...`. An empty one stays as it is.
 - A request URL can also have bzr's own query, which is treated as before: request errors show it,
-  logs and response errors leave it out without a mark. In a request URL, the query is the server
-  URL's if it contains `/rest/` or `/xmlrpc.cgi`, or if there is a fragment: the API path is added to
-  the end of a server URL's query or fragment. bzr adds no fragment and writes `/` as `%2F`.
+  logs and response errors leave it out without a mark. The query and fragment are the server URL's
+  if one of them contains `/rest/` or `/xmlrpc.cgi`, because the API path is added to the end of the
+  server URL. bzr adds no fragment and writes `/` in its own query as `%2F`.
 
 `src/server_url.rs` owns these rules. `bug view --web` keeps the query, because its link needs it.
 

@@ -196,6 +196,25 @@ async fn format_http_error_includes_source_chain() {
     assert_eq!(detail["retryable"], false);
 }
 
+#[tokio::test]
+async fn format_http_error_marks_only_the_query_of_the_server_url() {
+    for (base, query) in [
+        ("http://127.0.0.1:1/rest/?token=SEC#SEC", "/?...#..."),
+        ("http://127.0.0.1:1/bz?token=SEC", "/bz?..."),
+        ("http://127.0.0.1:1/bz", "/bz/rest/bug?product=a%2Fb"),
+    ] {
+        let err = reqwest::Client::new()
+            .get(crate::server_url::rest(base, "bug"))
+            .query(&[("product", "a/b")])
+            .send()
+            .await
+            .unwrap_err();
+        let formatted = format_http_error(&err);
+        assert!(!formatted.contains("SEC"), "{formatted}");
+        assert!(formatted.contains(&format!("{query})")), "{formatted}");
+    }
+}
+
 #[test]
 fn is_permissive_bug_view_error_true_for_notfound() {
     let err = BzrError::NotFound {

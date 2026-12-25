@@ -61,7 +61,7 @@ pub(super) async fn probe_tls(
         .await
     {
         Ok(_) => Ok(()),
-        Err(e) => Err(BzrError::Http(e)),
+        Err(e) => Err(BzrError::Http(crate::server_url::error_for(url, e))),
     }
 }
 

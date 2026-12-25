@@ -66,6 +66,23 @@ pub(crate) fn certificate_probe_origin(base: &str) -> Result<String> {
     Ok(url.origin().ascii_serialization())
 }
 
+/// The destination of a request that only reads a certificate, before the server is trusted: the
+/// origin (ADR0273). The client refuses a URL without one and sends nothing.
+pub(crate) fn certificate_request(base: &str) -> Cow<'_, str> {
+    url::Url::parse(base)
+        .ok()
+        .filter(|url| url.origin().is_tuple())
+        .map_or(Cow::Borrowed(base), |url| Cow::Owned(origin_display(&url)))
+}
+
+/// Let the error of a request to a server URL name that URL, in its display form.
+pub(crate) fn error_for(base: &str, error: reqwest::Error) -> reqwest::Error {
+    match url::Url::parse(&for_display(base)) {
+        Ok(url) => error.with_url(url),
+        Err(_) => error,
+    }
+}
+
 /// Parsed hostname for selection; ports, scheme and installation paths do not participate.
 pub(crate) fn hostname(base: &str) -> Option<String> {
     url::Url::parse(base).ok()?.host_str().map(str::to_owned)
@@ -99,14 +116,47 @@ pub(crate) fn bug_web_url(base: &str, id: &str) -> String {
     )
 }
 
-/// Bytes of the login in `base` as spelled, including its `@` (ADR0272).
+/// Bytes of the first login in `base` as spelled, including its `@` (ADR0272/0273).
 fn login_span(base: &str) -> Option<Range<usize>> {
-    let start = authority_start(base);
-    let rest = &base[start..];
-    let host = url::Url::parse(base)
+    let mut start = authority_start(base);
+    let mut url = parse_host(base, start);
+    loop {
+        if let Some(login) = login_at(base, start, url.as_ref()) {
+            return Some(login);
+        }
+        // Without a host, `login_at` has searched all of the text.
+        start = second_authority(base, start, url?.host_str()?)?;
+        url = url::Url::parse(&format!("https://{}", &base[start..])).ok();
+    }
+}
+
+/// The parsed URL if it has a host at `start`.
+fn parse_host(base: &str, start: usize) -> Option<url::Url> {
+    url::Url::parse(base)
         .ok()
-        .filter(|url| start > 0 && url.has_host());
-    let backslash_ends = host.as_ref().is_none_or(url::Url::is_special);
+        .filter(|url| start > 0 && url.has_host())
+}
+
+/// Start of the host part after a doubled scheme: `host` can be a scheme name, and slashes follow.
+fn second_authority(base: &str, start: usize, host: &str) -> Option<usize> {
+    let known = host == "http" || host == "https";
+    let scheme_like = host.starts_with(|c: char| c.is_ascii_alphabetic())
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-'));
+    let rest = &base[start..];
+    let rest = &rest[rest.find(['/', '\\', '?', '#'])?..];
+    let next = rest.trim_start_matches(|c| matches!(c, '/' | '\\') || is_dropped_by_parser(c));
+    let slashes = rest[..rest.len() - next.len()].matches(['/', '\\']).count();
+    let has_host = !next.is_empty() && !next.starts_with(['?', '#']);
+    (scheme_like && has_host && slashes >= if known { 1 } else { 2 })
+        .then_some(base.len() - next.len())
+}
+
+/// The login in the host part at `start`. `host` is the parsed URL, if it has a host.
+fn login_at(base: &str, start: usize, host: Option<&url::Url>) -> Option<Range<usize>> {
+    let rest = &base[start..];
+    let backslash_ends = host.is_none_or(url::Url::is_special);
     let authority = rest.trim_start_matches(['/', '\\']);
     let authority_end = rest.len() - authority.len()
         + authority
@@ -151,11 +201,66 @@ fn is_dropped_by_parser(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\r')
 }
 
-/// The base URL for output: as spelled, without its login.
-pub(crate) fn without_login(base: &str) -> Cow<'_, str> {
+fn cut(base: &str, span: &Range<usize>) -> String {
+    format!("{}{}", &base[..span.start], &base[span.end..])
+}
+
+/// The base URL as spelled, without logins. Output uses `for_display`; only links keep a query.
+fn without_login(base: &str) -> Cow<'_, str> {
     login_span(base).map_or(Cow::Borrowed(base), |login| {
-        Cow::Owned(format!("{}{}", &base[..login.start], &base[login.end..]))
+        Cow::Owned(without_login(&cut(base, &login)).into_owned())
     })
+}
+
+/// The base URL for output: as spelled, without logins, and with `...` in place of the content of
+/// a query or fragment (ADR0273).
+pub(crate) fn for_display(base: &str) -> Cow<'_, str> {
+    if let Some(login) = login_span(base) {
+        // Without a host, the text after the last `@` can belong to the query.
+        return Cow::Owned(if base[login.clone()].contains(['?', '#']) {
+            format!("{}?...", &base[..login.start])
+        } else {
+            for_display(&cut(base, &login)).into_owned()
+        });
+    }
+    let fragment = base.find('#').unwrap_or(base.len());
+    let query = base[..fragment].find('?').unwrap_or(fragment);
+    if query == base.len() {
+        return Cow::Borrowed(base);
+    }
+    Cow::Owned(format!(
+        "{}{}{}",
+        &base[..query],
+        mark(&base[query..fragment]),
+        mark(&base[fragment..])
+    ))
+}
+
+/// `text` is empty or starts with `?` or `#`.
+fn mark(text: &str) -> Cow<'_, str> {
+    if text.len() > 1 {
+        Cow::Owned(format!("{}...", &text[..1]))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+/// Whether a request URL holds the query or fragment of its server URL. The API path is added to
+/// their end; bzr's own query never holds a plain `/`, and bzr adds no fragment (ADR0273).
+fn has_base_extras(url: &url::Url) -> bool {
+    [url.query(), url.fragment()]
+        .into_iter()
+        .flatten()
+        .any(|text| text.contains("/rest/") || text.contains("/xmlrpc.cgi"))
+}
+
+/// A request URL for error text: only the parts that come from the server URL are hidden.
+pub(crate) fn request_display(url: &url::Url) -> Cow<'_, str> {
+    if has_base_extras(url) {
+        for_display(url.as_str())
+    } else {
+        without_login(url.as_str())
+    }
 }
 
 /// Reject a URL that would save a login in the config file. The error never repeats the URL.
@@ -185,11 +290,13 @@ pub(crate) fn sendable(base: &str) -> Cow<'_, str> {
         undecodable(url.username())
             || (url.username().is_empty() && url.password().is_some_and(undecodable))
     });
-    if kept_by_client {
-        without_login(base)
-    } else {
-        Cow::Borrowed(base)
+    if !kept_by_client {
+        return Cow::Borrowed(base);
     }
+    // Only the login that the client reads: other text is part of the request path.
+    let start = authority_start(base);
+    login_at(base, start, parse_host(base, start).as_ref())
+        .map_or(Cow::Borrowed(base), |login| Cow::Owned(cut(base, &login)))
 }
 
 pub(crate) fn scheme(base: &str) -> Option<String> {
@@ -208,13 +315,32 @@ pub(crate) fn origin_display(url: &url::Url) -> String {
     url.origin().ascii_serialization()
 }
 
-/// Diagnostic components only; this is not a request destination.
+/// Diagnostic components of a request URL; this is not a request destination.
 pub(crate) fn diagnostic_display(url: &url::Url) -> String {
-    if !url.has_host() && login_span(url.as_str()).is_some() {
-        // The parser put the login into the path.
-        return origin_display(url);
+    if has_base_extras(url) {
+        base_diagnostic(url)
+    } else {
+        origin_and_path(url)
     }
-    format!("{}{}", origin_display(url), url.path())
+}
+
+/// Diagnostic components of a server URL, with a mark for its query and fragment.
+pub(crate) fn base_diagnostic(url: &url::Url) -> String {
+    let filled = |text: Option<&str>| text.is_some_and(|text| !text.is_empty());
+    let query = if filled(url.query()) { "?..." } else { "" };
+    let fragment = if filled(url.fragment()) { "#..." } else { "" };
+    format!("{}{query}{fragment}", origin_and_path(url))
+}
+
+/// The parser puts a login into the path if the URL has no host or a doubled scheme.
+fn origin_and_path(url: &url::Url) -> String {
+    let mut shown = origin_display(url);
+    if url.has_host() || login_span(url.as_str()).is_none() {
+        if let Ok(clean) = url::Url::parse(&without_login(url.as_str())) {
+            shown.push_str(clean.path());
+        }
+    }
+    shown
 }
 
 #[cfg(test)]

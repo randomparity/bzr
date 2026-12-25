@@ -144,11 +144,11 @@ impl ConnectContext {
     }
 }
 
-/// Extract the hostname from a URL string for display, falling back to the URL
-/// without its login if parsing fails.
+/// Extract the hostname from a URL string for display, falling back to the
+/// display form of the URL if parsing fails.
 pub(super) fn extract_hostname(url: &str) -> String {
     crate::server_url::hostname(url)
-        .unwrap_or_else(|| crate::server_url::without_login(url).into_owned())
+        .unwrap_or_else(|| crate::server_url::for_display(url).into_owned())
 }
 
 pub(super) fn server_tls_config(server: &ServerConfig, server_name: &str) -> TlsConfig {

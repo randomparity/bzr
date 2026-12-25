@@ -44,8 +44,8 @@ owns the embedded Python guard; #1436 owns Rust approvals and this reconciliatio
 | src/commands/runtime/shared/capability.rs | Endpoint-bound persistence #1427; inline safe display uses HTTP safe_url with local trailing-slash trimming. |
 | src/commands/runtime/shared/connection/tls_trust.rs | Shared parsed scheme and target hostname for existing trust decisions. |
 | src/commands/config/import_bugzillarc.rs | Imported URL parsing/host naming and exact-string existing-profile matching with specialized input rules; shared by server_url. |
-| src/commands/config/keyring.rs and migrate.rs | Retain raw profile URL reads from each command’s existing loaded or updated config; the result shows the URL without its login (ADR0272). No endpoint comparison is introduced. |
-| src/output/resources/config.rs | Configured profile URL display preserves raw spelling, without the login (ADR0272); shared by server_url. |
+| src/commands/config/keyring.rs and migrate.rs | Retain raw profile URL reads from each command’s existing loaded or updated config; the result shows the URL without its login and with a mark for its query (ADR0272/0273). No endpoint comparison is introduced. |
+| src/output/resources/config.rs | Configured profile URL display preserves raw spelling, without the login and with a mark for its query and fragment (ADR0272/0273); shared by server_url. |
 | src/commands/runtime/input/url_parser.rs and src/commands/query/mod.rs | Search URL import, saved-query delegation and hostname metadata; shared by server_url. |
 | src/commands/bug/search.rs | Compare imported and resolved destination hostnames; shared by server_url. |
 | src/commands/bug/view.rs | Named/inline web links, with ADR0230's inline-only validation; shared by server_url. |
@@ -78,11 +78,11 @@ and invalid-identifier errors therefore remain. D195 permits one shared fallback
 the old request string for invalid prepared URLs, query/fragment and non-HTTP(S) bases.
 reqwest still owns request errors at the existing send/build boundary.
 
-TLS certificate capture in src/tls/tofu.rs and the cached HEAD probe in
-src/commands/runtime/shared/connection/tls_trust.rs, including the caller in
-src/commands/config/set_server.rs, intentionally target the configured
-base itself; adding an API suffix would change trust-probe behavior. They consume reqwest
-URL parsing without implementing endpoint extension.
+TLS certificate capture in src/tls/tofu.rs, for every caller, requests only the origin from
+`server_url::certificate_request`, because the server is not trusted yet (ADR0273). The cached
+HEAD probe in src/commands/runtime/shared/connection/tls_trust.rs checks the certificate itself and
+targets the configured base; adding an API suffix would change trust-probe behavior. Errors of
+both name the base through `server_url::error_for`.
 
 agent-skills/install.sh constructs release archive URLs, and tools/check-release-security-notes.sh
 validates advisory links; neither is a Bugzilla server URL consumer. tools/record-demo.sh

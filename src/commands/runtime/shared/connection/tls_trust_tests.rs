@@ -62,6 +62,42 @@ async fn handle_tofu_returns_error_when_probe_fails() {
     );
 }
 
+/// The request that reads the certificate carries no login; a request to the then trusted server
+/// does.
+#[tokio::test]
+async fn trusted_certificate_requests_send_the_login() {
+    let (url, pin, server) = crate::client::test_helpers::recording_tls_server(2);
+    let url = format!("{}/bz", url.replace("://", "://USR:PWD@"));
+    let ctx = connect_context("test", &url, None, None);
+    let mut tls = TlsConfig::default();
+    super::pin_current_cert_for_session(&ctx, &mut tls)
+        .await
+        .unwrap();
+    assert_eq!(tls.pin_sha256.as_deref(), Some(pin.as_str()));
+    super::probe_tls(&url, &tls, ctx.request_timeout)
+        .await
+        .unwrap();
+    let heads = server.join().unwrap();
+    assert!(heads[0].starts_with("HEAD / "), "{}", heads[0]);
+    assert!(!heads[0].contains("VVNSOlBXRA=="), "{}", heads[0]);
+    assert!(heads[1].starts_with("HEAD /bz "), "{}", heads[1]);
+    assert!(heads[1].contains("Basic VVNSOlBXRA=="), "{}", heads[1]);
+}
+
+/// The probe requests the server URL itself, so its whole query is hidden.
+#[tokio::test]
+async fn probe_tls_error_never_holds_the_query() {
+    let error = super::probe_tls(
+        "https://USR:PWD@127.0.0.1:1/rest/x?token=SEC",
+        &TlsConfig::default(),
+        std::time::Duration::from_secs(5),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("https://127.0.0.1:1/rest/x?...)"), "{error}");
+}
+
 /// `handle_pin_rotation` prompts the user; in non-interactive tests
 /// `prompt_rotation` returns `false`, so the function must return a
 /// "rotation rejected" config error covering lines 168-174.

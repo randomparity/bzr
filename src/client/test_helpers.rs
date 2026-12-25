@@ -173,6 +173,39 @@ pub(crate) fn pin_refusal_server(
     (url, tls, handle)
 }
 
+/// Self-signed TLS endpoint. Returns its URL, its certificate's pin, and the heads of the first
+/// `count` requests.
+pub(crate) fn recording_tls_server(
+    count: usize,
+) -> (String, String, std::thread::JoinHandle<Vec<String>>) {
+    use std::io::{Read, Write};
+    let (config, pin) = synthetic_tls_config();
+    let config = std::sync::Arc::new(config);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("https://{}", listener.local_addr().unwrap());
+    let handle = std::thread::spawn(move || {
+        let mut heads = Vec::new();
+        while heads.len() < count {
+            let tcp = accept_synthetic_tls(&listener);
+            tcp.set_nonblocking(false).unwrap();
+            tcp.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .unwrap();
+            let connection = rustls::ServerConnection::new(config.clone()).unwrap();
+            let mut stream = rustls::StreamOwned::new(connection, tcp);
+            let mut request = [0_u8; 8192];
+            let read = stream.read(&mut request).unwrap();
+            heads.push(String::from_utf8_lossy(&request[..read]).into_owned());
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            stream.flush().unwrap();
+        }
+        heads
+    });
+    (url, pin, handle)
+}
+
 fn synthetic_tls_config() -> (rustls::ServerConfig, String) {
     let (config, pin, _) = synthetic_tls_identity();
     (config, pin)

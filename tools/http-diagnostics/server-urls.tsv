@@ -23,7 +23,7 @@
 1	url	src/commands/runtime/input/url_parser.rs	sanitize_url	sanitized . set_query (None)	search importer removes credential userinfo/query from saved source metadata
 1	url	src/commands/runtime/input/url_parser.rs	sanitize_url	sanitized . set_username (\"\")	search importer removes credential userinfo/query from saved source metadata
 1	url	src/commands/runtime/input/url_parser.rs	url_hostname	url . host_str ()	importer reuses already parsed borrowed host and existing missing-host error
-1	url	src/commands/runtime/shared/capability.rs	server_label	crate :: http :: safe_url (& url) . as_str () . trim_end_matches (\'/\')	capability label retains safe display facade and local display-only slash trimming
+1	url	src/commands/runtime/shared/capability.rs	server_label	crate :: http :: safe_base_url (& url) . as_str () . trim_end_matches (\'/\')	capability label retains safe display facade and local display-only slash trimming
 1	url	src/commands/runtime/shared/capability.rs	server_label	reqwest :: Url :: parse (& inline . url)	capability label retains safe display facade and local display-only slash trimming
 1	url	src/error/recovery.rs	has_known_inline_route	base . fragment ()	inline retry eligibility is existing HTTP(S)/query/fragment policy, not endpoint equality
 1	url	src/error/recovery.rs	has_known_inline_route	base . query ()	inline retry eligibility is existing HTTP(S)/query/fragment policy, not endpoint equality
@@ -31,7 +31,6 @@
 1	url	src/error/recovery.rs	has_known_inline_route	reqwest :: Url :: parse (base)	inline retry eligibility is existing HTTP(S)/query/fragment policy, not endpoint equality
 1	url	src/server_url.rs	authority_start	rest . trim_start_matches (| c | matches ! (c , \'/\' | \'\\\\\') || is_dropped_by_parser (c))	shared location of a login in the raw spelling of a base URL (ADR0272)
 1	url	src/server_url.rs	bug_web_url	\"{}/show_bug.cgi?id={}\"	shared raw named-profile browser joining with exact identifier encoding (ADR0232)
-1	url	src/server_url.rs	diagnostic_display	url . path ()	shared origin/path display behind typed safe diagnostic facade (ADR0233)
 1	url	src/server_url.rs	encode_path	utf8_percent_encode (segment , NON_ALPHANUMERIC)	shared exact NON_ALPHANUMERIC encoder retains raw identifier escaping
 1	url	src/server_url.rs	endpoint	base . trim_end_matches (\'/\')	shared prepared-base joining preserves legacy URL serialization/fallback (ADR0231)
 1	url	src/server_url.rs	endpoint	url . fragment ()	shared prepared-base joining preserves legacy URL serialization/fallback (ADR0231)
@@ -48,8 +47,6 @@
 1	url	src/server_url.rs	inline_web_base	url . query ()	shared inline-only HTTP(S), host, query and fragment eligibility (ADR0230/0232)
 2	url	src/server_url.rs	inline_web_base	url . scheme ()	shared inline-only HTTP(S), host, query and fragment eligibility (ADR0230/0232)
 1	url	src/server_url.rs	inline_web_base	url :: Url :: parse (base)	shared inline-only HTTP(S), host, query and fragment eligibility (ADR0230/0232)
-1	url	src/server_url.rs	login_span	rest . trim_start_matches ([\'/\' , \'\\\\\'])	shared location of a login in the raw spelling of a base URL (ADR0272)
-1	url	src/server_url.rs	login_span	url :: Url :: parse (base)	shared location of a login in the raw spelling of a base URL (ADR0272)
 1	url	src/server_url.rs	origin_display	url . origin ()	shared origin serialization for diagnostics, not request construction (ADR0233)
 1	url	src/server_url.rs	rest	\"rest/{}\"	shared REST suffix construction and preserved raw identifier contract (ADR0231)
 1	url	src/server_url.rs	rest	encoded_path . trim_start_matches (\'/\')	shared REST suffix construction and preserved raw identifier contract (ADR0231)
@@ -62,6 +59,21 @@
 2	url	src/server_url.rs	sendable	url . username ()	shared removal of a login that reqwest leaves in request URLs (ADR0272)
 1	url	src/server_url.rs	sendable	url :: Url :: parse (base)	shared removal of a login that reqwest leaves in request URLs (ADR0272)
 1	url	src/server_url.rs	xmlrpc	\"xmlrpc.cgi\"	shared XML-RPC endpoint suffix (ADR0231)
+1	url	src/server_url.rs	base_diagnostic	url . fragment ()	marks a server URL query or fragment without its content (ADR0273)
+1	url	src/server_url.rs	base_diagnostic	url . query ()	marks a server URL query or fragment without its content (ADR0273)
+1	url	src/server_url.rs	certificate_request	url . origin ()	credential-free origin for the request that reads an untrusted certificate (ADR0273)
+1	url	src/server_url.rs	certificate_request	url :: Url :: parse (base)	credential-free origin for the request that reads an untrusted certificate (ADR0273)
+1	url	src/server_url.rs	error_for	url :: Url :: parse (& for_display (base))	display form of a server URL as error context; never a destination (ADR0273)
+1	url	src/server_url.rs	has_base_extras	\"/rest/\"	recognizes a server URL query or fragment in a request URL for display (ADR0273)
+1	url	src/server_url.rs	has_base_extras	\"/xmlrpc.cgi\"	recognizes a server URL query or fragment in a request URL for display (ADR0273)
+1	url	src/server_url.rs	has_base_extras	url . fragment ()	recognizes a server URL query or fragment in a request URL for display (ADR0273)
+1	url	src/server_url.rs	has_base_extras	url . query ()	recognizes a server URL query or fragment in a request URL for display (ADR0273)
+1	url	src/server_url.rs	login_at	rest . trim_start_matches ([\'/\' , \'\\\\\'])	shared location of a login in the raw spelling of a base URL (ADR0272)
+1	url	src/server_url.rs	login_span	url :: Url :: parse (& format ! (\"https://{}\" , & base [start ..]))	shared search of a second host part for a login; never a destination (ADR0273)
+1	url	src/server_url.rs	login_span	url ?. host_str ()	shared search of a second host part for a login; never a destination (ADR0273)
+1	url	src/server_url.rs	origin_and_path	url :: Url :: parse (& without_login (url . as_str ()))	shared origin/path display behind typed safe diagnostic facade (ADR0233/0273)
+1	url	src/server_url.rs	parse_host	url :: Url :: parse (base)	shared location of a login in the raw spelling of a base URL (ADR0272)
+1	url	src/server_url.rs	second_authority	rest . trim_start_matches (| c | matches ! (c , \'/\' | \'\\\\\') || is_dropped_by_parser (c))	shared location of a second host part after a doubled scheme (ADR0273)
 1	url	src/tls/mod.rs	validate_redirect	initial . host_str ()	TLS retains HTTP-upgrade host/port guidance and redirect limits; authorization delegates tuple origin
 1	url	src/tls/mod.rs	validate_redirect	initial . port ()	TLS retains HTTP-upgrade host/port guidance and redirect limits; authorization delegates tuple origin
 1	url	src/tls/mod.rs	validate_redirect	initial . port_or_known_default ()	TLS retains HTTP-upgrade host/port guidance and redirect limits; authorization delegates tuple origin

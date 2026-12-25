@@ -83,6 +83,40 @@ async fn probe_server_cert_returns_error_for_unreachable() {
         Ok(_) => "ok",
     };
     assert_eq!(variant, "http", "expected Http error, got {result:?}");
+    // The request goes to the origin, but the message names the configured URL.
+    let message = result.unwrap_err().to_string();
+    assert!(
+        message.contains("https://127.0.0.1:1/unreachable)"),
+        "{message}"
+    );
+}
+
+#[tokio::test]
+async fn probe_server_cert_sends_only_the_origin_before_trust() {
+    let suffixes = [
+        ("USR:PWD@", "/bz?token=SEC#SEC"),
+        ("%FFUSR:PWD@", ""),
+        (":PWD@", "/SEC/"),
+        ("", "?SEC"),
+    ];
+    let (url, pin, server) = crate::client::test_helpers::recording_tls_server(suffixes.len());
+    for (login, suffix) in suffixes {
+        let url = format!("{}{suffix}", url.replace("://", &format!("://{login}")));
+        let (fingerprint, _, _) = probe_server_cert(&url, crate::http::REQUEST_TIMEOUT)
+            .await
+            .unwrap();
+        assert_eq!(fingerprint, pin);
+    }
+    for head in server.join().unwrap() {
+        assert!(head.starts_with("HEAD / HTTP/1.1\r\n"), "{head}");
+        assert!(
+            !head.to_ascii_lowercase().contains("authorization"),
+            "{head}"
+        );
+        for secret in ["USR", "PWD", "SEC"] {
+            assert!(!head.contains(secret), "{head}");
+        }
+    }
 }
 
 #[test]
@@ -137,9 +171,8 @@ fn is_yes_response_rejects_others() {
 /// **Risk-vs-reward:** the two methods we cover are one-line delegates that
 /// return `Ok(HandshakeSignatureValid::assertion())` — they cannot be wrong.
 /// Without these tests, `tofu.rs` line coverage drops to ~82.5%, below the
-/// project's 85% per-file floor; the remaining gaps (interactive stdin in
-/// `prompt_tofu`/`prompt_rotation`, the post-handshake success path in
-/// `probe_server_cert`) require infrastructure this project doesn't have.
+/// project's 85% per-file floor; the remaining gap (interactive stdin in
+/// `prompt_tofu`/`prompt_rotation`) requires infrastructure this project doesn't have.
 ///
 /// If a future rustls upgrade reorganizes `internal::msgs::codec`, CI will
 /// break loudly. The right response is to delete this helper and the two

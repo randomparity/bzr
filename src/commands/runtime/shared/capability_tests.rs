@@ -765,7 +765,7 @@ fn capability_server_label_preserves_named_inline_and_invalid_display() {
     for (url, expected) in [
         (
             "https://user:synthetic@[::1]:8443/bz%20one///?Bugzilla_api_key=synthetic#part",
-            "at https://[::1]:8443/bz%20one",
+            "at https://[::1]:8443/bz%20one///?...#...",
         ),
         ("https://example.test:443/", "at https://example.test"),
         ("not a URL", "(unresolved server)"),

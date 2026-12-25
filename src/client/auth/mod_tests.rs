@@ -33,10 +33,10 @@ fn assert_server_url_logs(base: &str, expected: &str) {
 }
 
 #[test]
-fn server_url_logs_keep_only_origin_and_path() {
+fn server_url_logs_hide_login_query_and_fragment() {
     assert_server_url_logs(
         "http://marker-user:marker-pass@example.test:8080/bugs?api_key=marker-key#marker-fragment",
-        "http://example.test:8080/bugs",
+        "http://example.test:8080/bugs?...#...",
     );
 }
 

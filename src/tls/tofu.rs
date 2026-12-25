@@ -65,7 +65,8 @@ impl ServerCertVerifier for CertCapture {
 /// The third element is the base64-encoded raw DER bytes of the issuer
 /// SEQUENCE, or `None` if DER extraction fails.
 ///
-/// No authentication headers are sent — only a HEAD request is made.
+/// The server is not trusted yet: the HEAD request goes to the origin of `url` and carries no
+/// login, path or query (ADR0273).
 pub(crate) async fn probe_server_cert(
     url: &str,
     request_timeout: std::time::Duration,
@@ -95,14 +96,15 @@ pub(crate) async fn probe_server_cert(
         .map_err(|e| BzrError::config(format!("failed to build TLS probe client: {e}")))?;
 
     client
-        .head(crate::server_url::sendable(url).as_ref())
+        .head(crate::server_url::certificate_request(url).as_ref())
         .send()
-        .await?;
+        .await
+        .map_err(|error| crate::server_url::error_for(url, error))?;
 
     let (der, issuer) = capture.captured.get().ok_or_else(|| {
         BzrError::config(format!(
             "no certificate captured from {}",
-            crate::server_url::without_login(url)
+            crate::server_url::for_display(url)
         ))
     })?;
 
