@@ -2998,3 +2998,85 @@ fn link_server_progress_schema_copies_envelope_metadata_rules() {
         assert_eq!(event["$defs"][branch]["properties"], expected, "{branch}");
     }
 }
+
+/// Each command that prints one of these schemas, against a server that accepts every write.
+#[tokio::test]
+async fn resource_values_match_commands() {
+    use wiremock::matchers::{method, path_regex};
+    use wiremock::{Mock, ResponseTemplate};
+
+    let (server, _tmp, config) = crate::test_helpers::setup_isolated_env().await;
+    let id = json!({"id": 7, "ids": [7]});
+    let updated = json!({"bugs": [], "attachments": [], "users": [], "groups": [], "products": []});
+    let read = json!({"bugs": [{
+        "id": 1, "summary": "s", "product": "P", "component": "C", "version": "1",
+    }]});
+    let comments = json!({"bugs": {"1": {"comments": []}}});
+    // The first mock that matches answers, so the general ones come last.
+    for (verb, path, body) in [
+        ("PUT", "/tags$", json!(["new"])),
+        ("GET", "/comment$", comments),
+        ("POST", "", id),
+        ("PUT", "", updated),
+        ("GET", "", read),
+    ] {
+        Mock::given(method(verb))
+            .and(path_regex(path))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(&server)
+            .await;
+    }
+
+    let mut commands = vec![
+        ("action-result", "bug create --product P --component C --summary s --description d --version 1 --op-sys All --platform All"),
+        ("action-result", "bug clone 1 --no-comment"),
+        ("action-result", "bug update 1 --priority high"),
+        ("action-result", "comment add 1 --body text"),
+        ("action-result", "attachment update 7 --obsolete"),
+        ("action-result", "user create --email a@example.com"),
+        ("action-result", "user update a@example.com --real-name A"),
+        ("action-result", "group create --name g --description d"),
+        ("action-result", "group update g --description d"),
+        ("action-result", "product create --name P --description d"),
+        ("action-result", "product update P --description d"),
+        ("action-result", "component create --product P --name C --description d --default-assignee a@example.com"),
+        ("tag-result", "comment tag 7 --add new"),
+        ("config-result", "config set-server extra --url https://extra.example --api-key-env CARGO_MANIFEST_DIR"),
+        ("config-result", "config update-server extra --email a@example.com"),
+        ("config-result", "config set-default test"),
+        ("config-result", "config rename-server extra other"),
+        ("config-result", "config remove-server other"),
+    ];
+    #[cfg(feature = "keyring")]
+    {
+        crate::credentials::keyring::install_test_store();
+        commands.extend([
+            (
+                "config-result",
+                "config migrate-to-keyring test --service schema-1470",
+            ),
+            (
+                "config-result",
+                "config set-keyring test --service schema-1470 --api-key-env CARGO_MANIFEST_DIR",
+            ),
+            ("config-result", "config unset-keyring test"),
+        ]);
+    }
+
+    let mut emitted = std::collections::BTreeMap::new();
+    for (schema, command) in commands {
+        let args: Vec<_> = std::iter::once("--yes").chain(command.split(' ')).collect();
+        let data = mutation_data(&config, &args).await;
+        assert_accepts(schema, &data);
+        emitted
+            .entry(schema)
+            .or_insert_with(std::collections::BTreeSet::new)
+            .insert(data["resource"].as_str().unwrap().to_owned());
+    }
+    for (schema, resources) in emitted {
+        let allowed: std::collections::BTreeSet<String> =
+            serde_json::from_value(schema_for(schema)["properties"]["resource"]["enum"].clone())
+                .unwrap();
+        assert_eq!(allowed, resources, "{schema}");
+    }
+}

@@ -14,7 +14,7 @@
     },
     "resource": {
       "type": "string",
-      "enum": ["bug", "attachment", "comment", "user", "group", "product", "component", "server"]
+      "enum": ["bug", "attachment", "comment", "user", "group", "product", "component"]
     },
     "action": {
       "type": "string",
