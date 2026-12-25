@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
-use super::{atomic_write, reap_stale_temps, write_unique_temp};
+use super::{atomic_write, describe_parse_error, reap_stale_temps, write_unique_temp, Config};
 
 fn temp_siblings(path: &Path) -> Vec<std::path::PathBuf> {
     fs::read_dir(path.parent().unwrap())
@@ -758,4 +758,98 @@ impl super::PersistenceIo for TestPersistence {
 
 pub(super) fn set_fail_after_temp(on: bool) {
     FAIL_TEMP_IO.with(|failure| failure.set(on.then_some(TempIoFailure::Replace)));
+}
+
+const FAKE_KEY: &str = "FAKE-KEY-123";
+
+const WRONG_TYPE: &str = "a value has the wrong type or is out of range";
+const REPEATED: &str = "a key or table is defined more than once";
+const UNRECOGNIZED: &str = "not valid in a bzr config; check for a missing quote, bracket \
+                            or `=`, text without quotes, or a key used twice";
+
+#[test]
+fn config_parse_error_gives_position_and_fixed_text_only() {
+    let server = "[servers.a]\nurl = \"u\"\n";
+    let unclosed = format!("{server}api_key = \"{FAKE_KEY}\nemail = \"e\"\n");
+    let cases = [
+        (unclosed.clone(), "line 3, column 24", UNRECOGNIZED),
+        (
+            unclosed.replace('\n', "\r\n"),
+            "line 3, column 24",
+            UNRECOGNIZED,
+        ),
+        (
+            format!("{server}api_key = [\"{FAKE_KEY}\"]\n"),
+            "line 3, column 11",
+            WRONG_TYPE,
+        ),
+        (
+            format!("[servers]\nx = \"{FAKE_KEY}\"\n"),
+            "line 2, column 5",
+            WRONG_TYPE,
+        ),
+        (
+            format!("{server}api_key = \"{FAKE_KEY}\"\napi_key = \"{FAKE_KEY}\"\n"),
+            "line 4, column 1",
+            REPEATED,
+        ),
+        (
+            format!("{server}api_mode = \"{FAKE_KEY}\"\n"),
+            "line 3, column 12",
+            "a value is not one of the accepted choices",
+        ),
+        (
+            format!("{server}api_key = {FAKE_KEY}\n"),
+            "line 3, column 11",
+            UNRECOGNIZED,
+        ),
+        (
+            format!("{server}{FAKE_KEY}\n"),
+            "line 3, column 13",
+            UNRECOGNIZED,
+        ),
+        (
+            format!("{server}email = \"é日\" {FAKE_KEY}\n"),
+            "line 3, column 14",
+            UNRECOGNIZED,
+        ),
+        (
+            format!("[servers.a]\napi_key = \"{FAKE_KEY}\"\n"),
+            "line 1, column 1",
+            "a required setting is missing; each server needs a `url`",
+        ),
+        (
+            format!("{server}auth_method = \"{FAKE_KEY}\"\nauth_method_source = \"pinned\"\n"),
+            "line 1, column 1",
+            "invalid pinned auth_method; use header or query_param",
+        ),
+        (
+            "default_server = [".to_owned(),
+            "line 1, column 19",
+            UNRECOGNIZED,
+        ),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    for (content, position, problem) in cases {
+        fs::write(&path, &content).unwrap();
+        let error = Config::read_unvalidated_at(Some(&path)).unwrap_err();
+        let shown = format!("{error} {error:?}");
+        assert!(!shown.contains("FAKE"), "file content in: {shown}");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "Config error: parse config file '{}': {position}: {problem}",
+                path.display()
+            )
+        );
+        assert_eq!((error.exit_code(), error.error_type()), (3, "config"));
+    }
+}
+
+#[test]
+fn config_parse_error_without_position_omits_parser_text() {
+    let error = <toml::de::Error as serde::de::Error>::custom(FAKE_KEY);
+    assert_eq!(error.span(), None);
+    assert_eq!(describe_parse_error(FAKE_KEY, &error), UNRECOGNIZED);
 }
