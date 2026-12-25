@@ -24,7 +24,8 @@ so a typing mistake next to a key printed the key.
 - The message is less specific than the parser's: it does not say which type or choice it
   expected. The position tells the user where to look.
 - A `toml` upgrade that rewords its messages can make a description more general, never unsafe.
-- Library code that names `TomlParse` stops compiling. ADR 0001 promises no stable library API.
+- Library code that names `TomlParse` stops compiling. The approved scope accepts this: bzr is an
+  application, not a library meant to be depended upon (ADR 0001, Context).
 
 ## Considered & rejected
 

@@ -25,13 +25,13 @@ quotes the source line, so an API key on the line is printed, in text and JSON o
 | `missing field` | a required setting is missing; each server needs a `url` |
 | `duplicate key` | a key or table is defined more than once |
 | `invalid pinned auth_method` | bzr's own text: use `header` or `query_param` |
-| anything else | not valid in a bzr config, with what to check |
+| anything else | not valid in a bzr config; check for a missing quote, bracket or `=`, text without quotes, or a key used twice |
 
 Example: `parse config file 'config.toml': line 3, column 24: not valid in a bzr
-config; check ...`.
+config; check for a missing quote, ...`.
 
 `BzrError::TomlParse` has no production constructor. It goes, with its tests and its entry in the
-variant list in `AGENTS.md`. Exit code 3 and type `config` come from `BzrError::Config`, as today.
+variant list in `AGENTS.md`, whose variant count is already wrong and is dropped. Exit code 3 and type `config` come from `BzrError::Config`, as today.
 
 ## Failure model
 
