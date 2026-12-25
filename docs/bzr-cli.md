@@ -334,7 +334,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── set-default <NAME>
 │   ├── remove-server <NAME>
 │   ├── rename-server <OLD> <NEW>
-│   └── show
+│   └── show [--fields <F>] [--exclude-fields <F>]
 ├── template
 │   ├── save <NAME> [--product <P>] [--component <C>] [--version <V>] [--priority <P>]
 │   │               [--severity <S>] [--assignee <A>] [--op-sys <OS>] [--rep-platform <PLAT>]

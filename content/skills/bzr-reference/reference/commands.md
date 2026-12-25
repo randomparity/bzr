@@ -318,7 +318,8 @@ Operate on bugs.
     --target-milestone --deadline --cc --keywords --groups --flag`.
 - `bzr template update fedora-kernel --component drm --cc triage@example.com`
   - Merge fields in place; `--clear <field>` unsets a stored field.
-- `bzr template list` / `bzr template show <name>` / `bzr template delete <name>`
+- `bzr template delete <name>`
+- `bzr template list` / `bzr template show <name>`
   - `list` and `show` take `--fields`/`--exclude-fields`. In `list` they select keys inside each
     template: every name stays, and `name` is a field only in `show`.
 - Apply at create: `bzr bug create --template fedora-kernel --summary "..."`
@@ -331,7 +332,8 @@ Operate on bugs.
   - Refreshes saved URL-derived filters while allowing stored overrides such as
     `--limit`, `--fields`, dates, and sort order.
 - `bzr query run my-open [--json]`
-- `bzr query list` / `bzr query show <name>` / `bzr query delete <name>`
+- `bzr query delete <name>`
+- `bzr query list` / `bzr query show <name>`
   - `list` and `show` take `--fields`/`--exclude-fields`, with the same rule as `template`. They
     select keys of the saved query (`kind`, `product`, ...), not bug fields; its stored keys
     `fields` and `exclude_fields` hold those.
