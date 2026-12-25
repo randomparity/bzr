@@ -84,8 +84,8 @@ fn truncated_metadata_event_is_automatic() {
     assert_eq!(String::from_utf8(bytes).unwrap().lines().count(), 1);
 }
 
-/// Neither match has a wildcard: a new event or metadata shape does not compile until
-/// it has a name here, and this test then fails until the published schema has a branch.
+/// Neither match has a wildcard, so a new event or metadata shape does not compile until it
+/// has a name here. Add it to `events` too: only that list is compared with the schema.
 #[test]
 fn published_schema_lists_every_event() {
     use super::ProgressEvent;

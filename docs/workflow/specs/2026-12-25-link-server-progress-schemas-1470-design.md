@@ -80,7 +80,8 @@ change stays a patch.
 - The declared keys equal `BUG_LINK_FIELDS` and `SERVER_INFO_FIELDS`. The page rule equals the one in
   `envelope`.
 - A test matches on `ProgressEvent` and `ResultMetadata` without a wildcard, so a new variant does
-  not compile until the test lists it; the listed events equal those in the schema.
+  not compile until the test names it. The maintainer must also add it to the list of events that
+  the test compares with the schema.
 - For each of the three result schemas, a table of commands runs against a mock server or a config
   file. The printed `resource` values equal the schema's list.
 - Functional phase 18 checks live output against the printed schemas: links, server info over REST and
