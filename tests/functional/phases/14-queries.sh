@@ -354,3 +354,57 @@ fi
 
 unset _Q_OVERRIDE_MARK _Q_OVERRIDE_TAG _Q_OVERRIDE_CONFIRMED _Q_OVERRIDE_KEEP \
   _Q_OVERRIDE_OTHER _Q_OVERRIDE_URL
+
+# ── Field selection (issue #1468), without a server or credentials ────
+_QUER_FIELDS_CONFIG="$FUNC_CONFIG_DIR/query-fields.toml"
+cat >"$_QUER_FIELDS_CONFIG" <<'TOML'
+[queries.product]
+product = ["Fedora"]
+fields = "id,summary"
+[queries.other]
+quicksearch = "crash"
+TOML
+
+test_begin "credentialless-query-list-fields" "query list selects fields inside each entry and keeps the names"
+run_bzr_raw --json --config "$_QUER_FIELDS_CONFIG" query list --fields kind,product
+if assert_success && assert_json '. == {"product":{"kind":"list","product":["Fedora"]},"other":{"kind":"search"}}' 'true'; then
+    run_bzr_raw --output ndjson --config "$_QUER_FIELDS_CONFIG" query list --fields kind,product
+    if assert_success && assert_ndjson_line_count 1 &&
+        assert_json '. == {"product":{"kind":"list","product":["Fedora"]},"other":{"kind":"search"}}' 'true'; then test_pass; fi
+fi
+
+test_begin "credentialless-query-list-fields-empty" "query list selects fields of no entries"
+run_bzr_raw --json --config "$FUNC_CONFIG_DIR/query-fields-none.toml" query list --fields kind,product
+if assert_success && assert_json '. == {}' 'true'; then test_pass; fi
+
+test_begin "credentialless-query-show-fields" "query show selects fields, name included"
+run_bzr_raw --json --config "$_QUER_FIELDS_CONFIG" query show product --fields name,fields
+if assert_success && assert_json '. == {"name":"product","fields":"id,summary"}' 'true'; then
+    run_bzr_raw --output ndjson --config "$_QUER_FIELDS_CONFIG" query show product --exclude-fields name
+    if assert_success && assert_ndjson_line_count 1 && assert_json 'has("name")' 'false' &&
+        assert_json 'has("product")' 'true'; then test_pass; fi
+fi
+
+test_begin "credentialless-query-fields-rejected" "query reads reject unknown and empty selections"
+run_bzr_raw --json --config "$_QUER_FIELDS_CONFIG" query list --fields name
+if assert_exit_code 7 && assert_stderr_json '.error.field' "--fields" && assert_stdout_empty; then
+    run_bzr_raw --json --config "$_QUER_FIELDS_CONFIG" query show product --exclude-fields bogus
+    if assert_exit_code 7 && assert_stderr_json '.error.field' "--exclude-fields"; then
+        run_bzr_raw --json --config "$_QUER_FIELDS_CONFIG" query list \
+            --fields product --exclude-fields product
+        if assert_exit_code 7 && assert_stdout_empty; then
+            run_bzr_raw --json --config "$_QUER_FIELDS_CONFIG" query show product \
+                --fields product --exclude-fields product
+            if assert_exit_code 7 && assert_stdout_empty; then test_pass; fi
+        fi
+    fi
+fi
+
+test_begin "credentialless-query-fields-table-warning" "query table output ignores --fields with a warning"
+run_bzr_raw --output table --config "$_QUER_FIELDS_CONFIG" query list --fields product
+if assert_success && assert_stdout_contains "kind=search" && assert_stderr_contains "--fields"; then
+    run_bzr_raw --output table --config "$_QUER_FIELDS_CONFIG" query show product --fields name
+    if assert_success && assert_stdout_contains "Fedora" &&
+        assert_stderr_contains "--fields"; then test_pass; fi
+fi
+unset _QUER_FIELDS_CONFIG

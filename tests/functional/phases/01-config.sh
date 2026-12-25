@@ -466,7 +466,39 @@ if assert_success && assert_json "$_MASK_VALUES" '*** inline *** token none none
 test_begin "config-show-masks-inline-credentials-in-ndjson" "config show masks NDJSON credentials"
 run_bzr_raw --config "$_MASK_CONFIG" --output ndjson config show
 if assert_success && assert_json "$_MASK_VALUES" '*** inline *** token none none'; then test_pass; fi
+
+# Field selection (issue #1468). Both configs are local; no request is made.
+test_begin "config-show-fields-keep-mask" "config show --fields servers keeps credentials masked"
+run_bzr_raw --json --config "$_MASK_CONFIG" config show --fields servers
+if assert_success && assert_json 'keys | join(",")' "servers" &&
+    assert_json "$_MASK_VALUES" '*** inline *** token none none'; then
+    run_bzr_raw --output ndjson --config "$_MASK_CONFIG" config show \
+        --exclude-fields config_file,default_server
+    if assert_success && assert_ndjson_line_count 1 && assert_json 'keys | join(",")' "servers" &&
+        assert_json "$_MASK_VALUES" '*** inline *** token none none' &&
+        assert_stdout_not_contains 'fixture'; then test_pass; fi
+fi
 unset _MASK_CONFIG _MASK_VALUES
+
+_CFG_FIELDS="$FUNC_CONFIG_DIR/config-fields.toml"
+printf 'default_server = "public"\n[servers.public]\nurl = "%s"\n' "$BZ_URL" >"$_CFG_FIELDS"
+
+test_begin "credentialless-config-show-fields" "config show selects fields without credentials"
+run_bzr_raw --json --config "$_CFG_FIELDS" config show --fields default_server
+if assert_success && assert_json '. == {"default_server":"public"}' 'true'; then
+    run_bzr_raw --output table --config "$_CFG_FIELDS" config show --fields default_server
+    if assert_success && assert_stdout_contains "Config file:" &&
+        assert_stderr_contains "--fields"; then test_pass; fi
+fi
+
+test_begin "credentialless-config-show-fields-rejected" "config show rejects unknown, nested and empty selections"
+run_bzr_raw --json --config "$_CFG_FIELDS" config show --fields url
+if assert_exit_code 7 && assert_stderr_json '.error.field' "--fields" && assert_stdout_empty; then
+    run_bzr_raw --output ndjson --config "$_CFG_FIELDS" config show \
+        --exclude-fields config_file,default_server,servers
+    if assert_exit_code 7 && assert_stdout_empty; then test_pass; fi
+fi
+unset _CFG_FIELDS
 
 # config show provenance display (ADR-0069): the three auth-method-source states
 # plus the credentialless path. Self-contained (no network) — writes --config files.

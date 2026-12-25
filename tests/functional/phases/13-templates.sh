@@ -189,3 +189,57 @@ _check_template_mutation_results() {
 test_begin "template-mutation-results-credentialless" "credentialless template result formats"
 if _check_template_mutation_results; then test_pass; fi
 unset -f _check_template_mutation_results
+
+# ── Field selection (issue #1468), without a server or credentials ────
+_TEMP_FIELDS_CONFIG="$FUNC_CONFIG_DIR/template-fields.toml"
+cat >"$_TEMP_FIELDS_CONFIG" <<'TOML'
+[templates.product]
+product = "Fedora"
+component = "kernel"
+[templates.other]
+priority = "high"
+TOML
+
+test_begin "credentialless-template-list-fields" "template list selects fields inside each entry and keeps the names"
+run_bzr_raw --json --config "$_TEMP_FIELDS_CONFIG" template list --fields product
+if assert_success && assert_json '. == {"product":{"product":"Fedora"},"other":{}}' 'true'; then
+    run_bzr_raw --output ndjson --config "$_TEMP_FIELDS_CONFIG" template list --fields product
+    if assert_success && assert_ndjson_line_count 1 &&
+        assert_json '. == {"product":{"product":"Fedora"},"other":{}}' 'true'; then test_pass; fi
+fi
+
+test_begin "credentialless-template-list-fields-empty" "template list selects fields of no entries"
+run_bzr_raw --json --config "$FUNC_CONFIG_DIR/template-fields-none.toml" template list --fields product
+if assert_success && assert_json '. == {}' 'true'; then test_pass; fi
+
+test_begin "credentialless-template-show-fields" "template show selects fields, name included"
+run_bzr_raw --json --config "$_TEMP_FIELDS_CONFIG" template show product --fields name,component
+if assert_success && assert_json '. == {"name":"product","component":"kernel"}' 'true'; then
+    run_bzr_raw --output ndjson --config "$_TEMP_FIELDS_CONFIG" template show product --exclude-fields name
+    if assert_success && assert_ndjson_line_count 1 && assert_json 'has("name")' 'false' &&
+        assert_json 'has("product")' 'true'; then test_pass; fi
+fi
+
+test_begin "credentialless-template-fields-rejected" "template reads reject unknown and empty selections"
+run_bzr_raw --json --config "$_TEMP_FIELDS_CONFIG" template list --fields name
+if assert_exit_code 7 && assert_stderr_json '.error.field' "--fields" && assert_stdout_empty; then
+    run_bzr_raw --json --config "$_TEMP_FIELDS_CONFIG" template show product --exclude-fields bogus
+    if assert_exit_code 7 && assert_stderr_json '.error.field' "--exclude-fields"; then
+        run_bzr_raw --json --config "$_TEMP_FIELDS_CONFIG" template list \
+            --fields product --exclude-fields product
+        if assert_exit_code 7 && assert_stdout_empty; then
+            run_bzr_raw --json --config "$_TEMP_FIELDS_CONFIG" template show product \
+                --fields product --exclude-fields product
+            if assert_exit_code 7 && assert_stdout_empty; then test_pass; fi
+        fi
+    fi
+fi
+
+test_begin "credentialless-template-fields-table-warning" "template table output ignores --fields with a warning"
+run_bzr_raw --output table --config "$_TEMP_FIELDS_CONFIG" template list --fields product
+if assert_success && assert_stdout_contains "priority=high" && assert_stderr_contains "--fields"; then
+    run_bzr_raw --output table --config "$_TEMP_FIELDS_CONFIG" template show product --fields name
+    if assert_success && assert_stdout_contains "Fedora" &&
+        assert_stderr_contains "--fields"; then test_pass; fi
+fi
+unset _TEMP_FIELDS_CONFIG
