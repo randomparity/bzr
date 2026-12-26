@@ -1,6 +1,7 @@
 #![expect(clippy::unwrap_used, clippy::panic)]
 
 use super::ConfigAction;
+use crate::cli::test_helpers::parse_error_kind;
 use crate::cli::{Cli, Commands};
 use crate::types::transport::AuthMethod;
 use clap::error::ErrorKind;
@@ -22,13 +23,6 @@ fn parse_config_import_bugzillarc_path() {
         }
         _ => panic!("expected ImportBugzillarc"),
     }
-}
-
-/// Parse arguments expected to fail and return the clap error kind, so
-/// negative tests pin *why* parsing was rejected rather than accepting any
-/// failure (which would mask argv drift in the test itself).
-fn parse_error_kind(args: &[&str]) -> ErrorKind {
-    Cli::try_parse_from(args).err().unwrap().kind()
 }
 
 #[test]
@@ -217,180 +211,30 @@ fn parse_config_set_server_tls_pin_now_alone() {
 }
 
 #[test]
-fn parse_config_set_server_rejects_tls_insecure_with_ca_cert() {
-    assert_eq!(
-        parse_error_kind(&[
-            "bzr",
-            "config",
-            "set-server",
-            "prod",
-            "--url",
-            "https://bz",
-            "--tls-insecure",
-            "--tls-ca-cert",
-            "/etc/ca.pem",
-        ]),
-        ErrorKind::ArgumentConflict
-    );
-}
+fn parse_config_set_server_rejects_conflicting_flags() {
+    let prefix = ["bzr", "config", "set-server", "prod", "--url", "https://bz"];
+    let conflicts: &[&[&str]] = &[
+        &["--tls-insecure", "--tls-ca-cert", "/etc/ca.pem"],
+        &["--tls-insecure", "--tls-pin-now"],
+        &["--tls-pin-sha256", "sha256//abc", "--tls-pin-now"],
+        &["--tls-pin-clear", "--tls-pin-now"],
+        &["--tls-pin-clear", "--api-key", "secret"],
+        &["--tls-pin-clear", "--api-key-env", "BZR_API_KEY"],
+        &["--tls-pin-clear", "--email", "me@example.com"],
+        &["--tls-pin-clear", "--auth-method", "header"],
+        &["--tls-pin-clear", "--tls-insecure"],
+        &["--tls-pin-clear", "--tls-ca-cert", "/tmp/none"],
+    ];
 
-#[test]
-fn parse_config_set_server_rejects_tls_insecure_with_pin_now() {
-    assert_eq!(
-        parse_error_kind(&[
-            "bzr",
-            "config",
-            "set-server",
-            "prod",
-            "--url",
-            "https://bz",
-            "--tls-insecure",
-            "--tls-pin-now",
-        ]),
-        ErrorKind::ArgumentConflict
-    );
-}
-
-#[test]
-fn parse_config_set_server_rejects_pin_sha256_with_pin_now() {
-    assert_eq!(
-        parse_error_kind(&[
-            "bzr",
-            "config",
-            "set-server",
-            "prod",
-            "--url",
-            "https://bz",
-            "--tls-pin-sha256",
-            "sha256//abc",
-            "--tls-pin-now",
-        ]),
-        ErrorKind::ArgumentConflict
-    );
-}
-
-#[test]
-fn parse_config_set_server_rejects_pin_clear_with_pin_now() {
-    assert_eq!(
-        parse_error_kind(&[
-            "bzr",
-            "config",
-            "set-server",
-            "prod",
-            "--url",
-            "https://bz",
-            "--tls-pin-clear",
-            "--tls-pin-now",
-        ]),
-        ErrorKind::ArgumentConflict
-    );
-}
-
-#[test]
-fn parse_config_set_server_rejects_pin_clear_with_api_key() {
-    assert_eq!(
-        parse_error_kind(&[
-            "bzr",
-            "config",
-            "set-server",
-            "prod",
-            "--url",
-            "https://bz",
-            "--tls-pin-clear",
-            "--api-key",
-            "secret",
-        ]),
-        ErrorKind::ArgumentConflict
-    );
-}
-
-#[test]
-fn parse_config_set_server_rejects_pin_clear_with_api_key_env() {
-    assert_eq!(
-        parse_error_kind(&[
-            "bzr",
-            "config",
-            "set-server",
-            "prod",
-            "--url",
-            "https://bz",
-            "--tls-pin-clear",
-            "--api-key-env",
-            "BZR_API_KEY",
-        ]),
-        ErrorKind::ArgumentConflict
-    );
-}
-
-#[test]
-fn parse_config_set_server_rejects_pin_clear_with_email() {
-    assert_eq!(
-        parse_error_kind(&[
-            "bzr",
-            "config",
-            "set-server",
-            "prod",
-            "--url",
-            "https://bz",
-            "--tls-pin-clear",
-            "--email",
-            "me@example.com",
-        ]),
-        ErrorKind::ArgumentConflict
-    );
-}
-
-#[test]
-fn parse_config_set_server_rejects_pin_clear_with_auth_method() {
-    assert_eq!(
-        parse_error_kind(&[
-            "bzr",
-            "config",
-            "set-server",
-            "prod",
-            "--url",
-            "https://bz",
-            "--tls-pin-clear",
-            "--auth-method",
-            "header",
-        ]),
-        ErrorKind::ArgumentConflict
-    );
-}
-
-#[test]
-fn parse_config_set_server_rejects_pin_clear_with_tls_insecure() {
-    assert_eq!(
-        parse_error_kind(&[
-            "bzr",
-            "config",
-            "set-server",
-            "prod",
-            "--url",
-            "https://bz",
-            "--tls-pin-clear",
-            "--tls-insecure",
-        ]),
-        ErrorKind::ArgumentConflict
-    );
-}
-
-#[test]
-fn parse_config_set_server_rejects_pin_clear_with_ca_cert() {
-    assert_eq!(
-        parse_error_kind(&[
-            "bzr",
-            "config",
-            "set-server",
-            "prod",
-            "--url",
-            "https://bz",
-            "--tls-pin-clear",
-            "--tls-ca-cert",
-            "/tmp/none",
-        ]),
-        ErrorKind::ArgumentConflict
-    );
+    for flags in conflicts {
+        let mut args = prefix.to_vec();
+        args.extend_from_slice(flags);
+        assert_eq!(
+            parse_error_kind(&args),
+            ErrorKind::ArgumentConflict,
+            "{args:?}"
+        );
+    }
 }
 
 #[test]
