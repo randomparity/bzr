@@ -794,9 +794,17 @@ the shape:
 
 `old_value`/`new_value` are the removed/added values. Empty string means
 Bugzilla reported nothing on that side; `null` means the server omitted the
-value. `comment_id` is the id of a comment posted in the same history entry,
-correlated by author and timestamp; it is `null` when no comment correlates.
-Populating it requires a second API call per bug (its comments), made only for the
+value.
+
+`comment_id` is the id of the comment that likely came with the change: the only
+one with the same author and the same second. It is `null` when no comment matches
+or several do. A match is likely, not certain. Bugzilla records no link between a
+field change and the comment posted with it, so a comment that the same person
+posted separately in that second is reported too. Read the comment before you
+quote it as the reason. Without credentials, a server that shortens the names of
+comment authors but not those in the history gives no match at all.
+
+Populating `comment_id` requires a second API call per bug (its comments), made only for the
 JSON family and unfiltered by `--since` or `--field`; if that fetch fails the command still
 prints the records with `comment_id: null` and warns on stderr. See
 `bzr schema history` for the published contract.
@@ -896,11 +904,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.18` envelope contains a closed result object:
+Under `--json`, the usual `4.0.19` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.18",
+  "schema_version": "4.0.19",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -3671,7 +3679,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.18",
+  "schema_version": "4.0.19",
   "data": <the command's payload>
 }
 ```
@@ -3689,7 +3697,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.18",
+  "schema_version": "4.0.19",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",
