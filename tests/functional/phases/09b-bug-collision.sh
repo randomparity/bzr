@@ -76,5 +76,37 @@ if assert_success && assert_json_exists '.last_change_time'; then
     fi
 fi
 
-unset _CC CID LCT MATCH_ID COLLISION_ID
+# The bzr-triage-bug skill tells agents which activity the guard detects.
+test_begin "bug-update-expect-unchanged-since-activity" "guard detects comments and attachments, not tags or linked bugs"
+CID=$(make_bug "${_CC[@]}" --summary "collision activity")
+LINKED_ID=$(make_bug "${_CC[@]}" --summary "collision linked bug" --blocks "$CID")
+_ACTIVITY_FILE="$FUNC_CONFIG_DIR/collision-activity.txt"
+echo "activity" >"$_ACTIVITY_FILE"
+# check_activity EXIT COMMAND...: run COMMAND between a read and a guarded update that must
+# end with EXIT. last_change_time is second-granular, so COMMAND starts in a later second.
+check_activity() {
+    local expected="$1" before
+    shift
+    run_bzr bug view "$CID"
+    assert_success && assert_json_exists '.last_change_time' || return 1
+    before=$(jq -r '.last_change_time' "$BZR_STDOUT")
+    sleep 1.1
+    run_bzr "$@"
+    assert_success || return 1
+    run_bzr bug update "$CID" --whiteboard "after $1 $2" --expect-unchanged-since "$before"
+    assert_exit_code "$expected"
+}
+if check_activity 14 comment add "$CID" --body "collision comment" &&
+    check_activity 14 attachment upload "$CID" "$_ACTIVITY_FILE"; then
+    run_bzr comment list "$CID"
+    COMMENT_ID=$(jq -r '.[-1].id' "$BZR_STDOUT" 2>/dev/null || true)
+    if check_activity 0 comment tag "$COMMENT_ID" --add collision-tag &&
+        check_activity 0 bug tag "$CID" --add collision-tag &&
+        check_activity 0 bug update "$LINKED_ID" --priority High; then
+        test_pass
+    fi
+fi
+
+unset -f check_activity
+unset _CC CID LCT MATCH_ID COLLISION_ID LINKED_ID COMMENT_ID _ACTIVITY_FILE
 echo ""

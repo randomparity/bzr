@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# Run the bug update recipes from the skills and the CLI guide against a stub bzr that lets
+# another person edit a bug between the reads. A recipe must never write a decision made
+# before that edit.
+# Usage: collision-recipe-test.sh [ROOT]   (ROOT holds content/skills and docs/bzr-cli.md)
+# Env: RECIPE_SHELL selects the shell that runs the recipes (default: bash).
+set -euo pipefail
+
+HERE=$(cd -- "$(dirname -- "$0")" && pwd -P)
+ROOT=$(cd -- "${1:-$HERE/../..}" && pwd -P)
+RECIPE_SHELL=${RECIPE_SHELL:-bash}
+TRIAGE=$ROOT/content/skills/bzr-triage-bug/SKILL.md
+BULK=$ROOT/content/skills/bzr-bulk-triage/SKILL.md
+RELEASE=$ROOT/content/skills/bzr-release-tracking/SKILL.md
+GUIDE=$ROOT/docs/bzr-cli.md
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/collision-recipes.XXXXXXXX")
+trap 'rm -r -- "$WORK"' EXIT
+mkdir "$WORK/bin"
+
+# Files in $STUB steer the stub: ids, edit-<id> (edit after the next view), unreadable-<id>,
+# refuse-<id>. It records applied writes in "writes" and writes without a guard in "unguarded".
+cat >"$WORK/bin/bzr" <<'SH'
+#!/bin/sh
+set -eu
+[ "$1" != --json ] || shift
+command="$1 ${2-}"
+id=${3-}
+args="$*"
+version_of() { cat "$STUB/version-$1" 2>/dev/null || echo 1; }
+time_of() { printf '2026-12-25T00:00:%02dZ' "$(version_of "$1")"; }
+change() {
+  echo $(($(version_of "$1") + 1)) >"$STUB/new-version"
+  mv "$STUB/new-version" "$STUB/version-$1"
+  echo "$2" >"$STUB/status-$1"
+}
+fail() {
+  jq -n --argjson code "$1" --arg type "$2" --arg time "$(time_of "$id")" \
+    '{error: {type: $type, exit_code: $code, last_change_time: $time}}' >&2
+  exit "$1"
+}
+case "$command" in
+"bug list" | "bug my" | "query run")
+  case "$args" in
+  *ndjson*) jq -c '{id: ., status: "NEW"}' "$STUB/ids" ;;
+  esac
+  ;;
+"bug view")
+  [ ! -e "$STUB/unreadable-$id" ] || fail 4 api
+  jq -n --argjson id "$id" --arg time "$(time_of "$id")" \
+    --arg status "$(cat "$STUB/status-$id" 2>/dev/null || echo NEW)" \
+    '{data: {id: $id, status: $status, assigned_to: "a", summary: "s", last_change_time: $time}}'
+  if [ -e "$STUB/edit-$id" ]; then
+    rm "$STUB/edit-$id"
+    change "$id" IN_PROGRESS
+  fi
+  ;;
+"bug update" | "bug resolve" | "bug close" | "bug reopen" | "bug dup")
+  guard=absent
+  while [ $# -gt 0 ]; do
+    case "$1" in
+    --dry-run) exit 0 ;;
+    bogus) fail 7 input ;;
+    --expect-unchanged-since) guard=$2 ;;
+    esac
+    shift
+  done
+  case "$guard" in
+  absent) echo "$args" >>"$STUB/unguarded" ;;
+  2026-*Z) [ "$guard" = "$(time_of "$id")" ] || fail 14 collision ;;
+  *) fail 7 input ;;
+  esac
+  [ ! -e "$STUB/refuse-$id" ] || fail 4 api
+  change "$id" CHANGED
+  echo "$id" >>"$STUB/writes"
+  ;;
+esac
+SH
+chmod +x "$WORK/bin/bzr"
+
+failures=0
+count=0
+# scenario NAME: start with untouched bugs and an empty working directory.
+scenario() {
+  name=$1
+  count=$((count + 1))
+  export STUB="$WORK/stub-$count"
+  CWD=$WORK/cwd-$count
+  mkdir "$STUB" "$CWD"
+  printf '1\n2\n3\n4\n5\n' >"$STUB/ids"
+  : >"$STUB/writes"
+  : >"$STUB/unguarded"
+  : >"$WORK/output"
+}
+# expect WHAT ACTUAL EXPECTED
+expect() {
+  [ "$2" = "$3" ] || {
+    printf 'collision-recipe: %s: %s: expected [%s], got [%s]\n' "$name" "$1" "$3" "$2" >&2
+    failures=1
+  }
+}
+writes() { tr '\n' ' ' <"$STUB/writes"; }
+
+# blocks FILE REGEX NAME: save the shell blocks that match REGEX, with the bug ID filled in.
+blocks() {
+  awk -v regex="$2" '
+    /^```/ && inside { if (keep && block ~ regex) printf "%s", block; inside = 0; next }
+    /^```/ { inside = 1; keep = ($0 == "```" || $0 == "```bash"); block = ""; next }
+    inside { block = block $0 "\n" }
+  ' "$1" | sed 's/<[a-z-]*id>/7/g' >"$WORK/$3.sh"
+  [ -s "$WORK/$3.sh" ] || {
+    printf 'collision-recipe: no block matches [%s] in %s\n' "$2" "$1" >&2
+    exit 1
+  }
+}
+# recipe NAME: run saved blocks in a new shell that stops at the first unhandled failure.
+# The old bulk recipe took its bug ID from an earlier block; id=2 lets it run and fail here.
+recipe() {
+  (cd "$CWD" && id=2 PATH="$WORK/bin:$PATH" "$RECIPE_SHELL" -e "$WORK/$1.sh") \
+    >"$WORK/output" 2>&1 </dev/null || true
+}
+
+blocks "$TRIAGE" 'bzr bug history' triage-read
+blocks "$TRIAGE" --expect-unchanged-since triage-write
+blocks "$BULK" 'bzr bug view' bulk-read
+blocks "$BULK" --expect-unchanged-since bulk-write
+blocks "$RELEASE" 'bug view 12345|bug update 12345 --assignee' release-assign
+blocks "$GUIDE" 'bug-123|mid-air collision' guide
+
+scenario 'single bug without another edit'
+recipe triage-read
+recipe triage-write
+expect writes "$(writes)" '7 '
+
+scenario 'single bug edited after the first read'
+touch "$STUB/edit-7"
+recipe triage-read
+recipe triage-write
+expect writes "$(writes)" ''
+expect message "$(grep -c 'nothing written' "$WORK/output")" 1
+recipe triage-write
+expect 'writes on a second run' "$(writes)" ''
+recipe triage-read
+recipe triage-write
+expect 'writes after a new read' "$(writes)" '7 '
+
+scenario 'single bug edited after the first read, one shell'
+touch "$STUB/edit-7"
+cat "$WORK/triage-read.sh" "$WORK/triage-write.sh" "$WORK/triage-write.sh" >"$WORK/one-shell.sh"
+recipe one-shell
+expect writes "$(writes)" ''
+
+scenario 'bulk'
+touch "$STUB/edit-2" "$STUB/unreadable-3" "$STUB/refuse-4"
+recipe bulk-read
+expect 'unread bugs' "$(grep '^unread ' "$WORK/output")" 'unread 3'
+recipe bulk-write
+expect writes "$(writes)" '1 5 '
+expect reports "$(grep -E '^(recheck|failed) ' "$WORK/output" | tr '\n' ' ')" \
+  'recheck 2 failed 4 (exit 4) '
+echo NEW >"$STUB/status-2"
+mkdir -p "$CWD/sweep"
+"$WORK/bin/bzr" bug view 2 --json >"$CWD/sweep/bug-2.json"
+recipe bulk-write
+expect 'writes after a new read' "$(writes)" '1 5 2 '
+expect 'false reports' "$(grep -c '^recheck ' "$WORK/output")" 0
+
+scenario 'bulk read while an old sweep exists'
+mkdir "$CWD/sweep"
+recipe bulk-read
+expect 'files' "$(find "$CWD/sweep" -type f | wc -l | tr -d ' ')" 0
+
+for source in release-assign:12345 guide:123; do
+  scenario "${source%:*} without another edit"
+  recipe "${source%:*}"
+  expect writes "$(writes)" "${source#*:} "
+  scenario "${source%:*} with another edit"
+  touch "$STUB/edit-${source#*:}"
+  recipe "${source%:*}"
+  expect writes "$(writes)" ''
+done
+
+for skill in "$TRIAGE" "$BULK" "$RELEASE"; do
+  scenario "each block of $(basename "$(dirname "$skill")")"
+  blocks "$skill" 'bzr ' every
+  # Without -e, so one failing example does not hide the next.
+  (cd "$CWD" && PATH="$WORK/bin:$PATH" "$RECIPE_SHELL" "$WORK/every.sh") \
+    >"$WORK/output" 2>&1 </dev/null || true
+  expect 'unguarded writes' "$(cat "$STUB/unguarded")" ''
+done
+
+[ "$failures" -eq 0 ] || exit 1
+printf 'collision-recipe: recipes keep the guard tied to the decision read\n'

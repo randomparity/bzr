@@ -24,8 +24,10 @@ and to read and decide again. Running the same write again without a new read th
 exit 7 instead of applying the old decision. No recipe reads the timestamp from the error, and
 none retries by itself.
 
-**Every fenced write in the two triage skills is guarded or a dry run.** In `bzr-triage-bug`
-the guarded write comes first in section 2; flags, comments and the convenience verbs follow as
+**Every fenced `bug update` or convenience verb (`resolve`, `close`, `reopen`, `dup`) in the two
+triage skills is guarded or a dry run.** Comments, comment tags and attachments only add data,
+have no guard and stay, with the warning about `--private`. In `bzr-triage-bug`
+the guarded write comes first in section 2; flags, a comment with the update and the convenience verbs follow as
 replacements for part of that command, not as commands of their own. `bzr-bulk-triage` loses
 its unguarded commit line, and its one-shot multi-bug example keeps only the dry run.
 
@@ -48,8 +50,8 @@ decide again. The guide's example guards the retry with the new response.
 
 **What the guard sees.** Measured on Bugzilla 5.0, 5.2 and 5.3: a new comment (public or
 private), a new attachment and an attachment edit change `last_change_time`; comment tags,
-personal bug tags and a change to a linked bug's own fields do not. The skill states this, and
-functional phase 09b checks comment, attachment and comment tag. The agent's own comment also
+personal bug tags and a change to a linked bug's own fields do not. The skill names comments,
+attachments, both kinds of tag and linked bugs, and functional phase 09b checks those five. The agent's own comment also
 trips its guard, so the skill says to post it with the update or to read again first.
 
 ## Failure model
@@ -79,6 +81,6 @@ a stub `bzr`. The stub can change a bug right after its first view, compares tim
 | bulk: new read of the changed bug, write loop again | that bug written; no other write or `recheck` |
 | bulk read loop while `sweep` exists | reads nothing |
 | release rebalance and CLI guide example | guarded write; no write after another edit |
-| each fenced block of the three skills | no unguarded write except under `--dry-run` |
+| each fenced block of the three skills | no unguarded `bug update` or verb except under `--dry-run` |
 
 The same test must fail on the skill files and guide from the base commit.

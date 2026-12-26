@@ -81,9 +81,18 @@ Then reassign and adjust CC. CC edits are incremental pairs — add and remove
 in one call; there is **no bare `--cc` setter** on `bug update`:
 
 ```
-# Preview first (--dry-run prints the payload, writes nothing), then commit
+# Read first; the decision and the guard both use this response
+bzr bug view 12345 --json > bug-12345.json && cat bug-12345.json
+```
+
+If the bug still needs the change, preview it, then commit. Exit 14 means the bug changed since
+your read and nothing was written: read and decide again.
+
+```
+# --dry-run prints the payload, writes nothing
 bzr bug update 12345 --assignee alice@example.com --dry-run
-bzr bug update 12345 --assignee alice@example.com
+bzr bug update 12345 --assignee alice@example.com \
+  --expect-unchanged-since "$(jq -r '.data.last_change_time' bug-12345.json)"
 
 # Swap watchers in the same write; comma-delimited on both flags
 bzr bug update 12345 --cc-add alice@example.com,bob@example.com \
@@ -94,7 +103,7 @@ bzr bug update 12345 --cc-add alice@example.com,bob@example.com \
 prints `"action":"dry-run"` with exit 0, so run it once per intended write
 before the real one. For a whole-milestone rebalance, drive both passes from
 one loop — see `bzr-bulk-triage` for the loop, read-before-write rule, and
-concurrency bounds rather than re-deriving them here.
+concurrency bounds, and `bzr-triage-bug` for exit 14, rather than re-deriving them here.
 
 ## 4. Release-ready digest
 
@@ -126,19 +135,17 @@ Once the release ships, bulk-transition what remains. Negations OR together,
 so exclude every terminal state you do not want to touch:
 ```
 bzr bug list --target-milestone 9.0 --status \!RESOLVED --status \!VERIFIED --status \!CLOSED \
-  --paginate --output ndjson \
-  | while IFS= read -r line; do
-      id=$(printf '%s' "$line" | jq -r '.id')
-      bzr bug update "$id" --status RESOLVED --resolution FIXED --dry-run &&
-        bzr bug update "$id" --status RESOLVED --resolution FIXED
-    done
+  --paginate --output ndjson
 ```
 
-Do **not** hand-roll the batch machinery: `bzr-bulk-triage` owns the
-stream-with-ndjson pattern, per-row read-before-write, the
-`--expect-unchanged-since` collision guard, `--dry-run` → real-write
-discipline, and concurrency caps. Follow its dry-run-then-write loop verbatim
-and swap in the `--status RESOLVED --resolution FIXED` transition above.
+Do **not** hand-roll the write loop: `bzr-bulk-triage` reads each bug once, previews, and
+guards each write against edits made since that read. In its loops, replace:
+
+- the `bug list` command in section 2 with the one above;
+- the `select(...)` filter in section 3 with the bugs you decided to close, for example
+  `select(.status != "RESOLVED" and .status != "VERIFIED" and .status != "CLOSED")`;
+- `--status ASSIGNED` with `--status RESOLVED --resolution FIXED`.
+
 Before closing anything, confirm the allowed transitions with
 `bzr field list status --json` (`can_change_to`) — servers differ on whether
 NEW can jump straight to RESOLVED.
