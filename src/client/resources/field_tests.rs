@@ -9,33 +9,17 @@ use crate::server_url::encode_path;
 use crate::types::resolve_field_alias;
 
 #[test]
-fn resolve_field_alias_maps_status() {
-    assert_eq!(resolve_field_alias("status").as_ref(), "bug_status");
-}
-
-#[test]
-fn resolve_field_alias_maps_severity() {
-    assert_eq!(resolve_field_alias("severity").as_ref(), "bug_severity");
-}
-
-#[test]
-fn resolve_field_alias_maps_id() {
-    assert_eq!(resolve_field_alias("id").as_ref(), "bug_id");
-}
-
-#[test]
-fn resolve_field_alias_maps_type() {
-    assert_eq!(resolve_field_alias("type").as_ref(), "bug_type");
-}
-
-#[test]
-fn resolve_field_alias_maps_group() {
-    assert_eq!(resolve_field_alias("group").as_ref(), "bug_group");
-}
-
-#[test]
-fn resolve_field_alias_maps_file_loc() {
-    assert_eq!(resolve_field_alias("file_loc").as_ref(), "bug_file_loc");
+fn resolve_field_alias_maps_known_fields() {
+    for (input, expected) in [
+        ("status", "bug_status"),
+        ("severity", "bug_severity"),
+        ("id", "bug_id"),
+        ("type", "bug_type"),
+        ("group", "bug_group"),
+        ("file_loc", "bug_file_loc"),
+    ] {
+        assert_eq!(resolve_field_alias(input).as_ref(), expected, "{input:?}");
+    }
 }
 
 #[test]
