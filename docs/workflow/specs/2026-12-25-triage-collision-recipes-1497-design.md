@@ -32,8 +32,8 @@ replacements for part of that command, not as commands of their own. `bzr-bulk-t
 its unguarded commit line, and its one-shot multi-bug example keeps only the dry run.
 
 **Bulk work has a read loop, a preview loop and a write loop.** The read loop starts with
-`mkdir sweep &&` and stops if an earlier sweep is still there; the skill says to finish or
-remove that one before going on. It saves one file per bug and reports a bug it cannot read.
+`mkdir sweep &&` and stops if that directory exists; the skill then says to use a new name, and
+to remove only a directory that the run made. It saves one file per bug and reports a bug it cannot read.
 The preview and write loops select from the saved files; that filter is the decision, and the
 skill says to replace it or list the chosen IDs. The write loop guards each write with that
 bug's file and deletes the file on success, so a second run covers only what is left. It prints

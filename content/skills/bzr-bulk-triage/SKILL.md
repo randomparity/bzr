@@ -66,8 +66,9 @@ bzr bug list --product Foo --status NEW --paginate --output ndjson \
     done
 ```
 
-If `mkdir` fails, an earlier sweep is still there. Finish it or remove it before section 3,
-which writes to every bug it selects from `sweep/`.
+If `mkdir` fails, `sweep` belongs to an earlier or another run. Do not go on with it and do not
+delete it: use a new name in every command here and in section 3, which writes to every bug it
+selects from that directory. Remove only the directory you made, after your last write.
 
 Use the saved `bug view` response for the decision, not the streamed ndjson row: the row is a
 list-view snapshot and may omit fields. `bzr bug history <id>` and `bzr comment list <id>` add

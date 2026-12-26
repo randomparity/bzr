@@ -78,7 +78,8 @@ bzr user search "Alice Example" --json | jq -r '.data[].email'
 ```
 
 Then reassign and adjust CC. CC edits are incremental pairs — add and remove
-in one call; there is **no bare `--cc` setter** on `bug update`:
+in one call; there is **no bare `--cc` setter** on `bug update`. They keep other people's CC
+changes, so they need no guard. An assignee does: read the bug first.
 
 ```
 # Read first; the decision and the guard both use this response
