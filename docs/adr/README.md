@@ -134,3 +134,4 @@ rejected.
 | [0178](0178-comment-tag-empty-search.md) | Preserve empty comment-tag search while rejecting dot selectors | Accepted |
 | [0180](0180-dispatch-error-snapshot.md) | Dispatch owns redaction cleanup | Accepted |
 | [0181](0181-pinned-header-refusal-hint.md) | Explain explicit header-pin REST refusals | Accepted |
+| [0246](0246-comparison-resource-lifetime.md) | Comparison resources outlive neither their run nor their inputs | Accepted |
