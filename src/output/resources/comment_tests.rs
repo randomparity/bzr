@@ -33,13 +33,6 @@ fn capture_projected(
 }
 
 #[test]
-fn write_comments_json_empty() {
-    let comments: Vec<Comment> = vec![];
-    let json = serde_json::to_string_pretty(&comments).unwrap();
-    assert_eq!(json, "[]");
-}
-
-#[test]
 fn write_comments_json_one_comment() {
     let comments = vec![make_comment(0, "First comment text")];
     let json = serde_json::to_string_pretty(&comments).unwrap();

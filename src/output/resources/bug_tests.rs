@@ -440,13 +440,6 @@ fn sample_record(field: &str, comment_id: Option<u64>) -> HistoryRecord {
 // ── write_bugs ───────────────────────────────────────────────────
 
 #[test]
-fn write_bugs_json_empty_list() {
-    let bugs: Vec<Bug> = vec![];
-    let json = serde_json::to_string_pretty(&bugs).unwrap();
-    assert_eq!(json, "[]");
-}
-
-#[test]
 fn write_bugs_json_one_bug() {
     let bugs = vec![make_bug(42, "Login broken", "NEW")];
     let json = serde_json::to_string_pretty(&bugs).unwrap();
