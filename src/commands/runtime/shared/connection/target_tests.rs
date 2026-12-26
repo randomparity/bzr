@@ -769,4 +769,8 @@ fn displayed_hostname_never_holds_a_login() {
         "h.test"
     );
     assert_eq!(super::extract_hostname("USR:PWD@h.test/bz"), "h.test/bz");
+    assert_eq!(
+        super::extract_hostname("h.test/bz?token=SEC"),
+        "h.test/bz?..."
+    );
 }

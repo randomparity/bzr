@@ -140,7 +140,8 @@ pub(super) async fn handle(
     let path = Config::path_at(ctx.config_path_override())?;
 
     let verb = if is_update { "updated" } else { "configured" };
-    let mut human = format!("Server '{name}' {verb} at {url}");
+    let shown_url = crate::server_url::for_display(url);
+    let mut human = format!("Server '{name}' {verb} at {shown_url}");
     if is_default {
         human.push_str("\nSet as default server.");
     }

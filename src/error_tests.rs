@@ -196,6 +196,99 @@ async fn format_http_error_includes_source_chain() {
     assert_eq!(detail["retryable"], false);
 }
 
+#[tokio::test]
+async fn format_http_error_marks_only_the_query_of_the_server_url() {
+    for (base, query) in [
+        (
+            "http://127.0.0.1:1/rest/?token=SEC#SEC",
+            "/rest/?...#.../...",
+        ),
+        ("http://127.0.0.1:1/bz?token=SEC", "/bz?.../..."),
+        ("http://127.0.0.1:1/bz", "/bz/rest/bug?product=a%2Fb"),
+    ] {
+        let err = reqwest::Client::new()
+            .get(crate::server_url::rest(base, "bug"))
+            .query(&[("product", "a/b")])
+            .send()
+            .await
+            .unwrap_err();
+        let formatted = format_http_error(&err);
+        assert!(!formatted.contains("SEC"), "{formatted}");
+        assert!(formatted.contains(&format!("{query})")), "{formatted}");
+    }
+}
+
+#[tokio::test]
+async fn redirect_errors_mark_the_query_of_a_server_url_with_a_fragment() {
+    let server = wiremock::MockServer::start().await;
+    let target = server.uri().replace("http:", "https:");
+    wiremock::Mock::given(wiremock::matchers::any())
+        .respond_with(wiremock::ResponseTemplate::new(301).insert_header("Location", target))
+        .mount(&server)
+        .await;
+    for (extra, mark) in [
+        ("?token=SEC#SEC", "?...#..."),
+        ("?token=SEC#", "?..."),
+        ("?token=SEC", "?..."),
+    ] {
+        let base = format!("{}/bz{extra}", server.uri());
+        let tls = crate::tls::TlsConfig::default();
+        let client = crate::tls::build_tls_client(&tls, crate::http::REQUEST_TIMEOUT).unwrap();
+        for request in [
+            crate::server_url::rest(&base, "bug"),
+            crate::server_url::xmlrpc(&base),
+        ] {
+            let request = client.get(request).query(&[("product", "a/b")]);
+            let formatted = format_http_error(&request.send().await.unwrap_err());
+            assert!(!formatted.contains("SEC"), "{formatted}");
+            assert!(
+                formatted.contains(&format!("/bz{mark}/...): refusing")),
+                "{formatted}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn redirect_errors_hide_a_login_that_the_target_repeats() {
+    let tls = crate::tls::TlsConfig::default();
+    let client = crate::tls::build_tls_client(&tls, crate::http::REQUEST_TIMEOUT).unwrap();
+    let repeated = "%2F%2FUSR%3APWD%40h.test%2Frest%2Fbug";
+    for (login, base, shown) in [
+        ("", "//USR:PWD@h.test", Some("//h.test/...")),
+        ("USR:PWD@", "//USR:PWD@h.test", Some("//h.test/...")),
+        ("USR:PWD@", "/bz", None),
+        ("", "/bz", None),
+    ] {
+        for target in [
+            format!("{base}/rest/bug?login=1&return={repeated}"),
+            format!("{base}/login?return={repeated}"),
+            format!("{base}/login/{repeated}"),
+            format!("/login?return={repeated}"),
+            format!("/login/{repeated}"),
+        ] {
+            let server = wiremock::MockServer::start().await;
+            let origin = format!("http://localhost:{}", server.address().port());
+            let request = format!("http://{login}{}{base}", &origin["http://".len()..]);
+            let request = client.get(crate::server_url::rest(&request, "bug"));
+            // The first redirect repeats the login, and the client refuses the second one.
+            let target_url = format!("{origin}{target}");
+            for (location, times) in [(&*target_url, 1), ("https://sso.example.test/", 2)] {
+                let redirect =
+                    wiremock::ResponseTemplate::new(302).insert_header("Location", location);
+                wiremock::Mock::given(wiremock::matchers::any())
+                    .respond_with(redirect)
+                    .up_to_n_times(times)
+                    .mount(&server)
+                    .await;
+            }
+            let formatted = format_http_error(&request.send().await.unwrap_err());
+            let shown = format!("({origin}{}): refusing", shown.unwrap_or(&target));
+            assert!(formatted.contains(&shown), "{formatted}");
+        }
+    }
+}
+
 #[test]
 fn is_permissive_bug_view_error_true_for_notfound() {
     let err = BzrError::NotFound {

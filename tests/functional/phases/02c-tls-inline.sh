@@ -372,6 +372,30 @@ if assert_failure && assert_stderr_contains 'TLS certificate not trusted'; then
     fi
 fi
 
+test_begin "tls-first-use-sends-only-the-origin" "an untrusted server gets no login or path of its URL"
+_tls_login_url="https://fixture-user:fixture-pass@127.0.0.1:${TLS_PORT}/private?token=fixture-query"
+printf '[servers.login]\nurl = "%s"\napi_mode = "rest"\n' "$_tls_login_url" >"$_tls_default_config"
+_tls_first_use_ok=1
+for _tls_first_use in saved inline; do
+    : >"$TLS_REQUEST_LOG"
+    if [[ "$_tls_first_use" == saved ]]; then
+        run_bzr -vvv --config "$_tls_default_config" --server login server info </dev/null
+    else
+        run_bzr_raw -vvv --server-url "$_tls_login_url" server info </dev/null
+    fi
+    if ! assert_failure || ! assert_stderr_contains 'TLS certificate not trusted' ||
+        ! assert_stdout_not_contains 'fixture-' || ! assert_stderr_not_contains 'fixture-'; then
+        _tls_first_use_ok=0
+        break
+    fi
+    if [[ $(cat "$TLS_REQUEST_LOG") != "HEAD /" ]]; then
+        test_fail "expected only HEAD / ($_tls_first_use): $(tr '\n' ' ' <"$TLS_REQUEST_LOG")"
+        _tls_first_use_ok=0
+        break
+    fi
+done
+if [[ "$_tls_first_use_ok" -eq 1 ]]; then test_pass; fi
+
 # Keep the chain trusted while changing only the leaf's DNS identity. Connecting
 # to localhost requires no extra DNS alias and keeps resolution out of cargo tests.
 _tls_cleanup

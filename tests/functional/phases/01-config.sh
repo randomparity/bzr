@@ -111,8 +111,11 @@ printf '[servers.plain]\nurl = "%s"\n' "$BZ_URL" >"$_LOGIN_CONFIG"
 cp "$_LOGIN_CONFIG" "$_LOGIN_DIR/before.toml"
 printf '[DEFAULT]\nurl=%s\n' "$_LOGIN_URL" >"$_LOGIN_DIR/bugzillarc"
 _LOGIN_OK=true
-for _LOGIN_CASE in set update preview import; do
+for _LOGIN_CASE in set update preview import doubled; do
     case "$_LOGIN_CASE" in
+    doubled)
+        run_bzr --config "$_LOGIN_CONFIG" config set-server new --url "https://$_LOGIN_URL"
+        ;;
     set) run_bzr --config "$_LOGIN_CONFIG" config set-server new --url "$_LOGIN_URL" ;;
     update) run_bzr --config "$_LOGIN_CONFIG" config update-server plain --url "$_LOGIN_URL" ;;
     preview)
@@ -156,8 +159,31 @@ fi
 
 test_begin "config-url-login-connect-error" "a connection error does not print the login"
 run_bzr -vvv --server-url "http://fixture-user:fixture-pass@127.0.0.1:1" server info
-if assert_exit_code 5 && assert_stderr_contains "127.0.0.1" && _login_not_printed; then
+if assert_exit_code 5 && assert_stderr_contains "http://127.0.0.1:1/rest/version)" && _login_not_printed; then
     test_pass
+fi
+
+test_begin "config-url-login-doubled-scheme" "a stored URL with a doubled scheme does not print its login"
+printf 'default_server = "old"\n[servers.old]\nurl = "%s"\n' "https://$_LOGIN_URL" >"$_LOGIN_CONFIG"
+run_bzr --config "$_LOGIN_CONFIG" config show
+if assert_success && assert_json '.servers.old.url' "https://$BZ_URL" && _login_not_printed; then
+    run_bzr --config "$_LOGIN_CONFIG" bug view 1 --web
+    if assert_success && _login_not_printed; then test_pass; fi
+fi
+
+test_begin "config-url-query-hidden" "a saved query and fragment are kept, and output only marks them"
+_LOGIN_URL="$BZ_URL/?token=fixture-user#fixture-pass"
+run_bzr --config "$_LOGIN_CONFIG" config set-server extra --url "$_LOGIN_URL"
+if assert_success && _login_not_printed && assert_file_contains "$_LOGIN_CONFIG" "$_LOGIN_URL"; then
+    run_bzr --config "$_LOGIN_CONFIG" config show
+    if assert_success && assert_json '.servers.extra.url' "$BZ_URL/?...#..." &&
+        _login_not_printed; then
+        run_bzr -vvv --server-url "http://127.0.0.1:1/?token=fixture-user#fixture-pass" server info
+        if assert_exit_code 5 && assert_stderr_contains "http://127.0.0.1:1/?...#.../...)" &&
+            _login_not_printed; then
+            test_pass
+        fi
+    fi
 fi
 rm -rf "$_LOGIN_DIR"
 unset _LOGIN_DIR _LOGIN_CONFIG _LOGIN_URL _LOGIN_OK _LOGIN_CASE

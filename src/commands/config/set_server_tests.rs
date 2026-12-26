@@ -471,7 +471,7 @@ async fn set_server_refuses_logins_before_saving() {
         let mut io = CapturedIo::new();
         let action = Sv {
             tls_pin_now,
-            ..Sv::new("x", "https://USR:PWD@x.example.test")
+            ..Sv::new("x", "https://https://USR:PWD@x.example.test")
         }
         .into_action();
         let error = execute(
@@ -484,5 +484,25 @@ async fn set_server_refuses_logins_before_saving() {
         assert_eq!(error.exit_code(), 7);
         assert!(error.to_string().contains("must not contain credentials"));
         assert!(!load_config_at(&config_path).servers.contains_key("x"));
+    }
+}
+
+#[tokio::test]
+async fn set_server_saves_a_query_and_only_marks_it_in_output() {
+    let (_tmp, config_path) = setup_empty_isolated_env();
+    let url = "https://x.example.test/?token=SEC#SEC";
+    for format in [OutputFormat::Table, OutputFormat::Json] {
+        let mut io = CapturedIo::new();
+        execute(
+            &Sv::new("x", url).into_action(),
+            &ctx_at(&config_path, format),
+            &mut io.writers(),
+        )
+        .await
+        .unwrap();
+        let shown = io.out_str();
+        assert!(shown.contains("https://x.example.test/?...#..."), "{shown}");
+        assert!(!shown.contains("SEC"), "{shown}");
+        assert_eq!(load_config_at(&config_path).servers["x"].url, url);
     }
 }

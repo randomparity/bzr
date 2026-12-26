@@ -4306,30 +4306,29 @@ async fn validation_field_review_projection_sources() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// Runs the binary with logs on and checks that no output holds the made-up login.
-async fn run_without_login_output(config: &std::path::Path, log: &str, args: &[&str]) -> String {
-    let mut shown = String::new();
-    for format in ["table", "json", "ndjson"] {
-        let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"))
-            .env_remove("BZR_SERVER")
-            .env_remove("no_proxy")
-            .env("NO_PROXY", "127.0.0.1,localhost")
-            .env("RUST_LOG", log)
-            .arg("--config")
-            .arg(config)
-            .args(["--no-input", "--output", format])
-            .args(args)
-            .output()
-            .await
-            .unwrap();
-        let text =
-            String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
-        for secret in ["USR", "PWD", "VVNSOlBXRA"] {
-            assert!(!text.contains(secret), "{args:?} {format}: {text}");
-        }
-        shown.push_str(&text);
+/// Run bzr, check that nothing prints a part of the made-up URLs, and return output and exit code.
+async fn run_without_url_secrets(
+    config: &std::path::Path,
+    format: &str,
+    args: &[&str],
+) -> (String, Option<i32>) {
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_bzr"))
+        .env_remove("BZR_SERVER")
+        .env_remove("no_proxy")
+        .env("NO_PROXY", "127.0.0.1,localhost")
+        .env("RUST_LOG", "trace")
+        .arg("--config")
+        .arg(config)
+        .args(["--no-input", "--output", format])
+        .args(args)
+        .output()
+        .await
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    for secret in ["USR", "PWD", "VVNSOlBXRA", "QRY"] {
+        assert!(!text.contains(secret), "{args:?} {format}: {text}");
     }
-    shown
+    (text.into_owned(), output.status.code())
 }
 
 #[tokio::test]
@@ -4344,34 +4343,91 @@ async fn stored_server_login_is_sent_but_never_printed() {
         .expect(6..)
         .mount(&server)
         .await;
+    Mock::given(method("GET"))
+        .and(path("/rest/extensions"))
+        .and(header("Authorization", "Basic VVNSOlBXRA=="))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"extensions": {}})),
+        )
+        .expect(6..)
+        .mount(&server)
+        .await;
     let host = server.address().to_string();
     let url = format!("http://USR:PWD@{host}");
     let root = tempfile::tempdir().unwrap();
     let config = write_config_to(&root, &format!("[servers.old]\nurl = \"{url}\"\n"));
 
-    for args in [
-        &["config", "show"][..],
-        &[
-            "config",
-            "update-server",
-            "old",
-            "--email",
-            "a@example.test",
-        ],
-        &["config", "set-default", "old"],
-        &["bug", "view", "1", "--web"],
-        &["config", "rename-server", "old", "old"],
-        &["--api", "rest", "server", "info"],
-        &["--server-url", &url, "--api", "rest", "server", "info"],
-        &["--server-url", &url, "bug", "view", "1", "--web"],
-    ] {
-        let shown = run_without_login_output(&config, "trace", args).await;
-        if args.contains(&"--web") || args.contains(&"show") {
-            assert_eq!(shown.matches(&format!("http://{host}")).count(), 3);
+    for format in ["table", "json", "ndjson"] {
+        for args in [
+            &["config", "show"][..],
+            &[
+                "config",
+                "update-server",
+                "old",
+                "--email",
+                "a@example.test",
+            ],
+            &["config", "set-default", "old"],
+            &["bug", "view", "1", "--web"],
+            &["config", "rename-server", "old", "new"],
+            &["config", "rename-server", "new", "old"],
+            &["--api", "rest", "server", "info"],
+            &["--server-url", &url, "--api", "rest", "server", "info"],
+            &["--server-url", &url, "bug", "view", "1", "--web"],
+        ] {
+            let (shown, code) = run_without_url_secrets(&config, format, args).await;
+            assert_eq!(code, Some(0), "{args:?} {format}: {shown}");
+            if args.contains(&"--web") || args.contains(&"show") {
+                assert_eq!(shown.matches(&format!("http://{host}")).count(), 1);
+            }
         }
     }
     let saved = std::fs::read_to_string(&config).unwrap();
     assert!(saved.contains(&url));
+}
+
+#[tokio::test]
+async fn server_url_query_and_fragment_are_sent_as_before_but_never_printed() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/bz"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    let root = tempfile::tempdir().unwrap();
+    for (extra, mark) in [
+        ("?token=QRY", "/bz?..."),
+        ("#QRY", "/bz#..."),
+        ("?token=QRY#QRY", "/bz?...#..."),
+    ] {
+        let url = format!("{}/bz{extra}", server.uri());
+        let config = write_config_to(
+            &root,
+            &format!("default_server = \"old\"\n[servers.old]\nurl = \"{url}\"\n"),
+        );
+        for format in ["table", "json"] {
+            let args = ["config", "show"];
+            let (shown, code) = run_without_url_secrets(&config, format, &args).await;
+            assert_eq!(code, Some(0), "{shown}");
+            assert!(shown.contains(mark), "{shown}");
+            for target in [&[][..], &["--server-url", &url]] {
+                let args = [target, &["--api", "rest", "--retry", "0", "server", "info"]].concat();
+                let (shown, code) = run_without_url_secrets(&config, format, &args).await;
+                assert_ne!(code, Some(0), "{shown}");
+                assert!(shown.contains(mark), "{shown}");
+            }
+        }
+        let sent = server.received_requests().await.unwrap();
+        let query = extra.starts_with('?');
+        assert!(
+            sent.last()
+                .unwrap()
+                .url
+                .query()
+                .is_some_and(|q| q.starts_with("token=QRY"))
+                == query
+        );
+    }
 }
 
 #[tokio::test]
@@ -4385,10 +4441,13 @@ async fn unusable_server_logins_are_never_printed() {
         "USR@ex.test:PWD%40127.0.0.1:1",
         "USR:PWD@127.0.0.1:1",
         "htps:///USR:PWD@127.0.0.1:1",
+        // A second host part, without a name to look up.
+        "http://localhost:1//USR:PWD@h.test",
+        r"http://localhost:1//USR:PWD\D@h.test/../x",
     ] {
         let config = write_config_to(
             &root,
-            &format!("default_server = \"old\"\n[servers.old]\nurl = \"{url}\"\n"),
+            &format!("default_server = \"old\"\n[servers.old]\nurl = '{url}'\n"),
         );
         for api in ["rest", "xmlrpc"] {
             for command in [
@@ -4398,9 +4457,11 @@ async fn unusable_server_logins_are_never_printed() {
                 &["config", "show"],
             ] {
                 let named = [&["--api", api][..], command].concat();
-                run_without_login_output(&config, "trace", &named).await;
                 let inline = [&["--server-url", url][..], &named].concat();
-                run_without_login_output(&config, "trace", &inline).await;
+                for format in ["table", "json", "ndjson"] {
+                    run_without_url_secrets(&config, format, &named).await;
+                    run_without_url_secrets(&config, format, &inline).await;
+                }
             }
         }
     }

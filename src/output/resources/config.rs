@@ -132,7 +132,7 @@ impl ServerDisplayInfo {
         };
         let (auth_method, auth_method_source) = srv.displayed_auth();
         Self {
-            url: crate::server_url::without_login(&srv.url).into_owned(),
+            url: crate::server_url::for_display(&srv.url).into_owned(),
             email: srv.email.clone(),
             api_key,
             api_key_source,
@@ -294,7 +294,7 @@ impl ConfigResult {
         Self {
             name: name.into(),
             previous_name: None,
-            url: Some(crate::server_url::without_login(url).into_owned()),
+            url: Some(crate::server_url::for_display(url).into_owned()),
             is_default: Some(is_default),
             config_file: config_file.into(),
             resource: ResourceKind::Server,

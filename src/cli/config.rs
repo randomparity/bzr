@@ -60,7 +60,8 @@ pub(crate) enum ConfigAction {
         /// Server URL, without a user name or password.
         ///
         /// A URL that contains a login is refused (exit 7), because it would
-        /// be saved in the config file.
+        /// be saved in the config file. Output shows a query as `?...` and a
+        /// fragment as `#...`.
         #[arg(long)]
         url: String,
         /// API key, stored inline in the config file.

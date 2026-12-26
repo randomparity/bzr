@@ -55,6 +55,13 @@ fi
 unset _LOGIN_URL
 unset -f _url_login_not_printed
 
+test_begin "server-url-query-not-printed" "errors and logs only mark the query of a server URL"
+run_bzr -vvv --api rest --server-url "$BZ_URL/?token=fixture-query#fixture-fragment" server info
+if assert_failure && assert_stderr_contains "$BZ_URL/[?][.][.][.]#[.][.][.]" &&
+  assert_stdout_not_contains "fixture-" && assert_stderr_not_contains "fixture-"; then
+  test_pass
+fi
+
 test_begin "server-capabilities" "server capabilities"
 run_bzr server capabilities
 if assert_success && assert_json_exists '.version' &&

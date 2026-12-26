@@ -346,11 +346,11 @@ pub(crate) fn format_error_chain(err: &dyn std::error::Error) -> String {
     full
 }
 
-/// Format a reqwest error for display: redact logins and API keys and add TLS hints.
+/// Format a reqwest error for display: redact logins, server URL queries and API keys, and add TLS hints.
 fn format_http_error(err: &reqwest::Error) -> String {
     let mut chain = format_error_chain(err);
-    if let Some(url) = err.url().map(reqwest::Url::as_str) {
-        chain = chain.replace(url, &crate::server_url::without_login(url));
+    if let Some(url) = err.url() {
+        chain = chain.replace(url.as_str(), &crate::server_url::request_display(url));
     }
     let mut msg = crate::http::diagnostic_text(&chain).to_string();
     if crate::tls::is_connect_tls_error(err.is_connect(), &chain) {

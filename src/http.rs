@@ -144,9 +144,9 @@ fn refused_body_read_error(
     }
 }
 
-/// Origin and path only: never userinfo, the query (which may carry
-/// `Bugzilla_api_key`), or the fragment. The REST and XML-RPC send paths log
-/// URLs through this.
+/// Origin and path, and a mark without content when the server URL has a query or fragment:
+/// never userinfo or the content of a query (which may carry `Bugzilla_api_key`). The REST and
+/// XML-RPC send paths log URLs through this.
 pub(crate) struct SafeDiagnosticUrl(String);
 
 impl SafeDiagnosticUrl {
@@ -169,6 +169,10 @@ impl std::fmt::Debug for SafeDiagnosticUrl {
 }
 pub(crate) fn safe_url(url: &reqwest::Url) -> SafeDiagnosticUrl {
     SafeDiagnosticUrl(crate::server_url::diagnostic_display(url))
+}
+/// `None` if the server URL does not parse.
+pub(crate) fn safe_base_url(base: &str) -> Option<SafeDiagnosticUrl> {
+    crate::server_url::base_diagnostic(base).map(SafeDiagnosticUrl)
 }
 
 pub(crate) struct SafeDiagnosticText(String);

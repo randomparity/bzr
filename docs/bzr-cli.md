@@ -2635,14 +2635,30 @@ A server URL can contain a user name or password for HTTP Basic authentication, 
 `import-bugzillarc` refuse to save such a URL (exit 7). `set-server --tls-pin-clear` saves no URL
 and does not check it.
 
-Write `/`, `?` and `#` in a user name or password as `%2F`, `%3F` and `%23`. As plain characters
-they end the host part of the URL, so bzr can read such a URL as one without a login, and then
-saves and prints all of it.
+This includes a URL with a doubled scheme, such as `https://https://user:password@host`.
+
+Write `/`, `\`, `?` and `#` in a user name or password as `%2F`, `%5C`, `%3F` and `%23`. As plain
+characters they end the host part of the URL, so bzr can read such a URL as one without a login. It
+then saves the URL and prints all of it up to the first `?` or `#`.
 
 `--server-url` accepts a login for one invocation. A login that is already in the config file keeps
-working. bzr sends both to the server, but leaves them out of all output, including logs. When bzr
+working. bzr sends both to the server, but leaves them out of its output, including logs. When bzr
 cannot tell where a login ends, because the URL does not parse or has no host, it hides all
-text before the last `@`.
+text before the last `@`. The request that only reads the certificate of an untrusted server goes
+to the scheme, host and port, without the login, path and query.
+
+#### Queries in server URLs
+
+A server URL can be saved with a query or fragment, but requests to it usually fail, because bzr
+adds the API path to the end. Output shows a query as `?...` and a fragment as `#...`. Only the
+links of `bug view --web` contain them in full.
+
+If a server URL has a query, a fragment or a login after a doubled scheme, request errors and logs
+show only the server URL without the content of these parts, followed by `/...`. They do not show
+the API path or the search terms.
+
+bzr also prints text that the server sends back, in errors and in `-vvv` logs. If that text repeats
+the address of the request, it can contain these parts.
 
 #### TLS Options
 
@@ -2790,7 +2806,8 @@ confirming; it does not validate a certificate that has not been observed.
 ### `bzr config show`
 
 Display the current configuration. Inline API keys and tokens appear as `***` in table,
-JSON, and NDJSON output. A [login](#logins-in-server-urls) in a server URL is left out.
+JSON, and NDJSON output. A [login](#logins-in-server-urls) in a server URL is left out, and a
+[query or fragment](#queries-in-server-urls) is shown as `?...` or `#...`.
 
 On stock Bugzilla 5.0 and 5.2, an explicitly pinned REST header profile can receive
 HTTP 401 and Bugzilla code 102 for a restricted bug the member can read. bzr reports

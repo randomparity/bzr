@@ -528,6 +528,43 @@ const LOGINS: &[(&str, &str)] = &[
     ("//USR:PWD@h.test", "h.test"),
     ("htps:///USR:PWD@h.test", "htps://h.test"),
     ("htps//USR:PWD@h.test", "h.test"),
+    // The second scheme starts another host part.
+    (
+        "https://https://USR:PWD@h.test/bz",
+        "https://https://h.test/bz",
+    ),
+    ("https://https:/USR:PWD@h.test", "https://https:/h.test"),
+    ("https://https/USR:PWD@h.test", "https://https/h.test"),
+    ("https://https//USR:PWD%40h.test", "https://https//h.test"),
+    ("http:\\\\HTTPS:\\USR@h.test", "http:\\\\HTTPS:\\h.test"),
+    (
+        "https://htt\tps:/\n/:PWD@h.test",
+        "https://htt\tps:/\n/h.test",
+    ),
+    ("https://htps://USR:PWD@h.test", "https://htps://h.test"),
+    ("https://htps//USR:PWD@h.test", "https://htps//h.test"),
+    ("https://https;//USR:PWD@h.test", "https://https;//h.test"),
+    (
+        "https://url=https://USR:PWD@h.test",
+        "https://url=https://h.test",
+    ),
+    (
+        "x://https://https://USR:PWD@h.test",
+        "x://https://https://h.test",
+    ),
+    (
+        "https://https://USR:P/W?D#@h.test",
+        "https://https://h.test",
+    ),
+    (
+        "https://USR:PWD@https://USR:PWD@h.test",
+        "https://https://h.test",
+    ),
+    ("https://@https://USR:PWD@h.test", "https://@https://h.test"),
+    (
+        "https://%68ttps:443//USR:PWD@h.test",
+        "https://%68ttps:443//h.test",
+    ),
 ];
 
 #[test]
@@ -548,6 +585,8 @@ fn server_url_login_is_removed_and_refused() {
             let shown = super::diagnostic_display(&url);
             assert!(!shown.contains("USR") && !shown.contains("PWD"), "{shown}");
         }
+        let shown = super::for_display(base);
+        assert!(!shown.contains("USR") && !shown.contains("PWD"), "{shown}");
     }
 }
 
@@ -557,6 +596,10 @@ fn server_url_login_is_removed_from_every_url_shape() {
         "https://",
         "http:",
         "https:/\\",
+        "https://https://",
+        "http://https:/",
+        "https://http//",
+        "https://htps://",
         "x://",
         "x:///",
         "x:",
@@ -595,6 +638,12 @@ fn server_url_without_login_keeps_its_spelling() {
             "https://h.test:port/a%40b",
             "h.test/a%40b",
             "https://%40h.test",
+            "https://https://h.test/a@b",
+            "https://h.test//a@b",
+            "https://h.test/https://u@x.test",
+            "https://localhost/a@b",
+            "https://localhost//?e=a@b",
+            "https://[::1]//a@b",
         ])
     {
         assert_eq!(super::without_login(base), base);
@@ -610,14 +659,195 @@ fn server_url_requests_drop_only_logins_the_client_cannot_send() {
         ("https://USR:%FF@h.test", "https://USR:%FF@h.test/rest/bug"),
         ("https://%FF:PWD@h.test", "https://h.test/rest/bug"),
         ("https://:PWD%FF@h.test", "https://h.test/rest/bug"),
+        (
+            "https://%FF@intranet//a@b",
+            "https://intranet//a@b/rest/bug",
+        ),
+        (
+            "https://https://USR:PWD@h.test",
+            "https://https//USR:PWD@h.test/rest/bug",
+        ),
     ] {
         assert_eq!(rest(base, "bug"), sent);
     }
 }
 
+#[test]
+fn server_url_query_and_fragment_are_marked_without_their_content() {
+    for (base, shown) in [
+        (
+            "https://H.test:443/bz/?token=SEC",
+            "https://H.test:443/bz/?...",
+        ),
+        ("https://h.test#SEC?SEC", "https://h.test#..."),
+        ("https://h.test/?a=SEC@SEC#SEC", "https://h.test/?...#..."),
+        ("https://USR:PWD@h.test?SEC", "https://h.test?..."),
+        ("https://localhost//?a=SEC@SEC", "https://localhost//?..."),
+        ("mailto:a?SEC", "mailto:a?..."),
+        ("h.test/bz?SEC", "h.test/bz?..."),
+        // The text after the last `@` can be part of the query.
+        ("h.test/bz?a=SEC@SEC", "?..."),
+        ("https://h.test:port/bz#SEC@SEC", "https://?..."),
+        ("https://h.test/?", "https://h.test/?"),
+        ("https://h.test/?#", "https://h.test/?#"),
+        ("https://h.test/?#SEC", "https://h.test/?#..."),
+        ("https://h.test/a%3Fb", "https://h.test/a%3Fb"),
+    ] {
+        assert_eq!(super::for_display(base), shown, "{base:?}");
+        assert_eq!(super::for_display(shown), shown);
+    }
+    for case in cases().bases {
+        if case.base.contains(['?', '#', '@']) {
+            continue;
+        }
+        assert_eq!(super::for_display(&case.base), case.base);
+    }
+}
+
+/// Every place where a redirect target can repeat the path or query of `base`.
+fn targets_that_repeat(base: &str) -> Vec<Url> {
+    let sent = Url::parse(&rest(base, "bug")).unwrap();
+    let repeated = super::encode_path(sent.as_str());
+    let mut targets = vec![sent.clone()];
+    for path in [sent.path(), &format!("{}/x", sent.path()), "/login"] {
+        for (path, query) in [
+            (path.to_owned(), Some(&*repeated)),
+            (format!("{path}/{repeated}"), None),
+        ] {
+            let mut target = sent.clone();
+            target.set_path(&path);
+            target.set_query(query);
+            target.set_fragment(None);
+            targets.push(target);
+        }
+    }
+    targets
+}
+
+#[test]
+fn server_url_with_hidden_parts_replaces_every_request_url() {
+    for (base, shown) in [
+        ("https://h.test/bz?t=SEC", "https://h.test/bz?..."),
+        ("https://h.test/bz/#SEC", "https://h.test/bz/#..."),
+        (
+            "https://h.test/rest/?t=SEC#SEC",
+            "https://h.test/rest/?...#...",
+        ),
+        ("https://h.test?t=SEC#", "https://h.test/?..."),
+        ("https://USR:PWD@h.test/bz?t=SEC", "https://h.test/bz?..."),
+        ("https://%FF:PWD@h.test/bz#SEC", "https://h.test/bz#..."),
+        (
+            "https://USR:PWD@https://USR:PWD@h.test/bz",
+            "https://https//h.test/bz",
+        ),
+        (
+            "https://https://USR:PWD@h.test/bz",
+            "https://https//h.test/bz",
+        ),
+        ("http://intranet//USR:PWD@h.test", "http://intranet//h.test"),
+        (
+            "http://intranet//bug%20tracker/?t=ab@SEC",
+            "http://intranet//?...",
+        ),
+        (
+            "https://https://h.test:84x/?t=ab@SEC",
+            "https://https//?...",
+        ),
+        ("https://https://USR:PW\\D@h.test/../x", "https://https//x"),
+        ("https://https://USR:PW\\D@h.test/..", "https://https//"),
+        (
+            "https://https://USR:PW\\D@h.test/a/../b?t=SEC#SEC",
+            "https://https//h.test/b?...#...",
+        ),
+    ] {
+        assert_eq!(super::base_diagnostic(base).unwrap(), shown, "{base}");
+        let expected = format!("{}/...", shown.trim_end_matches('/'));
+        for target in targets_that_repeat(base) {
+            assert_eq!(super::request_display(&target), expected, "{target}");
+            assert_eq!(super::diagnostic_display(&target), expected, "{target}");
+        }
+        let _ = xmlrpc(base);
+        let target = Url::parse("https://h.test/login").unwrap();
+        assert_eq!(super::request_display(&target), expected);
+    }
+    // The parser drops a trailing space, but a request joins its path to it.
+    for base in [
+        "https://https://USR:PWD@h.test/.. ",
+        "https://https://USR:PW\\D@h.test/.. ",
+    ] {
+        assert_eq!(super::base_diagnostic(base).unwrap(), "https://https//");
+        for target in targets_that_repeat(base) {
+            let expected = "https://https//h.test/..%20/...";
+            assert_eq!(super::request_display(&target), expected, "{target}");
+            assert_eq!(super::diagnostic_display(&target), expected, "{target}");
+        }
+    }
+    super::forget_last_base();
+    let request = Url::parse("http://intranet//a?own=x").unwrap();
+    assert_eq!(super::request_display(&request), request.as_str());
+}
+
+#[test]
+fn server_url_with_an_ordinary_login_keeps_the_endpoint() {
+    for base in [
+        "https://USR:PWD@h.test/bz",
+        "https://USR:PWD@h.test/bz/?",
+        "https://USR:PWD@h.test:8443//a",
+        "https://USR:PWD%40h.test",
+        "https://%FF:PWD@h.test/bz",
+        "https://:PWD%FF@h.test",
+    ] {
+        let clean = super::without_login(base).into_owned();
+        for target in targets_that_repeat(&clean) {
+            let _ = rest(base, "bug");
+            // A redirect target can also contain the login in front of its host.
+            for login in ["", "USR"] {
+                let mut sent = target.clone();
+                sent.set_username(login).unwrap();
+                sent.set_password((!login.is_empty()).then_some("PWD"))
+                    .unwrap();
+                assert_eq!(super::request_display(&sent), target.as_str());
+                let origin_and_path = target.as_str().split('?').next().unwrap();
+                assert_eq!(super::diagnostic_display(&sent), origin_and_path);
+            }
+        }
+    }
+}
+
+#[test]
+fn ordinary_server_url_keeps_every_request_url() {
+    for base in [
+        "https://h.test",
+        "https://h.test/bz/",
+        "https://h.test/?#",
+        "https://h.test//a@b",
+        "http://intranet//bz",
+    ] {
+        let _ = rest("https://h.test/bz?t=SEC", "bug");
+        for mut target in targets_that_repeat(base) {
+            target.query_pairs_mut().append_pair("quicksearch", "a/b@c");
+            assert_eq!(super::request_display(&target), target.as_str());
+            let origin_and_path = target.as_str().split('?').next().unwrap();
+            assert_eq!(super::diagnostic_display(&target), origin_and_path);
+        }
+    }
+}
+
+#[test]
+fn server_url_certificate_request_keeps_urls_that_the_client_refuses() {
+    for (base, request) in [
+        ("https://USR:PWD@h.test:8443/bz?a#b", "https://h.test:8443"),
+        ("blob:https://h.test/bz", "blob:https://h.test/bz"),
+        ("mailto:a@h.test", "mailto:a@h.test"),
+        ("h.test", "h.test"),
+    ] {
+        assert_eq!(super::certificate_request(base), request);
+    }
+}
+
 proptest::proptest! {
     #[test]
-    fn server_url_parsed_logins_never_survive(base in r"(https?|ftp|ws|x|):?[/\\\\]{0,3}[a@:/\\\\?#%\t\[ ]{0,8}h\.test[@:/a]{0,3}") {
+    fn server_url_parsed_logins_never_survive(base in r"(https?://){0,2}(https?|ftp|ws|x|):?[/\\\\]{0,3}[a@:/\\\\?#%\t\[ ]{0,8}h\.test[@:/a]{0,3}") {
         let clean = super::without_login(&base);
         if let Ok(url) = Url::parse(&clean) {
             let has_login = !url.username().is_empty() || url.password().is_some();
