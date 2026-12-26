@@ -423,20 +423,27 @@ _sign_in_503_case() (
 
 test_begin "auth-detection-server-failure" "a 503 during sign-in detection is a server failure"
 case "$BZ_VERSION" in
-bz53) _SD_FAIL=$(_sign_in_503_case whoami 5) || : ;;
-*) _SD_FAIL=$(_sign_in_503_case valid_login 5 --email "$ADMIN_EMAIL") || : ;;
+bz53) _SD_ARGS=(whoami 5) ;;
+*) _SD_ARGS=(valid_login 5 --email "$ADMIN_EMAIL") ;;
 esac
-if [[ -z $_SD_FAIL ]]; then test_pass; else test_fail "$_SD_FAIL"; fi
+if _SD_FAIL=$(_sign_in_503_case "${_SD_ARGS[@]}"); then
+  test_pass
+else
+  test_fail "${_SD_FAIL:-the case could not run}"
+fi
 
 test_begin "auth-detection-continues-after-failure" "rest/valid_login signs in when rest/whoami fails"
 case "$BZ_VERSION" in
 bz53)
-  _SD_FAIL=$(_sign_in_503_case whoami 0 --email "$ADMIN_EMAIL") || :
-  if [[ -z $_SD_FAIL ]]; then test_pass; else test_fail "$_SD_FAIL"; fi
+  if _SD_FAIL=$(_sign_in_503_case whoami 0 --email "$ADMIN_EMAIL"); then
+    test_pass
+  else
+    test_fail "${_SD_FAIL:-the case could not run}"
+  fi
   ;;
 *) test_skip "rest/whoami does not exist on $BZ_VERSION" ;;
 esac
-unset _SD_FAIL
+unset _SD_FAIL _SD_ARGS
 unset -f _sign_in_503_case
 
 test_begin "auth-detection-bad-key" "a wrong API key is an authentication error with both methods"
