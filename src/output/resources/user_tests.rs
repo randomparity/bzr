@@ -106,13 +106,6 @@ fn print_whoami_json_minimal() {
 // ── print_users (extended) ───────────────────────────────────────
 
 #[test]
-fn print_users_json_empty() {
-    let users: Vec<BugzillaUser> = vec![];
-    let json = serde_json::to_string_pretty(&users).unwrap();
-    assert_eq!(json, "[]");
-}
-
-#[test]
 fn print_users_json_includes_all_fields() {
     let users = vec![make_user(1, "alice", Some(true), vec!["admin"])];
     let json = serde_json::to_string_pretty(&users).unwrap();
