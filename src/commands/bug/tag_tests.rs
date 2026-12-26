@@ -4,7 +4,7 @@ use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::{BugAction, TagArgs};
-use crate::test_helpers::setup_isolated_env;
+use crate::test_helpers::{json_context, setup_isolated_env};
 use crate::types::{ApiMode, OutputFormat};
 
 #[tokio::test]
@@ -102,13 +102,9 @@ async fn bug_tag_rejects_login_tokens_before_xmlrpc_dispatch() {
         remove: vec![],
     });
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     let error = result.unwrap_err();
     assert_eq!(error.exit_code(), 9);

@@ -4,7 +4,7 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::BugAction;
-use crate::test_helpers::{setup_isolated_env, write_config_to};
+use crate::test_helpers::{json_context, setup_isolated_env, write_config_to};
 use crate::types::OutputFormat;
 
 fn make_view_action(ids: &[&str], permissive: bool) -> BugAction {
@@ -93,13 +93,9 @@ async fn view_single_unchanged_json() {
 
     let action = make_view_action(&["42"], false);
     let mut __io2 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io2.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io2.writers())
+            .await;
     let output = __io2.out_str().to_string();
     assert!(result.is_ok());
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(&output);
@@ -129,13 +125,9 @@ async fn view_single_json_custom_only_field_omits_forced_id() {
     field_args.fields = Some("cf_release".into());
 
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io.writers())
+            .await;
 
     assert!(result.is_ok(), "single view custom JSON failed: {result:?}");
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(__io.out_str());
@@ -236,8 +228,7 @@ async fn view_single_failure_propagates() {
     let action = make_view_action(&["999999"], false);
     let result = crate::commands::bug::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -329,13 +320,9 @@ async fn view_multi_strict_json_all_succeed_emits_wrapped_shape() {
 
     let action = make_view_action(&["1", "2"], false);
     let mut __io5 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io5.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io5.writers())
+            .await;
     let output = __io5.out_str().to_string();
     assert!(result.is_ok());
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(&output);
@@ -372,13 +359,9 @@ async fn view_multi_strict_json_projects_custom_fields_inside_wrapper() {
     field_args.fields = Some("id,cf_release".into());
 
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io.writers())
+            .await;
 
     assert!(result.is_ok(), "multi view custom JSON failed: {result:?}");
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(__io.out_str());
@@ -408,13 +391,9 @@ async fn view_multi_strict_json_failure_emits_no_partial_json() {
 
     let action = make_view_action(&["1", "2"], false);
     let mut __io6 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io6.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io6.writers())
+            .await;
     let output = __io6.out_str().to_string();
     assert!(result.is_err());
     // No JSON should have been emitted — the buffer was discarded on Err.
@@ -491,13 +470,9 @@ async fn batch_error_details_view_multi_permissive_json_shape() {
 
     let action = make_view_action(&["1", "2"], true);
     let mut __io8 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io8.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io8.writers())
+            .await;
     let output = __io8.out_str().to_string();
     assert!(result.is_ok());
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(&output);
@@ -532,13 +507,9 @@ async fn view_multi_permissive_all_fail_returns_empty_bugs() {
 
     let action = make_view_action(&["1", "2", "3"], true);
     let mut __io9 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io9.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io9.writers())
+            .await;
     let output = __io9.out_str().to_string();
     assert!(result.is_ok());
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(&output);
@@ -564,13 +535,9 @@ async fn batch_error_details_view_multi_permissive_with_alias_preserves_id_strin
 
     let action = make_view_action(&["1", "my-alias"], true);
     let mut __io10 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io10.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io10.writers())
+            .await;
     let output = __io10.out_str().to_string();
     assert!(result.is_ok());
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(&output);
@@ -591,8 +558,7 @@ async fn view_permissive_single_id_rejected() {
     let action = make_view_action(&["42"], true);
     let result = crate::commands::bug::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -631,8 +597,7 @@ async fn view_multi_permissive_transport_error_bails() {
     let action = make_view_action(&["1", "2", "3"], true);
     let result = crate::commands::bug::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -670,8 +635,7 @@ async fn view_multi_permissive_api_session_wide_bails() {
     let action = make_view_action(&["1", "2", "3"], true);
     let result = crate::commands::bug::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -699,13 +663,9 @@ async fn view_multi_permissive_api_102_suppressed() {
 
     let action = make_view_action(&["1", "2"], true);
     let mut __io11 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io11.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io11.writers())
+            .await;
     let output = __io11.out_str().to_string();
     assert!(result.is_ok());
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(&output);
@@ -742,8 +702,7 @@ async fn view_multi_permissive_api_410_bails() {
     let action = make_view_action(&["1", "2", "3"], true);
     let result = crate::commands::bug::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -1032,13 +991,9 @@ async fn view_multi_permissive_reports_access_reason_not_absence() {
 
     let action = make_view_action(&["1", "216593"], true);
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
     assert!(
         result.is_ok(),
         "a per-bug access denial must not kill the batch: {:?}",

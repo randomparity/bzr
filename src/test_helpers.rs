@@ -343,7 +343,7 @@ pub async fn seed_inline_server_at(
 /// (ADR-0002).
 ///
 /// [`CommandContext`]: crate::commands::runtime::invocation::CommandContext
-fn json_context(
+pub(crate) fn json_context(
     config_path: &std::path::Path,
 ) -> crate::commands::runtime::invocation::CommandContext {
     crate::commands::runtime::invocation::CommandContext::new(

@@ -4,7 +4,7 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::BugAction;
-use crate::test_helpers::{load_config_at, setup_isolated_env};
+use crate::test_helpers::{json_context, load_config_at, setup_isolated_env};
 use crate::types::OutputFormat;
 
 #[tokio::test]
@@ -98,13 +98,9 @@ async fn handle_search_from_url_executes() {
 
     let mut __io = crate::test_helpers::CapturedIo::new();
 
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io.writers())
+            .await;
 
     let output = __io.out_str().to_string();
     assert!(result.is_ok(), "from-url search failed: {result:?}");
@@ -262,13 +258,9 @@ async fn handle_search_from_url_with_custom_fields_emits_custom_field() {
     field_args.fields = Some("id,cf_release".into());
 
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io.writers())
+            .await;
 
     assert!(result.is_ok(), "from-url custom search failed: {result:?}");
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(__io.out_str());
@@ -297,13 +289,9 @@ async fn handle_search_from_url_fields_drive_output_projection() {
     let action = from_url_action(url, None);
 
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     assert!(result.is_ok(), "from-url fields search failed: {result:?}");
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(io.out_str());
@@ -340,13 +328,9 @@ async fn handle_search_from_url_does_not_infer_custom_fields_from_columnlist() {
     let action = from_url_action(url, None);
 
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io.writers())
+            .await;
 
     assert!(
         result.is_ok(),
@@ -375,13 +359,9 @@ async fn handle_search_from_url_preserves_url_limit_when_cli_unset() {
 
     let mut __io2 = crate::test_helpers::CapturedIo::new();
 
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io2.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io2.writers())
+            .await;
 
     let _ = __io2.out_str().to_string();
     assert!(
@@ -423,13 +403,9 @@ async fn handle_search_quicksearch_passes_limit_and_field_filters() {
         count: false,
     });
     let mut __io3 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io3.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io3.writers())
+            .await;
     let _ = __io3.out_str().to_string();
     assert!(
         result.is_ok(),
@@ -461,13 +437,9 @@ async fn handle_search_from_url_passes_raw_params() {
 
     let mut __io4 = crate::test_helpers::CapturedIo::new();
 
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io4.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io4.writers())
+            .await;
 
     let _ = __io4.out_str().to_string();
     assert!(
@@ -492,13 +464,9 @@ async fn handle_search_from_url_saves_query() {
 
     let mut __io5 = crate::test_helpers::CapturedIo::new();
 
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut __io5.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io5.writers())
+            .await;
 
     let _output = __io5.out_str().to_string();
     assert!(result.is_ok(), "from-url save failed: {result:?}");
@@ -525,13 +493,9 @@ async fn handle_search_from_url_auto_names_from_known_name() {
         format!("{server_url}/buglist.cgi?product=TestProduct&known_name=my%20saved%20search");
     let action = from_url_action(url, Some(String::new()));
     let mut __io6 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut __io6.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io6.writers())
+            .await;
     let _output = __io6.out_str().to_string();
     assert!(
         result.is_ok(),
@@ -554,13 +518,9 @@ async fn handle_search_save_as_no_name_no_known_name_errors() {
         Some(String::new()),
     );
     let mut __io7 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io7.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io7.writers())
+            .await;
     let _output = __io7.out_str().to_string();
     assert!(result.is_err());
     let err = result.unwrap_err().to_string();
@@ -597,13 +557,9 @@ async fn bug_search_quicksearch_sends_default_order() {
         count: false,
     });
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io.writers())
+            .await;
     assert!(result.is_ok(), "quicksearch should succeed: {result:?}");
 }
 
@@ -625,13 +581,9 @@ async fn bug_search_from_url_sort_overrides_url_order() {
         sort_args.order = crate::types::SortDirection::Desc;
     }
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io.writers())
+            .await;
     assert!(
         result.is_ok(),
         "from-url with --sort should succeed: {result:?}"
@@ -670,13 +622,9 @@ async fn handle_search_count_emits_count_object() {
         count: true,
     });
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
     assert!(result.is_ok(), "search --count failed: {result:?}");
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(io.out_str());
     assert_eq!(parsed["count"], 4);
@@ -707,13 +655,9 @@ async fn from_url_offset_in_url_is_overridden_by_cli_offset_not_duplicated() {
     }
 
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
     assert!(result.is_ok(), "{result:?}");
 
     let requests = mock.received_requests().await.unwrap();
@@ -759,13 +703,9 @@ async fn build_params_from_url_cli_limit_overrides_default() {
     }
 
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
     assert!(
         result.is_ok(),
         "from-url cli limit override failed: {result:?}"
@@ -798,13 +738,9 @@ async fn build_params_from_url_exclude_fields_reaches_server() {
     }
 
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
     assert!(result.is_ok(), "from-url exclude_fields failed: {result:?}");
 }
 
@@ -909,13 +845,9 @@ async fn from_url_offset_with_paginate_sends_single_offset_per_page() {
     }
 
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
     assert!(result.is_ok(), "{result:?}");
 
     let envelope: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
@@ -966,13 +898,7 @@ async fn mount_extensions(mock: &wiremock::MockServer, names: &[&str]) {
 
 async fn run_action(action: &BugAction, config_path: &std::path::Path) -> crate::error::Result<()> {
     let mut io = crate::test_helpers::CapturedIo::new();
-    crate::commands::bug::execute(
-        action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.to_path_buf())),
-        &mut io.writers(),
-    )
-    .await
+    crate::commands::bug::execute(action, &json_context(config_path), &mut io.writers()).await
 }
 
 #[tokio::test]
@@ -1289,18 +1215,9 @@ async fn search_metadata_uses_imported_offset_and_cli_override() {
             args.page_args.offset = override_offset;
         }
         let mut io = crate::test_helpers::CapturedIo::new();
-        crate::commands::bug::execute(
-            &action,
-            &crate::commands::runtime::invocation::CommandContext::new(
-                None,
-                OutputFormat::Json,
-                None,
-            )
-            .with_config_path_override(Some(config_path)),
-            &mut io.writers(),
-        )
-        .await
-        .unwrap();
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await
+            .unwrap();
         let result: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
         assert_eq!(
             result["meta"],

@@ -5,7 +5,7 @@ use wiremock::{Mock, ResponseTemplate};
 
 use super::{resolve_optional_clone_field, resolve_required_clone_field};
 use crate::cli::BugAction;
-use crate::test_helpers::setup_isolated_env;
+use crate::test_helpers::{json_context, setup_isolated_env};
 use crate::types::OutputFormat;
 
 #[test]
@@ -149,13 +149,9 @@ async fn bug_clone_copies_fields() {
 
     let action = BugAction::Clone(clone_args("100"));
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io.writers())
+            .await;
     let output = __io.out_str().to_string();
     assert!(result.is_ok(), "bug clone failed: {result:?}");
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(&output);
@@ -213,13 +209,9 @@ async fn bug_clone_reports_id_when_comment_post_fails() {
 
     let action = BugAction::Clone(clone_args("100"));
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io.writers())
+            .await;
 
     // The clone (bug creation) succeeded but the back-reference comment failed:
     // a partial failure. The new bug ID is still reported on stdout, but the
@@ -303,13 +295,9 @@ async fn bug_clone_no_comment_skips_comment() {
     args.no_comment = true;
     let action = BugAction::Clone(args);
     let mut __io2 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io2.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io2.writers())
+            .await;
     let _output = __io2.out_str().to_string();
     assert!(result.is_ok(), "bug clone --no-comment failed: {result:?}");
 }
