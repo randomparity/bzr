@@ -33,7 +33,7 @@
 //! | `429` or `5xx`                        | `ServerFailure`      | Try the next probe.                                           |
 //! | other non-`2xx`, or `whoami` `id==0`, or `valid_login` `false` | `AuthRejected` | Try the next probe.        |
 //! | TLS-certificate transport failure     | `NetworkError`→`Err` | Propagated as [`BzrError::Http`] so TOFU / pin-rotation fires.|
-//! | any other transport failure (DNS, timeout, reset) | `NetworkError`→`Ok` | Defaults to [`AuthMethod::Header`]; `auth_method_probed` is `false`; not retried. After a `ServerFailure`, that failure is returned instead. |
+//! | any other transport failure (DNS, timeout, reset) | `NetworkError`→`Ok` | Defaults to [`AuthMethod::Header`]; `auth_method_probed` is `false`; not retried. After a `ServerFailure`, or if a `429` or `5xx` arrived before the body failed, that failure is returned instead. |
 //!
 //! ## Final error when no probe succeeds (ADR 0275)
 //!
@@ -162,8 +162,9 @@ enum ProbeOutcome {
     /// Could not complete the probe (network/TLS/timeout). Carries the
     /// underlying transport error so the caller can classify it (TLS cert
     /// failure, pin mismatch, plain transport error) rather than masking it
-    /// as a successful header-auth fallback.
-    NetworkError(reqwest::Error),
+    /// as a successful header-auth fallback. A 429 or 5xx reply whose body could
+    /// not be read also carries its `ServerFailure`.
+    NetworkError(reqwest::Error, Option<ServerFailure>),
 }
 
 /// A 429 or 5xx reply: it says nothing about the credentials.
@@ -210,7 +211,10 @@ impl ProbeFailures {
         match outcome {
             ProbeOutcome::Authenticated(method) => return Ok(Some(method)),
             ProbeOutcome::ProbeRefused(error) => return Err(ProbeStop::Refused(error)),
-            ProbeOutcome::NetworkError(error) => return Err(ProbeStop::Network(error)),
+            ProbeOutcome::NetworkError(error, failure) => {
+                self.server_failure = self.server_failure.take().or(failure);
+                return Err(ProbeStop::Network(error));
+            }
             ProbeOutcome::NotFound => {}
             ProbeOutcome::AuthRejected => self.refused = true,
             ProbeOutcome::ServerFailure(failure) => {
@@ -227,7 +231,7 @@ impl ProbeFailures {
     fn server_error(&self) -> Option<BzrError> {
         let failure = self.server_failure.as_ref()?;
         let refused = if self.refused {
-            " Another sign-in request refused the API key."
+            " Another sign-in request did not confirm the API key."
         } else {
             ""
         };

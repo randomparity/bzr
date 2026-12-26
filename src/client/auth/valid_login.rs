@@ -140,7 +140,7 @@ async fn probe_valid_login(
         Ok(r) => r,
         Err(e) => {
             super::log_probe_send_error("valid_login", method, &e);
-            return ProbeOutcome::NetworkError(e);
+            return ProbeOutcome::NetworkError(e, None);
         }
     };
     let status = resp.status();
@@ -167,7 +167,7 @@ async fn probe_valid_login(
                     error = super::redacted_probe_error(&e).as_str(),
                     "valid_login response read error"
                 );
-                return ProbeOutcome::NetworkError(e);
+                return ProbeOutcome::NetworkError(e, None);
             }
         };
     tracing::trace!(

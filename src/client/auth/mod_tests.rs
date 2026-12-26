@@ -1110,7 +1110,7 @@ fn whoami_only(whoami: [(u16, &'static str); 2]) -> ProbeReplies {
     }
 }
 
-const ALSO_REFUSED: &str = "Another sign-in request refused the API key.";
+const ALSO_UNCONFIRMED: &str = "Another sign-in request did not confirm the API key.";
 
 /// Replies, email, and a part of the message.
 type SignInCase = (ProbeReplies, Option<&'static str>, &'static str);
@@ -1126,8 +1126,8 @@ async fn assert_sign_in_errors(cases: Vec<SignInCase>, exit_code: i32, error_typ
             assert!(!message.contains(private), "row {row}: {message}");
         }
         assert_eq!(
-            message.contains(ALSO_REFUSED),
-            text == ALSO_REFUSED,
+            message.contains(ALSO_UNCONFIRMED),
+            text == ALSO_UNCONFIRMED,
             "row {row}: {message}"
         );
     }
@@ -1149,14 +1149,14 @@ async fn sign_in_failures_of_the_server_are_http_errors() {
         (
             valid_login_only([FAILING, INVALID_KEY]),
             email,
-            ALSO_REFUSED,
+            ALSO_UNCONFIRMED,
         ),
         (
             valid_login_only([NOT_CONFIRMED, FAILING]),
             email,
-            ALSO_REFUSED,
+            ALSO_UNCONFIRMED,
         ),
-        (whoami_only([(401, ""), FAILING]), None, ALSO_REFUSED),
+        (whoami_only([(401, ""), FAILING]), None, ALSO_UNCONFIRMED),
         // The first failure counts, and outranks a missing rest/valid_login.
         (valid_login_only([(500, ""), FAILING]), email, "HTTP 500: "),
         (ProbeReplies::all((429, "")), None, "HTTP 429: rest/whoami"),

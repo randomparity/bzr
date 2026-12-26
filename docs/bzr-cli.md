@@ -4145,7 +4145,7 @@ gives the error:
 
 | Probe replies | Exit | Type |
 |---------------|------|------|
-| One of them is HTTP 429 or 5xx: the server failed, and your key may be fine. The error has the HTTP `status`. If another probe refused the key, the message says so. | 5 | `http` |
+| One of them is HTTP 429 or 5xx: the server failed, and your key may be fine. The error has the HTTP `status`. If another probe did not confirm the key, the message says so. | 5 | `http` |
 | One of them refuses the key: check the API key and email | 9 | `auth` |
 | `rest/valid_login` returns 404: check the server URL | 5 | `http` |
 | Anything else, for example no email for `rest/valid_login` | 9 | `auth` |

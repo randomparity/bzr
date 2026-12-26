@@ -20,7 +20,8 @@ applies gives the error:
 
 1. A probe got 429 or 5xx: that status, exit 5, type `http`, with `Retry-After`. If several did,
    the first one counts (`whoami` before `valid_login`, header before query). If another probe
-   refused the key, the message says so.
+   refused the key, the message says that it did not confirm the key. Bugzilla 5.0 and 5.2 ignore
+   the key header, so `result: false` from that probe is no proof of a bad key.
 2. A probe refused the key: exit 9, type `auth`. A refusal is `result: false`, id 0, or any other
    unsuccessful status, 400 included: stock Bugzilla answers an invalid key with code 306 and
    HTTP 400.
@@ -28,10 +29,11 @@ applies gives the error:
    server URL.
 4. Anything else, such as unreadable replies, or no email for `rest/valid_login`: exit 9 as before.
 
-A transport error still selects header sign-in, unless a probe before it got 429 or 5xx. Then
-line 1 applies, so nothing is saved. A certificate error still comes first. A 429 or 5xx also
-counts if its body then cannot be read. An oversized body, of any `rest/whoami` reply or of a 2xx
-`rest/valid_login` reply, still ends detection with exit 16 (ADR 0068).
+A transport error still selects header sign-in, unless a probe before it got 429 or 5xx. Then line
+1 applies, so nothing is saved. A certificate error still comes first. A `rest/whoami` reply whose
+body cannot be read stays a transport error and ends detection, so the key is not sent again in a
+URL; line 1 applies if its status is 429 or 5xx. An oversized body, of any `rest/whoami` reply or
+of a 2xx `rest/valid_login` reply, still ends detection with exit 16 (ADR 0068).
 
 The messages of lines 1 and 3 are bzr's own text. They contain no server text and no URL.
 

@@ -55,7 +55,8 @@ that bzr shows, as before.
    status 503; everything 404 with an email exit 5, status 404; everything 503 exit 5, status 503.
 2. 401, 403 and 400 with code 306 from either endpoint, `result: false` and id 0 exit 9.
 3. With a server failure on one probe, a later success still signs in; a refusal elsewhere gives
-   the server failure, whichever came first. A 503 whose body is cut off counts as a 503.
+   the server failure, whichever came first. A 503 whose body is cut off is
+   reported as a 503 and ends detection.
 4. 429 or 503 with `Retry-After: 12` gives `retry_after_secs` 12 and `transient` true.
 5. After a failed detection without a trust prompt the config file has the same bytes, also with
    an older saved method.

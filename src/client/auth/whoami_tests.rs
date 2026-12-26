@@ -8,18 +8,17 @@ use crate::types::AuthMethod;
 
 fn spawn_truncated_http_response_server(
     status: &'static str,
-) -> (String, std::thread::JoinHandle<()>) {
+) -> (String, std::thread::JoinHandle<TcpListener>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = std::thread::spawn(move || {
-        let Ok((mut stream, _addr)) = listener.accept() else {
-            return;
-        };
+        let (mut stream, _addr) = listener.accept().unwrap();
         let _ = stream.read(&mut [0_u8; 1024]);
         let _ = write!(
             stream,
             "HTTP/1.1 {status}\r\nContent-Length: 32\r\nContent-Type: application/json\r\n\r\n{{\"id\""
         );
+        listener
     });
 
     (format!("http://127.0.0.1:{port}/rest/whoami"), handle)
@@ -73,23 +72,36 @@ async fn whoami_response_body_read_error_is_network_error() {
     .await;
     handle.join().unwrap();
 
-    assert!(matches!(outcome, ProbeOutcome::NetworkError(_)));
+    assert!(matches!(outcome, ProbeOutcome::NetworkError(_, None)));
 }
 
-/// The status arrived, so the server failed and was reached (ADR 0275).
+/// The 503 is reported, but no probe that puts the key in a URL follows (ADR 0275).
 #[tokio::test]
-async fn sign_in_503_with_a_cut_off_body_is_a_server_failure() {
+async fn sign_in_503_with_a_cut_off_body_ends_detection() {
     let (url, handle) = spawn_truncated_http_response_server("503 Service Unavailable");
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let mut failures = ProbeFailures::default();
 
-    let outcome = super::probe_whoami(
-        reqwest::Client::new().get(url),
-        AuthMethod::Header,
+    let result = super::detect_whoami_auth(
+        &client,
+        url.strip_suffix("/rest/whoami").unwrap(),
+        ("secret", &HeaderValue::from_static("secret")),
         crate::http::MAX_RESPONSE_BODY_BYTES,
+        &mut failures,
     )
     .await;
-    handle.join().unwrap();
+    let listener = handle.join().unwrap();
 
-    assert!(matches!(outcome, ProbeOutcome::ServerFailure(_)));
+    assert!(matches!(result, Err(ProbeStop::Network(_))));
+    assert_eq!(
+        failures.server_failure.map(|failure| failure.status),
+        Some(503)
+    );
+    listener.set_nonblocking(true).unwrap();
+    assert!(listener.accept().is_err(), "a second probe was sent");
 }
 
 /// An over-limit probe body must abort detection rather than degrade to

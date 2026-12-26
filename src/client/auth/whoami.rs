@@ -58,7 +58,7 @@ async fn probe_whoami(
         Ok(r) => r,
         Err(e) => {
             super::log_probe_send_error("whoami", method, &e);
-            return ProbeOutcome::NetworkError(e);
+            return ProbeOutcome::NetworkError(e, None);
         }
     };
 
@@ -78,8 +78,7 @@ async fn probe_whoami(
                 error = super::redacted_probe_error(&e).as_str(),
                 "whoami response read error"
             );
-            return server_failure
-                .map_or(ProbeOutcome::NetworkError(e), ProbeOutcome::ServerFailure);
+            return ProbeOutcome::NetworkError(e, server_failure);
         }
     };
     tracing::trace!(
