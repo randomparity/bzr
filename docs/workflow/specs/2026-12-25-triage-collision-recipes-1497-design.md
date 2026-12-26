@@ -19,17 +19,29 @@ A file, not a shell variable: agents often run each command in a new shell, and 
 between the read and the write. A missing or empty file gives an empty timestamp, which `bzr`
 rejects with exit 7 before it writes.
 
-**Exit 14 deletes the saved response.** The recipe says to read and decide again. Running the
-same write block again without a new read then fails with exit 7 instead of applying the old
-decision. No recipe reads the timestamp from the error, and none retries by itself.
+**Exit 14 deletes the saved response and says so.** The recipe prints that nothing was written
+and to read and decide again. Running the same write again without a new read then fails with
+exit 7 instead of applying the old decision. No recipe reads the timestamp from the error, and
+none retries by itself.
 
-**Bulk work has two loops.** The read loop starts with `mkdir sweep &&`, so an old sweep's files
-can never join a new one. It saves one file per bug and reports a bug it cannot read. The write loop takes the bugs selected from the saved files, guards each write with that
-bug's file, and prints `recheck <id>` for exit 14 or `failed <id>` for another failure. It then
-goes on with the next bug, also under `set -e`. The saved-query section feeds the read loop.
+**Every fenced write in the two triage skills is guarded or a dry run.** In `bzr-triage-bug`
+the guarded write comes first in section 2; flags, comments and the convenience verbs follow as
+replacements for part of that command, not as commands of their own. `bzr-bulk-triage` loses
+its unguarded commit line, and its one-shot multi-bug example keeps only the dry run.
+
+**Bulk work has a read loop, a preview loop and a write loop.** The read loop starts with
+`mkdir sweep &&` and stops if an earlier sweep is still there; the skill says to finish or
+remove that one before going on. It saves one file per bug and reports a bug it cannot read.
+The preview and write loops select from the saved files; that filter is the decision, and the
+skill says to replace it or list the chosen IDs. The write loop guards each write with that
+bug's file and deletes the file on success, so a second run covers only what is left. It prints
+`recheck <id>` for exit 14 or `failed <id>` for another failure and goes on, also under
+`set -e`. To recover, view the bug into its file again, decide again, and run the loop again.
+The saved-query section feeds the read loop.
 
 **Release tracking.** The rebalance example uses the single-bug recipe. The close-out section
-keeps its `bug list` query and names the two bulk loops instead of its own write loop.
+keeps its `bug list` query and names what to replace in the bulk loops: query, filter and
+transition. It has no write loop of its own.
 
 **CLI guide.** The exit-code row, the `last_change_time` key and the example say: read again and
 decide again. The guide's example guards the retry with the new response.
@@ -37,7 +49,8 @@ decide again. The guide's example guards the retry with the new response.
 **What the guard sees.** Measured on Bugzilla 5.0, 5.2 and 5.3: a new comment (public or
 private), a new attachment and an attachment edit change `last_change_time`; comment tags,
 personal bug tags and a change to a linked bug's own fields do not. The skill states this, and
-functional phase 09b checks comment, attachment and comment tag.
+functional phase 09b checks comment, attachment and comment tag. The agent's own comment also
+trips its guard, so the skill says to post it with the update or to read again first.
 
 ## Failure model
 
@@ -60,12 +73,12 @@ a stub `bzr`. The stub can change a bug right after its first view, compares tim
 | Case | Required result |
 |---|---|
 | single bug, no other edit, one shell per block | one guarded write |
-| single bug, edit after the first read | no write, also when the write block runs again |
+| single bug, edit after the first read | no write, message printed; no write on a second run |
 | single bug, new read after the collision | one guarded write |
-| bulk, one changed and one unreadable bug, `sh -e` | the other bugs written once; both reported |
-| bulk write loop run again | no further write |
-| bulk read loop run again in the same directory | stops at `mkdir`, reads nothing |
+| bulk under `-e`: one bug changed, one unreadable, one refused | others written once; `recheck`, `unread`, `failed` printed |
+| bulk: new read of the changed bug, write loop again | that bug written; no other write or `recheck` |
+| bulk read loop while `sweep` exists | reads nothing |
 | release rebalance and CLI guide example | guarded write; no write after another edit |
-| release close-out | no write of its own |
+| each fenced block of the three skills | no unguarded write except under `--dry-run` |
 
 The same test must fail on the skill files and guide from the base commit.
