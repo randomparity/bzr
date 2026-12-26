@@ -38,7 +38,8 @@ The preview and write loops select from the saved files; that filter is the deci
 repeats the query's conditions, because a bug can stop matching between the list and its read. The write loop guards each write with that
 bug's file and deletes the file on success, so a second run covers only what is left. It prints
 `recheck <id>` for exit 14 or `failed <id>` for another failure and goes on, also under
-`set -e`. To recover, view the bug into its file again, decide again, and run the loop again.
+`set -e`. To recover, view the bug into its file again, decide again, remove the file if the bug needs no
+change, and run the loop again.
 The saved-query section feeds the read loop.
 
 **Release tracking.** The rebalance example uses the single-bug recipe. The close-out section

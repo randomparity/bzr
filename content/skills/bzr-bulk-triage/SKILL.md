@@ -104,9 +104,10 @@ done
 ```
 
 For each `recheck` or `unread` bug, save a new response
-(`bzr bug view 101 --json > sweep/bug-101.json`), decide again, then run both loops again for
-what is left. Never use the `last_change_time` from the error: that would write the old
-decision over the other person's edit. `bzr-triage-bug` says what the guard does not see.
+(`bzr bug view 101 --json > sweep/bug-101.json`) and decide again. If the bug no longer needs
+the change, remove that file. Then run both loops again for what is left. Never use the
+`last_change_time` from the error: that would write the old decision over the other person's
+edit. `bzr-triage-bug` says what the guard does not see.
 
 If a status transition is rejected, `bzr field list status --json` lists the
 allowed `can_change_to` targets from the current state.

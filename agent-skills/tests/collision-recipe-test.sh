@@ -112,7 +112,7 @@ writes() { tr '\n' ' ' <"$STUB/writes"; }
 blocks() {
   awk -v regex="$2" '
     /^```/ && inside { if (keep && block ~ regex) printf "%s", block; inside = 0; next }
-    /^```/ { inside = 1; keep = ($0 == "```" || $0 == "```bash"); block = ""; next }
+    /^```/ { inside = 1; keep = ($0 ~ /^```(ba|z)?sh$|^```$/); block = ""; next }
     inside { block = block $0 "\n" }
   ' "$1" | sed 's/<[a-z-]*id>/7/g' >"$WORK/$3.sh"
   [ -s "$WORK/$3.sh" ] || {
