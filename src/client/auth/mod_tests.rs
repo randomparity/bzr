@@ -187,6 +187,17 @@ async fn falls_back_to_query_param() {
 #[tokio::test]
 async fn whoami_404_falls_back_to_valid_login_header() {
     let server = MockServer::start().await;
+    // The query probe is skipped, so the key stays out of the URL.
+    Mock::given(path("/rest/whoami"))
+        .and(query_param(
+            crate::bugzilla_auth::AUTH_QUERY_PARAM,
+            "test-key",
+        ))
+        .respond_with(ResponseTemplate::new(404))
+        .with_priority(1)
+        .expect(0)
+        .mount(&server)
+        .await;
 
     Mock::given(method("GET"))
         .and(path("/rest/whoami"))
@@ -1257,34 +1268,42 @@ async fn sign_in_server_failure_keeps_retry_guidance() {
 /// Nothing is detected, so nothing may be saved (ADR 0275).
 #[tokio::test]
 async fn sign_in_server_failure_outranks_a_later_transport_error() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let handle = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let _ = stream.read(&mut [0_u8; 1024]);
-        let reply = b"HTTP/1.1 503 Down\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-        std::io::Write::write_all(&mut stream, reply).unwrap();
-    });
-    let error = detect_auth_method_inner(&test_http_client(), &url, "test-key", None, false)
-        .await
-        .unwrap_err();
-    handle.join().unwrap();
-    assert_eq!(error.http_status(), Some(503), "{error}");
+    // The connection fails for the second rest/whoami probe, or for rest/valid_login.
+    for (answered, email) in [(1, None), (2, SIGN_IN_EMAIL)] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            for _ in 0..answered {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0_u8; 1024]);
+                let reply = b"HTTP/1.1 503 Down\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                std::io::Write::write_all(&mut stream, reply).unwrap();
+            }
+        });
+        let error = detect_auth_method_inner(&test_http_client(), &url, "test-key", email, false)
+            .await
+            .unwrap_err();
+        handle.join().unwrap();
+        assert_eq!(error.http_status(), Some(503), "{error}");
+    }
 }
 
 /// The trust prompts need the certificate error itself.
 #[tokio::test]
 async fn sign_in_certificate_error_outranks_an_earlier_server_failure() {
     use crate::client::test_helpers::{TlsRefusal, TlsSequence};
-    let fixture = TlsSequence::new(vec![(503, "")], TlsRefusal::Certificate);
-    let http =
-        crate::tls::build_tls_client(&fixture.tls, std::time::Duration::from_secs(3)).unwrap();
-    let error = detect_auth_method_inner(&http, &fixture.url, "test-key", None, false)
-        .await
-        .unwrap_err();
-    assert_eq!(fixture.attempts(), 2);
-    assert!(
-        matches!(&error, BzrError::Http(source) if crate::tls::is_tls_cert_error(source)),
-        "{error}"
-    );
+    for refusal in [TlsRefusal::Pin, TlsRefusal::Issuer, TlsRefusal::Certificate] {
+        let fixture = TlsSequence::new(vec![(503, "")], refusal);
+        let http =
+            crate::tls::build_tls_client(&fixture.tls, std::time::Duration::from_secs(3)).unwrap();
+        let error = detect_auth_method_inner(&http, &fixture.url, "test-key", None, false)
+            .await
+            .unwrap_err();
+        assert_eq!(fixture.attempts(), 2);
+        assert!(
+            matches!(&error, BzrError::Http(source)
+            if crate::tls::TlsErrorPolicy::Terminal.blocks_http_recovery(source)),
+            "{error}"
+        );
+    }
 }

@@ -30,10 +30,11 @@ applies gives the error:
 4. Anything else, such as unreadable replies, or no email for `rest/valid_login`: exit 9 as before.
 
 A transport error still selects header sign-in, unless a probe before it got 429 or 5xx. Then line
-1 applies, so nothing is saved. A certificate error still comes first. A `rest/whoami` reply whose
-body cannot be read stays a transport error and ends detection, so the key is not sent again in a
-URL; line 1 applies if its status is 429 or 5xx. An oversized body, of any `rest/whoami` reply or
-of a 2xx `rest/valid_login` reply, still ends detection with exit 16 (ADR 0068).
+1 applies, so nothing is saved. A certificate error, or a refused pin or issuer, still comes
+before line 1. A `rest/whoami` reply whose body cannot be read stays a transport error and ends
+detection, so the key is not sent again in a URL; line 1 applies if its status is 429 or 5xx. An
+oversized body, of any `rest/whoami` reply or of a 2xx `rest/valid_login` reply, still ends
+detection with exit 16 (ADR 0068).
 
 The messages of lines 1 and 3 are bzr's own text. They contain no server text and no URL.
 
