@@ -127,7 +127,8 @@ impl XmlRpcClient {
                 .iter()
                 .map(|id| xmlrpc_id(*id, "bug ID"))
                 .collect::<Result<_>>()?;
-            rpc_params.insert("ids".into(), Value::Array(ids));
+            // `Bug.search` ignores `ids`, the name `Bug.get` takes, and would match any bug.
+            rpc_params.insert("id".into(), Value::Array(ids));
         }
         if let Some(limit) = search.limit {
             rpc_params.insert("limit".into(), Value::Int(i64::from(limit)));

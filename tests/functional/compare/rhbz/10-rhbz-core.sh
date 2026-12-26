@@ -16,7 +16,7 @@ rhbz_core_bug_matches() {
 
     jq -e --argjson id "$RHBZ_CORE_BUG_ID" --arg summary "$expected" \
         '(type == "object" and .id == $id and .summary == $summary) or
-         (type == "array" and any(.[]; .id == $id and .summary == $summary))' \
+         (type == "array" and length == 1 and .[0].id == $id and .[0].summary == $summary)' \
         "$path" >/dev/null
 }
 
