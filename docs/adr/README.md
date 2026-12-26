@@ -134,3 +134,19 @@ rejected.
 | [0178](0178-comment-tag-empty-search.md) | Preserve empty comment-tag search while rejecting dot selectors | Accepted |
 | [0180](0180-dispatch-error-snapshot.md) | Dispatch owns redaction cleanup | Accepted |
 | [0181](0181-pinned-header-refusal-hint.md) | Explain explicit header-pin REST refusals | Accepted |
+| [0255](0255-bug-history-multi-id.md) | Read history for several bugs with private attribution | Accepted |
+| [0256](0256-attachment-list-multi-id.md) | List attachments for several bugs with a list-only identity check | Accepted |
+| [0257](0257-attachment-update-json-input.md) | Attachment update JSON names its target once | Accepted |
+| [0258](0258-command-schema-registry.md) | A checked registry maps commands to schemas | Accepted |
+| [0259](0259-next-major-ndjson-records-and-action-names.md) | One NDJSON record per item, and past-tense actions, in the next major | Accepted |
+| [0261](0261-offline-previews-for-small-mutations.md) | Offline previews for comment, bug tag and group membership changes | Accepted |
+| [0262](0262-attachment-upload-preview.md) | Shape of the attachment upload preview | Accepted |
+| [0263](0263-skills-install-preview.md) | Preview of a bundled skill installation | Accepted |
+| [0266](0266-field-selection-in-name-keyed-lists.md) | Field selection applies inside the entries of a name-keyed list | Accepted |
+| [0269](0269-inspect-below-resolved-root.md) | Inspect installed skills below the resolved root | Accepted |
+| [0270](0270-ci-timing-history.md) | Keep CI timing history on a dedicated branch | Accepted |
+| [0271](0271-config-parse-errors-omit-file-content.md) | Config parse errors carry no parser text | Accepted |
+| [0272](0272-server-url-logins.md) | Refuse logins in saved server URLs and never print them | Accepted |
+| [0273](0273-server-url-secrets.md) | Send no server URL secrets before trust, and hide its query | Accepted |
+| [0274](0274-history-comment-id-likely-match.md) | Treat a history `comment_id` as a likely match | Accepted |
+| [0275](0275-sign-in-detection-failures.md) | Report a server failure during sign-in detection as one | Accepted |
