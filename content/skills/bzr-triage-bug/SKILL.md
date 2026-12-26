@@ -11,7 +11,8 @@ blind `bzr bug update` can overwrite fields another person just set.
 ## 1. Read
 
 ```
-bzr bug view <id> --json        # current status, assignee, flags, fields
+# First: save the current status, assignee, flags and fields in a file only you can read
+(umask 077; bzr bug view <id> --json > bug-<id>.json) && cat bug-<id>.json
 bzr bug history <id>            # what changed recently, by whom
 bzr comment list <id>          # the discussion so far
 bzr bug links <id>              # what it blocks, depends on, or duplicates
@@ -19,6 +20,10 @@ bzr bug links <id>              # what it blocks, depends on, or duplicates
 
 Understand who owns it, the current status/resolution, and any pending flags
 before deciding what to change.
+
+Keep this order. The write in section 2 is guarded with the time in `bug-<id>.json`, so an
+edit made while you read the rest is still detected. The file can hold restricted bug data:
+never commit it, and remove it if you decide not to write.
 
 `bzr bug links` covers all six relationship types in one read, so you see what a
 resolution would unblock — or that the bug is already a duplicate — before
@@ -30,23 +35,49 @@ writing. Under `--json` each record carries `id`, `relation`, `direction`,
 
 ## 2. Decide, then change only what you mean to
 
+Decide from what you read in section 1, then write with the `last_change_time` of that same
+response. If anyone changed the bug since, `bzr` exits 14 and writes nothing:
+
 ```
-# Move to resolved/fixed
-bzr bug update <id> --status RESOLVED --resolution FIXED
+rc=0
+bzr bug update <id> --status RESOLVED --resolution FIXED --json \
+  --expect-unchanged-since "$(jq -r '.data.last_change_time' bug-<id>.json)" \
+  2>err.json || rc=$?
+case $rc in
+  0)  rm bug-<id>.json ;;
+  14) rm bug-<id>.json; echo "bug <id> changed, nothing written: read and decide again" ;;
+  *)  cat err.json ;;
+esac
+```
 
-# Set or clear a flag (flags go through bug update, not a 'flags' command)
-bzr bug update <id> --flag "review+"
+After exit 14, go back to section 1: read the bug again and decide again, because the other
+edit may make your change wrong. Never retry with the `last_change_time` from the error; that
+only switches the guard off. A successful write also removes `bug-<id>.json`, so read again
+before another write to the same bug. Without that file, the write above fails with exit 7.
 
+New comments and attachments change `last_change_time`, your own too: post a comment with the
+update, or read again before the write. Comment tags, personal bug tags and edits to a linked
+bug do not change it, so the guard does not protect a decision based on them.
+
+For other changes, replace `--status RESOLVED --resolution FIXED` in that command:
+
+- `--flag "review+"` sets or clears a flag (there is no 'flags' command).
+- `--status RESOLVED --resolution FIXED --comment "Fixed by the patch." --comment-private`
+  posts the comment in the same write.
+
+Pass only the flags for fields you intend to change. If a status transition is
+rejected, `bzr field list status --json` shows the allowed `can_change_to`
+targets from the current state.
+
+Comments, comment tags and attachments only add data and take no guard:
+
+```
 # Add context as a comment rather than overwriting the description
 bzr comment add <id> --body "Reproduced on Fedora 42; root cause is X."
 
 # Restrict a comment to the insider group (--private is a bare flag, no value).
 # Omitting it posts publicly, so never drop it as a fallback on a private note.
 bzr comment add <id> --body "Customer contact: ..." --private
-
-# Or post the comment atomically with the field change
-bzr bug update <id> --status RESOLVED --resolution FIXED \
-  --comment "Fixed by the patch in comment 4." --comment-private
 
 # Attach evidence or a patch with context in the same upload
 bzr attachment upload <id> trace.log --comment-file notes.md
@@ -60,35 +91,19 @@ bzr comment tag <comment-id> --add needs-info
 
 ### Convenience verbs (sugar over `update`)
 
-```
-bzr bug resolve <id> --as FIXED        # status RESOLVED + resolution
-bzr bug close <id>                     # default status VERIFIED (stock 5.x)
-bzr bug reopen <id>                    # default status CONFIRMED (stock 5.x)
-bzr bug dup <id> <dupe-of-id>          # mark as a duplicate
-```
+Each can replace `bug update <id> --status RESOLVED --resolution FIXED` in the guarded write:
 
-`close`/`reopen` default to the stock Bugzilla 5.x statuses VERIFIED / CONFIRMED;
-pass `--status <STATUS>` for installs with custom statuses (e.g.
-`bzr bug close <id> --status CLOSED`).
+- `bug resolve <id> --as FIXED`: status RESOLVED and the resolution
+- `bug close <id>`: default status VERIFIED (stock 5.x)
+- `bug reopen <id>`: default status CONFIRMED (stock 5.x)
+- `bug dup <id> <dupe-of-id>`: mark as a duplicate
 
-Pass only the flags for fields you intend to change. If a status transition is
-rejected, `bzr field list status --json` shows the allowed `can_change_to`
-targets from the current state.
+For `close` and `reopen`, pass `--status <STATUS>` on installs with custom statuses (e.g.
+`bug close <id> --status CLOSED`).
 
-### Guard against mid-air collisions
-
-After reading the bug, capture its `last_change_time` and pass it back on the
-write so a concurrent edit is detected instead of clobbered:
-
-```
-ts=$(bzr bug view <id> --json | jq -r '.data.last_change_time')
-bzr bug update <id> --status RESOLVED --resolution FIXED \
-  --expect-unchanged-since "$ts"      # exits 14 if the bug changed meanwhile
-```
-
-This is the cardinal read-before-write rule made enforceable. To rehearse a
-change without writing, add `--dry-run` — bzr validates and prints the would-be
-payload (`"action":"dry-run"`) without calling the API. This covers
+To rehearse a change without writing, run the `bzr` command alone with `--dry-run`, not the
+guarded block, which removes the saved response on exit 0. bzr validates and prints the would-be
+payload (`"action":"dry-run"`) without calling the API or checking the guard. This covers
 `bug update`, `comment add`, `comment tag` and `attachment upload`.
 
 ### Branch on structured errors instead of parsing prose
@@ -96,23 +111,10 @@ payload (`"action":"dry-run"`) without calling the API. This covers
 When a command fails under `--json`, a structured `error` object is written to
 **stderr** (stdout stays clean). Detect failure by exit code, then read the
 `error` object — never grep the message. Branch on `error.type` first, then read
-the keys for that type:
+the keys for that type.
 
-```
-bzr bug update <id> --status RESOLVED --resolution FIXED \
-  --expect-unchanged-since "$ts" --json 2>err.json
-case $? in
-  0)  ;;                                  # success
-  14) # mid-air collision: re-read against the server's current state and retry
-      ts=$(jq -r '.error.last_change_time' err.json) ;;
-  7)  # input rejected: jq -r '.error.field, .error.value' err.json names what to fix
-      ;;
-esac
-```
-
-The two types triage hits most are `collision` (exit 14, carrying
-`bug_id`/`last_change_time`/`if_match_token` to retry with) and `input` (exit 7,
-carrying `field`/`value` naming what to fix). `bzr-reference` has the full
+The two types triage hits most are `collision` (exit 14, handled in section 2) and `input`
+(exit 7, carrying `field`/`value` naming what to fix). `bzr-reference` has the full
 `type` → exit → keys table; `bzr schema error` is the contract.
 
 **A read that fails is not necessarily a missing bug.** A bug

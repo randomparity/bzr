@@ -49,45 +49,66 @@ contract.
 
 ## 2. Read before write, per row
 
-Inside the loop, fetch the full current state before deciding — the
-`bzr-triage-bug` rule applied to each bug:
+Inside the loop, save the full current state of each bug. That one response is the basis for
+both the decision and the write:
 
 ```
+# A new directory for each sweep, which only you can read
+mkdir -m 700 sweep &&
 bzr bug list --product Foo --status NEW --paginate --output ndjson \
   | while IFS= read -r line; do
       id=$(printf '%s' "$line" | jq -r '.id')
-      # read-before-write: pull live state, not the streamed snapshot
-      bzr bug view "$id" --json \
-        | jq -r '.data | "#\(.id) [\(.status)] \(.assigned_to) — \(.summary)"'
+      if bzr bug view "$id" --json > "sweep/bug-$id.json"; then
+        jq -r '.data | "#\(.id) [\(.status)] \(.assigned_to) — \(.summary)"' "sweep/bug-$id.json"
+      else
+        echo "unread $id"
+      fi
     done
 ```
 
-Use `bug view --json` (single object at `.data`) for the decision, not the
-streamed ndjson row: the row is a list-view snapshot and may omit fields, and a
-slow loop can race a concurrent edit. `bzr bug history <id>` and
-`bzr comment list <id>` add who-changed-what context when a bug needs judgement.
+If `mkdir` fails, `sweep` belongs to an earlier or another run. Do not go on with it and do not
+delete it: use a new name in every command here and in section 3, which writes to every bug it
+selects from that directory. Remove only the directory you made, after your last write.
+The saved responses can hold restricted bug data: never commit them.
+
+Use the saved `bug view` response for the decision, not the streamed ndjson row: the row is a
+list-view snapshot and may omit fields. `bzr bug history <id>` and `bzr comment list <id>` add
+who-changed-what context when a bug needs judgement; run them after this loop, not before it.
 
 ## 3. Preview, verify, then write (`--dry-run` → real write)
 
-Treat each mutation as an agent tool call with a preview. `--dry-run` validates
-and prints the would-be payload (`"action":"dry-run"`) **without** calling the
-API; drop the flag to commit:
+The `select(...)` filter is the decision. Replace it with your own rule, or list the bugs you
+chose (`for id in 101 102; do`), and use the same line in both loops. A rule must repeat each
+condition of the query, because a bug can stop matching after it was listed. Preview first; `--dry-run`
+validates and prints each payload (`"action":"dry-run"`) without writing:
 
 ```
-      # 1. preview — no write
-      bzr bug update "$id" --status ASSIGNED --dry-run
-      # 2. inspect the payload, then commit the same command without --dry-run
-      bzr bug update "$id" --status ASSIGNED
+for id in $(jq -r '.data | select(.product == "Foo" and .status == "NEW") | .id' sweep/bug-*.json); do
+  bzr bug update "$id" --status ASSIGNED --dry-run
+done
 ```
 
-Make the write collision-safe with the same `--expect-unchanged-since` guard
-`bzr-triage-bug` uses — capture `last_change_time` at read time and pass it back
-so a concurrent edit is rejected (exit 14) instead of clobbered:
+Then write. The guard takes `last_change_time` from the response you decided from, so a bug that
+someone changed since then is reported (exit 14) instead of overwritten, and the loop goes on:
 
 ```
-      ts=$(bzr bug view "$id" --json | jq -r '.data.last_change_time')
-      bzr bug update "$id" --status ASSIGNED --expect-unchanged-since "$ts"
+for id in $(jq -r '.data | select(.product == "Foo" and .status == "NEW") | .id' sweep/bug-*.json); do
+  rc=0
+  bzr bug update "$id" --status ASSIGNED \
+    --expect-unchanged-since "$(jq -r '.data.last_change_time' "sweep/bug-$id.json")" || rc=$?
+  case $rc in
+    0)  rm "sweep/bug-$id.json" ;;
+    14) rm "sweep/bug-$id.json"; echo "recheck $id" ;;
+    *)  echo "failed $id (exit $rc)" ;;
+  esac
+done
 ```
+
+For each `recheck` or `unread` bug, save a new response
+(`bzr bug view 101 --json > sweep/bug-101.json`) and decide again. If the bug no longer needs
+the change, remove that file. Then run both loops again for what is left. Never use the
+`last_change_time` from the error: that would write the old decision over the other person's
+edit. `bzr-triage-bug` says what the guard does not see.
 
 If a status transition is rejected, `bzr field list status --json` lists the
 allowed `can_change_to` targets from the current state.
@@ -106,10 +127,11 @@ that prompt — the loop's safety comes from `--dry-run` and
 `--expect-unchanged-since`, not `--yes`. `--yes` is for the one-shot batch form:
 
 ```
-# One command, many bugs — prompts above 10 at a TTY; --yes skips the prompt
 bzr bug update 101 102 103 104 --status RESOLVED --resolution WONTFIX --dry-run
-bzr bug update 101 102 103 104 --status RESOLVED --resolution WONTFIX --yes
 ```
+
+One timestamp cannot match several bugs, so this form cannot detect another person's edit.
+Replace `--dry-run` with `--yes` only when nobody else is working on these bugs.
 
 ## 4. Bound your concurrency
 
@@ -124,12 +146,10 @@ bzr bug list --product Foo --status NEW --paginate --output ndjson \
   | xargs -P 4 -I{} bzr bug update {} --status ASSIGNED --dry-run
 ```
 
-`-P 4` is a deliberate ceiling. The flat form has no per-bug
-`last_change_time`, so it cannot carry the `--expect-unchanged-since` collision
-guard — that needs the serial read-before-write loop above, which captures the
-timestamp per bug. Keep the parallel form to the `--dry-run` preview (or to
-writes you have already validated and accept may race); prefer serial for the
-real writes, and never let the fan-out grow with the result size.
+`-P 4` is a deliberate ceiling. The flat form has no saved response per bug, so it
+cannot carry the `--expect-unchanged-since` collision guard. Keep it to the
+`--dry-run` preview, use the serial loop in section 3 for the real writes, and
+never let the fan-out grow with the result size.
 
 ## 5. `bug my` vs. `bug list`
 
@@ -156,13 +176,11 @@ reviewed and reused instead of retyped each run:
 
 ```
 bzr query save triage-foo --product Foo --status NEW --status ASSIGNED
-bzr query run triage-foo --paginate --output ndjson \
-  | while IFS= read -r line; do
-      id=$(printf '%s' "$line" | jq -r '.id')
-      bzr bug view "$id" --json | jq -r '.data | "#\(.id) \(.status)"'
-      bzr bug update "$id" --status ASSIGNED --dry-run
-    done
+bzr query run triage-foo --paginate --output ndjson
 ```
+
+Put the `query run` command in place of `bug list` in the section 2 loop, and make the
+section 3 filter repeat the conditions of the saved query.
 
 See `bzr-search-report` for saving, updating (`query update --from-url`), and
 listing queries, and `bzr-triage-bug` for the per-bug read/decide/verify detail
