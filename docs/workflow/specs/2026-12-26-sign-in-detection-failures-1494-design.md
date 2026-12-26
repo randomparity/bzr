@@ -33,11 +33,13 @@ section also names a wrong verification endpoint: the code uses `rest/user`, not
 - **Actors and deployments:** a local user or a CI job runs bzr with an API key against a Bugzilla
   server, possibly behind a proxy that answers 429, 5xx or 404 itself.
 - **Invariants:** a refused key exits 9. The API key, the login and the server URL's query stay out
-  of the new messages. A failed detection leaves the config file's bytes unchanged.
+  of the new messages. A failed detection saves no sign-in method, API mode or server version. (A
+  certificate pin that the user accepts at the prompt is saved before detection.)
 - **Accepted:** a server that always fails one probe reports a bad key as a server error (operator
   decision). A proxy that answers an outage with 403 or 200 is still read as a refusal or an
-  unreadable reply: bzr cannot tell them apart. An oversized reply still ends detection with
-  exit 16, whatever its status (ADR 0068).
+  unreadable reply: bzr cannot tell them apart. So is a Bugzilla internal error, which stock
+  Bugzilla sends as 400. An oversized `rest/whoami` reply still ends detection with exit 16,
+  whatever its status (ADR 0068).
 - **Covered elsewhere:** retries, wrong key versus wrong email — issue non-goals. The bug adjacency
   credential check and a failed version probe that selects XML-RPC — operator.
 
@@ -53,7 +55,8 @@ that bzr shows, as before.
    status 503; everything 404 with an email exit 5, status 404; everything 503 exit 5, status 503.
 2. 401, 403 and 400 with code 306 from either endpoint, `result: false` and id 0 exit 9.
 3. With a server failure on one probe, a later success still signs in; a refusal elsewhere gives
-   the server failure, whichever came first.
+   the server failure, whichever came first. A 503 whose body is cut off counts as a 503.
 4. 429 or 503 with `Retry-After: 12` gives `retry_after_secs` 12 and `transient` true.
-5. After a failed detection the config file has the same bytes, also with an older saved method.
+5. After a failed detection without a trust prompt the config file has the same bytes, also with
+   an older saved method.
 6. On Bugzilla 5.0, 5.2 and 5.3: a bad key exits 9, an injected 503 exits 5, a wrong path exits 5.

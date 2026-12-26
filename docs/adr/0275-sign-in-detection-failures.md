@@ -29,9 +29,10 @@ applies gives the error:
 4. Anything else, such as unreadable replies, or no email for `rest/valid_login`: exit 9 as before.
 
 A transport error still selects header sign-in, unless a probe before it got 429 or 5xx. Then
-line 1 applies, so nothing is saved. A certificate error still comes first.
+line 1 applies, so nothing is saved. A certificate error still comes first. A 429 or 5xx also
+counts if its body then cannot be read; an oversized `rest/whoami` body still ends detection.
 
-The messages are bzr's own text. They contain no response body and no URL.
+The messages of lines 1 and 3 are bzr's own text. They contain no server text and no URL.
 
 ## Consequences
 
@@ -39,7 +40,8 @@ The messages are bzr's own text. They contain no response body and no URL.
 - A server that always fails one probe reports a bad key as a server error. Accepted by the
   operator; the message names the refusal.
 - If one probe fails with 5xx and a later one succeeds, detection succeeds and its result is
-  saved, as before.
+  saved, as before. So one failed header probe can save the query method, which puts the key in
+  request URLs until `config set-server --auth-method header` changes it.
 - A wrong server URL without an email still asks for an email, because on Bugzilla 5.0 and 5.2 a
   404 from `rest/whoami` is normal.
 
