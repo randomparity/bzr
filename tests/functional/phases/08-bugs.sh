@@ -874,6 +874,88 @@ test_begin "credentialless-bug-history-fields" "credentialless bug history --fie
 run_bzr_raw --json --server public bug history "$HISTORY_A" --field status --fields new_value
 if assert_success && assert_json '. == [{"new_value": "IN_PROGRESS"}]' "true"; then test_pass; fi
 
+# ── comment_id is a likely match, and null when ambiguous (issue #1487) ──
+_HC_BUG=$(make_bug --product FuncTestProd --component Backend --op-sys All --platform All \
+    --summary "history comment match" --description "Comment match fixture")
+_HC_SQL="$FUNC_CONFIG_DIR/history-comment.sql"
+_HC_ID=""
+
+test_begin "bug-history-combined-change-comment-id" "a change and comment from one update share comment_id"
+if [[ $_HC_BUG =~ ^[0-9]+$ ]]; then
+    # The description must not fall into the same second as the update.
+    printf 'UPDATE longdescs SET bug_when = bug_when - INTERVAL 1 HOUR WHERE bug_id = %s;\n' \
+        "$_HC_BUG" >"$_HC_SQL"
+    if ! run_bugzilla_sql_file "$_HC_SQL"; then
+        test_fail "could not move the description's timestamp"
+    else
+        run_bzr bug update "$_HC_BUG" --severity major --priority High --comment "history match one"
+        if assert_success; then
+            run_bzr comment list "$_HC_BUG"
+            _HC_ID=$(jq -r '.[] | select(.text == "history match one") | .id' \
+                "$BZR_STDOUT" 2>/dev/null) || _HC_ID=""
+            if [[ ! $_HC_ID =~ ^[0-9]+$ ]]; then
+                test_fail "the update's comment is not in the comment list"
+            elif run_bzr bug history "$_HC_BUG" &&
+                assert_success &&
+                assert_json "length == 2 and all(.[]; .comment_id == $_HC_ID)" "true"; then
+                test_pass
+            fi
+        fi
+    fi
+else test_fail "could not create the comment match bug"; fi
+
+# With use_email_as_login on, Bugzilla 5.3 removes the email domain from comment
+# authors for anonymous callers, but not from history. Then nothing matches.
+test_begin "credentialless-bug-history-comment-id" "credentialless comment_id follows the visible author names"
+if [[ $_HC_ID =~ ^[0-9]+$ ]]; then
+    run_bzr_raw --json --server public comment list "$_HC_BUG"
+    _HC_AUTHOR=$(jq -r --argjson id "$_HC_ID" '.[] | select(.id == $id) | .creator' \
+        "$BZR_STDOUT" 2>/dev/null) || _HC_AUTHOR=""
+    if [[ -z $_HC_AUTHOR ]]; then
+        test_fail "the anonymous comment list has no author for the update's comment"
+    else
+        run_bzr_raw --json --server public bug history "$_HC_BUG"
+        if assert_success && assert_json "length == 2 and all(.[]; .comment_id ==
+            (if .who == \"$_HC_AUTHOR\" then $_HC_ID else null end))" "true"; then
+            test_pass
+        fi
+    fi
+else test_fail "the combined change left no comment ID"; fi
+
+test_begin "bug-history-ambiguous-comment-id-null" "several matching comments give a null comment_id"
+if [[ $_HC_ID =~ ^[0-9]+$ ]]; then
+    run_bzr comment add "$_HC_BUG" --body "history match two"
+    # Two live requests cannot be made to share a second reliably, so give the
+    # second comment the timestamp of the recorded change.
+    cat >"$_HC_SQL" <<SQL
+UPDATE longdescs l
+JOIN (SELECT MAX(bug_when) AS changed FROM bugs_activity WHERE bug_id = $_HC_BUG) a
+SET l.bug_when = a.changed
+WHERE l.bug_id = $_HC_BUG AND l.thetext = 'history match two';
+SQL
+    if ! assert_success; then
+        :
+    elif ! run_bugzilla_sql_file "$_HC_SQL"; then
+        test_fail "could not align the second comment's timestamp"
+    else
+        run_bzr comment list "$_HC_BUG"
+        if assert_json '[.[] | select(.text | startswith("history match")) | .creation_time]
+            | length == 2 and (unique | length) == 1' "true"; then
+            run_bzr bug history "$_HC_BUG"
+            if assert_success &&
+                assert_json 'length == 2 and all(.[]; .comment_id == null)' "true"; then
+                run_bzr_raw --output ndjson bug history "$_HC_BUG" "$_HC_BUG"
+                if assert_success && jq -e -s \
+                    'length == 4 and all(.[]; has("comment_id") and .comment_id == null)' \
+                    "$BZR_STDOUT" >/dev/null; then
+                    test_pass
+                else test_fail "NDJSON does not report null for an ambiguous match"; fi
+            fi
+        fi
+    fi
+else test_fail "the combined change left no comment ID"; fi
+unset _HC_BUG _HC_SQL _HC_ID _HC_AUTHOR
+
 test_begin "bug-list-changed-since-recent-activity" "bug list --changed-since (recent activity)"
 if [[ -n "$BUG2" ]]; then
     run_bzr bug view "$BUG2"
@@ -1142,7 +1224,7 @@ for _WEB_SERVER in test public; do
       _WEB_MACHINE_OK=0
     elif ! jq -e -s --arg format "$_WEB_FORMAT" --arg base "$BZ_URL" --arg id "$BUG1" '
       (if $format == "json" then
-        if length == 1 and .[0].schema_version == "4.0.18" then .[0].data else null end
+        if length == 1 and .[0].schema_version == "4.0.19" then .[0].data else null end
        else . end) == [
         {id:"alias&value",url:($base+"/show_bug.cgi?id=alias%26value")},
         {id:$id,url:($base+"/show_bug.cgi?id="+$id)},

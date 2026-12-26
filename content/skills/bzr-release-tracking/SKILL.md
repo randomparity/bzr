@@ -57,8 +57,8 @@ bzr bug history 12345 12346 12347 --field target_milestone \
 ```
 
 Each record carries `when`, `who`, `field`, `old_value`, `new_value`, and
-`comment_id` (best-effort correlation to the comment announcing the change;
-`null` when there is none). With two or more IDs it also carries `bug_id`. To
+`comment_id` (the only comment by the same person in the same second: likely, not
+certainly, about the change; `null` when none or several match). With two or more IDs it also carries `bug_id`. To
 sweep the whole milestone for drift, list its bug IDs first, then pass them to one
 `bug history` call. For a single ID, drop `--permissive` (it exits 7) and label the
 records yourself, because they have no `bug_id`. Bugs that `--permissive` skipped are
