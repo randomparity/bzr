@@ -1,6 +1,7 @@
 #![expect(clippy::unwrap_used, clippy::panic)]
 
 use super::ProductAction;
+use crate::cli::test_helpers::parse_error_kind;
 use crate::cli::{Cli, Commands};
 use crate::types::product::ProductListType;
 use clap::error::ErrorKind;
@@ -11,13 +12,6 @@ fn product_action(args: &[&str]) -> ProductAction {
         Commands::Product { action } => action,
         _ => panic!("expected Commands::Product"),
     }
-}
-
-/// Parse arguments expected to fail and return the clap error kind, so
-/// negative tests pin *why* parsing was rejected rather than accepting any
-/// failure (which would mask argv drift in the test itself).
-fn parse_error_kind(args: &[&str]) -> ErrorKind {
-    Cli::try_parse_from(args).err().unwrap().kind()
 }
 
 #[test]

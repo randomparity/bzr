@@ -852,3 +852,6 @@ mod tests;
 #[cfg(test)]
 #[path = "skills_tests.rs"]
 mod skills_tests;
+
+#[cfg(test)]
+mod test_helpers;

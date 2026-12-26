@@ -2,6 +2,7 @@
 
 use super::HistoryArgs;
 use crate::cli::bug::BugAction;
+use crate::cli::test_helpers::parse_error_kind;
 use crate::cli::{Cli, Commands};
 use clap::error::ErrorKind;
 use clap::Parser as _;
@@ -13,13 +14,6 @@ fn history_args(args: &[&str]) -> HistoryArgs {
         } => history,
         _ => panic!("expected Commands::Bug {{ action: History }}"),
     }
-}
-
-/// Parse arguments expected to fail and return the clap error kind, so
-/// negative tests pin *why* parsing was rejected rather than accepting any
-/// failure (which would mask argv drift in the test itself).
-fn parse_error_kind(args: &[&str]) -> ErrorKind {
-    Cli::try_parse_from(args).err().unwrap().kind()
 }
 
 #[test]
