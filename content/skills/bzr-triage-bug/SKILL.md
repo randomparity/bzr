@@ -11,8 +11,8 @@ blind `bzr bug update` can overwrite fields another person just set.
 ## 1. Read
 
 ```
-# First: save the current status, assignee, flags and fields
-bzr bug view <id> --json > bug-<id>.json && cat bug-<id>.json
+# First: save the current status, assignee, flags and fields in a file only you can read
+(umask 077; bzr bug view <id> --json > bug-<id>.json) && cat bug-<id>.json
 bzr bug history <id>            # what changed recently, by whom
 bzr comment list <id>          # the discussion so far
 bzr bug links <id>              # what it blocks, depends on, or duplicates
@@ -22,7 +22,8 @@ Understand who owns it, the current status/resolution, and any pending flags
 before deciding what to change.
 
 Keep this order. The write in section 2 is guarded with the time in `bug-<id>.json`, so an
-edit made while you read the rest is still detected.
+edit made while you read the rest is still detected. The file can hold restricted bug data:
+never commit it, and remove it if you decide not to write.
 
 `bzr bug links` covers all six relationship types in one read, so you see what a
 resolution would unblock — or that the bug is already a duplicate — before
@@ -43,7 +44,7 @@ bzr bug update <id> --status RESOLVED --resolution FIXED --json \
   --expect-unchanged-since "$(jq -r '.data.last_change_time' bug-<id>.json)" \
   2>err.json || rc=$?
 case $rc in
-  0)  ;;
+  0)  rm bug-<id>.json ;;
   14) rm bug-<id>.json; echo "bug <id> changed, nothing written: read and decide again" ;;
   *)  cat err.json ;;
 esac
@@ -51,7 +52,8 @@ esac
 
 After exit 14, go back to section 1: read the bug again and decide again, because the other
 edit may make your change wrong. Never retry with the `last_change_time` from the error; that
-only switches the guard off. Without `bug-<id>.json`, the write above fails with exit 7.
+only switches the guard off. A successful write also removes `bug-<id>.json`, so read again
+before another write to the same bug. Without that file, the write above fails with exit 7.
 
 New comments and attachments change `last_change_time`, your own too: post a comment with the
 update, or read again before the write. Comment tags, personal bug tags and edits to a linked
@@ -60,8 +62,8 @@ bug do not change it, so the guard does not protect a decision based on them.
 For other changes, replace `--status RESOLVED --resolution FIXED` in that command:
 
 - `--flag "review+"` sets or clears a flag (there is no 'flags' command).
-- `--status RESOLVED --resolution FIXED --comment "Fixed by the patch in comment 4."
-  --comment-private` posts the comment in the same write.
+- `--status RESOLVED --resolution FIXED --comment "Fixed by the patch." --comment-private`
+  posts the comment in the same write.
 
 Pass only the flags for fields you intend to change. If a status transition is
 rejected, `bzr field list status --json` shows the allowed `can_change_to`

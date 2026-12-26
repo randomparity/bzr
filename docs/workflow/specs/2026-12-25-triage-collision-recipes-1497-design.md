@@ -19,6 +19,11 @@ A file, not a shell variable: agents often run each command in a new shell, and 
 between the read and the write. A missing or empty file gives an empty timestamp, which `bzr`
 rejects with exit 7 before it writes.
 
+**The saved response is private and short-lived.** It can hold restricted bug data, so the
+recipes create it for the owner only (`umask 077` in a subshell, `mkdir -m 700` for `sweep`),
+delete it after a successful write and say never to commit it. The next write to that bug
+therefore needs a new read, which it needs anyway: the first write changed the bug.
+
 **Exit 14 deletes the saved response and says so.** The recipe prints that nothing was written
 and to read and decide again. Running the same write again without a new read then fails with
 exit 7 instead of applying the old decision. No recipe reads the timestamp from the error, and
@@ -78,13 +83,14 @@ a stub `bzr`. The stub can change a bug right after the first read of it, compar
 
 | Case | Required result |
 |---|---|
-| single bug, no other edit, one shell per block | one guarded write |
+| single bug, no other edit, one shell per block | one guarded write; saved response removed |
 | single bug, edit after the first read | no write, message printed; no write on a second run |
 | single bug, new read after the collision | one guarded write |
+| single bug, the private-comment replacement pasted as written | one write with the private marker and the guard |
 | bulk under `-e`: one bug changed, one unreadable, one refused | others written once; `recheck`, `unread`, `failed` printed |
 | bulk: new read of the changed bug, write loop again | that bug written; no other write or `recheck` |
 | bulk read loop while `sweep` exists | reads nothing |
-| bulk and release close-out: a bug that stopped matching after the list | not written |
+| bulk and release close-out: a bug whose product, milestone or status stopped matching after the list | not previewed in bulk, not written |
 | release rebalance and CLI guide example | guarded write; no write after another edit |
 | each fenced block of the three skills | no unguarded `bug update` or verb except under `--dry-run` |
 

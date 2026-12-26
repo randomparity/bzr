@@ -3788,15 +3788,16 @@ bzr --json bug update 123 --deadline bogus 2>err.json; jq -r '.error.field, .err
 After a mid-air collision (exit 14), read the bug again:
 
 ```bash
-bzr --json bug view 123 >bug-123.json && cat bug-123.json
+(umask 077; bzr --json bug view 123 >bug-123.json) && cat bug-123.json
 ```
 
 Decide again from that response. If the change is still right, guard the write with the same
-response, not with the time from the error:
+response, not with the time from the error. The file can hold restricted bug data: never commit
+it, and remove it after the write:
 
 ```bash
 bzr --json bug update 123 --status RESOLVED --resolution FIXED \
-  --expect-unchanged-since "$(jq -r '.data.last_change_time' bug-123.json)"
+  --expect-unchanged-since "$(jq -r '.data.last_change_time' bug-123.json)" && rm bug-123.json
 ```
 
 For a **partial failure** (`type: "batch_partial_failure"`, exit 11) the stderr

@@ -18,7 +18,9 @@ trap 'rm -r -- "$WORK"' EXIT
 mkdir "$WORK/bin"
 
 # Files in $STUB steer the stub: ids, edit-<id> (edit after the next read), unreadable-<id>,
-# refuse-<id>, moved-<id> (left the product and milestone after the list). It records applied writes in "writes" and writes without a guard in "unguarded".
+# refuse-<id>, moved-<id> (left the product and milestone after the list), status-<id>. It records
+# dry runs in "previews", applied writes in "writes" (IDs) and "applied" (arguments), and writes
+# without a guard in "unguarded".
 cat >"$WORK/bin/bzr" <<'SH'
 #!/bin/sh
 set -eu
@@ -66,7 +68,10 @@ case "$command" in
   guard=absent
   while [ $# -gt 0 ]; do
     case "$1" in
-    --dry-run) exit 0 ;;
+    --dry-run)
+      echo "$id" >>"$STUB/previews"
+      exit 0
+      ;;
     bogus) fail 7 input ;;
     --expect-unchanged-since) guard=$2 ;;
     esac
@@ -80,6 +85,7 @@ case "$command" in
   [ ! -e "$STUB/refuse-$id" ] || fail 4 api
   change "$id" CHANGED
   echo "$id" >>"$STUB/writes"
+  echo "$args" >>"$STUB/applied"
   ;;
 esac
 SH
@@ -97,6 +103,8 @@ scenario() {
   printf '1\n2\n3\n4\n5\n' >"$STUB/ids"
   : >"$STUB/writes"
   : >"$STUB/unguarded"
+  : >"$STUB/previews"
+  : >"$STUB/applied"
   : >"$WORK/output"
 }
 # expect WHAT ACTUAL EXPECTED
@@ -130,6 +138,7 @@ recipe() {
 blocks "$TRIAGE" 'bzr bug history' triage-read
 blocks "$TRIAGE" --expect-unchanged-since triage-write
 blocks "$BULK" 'bzr bug view' bulk-read
+blocks "$BULK" '"[$]id".*--dry-run' bulk-preview
 blocks "$BULK" --expect-unchanged-since bulk-write
 blocks "$RELEASE" 'bug view 12345|bug update 12345 --assignee' release-assign
 blocks "$GUIDE" 'bug-123|mid-air collision' guide
@@ -138,6 +147,22 @@ scenario 'single bug without another edit'
 recipe triage-read
 recipe triage-write
 expect writes "$(writes)" '7 '
+expect 'saved response' "$(find "$CWD" -name 'bug-7.json')" ''
+
+scenario 'single bug with a private comment in the same write'
+# Take the replacement as an agent reads it from the file, line breaks included.
+change='--status RESOLVED --resolution FIXED'
+text=$(cat "$TRIAGE")
+write=$(cat "$WORK/triage-write.sh")
+span=${text#*"- \`$change --comment"}
+[ "$span" != "$text" ] || span='`'
+printf '%s\n' "${write%%"$change"*}$change --comment${span%%\`*}${write#*"$change"}" \
+  >"$WORK/private-write.sh"
+recipe triage-read
+recipe private-write
+expect 'private guarded writes' \
+  "$(grep -c -e '--comment-private .*--expect-unchanged-since 2026-' "$STUB/applied")" 1
+expect 'unguarded writes' "$(cat "$STUB/unguarded")" ''
 
 scenario 'single bug edited after the first read'
 touch "$STUB/edit-7"
@@ -159,10 +184,13 @@ recipe one-shell
 expect writes "$(writes)" ''
 
 scenario 'bulk'
-echo 6 >>"$STUB/ids"
+printf '6\n8\n' >>"$STUB/ids"
 touch "$STUB/edit-2" "$STUB/unreadable-3" "$STUB/refuse-4" "$STUB/moved-6"
+echo IN_PROGRESS >"$STUB/status-8"
 recipe bulk-read
 expect 'unread bugs' "$(grep '^unread ' "$WORK/output")" 'unread 3'
+recipe bulk-preview
+expect previews "$(tr '\n' ' ' <"$STUB/previews")" '1 2 4 5 '
 recipe bulk-write
 expect writes "$(writes)" '1 5 '
 expect reports "$(grep -E '^(recheck|failed) ' "$WORK/output" | tr '\n' ' ')" \

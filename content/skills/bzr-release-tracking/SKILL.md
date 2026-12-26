@@ -7,8 +7,8 @@ description: Use when driving a Bugzilla release milestone with bzr — "what's 
 
 The workflow for one Target Milestone: enumerate what is open, detect drift,
 rebalance ownership, publish a digest, then close the milestone out. No new
-commands — this composes `bzr bug list`, `bzr bug history`, and `bzr bug
-update`.
+commands — this composes `bzr bug list`, `bzr bug history`, and
+`bzr bug update`.
 
 This reference is authored against **bzr 0.11.1-dev**.
 
@@ -41,8 +41,8 @@ Filter rules that matter here:
 ## 2. Detect drift
 
 A bug has drifted if its `target_milestone` moved after your baseline (the
-branch point, the triage freeze, last week's review). `bug history <id>
---json` gives the structured record — no screen-scraping:
+branch point, the triage freeze, last week's review).
+`bug history <id> --json` gives the structured record — no screen-scraping:
 
 ```
 # Every target_milestone change on one bug: when, who, old -> new
@@ -83,17 +83,18 @@ changes, so they need no guard. An assignee does: read the bug first.
 
 ```
 # Read first; the decision and the guard both use this response
-bzr bug view 12345 --json > bug-12345.json && cat bug-12345.json
+(umask 077; bzr bug view 12345 --json > bug-12345.json) && cat bug-12345.json
 ```
 
 If the bug still needs the change, preview it, then commit. Exit 14 means the bug changed since
-your read and nothing was written: read and decide again.
+your read and nothing was written: read and decide again. The saved response can hold restricted
+bug data: never commit it. The write removes it, so another write needs a new read.
 
 ```
 # --dry-run prints the payload, writes nothing
 bzr bug update 12345 --assignee alice@example.com --dry-run
 bzr bug update 12345 --assignee alice@example.com \
-  --expect-unchanged-since "$(jq -r '.data.last_change_time' bug-12345.json)"
+  --expect-unchanged-since "$(jq -r '.data.last_change_time' bug-12345.json)" && rm bug-12345.json
 
 # Swap watchers in the same write; comma-delimited on both flags
 bzr bug update 12345 --cc-add alice@example.com,bob@example.com \
