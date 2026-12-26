@@ -370,6 +370,98 @@ fi
 unset BZR_FUNC_INLINE_KEY
 unset _SA_PROXY_URL _SA_OK
 
+# ── Failed sign-in detection (issue #1494) ───────────────────────────
+# The subshell owns the proxy, so check here without the assert helpers: their
+# counters would be lost. Prints the reason of a failure.
+_sign_in_503_case() (
+  endpoint=$1 expected=$2
+  shift 2
+  dir=$(mktemp -d "$FUNC_CONFIG_DIR/sign-in.XXXXXX") || exit 1
+  python3 "$SCRIPT_DIR/retry-status-proxy.py" "$BZ_URL" GET "/rest/$endpoint" \
+    "$dir/port" "$dir/counts" status 503 >"$dir/log" 2>&1 &
+  pid=$!
+  trap 'kill "$pid" 2>/dev/null || :; wait "$pid" 2>/dev/null || :' EXIT
+  for _attempt in {1..50}; do
+    [[ ! -s "$dir/port" ]] || break
+    sleep 0.1
+  done
+  [[ -s "$dir/port" ]] || {
+    echo "status proxy did not publish its port: $(cat "$dir/log")"
+    exit 1
+  }
+  url="http://127.0.0.1:$(<"$dir/port")"
+  run_bzr --config "$dir/config.toml" config set-server failing --url "$url" \
+    --api-key "$API_KEY" "$@"
+  cp "$dir/config.toml" "$dir/before.toml" || exit 1
+  run_bzr --config "$dir/config.toml" --server failing server info
+  jq -e 'length == 2 and all(.[]; . == 503)' "$dir/counts" >/dev/null || {
+    echo "unexpected probes: $(cat "$dir/counts")"
+    exit 1
+  }
+  [[ $BZR_EXIT -eq $expected ]] || {
+    echo "expected exit $expected, got $BZR_EXIT: $(cat "$BZR_STDERR")"
+    exit 1
+  }
+  if [[ $expected -eq 0 ]]; then
+    grep -q '^auth_method = ' "$dir/config.toml" || {
+      echo "the detected sign-in method was not saved"
+      exit 1
+    }
+    exit 0
+  fi
+  grep '^{' "$BZR_STDERR" | tail -1 | jq -e --arg endpoint "rest/$endpoint" '.error |
+    .type == "http" and .status == 503 and .transient and
+    (.message | contains($endpoint + " failed during sign-in detection"))' >/dev/null || {
+    echo "unexpected error: $(cat "$BZR_STDERR")"
+    exit 1
+  }
+  cmp -s "$dir/before.toml" "$dir/config.toml" || {
+    echo "a failed detection changed the config file"
+    exit 1
+  }
+)
+
+test_begin "auth-detection-server-failure" "a 503 during sign-in detection is a server failure"
+case "$BZ_VERSION" in
+bz53) _SD_FAIL=$(_sign_in_503_case whoami 5) || : ;;
+*) _SD_FAIL=$(_sign_in_503_case valid_login 5 --email "$ADMIN_EMAIL") || : ;;
+esac
+if [[ -z $_SD_FAIL ]]; then test_pass; else test_fail "$_SD_FAIL"; fi
+
+test_begin "auth-detection-continues-after-failure" "rest/valid_login signs in when rest/whoami fails"
+case "$BZ_VERSION" in
+bz53)
+  _SD_FAIL=$(_sign_in_503_case whoami 0 --email "$ADMIN_EMAIL") || :
+  if [[ -z $_SD_FAIL ]]; then test_pass; else test_fail "$_SD_FAIL"; fi
+  ;;
+*) test_skip "rest/whoami does not exist on $BZ_VERSION" ;;
+esac
+unset _SD_FAIL
+unset -f _sign_in_503_case
+
+test_begin "auth-detection-bad-key" "a wrong API key is an authentication error with both methods"
+# Bugzilla 5.0 and 5.2 ignore the key header, so that probe is anonymous.
+case "$BZ_VERSION" in
+bz53) _SD_HEADER="valid_login probe failed status=400 Bad Request method=header" ;;
+*) _SD_HEADER="valid_login returned false method=header" ;;
+esac
+BZR_FUNC_BAD_KEY="WrongKey0123456789abcdef0123456789abcdef" RUST_LOG=bzr=debug \
+  run_bzr --server-url "$BZ_URL" --server-api-key-env BZR_FUNC_BAD_KEY \
+  --server-email "$ADMIN_EMAIL" server info
+if assert_exit_code 9 && assert_stderr_json '.error.type' auth &&
+  assert_stderr_contains "$_SD_HEADER" &&
+  assert_stderr_contains "valid_login probe failed status=400 Bad Request method=query_param" &&
+  assert_stderr_not_contains "WrongKey"; then test_pass; fi
+unset _SD_HEADER
+
+test_begin "auth-detection-wrong-url" "a server URL without Bugzilla is reported as not found"
+BZR_FUNC_INLINE_KEY="$API_KEY" run_bzr --server-url "$BZ_URL/no-such-path" \
+  --server-api-key-env BZR_FUNC_INLINE_KEY --server-email "$ADMIN_EMAIL" server info
+if assert_exit_code 5 && assert_stderr_json '.error.type' http &&
+  assert_stderr_json '.error.status' 404 &&
+  assert_stderr_contains "rest/valid_login was not found" &&
+  assert_stderr_contains "Check the server URL"; then test_pass; fi
+
 test_begin "inline-server-email-help-versions" "inline server email help names whoami versions"
 run_bzr_raw --help
 if assert_success && assert_stdout_contains "Bugzilla 5.0/5.2 whoami fallback" &&
