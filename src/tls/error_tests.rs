@@ -136,3 +136,51 @@ async fn no_input_tls_typed_mapping_ignores_markers_outside_transport_causes() {
         assert_eq!(server.received_requests().await.unwrap().len(), 1);
     }
 }
+
+/// The wrapping that hyper-rustls and tokio-rustls give a handshake error.
+fn handshake_error(kind: std::io::ErrorKind, error: impl Into<BoxError>) -> std::io::Error {
+    std::io::Error::other(std::io::Error::new(kind, error))
+}
+
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+#[test]
+fn only_a_known_early_end_of_the_handshake_has_no_certificate_verdict() {
+    use rustls::{AlertDescription, CertificateError, Error, PeerIncompatible, PeerMisbehaved};
+    use std::io::ErrorKind::{InvalidData, UnexpectedEof};
+    for early_end in [
+        handshake_error(UnexpectedEof, "tls handshake eof"),
+        handshake_error(
+            InvalidData,
+            Error::AlertReceived(AlertDescription::ProtocolVersion),
+        ),
+        handshake_error(
+            InvalidData,
+            Error::PeerIncompatible(PeerIncompatible::ServerDoesNotSupportTls12Or13),
+        ),
+    ] {
+        assert!(super::ended_without_verdict(&early_end), "{early_end}");
+    }
+    for refusal_or_unknown in [
+        handshake_error(
+            InvalidData,
+            Error::InvalidCertificate(CertificateError::UnknownIssuer),
+        ),
+        // The typed error decides, whatever the kind around it.
+        handshake_error(
+            UnexpectedEof,
+            Error::InvalidCertificate(CertificateError::Expired),
+        ),
+        handshake_error(InvalidData, Error::General("PIN_MISMATCH".into())),
+        handshake_error(
+            InvalidData,
+            Error::PeerMisbehaved(PeerMisbehaved::TooMuchEarlyDataReceived),
+        ),
+        handshake_error(InvalidData, "a tls error of an unknown type"),
+    ] {
+        assert!(
+            !super::ended_without_verdict(&refusal_or_unknown),
+            "{refusal_or_unknown}"
+        );
+    }
+}

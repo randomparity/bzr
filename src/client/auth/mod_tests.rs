@@ -1288,22 +1288,56 @@ async fn sign_in_server_failure_outranks_a_later_transport_error() {
     }
 }
 
+async fn sign_in_over_tls(
+    before: Vec<(u16, &'static str)>,
+    end: crate::client::test_helpers::TlsRefusal,
+    no_input: bool,
+) -> BzrError {
+    let probes = before.len() + 1;
+    let fixture = crate::client::test_helpers::TlsSequence::new(before, end);
+    let http =
+        crate::tls::build_tls_client(&fixture.tls, std::time::Duration::from_secs(3)).unwrap();
+    let error = detect_auth_method_inner(&http, &fixture.url, "test-key", None, no_input)
+        .await
+        .unwrap_err();
+    assert_eq!(fixture.attempts(), probes, "{end:?}");
+    error
+}
+
 /// The trust prompts need the certificate error itself.
 #[tokio::test]
-async fn sign_in_certificate_error_outranks_an_earlier_server_failure() {
-    use crate::client::test_helpers::{TlsRefusal, TlsSequence};
-    for refusal in [TlsRefusal::Pin, TlsRefusal::Issuer, TlsRefusal::Certificate] {
-        let fixture = TlsSequence::new(vec![(503, "")], refusal);
-        let http =
-            crate::tls::build_tls_client(&fixture.tls, std::time::Duration::from_secs(3)).unwrap();
-        let error = detect_auth_method_inner(&http, &fixture.url, "test-key", None, false)
-            .await
-            .unwrap_err();
-        assert_eq!(fixture.attempts(), 2);
-        assert!(
-            matches!(&error, BzrError::Http(source)
-            if crate::tls::TlsErrorPolicy::Terminal.blocks_http_recovery(source)),
-            "{error}"
-        );
+async fn sign_in_certificate_refusal_outranks_an_earlier_server_failure() {
+    use crate::client::test_helpers::TlsRefusal;
+    for (refusal, text) in [
+        (TlsRefusal::Pin, "PIN_MISMATCH"),
+        (TlsRefusal::Issuer, "ISSUER_CHANGED"),
+        (TlsRefusal::Certificate, "invalid peer certificate"),
+        (TlsRefusal::WrongHost, "not valid for name"),
+        (TlsRefusal::Expired, "expired"),
+    ] {
+        for no_input in [false, true] {
+            let error = sign_in_over_tls(vec![(503, "")], refusal, no_input).await;
+            assert!(matches!(&error, BzrError::Http(_)), "{refusal:?}: {error}");
+            assert!(error.to_string().contains(text), "{refusal:?}: {error}");
+        }
+    }
+}
+
+/// No certificate was refused, so the outage is the answer (ADR 0275).
+#[tokio::test]
+async fn sign_in_interrupted_handshake_keeps_the_earlier_server_failure() {
+    use crate::client::test_helpers::TlsRefusal;
+    for end in [
+        TlsRefusal::Closed,
+        TlsRefusal::Reset,
+        // handshake_failure, and bad_certificate: about a certificate of bzr, which sends none.
+        TlsRefusal::Alert(40),
+        TlsRefusal::Alert(42),
+    ] {
+        for no_input in [false, true] {
+            let error = sign_in_over_tls(vec![(503, "")], end, no_input).await;
+            assert_eq!(error.http_status(), Some(503), "{end:?}: {error}");
+            assert_eq!(error.structured_detail()["transient"], true, "{end:?}");
+        }
     }
 }

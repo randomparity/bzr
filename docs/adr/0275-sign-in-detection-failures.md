@@ -30,11 +30,18 @@ applies gives the error:
 4. Anything else, such as unreadable replies, or no email for `rest/valid_login`: exit 9 as before.
 
 A transport error still selects header sign-in, unless a probe before it got 429 or 5xx. Then line
-1 applies, so nothing is saved. A certificate error, or a refused pin or issuer, still comes
-before line 1. A `rest/whoami` reply whose body cannot be read stays a transport error and ends
-detection, so the key is not sent again in a URL; line 1 applies if its status is 429 or 5xx. An
-oversized body, of any `rest/whoami` reply or of a 2xx `rest/valid_login` reply, still ends
-detection with exit 16 (ADR 0068).
+1 applies, so nothing is saved. A `rest/whoami` reply whose body cannot be read stays a transport
+error and ends detection, so the key is not sent again in a URL; line 1 applies if its status is
+429 or 5xx. An oversized body, of any `rest/whoami` reply or of a 2xx `rest/valid_login` reply,
+still ends detection with exit 16 (ADR 0068).
+
+A certificate error always fails detection with that error, so that the trust prompts work. After
+a 429 or 5xx, so does a refused pin or issuer, and bzr decides by the type of the TLS error: if the
+server closed the connection or sent an alert during the handshake, or shares no TLS version or
+cipher with bzr, no certificate was refused and line 1 applies. In doubt, the certificate error
+wins. Without a 429 or 5xx, nothing changes: a refused pin or issuer is met by the command's own
+connection (by detection with `--no-input`), and the older check by error text can still take a
+handshake that the server closed for a certificate error.
 
 The messages of lines 1 and 3 are bzr's own text. They contain no server text and no URL.
 
@@ -42,7 +49,8 @@ The messages of lines 1 and 3 are bzr's own text. They contain no server text an
 
 - Scripts that take exit 9 for every failed detection must also handle exit 5.
 - A server that always fails one probe reports a bad key as a server error. Accepted by the
-  operator; the message names the refusal.
+  operator; the message says that another request did not
+  confirm the key.
 - If one probe fails with 5xx and a later one succeeds, detection succeeds and its result is
   saved, as before. So one failed header probe can save the query method, which puts the key in
   request URLs until `config set-server --auth-method header` changes it.

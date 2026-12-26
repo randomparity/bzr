@@ -32,7 +32,7 @@
 //! | `404`                                 | `NotFound`           | `whoami`: go on with `valid_login`. `valid_login`: try the other method. |
 //! | `429` or `5xx`                        | `ServerFailure`      | Try the next probe.                                           |
 //! | other non-`2xx`, or `whoami` `id==0`, or `valid_login` `false` | `AuthRejected` | Try the next probe.        |
-//! | TLS-certificate transport failure     | `NetworkError`→`Err` | Propagated as [`BzrError::Http`] so TOFU / pin-rotation fires. After a `ServerFailure`, so is every pin or issuer refusal. |
+//! | TLS-certificate transport failure     | `NetworkError`→`Err` | Propagated as [`BzrError::Http`] so TOFU / pin-rotation fires. After a `ServerFailure`, [`crate::tls::refuses_certificate`] decides, and pin and issuer refusals count too. |
 //! | any other transport failure (DNS, timeout, reset) | `NetworkError`→`Ok` | Defaults to [`AuthMethod::Header`]; `auth_method_probed` is `false`; not retried. After a `ServerFailure`, or if a `429` or `5xx` arrived before the body failed, that failure is returned instead. |
 //!
 //! ## Final error when no probe succeeds (ADR 0275)
@@ -504,7 +504,9 @@ fn network_error_outcome(
     failures: &ProbeFailures,
 ) -> Result<DetectedAuthMethod> {
     // Without an earlier server failure, the command's own handshake meets a pin refusal.
-    let certificate_refused = if no_input || failures.server_failure.is_some() {
+    let certificate_refused = if failures.server_failure.is_some() {
+        crate::tls::refuses_certificate(&e)
+    } else if no_input {
         crate::tls::TlsErrorPolicy::Terminal.blocks_http_recovery(&e)
     } else {
         crate::tls::is_tls_cert_error(&e)

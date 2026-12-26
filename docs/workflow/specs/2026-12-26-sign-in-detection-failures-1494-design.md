@@ -10,7 +10,8 @@ into `AuthRejected`, so an outage or a wrong URL ends in `BzrError::Auth`, exit 
 
 ## Design
 
-All changes are in `src/client/auth/`; `mod.rs` keeps choosing the final error.
+The changes are in `src/client/auth/`, with one check in `src/tls/error.rs`; `mod.rs` keeps
+choosing the final error.
 
 - One `ProbeOutcome` enum replaces the two equal enums `WhoamiOutcome` and `ValidLoginOutcome`.
   New variant: `ServerFailure` (probe name, status, `Retry-After`), for the statuses of
@@ -19,6 +20,9 @@ All changes are in `src/client/auth/`; `mod.rs` keeps choosing the final error.
   returns the method on success and a `ProbeStop` for the two outcomes that end the chain
   (ADR 0068 refusal, transport error). Its `into_error` applies the order of ADR 0275.
 - The probe order and the requests do not change.
+- `tls::refuses_certificate` decides, only after a server failure, whether a later connection error
+  refused the certificate, pin or issuer. It takes the matches of the existing check and leaves
+  out the typed errors that prove an early end of the handshake. Other callers keep the old check.
 
 The error is `BzrError::HttpStatus`, so exit code, `status`, `kind`, `retry_after_secs`,
 `transient` and `retryable` come from the existing code. Persisting needs no change: the
@@ -55,9 +59,12 @@ hostile server can choose the error that bzr shows, as before.
    status 503; everything 404 with an email exit 5, status 404; everything 503 exit 5, status 503.
 2. 401, 403 and 400 with code 306 from either endpoint, `result: false` and id 0 exit 9.
 3. With a server failure on one probe, a later success still signs in; a refusal elsewhere gives
-   the server failure, whichever came first. A 503 whose body is cut off is
-   reported as a 503 and ends detection.
+   the server failure, whichever came first. A `rest/whoami` 503
+   whose body is cut off is reported as a 503 and ends detection.
 4. 429 or 503 with `Retry-After: 12` gives `retry_after_secs` 12 and `transient` true.
 5. After a failed detection without a trust prompt the config file has the same bytes, also with
    an older saved method.
-6. On Bugzilla 5.0, 5.2 and 5.3: a bad key exits 9, an injected 503 exits 5, a wrong path exits 5.
+6. After a 503, an unknown issuer, a wrong host name, an expired certificate, a wrong pin and a
+   changed issuer give that error; a closed, reset or alerted handshake gives the 503. Both with
+   and without `--no-input`.
+7. On Bugzilla 5.0, 5.2 and 5.3: a bad key exits 9, an injected 503 exits 5, a wrong path exits 5.
