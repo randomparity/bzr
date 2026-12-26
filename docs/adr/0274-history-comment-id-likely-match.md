@@ -36,8 +36,9 @@ When several comments matched, bzr reported the smallest ID, which was a guess.
   domain from comment authors for such callers, but not from the names in the history, so the
   authors never compare equal. Bugzilla 5.3 does this when `use_email_as_login` is on, and 5.0
   and 5.2 when `webservice_email_filter` is on. bzr does not guess at shortened names.
-- Changes to a comment's privacy or tags are out of scope. Bugzilla stores which comment such a
-  change belongs to, but its history API does not return it, so bzr can report another comment.
+- Changes to a comment's privacy are out of scope. For such a change, Bugzilla's JSON history
+  names the affected comment in `changes[].comment.comment_id`. bzr does not read that field, so
+  it can report another comment.
 - The record keeps its shape. `SCHEMA_VERSION` moves to 4.0.19 because the published text and
   the meaning of null changed. ADR 0008 calls a change of `comment_id` semantics breaking; this
   one is a patch because null was always a valid value that consumers must handle.
