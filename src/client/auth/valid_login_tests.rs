@@ -709,7 +709,7 @@ async fn valid_login_probe_refuses_an_over_limit_body() {
 
     let outcome = super::probe_valid_login(client.get(server.uri()), AuthMethod::Header, 16).await;
 
-    let ValidLoginOutcome::ProbeRefused(error) = outcome else {
+    let ProbeOutcome::ProbeRefused(error) = outcome else {
         panic!("expected ProbeRefused, got a different outcome");
     };
     assert_eq!(error.exit_code(), 16);

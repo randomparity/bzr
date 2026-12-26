@@ -15,22 +15,7 @@ class RetryProxyTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.counts = Path(directory.name) / "counts"
-        argv = [
-            "proxy",
-            "http://example.test",
-            "GET",
-            "/rest/bug",
-            str(Path(directory.name) / "port"),
-            str(self.counts),
-        ]
-        with (
-            patch("sys.argv", argv),
-            patch("signal.alarm"),
-            patch("http.server.HTTPServer"),
-        ):
-            self.proxy = runpy.run_path(
-                str(Path(__file__).with_name("retry-status-proxy.py"))
-            )
+        self.proxy = self.load()
         self.connection = Mock()
         response = self.connection.getresponse.return_value
         response.status = 200
@@ -40,8 +25,28 @@ class RetryProxyTests(unittest.TestCase):
         self.factory = factory.start()
         self.addCleanup(factory.stop)
 
-    def handler(self, headers=(), body=b"", command="POST"):
-        handler = self.proxy["Handler"].__new__(self.proxy["Handler"])
+    def load(self, *mode):
+        argv = [
+            "proxy",
+            "http://example.test",
+            "GET",
+            "/rest/bug",
+            str(self.counts.with_name("port")),
+            str(self.counts),
+            *mode,
+        ]
+        with (
+            patch("sys.argv", argv),
+            patch("signal.alarm"),
+            patch("http.server.HTTPServer"),
+        ):
+            return runpy.run_path(
+                str(Path(__file__).with_name("retry-status-proxy.py"))
+            )
+
+    def handler(self, headers=(), body=b"", command="POST", proxy=None):
+        handler_class = (proxy or self.proxy)["Handler"]
+        handler = handler_class.__new__(handler_class)
         handler.headers = Message()
         for name, value in headers:
             handler.headers[name] = value
@@ -156,6 +161,16 @@ class RetryProxyTests(unittest.TestCase):
             handler.forward()
             handler.send_response.assert_called_once_with(expected)
         self.assertEqual(json.loads(self.counts.read_text()), [200, 200])
+
+    def test_status_mode_answers_without_upstream(self):
+        proxy = self.load("status", "503")
+        for path, expected in (("/rest/bug?a=b", 503), ("/rest/version", 200)):
+            handler = self.handler(command="GET", proxy=proxy)
+            handler.path = path
+            handler.forward()
+            handler.send_response.assert_called_once_with(expected)
+        self.assertEqual(self.connection.request.call_count, 1)
+        self.assertEqual(json.loads(self.counts.read_text()), [503])
 
 
 if __name__ == "__main__":

@@ -1117,3 +1117,25 @@ async fn discovery_connection_policy_refreshes_version_with_a_pin() {
     assert_eq!(discovery.version(), Some((ApiMode::Rest, "5.2")));
     assert_eq!(discovery.auth_method, None);
 }
+
+#[tokio::test]
+async fn sign_in_failure_leaves_the_saved_profile_unchanged() {
+    let mock = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&mock)
+        .await;
+    for saved in ["", "auth_method = \"header\"\napi_mode = \"rest\""] {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let config_path = write_config(&tmp, &mock.uri(), saved);
+        let before = std::fs::read(&config_path).unwrap();
+
+        let result = super::connect_and_configure(&ctx_at(&config_path, None)).await;
+
+        let Err(error) = result else {
+            panic!("detection must fail")
+        };
+        assert_eq!(error.exit_code(), 5, "{error}");
+        assert_eq!(std::fs::read(&config_path).unwrap(), before);
+    }
+}

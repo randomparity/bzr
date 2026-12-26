@@ -25,7 +25,7 @@ fn assert_refusal(error: &BzrError, refusal: TlsRefusal) {
             };
             assert_eq!(server, "resolved-profile");
         }
-        TlsRefusal::Certificate => {
+        _ => {
             let BzrError::Http(http) = error else {
                 panic!("expected original HTTP verification error, got {error:?}");
             };

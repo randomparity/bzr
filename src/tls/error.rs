@@ -78,6 +78,38 @@ impl TlsErrorPolicy {
     }
 }
 
+/// Whether a failed connection refused the server's certificate, pin or issuer.
+///
+/// [`is_tls_cert_error`] also matches a handshake that ended before a verdict. This check leaves
+/// out the errors that prove such an end, and keeps every other match: when in doubt, the user
+/// must see the certificate error.
+pub(crate) fn refuses_certificate(error: &reqwest::Error) -> bool {
+    TlsErrorPolicy::Terminal.blocks_http_recovery(error) && !ended_without_verdict(error)
+}
+
+/// The server closed the connection, rejected the handshake, or shares no TLS parameters with bzr.
+fn ended_without_verdict(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut closed = false;
+    let mut next = Some(error);
+    while let Some(cause) = next {
+        if let Some(tls) = cause.downcast_ref::<rustls::Error>() {
+            return matches!(
+                tls,
+                rustls::Error::AlertReceived(_) | rustls::Error::PeerIncompatible(_)
+            );
+        }
+        next = cause.source();
+        // `source` of an `io::Error` skips the error that it wraps.
+        if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+            closed |= io.kind() == std::io::ErrorKind::UnexpectedEof;
+            if let Some(inner) = io.get_ref() {
+                next = Some(inner);
+            }
+        }
+    }
+    closed
+}
+
 /// Hint text appended to TLS certificate errors.
 pub(crate) const TLS_HINT: &str =
     "\n  hint: to trust this server's certificate, re-run interactively,\n    \

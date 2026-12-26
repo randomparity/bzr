@@ -212,7 +212,15 @@ fn synthetic_tls_config() -> (rustls::ServerConfig, String) {
 }
 
 fn synthetic_tls_identity() -> (rustls::ServerConfig, String, String) {
-    let params = rcgen::CertificateParams::new(vec!["127.0.0.1".into()]).unwrap();
+    synthetic_tls_identity_for("127.0.0.1", 4096)
+}
+
+fn synthetic_tls_identity_for(
+    host: &str,
+    last_year: i32,
+) -> (rustls::ServerConfig, String, String) {
+    let mut params = rcgen::CertificateParams::new(vec![host.into()]).unwrap();
+    params.not_after = rcgen::date_time_ymd(last_year, 1, 1);
     let key = rcgen::KeyPair::generate().unwrap();
     let cert = params.self_signed(&key).unwrap();
     let pin = crate::tls::fingerprint::compute_fingerprint(cert.der());
@@ -255,30 +263,47 @@ pub(crate) struct TlsSequence {
     _ca: tempfile::TempDir,
 }
 
-#[derive(Clone, Copy)]
+/// How the last handshake of a [`TlsSequence`] fails.
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum TlsRefusal {
     Pin,
     Issuer,
+    /// Self-signed, by an issuer the client does not know.
     Certificate,
+    WrongHost,
+    Expired,
+    /// The server ends the handshake before it sends a certificate.
+    Closed,
+    Reset,
+    /// With this fatal alert.
+    Alert(u8),
 }
 
 impl TlsSequence {
     /// Successful `(status, body)` replies precede one refusing handshake.
     pub(crate) fn new(before: Vec<(u16, &'static str)>, refusal: TlsRefusal) -> Self {
         let (good, pin, pem) = synthetic_tls_identity();
-        let (bad, _) = synthetic_tls_config();
+        let (bad, _, bad_pem) = match refusal {
+            TlsRefusal::WrongHost => synthetic_tls_identity_for("other.example.test", 4096),
+            TlsRefusal::Expired => synthetic_tls_identity_for("127.0.0.1", 2001),
+            _ => synthetic_tls_identity(),
+        };
         let ca = tempfile::TempDir::new().unwrap();
         let ca_path = ca.path().join("synthetic-ca.pem");
-        std::fs::write(&ca_path, pem).unwrap();
+        let trusted = match refusal {
+            TlsRefusal::WrongHost | TlsRefusal::Expired => format!("{pem}{bad_pem}"),
+            _ => pem,
+        };
+        std::fs::write(&ca_path, trusted).unwrap();
         let mut tls = crate::tls::TlsConfig {
             pin_sha256: Some(pin),
             server_name: Some("resolved-profile".into()),
             ..Default::default()
         };
         match refusal {
-            TlsRefusal::Pin => {}
+            TlsRefusal::Pin | TlsRefusal::Closed | TlsRefusal::Reset | TlsRefusal::Alert(_) => {}
             TlsRefusal::Issuer => tls.pin_issuer_der = Some("AA==".into()),
-            TlsRefusal::Certificate => {
+            TlsRefusal::Certificate | TlsRefusal::WrongHost | TlsRefusal::Expired => {
                 tls.pin_sha256 = None;
                 tls.ca_cert_path = Some(ca_path);
             }
@@ -303,6 +328,9 @@ impl TlsSequence {
                 };
                 let index = observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let refusing = index == before.len();
+                if refusing && end_tls_handshake(&tcp, refusal) {
+                    continue;
+                }
                 let config = if refusing { bad.clone() } else { good.clone() };
                 let response = before.get(index).copied().unwrap_or((200, "{}"));
                 serve_tls_sequence_step(tcp, config, response, refusing);
@@ -352,6 +380,24 @@ impl Drop for TlsSequence {
             handle.join().unwrap();
         }
     }
+}
+
+/// End the handshake without a certificate, if `refusal` asks for that.
+fn end_tls_handshake(mut tcp: &std::net::TcpStream, refusal: TlsRefusal) -> bool {
+    use std::io::{Read, Write};
+    tcp.set_nonblocking(false).unwrap();
+    let mut hello = [0_u8; 8192];
+    match refusal {
+        // Closing a socket that holds unread data resets the connection.
+        TlsRefusal::Reset => assert!(tcp.peek(&mut hello).unwrap() > 0),
+        TlsRefusal::Closed => assert!(tcp.read(&mut hello).unwrap() > 0),
+        TlsRefusal::Alert(description) => {
+            assert!(tcp.read(&mut hello).unwrap() > 0);
+            tcp.write_all(&[21, 3, 3, 0, 2, 2, description]).unwrap();
+        }
+        _ => return false,
+    }
+    true
 }
 
 fn serve_tls_sequence_step(

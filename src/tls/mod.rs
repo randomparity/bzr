@@ -8,7 +8,8 @@ pub(crate) mod tofu;
 pub(crate) mod verifier;
 
 pub(crate) use error::{
-    is_connect_tls_error, is_tls_cert_error, tls_hint, TlsErrorPolicy, TLS_HINT,
+    is_connect_tls_error, is_tls_cert_error, refuses_certificate, tls_hint, TlsErrorPolicy,
+    TLS_HINT,
 };
 
 /// Get the default crypto provider, falling back to ring.

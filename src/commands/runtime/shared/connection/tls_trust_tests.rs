@@ -556,3 +556,21 @@ async fn no_input_tls_default_profile_token_discovery_keeps_resolved_server_and_
     assert_eq!(fixture.attempts(), 1);
     assert_eq!(std::fs::read(config_path).unwrap(), before);
 }
+
+/// Without a server failure before it, a certificate error still offers first-use trust.
+#[tokio::test]
+async fn sign_in_certificate_error_still_offers_first_use_trust() {
+    use crate::client::test_helpers::{TlsRefusal, TlsSequence};
+    let fixture = TlsSequence::new(vec![], TlsRefusal::Certificate);
+    let tls = TlsConfig::default();
+    let error = crate::client::detect_server_settings(
+        &fixture.url,
+        "test-key",
+        None,
+        &tls,
+        std::time::Duration::from_secs(3),
+    )
+    .await
+    .unwrap_err();
+    assert!(super::should_offer_tofu(&error, &tls), "{error}");
+}

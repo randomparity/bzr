@@ -1,11 +1,13 @@
 """Forward to real Bugzilla, then inject 429 after successful target requests.
 
 Usage: retry-status-proxy.py UPSTREAM METHOD PATH PORT_FILE COUNTS_FILE
-       [XMLRPC_METHOD read|write]
+       [XMLRPC_METHOD read|write | status CODE]
 
 With XMLRPC_METHOD, only POSTs whose body names that XML-RPC method count as
 targets; `read` injects on the first attempt only, like a GET, so a retry can
 succeed, and `write` injects on every applied attempt.
+
+With `status CODE`, each target request gets that HTTP status and is not forwarded.
 """
 
 import http.client
@@ -23,6 +25,9 @@ upstream_host = upstream.hostname
 target_method, target_path = sys.argv[2:4]
 port_file, counts_file = map(Path, sys.argv[4:6])
 xmlrpc_method, xmlrpc_class = (sys.argv[6:8] + [None, None])[:2]
+fixed_status = None
+if xmlrpc_method == "status":
+    fixed_status, xmlrpc_method, xmlrpc_class = int(xmlrpc_class or ""), None, None
 if xmlrpc_method is not None and xmlrpc_class not in ("read", "write"):
     raise ValueError(f"XML-RPC replay class {xmlrpc_class!r} must be read or write")
 attempts: "list[int]" = []
@@ -74,6 +79,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Record successful upstream execution before returning an injected error."""
         body = self.validated_body()
         if body is None:
+            return
+        if fixed_status is not None and is_target(self.command, self.path, body):
+            attempts.append(fixed_status)
+            counts_file.write_text(json.dumps(attempts), encoding="utf-8")
+            self.send_response(fixed_status)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
         headers = {
             name: value

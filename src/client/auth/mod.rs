@@ -13,7 +13,7 @@
 //!
 //! ## Endpoint order
 //!
-//! 1. `rest/whoami` (Bugzilla 5.3+/BMO-derived). On `404`, fall back to:
+//! 1. `rest/whoami` (Bugzilla 5.3+/BMO-derived). If it does not succeed, go on with:
 //! 2. `rest/valid_login` (Bugzilla 5.0/5.2) — only attempted when an email is
 //!    configured, since `valid_login` requires a `login` parameter.
 //!
@@ -28,16 +28,28 @@
 //! | Server response                       | Outcome              | Effect                                                        |
 //! |---------------------------------------|----------------------|---------------------------------------------------------------|
 //! | `2xx` + valid body (`id>0` / `true`)  | `Authenticated`      | Succeeds with that method; `auth_method_probed` is `true`.    |
-//! | `2xx` + unparseable/anomalous body    | `MalformedResponse`  | Try the other method; preserved for the error diagnostic.     |
-//! | `whoami` returns `404`                | `NotFound`           | Fall back to `valid_login`.                                   |
-//! | non-`2xx`, or `whoami` `id==0`, or `valid_login` `false` | `AuthRejected` | Try the other method; otherwise detection fails. |
-//! | TLS-certificate transport failure     | `NetworkError`→`Err` | Propagated as [`BzrError::Http`] so TOFU / pin-rotation fires.|
-//! | any other transport failure (DNS, timeout, reset) | `NetworkError`→`Ok` | Defaults to [`AuthMethod::Header`]; `auth_method_probed` is `false`; not retried. |
+//! | `2xx` + unparseable/anomalous body    | `MalformedResponse`  | Try the next probe; preserved for the error diagnostic.       |
+//! | `404`                                 | `NotFound`           | `whoami`: go on with `valid_login`. `valid_login`: try the other method. |
+//! | `429` or `5xx`                        | `ServerFailure`      | Try the next probe.                                           |
+//! | other non-`2xx`, or `whoami` `id==0`, or `valid_login` `false` | `AuthRejected` | Try the next probe.        |
+//! | TLS-certificate transport failure     | `NetworkError`→`Err` | Propagated as [`BzrError::Http`] so TOFU / pin-rotation fires. After a `ServerFailure`, [`crate::tls::refuses_certificate`] decides, and pin and issuer refusals count too. |
+//! | any other transport failure (DNS, timeout, reset) | `NetworkError`→`Ok` | Defaults to [`AuthMethod::Header`]; `auth_method_probed` is `false`; not retried. After a `ServerFailure`, or if a `429` or `5xx` arrived before the body failed, that failure is returned instead. |
+//!
+//! ## Final error when no probe succeeds (ADR 0275)
+//!
+//! A certificate, pin or issuer refusal comes before all rows. Then the first row that applies wins.
+//!
+//! | Recorded                              | Error                                                                  |
+//! |---------------------------------------|------------------------------------------------------------------------|
+//! | a `ServerFailure` (the first one)     | [`BzrError::HttpStatus`] with its status and `Retry-After`, exit 5     |
+//! | an `AuthRejected`                     | [`BzrError::Auth`], exit 9                                             |
+//! | `valid_login` `NotFound`              | [`BzrError::HttpStatus`] 404 that points to the server URL, exit 5     |
+//! | anything else                         | [`BzrError::Auth`], exit 9                                             |
 //!
 //! ## Malformed-diagnostic precedence
 //!
 //! When several probes return malformed `200`s, the **first** malformed response
-//! is preserved (`get_or_insert`) and surfaced in the final [`BzrError::Auth`]:
+//! is preserved (`get_or_insert`) and surfaced in a final [`BzrError::Auth`]:
 //! header before query-param within an endpoint, and `whoami` before
 //! `valid_login` across endpoints. This keeps the diagnostic stable regardless
 //! of how many later probes also misbehave.
@@ -97,8 +109,8 @@ use crate::error::{BzrError, Result};
 use crate::types::transport::{ApiMode, AuthMethod};
 
 pub(super) use self::valid_login::prove_valid_login_current_method;
-use self::valid_login::{detect_valid_login_auth, verify_header_auth_via_rest, ValidLoginOutcome};
-use self::whoami::{detect_whoami_auth, WhoamiOutcome};
+use self::valid_login::{detect_valid_login_auth, verify_header_auth_via_rest};
+use self::whoami::detect_whoami_auth;
 
 use super::version::{detect_version_and_mode, detect_version_and_mode_without_auth_checked};
 
@@ -128,6 +140,139 @@ impl std::fmt::Display for MalformedProbeResponse {
             "{} {} probe returned malformed 200 response: {}",
             self.probe, self.method, self.error
         )
+    }
+}
+
+/// What one sign-in probe learned.
+enum ProbeOutcome {
+    Authenticated(AuthMethod),
+    /// The endpoint answered 404.
+    NotFound,
+    /// The server refused the credentials: an unsuccessful status other than 404, 429 and 5xx,
+    /// or a reply that names no user.
+    AuthRejected,
+    ServerFailure(ServerFailure),
+    /// Server returned 200 but the response body was unparseable or anomalous.
+    MalformedResponse(MalformedProbeResponse),
+    /// The server answered, but its body exceeded the response-body limit and
+    /// was refused. The probe learned nothing, and continuing the chain would
+    /// resend the API key in a URL query parameter on a server that has already
+    /// behaved anomalously — so this aborts detection instead (ADR 0068).
+    ProbeRefused(BzrError),
+    /// Could not complete the probe (network/TLS/timeout). Carries the
+    /// underlying transport error so the caller can classify it (TLS cert
+    /// failure, pin mismatch, plain transport error) rather than masking it
+    /// as a successful header-auth fallback. A 429 or 5xx reply whose body could
+    /// not be read also carries its `ServerFailure`.
+    NetworkError(reqwest::Error, Option<ServerFailure>),
+}
+
+/// A 429 or 5xx reply: it says nothing about the credentials.
+struct ServerFailure {
+    probe: &'static str,
+    status: u16,
+    retry_after_secs: Option<u64>,
+}
+
+impl ServerFailure {
+    fn from_response(probe: &'static str, response: &reqwest::Response) -> Option<Self> {
+        let status = response.status().as_u16();
+        crate::http::is_retryable_status(status).then(|| Self {
+            probe,
+            status,
+            retry_after_secs: crate::http::retry_after_secs(response),
+        })
+    }
+}
+
+/// The outcomes that end detection before the remaining probes.
+enum ProbeStop {
+    Refused(BzrError),
+    Network(reqwest::Error),
+}
+
+/// What the unsuccessful probes of one detection reported.
+#[derive(Default)]
+struct ProbeFailures {
+    server_failure: Option<ServerFailure>,
+    refused: bool,
+    whoami_missing: bool,
+    valid_login_missing: bool,
+    malformed: Option<MalformedProbeResponse>,
+}
+
+impl ProbeFailures {
+    /// Return the method of a successful probe, or keep the failure and let the chain go on.
+    /// The caller knows which endpoint a `NotFound` is about.
+    fn record(
+        &mut self,
+        outcome: ProbeOutcome,
+    ) -> std::result::Result<Option<AuthMethod>, ProbeStop> {
+        match outcome {
+            ProbeOutcome::Authenticated(method) => return Ok(Some(method)),
+            ProbeOutcome::ProbeRefused(error) => return Err(ProbeStop::Refused(error)),
+            ProbeOutcome::NetworkError(error, failure) => {
+                self.server_failure = self.server_failure.take().or(failure);
+                return Err(ProbeStop::Network(error));
+            }
+            ProbeOutcome::NotFound => {}
+            ProbeOutcome::AuthRejected => self.refused = true,
+            ProbeOutcome::ServerFailure(failure) => {
+                self.server_failure.get_or_insert(failure);
+            }
+            ProbeOutcome::MalformedResponse(error) => {
+                self.malformed.get_or_insert(error);
+            }
+        }
+        Ok(None)
+    }
+
+    /// The first server failure as an error.
+    fn server_error(&self) -> Option<BzrError> {
+        let failure = self.server_failure.as_ref()?;
+        let refused = if self.refused {
+            " Another sign-in request did not confirm the API key."
+        } else {
+            ""
+        };
+        let error = BzrError::HttpStatus {
+            status: failure.status,
+            body: format!(
+                "rest/{} failed during sign-in detection.{refused}",
+                failure.probe
+            ),
+        };
+        Some(error.with_http_response(failure.status, failure.retry_after_secs, None))
+    }
+
+    /// The error of a detection in which no probe signed in, in the order of ADR 0275.
+    fn into_error(self, has_email: bool) -> BzrError {
+        if let Some(error) = self.server_error() {
+            return error;
+        }
+        if self.valid_login_missing && !self.refused {
+            return BzrError::HttpStatus {
+                status: reqwest::StatusCode::NOT_FOUND.as_u16(),
+                body: "rest/valid_login was not found during sign-in detection. \
+                       Check the server URL."
+                    .to_owned(),
+            };
+        }
+        let hint = if self.whoami_missing && !has_email {
+            "auth detection failed: Bugzilla 5.3+/BMO-derived servers use native whoami; \
+             this Bugzilla 5.0/5.2 server needs an email for the rest/valid_login fallback. \
+             Configure a named server by rerunning its complete \
+             `bzr config set-server <name> --url <url> --email <email> ...` command, \
+             preserving its existing options; or add `--server-email` to an inline \
+             `--server-url` invocation."
+        } else if self.whoami_missing {
+            "auth detection failed: rest/valid_login did not confirm \
+             your credentials. Check your API key and email address."
+        } else {
+            "auth detection failed: could not authenticate with the \
+             server. Check your API key and server URL."
+        };
+        auth_detection_error(hint, self.malformed)
     }
 }
 
@@ -351,15 +496,26 @@ fn log_probe_send_error(probe: &str, method: AuthMethod, e: &reqwest::Error) {
 /// transport error (timeout, connection reset, DNS) falls back to header auth —
 /// the safest default — rather than aborting: auth detection is not retried, and
 /// the real request (which has the transient-retry budget) may still succeed, so
-/// a single detection-time blip must not fail the whole invocation.
-fn network_error_outcome(e: reqwest::Error, no_input: bool) -> Result<DetectedAuthMethod> {
-    let certificate_refused = if no_input {
+/// a single detection-time blip must not fail the whole invocation. After a 429
+/// or 5xx the server failure is reported instead, and nothing is saved (ADR 0275).
+fn network_error_outcome(
+    e: reqwest::Error,
+    no_input: bool,
+    failures: &ProbeFailures,
+) -> Result<DetectedAuthMethod> {
+    // Without an earlier server failure, the command's own handshake meets a pin refusal.
+    let certificate_refused = if failures.server_failure.is_some() {
+        crate::tls::refuses_certificate(&e)
+    } else if no_input {
         crate::tls::TlsErrorPolicy::Terminal.blocks_http_recovery(&e)
     } else {
         crate::tls::is_tls_cert_error(&e)
     };
     if certificate_refused {
         return Err(BzrError::Http(e));
+    }
+    if let Some(error) = failures.server_error() {
+        return Err(error);
     }
     // Not `{e:#}`: the query-param probes carry the API key in the URL reqwest
     // attaches to a transport error, and this arm logs at `warn`.
@@ -417,7 +573,8 @@ async fn detect_auth_method_inner(
     let key_header = HeaderValue::from_str(api_key)
         .map_err(|_| BzrError::config("invalid API key characters"))?;
 
-    let mut malformed_response = None;
+    let credential = (api_key, &key_header);
+    let mut failures = ProbeFailures::default();
 
     // Try whoami first (Bugzilla 5.3+/BMO-derived). A TLS-certificate failure is
     // propagated so the connection layer can offer TOFU / pin-rotation; other
@@ -425,87 +582,67 @@ async fn detect_auth_method_inner(
     let whoami = detect_whoami_auth(
         http,
         base,
-        api_key,
-        &key_header,
+        credential,
         crate::http::MAX_RESPONSE_BODY_BYTES,
+        &mut failures,
     )
     .await;
-    let whoami_not_found = match whoami {
-        WhoamiOutcome::Authenticated(method) => {
+    match whoami {
+        Ok(Some(method)) => {
             return Ok(DetectedAuthMethod {
                 method,
                 probed: true,
             });
         }
-        WhoamiOutcome::NetworkError(e) => return network_error_outcome(e, no_input),
-        WhoamiOutcome::ProbeRefused(error) => return Err(error),
-        WhoamiOutcome::NotFound => {
-            tracing::info!("falling back to rest/valid_login for older Bugzilla");
-            true
-        }
-        WhoamiOutcome::AuthRejected => false,
-        WhoamiOutcome::MalformedResponse(error) => {
-            malformed_response.get_or_insert(error);
-            false
-        }
-    };
-
-    // Fall back to valid_login on Bugzilla 5.0/5.2 (requires email).
-    if let Some(login) = email {
-        match detect_valid_login_auth(http, base, api_key, &key_header, login).await {
-            ValidLoginOutcome::Authenticated(method) => {
-                // valid_login can give false negatives for header auth on servers
-                // with custom extensions (e.g. IBM LTC). When query_param is
-                // detected, verify by probing a real endpoint with header auth.
-                // Prefer header when both work -- it avoids leaking keys in URLs.
-                if method == AuthMethod::QueryParam
-                    && verify_header_auth_via_rest(
-                        http,
-                        base,
-                        (api_key, &key_header),
-                        login,
-                        crate::tls::TlsErrorPolicy::for_no_input(no_input),
-                    )
-                    .await?
-                {
-                    tracing::info!(
-                        "header auth works on API endpoints despite valid_login \
-                         rejecting it; preferring header"
-                    );
-                    return Ok(DetectedAuthMethod {
-                        method: AuthMethod::Header,
-                        probed: true,
-                    });
-                }
-                return Ok(DetectedAuthMethod {
-                    method,
-                    probed: true,
-                });
-            }
-            ValidLoginOutcome::NetworkError(e) => return network_error_outcome(e, no_input),
-            ValidLoginOutcome::ProbeRefused(error) => return Err(error),
-            ValidLoginOutcome::AuthRejected => {}
-            ValidLoginOutcome::MalformedResponse(error) => {
-                malformed_response.get_or_insert(error);
-            }
+        Ok(None) => {}
+        Err(ProbeStop::Refused(error)) => return Err(error),
+        Err(ProbeStop::Network(e)) => {
+            return network_error_outcome(e, no_input, &failures);
         }
     }
 
-    let hint = if whoami_not_found && email.is_none() {
-        "auth detection failed: Bugzilla 5.3+/BMO-derived servers use native whoami; \
-         this Bugzilla 5.0/5.2 server needs an email for the rest/valid_login fallback. \
-         Configure a named server by rerunning its complete \
-         `bzr config set-server <name> --url <url> --email <email> ...` command, \
-         preserving its existing options; or add `--server-email` to an inline \
-         `--server-url` invocation."
-    } else if whoami_not_found {
-        "auth detection failed: rest/valid_login did not confirm \
-         your credentials. Check your API key and email address."
-    } else {
-        "auth detection failed: could not authenticate with the \
-         server. Check your API key and server URL."
+    // Fall back to valid_login on Bugzilla 5.0/5.2 (requires email).
+    let Some(login) = email else {
+        return Err(failures.into_error(email.is_some()));
     };
-    Err(auth_detection_error(hint, malformed_response))
+    if failures.whoami_missing {
+        tracing::info!("falling back to rest/valid_login for older Bugzilla");
+    }
+    let method = match detect_valid_login_auth(http, base, credential, login, &mut failures).await {
+        Ok(Some(method)) => method,
+        Ok(None) => return Err(failures.into_error(email.is_some())),
+        Err(ProbeStop::Refused(error)) => return Err(error),
+        Err(ProbeStop::Network(e)) => {
+            return network_error_outcome(e, no_input, &failures);
+        }
+    };
+    // valid_login can give false negatives for header auth on servers
+    // with custom extensions (e.g. IBM LTC). When query_param is
+    // detected, verify by probing a real endpoint with header auth.
+    // Prefer header when both work -- it avoids leaking keys in URLs.
+    if method == AuthMethod::QueryParam
+        && verify_header_auth_via_rest(
+            http,
+            base,
+            credential,
+            login,
+            crate::tls::TlsErrorPolicy::for_no_input(no_input),
+        )
+        .await?
+    {
+        tracing::info!(
+            "header auth works on API endpoints despite valid_login \
+             rejecting it; preferring header"
+        );
+        return Ok(DetectedAuthMethod {
+            method: AuthMethod::Header,
+            probed: true,
+        });
+    }
+    Ok(DetectedAuthMethod {
+        method,
+        probed: true,
+    })
 }
 
 #[cfg(test)]

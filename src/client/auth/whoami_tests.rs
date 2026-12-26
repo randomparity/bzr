@@ -6,17 +6,19 @@ use std::net::TcpListener;
 use super::*;
 use crate::types::AuthMethod;
 
-fn spawn_truncated_http_response_server() -> (String, std::thread::JoinHandle<()>) {
+fn spawn_truncated_http_response_server(
+    status: &'static str,
+) -> (String, std::thread::JoinHandle<TcpListener>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = std::thread::spawn(move || {
-        let Ok((mut stream, _addr)) = listener.accept() else {
-            return;
-        };
+        let (mut stream, _addr) = listener.accept().unwrap();
         let _ = stream.read(&mut [0_u8; 1024]);
-        let _ = stream.write_all(
-            b"HTTP/1.1 200 OK\r\nContent-Length: 32\r\nContent-Type: application/json\r\n\r\n{\"id\"",
+        let _ = write!(
+            stream,
+            "HTTP/1.1 {status}\r\nContent-Length: 32\r\nContent-Type: application/json\r\n\r\n{{\"id\""
         );
+        listener
     });
 
     (format!("http://127.0.0.1:{port}/rest/whoami"), handle)
@@ -59,7 +61,7 @@ fn whoami_response_missing_id_errors() {
 
 #[tokio::test]
 async fn whoami_response_body_read_error_is_network_error() {
-    let (url, handle) = spawn_truncated_http_response_server();
+    let (url, handle) = spawn_truncated_http_response_server("200 OK");
     let client = reqwest::Client::new();
 
     let outcome = super::probe_whoami(
@@ -70,7 +72,36 @@ async fn whoami_response_body_read_error_is_network_error() {
     .await;
     handle.join().unwrap();
 
-    assert!(matches!(outcome, WhoamiOutcome::NetworkError(_)));
+    assert!(matches!(outcome, ProbeOutcome::NetworkError(_, None)));
+}
+
+/// The 503 is reported, but no probe that puts the key in a URL follows (ADR 0275).
+#[tokio::test]
+async fn sign_in_503_with_a_cut_off_body_ends_detection() {
+    let (url, handle) = spawn_truncated_http_response_server("503 Service Unavailable");
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let mut failures = ProbeFailures::default();
+
+    let result = super::detect_whoami_auth(
+        &client,
+        url.strip_suffix("/rest/whoami").unwrap(),
+        ("secret", &HeaderValue::from_static("secret")),
+        crate::http::MAX_RESPONSE_BODY_BYTES,
+        &mut failures,
+    )
+    .await;
+    let listener = handle.join().unwrap();
+
+    assert!(matches!(result, Err(ProbeStop::Network(_))));
+    assert_eq!(
+        failures.server_failure.map(|failure| failure.status),
+        Some(503)
+    );
+    listener.set_nonblocking(true).unwrap();
+    assert!(listener.accept().is_err(), "a second probe was sent");
 }
 
 /// An over-limit probe body must abort detection rather than degrade to
@@ -87,7 +118,7 @@ async fn whoami_probe_refuses_an_over_limit_body() {
 
     let outcome = super::probe_whoami(client.get(server.uri()), AuthMethod::Header, 16).await;
 
-    let WhoamiOutcome::ProbeRefused(error) = outcome else {
+    let ProbeOutcome::ProbeRefused(error) = outcome else {
         panic!("expected ProbeRefused, got a different outcome");
     };
     assert_eq!(error.exit_code(), 16);
@@ -121,14 +152,17 @@ async fn a_refused_header_leg_never_reaches_the_query_param_leg() {
     let outcome = super::detect_whoami_auth(
         &reqwest::Client::new(),
         &server.uri(),
-        "secret",
-        &reqwest::header::HeaderValue::from_static("secret"),
+        (
+            "secret",
+            &reqwest::header::HeaderValue::from_static("secret"),
+        ),
         16,
+        &mut ProbeFailures::default(),
     )
     .await;
 
     assert!(
-        matches!(outcome, WhoamiOutcome::ProbeRefused(_)),
+        matches!(outcome, Err(ProbeStop::Refused(_))),
         "a refused probe must abort detection",
     );
     // MockServer asserts the expect(0) on drop.

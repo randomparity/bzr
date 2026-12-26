@@ -187,6 +187,17 @@ async fn falls_back_to_query_param() {
 #[tokio::test]
 async fn whoami_404_falls_back_to_valid_login_header() {
     let server = MockServer::start().await;
+    // The query probe is skipped, so the key stays out of the URL.
+    Mock::given(path("/rest/whoami"))
+        .and(query_param(
+            crate::bugzilla_auth::AUTH_QUERY_PARAM,
+            "test-key",
+        ))
+        .respond_with(ResponseTemplate::new(404))
+        .with_priority(1)
+        .expect(0)
+        .mount(&server)
+        .await;
 
     Mock::given(method("GET"))
         .and(path("/rest/whoami"))
@@ -1039,4 +1050,294 @@ async fn no_input_checked_version_retains_unrelated_transport_fallback() {
     assert_eq!(settings.api_mode, crate::types::ApiMode::XmlRpc);
     assert_eq!(settings.auth_method, Some(crate::types::AuthMethod::Header));
     assert!(!settings.auth_method_probed);
+}
+
+/// The replies of the four sign-in probes, in the order in which they are sent.
+struct ProbeReplies {
+    whoami: [(u16, &'static str); 2],
+    valid_login: [(u16, &'static str); 2],
+}
+
+impl ProbeReplies {
+    fn all(reply: (u16, &'static str)) -> Self {
+        Self {
+            whoami: [reply; 2],
+            valid_login: [reply; 2],
+        }
+    }
+
+    /// Mock priority 1 catches the requests that carry the key in the query.
+    async fn serve(&self) -> MockServer {
+        let server = MockServer::start().await;
+        for (endpoint, replies) in [("whoami", self.whoami), ("valid_login", self.valid_login)] {
+            let reply = |(status, body): (u16, &str)| {
+                ResponseTemplate::new(status)
+                    .set_body_string(body)
+                    .insert_header("Retry-After", "12")
+            };
+            Mock::given(path(format!("/rest/{endpoint}")))
+                .and(query_param(
+                    crate::bugzilla_auth::AUTH_QUERY_PARAM,
+                    "test-key",
+                ))
+                .respond_with(reply(replies[1]))
+                .with_priority(1)
+                .mount(&server)
+                .await;
+            Mock::given(path(format!("/rest/{endpoint}")))
+                .respond_with(reply(replies[0]))
+                .mount(&server)
+                .await;
+        }
+        server
+    }
+}
+
+const SIGN_IN_EMAIL: Option<&str> = Some("someone@example.test");
+const MISSING: (u16, &str) = (404, "");
+const FAILING: (u16, &str) = (503, "outage page for someone@example.test");
+const NOT_CONFIRMED: (u16, &str) = (200, r#"{"result": false}"#);
+const INVALID_KEY: (u16, &str) = (
+    400,
+    r#"{"error": true, "code": 306, "message": "The API key you specified is invalid."}"#,
+);
+
+async fn sign_in(replies: ProbeReplies, email: Option<&str>) -> Result<DetectedAuthMethod> {
+    let server = replies.serve().await;
+    detect_auth_method_inner(&test_http_client(), &server.uri(), "test-key", email, false).await
+}
+
+fn valid_login_only(valid_login: [(u16, &'static str); 2]) -> ProbeReplies {
+    ProbeReplies {
+        whoami: [MISSING; 2],
+        valid_login,
+    }
+}
+
+fn whoami_only(whoami: [(u16, &'static str); 2]) -> ProbeReplies {
+    ProbeReplies {
+        whoami,
+        valid_login: [MISSING; 2],
+    }
+}
+
+const ALSO_UNCONFIRMED: &str = "Another sign-in request did not confirm the API key.";
+
+/// Replies, email, and a part of the message.
+type SignInCase = (ProbeReplies, Option<&'static str>, &'static str);
+
+async fn assert_sign_in_errors(cases: Vec<SignInCase>, exit_code: i32, error_type: &str) {
+    for (row, (replies, email, text)) in cases.into_iter().enumerate() {
+        let error = sign_in(replies, email).await.unwrap_err();
+        let message = error.to_string();
+        assert_eq!(error.exit_code(), exit_code, "row {row}: {message}");
+        assert_eq!(error.error_type(), error_type, "row {row}: {message}");
+        assert!(message.contains(text), "row {row}: {message}");
+        for private in ["example.test", "test-key", "127.0.0.1"] {
+            assert!(!message.contains(private), "row {row}: {message}");
+        }
+        assert_eq!(
+            message.contains(ALSO_UNCONFIRMED),
+            text == ALSO_UNCONFIRMED,
+            "row {row}: {message}"
+        );
+    }
+}
+
+/// ADR 0275: the outcomes that are not about the credentials.
+#[tokio::test]
+async fn sign_in_failures_of_the_server_are_http_errors() {
+    let whoami_failed = "HTTP 503: rest/whoami failed during sign-in detection.";
+    let valid_login_failed = "HTTP 503: rest/valid_login failed during sign-in detection.";
+    let not_found = "HTTP 404: rest/valid_login was not found";
+    let email = SIGN_IN_EMAIL;
+    let cases = vec![
+        // Three of the four rows of issue #1494.
+        (valid_login_only([FAILING; 2]), email, valid_login_failed),
+        (ProbeReplies::all(MISSING), email, not_found),
+        (ProbeReplies::all(FAILING), email, whoami_failed),
+        // A server failure outranks a refusal in either order.
+        (
+            valid_login_only([FAILING, INVALID_KEY]),
+            email,
+            ALSO_UNCONFIRMED,
+        ),
+        (
+            valid_login_only([NOT_CONFIRMED, FAILING]),
+            email,
+            ALSO_UNCONFIRMED,
+        ),
+        (whoami_only([(401, ""), FAILING]), None, ALSO_UNCONFIRMED),
+        // The first failure counts, and outranks a missing rest/valid_login.
+        (valid_login_only([(500, ""), FAILING]), email, "HTTP 500: "),
+        (ProbeReplies::all((429, "")), None, "HTTP 429: rest/whoami"),
+        (whoami_only([FAILING; 2]), email, whoami_failed),
+        // An unreadable reply neither confirms nor refuses the key.
+        (whoami_only([(200, "not json"); 2]), email, not_found),
+        (
+            valid_login_only([MISSING, (200, "not json")]),
+            email,
+            not_found,
+        ),
+    ];
+    assert_sign_in_errors(cases, 5, "http").await;
+}
+
+#[tokio::test]
+async fn sign_in_refusals_stay_authentication_errors() {
+    let refused = "did not confirm your credentials";
+    let could_not = "could not authenticate";
+    let email = SIGN_IN_EMAIL;
+    let cases = vec![
+        // The first row of issue #1494.
+        (valid_login_only([NOT_CONFIRMED; 2]), email, refused),
+        (ProbeReplies::all((401, "")), email, could_not),
+        (ProbeReplies::all((403, "")), email, could_not),
+        (ProbeReplies::all(INVALID_KEY), email, could_not),
+        (valid_login_only([(401, ""); 2]), email, refused),
+        (valid_login_only([(403, ""); 2]), email, refused),
+        (
+            valid_login_only([NOT_CONFIRMED, INVALID_KEY]),
+            email,
+            refused,
+        ),
+        (whoami_only([(200, r#"{"id": 0}"#); 2]), None, could_not),
+        // A refusal outranks a missing rest/valid_login.
+        (whoami_only([(401, ""); 2]), email, could_not),
+        (whoami_only([(401, ""), MISSING]), email, refused),
+        (valid_login_only([MISSING, INVALID_KEY]), email, refused),
+        // Neither a refusal nor a server failure.
+        (
+            whoami_only([(200, "not json"); 2]),
+            None,
+            "malformed 200 response",
+        ),
+        // On Bugzilla 5.0 and 5.2 a missing rest/whoami is normal.
+        (ProbeReplies::all(MISSING), None, "needs an email"),
+    ];
+    assert_sign_in_errors(cases, 9, "auth").await;
+}
+
+#[tokio::test]
+async fn sign_in_continues_after_a_server_failure() {
+    let signed_in = (200, r#"{"result": true}"#);
+    let by_query = ProbeReplies {
+        whoami: [FAILING, (200, r#"{"id": 7}"#)],
+        valid_login: [MISSING; 2],
+    };
+    let by_valid_login = ProbeReplies {
+        whoami: [FAILING; 2],
+        valid_login: [signed_in; 2],
+    };
+    let by_second_valid_login = ProbeReplies {
+        whoami: [MISSING; 2],
+        valid_login: [FAILING, signed_in],
+    };
+    for (replies, method) in [
+        (by_query, AuthMethod::QueryParam),
+        (by_valid_login, AuthMethod::Header),
+        (by_second_valid_login, AuthMethod::QueryParam),
+    ] {
+        let detected = sign_in(replies, SIGN_IN_EMAIL).await.unwrap();
+        assert_eq!(detected.method, method);
+    }
+}
+
+#[tokio::test]
+async fn sign_in_server_failure_keeps_retry_guidance() {
+    for (status, retry_after) in [(429, Some(12)), (503, Some(12)), (500, None)] {
+        let error = sign_in(ProbeReplies::all((status, "")), None)
+            .await
+            .unwrap_err();
+        let detail = error.structured_detail();
+        assert_eq!(detail["status"], status);
+        assert_eq!(detail["kind"], "request");
+        assert_eq!(detail["transient"], true);
+        assert_eq!(
+            detail.get("retry_after_secs"),
+            retry_after.map(serde_json::Value::from).as_ref()
+        );
+    }
+    let missing = sign_in(ProbeReplies::all(MISSING), SIGN_IN_EMAIL)
+        .await
+        .unwrap_err();
+    assert_eq!(missing.structured_detail()["status"], 404);
+    assert_eq!(missing.structured_detail()["transient"], false);
+}
+
+/// Nothing is detected, so nothing may be saved (ADR 0275).
+#[tokio::test]
+async fn sign_in_server_failure_outranks_a_later_transport_error() {
+    // The connection fails for the second rest/whoami probe, or for rest/valid_login.
+    for (answered, email) in [(1, None), (2, SIGN_IN_EMAIL)] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            for _ in 0..answered {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0_u8; 1024]);
+                let reply = b"HTTP/1.1 503 Down\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                std::io::Write::write_all(&mut stream, reply).unwrap();
+            }
+        });
+        let error = detect_auth_method_inner(&test_http_client(), &url, "test-key", email, false)
+            .await
+            .unwrap_err();
+        handle.join().unwrap();
+        assert_eq!(error.http_status(), Some(503), "{error}");
+    }
+}
+
+async fn sign_in_over_tls(
+    before: Vec<(u16, &'static str)>,
+    end: crate::client::test_helpers::TlsRefusal,
+    no_input: bool,
+) -> BzrError {
+    let probes = before.len() + 1;
+    let fixture = crate::client::test_helpers::TlsSequence::new(before, end);
+    let http =
+        crate::tls::build_tls_client(&fixture.tls, std::time::Duration::from_secs(3)).unwrap();
+    let error = detect_auth_method_inner(&http, &fixture.url, "test-key", None, no_input)
+        .await
+        .unwrap_err();
+    assert_eq!(fixture.attempts(), probes, "{end:?}");
+    error
+}
+
+/// The trust prompts need the certificate error itself.
+#[tokio::test]
+async fn sign_in_certificate_refusal_outranks_an_earlier_server_failure() {
+    use crate::client::test_helpers::TlsRefusal;
+    for (refusal, text) in [
+        (TlsRefusal::Pin, "PIN_MISMATCH"),
+        (TlsRefusal::Issuer, "ISSUER_CHANGED"),
+        (TlsRefusal::Certificate, "invalid peer certificate"),
+        (TlsRefusal::WrongHost, "not valid for name"),
+        (TlsRefusal::Expired, "expired"),
+    ] {
+        for no_input in [false, true] {
+            let error = sign_in_over_tls(vec![(503, "")], refusal, no_input).await;
+            assert!(matches!(&error, BzrError::Http(_)), "{refusal:?}: {error}");
+            assert!(error.to_string().contains(text), "{refusal:?}: {error}");
+        }
+    }
+}
+
+/// No certificate was refused, so the outage is the answer (ADR 0275).
+#[tokio::test]
+async fn sign_in_interrupted_handshake_keeps_the_earlier_server_failure() {
+    use crate::client::test_helpers::TlsRefusal;
+    for end in [
+        TlsRefusal::Closed,
+        TlsRefusal::Reset,
+        // handshake_failure, and bad_certificate: about a certificate of bzr, which sends none.
+        TlsRefusal::Alert(40),
+        TlsRefusal::Alert(42),
+    ] {
+        for no_input in [false, true] {
+            let error = sign_in_over_tls(vec![(503, "")], end, no_input).await;
+            assert_eq!(error.http_status(), Some(503), "{end:?}: {error}");
+            assert_eq!(error.structured_detail()["transient"], true, "{end:?}");
+        }
+    }
 }
