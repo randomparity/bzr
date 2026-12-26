@@ -115,7 +115,7 @@ Agent note: at an interactive TTY, `bzr` defaults to table output. For agent wor
 | 11 | Batch partial failure (some operations succeeded, some failed) |
 | 12 | Keyring error (OS keychain access failed, e.g. locked keyring or missing daemon) |
 | 13 | TLS error (certificate pin mismatch or issuer changed; use `--tls-pin-now` to re-pin, `--tls-pin-clear` to remove a named-server pin, or `--server-tls-pin-now` for session-only ad-hoc trust) |
-| 14 | Mid-air collision (`bug update`/convenience verb `--expect-unchanged-since`: the bug changed since the given time; re-read and retry) |
+| 14 | Mid-air collision (`bug update`/convenience verb `--expect-unchanged-since`: the bug changed since the given time; read it again and decide again before a retry) |
 | 15 | Unsupported server capability (the server does not implement a Bugzilla extension the command requires, or bzr could not determine whether it does; the request is refused before dispatch) |
 | 16 | Response too large (the server's response body exceeds bzr's 64 MiB response-body limit; the read stops at the limit and the response is discarded unparsed). One seam differs: `server info` extension probing in Hybrid mode reports exit 4 when both the REST and XML-RPC legs are oversized. |
 
@@ -3767,7 +3767,7 @@ relevant to that type:
 | `field` | string | `input` | The offending field or CLI flag (e.g. `--deadline`, `--fields`, `product`), when known. |
 | `value` | string | `input` | The rejected value, when known. |
 | `bug_id` | integer | `collision` | The bug whose write was rejected. |
-| `last_change_time` | string | `collision` | The bug's current `last_change_time`; re-read and retry against this. |
+| `last_change_time` | string | `collision` | The bug's current `last_change_time`. Do not retry with it alone: read the bug again and decide again. |
 | `if_match_token` | string | `collision` | The now-stale token the client sent. |
 | `resource` | string | `not_found` | The resource kind (e.g. `bug`). |
 | `identifier` | string | `not_found` | The identifier that was not found. |
@@ -3783,8 +3783,21 @@ relevant to that type:
 ```bash
 # Recover the field an agent must fix after a rejected mutation:
 bzr --json bug update 123 --deadline bogus 2>err.json; jq -r '.error.field, .error.value' err.json
-# Retry a mid-air collision against the server's current state:
-tok=$(jq -r '.error.last_change_time' err.json)
+```
+
+After a mid-air collision (exit 14), read the bug again:
+
+```bash
+(umask 077; bzr --json bug view 123 >bug-123.json) && cat bug-123.json
+```
+
+Decide again from that response. If the change is still right, guard the write with the same
+response, not with the time from the error. The file can hold restricted bug data: never commit
+it, and remove it after the write or if you decide not to write:
+
+```bash
+bzr --json bug update 123 --status RESOLVED --resolution FIXED \
+  --expect-unchanged-since "$(jq -r '.data.last_change_time' bug-123.json)" && rm bug-123.json
 ```
 
 For a **partial failure** (`type: "batch_partial_failure"`, exit 11) the stderr

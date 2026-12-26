@@ -37,6 +37,7 @@ bash "$HERE/reporting-contract-test.sh" || rc=1
 bash "$HERE/reporting-input-test.sh" || rc=1
 bash "$HERE/reporting-review-test.sh" || rc=1
 bash "$HERE/reporting-fixture-test.sh" || rc=1
+bash "$HERE/collision-recipe-test.sh" || rc=1
 sh "$HERE/../../content/skills/bzr-weekly-status/tests/run.sh" || rc=1
 sh "$HERE/../../content/skills/bzr-release-readiness/tests/run.sh" || rc=1
 sh "$HERE/../../content/skills/bzr-project-manager-reporting/tests/run.sh" || rc=1
