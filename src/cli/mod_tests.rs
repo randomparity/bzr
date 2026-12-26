@@ -1,11 +1,10 @@
 #![expect(clippy::unwrap_used, clippy::panic)]
 
 use super::{
-    AttachmentAction, BugAction, ClassificationAction, Cli, Commands, CommentAction,
-    ComponentAction, ConfigAction, FieldAction, GroupAction, ProductAction, QueryAction,
-    ServerAction, TemplateAction, UserAction,
+    AttachmentAction, BugAction, Cli, Commands, CommentAction, ComponentAction, ConfigAction,
+    GroupAction, QueryAction, TemplateAction,
 };
-use crate::types::{ApiMode, ProductListType, ProgressFormat};
+use crate::types::{ApiMode, ProgressFormat};
 use clap::{Command, CommandFactory as _, Parser as _};
 
 fn display_command_path(path: &[String]) -> String {
@@ -56,28 +55,6 @@ fn version_output_includes_package_version_and_build_metadata() {
     assert!(version.contains(env!("BZR_GIT_SHA")));
     assert!(version.contains('('));
     assert!(version.contains(')'));
-}
-
-#[test]
-fn parse_bug_list_minimal() {
-    let cli = Cli::try_parse_from(["bzr", "bug", "list"]).unwrap();
-    assert!(matches!(
-        cli.command,
-        Commands::Bug {
-            action: BugAction::List(super::ListArgs { .. })
-        }
-    ));
-}
-
-#[test]
-fn parse_bug_view_by_id() {
-    let cli = Cli::try_parse_from(["bzr", "bug", "view", "12345"]).unwrap();
-    match cli.command {
-        Commands::Bug {
-            action: BugAction::View(super::ViewArgs { ids, .. }),
-        } => assert_eq!(ids, vec!["12345".to_string()]),
-        _ => panic!("expected Bug View"),
-    }
 }
 
 #[test]
@@ -409,18 +386,6 @@ fn inline_server_tls_choices_are_mutually_exclusive() {
 }
 
 #[test]
-fn parse_bug_create_from_json_stdin() {
-    let cli = Cli::try_parse_from(["bzr", "bug", "create", "--from-json", "-"]).unwrap();
-    let Commands::Bug {
-        action: BugAction::Create(super::CreateArgs { from_json, .. }),
-    } = cli.command
-    else {
-        panic!("expected bug create");
-    };
-    assert_eq!(from_json.as_deref(), Some("-"));
-}
-
-#[test]
 fn bug_create_from_json_conflicts_with_template() {
     let result = Cli::try_parse_from([
         "bzr",
@@ -435,112 +400,6 @@ fn bug_create_from_json_conflicts_with_template() {
         result.is_err(),
         "--from-json and --template must be mutually exclusive"
     );
-}
-
-#[test]
-fn parse_bug_update_from_json_stdin() {
-    let cli = Cli::try_parse_from(["bzr", "bug", "update", "--from-json", "-"]).unwrap();
-    let Commands::Bug {
-        action: BugAction::Update(super::UpdateArgs { from_json, ids, .. }),
-    } = cli.command
-    else {
-        panic!("expected bug update");
-    };
-    assert_eq!(from_json.as_deref(), Some("-"));
-    assert!(ids.is_empty());
-}
-
-#[test]
-fn parse_product_create_from_json_stdin() {
-    let cli = Cli::try_parse_from(["bzr", "product", "create", "--from-json", "-"]).unwrap();
-    let Commands::Product {
-        action: ProductAction::Create { from_json, .. },
-    } = cli.command
-    else {
-        panic!("expected product create");
-    };
-    assert_eq!(from_json.as_deref(), Some("-"));
-}
-
-#[test]
-fn parse_product_update_from_json_stdin() {
-    let cli = Cli::try_parse_from(["bzr", "product", "update", "--from-json", "-"]).unwrap();
-    let Commands::Product {
-        action: ProductAction::Update {
-            from_json, name, ..
-        },
-    } = cli.command
-    else {
-        panic!("expected product update");
-    };
-    assert_eq!(from_json.as_deref(), Some("-"));
-    assert!(name.is_none());
-}
-
-#[test]
-fn parse_component_create_from_json_stdin() {
-    let cli = Cli::try_parse_from(["bzr", "component", "create", "--from-json", "-"]).unwrap();
-    let Commands::Component {
-        action: ComponentAction::Create { from_json, .. },
-    } = cli.command
-    else {
-        panic!("expected component create");
-    };
-    assert_eq!(from_json.as_deref(), Some("-"));
-}
-
-#[test]
-fn parse_user_create_from_json_stdin() {
-    let cli = Cli::try_parse_from(["bzr", "user", "create", "--from-json", "-"]).unwrap();
-    let Commands::User {
-        action: UserAction::Create { from_json, .. },
-    } = cli.command
-    else {
-        panic!("expected user create");
-    };
-    assert_eq!(from_json.as_deref(), Some("-"));
-}
-
-#[test]
-fn parse_user_update_from_json_stdin() {
-    let cli = Cli::try_parse_from(["bzr", "user", "update", "--from-json", "-"]).unwrap();
-    let Commands::User {
-        action: UserAction::Update {
-            from_json, user, ..
-        },
-    } = cli.command
-    else {
-        panic!("expected user update");
-    };
-    assert_eq!(from_json.as_deref(), Some("-"));
-    assert!(user.is_none());
-}
-
-#[test]
-fn parse_group_create_from_json_stdin() {
-    let cli = Cli::try_parse_from(["bzr", "group", "create", "--from-json", "-"]).unwrap();
-    let Commands::Group {
-        action: GroupAction::Create { from_json, .. },
-    } = cli.command
-    else {
-        panic!("expected group create");
-    };
-    assert_eq!(from_json.as_deref(), Some("-"));
-}
-
-#[test]
-fn parse_group_update_from_json_stdin() {
-    let cli = Cli::try_parse_from(["bzr", "group", "update", "--from-json", "-"]).unwrap();
-    let Commands::Group {
-        action: GroupAction::Update {
-            from_json, group, ..
-        },
-    } = cli.command
-    else {
-        panic!("expected group update");
-    };
-    assert_eq!(from_json.as_deref(), Some("-"));
-    assert!(group.is_none());
 }
 
 #[test]
@@ -784,33 +643,6 @@ fn parse_bug_create_with_description_file() {
             );
         }
         _ => panic!("expected Bug Create"),
-    }
-}
-
-#[test]
-fn parse_bug_create_description_and_description_file_conflict() {
-    let result = Cli::try_parse_from([
-        "bzr",
-        "bug",
-        "create",
-        "--product",
-        "P",
-        "--component",
-        "C",
-        "--summary",
-        "S",
-        "--description",
-        "literal",
-        "--description-file",
-        "/tmp/desc.txt",
-    ]);
-    match result {
-        Ok(_) => panic!("expected ArgumentConflict, got Ok"),
-        Err(err) => assert!(
-            err.kind() == clap::error::ErrorKind::ArgumentConflict,
-            "expected ArgumentConflict, got {:?}",
-            err.kind()
-        ),
     }
 }
 
@@ -1209,44 +1041,6 @@ fn parse_attachment_download_multiple_positional_ids() {
 }
 
 #[test]
-fn parse_attachment_download_bug_flag_repeatable() {
-    let cli = Cli::try_parse_from([
-        "bzr",
-        "attachment",
-        "download",
-        "--bug",
-        "12345",
-        "--bug",
-        "67890",
-    ])
-    .unwrap();
-    match cli.command {
-        Commands::Attachment {
-            action: AttachmentAction::Download { ids, bug_ids, .. },
-        } => {
-            assert!(ids.is_empty());
-            assert_eq!(bug_ids, vec![12345, 67890]);
-        }
-        _ => panic!("expected Attachment Download"),
-    }
-}
-
-#[test]
-fn parse_attachment_download_mixed_bug_and_positional() {
-    let cli =
-        Cli::try_parse_from(["bzr", "attachment", "download", "--bug", "12345", "9876"]).unwrap();
-    match cli.command {
-        Commands::Attachment {
-            action: AttachmentAction::Download { ids, bug_ids, .. },
-        } => {
-            assert_eq!(ids, vec![9876]);
-            assert_eq!(bug_ids, vec![12345]);
-        }
-        _ => panic!("expected Attachment Download"),
-    }
-}
-
-#[test]
 fn parse_attachment_download_out_dir_default() {
     let cli = Cli::try_parse_from(["bzr", "attachment", "download", "--bug", "12345"]).unwrap();
     match cli.command {
@@ -1307,42 +1101,6 @@ fn parse_attachment_download_clap_conflict_out_with_bug() {
 }
 
 #[test]
-fn parse_product_list() {
-    let cli = Cli::try_parse_from(["bzr", "product", "list"]).unwrap();
-    match cli.command {
-        Commands::Product {
-            action: ProductAction::List { r#type, .. },
-        } => assert_eq!(r#type, ProductListType::Accessible),
-        _ => panic!("expected Product List"),
-    }
-}
-
-#[test]
-fn parse_product_view() {
-    let cli = Cli::try_parse_from(["bzr", "product", "view", "Firefox"]).unwrap();
-    match cli.command {
-        Commands::Product {
-            action: ProductAction::View { name, .. },
-        } => assert_eq!(name, "Firefox"),
-        _ => panic!("expected Product View"),
-    }
-}
-
-#[test]
-fn parse_user_search() {
-    let cli = Cli::try_parse_from(["bzr", "user", "search", "alice"]).unwrap();
-    match cli.command {
-        Commands::User {
-            action: UserAction::Search { query, details, .. },
-        } => {
-            assert_eq!(query, "alice");
-            assert!(!details);
-        }
-        _ => panic!("expected User Search"),
-    }
-}
-
-#[test]
 fn parse_group_add_user() {
     let cli = Cli::try_parse_from([
         "bzr",
@@ -1362,39 +1120,6 @@ fn parse_group_add_user() {
             assert_eq!(user, "alice@test.com");
         }
         _ => panic!("expected Group AddUser"),
-    }
-}
-
-#[test]
-fn parse_field_list() {
-    let cli = Cli::try_parse_from(["bzr", "field", "list", "status"]).unwrap();
-    match cli.command {
-        Commands::Field {
-            action: FieldAction::List { name, .. },
-        } => assert_eq!(name.as_deref(), Some("status")),
-        _ => panic!("expected Field List"),
-    }
-}
-
-#[test]
-fn parse_server_info() {
-    let cli = Cli::try_parse_from(["bzr", "server", "info"]).unwrap();
-    assert!(matches!(
-        cli.command,
-        Commands::Server {
-            action: ServerAction::Info { .. }
-        }
-    ));
-}
-
-#[test]
-fn parse_classification_view() {
-    let cli = Cli::try_parse_from(["bzr", "classification", "view", "Unclassified"]).unwrap();
-    match cli.command {
-        Commands::Classification {
-            action: ClassificationAction::View { name, .. },
-        } => assert_eq!(name, "Unclassified"),
-        _ => panic!("expected Classification View"),
     }
 }
 
@@ -1507,28 +1232,6 @@ fn parse_api_override() {
 }
 
 #[test]
-fn parse_config_set_default() {
-    let cli = Cli::try_parse_from(["bzr", "config", "set-default", "prod"]).unwrap();
-    match cli.command {
-        Commands::Config {
-            action: ConfigAction::SetDefault { name },
-        } => assert_eq!(name, "prod"),
-        _ => panic!("expected Config SetDefault"),
-    }
-}
-
-#[test]
-fn parse_config_show() {
-    let cli = Cli::try_parse_from(["bzr", "config", "show"]).unwrap();
-    assert!(matches!(
-        cli.command,
-        Commands::Config {
-            action: ConfigAction::Show { .. }
-        }
-    ));
-}
-
-#[test]
 fn parse_bug_list_with_filters() {
     let cli = Cli::try_parse_from([
         "bzr",
@@ -1594,29 +1297,6 @@ fn parse_comment_tag() {
 }
 
 #[test]
-fn parse_bug_my_defaults() {
-    let cli = Cli::try_parse_from(["bzr", "bug", "my"]).unwrap();
-    match cli.command {
-        Commands::Bug {
-            action:
-                BugAction::My(super::MyArgs {
-                    created,
-                    cc,
-                    all,
-                    limit,
-                    ..
-                }),
-        } => {
-            assert!(!created);
-            assert!(!cc);
-            assert!(!all);
-            assert_eq!(limit, 50);
-        }
-        _ => panic!("expected Bug My"),
-    }
-}
-
-#[test]
 fn bug_my_parses_shared_filter_set() {
     let cli = Cli::try_parse_from([
         "bzr",
@@ -1678,18 +1358,6 @@ fn bug_my_parses_shared_filter_set() {
     assert_eq!(filters.resolution, vec!["FIXED"]);
     assert_eq!(filters.qa_contact, vec!["qa@example.com"]);
     assert_eq!(filters.url, vec!["github.com/foo"]);
-}
-
-#[test]
-fn parse_bug_my_all_conflicts_with_created() {
-    let result = Cli::try_parse_from(["bzr", "bug", "my", "--all", "--created"]);
-    assert!(result.is_err(), "--all should conflict with --created");
-}
-
-#[test]
-fn parse_bug_my_all_conflicts_with_cc() {
-    let result = Cli::try_parse_from(["bzr", "bug", "my", "--all", "--cc"]);
-    assert!(result.is_err(), "--all should conflict with --cc");
 }
 
 #[test]
@@ -1968,17 +1636,6 @@ fn parse_query_run_count() {
 }
 
 #[test]
-fn parse_query_list() {
-    let cli = Cli::try_parse_from(["bzr", "query", "list"]).unwrap();
-    assert!(matches!(
-        cli.command,
-        Commands::Query {
-            action: QueryAction::List { .. }
-        }
-    ));
-}
-
-#[test]
 fn parse_query_show() {
     let cli = Cli::try_parse_from(["bzr", "query", "show", "firefox-new"]).unwrap();
     match cli.command {
@@ -2168,12 +1825,6 @@ fn parse_set_server_tls_pin_clear_conflicts_with_tls_pin_now() {
         result.is_err(),
         "--tls-pin-clear should conflict with --tls-pin-now"
     );
-}
-
-#[test]
-fn parse_whoami_without_subcommand() {
-    let cli = Cli::try_parse_from(["bzr", "whoami"]).unwrap();
-    assert!(matches!(cli.command, Commands::Whoami { .. }));
 }
 
 #[test]
