@@ -45,9 +45,9 @@ section also names a wrong verification endpoint: the code uses `rest/user`, not
 
 Threat model: the existing boundary is the server's reply to a sign-in probe; none is added or
 widened. The server is untrusted until TLS verification, and its status now selects between two
-errors. Controls: fixed message text, numeric `Retry-After` only, and certificate errors,
-pin refusals and issuer refusals before all others, so trust prompts work as before. Out of scope: a hostile server can choose the error
-that bzr shows, as before.
+errors. Controls: fixed message text, numeric `Retry-After` only, and certificate errors, pin
+refusals and issuer refusals before all others, so trust prompts work as before. Out of scope: a
+hostile server can choose the error that bzr shows, as before.
 
 ## Success
 
