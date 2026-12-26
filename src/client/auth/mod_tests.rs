@@ -1122,7 +1122,9 @@ async fn assert_sign_in_errors(cases: Vec<SignInCase>, exit_code: i32, error_typ
         assert_eq!(error.exit_code(), exit_code, "row {row}: {message}");
         assert_eq!(error.error_type(), error_type, "row {row}: {message}");
         assert!(message.contains(text), "row {row}: {message}");
-        assert!(!message.contains("example.test"), "row {row}: {message}");
+        for private in ["example.test", "test-key", "127.0.0.1"] {
+            assert!(!message.contains(private), "row {row}: {message}");
+        }
         assert_eq!(
             message.contains(ALSO_REFUSED),
             text == ALSO_REFUSED,
@@ -1161,6 +1163,11 @@ async fn sign_in_failures_of_the_server_are_http_errors() {
         (whoami_only([FAILING; 2]), email, whoami_failed),
         // An unreadable reply neither confirms nor refuses the key.
         (whoami_only([(200, "not json"); 2]), email, not_found),
+        (
+            valid_login_only([MISSING, (200, "not json")]),
+            email,
+            not_found,
+        ),
     ];
     assert_sign_in_errors(cases, 5, "http").await;
 }
