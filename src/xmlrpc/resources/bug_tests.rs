@@ -486,8 +486,9 @@ async fn search_bugs_fields_and_ids_use_xmlrpc_arrays() {
     let mock = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/xmlrpc.cgi"))
-        .and(body_string_contains("<name>ids</name>"))
-        .and(body_string_contains("<int>42</int>"))
+        .and(body_string_contains(
+            "<name>id</name><value><array><data><value><int>42</int>",
+        ))
         .and(body_string_contains("<name>include_fields</name>"))
         .and(body_string_contains("<string>id</string>"))
         .and(body_string_contains("<string>summary</string>"))

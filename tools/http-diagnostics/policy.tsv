@@ -280,7 +280,7 @@
 1	key	src/xmlrpc/resources/bug.rs	mutate_external_bug	\"ext_description\" . into ()	public: ext_description is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	mutate_external_bug	\"ext_status\" . into ()	public: ext_status is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	mutate_external_bug	\"ext_type_id\" . into ()	public: ext_type_id is ordinary Bugzilla request/filter data, not an authentication field
-1	key	src/xmlrpc/resources/bug.rs	search_bugs	\"ids\" . into ()	public: ids is ordinary Bugzilla request/filter data, not an authentication field
+1	key	src/xmlrpc/resources/bug.rs	search_bugs	\"id\" . into ()	public: id is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	search_bugs	\"limit\" . into ()	public: limit is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	search_bugs	\"offset\" . into ()	public: offset is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	search_bugs	\"order\" . into ()	public: order is ordinary Bugzilla request/filter data, not an authentication field

@@ -597,6 +597,68 @@ if [[ -n "$BUG1" && -n "$BUG2" ]]; then
     unset _MC_OK _MC_API
 else test_skip "no BUG1/BUG2"; fi
 
+# #1496: every search also matches bugs outside --id, so a transport that drops
+# the ID filter returns extra rows. Hybrid retries an empty REST result over
+# XML-RPC, which must apply the same restriction.
+_IDF_MARK="idfilter$$x${RANDOM}"
+_IDF_CREATE=(--product FuncTestProd --component Backend --op-sys Linux --platform PC --description d)
+_IDF1=$(make_bug --marker "$_IDF_MARK" "${_IDF_CREATE[@]}" --priority High --summary "id filter 1")
+_IDF2=$(make_bug --marker "$_IDF_MARK" "${_IDF_CREATE[@]}" --priority Low --summary "id filter 2")
+_IDF3=$(make_bug --marker "$_IDF_MARK" "${_IDF_CREATE[@]}" --priority Low --summary "id filter 3")
+
+# _idf_list <expected-ids> <bug list args...> — exact IDs in every API mode.
+_idf_list() {
+    local expected="$1" api
+    shift
+    for api in rest xmlrpc hybrid; do
+        run_bzr -v --api "$api" bug list --whiteboard "$_IDF_MARK" --fields id "$@"
+        assert_success && assert_json 'map(.id) | tojson' "$expected" || return 1
+        if [[ $api == hybrid && $expected == "[]" ]]; then
+            assert_stderr_contains "retrying via XML-RPC" || return 1
+        fi
+    done
+}
+
+test_begin "bug-list-id-exact-all-api-modes" "bug list --id excludes other matching bugs"
+if [[ -n "$_IDF1" && -n "$_IDF2" && -n "$_IDF3" ]]; then
+    if _idf_list "[$_IDF1]" --id "$_IDF1" &&
+        _idf_list "[$_IDF1,$_IDF3]" --id "$_IDF1" --id "$_IDF3"; then test_pass; fi
+else test_fail "ID filter fixtures were not created"; fi
+
+test_begin "bug-list-id-missing-all-api-modes" "bug list --id with a missing ID is empty"
+if [[ -n "$_IDF1" && -n "$_IDF2" && -n "$_IDF3" ]]; then
+    if _idf_list "[]" --id 999999999; then test_pass; fi
+else test_fail "ID filter fixtures were not created"; fi
+
+test_begin "bug-list-id-excluded-all-api-modes" "bug list --id excluded by another filter is empty"
+if [[ -n "$_IDF1" && -n "$_IDF2" && -n "$_IDF3" ]]; then
+    if _idf_list "[]" --id "$_IDF1" --priority Low; then test_pass; fi
+else test_fail "ID filter fixtures were not created"; fi
+
+test_begin "bug-list-id-paging-all-api-modes" "bug list --id applies to every page"
+if [[ -n "$_IDF1" && -n "$_IDF2" && -n "$_IDF3" ]]; then
+    if _idf_list "[$_IDF3]" --id "$_IDF1" --id "$_IDF3" --limit 1 --offset 1 &&
+        _idf_list "[]" --id "$_IDF1" --id "$_IDF3" --limit 1 --offset 2 &&
+        _idf_list "[$_IDF1,$_IDF3]" --id "$_IDF1" --id "$_IDF3" --limit 1 --paginate; then
+        test_pass
+    fi
+else test_fail "ID filter fixtures were not created"; fi
+
+test_begin "bug-list-id-count-all-api-modes" "bug list --id --count counts only requested bugs"
+if [[ -n "$_IDF1" && -n "$_IDF2" && -n "$_IDF3" ]]; then
+    _IDF_OK=1
+    for _IDF_API in rest xmlrpc hybrid; do
+        run_bzr --api "$_IDF_API" bug list --whiteboard "$_IDF_MARK" \
+            --id "$_IDF1" --id "$_IDF3" --count
+        if ! { assert_success && assert_count 2; }; then _IDF_OK=0; break; fi
+        run_bzr --api "$_IDF_API" bug list --whiteboard "$_IDF_MARK" --id 999999999 --count
+        if ! { assert_success && assert_count 0; }; then _IDF_OK=0; break; fi
+    done
+    if [[ $_IDF_OK -eq 1 ]]; then test_pass; fi
+else test_fail "ID filter fixtures were not created"; fi
+unset -f _idf_list
+unset _IDF_MARK _IDF_CREATE _IDF1 _IDF2 _IDF3 _IDF_OK _IDF_API
+
 test_begin "bug-view-verify-update" "bug view (verify update)"
 if [[ -n "$BUG1" ]]; then
     run_bzr bug view "$BUG1"
