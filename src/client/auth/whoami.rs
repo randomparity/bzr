@@ -5,7 +5,7 @@ use crate::bugzilla_auth::{AUTH_HEADER_NAME, AUTH_QUERY_PARAM};
 use crate::types::deserialization::u64_from_number_or_string;
 use crate::types::transport::AuthMethod;
 
-use super::MalformedProbeResponse;
+use super::{MalformedProbeResponse, ProbeFailures, ProbeOutcome, ProbeStop, ServerFailure};
 
 #[derive(Deserialize)]
 struct WhoamiProbeResponse {
@@ -23,74 +23,47 @@ fn deserialize_whoami_probe_id<'de, D: serde::Deserializer<'de>>(
     )
 }
 
-pub(super) enum WhoamiOutcome {
-    Authenticated(AuthMethod),
-    NotFound,
-    /// Server responded but auth was rejected (e.g. 401) or credentials were not accepted.
-    AuthRejected,
-    /// Server returned 200 but the response body was unparseable or anomalous.
-    MalformedResponse(MalformedProbeResponse),
-    /// The server answered, but its body exceeded the response-body limit and
-    /// was refused. The probe learned nothing, and continuing the chain would
-    /// resend the API key in a URL query parameter on a server that has already
-    /// behaved anomalously — so this aborts detection instead (ADR 0068).
-    ProbeRefused(crate::error::BzrError),
-    /// Could not reach the server at all (network/TLS/timeout). Carries the
-    /// underlying transport error so the caller can classify it (TLS cert
-    /// failure, pin mismatch, plain transport error) rather than masking it
-    /// as a successful header-auth fallback.
-    NetworkError(reqwest::Error),
-}
-
 pub(super) async fn detect_whoami_auth(
     http: &reqwest::Client,
     base: &str,
-    api_key: &str,
-    key_header: &HeaderValue,
+    credential: (&str, &HeaderValue),
     limit_bytes: u64,
-) -> WhoamiOutcome {
+    failures: &mut ProbeFailures,
+) -> std::result::Result<Option<AuthMethod>, ProbeStop> {
+    let (api_key, key_header) = credential;
     let url = crate::server_url::rest(base, "whoami");
-    let mut malformed_response = None;
-
-    // Probe: header-based auth
-    let header_req = http.get(&url).header(AUTH_HEADER_NAME, key_header.clone());
-    let outcome = probe_whoami(header_req, AuthMethod::Header, limit_bytes).await;
-    match outcome {
-        WhoamiOutcome::AuthRejected => {} // try query-param next
-        WhoamiOutcome::MalformedResponse(error) => {
-            malformed_response.get_or_insert(error);
+    for method in [AuthMethod::Header, AuthMethod::QueryParam] {
+        let request = match method {
+            AuthMethod::Header => http.get(&url).header(AUTH_HEADER_NAME, key_header.clone()),
+            AuthMethod::QueryParam => http.get(&url).query(&[(AUTH_QUERY_PARAM, api_key)]),
+        };
+        let outcome = probe_whoami(request, method, limit_bytes).await;
+        failures.whoami_missing = matches!(outcome, ProbeOutcome::NotFound);
+        if let Some(method) = failures.record(outcome)? {
+            return Ok(Some(method));
         }
-        other => return other,
-    }
-
-    // Probe: query-param auth
-    let query_req = http.get(&url).query(&[(AUTH_QUERY_PARAM, api_key)]);
-    match probe_whoami(query_req, AuthMethod::QueryParam, limit_bytes).await {
-        WhoamiOutcome::AuthRejected => malformed_response.map_or(
-            WhoamiOutcome::AuthRejected,
-            WhoamiOutcome::MalformedResponse,
-        ),
-        WhoamiOutcome::MalformedResponse(error) => {
-            WhoamiOutcome::MalformedResponse(malformed_response.unwrap_or(error))
+        if failures.whoami_missing {
+            break;
         }
-        outcome => outcome,
     }
+    Ok(None)
 }
 
 async fn probe_whoami(
     request: reqwest::RequestBuilder,
     method: AuthMethod,
     limit_bytes: u64,
-) -> WhoamiOutcome {
+) -> ProbeOutcome {
     let resp = match request.send().await {
         Ok(r) => r,
         Err(e) => {
             super::log_probe_send_error("whoami", method, &e);
-            return WhoamiOutcome::NetworkError(e);
+            return ProbeOutcome::NetworkError(e);
         }
     };
 
     let status = resp.status();
+    let server_failure = ServerFailure::from_response("whoami", &resp);
     let body = match crate::http::read_body_within(resp, "whoami probe", limit_bytes).await {
         Ok(body) => body,
         Err(error @ crate::http::BodyReadError::TooLarge { .. }) => {
@@ -98,14 +71,15 @@ async fn probe_whoami(
                 limit_bytes,
                 "whoami response body exceeds the response-body limit"
             );
-            return WhoamiOutcome::ProbeRefused(crate::error::BzrError::from(error));
+            return ProbeOutcome::ProbeRefused(crate::error::BzrError::from(error));
         }
         Err(crate::http::BodyReadError::Transport(e)) => {
             tracing::warn!(
                 error = super::redacted_probe_error(&e).as_str(),
                 "whoami response read error"
             );
-            return WhoamiOutcome::NetworkError(e);
+            return server_failure
+                .map_or(ProbeOutcome::NetworkError(e), ProbeOutcome::ServerFailure);
         }
     };
     tracing::trace!(
@@ -118,16 +92,16 @@ async fn probe_whoami(
     if status.is_success() {
         match serde_json::from_str::<WhoamiProbeResponse>(&body) {
             Ok(parsed) if parsed.id > 0 => {
-                return WhoamiOutcome::Authenticated(method);
+                return ProbeOutcome::Authenticated(method);
             }
             Ok(_) => {
                 // id==0 means unauthenticated/anonymous — treat as auth rejection.
-                return WhoamiOutcome::AuthRejected;
+                return ProbeOutcome::AuthRejected;
             }
             Err(error) => {
                 // 200 OK but body is not valid whoami JSON — server is behaving unexpectedly.
                 tracing::debug!(%method, "whoami returned 200 but body is not valid whoami JSON");
-                return WhoamiOutcome::MalformedResponse(MalformedProbeResponse::new(
+                return ProbeOutcome::MalformedResponse(MalformedProbeResponse::new(
                     "whoami", method, error,
                 ));
             }
@@ -135,10 +109,10 @@ async fn probe_whoami(
     }
     if status == reqwest::StatusCode::NOT_FOUND {
         tracing::debug!("rest/whoami not available on this server");
-        return WhoamiOutcome::NotFound;
+        return ProbeOutcome::NotFound;
     }
     tracing::debug!(%status, %method, "whoami auth probe failed");
-    WhoamiOutcome::AuthRejected
+    server_failure.map_or(ProbeOutcome::AuthRejected, ProbeOutcome::ServerFailure)
 }
 
 #[cfg(test)]

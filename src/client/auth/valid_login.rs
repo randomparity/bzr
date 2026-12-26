@@ -6,7 +6,7 @@ use crate::client::PreparedAuth;
 use crate::error::BzrError;
 use crate::types::transport::AuthMethod;
 
-use super::MalformedProbeResponse;
+use super::{MalformedProbeResponse, ProbeFailures, ProbeOutcome, ProbeStop, ServerFailure};
 
 #[derive(Deserialize)]
 struct ValidLoginResponse {
@@ -37,30 +37,14 @@ impl TryFrom<serde_json::Value> for ValidLoginResult {
     }
 }
 
-/// Outcome of a `valid_login` probe, mirroring [`super::whoami::WhoamiOutcome`].
-pub(super) enum ValidLoginOutcome {
-    Authenticated(AuthMethod),
-    AuthRejected,
-    /// Server returned 200 but the response body was unparseable or anomalous.
-    MalformedResponse(MalformedProbeResponse),
-    /// The server answered, but its body exceeded the response-body limit and
-    /// was refused. The probe learned nothing, and continuing the chain would
-    /// resend the API key in a URL query parameter on a server that has already
-    /// behaved anomalously — so this aborts detection instead (ADR 0068).
-    ProbeRefused(crate::error::BzrError),
-    /// Could not complete the probe due to a transport failure. Carries the
-    /// underlying error so the caller can classify TLS/network failures
-    /// instead of masking them as a successful header-auth fallback.
-    NetworkError(reqwest::Error),
-}
-
 pub(super) async fn detect_valid_login_auth(
     http: &reqwest::Client,
     base: &str,
-    api_key: &str,
-    key_header: &HeaderValue,
+    credential: (&str, &HeaderValue),
     login: &str,
-) -> ValidLoginOutcome {
+    failures: &mut ProbeFailures,
+) -> std::result::Result<Option<AuthMethod>, ProbeStop> {
+    let (api_key, key_header) = credential;
     let url = crate::server_url::rest(base, "valid_login");
 
     let probes: [(_, _, _); 2] = [
@@ -74,26 +58,20 @@ pub(super) async fn detect_valid_login_auth(
         ),
     ];
 
-    let mut malformed_response = None;
     for (query, header, method) in &probes {
         let mut req = http.get(&url).query(query);
         if let Some(hdr) = *header {
             req = req.header(AUTH_HEADER_NAME, hdr.clone());
         }
-        match probe_valid_login(req, *method, crate::http::MAX_RESPONSE_BODY_BYTES).await {
-            ValidLoginOutcome::AuthRejected => {} // try next probe
-            ValidLoginOutcome::MalformedResponse(error) => {
-                malformed_response.get_or_insert(error);
-            }
-            outcome => return outcome,
+        let outcome = probe_valid_login(req, *method, crate::http::MAX_RESPONSE_BODY_BYTES).await;
+        failures.valid_login_missing |= matches!(outcome, ProbeOutcome::NotFound);
+        if let Some(method) = failures.record(outcome)? {
+            return Ok(Some(method));
         }
     }
 
     tracing::debug!("valid_login probes both failed");
-    malformed_response.map_or(
-        ValidLoginOutcome::AuthRejected,
-        ValidLoginOutcome::MalformedResponse,
-    )
+    Ok(None)
 }
 
 /// Prove the configured credential with exactly its current auth method.
@@ -157,18 +135,22 @@ async fn probe_valid_login(
     request: reqwest::RequestBuilder,
     method: AuthMethod,
     limit_bytes: u64,
-) -> ValidLoginOutcome {
+) -> ProbeOutcome {
     let resp = match request.send().await {
         Ok(r) => r,
         Err(e) => {
             super::log_probe_send_error("valid_login", method, &e);
-            return ValidLoginOutcome::NetworkError(e);
+            return ProbeOutcome::NetworkError(e);
         }
     };
     let status = resp.status();
     if !status.is_success() {
         tracing::debug!(%status, %method, "valid_login probe failed");
-        return ValidLoginOutcome::AuthRejected;
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return ProbeOutcome::NotFound;
+        }
+        return ServerFailure::from_response("valid_login", &resp)
+            .map_or(ProbeOutcome::AuthRejected, ProbeOutcome::ServerFailure);
     }
     let body_text =
         match crate::http::read_body_within(resp, "valid_login probe", limit_bytes).await {
@@ -178,14 +160,14 @@ async fn probe_valid_login(
                     limit_bytes,
                     "valid_login response body exceeds the response-body limit"
                 );
-                return ValidLoginOutcome::ProbeRefused(crate::error::BzrError::from(error));
+                return ProbeOutcome::ProbeRefused(crate::error::BzrError::from(error));
             }
             Err(crate::http::BodyReadError::Transport(e)) => {
                 tracing::warn!(
                     error = super::redacted_probe_error(&e).as_str(),
                     "valid_login response read error"
                 );
-                return ValidLoginOutcome::NetworkError(e);
+                return ProbeOutcome::NetworkError(e);
             }
         };
     tracing::trace!(
@@ -197,7 +179,7 @@ async fn probe_valid_login(
     let parsed: ValidLoginResponse = match serde_json::from_str(&body_text) {
         Ok(p) => p,
         Err(error) => {
-            return ValidLoginOutcome::MalformedResponse(MalformedProbeResponse::new(
+            return ProbeOutcome::MalformedResponse(MalformedProbeResponse::new(
                 "valid_login",
                 method,
                 error,
@@ -205,10 +187,10 @@ async fn probe_valid_login(
         }
     };
     if parsed.result.is_valid() {
-        ValidLoginOutcome::Authenticated(method)
+        ProbeOutcome::Authenticated(method)
     } else {
         tracing::debug!(%method, "valid_login returned false");
-        ValidLoginOutcome::AuthRejected
+        ProbeOutcome::AuthRejected
     }
 }
 

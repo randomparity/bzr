@@ -4138,7 +4138,20 @@ Detection probes endpoints in order:
 
 1. `rest/whoami` (Bugzilla 5.3+/BMO-derived) — tries header auth, then query param
 2. `rest/valid_login` (Bugzilla 5.0/5.2, requires an email hint) — tries header auth, then query param
-3. If step 2 detects query param, verifies by probing `rest/bug?limit=1` with header auth — if the probe succeeds, prefers header auth (avoids leaking API keys in URLs)
+3. If step 2 detects query param, compares `rest/user` replies with header auth, without credentials and with the query param — if the server honors the header, prefers header auth (avoids leaking API keys in URLs)
+
+If no probe succeeds, the command fails and saves no sign-in method. The first line that applies
+gives the error:
+
+| Probe replies | Exit | Type |
+|---------------|------|------|
+| One of them is HTTP 429 or 5xx: the server failed, and your key may be fine. The error has the HTTP `status`. If another probe refused the key, the message says so. | 5 | `http` |
+| One of them refuses the key: check the API key and email | 9 | `auth` |
+| `rest/valid_login` returns 404: check the server URL | 5 | `http` |
+| Anything else, for example no email for `rest/valid_login` | 9 | `auth` |
+
+A transport error, such as a timeout, does not fail detection unless a probe before it got HTTP
+429 or 5xx: bzr tries the command with header auth. bzr does not retry detection.
 
 For Bugzilla 5.0/5.2, configure a named server with `bzr config set-server
 <NAME> ... --email <EMAIL>`, or pass `--server-email <EMAIL>` beside an inline
