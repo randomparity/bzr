@@ -101,7 +101,8 @@ Each can replace `bug update <id> --status RESOLVED --resolution FIXED` in the g
 For `close` and `reopen`, pass `--status <STATUS>` on installs with custom statuses (e.g.
 `bug close <id> --status CLOSED`).
 
-To rehearse a change without writing, add `--dry-run` — bzr validates and prints the would-be
+To rehearse a change without writing, run the `bzr` command alone with `--dry-run`, not the
+guarded block, which removes the saved response on exit 0. bzr validates and prints the would-be
 payload (`"action":"dry-run"`) without calling the API or checking the guard. This covers
 `bug update`, `comment add`, `comment tag` and `attachment upload`.
 

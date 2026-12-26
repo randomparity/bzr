@@ -3793,7 +3793,7 @@ After a mid-air collision (exit 14), read the bug again:
 
 Decide again from that response. If the change is still right, guard the write with the same
 response, not with the time from the error. The file can hold restricted bug data: never commit
-it, and remove it after the write:
+it, and remove it after the write or if you decide not to write:
 
 ```bash
 bzr --json bug update 123 --status RESOLVED --resolution FIXED \

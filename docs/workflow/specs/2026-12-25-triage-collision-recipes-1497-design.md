@@ -24,8 +24,8 @@ recipes create it for the owner only (`umask 077` in a subshell, `mkdir -m 700` 
 delete it after a successful write and say never to commit it. The next write to that bug
 therefore needs a new read, which it needs anyway: the first write changed the bug.
 
-**Exit 14 deletes the saved response and says so.** The recipe prints that nothing was written
-and to read and decide again. Running the same write again without a new read then fails with
+**In the two triage skills, exit 14 deletes the saved response and says so.** The recipe prints
+that nothing was written and to read and decide again. Running the same write again without a new read then fails with
 exit 7 instead of applying the old decision. No recipe reads the timestamp from the error, and
 none retries by itself.
 

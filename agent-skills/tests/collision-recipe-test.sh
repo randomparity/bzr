@@ -5,6 +5,7 @@
 # Usage: collision-recipe-test.sh [ROOT]   (ROOT holds content/skills and docs/bzr-cli.md)
 # Env: RECIPE_SHELL selects the shell that runs the recipes (default: bash).
 set -euo pipefail
+umask 022
 
 HERE=$(cd -- "$(dirname -- "$0")" && pwd -P)
 ROOT=$(cd -- "${1:-$HERE/../..}" && pwd -P)
@@ -86,6 +87,7 @@ case "$command" in
   change "$id" CHANGED
   echo "$id" >>"$STUB/writes"
   echo "$args" >>"$STUB/applied"
+  ls -ld "bug-$id.json" sweep 2>/dev/null | cut -c1-10 >>"$STUB/modes"
   ;;
 esac
 SH
@@ -105,6 +107,7 @@ scenario() {
   : >"$STUB/unguarded"
   : >"$STUB/previews"
   : >"$STUB/applied"
+  : >"$STUB/modes"
   : >"$WORK/output"
 }
 # expect WHAT ACTUAL EXPECTED
@@ -115,6 +118,7 @@ expect() {
   }
 }
 writes() { tr '\n' ' ' <"$STUB/writes"; }
+modes() { sort -u "$STUB/modes"; } # of the saved response or its directory at each write
 
 # blocks FILE REGEX NAME: save the shell blocks that match REGEX, with the bug ID filled in.
 blocks() {
@@ -147,6 +151,7 @@ scenario 'single bug without another edit'
 recipe triage-read
 recipe triage-write
 expect writes "$(writes)" '7 '
+expect mode "$(modes)" '-rw-------'
 expect 'saved response' "$(find "$CWD" -name 'bug-7.json')" ''
 
 scenario 'single bug with a private comment in the same write'
@@ -193,6 +198,7 @@ recipe bulk-preview
 expect previews "$(tr '\n' ' ' <"$STUB/previews")" '1 2 4 5 '
 recipe bulk-write
 expect writes "$(writes)" '1 5 '
+expect mode "$(modes)" 'drwx------'
 expect reports "$(grep -E '^(recheck|failed) ' "$WORK/output" | tr '\n' ' ')" \
   'recheck 2 failed 4 (exit 4) '
 expect 'saved response' "$(find "$CWD" -name 'bug-2.json')" ''
@@ -226,6 +232,8 @@ for source in release-assign:12345 guide:123; do
   scenario "${source%:*} without another edit"
   recipe "${source%:*}"
   expect writes "$(writes)" "${source#*:} "
+  expect mode "$(modes)" '-rw-------'
+  expect 'saved response' "$(find "$CWD" -name 'bug-*.json')" ''
   scenario "${source%:*} with another edit"
   touch "$STUB/edit-${source#*:}"
   recipe "${source%:*}"

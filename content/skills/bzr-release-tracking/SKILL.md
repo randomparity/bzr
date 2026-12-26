@@ -88,7 +88,8 @@ changes, so they need no guard. An assignee does: read the bug first.
 
 If the bug still needs the change, preview it, then commit. Exit 14 means the bug changed since
 your read and nothing was written: read and decide again. The saved response can hold restricted
-bug data: never commit it. The write removes it, so another write needs a new read.
+bug data: never commit it, and remove it if you decide not to write. The write removes it, so
+another write needs a new read.
 
 ```
 # --dry-run prints the payload, writes nothing
