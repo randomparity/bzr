@@ -30,7 +30,8 @@ applies gives the error:
 
 A transport error still selects header sign-in, unless a probe before it got 429 or 5xx. Then
 line 1 applies, so nothing is saved. A certificate error still comes first. A 429 or 5xx also
-counts if its body then cannot be read; an oversized `rest/whoami` body still ends detection.
+counts if its body then cannot be read. An oversized body, of any `rest/whoami` reply or of a 2xx
+`rest/valid_login` reply, still ends detection with exit 16 (ADR 0068).
 
 The messages of lines 1 and 3 are bzr's own text. They contain no server text and no URL.
 

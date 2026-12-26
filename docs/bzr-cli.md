@@ -4151,7 +4151,8 @@ gives the error:
 | Anything else, for example no email for `rest/valid_login` | 9 | `auth` |
 
 A transport error, such as a timeout, does not fail detection unless a probe before it got HTTP
-429 or 5xx: bzr tries the command with header auth. bzr does not retry detection.
+429 or 5xx: bzr tries the command with header auth. A reply over the 64 MiB response limit ends
+detection with exit 16. bzr does not retry detection.
 
 For Bugzilla 5.0/5.2, configure a named server with `bzr config set-server
 <NAME> ... --email <EMAIL>`, or pass `--server-email <EMAIL>` beside an inline
