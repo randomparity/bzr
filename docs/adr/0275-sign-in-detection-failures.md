@@ -1,0 +1,58 @@
+# ADR 0275: Report a server failure during sign-in detection as one
+
+## Status
+
+Accepted (2026-12-26), under the approved #1494 scope. Changes the exit code of failed sign-in
+detection. ADR 0068 and ADR 0069 still apply.
+
+## Context
+
+Before the first command on a server, bzr finds out how to send the API key. It asks `rest/whoami`
+and then `rest/valid_login`, each with the key in a header and then in the query. Every
+unsuccessful status except 404 from `rest/whoami` counted as a refused key. During an outage a
+user with a good key was told to check the key, and a script saw exit 9 with type `auth`.
+
+## Decision
+
+No failed probe stops the others, except as in ADR 0068, on a transport error, and as before when
+`rest/whoami` returns 404 (its query probe is skipped). If no method succeeds, the first line that
+applies gives the error:
+
+1. A probe got 429 or 5xx: that status, exit 5, type `http`, with `Retry-After`. If several did,
+   the first one counts (`whoami` before `valid_login`, header before query). If another probe
+   refused the key, the message says so.
+2. A probe refused the key: exit 9, type `auth`. A refusal is `result: false`, id 0, or any other
+   unsuccessful status, 400 included: stock Bugzilla answers an invalid key with code 306 and
+   HTTP 400.
+3. `rest/valid_login` returned 404: exit 5, type `http`, status 404. The message points to the
+   server URL.
+4. Anything else, such as unreadable replies, or no email for `rest/valid_login`: exit 9 as before.
+
+A transport error still selects header sign-in, unless a probe before it got 429 or 5xx. Then
+line 1 applies, so nothing is saved. A certificate error still comes first.
+
+The messages are bzr's own text. They contain no response body and no URL.
+
+## Consequences
+
+- Scripts that take exit 9 for every failed detection must also handle exit 5.
+- A server that always fails one probe reports a bad key as a server error. Accepted by the
+  operator; the message names the refusal.
+- If one probe fails with 5xx and a later one succeeds, detection succeeds and its result is
+  saved, as before.
+- A wrong server URL without an email still asks for an email, because on Bugzilla 5.0 and 5.2 a
+  404 from `rest/whoami` is normal.
+
+## Considered & rejected
+
+- **A refusal outranks a server failure.** judgment: a failing server can refuse a good key, for
+  example when its database is down, and exit 9 tells scripts not to try again.
+- **Keep exit 9 for the 404, with a new message.** judgment: no probe checked the key, so type
+  `auth` would be wrong.
+- **Count only 401 and 403 as a refusal.** verified: `Bugzilla/WebService/Constants.pm` on
+  the upstream branches `release-5.0-stable`, `5.2` and `master` has no HTTP status for error 306
+  (invalid or revoked API key), and `_default => STATUS_BAD_REQUEST`. A bad key would stop being
+  exit 9.
+- **Print the server's response body, as API requests do.** judgment: an outage page adds little,
+  and `rest/valid_login` sends the login and the key in its query, which such a page can repeat.
+- **Retry the probes.** judgment: outside the approved scope.
