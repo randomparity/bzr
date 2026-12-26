@@ -34,8 +34,8 @@ its unguarded commit line, and its one-shot multi-bug example keeps only the dry
 **Bulk work has a read loop, a preview loop and a write loop.** The read loop starts with
 `mkdir sweep &&` and stops if that directory exists; the skill then says to use a new name, and
 to remove only a directory that the run made. It saves one file per bug and reports a bug it cannot read.
-The preview and write loops select from the saved files; that filter is the decision, and the
-skill says to replace it or list the chosen IDs. The write loop guards each write with that
+The preview and write loops select from the saved files; that filter is the decision, and it
+repeats the query's conditions, because a bug can stop matching between the list and its read. The write loop guards each write with that
 bug's file and deletes the file on success, so a second run covers only what is left. It prints
 `recheck <id>` for exit 14 or `failed <id>` for another failure and goes on, also under
 `set -e`. To recover, view the bug into its file again, decide again, and run the loop again.
@@ -44,6 +44,9 @@ The saved-query section feeds the read loop.
 **Release tracking.** The rebalance example uses the single-bug recipe. The close-out section
 keeps its `bug list` query and names what to replace in the bulk loops: query, filter and
 transition. It has no write loop of its own.
+
+**Left out:** `bzr-dry-run-confirm` commits after a preview without a read or a guard. It shows
+no decision and no collision guard, so it is a different gap and is reported separately.
 
 **CLI guide.** The exit-code row, the `last_change_time` key and the example say: read again and
 decide again. The guide's example guards the retry with the new response.
@@ -69,7 +72,7 @@ trips its guard, so the skill says to post it with the update or to read again f
 ## Success and evaluation
 
 `agent-skills/tests/collision-recipe-test.sh` extracts the fenced blocks and runs them against
-a stub `bzr`. The stub can change a bug right after its first view, compares timestamps like
+a stub `bzr`. The stub can change a bug right after the first read of it, compares timestamps like
 `bzr`, returns 7 or 14, and records writes. Each case below must pass:
 
 | Case | Required result |
@@ -80,6 +83,7 @@ a stub `bzr`. The stub can change a bug right after its first view, compares tim
 | bulk under `-e`: one bug changed, one unreadable, one refused | others written once; `recheck`, `unread`, `failed` printed |
 | bulk: new read of the changed bug, write loop again | that bug written; no other write or `recheck` |
 | bulk read loop while `sweep` exists | reads nothing |
+| bulk and release close-out: a bug that stopped matching after the list | not written |
 | release rebalance and CLI guide example | guarded write; no write after another edit |
 | each fenced block of the three skills | no unguarded `bug update` or verb except under `--dry-run` |
 

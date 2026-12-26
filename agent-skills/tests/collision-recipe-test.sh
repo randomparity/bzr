@@ -17,8 +17,8 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/collision-recipes.XXXXXXXX")
 trap 'rm -r -- "$WORK"' EXIT
 mkdir "$WORK/bin"
 
-# Files in $STUB steer the stub: ids, edit-<id> (edit after the next view), unreadable-<id>,
-# refuse-<id>. It records applied writes in "writes" and writes without a guard in "unguarded".
+# Files in $STUB steer the stub: ids, edit-<id> (edit after the next read), unreadable-<id>,
+# refuse-<id>, moved-<id> (left the product and milestone after the list). It records applied writes in "writes" and writes without a guard in "unguarded".
 cat >"$WORK/bin/bzr" <<'SH'
 #!/bin/sh
 set -eu
@@ -38,6 +38,12 @@ fail() {
     '{error: {type: $type, exit_code: $code, last_change_time: $time}}' >&2
   exit "$1"
 }
+edit() {
+  if [ -e "$STUB/edit-$1" ]; then
+    rm "$STUB/edit-$1"
+    change "$1" IN_PROGRESS
+  fi
+}
 case "$command" in
 "bug list" | "bug my" | "query run")
   case "$args" in
@@ -46,14 +52,16 @@ case "$command" in
   ;;
 "bug view")
   [ ! -e "$STUB/unreadable-$id" ] || fail 4 api
+  product=Foo milestone=9.0
+  [ ! -e "$STUB/moved-$id" ] || product=Bar milestone=9.1
   jq -n --argjson id "$id" --arg time "$(time_of "$id")" \
     --arg status "$(cat "$STUB/status-$id" 2>/dev/null || echo NEW)" \
-    '{data: {id: $id, status: $status, assigned_to: "a", summary: "s", last_change_time: $time}}'
-  if [ -e "$STUB/edit-$id" ]; then
-    rm "$STUB/edit-$id"
-    change "$id" IN_PROGRESS
-  fi
+    --arg product "$product" --arg milestone "$milestone" \
+    '{data: {id: $id, status: $status, assigned_to: "a", summary: "s", last_change_time: $time,
+      product: $product, target_milestone: $milestone}}'
+  edit "$id"
   ;;
+"bug history" | "bug links" | "comment list") edit "$id" ;;
 "bug update" | "bug resolve" | "bug close" | "bug reopen" | "bug dup")
   guard=absent
   while [ $# -gt 0 ]; do
@@ -137,6 +145,7 @@ recipe triage-read
 recipe triage-write
 expect writes "$(writes)" ''
 expect message "$(grep -c 'nothing written' "$WORK/output")" 1
+expect 'saved response' "$(find "$CWD" -name 'bug-7.json')" ''
 recipe triage-write
 expect 'writes on a second run' "$(writes)" ''
 recipe triage-read
@@ -150,19 +159,35 @@ recipe one-shell
 expect writes "$(writes)" ''
 
 scenario 'bulk'
-touch "$STUB/edit-2" "$STUB/unreadable-3" "$STUB/refuse-4"
+echo 6 >>"$STUB/ids"
+touch "$STUB/edit-2" "$STUB/unreadable-3" "$STUB/refuse-4" "$STUB/moved-6"
 recipe bulk-read
 expect 'unread bugs' "$(grep '^unread ' "$WORK/output")" 'unread 3'
 recipe bulk-write
 expect writes "$(writes)" '1 5 '
 expect reports "$(grep -E '^(recheck|failed) ' "$WORK/output" | tr '\n' ' ')" \
   'recheck 2 failed 4 (exit 4) '
+expect 'saved response' "$(find "$CWD" -name 'bug-2.json')" ''
 echo NEW >"$STUB/status-2"
 mkdir -p "$CWD/sweep"
 "$WORK/bin/bzr" bug view 2 --json >"$CWD/sweep/bug-2.json"
 recipe bulk-write
 expect 'writes after a new read' "$(writes)" '1 5 2 '
 expect 'false reports' "$(grep -c '^recheck ' "$WORK/output")" 0
+
+scenario 'release close-out'
+blocks "$RELEASE" 'target_milestone == ' close-filter
+bulk=$(cat "$WORK/bulk-write.sh")
+filter=$(cat "$WORK/close-filter.sh")
+# The skill replaces the jq program of the bulk loop, which is the first quoted text.
+program=${bulk#*\'}
+program=${program%%\'*}
+printf '%s\n' "${bulk%%\'*}'$filter'${bulk#*"$program"\'}" >"$WORK/close-write.sh"
+touch "$STUB/moved-1" "$STUB/edit-2"
+echo CLOSED >"$STUB/status-3"
+recipe bulk-read
+recipe close-write
+expect writes "$(writes)" '4 5 '
 
 scenario 'bulk read while an old sweep exists'
 mkdir "$CWD/sweep"

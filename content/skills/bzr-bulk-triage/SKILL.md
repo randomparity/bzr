@@ -77,11 +77,12 @@ who-changed-what context when a bug needs judgement; run them after this loop, n
 ## 3. Preview, verify, then write (`--dry-run` → real write)
 
 The `select(...)` filter is the decision. Replace it with your own rule, or list the bugs you
-chose (`for id in 101 102; do`), and use the same line in both loops. Preview first; `--dry-run`
+chose (`for id in 101 102; do`), and use the same line in both loops. A rule must repeat each
+condition of the query, because a bug can stop matching after it was listed. Preview first; `--dry-run`
 validates and prints each payload (`"action":"dry-run"`) without writing:
 
 ```
-for id in $(jq -r '.data | select(.status == "NEW") | .id' sweep/bug-*.json); do
+for id in $(jq -r '.data | select(.product == "Foo" and .status == "NEW") | .id' sweep/bug-*.json); do
   bzr bug update "$id" --status ASSIGNED --dry-run
 done
 ```
@@ -90,7 +91,7 @@ Then write. The guard takes `last_change_time` from the response you decided fro
 someone changed since then is reported (exit 14) instead of overwritten, and the loop goes on:
 
 ```
-for id in $(jq -r '.data | select(.status == "NEW") | .id' sweep/bug-*.json); do
+for id in $(jq -r '.data | select(.product == "Foo" and .status == "NEW") | .id' sweep/bug-*.json); do
   rc=0
   bzr bug update "$id" --status ASSIGNED \
     --expect-unchanged-since "$(jq -r '.data.last_change_time' "sweep/bug-$id.json")" || rc=$?
@@ -177,7 +178,7 @@ bzr query run triage-foo --paginate --output ndjson
 ```
 
 Put the `query run` command in place of `bug list` in the section 2 loop, and make the
-section 3 filter match the statuses you want to change.
+section 3 filter repeat the conditions of the saved query.
 
 See `bzr-search-report` for saving, updating (`query update --from-url`), and
 listing queries, and `bzr-triage-bug` for the per-bug read/decide/verify detail

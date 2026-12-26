@@ -143,9 +143,14 @@ Do **not** hand-roll the write loop: `bzr-bulk-triage` reads each bug once, prev
 guards each write against edits made since that read. In its loops, replace:
 
 - the `bug list` command in section 2 with the one above;
-- the `select(...)` filter in section 3 with the bugs you decided to close, for example
-  `select(.status != "RESOLVED" and .status != "VERIFIED" and .status != "CLOSED")`;
-- `--status ASSIGNED` with `--status RESOLVED --resolution FIXED`.
+- `--status ASSIGNED` in section 3 with `--status RESOLVED --resolution FIXED`;
+- the `jq` filter in both section 3 loops with this one, or list the bugs you decided to close.
+  It repeats the milestone, because a bug can leave the release after it was listed:
+
+```
+.data | select(.target_milestone == "9.0" and
+  (.status | IN("RESOLVED", "VERIFIED", "CLOSED") | not)) | .id
+```
 
 Before closing anything, confirm the allowed transitions with
 `bzr field list status --json` (`can_change_to`) — servers differ on whether
