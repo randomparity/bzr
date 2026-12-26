@@ -89,6 +89,8 @@ Operate on bugs.
   - Under `--json`/`--output ndjson` this emits **flattened** records: one per
     changed field, with `when`/`who`/`field`/`old_value`/`new_value`/`comment_id`.
     An entry that changed N fields expands to N records sharing `when`/`who`.
+    `comment_id` is a likely match by author and second, not a recorded link;
+    it is `null` when none or several match.
     `bzr schema history` is the contract.
   - With several IDs each record also carries `bug_id`, in argument order. With
     one ID there is no `bug_id`.
@@ -122,7 +124,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.18` envelope with `.data.requests` and
+    sections. JSON is the `4.0.19` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and

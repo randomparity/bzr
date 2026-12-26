@@ -155,12 +155,12 @@ async fn fetch_comments_for_correlation(
 }
 
 /// Flatten grouped history entries into one record per changed field, sharing
-/// each entry's `when`/`who`/`comment_id`. `comment_id` is correlated by exact
-/// `who == creator` plus a canonical timestamp-key match; it can miss (→ null)
-/// but never produces a wrong id. On a duplicate `(who, when-key)` the smallest
-/// comment id wins.
+/// each entry's `when`/`who`/`comment_id`. `comment_id` is the only comment with
+/// `creator == who` and the same canonical timestamp key, or null when none or
+/// several match. Bugzilla records no link between a field change and the comment
+/// posted with it, so even a single match is likely, not certain (ADR 0274).
 fn flatten_history(entries: &[HistoryEntry], comments: &[Comment]) -> Vec<HistoryRecord> {
-    let mut index: HashMap<(String, String), u64> = HashMap::new();
+    let mut index: HashMap<(String, String), Option<u64>> = HashMap::new();
     for comment in comments {
         let (Some(creator), Some(when)) =
             (comment.creator.as_deref(), comment.creation_time.as_deref())
@@ -172,14 +172,14 @@ fn flatten_history(entries: &[HistoryEntry], comments: &[Comment]) -> Vec<Histor
         };
         index
             .entry((creator.to_string(), key))
-            .and_modify(|id| *id = (*id).min(comment.id))
-            .or_insert(comment.id);
+            .and_modify(|id| *id = None)
+            .or_insert(Some(comment.id));
     }
 
     let mut records = Vec::new();
     for entry in entries {
         let comment_id = timestamp_compare_key(&entry.when)
-            .and_then(|key| index.get(&(entry.who.clone(), key)).copied());
+            .and_then(|key| index.get(&(entry.who.clone(), key)).copied().flatten());
         for change in &entry.changes {
             records.push(HistoryRecord {
                 when: entry.when.clone(),

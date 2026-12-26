@@ -33,7 +33,7 @@
     "comment_id": {
       "type": ["integer", "null"],
       "minimum": 0,
-      "description": "The id of a comment posted in the same history entry (correlated by author and timestamp), or null when no comment correlates."
+      "description": "The id of the only comment with the same author and the same second as the change, or null when none or several match. A likely match, not a certain one: Bugzilla records no link between a field change and the comment posted with it."
     }
   },
   "required": [

@@ -152,21 +152,65 @@ fn flatten_no_correlation_when_when_differs() {
 }
 
 #[test]
-fn flatten_duplicate_keys_resolve_to_smallest_comment_id() {
+fn flatten_reports_no_comment_when_several_match() {
     let entries = vec![entry(
         "alice@example.com",
         "2026-06-01T14:22:01Z",
-        vec![("status", "NEW", "ASSIGNED")],
+        vec![("status", "NEW", "ASSIGNED"), ("priority", "P2", "P1")],
     )];
-    // Two comments by the same author at the same instant; lowest id wins.
+    let same_second = |id| comment(id, "alice@example.com", "2026-06-01T14:22:01Z");
+
+    for ids in [&[9, 4][..], &[4, 9], &[4, 9, 6]] {
+        let comments: Vec<_> = ids.iter().copied().map(same_second).collect();
+        let records = flatten_history(&entries, &comments);
+        assert_eq!(records.len(), 2);
+        assert!(records.iter().all(|r| r.comment_id.is_none()), "{ids:?}");
+    }
+}
+
+#[test]
+fn flatten_ambiguity_is_limited_to_one_author_and_second() {
+    let entries = vec![
+        entry(
+            "alice@example.com",
+            "2026-06-01T14:22:01Z",
+            vec![("status", "NEW", "ASSIGNED")],
+        ),
+        entry(
+            "alice@example.com",
+            "2026-06-01T14:22:02Z",
+            vec![("priority", "P2", "P1")],
+        ),
+    ];
     let comments = vec![
-        comment(9, "alice@example.com", "2026-06-01T14:22:01Z"),
         comment(4, "alice@example.com", "2026-06-01T14:22:01Z"),
+        comment(5, "alice@example.com", "2026-06-01T14:22:01Z"),
+        comment(6, "bob@example.com", "2026-06-01T14:22:02Z"),
+        comment(7, "alice@example.com", "2026-06-01T14:22:02Z"),
     ];
 
     let records = flatten_history(&entries, &comments);
 
-    assert_eq!(records[0].comment_id, Some(4));
+    let ids: Vec<_> = records.iter().map(|r| r.comment_id).collect();
+    assert_eq!(ids, [None, Some(7)]);
+}
+
+/// The collision recorded in #1487: comment 31 logged work in one request, and
+/// another request in the same second changed two fields without a comment.
+/// Bugzilla returns the same data for one combined request (ADR 0274).
+#[test]
+fn flatten_known_limit_lone_unrelated_same_second_comment_is_reported() {
+    let entries = vec![entry(
+        "triager@example.com",
+        "2026-06-01T14:22:01Z",
+        vec![("cf_subsystem", "", "tax"), ("cf_risk", "", "high")],
+    )];
+    let work_time = vec![comment(31, "triager@example.com", "2026-06-01T14:22:01Z")];
+
+    let records = flatten_history(&entries, &work_time);
+
+    let ids: Vec<_> = records.iter().map(|r| r.comment_id).collect();
+    assert_eq!(ids, [Some(31), Some(31)]);
 }
 
 #[test]
@@ -437,14 +481,28 @@ async fn mount_inaccessible(mock: &wiremock::MockServer, id: u64) {
 /// Answer every comment read with an empty thread for the requested bugs.
 async fn mount_comments(mock: &wiremock::MockServer, ids: &[u64]) {
     for id in ids {
-        let mut bugs = serde_json::Map::new();
-        bugs.insert(id.to_string(), json!({"comments": []}));
-        Mock::given(method("GET"))
-            .and(path(format!("/rest/bug/{id}/comment")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "bugs": bugs })))
-            .mount(mock)
-            .await;
+        mount_thread(mock, *id, &[]).await;
     }
+}
+
+/// Serve a thread whose comments match the entry that `mount_history` serves.
+async fn mount_thread(mock: &wiremock::MockServer, id: u64, comment_ids: &[u64]) {
+    let comments: Vec<_> = comment_ids
+        .iter()
+        .map(|comment_id| {
+            json!({
+                "id": comment_id, "bug_id": id, "text": "text", "is_private": false,
+                "creator": "alice@example.com", "creation_time": "2026-06-01T14:22:01Z"
+            })
+        })
+        .collect();
+    let mut bugs = serde_json::Map::new();
+    bugs.insert(id.to_string(), json!({ "comments": comments }));
+    Mock::given(method("GET"))
+        .and(path(format!("/rest/bug/{id}/comment")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "bugs": bugs })))
+        .mount(mock)
+        .await;
 }
 
 struct Run {
@@ -697,6 +755,33 @@ async fn multi_history_comment_warning_names_the_bug() {
     assert_eq!(column(&run.records(), "bug_id"), [7, 9]);
     assert_eq!(run.err.matches("comment_id will be null").count(), 1);
     assert!(run.err.starts_with("bug 9: warning: "), "{}", run.err);
+}
+
+#[tokio::test]
+async fn history_comment_match_agrees_across_formats_and_bug_counts() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    let changes = [("status", "a"), ("priority", "b")];
+    mount_history(&mock, 7, &changes).await;
+    mount_history(&mock, 9, &changes).await;
+    mount_thread(&mock, 7, &[42]).await;
+    mount_thread(&mock, 9, &[43, 44]).await;
+
+    for (ids, expected) in [
+        (&[7][..], json!([42, 42])),
+        (&[9], json!([null, null])),
+        (&[7, 9], json!([42, 42, null, null])),
+    ] {
+        let array = run(history_args(ids), OutputFormat::Json, &config_path).await;
+        let stream = run(history_args(ids), OutputFormat::Ndjson, &config_path).await;
+        let lines: Vec<Value> = stream
+            .out
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(array.records(), lines);
+        assert_eq!(Value::from(column(&lines, "comment_id")), expected);
+        assert_eq!((array.err.as_str(), stream.err.as_str()), ("", ""));
+    }
 }
 
 // ── --fields / --exclude-fields (#1466) ──────────────────────────────
