@@ -183,7 +183,10 @@ impl XmlRpcClient {
             // `dispatch_xmlrpc_first` would answer it by re-fetching over REST —
             // the second bounded read the bound exists to prevent.
             let body = crate::http::read_refused_body(resp, "XML-RPC error response").await?;
-            trace_http_error(status, &body);
+            // Strict lookups expose only status in diagnostics, even on a refused request.
+            if !require_success {
+                trace_http_error(status, &body);
+            }
             return Err(BzrError::HttpStatus {
                 status: status.as_u16(),
                 body: crate::http::bounded_response_preview(&body),
