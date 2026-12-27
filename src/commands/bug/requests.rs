@@ -47,11 +47,18 @@ pub(super) async fn handle(
         ids: HashSet::new(),
         rows: Vec::new(),
     };
+    let mut attachments = HashSet::new();
     for (id, flags) in bugs {
         for flag in flags {
             queue.inspect(id, None, &flag)?;
         }
         for attachment in client.attachment_flags(id).await? {
+            if !attachments.insert(attachment.id) {
+                return Err(BzrError::DataIntegrity(format!(
+                    "repeated attachment ID {} in flag requests",
+                    attachment.id
+                )));
+            }
             for JsonObject(flag) in attachment.flags {
                 queue.inspect(id, Some(attachment.id), &flag)?;
             }

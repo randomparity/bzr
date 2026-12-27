@@ -254,7 +254,7 @@
 1	key	src/client/resources/product.rs	get_product	\"names\"	public: names is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/product.rs	list_products_by_type	\"ids\"	public: ids is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/requests.rs	attachment_flags	\"include_fields\"	public projection key for flag metadata
-1	key	src/client/resources/requests.rs	attachment_flags	a . id	not a key: numeric attachment ID in the uniqueness set
+1	key	src/client/resources/requests.rs	confirm_request_login	\"login\"	public valid_login subject, credential sent separately by the current method
 1	key	src/client/resources/requests.rs	request_page	\"f1\"	public advanced actor search filter, ordering or pagination key
 1	key	src/client/resources/requests.rs	request_page	\"include_fields\"	public projection key for flag metadata
 1	key	src/client/resources/requests.rs	request_page	\"limit\"	public advanced actor search filter, ordering or pagination key
@@ -384,6 +384,7 @@
 1	key-source	src/client/resources/product.rs	get_product	& [(\"names\" , name)]	reviewed query source: get_product argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/product.rs	list_products_by_type	& id_params	public dynamic: list_products_by_type consumes & id_params; its uniform pair producers are independently classified
 1	key-source	src/client/resources/requests.rs	attachment_flags	& [(\"include_fields\" , \"id,bug_id,flags\")]	fixed public projection key, no credentials
+1	key-source	src/client/resources/requests.rs	confirm_request_login	& [(\"login\" , email)]	public valid_login subject, credential sent separately by the current method
 1	key-source	src/client/resources/requests.rs	request_page	& [(\"f1\" , field) , (\"o1\" , \"substring\") , (\"v1\" , login) , (\"order\" , \"bug_id\") , (\"include_fields\" , \"id,flags\") , (\"limit\" , \"100\") , (\"offset\" , & offset . to_string ()) ,]	fixed public search keys, selected login is a filter value only
 1	key-source	src/client/resources/user.rs	rest_login	& [(\"login\" , email) , (crate :: bugzilla_auth :: PASSWORD_PARAM , password) , (\"restrict_login\" , restrict_login) ,]	reviewed query source: rest_login argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/user.rs	rest_logout	& [(crate :: bugzilla_auth :: TOKEN_QUERY_PARAM , token)]	reviewed query source: rest_logout argument; visible pairs are classified separately, opaque pairs require explicit source review

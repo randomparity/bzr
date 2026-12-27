@@ -5,10 +5,23 @@ use serde::{Deserialize, Deserializer};
 
 use crate::client::BugzillaClient;
 use crate::error::{BzrError, Result};
-use crate::types::deserialization::JsonObject;
+use crate::types::deserialization::{option_bool_from_int_or_bool, JsonObject};
 use crate::types::flag::{RequestAttachment, RequestBug};
 use crate::types::user::WhoamiResponse;
 use crate::types::ApiMode;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoginProof {
+    #[serde(deserialize_with = "option_bool_from_int_or_bool")]
+    result: Option<bool>,
+    #[serde(default, rename = "faults")]
+    _no_faults: [serde::de::IgnoredAny; 0],
+}
+
+fn valid_login(name: &str) -> bool {
+    !name.is_empty() && name.trim() == name
+}
 
 #[derive(Deserialize)]
 struct Identity {
@@ -75,10 +88,7 @@ impl BugzillaClient {
                 ) =>
             {
                 // 5.0 and 5.2 have no native whoami. A user search alone proves nothing.
-                self.prove_current_credentials().await?;
-                return self.email_hint.clone().ok_or_else(|| {
-                    BzrError::Auth("configure an email to confirm the current login".into())
-                });
+                return self.confirm_request_login().await;
             }
             Err(error) => return Err(error),
         };
@@ -89,10 +99,32 @@ impl BugzillaClient {
             .is_some_and(|(name, login)| !name.eq_ignore_ascii_case(login));
         user.name
             .or(user.login)
-            .filter(|name| user.id > 0 && !conflicting && !name.trim().is_empty())
+            .filter(|name| user.id > 0 && !conflicting && valid_login(name))
             .ok_or_else(|| {
                 BzrError::Auth("whoami did not confirm a single authenticated login".into())
             })
+    }
+
+    // Keep current-method proof on the same strict HTTP and fault policy as the scan.
+    async fn confirm_request_login(&self) -> Result<String> {
+        let email = self
+            .email_hint
+            .as_deref()
+            .filter(|name| valid_login(name))
+            .ok_or_else(|| {
+                BzrError::Auth("configure a valid email to confirm the current login".into())
+            })?;
+        let request = self
+            .strict_http
+            .get(self.url("valid_login"))
+            .query(&[("login", email)]);
+        let proof: LoginProof = self.request_evidence(request, "valid_login").await?;
+        if proof.result != Some(true) {
+            return Err(BzrError::Auth(
+                "valid_login did not confirm the configured credentials".into(),
+            ));
+        }
+        Ok(email.to_owned())
     }
 
     pub(crate) async fn request_page(
@@ -130,11 +162,10 @@ impl BugzillaClient {
         let response: Response<AttachmentList> =
             self.request_evidence(request, "Bug.attachments").await?;
         let AttachmentList(id, rows) = response.bugs;
-        let mut seen = std::collections::HashSet::new();
         if id != bug_id.to_string()
             || rows
                 .iter()
-                .any(|JsonObject(a)| a.bug_id != bug_id || a.id == 0 || !seen.insert(a.id))
+                .any(|JsonObject(a)| a.bug_id != bug_id || a.id == 0)
         {
             return Err(BzrError::DataIntegrity(format!(
                 "invalid attachment identities for bug {bug_id}"

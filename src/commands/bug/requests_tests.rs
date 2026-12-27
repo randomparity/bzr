@@ -306,3 +306,81 @@ async fn identity_with_faults_cannot_prove_a_complete_read() {
     page(&s, IN, "0", json!([])).await;
     assert_ne!(run(&c, Json, &[]).await.1, 0);
 }
+
+#[tokio::test]
+async fn partial_proof_stops_before_search() {
+    for (status, proof) in [
+        (206, json!({"result":true})),
+        (200, json!({"result":1,"faults":[{}]})),
+        (200, json!({"result":"true"})),
+    ] {
+        let (s, tmp, c) = setup_isolated_env().await;
+        let text = std::fs::read_to_string(&c).unwrap();
+        write_config_to(
+            &tmp,
+            &text.replace(
+                "[servers.test]",
+                &format!("[servers.test]\nemail = \"{ME}\""),
+            ),
+        );
+        get(&s, "whoami", 404, json!({})).await;
+        get(&s, "valid_login", status, proof).await;
+        Mock::given(path("/rest/bug"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"bugs":[]})))
+            .expect(0)
+            .mount(&s)
+            .await;
+        let (out, code) = run(&c, Json, &[]).await;
+        assert!(code != 0 && out.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn padded_login_stops_before_search() {
+    for native in [true, false] {
+        let (s, tmp, c) = setup_isolated_env().await;
+        let padded = format!("{ME} ");
+        if native {
+            get(&s, "whoami", 200, json!({"id":11,"name":padded})).await;
+        } else {
+            let text = std::fs::read_to_string(&c).unwrap();
+            write_config_to(
+                &tmp,
+                &text.replace(
+                    "[servers.test]",
+                    &format!("[servers.test]\nemail = \"{padded}\""),
+                ),
+            );
+            get(&s, "whoami", 404, json!({})).await;
+            get(&s, "valid_login", 200, json!({"result":true})).await;
+        }
+        get(&s, "bug", 200, json!({"bugs":[]})).await;
+        let (out, code) = run(&c, Json, &[]).await;
+        assert!(code != 0 && out.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn attachment_cannot_belong_to_two_bugs() {
+    let (s, _tmp, c) = setup_isolated_env().await;
+    caller(&s).await;
+    page(
+        &s,
+        IN,
+        "0",
+        json!([{"id":7,"flags":[]},{"id":8,"flags":[]}]),
+    )
+    .await;
+    page(&s, IN, "2", json!([])).await;
+    for bug in [7, 8] {
+        get(
+            &s,
+            &format!("bug/{bug}/attachment"),
+            200,
+            json!({"bugs":{bug.to_string():[{"id":18,"bug_id":bug,"flags":[flag(bug,THEM,ME)]}]}}),
+        )
+        .await;
+    }
+    let (out, code) = run(&c, Ndjson, &[]).await;
+    assert!(code != 0 && out.is_empty());
+}
