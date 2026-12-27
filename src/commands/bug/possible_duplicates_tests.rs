@@ -252,6 +252,32 @@ async fn malformed_replies_cannot_report_empty_or_partial_candidates() {
     }
 }
 
+#[tokio::test]
+async fn malformed_xml_diagnostics_omit_server_fields_on_both_reads() {
+    for field in [
+        "<int>field-marker</int>",
+        "<double>field-marker</double>",
+        "<field-marker/>",
+    ] {
+        for (rpc, args) in [("Bug.get", ID), (SEARCH, TEXT)] {
+            let (server, _tmp, config) = setup_isolated_env().await;
+            let record = row(10, "printer crash", "").replace("<int>10</int>", field);
+            mount(&server, rpc, 200, response(&record)).await;
+            let (out, result) = lookup(&config, Json, args).await;
+            let error = result.unwrap_err();
+            assert_eq!(error.exit_code(), 4);
+            assert!(out.is_empty());
+            assert!(
+                !error.to_string().contains("field-marker"),
+                "{rpc}: {error}"
+            );
+            let detail = Value::Object(error.structured_detail());
+            assert!(!detail.to_string().contains("field-marker"));
+            assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        }
+    }
+}
+
 fn damaged_summary() -> Vec<u8> {
     let mut bytes = response(&row(10, "printer~jam", "")).into_bytes();
     let marker = bytes.iter().position(|&b| b == b'~').unwrap();
@@ -309,10 +335,15 @@ async fn source_failures_stop_before_search() {
         (fault(-32601), 15),
     ] {
         let (server, _tmp, config) = setup_isolated_env().await;
+        let server_fault = reply == fault(102);
         mount(&server, "Bug.get", 200, reply).await;
         let (out, result) = lookup(&config, Json, ID).await;
         let error = result.unwrap_err();
         assert_eq!(error.exit_code(), code);
+        if server_fault {
+            assert_eq!(error.structured_detail()["api_code"], 102);
+            assert!(error.to_string().contains("Fault reason"));
+        }
         if code == 15 {
             assert_eq!(error.structured_detail()["capability"], "Bug.get");
         }

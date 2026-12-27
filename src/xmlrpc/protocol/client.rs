@@ -93,7 +93,14 @@ impl XmlRpcClient {
         let body_text = std::str::from_utf8(&body)
             .map_err(|_| BzrError::XmlRpc("invalid UTF-8 in duplicate lookup response".into()))?;
         tracing::trace!(body_len = body_text.len(), "XML-RPC response received");
-        parse_complete_response(body_text)
+        // Parser diagnostics may quote server fields. Decoded faults carry their
+        // own error variants, so their codes and reasons pass through unchanged.
+        parse_complete_response(body_text).map_err(|error| match error {
+            BzrError::XmlRpc(_) => {
+                BzrError::XmlRpc("malformed XML-RPC duplicate lookup response".into())
+            }
+            other => other,
+        })
     }
 
     async fn call_with_status_policy(
