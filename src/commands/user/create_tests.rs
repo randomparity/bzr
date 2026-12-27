@@ -4,7 +4,7 @@ use wiremock::matchers::{body_json, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::UserAction;
-use crate::test_helpers::setup_isolated_env;
+use crate::test_helpers::{json_context, setup_isolated_env};
 use crate::types::OutputFormat;
 
 fn write_json_file(tmp: &tempfile::TempDir, json: &str) -> String {
@@ -34,8 +34,7 @@ async fn user_create_sends_post() {
     let mut __io_a2 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::user::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a2.writers(),
     )
     .await;
@@ -109,13 +108,9 @@ async fn user_create_from_json_sends_merged_body() {
         password: None,
     };
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::user::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::user::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     assert!(result.is_ok(), "user create from JSON failed: {result:?}");
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(io.out_str());
@@ -134,13 +129,9 @@ async fn user_from_json_rejects_unknown_field() {
         password: None,
     };
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::user::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::user::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     assert!(
         matches!(result, Err(crate::error::BzrError::InputValidation { message: ref msg, .. })
@@ -160,13 +151,9 @@ async fn user_from_json_rejects_array_shape() {
         password: None,
     };
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::user::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::user::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     assert!(
         matches!(result, Err(crate::error::BzrError::InputValidation { message: ref msg, .. })

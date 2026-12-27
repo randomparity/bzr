@@ -5,8 +5,7 @@ use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::{ComponentAction, ProjectionArgs};
 use crate::error::BzrError;
-use crate::test_helpers::setup_isolated_env;
-use crate::types::OutputFormat;
+use crate::test_helpers::{json_context, setup_isolated_env};
 
 fn view_with(projection: ProjectionArgs) -> ComponentAction {
     ComponentAction::View {
@@ -55,8 +54,7 @@ async fn component_view_returns_one_component() {
     let mut __io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::component::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io.writers(),
     )
     .await;
@@ -79,8 +77,7 @@ async fn component_view_unknown_name_is_not_found() {
     let mut __io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::component::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io.writers(),
     )
     .await;
@@ -105,8 +102,7 @@ async fn component_view_json_fields_projects_to_named_keys() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::component::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await;
@@ -127,8 +123,7 @@ async fn component_view_json_unknown_field_exits_7() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::component::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await;

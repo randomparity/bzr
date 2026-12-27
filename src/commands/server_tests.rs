@@ -4,7 +4,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::{ProjectionArgs, ServerAction};
-use crate::test_helpers::setup_isolated_env;
+use crate::test_helpers::{json_context, setup_isolated_env};
 use crate::types::OutputFormat;
 
 #[tokio::test]
@@ -33,8 +33,7 @@ async fn server_info_returns_version_and_extensions() {
         &ServerAction::Info {
             projection: ProjectionArgs::default(),
         },
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io.writers(),
     )
     .await;
@@ -76,8 +75,7 @@ async fn server_capabilities_outputs_documented_shape() {
         &ServerAction::Capabilities {
             projection: ProjectionArgs::default(),
         },
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io.writers(),
     )
     .await;
@@ -110,8 +108,7 @@ async fn server_info_http_500_returns_error() {
         &ServerAction::Info {
             projection: ProjectionArgs::default(),
         },
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;

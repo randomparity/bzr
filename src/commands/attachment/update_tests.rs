@@ -5,7 +5,7 @@ use wiremock::{Mock, ResponseTemplate};
 
 use super::{build_update_params, JsonUpdateAttachment};
 use crate::cli::{AttachmentAction, AttachmentUpdateArgs};
-use crate::test_helpers::{setup_empty_isolated_env, setup_isolated_env};
+use crate::test_helpers::{json_context, setup_empty_isolated_env, setup_isolated_env};
 use crate::types::OutputFormat;
 
 #[tokio::test]
@@ -37,8 +37,7 @@ async fn attachment_update_succeeds() {
     let mut __io_a3 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a3.writers(),
     )
     .await;
@@ -81,8 +80,7 @@ async fn attachment_update_no_obsolete_sends_false() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await;
@@ -121,8 +119,7 @@ async fn attachment_update_unset_bools_are_omitted() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await;
@@ -163,8 +160,7 @@ async fn attachment_update_without_changes_is_rejected_before_put() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await;
@@ -203,8 +199,7 @@ async fn attachment_update_invalid_flag_fails_before_connect() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let err = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await

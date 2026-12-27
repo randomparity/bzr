@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crate::cli::{TemplateAction, TemplateFields};
 use crate::config::Config;
-use crate::test_helpers::setup_isolated_env;
+use crate::test_helpers::{json_context, setup_isolated_env};
 use crate::types::OutputFormat;
 
 fn load_config(config_path: &Path) -> Config {
@@ -33,8 +33,7 @@ async fn template_list_empty() {
     let mut __io_a3 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::template::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a3.writers(),
     )
     .await;
@@ -49,8 +48,7 @@ async fn template_list_renders_saved_template() {
     let mut save_io = crate::test_helpers::CapturedIo::new();
     crate::commands::template::execute(
         &save_action("alpha"),
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut save_io.writers(),
     )
     .await
@@ -61,8 +59,7 @@ async fn template_list_renders_saved_template() {
         &TemplateAction::List {
             projection: crate::cli::ProjectionArgs::default(),
         },
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await;
@@ -84,12 +81,7 @@ async fn template_list_table_sorts_entries_by_name() {
         let mut __io7 = crate::test_helpers::CapturedIo::new();
         let result = crate::commands::template::execute(
             &save_action(name),
-            &crate::commands::runtime::invocation::CommandContext::new(
-                None,
-                OutputFormat::Json,
-                None,
-            )
-            .with_config_path_override(Some(config_path.clone())),
+            &json_context(&config_path),
             &mut __io7.writers(),
         )
         .await;

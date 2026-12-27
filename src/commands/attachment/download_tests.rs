@@ -5,7 +5,9 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::AttachmentAction;
-use crate::test_helpers::{make_attachment, setup_empty_isolated_env, setup_isolated_env};
+use crate::test_helpers::{
+    json_context, make_attachment, setup_empty_isolated_env, setup_isolated_env,
+};
 use crate::types::OutputFormat;
 
 fn b64(bytes: &[u8]) -> String {
@@ -127,8 +129,7 @@ async fn attachment_download_api_error_propagates() {
     };
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -366,8 +367,7 @@ async fn attachment_download_batch_per_bug_writes_per_bug_subdir() {
 
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a4.writers(),
     )
     .await;
@@ -502,8 +502,7 @@ async fn attachment_download_batch_collision_filenames_resolved_by_att_id_prefix
 
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io.writers(),
     )
     .await;
@@ -551,8 +550,7 @@ async fn attachment_download_batch_mixed_bug_and_positional_ids() {
 
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a5.writers(),
     )
     .await;
@@ -589,8 +587,7 @@ async fn attachment_download_batch_empty_bug_zero_files_success() {
 
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a6.writers(),
     )
     .await;
@@ -630,8 +627,7 @@ async fn attachment_download_batch_legacy_single_id_unchanged() {
 
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a7.writers(),
     )
     .await;
@@ -679,8 +675,7 @@ async fn attachment_download_single_out_dash_streams_bytes_without_result() {
 
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await;
@@ -737,8 +732,7 @@ async fn attachment_download_batch_bug_not_found_partial_failure() {
 
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a8.writers(),
     )
     .await;
@@ -774,8 +768,7 @@ async fn attachment_download_batch_creates_out_dir_before_connect() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await;
@@ -815,8 +808,7 @@ async fn attachment_download_batch_all_targets_fail_still_exit_11() {
     };
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -847,8 +839,7 @@ async fn attachment_download_batch_obsolete_attachments_included() {
 
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io2.writers(),
     )
     .await;
@@ -880,8 +871,7 @@ async fn download_bug_ignore_obsolete_skips_obsolete_attachments() {
 
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await;
@@ -932,8 +922,7 @@ async fn download_ignore_obsolete_leaves_positional_ids_alone() {
 
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await;
@@ -967,8 +956,7 @@ async fn download_bug_ignore_obsolete_keeps_attachment_missing_is_obsolete() {
 
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await;
@@ -1001,8 +989,7 @@ async fn download_bug_all_obsolete_succeeds_with_no_files() {
 
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await;
@@ -1061,8 +1048,7 @@ async fn attachment_download_batch_data_missing_falls_back_via_get() {
 
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io3.writers(),
     )
     .await;
@@ -1090,8 +1076,7 @@ async fn attachment_download_batch_top_level_out_dir_unwritable_fails_fast() {
     };
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -1344,8 +1329,7 @@ async fn attachment_download_single_json_keeps_raw_destination() {
     let mut __io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io.writers(),
     )
     .await;
@@ -1382,12 +1366,7 @@ async fn attachment_download_truncated_response_preserves_file_and_stdout() {
         let mut io = crate::test_helpers::CapturedIo::new();
         let result = crate::commands::attachment::execute(
             &action,
-            &crate::commands::runtime::invocation::CommandContext::new(
-                None,
-                OutputFormat::Json,
-                None,
-            )
-            .with_config_path_override(Some(config_path.clone())),
+            &json_context(&config_path),
             &mut io.writers(),
         )
         .await;

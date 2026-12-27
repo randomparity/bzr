@@ -4,7 +4,7 @@ use wiremock::matchers::{body_json, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::ProductAction;
-use crate::test_helpers::setup_isolated_env;
+use crate::test_helpers::{json_context, setup_isolated_env};
 use crate::types::OutputFormat;
 
 fn write_json_file(tmp: &tempfile::TempDir, json: &str) -> String {
@@ -35,8 +35,7 @@ async fn product_update_succeeds() {
     let mut __io_a4 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::product::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a4.writers(),
     )
     .await;
@@ -116,13 +115,9 @@ async fn product_update_from_json_uses_json_target() {
         is_open: None,
     };
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::product::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::product::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     assert!(
         result.is_ok(),
@@ -142,13 +137,9 @@ async fn product_update_from_json_rejects_positional_and_json_target() {
         is_open: None,
     };
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::product::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::product::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     assert!(
         matches!(result, Err(crate::error::BzrError::InputValidation { message: ref msg, .. })

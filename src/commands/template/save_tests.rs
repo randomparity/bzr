@@ -4,8 +4,7 @@ use std::path::Path;
 
 use crate::cli::{TemplateAction, TemplateFields};
 use crate::config::Config;
-use crate::test_helpers::setup_isolated_env;
-use crate::types::OutputFormat;
+use crate::test_helpers::{json_context, setup_isolated_env};
 
 fn load_config(config_path: &Path) -> Config {
     Config::load_at(Some(config_path)).unwrap()
@@ -32,8 +31,7 @@ async fn template_save_and_show() {
     let mut __io_a1 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::template::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a1.writers(),
     )
     .await;
@@ -48,8 +46,7 @@ async fn template_save_and_show() {
     let mut __io_a2 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::template::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a2.writers(),
     )
     .await;
@@ -72,8 +69,7 @@ async fn template_save_requires_field() {
     };
     let result = crate::commands::template::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -101,8 +97,7 @@ async fn template_save_with_single_field_succeeds() {
     let mut __io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::template::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io.writers(),
     )
     .await;
@@ -134,8 +129,7 @@ async fn template_save_and_show_create_metadata_fields() {
     let mut save_io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::template::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut save_io.writers(),
     )
     .await;
@@ -148,8 +142,7 @@ async fn template_save_and_show_create_metadata_fields() {
             name: "routing".into(),
             projection: crate::cli::ProjectionArgs::default(),
         },
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut show_io.writers(),
     )
     .await;
@@ -180,8 +173,7 @@ async fn template_save_rejects_malformed_deadline() {
     };
     let err = crate::commands::template::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut cap_io.writers(),
     )
     .await
@@ -198,8 +190,7 @@ async fn template_save_existing_entry_reports_updated_and_replaces_fields() {
 
     let result = crate::commands::template::execute(
         &save_action("existing"),
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io2.writers(),
     )
     .await;
@@ -220,8 +211,7 @@ async fn template_save_existing_entry_reports_updated_and_replaces_fields() {
     let mut __io_a4 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::template::execute(
         &update,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a4.writers(),
     )
     .await;
