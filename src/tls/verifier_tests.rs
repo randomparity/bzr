@@ -31,7 +31,7 @@ fn pinned_verifier_advertises_default_signature_schemes() {
 const HANDSHAKE_MESSAGE: &[u8] = b"pinned TLS handshake signature";
 
 fn signed_handshake() -> (CertificateDer<'static>, Vec<u8>) {
-    let key = rcgen::KeyPair::generate().unwrap();
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let cert = rcgen::CertificateParams::new(vec!["localhost".to_owned()])
         .unwrap()
         .self_signed(&key)
