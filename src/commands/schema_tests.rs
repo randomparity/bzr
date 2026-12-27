@@ -3142,6 +3142,8 @@ fn possible_duplicates_schema_requires_candidate_fields() {
 
 #[test]
 fn query_departure_schema() {
+    use crate::types::query::{Departure, DepartureOutcome};
+
     let mut data = json!({"entered":[],"left":[1],"changed":[]});
     let valid = |data: &Value| schema_accepts("query-comparison", data);
     assert!(valid(&data));
@@ -3151,6 +3153,21 @@ fn query_departure_schema() {
     assert!(valid(&data));
     data["departures"][0]["current"] = json!({});
     assert!(!valid(&data));
+    for outcome in [
+        DepartureOutcome::Failed {
+            operation: "history",
+            error: "http",
+        },
+        DepartureOutcome::Undetermined { error: "auth" },
+    ] {
+        data["departures"][0] = json!(Departure { id: 1, outcome });
+        assert_conforms("query-comparison", &data);
+        data["departures"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("error");
+        assert!(!valid(&data));
+    }
     data["departures"][0] = json!({"id":1,"outcome":"visible","current":{"status":"NEW",
     "resolution":null,"product":"P","version":["1"],"target_milestone":null},
     "history":{"recorded":[{"who":"a","when":"2026-02-28T12:34:56Z","changes":[
