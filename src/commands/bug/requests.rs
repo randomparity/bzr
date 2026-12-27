@@ -10,6 +10,7 @@ use crate::output::resources::bug::write_requests;
 use crate::output::writers::Writers;
 use crate::types::deserialization::JsonObject;
 use crate::types::flag::{FlagRequest, FlagStatus, RequestFlag};
+use crate::types::query::Observation;
 use crate::types::AuthMode;
 
 pub(super) async fn handle(
@@ -179,11 +180,7 @@ impl Queue {
         (direction, other): (&'static str, Option<&str>),
     ) -> Result<()> {
         let date = &flag.modification_date;
-        if flag.name.trim().is_empty()
-            || date.len() != 20
-            || !date.ends_with('Z')
-            || crate::validation::parse_iso8601_or_date(date, "modification_date").is_err()
-        {
+        if flag.name.trim().is_empty() || !Observation::valid_time(date) {
             return Err(BzrError::DataIntegrity(format!(
                 "invalid flag name or date on bug {bug_id}"
             )));

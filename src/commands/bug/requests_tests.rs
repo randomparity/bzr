@@ -269,6 +269,7 @@ async fn refuses_malformed_or_anonymized_flags() {
         ("name", json!("")),
         ("status", json!("pending")),
         ("modification_date", json!("2026-02-30T00:00:00Z")),
+        ("modification_date", json!("2026-02-28T12:34:60Z")),
         ("modification_date", Value::Null),
     ] {
         let (s, tmp, c) = setup_isolated_env().await;
@@ -278,7 +279,8 @@ async fn refuses_malformed_or_anonymized_flags() {
         page(&s, IN, "0", json!([{"id":7,"flags":[f]}])).await;
         page(&s, IN, "1", json!([])).await;
         get(&s, "bug/7/attachment", 200, json!({"bugs":{"7":[]}})).await;
-        assert_ne!(run(&c, Json, &["--user", ME]).await.1, 0, "{key}");
+        let (out, code) = run(&c, Json, &["--user", ME]).await;
+        assert!(code != 0 && out.is_empty(), "{key}");
     }
 }
 
