@@ -151,6 +151,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         "field-value",
         include_str!("../../schemas/field-value.json"),
     ),
+    (
+        "flag-request",
+        include_str!("../../schemas/flag-request.json"),
+    ),
     ("group", include_str!("../../schemas/group.json")),
     (
         "group-create-input",

@@ -1031,3 +1031,42 @@ pub(crate) fn write_candidates(
 #[cfg(test)]
 #[path = "bug_tests.rs"]
 mod tests;
+
+pub(crate) fn write_requests(
+    rows: &[crate::types::flag::FlagRequest],
+    format: OutputFormat,
+    width: Option<usize>,
+    out: &mut dyn Write,
+) {
+    use crate::output::formatting::{write_formatted, write_records_or_empty, TableSpec};
+
+    write_formatted(rows, format, out, |items, out| {
+        write_records_or_empty(
+            items,
+            TableSpec {
+                headers: &[
+                    "Changed (UTC)",
+                    "Direction",
+                    "Flag",
+                    "Other party",
+                    "Bug",
+                    "Attachment",
+                ],
+                empty_msg: "No visible pending flag requests.",
+            },
+            |row| {
+                vec![
+                    row.modification_date.clone(),
+                    row.direction.to_owned(),
+                    format!("{}?", row.flag),
+                    row.other_party.clone().unwrap_or_else(|| "—".into()),
+                    row.bug_id.to_string(),
+                    row.attachment_id
+                        .map_or_else(|| "—".into(), |id| id.to_string()),
+                ]
+            },
+            width,
+            out,
+        );
+    });
+}

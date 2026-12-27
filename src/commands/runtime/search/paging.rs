@@ -23,7 +23,7 @@ use crate::types::output::{OutputFormat, ProgressFormat};
 
 /// Backstop on the `--paginate` loop: a server that ignored `offset` would
 /// otherwise return a full page forever. Far above any real result set.
-const MAX_PAGES: u32 = 10_000;
+pub(crate) const MAX_PAGES: u32 = 10_000;
 
 /// Resolve structured paging fields and remove duplicate raw copies.
 pub(crate) fn resolve_page_window(params: &mut SearchParams, cli_offset: Option<u32>) {

@@ -799,3 +799,41 @@ impl std::io::Write for PreviewCapture {
 #[cfg(test)]
 #[path = "response_tests.rs"]
 mod tests;
+
+impl BugzillaClient {
+    /// A partial success or a fault beside valid data cannot establish an empty queue.
+    pub(super) async fn request_evidence<T: serde::de::DeserializeOwned>(
+        &self,
+        request: reqwest::RequestBuilder,
+        operation: &'static str,
+    ) -> Result<T> {
+        let response = self.send_strict_once(request).await?;
+        let response = self.check_response_status(response).await?;
+        if response.status() != reqwest::StatusCode::OK {
+            return Err(BzrError::HttpStatus {
+                status: response.status().as_u16(),
+                body: format!("expected HTTP 200 for {operation}"),
+            });
+        }
+        let body = crate::http::read_body_bytes_within(
+            response,
+            operation,
+            crate::http::MAX_RESPONSE_BODY_BYTES,
+        )
+        .await?;
+        let invalid =
+            |_| BzrError::DataIntegrity(format!("invalid {operation} response for bug requests"));
+        let JsonObject(error): JsonObject<ErrorResponse> =
+            serde_json::from_slice(&body).map_err(invalid)?;
+        if error.error {
+            return Err(BzrError::Api {
+                code: error.code,
+                message: error
+                    .message
+                    .unwrap_or_else(|| format!("{operation} failed")),
+            });
+        }
+        let JsonObject(value) = serde_json::from_slice(&body).map_err(invalid)?;
+        Ok(value)
+    }
+}

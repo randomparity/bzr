@@ -219,6 +219,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── search [<QUERY>] [--from-url <URL>] [--save-as [NAME]] [--limit <N>] [--offset <N>] [--paginate] [--count] [--fields <F>] [--exclude-fields <F>]
 │   │          [--saved-search <NAME>] [--sharer <ID>] [--sort <FIELD>] [--order asc|desc]
 │   ├── history <ID>... [--since <DATE>] [--field <NAME>...] [--permissive] [--fields <F>] [--exclude-fields <F>]
+│   ├── requests [--user <LOGIN>] [--direction incoming|outgoing|both]
 │   ├── possible-duplicates (--summary <TEXT> | --id <ID>) [--product <NAME>]
 │   ├── links <ID> [--recursive] [--depth <N>] [--relation <TYPE>] [--fields <F>] [--exclude-fields <F>]
 │   ├── adjacency <ID_OR_ALIAS>...
@@ -953,11 +954,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.22` envelope contains a closed result object:
+Under `--json`, the usual `4.0.23` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.22",
+  "schema_version": "4.0.23",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -1048,6 +1049,46 @@ tracker, or link exists:
 `add` and `update` previews also carry `status` and `description`. `--json`
 wraps the preview in the usual envelope; `--output ndjson` prints it as one
 bare line.
+
+### `bzr bug requests`
+
+List pending flag requests visible to the caller, including attachment flags on open
+or closed bugs. By default, show requests addressed to you. Choose `outgoing` for
+requests you made. Use `--user` with a full login to inspect another user's queue
+with your existing permissions. Logins match exactly, ignoring ASCII case.
+
+```bash
+bzr bug requests
+bzr bug requests --direction outgoing
+bzr --json bug requests --user alice@example.org --direction both
+bzr --output ndjson bug requests --direction both
+bzr schema flag-request
+```
+
+Each matching `?` contributes one row per selected direction. A self-request in
+`both` appears twice. Rows are sorted oldest first by `modification_date`, the
+last change to the flag in UTC. JSON puts the rows in `.data`. NDJSON writes a
+bare object per line. Each row includes that date and these fields.
+
+| Field | Meaning |
+|-------|---------|
+| `flag` | Flag name, without the pending marker |
+| `direction` | `incoming` or `outgoing` relative to the selected login |
+| `other_party` | Setter for incoming, requestee for outgoing, null if untargeted |
+| `bug_id` | Parent bug ID |
+| `attachment_id` | Attachment ID or null for a bug flag |
+
+The command uses REST even in XML-RPC mode. It verifies supplied credentials.
+Servers without native `whoami` require a configured email for `valid_login`.
+A public server allows `--user` without credentials when the necessary searches,
+metadata and full identities are visible. Anonymous reads refuse actors without domains,
+which can be masked email addresses. Sign in to query a server with short logins.
+
+Each direction pages through candidate bugs until an empty page, with a limit
+of 10,000 pages. The command then reads attachment metadata once per candidate.
+It checks individual flags and stops without printing a queue on failures, missing
+required data or conflicting observations. Hidden records can be omitted silently
+by the server. Changes during a scan can also go undetected.
 
 ### `bzr bug my`
 
@@ -3810,7 +3851,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.22",
+  "schema_version": "4.0.23",
   "data": <the command's payload>
 }
 ```
@@ -3828,7 +3869,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.22",
+  "schema_version": "4.0.23",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",

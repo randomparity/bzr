@@ -13,6 +13,7 @@ mod links;
 mod list;
 mod my;
 mod possible_duplicates;
+mod requests;
 mod search;
 mod tag;
 mod update;
@@ -31,6 +32,7 @@ pub(crate) use links::LinksArgs;
 pub(crate) use list::ListArgs;
 pub(crate) use my::MyArgs;
 pub(crate) use possible_duplicates::PossibleDuplicatesArgs;
+pub(crate) use requests::{Direction, RequestsArgs};
 pub(crate) use search::SearchArgs;
 pub(crate) use tag::TagArgs;
 pub(crate) use update::UpdateArgs;
@@ -424,6 +426,10 @@ pub(crate) enum BugAction {
     /// Show bugs related to the authenticated user.
     #[command(long_about = my::LONG_ABOUT)]
     My(MyArgs),
+    /// List visible pending flag requests on bugs and attachments, oldest change first.
+    ///
+    /// Uses REST in all API modes. Requires verified credentials unless --user is supplied.
+    Requests(RequestsArgs),
     /// Clone an existing bug, optionally overriding fields.
     #[command(long_about = clone::LONG_ABOUT)]
     Clone(CloneArgs),
