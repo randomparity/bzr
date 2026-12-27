@@ -174,6 +174,31 @@ query_search_cap "$_Q_ORIGINAL_CAP" >/dev/null
 trap phase_cleanup EXIT
 unset _Q_BASE _Q_PUBLIC _Q_ORIGINAL_CAP _Q_LEFT _Q_EDIT _Q_TIME _Q_AFTER _Q_NEW
 
+_Q_RESTRICTED="$FUNC_CONFIG_DIR/restricted.json"
+_Q_DENIAL="$FUNC_CONFIG_DIR/denial.txt"
+test_begin "query-restricted-snapshot" "admin saves the restricted bug for other readers"
+run_bzr query save restricted-bug --from-url "$BZ_URL/buglist.cgi?bug_id=$RESTRICTED_BUG"
+if assert_success; then
+  run_bzr --api rest query snapshot restricted-bug "$_Q_RESTRICTED"
+  if assert_success && assert_count 1; then test_pass; fi
+fi
+
+printf 'Left %s\n  Bugzilla denied access to this bug.\n' "$RESTRICTED_BUG" >"$_Q_DENIAL"
+assert_query_denial() {
+  local args=(--server "$1" --api rest query compare restricted-bug "$_Q_RESTRICTED" --explain-left)
+  run_bzr_raw --output table "${args[@]}"
+  assert_success && assert_stdout_equals_file "$_Q_DENIAL" || return 1
+  run_bzr "${args[@]}"
+  assert_success && assert_json ".departures == [{id:$RESTRICTED_BUG,outcome:\"inaccessible\"}]" true
+}
+
+test_begin "credentialless-query-denial" "report a denial to an anonymous reader"
+if assert_query_denial public; then test_pass; fi
+
+test_begin "query-denial" "report a denial to a verified account"
+if assert_query_denial restricted; then test_pass; fi
+unset _Q_RESTRICTED _Q_DENIAL
+
 test_begin "query-run-truncation-metadata" "saved query exposes structured continuation"
 run_bzr query save count-bugs \
     --from-url "$BZ_URL/buglist.cgi?product=FuncTestProd&status_whiteboard=$_QCOUNT_MARK&offset=1" \
@@ -256,6 +281,8 @@ if assert_success; then
 fi
 run_bzr query delete weekly-status-fixture
 [[ "$BZR_EXIT" -eq 0 ]] || test_fail "weekly-status fixture query cleanup failed"
+run_bzr query delete restricted-bug
+[[ "$BZR_EXIT" -eq 0 ]] || test_fail "restricted query cleanup failed"
 
 echo ""
 

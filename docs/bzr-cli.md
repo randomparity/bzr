@@ -3469,9 +3469,11 @@ Each row contains `id` and an `outcome`.
   lists entries strictly after that bug's saved `last_change_time`, with `who`, `when`
   and `changes` (field name, removed and added values and optional attachment ID).
   An empty array means no recorded changes. In XML-RPC, `history` is `"unsupported"`.
-- `not_found` means Bugzilla reported the ID missing. `inaccessible` means it
-  denied access to the anonymous reader or to a verified account. `undetermined`
-  means the current credential could not be verified, for example without a
+- `not_found` means Bugzilla reported the ID missing.
+- `inaccessible` means Bugzilla denied access to the anonymous reader or to a
+  verified account. The table says “Bugzilla denied access to this bug.” The
+  snapshot cannot establish who had access earlier or why the bug left.
+- `undetermined` means the current credential could not be verified, for example without a
   configured email. Check the account before drawing conclusions.
 - `failed` names the operation and error category. A history failure withholds
   current details too, since access may have changed between reads.
