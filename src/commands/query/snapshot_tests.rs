@@ -891,6 +891,43 @@ async fn query_departure_refuses_invalid_utf8() {
     assert_eq!(mock.received_requests().await.unwrap().len(), 7);
 }
 
+#[tokio::test]
+async fn query_departure_checks_utf8_in_ignored_history_aliases() {
+    let (mock, _tmp, cfg) = setup_isolated_env().await;
+    page(&mock, "0", json!({"bugs":[]})).await;
+    state(&mock, 1, visible(1)).await;
+    history(
+        &mock,
+        1,
+        TIME,
+        ResponseTemplate::new(200).set_body_bytes(
+            b"{\"bugs\":[{\"id\":1,\"history\":[],\"alias\":[\"\xff\"]}]}".to_vec(),
+        ),
+    )
+    .await;
+    state(&mock, 2, visible(2)).await;
+    history(
+        &mock,
+        2,
+        TIME,
+        ResponseTemplate::new(200)
+            .set_body_json(json!({"bugs":[{"id":2,"history":[],"alias":["café"]}]})),
+    )
+    .await;
+
+    let out = explain(&mock, &cfg, &[row(1), row(2)], "rest", OutputFormat::Json)
+        .await
+        .unwrap();
+    let data = json_envelope_data(&out);
+    assert_eq!(data["left"], json!([1, 2]));
+    assert_eq!(
+        data["departures"][0],
+        json!({"id":1,"outcome":"failed","operation":"history","error":"data_integrity"})
+    );
+    assert_eq!(data["departures"][1]["outcome"], "visible");
+    assert_eq!(data["departures"][1]["history"]["recorded"], json!([]));
+}
+
 async fn explain_xmlrpc(extra_member: &str) -> Value {
     let (mock, _tmp, cfg) = setup_isolated_env().await;
     rpc(&mock, "0", xml("")).await;
