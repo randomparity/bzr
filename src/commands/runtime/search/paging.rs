@@ -143,42 +143,71 @@ async fn fetch_all_pages_with_cap(
     progress: Option<ProgressFormat>,
     w: &mut Writers<'_>,
 ) -> Result<Vec<Bug>> {
-    let mut search = client.begin_bug_search(params);
     if params.limit.is_none_or(|limit| limit == 0) {
         // No window: one unbounded request returns everything. There is no
         // multi-page sequence to report; the caller emits the terminal `done`.
-        return search.execute(params).await;
+        return client.search_bugs(params).await;
     }
-    let mut offset = params.offset.unwrap_or(0);
     let mut all = Vec::new();
-    let mut reached_last_page = false;
-    let mut page_no: u32 = 0;
-    for _ in 0..max_pages {
-        let mut p = params.clone();
-        p.offset = Some(offset);
-        let batch = search.execute(&p).await?;
-        let received = batch.len();
+    walk_pages(client, params, max_pages, Read::Ordinary, |page, batch| {
         all.extend(batch);
-        page_no += 1;
-        crate::output::progress::page_event(progress, w.err, page_no, all.len());
+        crate::output::progress::page_event(progress, w.err, page, all.len());
+        Ok(())
+    })
+    .await?;
+    Ok(all)
+}
+
+enum Read {
+    Ordinary,
+    Snapshot,
+}
+
+pub(crate) async fn snapshot_pages(
+    client: &BugzillaClient,
+    params: &SearchParams,
+    mut collect: impl FnMut(Vec<Bug>) -> Result<()>,
+) -> Result<()> {
+    walk_pages(client, params, MAX_PAGES, Read::Snapshot, |_, batch| {
+        collect(batch)
+    })
+    .await
+}
+
+async fn walk_pages(
+    client: &BugzillaClient,
+    params: &SearchParams,
+    max_pages: u32,
+    read: Read,
+    mut collect: impl FnMut(u32, Vec<Bug>) -> Result<()>,
+) -> Result<()> {
+    let mut search = client.begin_bug_search(params);
+    let mut p = params.clone();
+    let mut offset = params.offset.unwrap_or(0);
+    for page in 1..=max_pages {
+        p.offset = Some(offset);
+        let batch = match read {
+            Read::Ordinary => search.execute(&p).await?,
+            Read::Snapshot => search.complete_page(&p).await?,
+        };
+        let received = batch.len();
+        collect(page, batch)?;
         if received == 0 {
-            reached_last_page = true;
-            break;
+            return Ok(());
         }
         let received = u32::try_from(received).map_err(|_| {
             BzrError::input("a search page is too large to calculate the next offset".into())
         })?;
         offset = checked_next_offset(offset, received)?;
     }
-    if !reached_last_page {
-        // The terminal `error` event is emitted by `main.rs` when this
-        // propagates out of dispatch; the caller never reaches its `done`.
-        return Err(BzrError::input(format!(
-            "--paginate stopped at the {max_pages}-page safety cap before reaching an empty page; \
-             the server may be ignoring offset, so results would be incomplete"
-        )));
-    }
-    Ok(all)
+    let action = match read {
+        Read::Ordinary => "--paginate",
+        Read::Snapshot => "query scan",
+    };
+    Err(BzrError::input(format!(
+        "{action} stopped at the {max_pages}-page safety cap before reaching an empty page; \
+         the server may be ignoring offset, so results would be incomplete"
+    )))
 }
 
 /// Report observed truncation without mixing notices into NDJSON records.

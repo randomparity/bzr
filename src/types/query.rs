@@ -15,6 +15,52 @@ pub enum QueryKind {
     Url,
 }
 
+/// One match from a complete saved-query scan.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Observation {
+    pub(crate) id: u64,
+    pub(crate) last_change_time: String,
+}
+
+impl Observation {
+    pub(crate) fn valid_time(time: &str) -> bool {
+        if time.len() != 20
+            || !time.ends_with('Z')
+            || crate::validation::parse_iso8601_or_date(time, "last_change_time").is_err()
+        {
+            return false;
+        }
+        if !time.ends_with(":60Z") {
+            return true;
+        }
+        // RFC 3339 §5.7 permits a leap second only at the end of a UTC month.
+        // The filter parser already established ASCII and a valid calendar day.
+        let Some(date) = time.strip_suffix("T23:59:60Z") else {
+            return false;
+        };
+        let Ok(day) = date[8..].parse::<u8>() else {
+            return false;
+        };
+        let tomorrow = format!("{}{:02}", &date[..8], day + 1);
+        crate::validation::parse_date_only(&tomorrow, "date").is_err()
+    }
+}
+
+#[derive(Serialize, Default)]
+pub(crate) struct Comparison {
+    pub(crate) entered: Vec<u64>,
+    pub(crate) left: Vec<u64>,
+    pub(crate) changed: Vec<Change>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Change {
+    pub(crate) id: u64,
+    pub(crate) before: String,
+    pub(crate) after: String,
+}
+
 /// A reusable bug query stored in the config file.
 #[derive(Debug, Clone, Deserialize, Default)]
 #[non_exhaustive]

@@ -13,6 +13,9 @@
 1	url	src/commands/config/import_bugzillarc.rs	explicit_section_url	parsed . host_str ()	bugzillarc specialized authority/userinfo grammar; profile aliases retain exact-string reuse
 1	url	src/commands/config/import_bugzillarc.rs	explicit_section_url	url :: Url :: parse (section)	bugzillarc specialized authority/userinfo grammar; profile aliases retain exact-string reuse
 1	url	src/commands/config/import_bugzillarc.rs	resolved_servers	url :: Url :: parse (& url)	bugzillarc parsing validates imported profile under specialized existing grammar
+1	url	src/commands/query/snapshot.rs	unsafe_source	url . fragment ()	ADR0280 snapshot export excludes fragments from saved source metadata
+1	url	src/commands/query/snapshot.rs	unsafe_source	url . query_pairs ()	ADR0280 snapshot export checks decoded parameter names for credential fields
+1	url	src/commands/query/snapshot.rs	unsafe_source	url :: Url :: parse (source)	ADR0280 snapshot export validates imported metadata independently of endpoint selection
 1	url	src/commands/runtime/input/url_parser.rs	parse_buglist_url	Url :: parse (& cleaned)	search importer retains CGI path validation and shell escape handling, not installation validation
 1	url	src/commands/runtime/input/url_parser.rs	parse_buglist_url	\"buglist.cgi\"	importer owns custom-search CGI path validation; preserves metadata and raw URL forwarding to existing CLI
 1	url	src/commands/runtime/input/url_parser.rs	parse_buglist_url	url . path ()	search importer retains CGI path validation and shell escape handling, not installation validation

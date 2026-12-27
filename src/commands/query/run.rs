@@ -1,11 +1,9 @@
-use crate::commands::runtime::invocation::context::InferredServer;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::search::execution::{
     FieldPreflight, SearchColumns, SearchExecutionPlan,
 };
 use crate::commands::runtime::search::fields::canonical_field_list;
 use crate::commands::runtime::search::policy::ensure_no_paging_with_count;
-use crate::config::Config;
 use crate::error::Result;
 use crate::output::writers::Writers;
 
@@ -39,18 +37,8 @@ pub(super) async fn handle(
     let last_change_time_override =
         crate::validation::parse_optional_date(changed_since.as_deref(), "--changed-since")?;
 
-    let config = Config::load_at(ctx.config_path_override())?;
-    let saved = config
-        .queries
-        .get(name.as_str())
-        .ok_or_else(|| crate::commands::runtime::saved::missing("query", name))?;
-
-    let run_ctx = ctx.with_server_selection(
-        saved.server.as_deref(),
-        InferredServer::SavedQuery(name.clone()),
-    );
-
-    let mut params = saved.to_search_params();
+    let (saved, run_ctx) = super::resolve(name, ctx)?;
+    let mut params = saved.into_search_params();
     let mut overrides = args.filter_overrides();
     overrides.limit = *limit;
     overrides.fields = fields.as_deref();

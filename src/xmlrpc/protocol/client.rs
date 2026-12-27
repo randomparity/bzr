@@ -83,7 +83,19 @@ impl XmlRpcClient {
         method: &str,
         params: BTreeMap<String, Value>,
     ) -> Result<Value> {
+        let search = method == "Bug.search";
+        let operation = if search {
+            "Bug.search"
+        } else {
+            "duplicate lookup"
+        };
         let resp = self.send_call(method, params, false).await?;
+        if search && !resp.status().is_success() {
+            return Err(BzrError::HttpStatus {
+                status: resp.status().as_u16(),
+                body: "unexpected status for XML-RPC Bug.search".into(),
+            });
+        }
         let body = crate::http::read_body_bytes_within(
             resp,
             &format!("XML-RPC {method}"),
@@ -91,13 +103,13 @@ impl XmlRpcClient {
         )
         .await?;
         let body_text = std::str::from_utf8(&body)
-            .map_err(|_| BzrError::XmlRpc("invalid UTF-8 in duplicate lookup response".into()))?;
+            .map_err(|_| BzrError::XmlRpc(format!("invalid UTF-8 in {operation} response")))?;
         tracing::trace!(body_len = body_text.len(), "XML-RPC response received");
         // Parser diagnostics may quote server fields. Decoded faults carry their
         // own error variants, so their codes and reasons pass through unchanged.
         parse_complete_response(body_text).map_err(|error| match error {
             BzrError::XmlRpc(_) => {
-                BzrError::XmlRpc("malformed XML-RPC duplicate lookup response".into())
+                BzrError::XmlRpc(format!("malformed XML-RPC {operation} response"))
             }
             other => other,
         })

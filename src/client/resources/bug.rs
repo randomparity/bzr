@@ -107,7 +107,7 @@ fn rest_search_query(search: &NormalizedBugSearch<'_>) -> Vec<(String, String)> 
 
 pub(crate) struct BugSearch<'a> {
     client: &'a BugzillaClient,
-    force_rest: bool,
+    mode: ApiMode,
     warning: Option<&'static str>,
 }
 
@@ -176,7 +176,11 @@ impl BugzillaClient {
         };
         BugSearch {
             client: self,
-            force_rest,
+            mode: if force_rest {
+                ApiMode::Rest
+            } else {
+                self.api_mode
+            },
             warning,
         }
     }
@@ -184,17 +188,6 @@ impl BugzillaClient {
     pub async fn search_bugs(&self, params: &SearchParams) -> Result<Vec<Bug>> {
         let mut search = self.begin_bug_search(params);
         search.execute(params).await
-    }
-
-    async fn search_bugs_configured(&self, search: &NormalizedBugSearch<'_>) -> Result<Vec<Bug>> {
-        match self.api_mode {
-            ApiMode::Rest => self.search_bugs_rest(search).await,
-            ApiMode::XmlRpc => self.xmlrpc_client().search_bugs(search).await,
-            ApiMode::Hybrid => {
-                self.search_bugs_hybrid(search, XMLRPC_FALLBACK_TIMEOUT)
-                    .await
-            }
-        }
     }
 
     /// Hybrid-mode search: try REST, fall back to XML-RPC only when the REST
@@ -240,38 +233,80 @@ impl BugzillaClient {
 }
 
 impl BugSearch<'_> {
-    pub(crate) async fn execute(&mut self, params: &SearchParams) -> Result<Vec<Bug>> {
-        let search = NormalizedBugSearch::new(params)?;
-        tracing::debug!(?params, %self.client.api_mode, "search parameters");
+    fn warn_once(&mut self) {
         if let Some(reason) = self.warning.take() {
             tracing::warn!(
                 "{reason}; ignoring configured {} mode",
                 self.client.api_mode
             );
         }
-        if self.force_rest {
-            self.client.search_bugs_rest(&search).await
-        } else {
-            self.client.search_bugs_configured(&search).await
+    }
+
+    pub(crate) async fn execute(&mut self, params: &SearchParams) -> Result<Vec<Bug>> {
+        let search = NormalizedBugSearch::new(params)?;
+        tracing::debug!(?params, %self.client.api_mode, "search parameters");
+        self.warn_once();
+        match self.mode {
+            ApiMode::Rest => self.client.search_bugs_rest(&search).await,
+            ApiMode::XmlRpc => self.client.xmlrpc_client().search_bugs(&search).await,
+            ApiMode::Hybrid => {
+                self.client
+                    .search_bugs_hybrid(&search, XMLRPC_FALLBACK_TIMEOUT)
+                    .await
+            }
         }
+    }
+
+    /// A Hybrid scan can switch source only before accepting its first page.
+    /// A later empty page on that same source proves the scan has ended.
+    pub(crate) async fn complete_page(&mut self, params: &SearchParams) -> Result<Vec<Bug>> {
+        let search = NormalizedBugSearch::new(params)?;
+        self.warn_once();
+        if self.mode == ApiMode::XmlRpc {
+            return self
+                .client
+                .xmlrpc_client()
+                .complete_search_page(&search)
+                .await;
+        }
+        let response = self.client.request_search_page(&search).await?;
+        let bugs = BugzillaClient::complete_search_response(response).await?;
+        if self.mode == ApiMode::Hybrid && bugs.is_empty() && search.has_structured_filters() {
+            self.mode = ApiMode::XmlRpc;
+            let fallback = self.client.xmlrpc_client().complete_search_page(&search);
+            return tokio::time::timeout(XMLRPC_FALLBACK_TIMEOUT, fallback)
+                .await
+                .map_err(|_| {
+                    BzrError::XmlRpc("Bug.search fallback timed out. Retry with --api rest.".into())
+                })?;
+        }
+        self.mode = ApiMode::Rest;
+        Ok(bugs)
     }
 }
 
 impl BugzillaClient {
     async fn search_bugs_rest(&self, search: &NormalizedBugSearch<'_>) -> Result<Vec<Bug>> {
+        let resp = self.request_search_page(search).await?;
+        let data: BugListResponse = self.parse_json(resp).await?;
+        Ok(data.bugs)
+    }
+
+    async fn request_search_page(
+        &self,
+        search: &NormalizedBugSearch<'_>,
+    ) -> Result<reqwest::Response> {
         let req = self.apply_auth(
             self.http
                 .get(self.url("bug"))
                 .query(&rest_search_query(search)),
         );
         let label = search.has_quicksearch().then_some("REST bug quicksearch");
-        let resp = if search.raw_params.is_empty() {
-            self.send_read_with_diagnostic_label(req, label).await?
+        if search.raw_params.is_empty() {
+            self.send_read_with_diagnostic_label(req, label).await
         } else {
-            self.send_with_diagnostic_label(req, label).await?
-        };
-        let data: BugListResponse = self.parse_json(resp).await?;
-        Ok(data.bugs)
+            self.send_with_diagnostic_label(req, label).await
+        }
     }
 
     /// Fetch a single bug by numeric ID or alias string.
