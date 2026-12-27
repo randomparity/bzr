@@ -5,7 +5,7 @@ use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::{FieldAction, ProjectionArgs};
 use crate::error::BzrError;
-use crate::test_helpers::setup_isolated_env;
+use crate::test_helpers::{json_context, setup_isolated_env};
 use crate::types::OutputFormat;
 
 fn list_with(name: &str, projection: ProjectionArgs) -> FieldAction {
@@ -55,13 +55,7 @@ async fn field_list_returns_values() {
         projection: ProjectionArgs::default(),
     };
     let mut __io_a1 = crate::test_helpers::CapturedIo::new();
-    let result = super::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut __io_a1.writers(),
-    )
-    .await;
+    let result = super::execute(&action, &json_context(&config_path), &mut __io_a1.writers()).await;
     let output = __io_a1.out_str().to_string();
     assert!(result.is_ok());
     let parsed = crate::test_helpers::json_envelope_data(&output);
@@ -137,13 +131,7 @@ async fn field_list_json_format_with_empty_values_emits_empty_array() {
         projection: ProjectionArgs::default(),
     };
     let mut __io_a4 = crate::test_helpers::CapturedIo::new();
-    let result = super::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut __io_a4.writers(),
-    )
-    .await;
+    let result = super::execute(&action, &json_context(&config_path), &mut __io_a4.writers()).await;
     let output = __io_a4.out_str().to_string();
     assert!(result.is_ok());
     assert!(
@@ -172,8 +160,7 @@ async fn field_list_http_500_returns_error() {
     };
     let result = super::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -196,13 +183,7 @@ async fn field_list_json_fields_projects_to_named_keys() {
         },
     );
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = super::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut io.writers(),
-    )
-    .await;
+    let result = super::execute(&action, &json_context(&config_path), &mut io.writers()).await;
     assert!(result.is_ok());
     let parsed = crate::test_helpers::json_envelope_data(io.out_str());
     assert_eq!(parsed[0]["name"], "NEW");
@@ -252,13 +233,7 @@ async fn field_list_json_unknown_field_exits_7() {
         },
     );
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = super::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut io.writers(),
-    )
-    .await;
+    let result = super::execute(&action, &json_context(&config_path), &mut io.writers()).await;
     assert_eq!(result.unwrap_err().exit_code(), 7);
     assert!(io.out_str().is_empty());
 }
@@ -310,13 +285,7 @@ async fn field_list_no_argument_lists_names() {
         projection: ProjectionArgs::default(),
     };
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = super::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut io.writers(),
-    )
-    .await;
+    let result = super::execute(&action, &json_context(&config_path), &mut io.writers()).await;
     assert!(result.is_ok(), "no-argument field list: {result:?}");
     let parsed = crate::test_helpers::json_envelope_data(io.out_str());
     let rows = parsed.as_array().unwrap();
@@ -348,13 +317,7 @@ async fn field_list_no_argument_rejects_unknown_projection() {
         },
     };
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = super::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut io.writers(),
-    )
-    .await;
+    let result = super::execute(&action, &json_context(&config_path), &mut io.writers()).await;
     // `sort_key` is a FieldValue key, not a FieldName key.
     let err = result.unwrap_err();
     assert_eq!(err.exit_code(), 7);

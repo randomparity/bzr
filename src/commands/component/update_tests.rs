@@ -2,6 +2,7 @@
 
 use super::{build_update_input, UpdateArgs};
 use crate::cli::ComponentAction;
+use crate::test_helpers::json_context;
 use crate::types::OutputFormat;
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -98,8 +99,7 @@ async fn component_update_rejects_login_tokens_before_xmlrpc_dispatch() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let error = crate::commands::component::execute(
         &action(),
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await
@@ -160,8 +160,7 @@ async fn component_update_uses_capability_gated_xmlrpc_dispatch() {
             &tmp,
             r#"{"product":"Widget","component":"Core","description":"updated","is_active":false}"#,
         ),
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await
@@ -435,8 +434,7 @@ async fn component_update_json_stock_capability_refuses_dispatch() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let error = crate::commands::component::execute(
         &json_action(&tmp, r#"{"product":"P","component":"C","is_active":false}"#),
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config)),
+        &json_context(&config),
         &mut io.writers(),
     )
     .await

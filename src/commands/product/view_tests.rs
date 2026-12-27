@@ -4,8 +4,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::{ProductAction, ProjectionArgs};
-use crate::test_helpers::setup_isolated_env;
-use crate::types::OutputFormat;
+use crate::test_helpers::{json_context, setup_isolated_env};
 
 async fn mount_one_product_detail(mock: &wiremock::MockServer) {
     Mock::given(method("GET"))
@@ -54,8 +53,7 @@ async fn product_view_returns_detail() {
     let mut __io_a2 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::product::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a2.writers(),
     )
     .await;
@@ -83,8 +81,7 @@ async fn product_view_http_500_returns_error() {
     };
     let result = crate::commands::product::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -106,13 +103,9 @@ async fn product_view_json_fields_projects_to_named_keys() {
         exclude_fields: None,
     });
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::product::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::product::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
     assert!(result.is_ok());
     let parsed = crate::test_helpers::json_envelope_data(io.out_str());
     assert_eq!(parsed["id"], 1);
@@ -128,13 +121,9 @@ async fn product_view_json_unknown_field_exits_7() {
         exclude_fields: None,
     });
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::product::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::product::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
     assert_eq!(result.unwrap_err().exit_code(), 7);
     assert!(io.out_str().is_empty());
 }

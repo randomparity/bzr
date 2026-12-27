@@ -4,8 +4,7 @@ use std::path::Path;
 
 use crate::cli::{TemplateAction, TemplateFields, TemplateUpdateArgs};
 use crate::config::Config;
-use crate::test_helpers::setup_isolated_env;
-use crate::types::OutputFormat;
+use crate::test_helpers::{json_context, setup_isolated_env};
 
 fn load_config(config_path: &Path) -> Config {
     Config::load_at(Some(config_path)).unwrap()
@@ -49,13 +48,9 @@ fn update_action(
 
 async fn run(action: &TemplateAction, config_path: &Path) -> crate::error::Result<String> {
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::template::execute(
-        action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.to_path_buf())),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::template::execute(action, &json_context(config_path), &mut io.writers())
+            .await;
     result.map(|()| io.out_str().to_string())
 }
 
