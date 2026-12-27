@@ -578,6 +578,22 @@ async fn xmlrpc_connect_failure_retries_writes_but_not_strict_calls() {
 }
 
 #[tokio::test]
+async fn ordinary_calls_still_replace_invalid_utf8() {
+    let mock = MockServer::start().await;
+    let body = b"<methodResponse><params><param><value><string>a\xffb</string></value>\
+        </param></params></methodResponse>";
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(body.to_vec()))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let client = XmlRpcClient::new(test_http_client(), &mock.uri(), None);
+    let result = client.call("Bug.get", BTreeMap::new()).await.unwrap();
+    assert_eq!(result.as_str(), Some("a\u{fffd}b"));
+}
+
+#[tokio::test]
 async fn recovery_response_xmlrpc_preserves_status_guidance_for_both_policies() {
     let mock = MockServer::start().await;
     Mock::given(method("POST"))
@@ -589,7 +605,7 @@ async fn recovery_response_xmlrpc_preserves_status_guidance_for_both_policies() 
     let client = XmlRpcClient::new(test_http_client(), &mock.uri(), None);
     for strict in [false, true] {
         let error = client
-            .call_with_status_policy("Bug.get", BTreeMap::new(), strict, super::parse_response)
+            .call_with_status_policy("Bug.get", BTreeMap::new(), strict)
             .await
             .unwrap_err();
         assert_eq!(error.exit_code(), 5);

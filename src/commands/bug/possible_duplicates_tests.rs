@@ -44,13 +44,13 @@ fn fault(code: i64) -> String {
     )
 }
 
-async fn mount(server: &MockServer, rpc: &str, status: u16, body: String) {
+async fn mount(server: &MockServer, rpc: &str, status: u16, body: impl Into<Vec<u8>>) {
     Mock::given(method("POST"))
         .and(path("/xmlrpc.cgi"))
         .and(body_string_contains(format!(
             "<methodName>{rpc}</methodName>"
         )))
-        .respond_with(ResponseTemplate::new(status).set_body_raw(body, "text/xml"))
+        .respond_with(ResponseTemplate::new(status).set_body_raw(body.into(), "text/xml"))
         .mount(server)
         .await;
 }
@@ -252,6 +252,48 @@ async fn malformed_replies_cannot_report_empty_or_partial_candidates() {
     }
 }
 
+fn damaged_summary() -> Vec<u8> {
+    let mut bytes = response(&row(10, "printer~jam", "")).into_bytes();
+    let marker = bytes.iter().position(|&b| b == b'~').unwrap();
+    bytes[marker] = 0xff;
+    bytes
+}
+
+#[tokio::test]
+async fn rejects_invalid_utf8_before_searching_by_id() {
+    let (server, _tmp, config) = setup_isolated_env().await;
+    mount(&server, "Bug.get", 200, damaged_summary()).await;
+    mount(&server, SEARCH, 200, response("")).await;
+    let (out, result) = lookup(&config, Json, ID).await;
+    assert_eq!(result.unwrap_err().exit_code(), 4);
+    assert!(out.is_empty());
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn rejects_invalid_utf8_in_candidates() {
+    let (server, _tmp, config) = setup_isolated_env().await;
+    mount(&server, SEARCH, 200, damaged_summary()).await;
+    let (out, result) = lookup(&config, Json, TEXT).await;
+    assert_eq!(result.unwrap_err().exit_code(), 4);
+    assert!(out.is_empty());
+}
+
+#[tokio::test]
+async fn accepts_an_encoded_replacement_character_on_both_reads() {
+    let (server, _tmp, config) = setup_isolated_env().await;
+    let text = "printer\u{fffd}jam";
+    mount(&server, "Bug.get", 200, response(&row(10, text, ""))).await;
+    mount(&server, SEARCH, 200, response(&row(11, text, ""))).await;
+    let (out, result) = lookup(&config, Json, ID).await;
+    result.unwrap();
+    assert_eq!(json_envelope_data(&out)[0]["summary"], text);
+    let requests = server.received_requests().await.unwrap();
+    assert!(std::str::from_utf8(&requests[1].body)
+        .unwrap()
+        .contains(text));
+}
+
 #[tokio::test]
 async fn source_failures_stop_before_search() {
     for (reply, code) in [
@@ -269,7 +311,11 @@ async fn source_failures_stop_before_search() {
         let (server, _tmp, config) = setup_isolated_env().await;
         mount(&server, "Bug.get", 200, reply).await;
         let (out, result) = lookup(&config, Json, ID).await;
-        assert_eq!(result.unwrap_err().exit_code(), code);
+        let error = result.unwrap_err();
+        assert_eq!(error.exit_code(), code);
+        if code == 15 {
+            assert_eq!(error.structured_detail()["capability"], "Bug.get");
+        }
         assert!(out.is_empty());
         assert_eq!(server.received_requests().await.unwrap().len(), 1);
     }
@@ -297,6 +343,7 @@ async fn unavailable_endpoint_and_method_distinct_from_server_errors() {
             assert!(error.to_string().contains("Fault reason"));
         }
         if code == 15 {
+            assert_eq!(detail["capability"], SEARCH);
             assert_eq!(detail["capability_status"], "absent");
             assert!(error.to_string().contains("XML-RPC"));
         } else if status == 200 {

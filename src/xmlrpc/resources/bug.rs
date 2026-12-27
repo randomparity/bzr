@@ -10,7 +10,7 @@ use crate::xmlrpc::resources::mappers::{
     EXPECTED_STRUCT_RESPONSE,
 };
 
-fn duplicate_error(mut error: BzrError) -> BzrError {
+fn duplicate_error(method: &'static str, mut error: BzrError) -> BzrError {
     if matches!(
         error.underlying(),
         BzrError::HttpStatus {
@@ -19,7 +19,7 @@ fn duplicate_error(mut error: BzrError) -> BzrError {
         } | BzrError::Api { code: -32601, .. }
     ) {
         *error.underlying_mut() = BzrError::UnsupportedServerCapability {
-            capability: "Bug.possible_duplicates".into(),
+            capability: method.into(),
             status: crate::error::CAPABILITY_ABSENT,
             operation: "bug possible-duplicates".into(),
             detail: format!(
@@ -75,13 +75,14 @@ fn duplicate_candidate(row: &Value) -> Result<DuplicateCandidate> {
 
 impl XmlRpcClient {
     pub(crate) async fn duplicate_summary(&self, id: u64) -> Result<String> {
+        const METHOD: &str = "Bug.get";
         let mut params = BTreeMap::new();
         params.insert("ids".into(), Value::Array(vec![xmlrpc_id(id, "bug ID")?]));
         add_field_lists(&mut params, Some("id,summary"), None);
         let response = self
-            .call_complete("Bug.get", params)
+            .call_complete(METHOD, params)
             .await
-            .map_err(duplicate_error)?;
+            .map_err(|error| duplicate_error(METHOD, error))?;
         match duplicate_rows(&response)? {
             [] => Err(BzrError::NotFound {
                 resource: "bug",
@@ -107,6 +108,7 @@ impl XmlRpcClient {
         summary: &str,
         product: Option<&str>,
     ) -> Result<Vec<DuplicateCandidate>> {
+        const METHOD: &str = "Bug.possible_duplicates";
         let mut params = BTreeMap::new();
         params.insert("summary".into(), Value::from(summary));
         // Bugzilla filters matching reports before following their duplicate links.
@@ -115,9 +117,9 @@ impl XmlRpcClient {
         }
         add_field_lists(&mut params, Some("id,summary,status,resolution"), None);
         let response = self
-            .call_complete("Bug.possible_duplicates", params)
+            .call_complete(METHOD, params)
             .await
-            .map_err(duplicate_error)?;
+            .map_err(|error| duplicate_error(METHOD, error))?;
         duplicate_rows(&response)?
             .iter()
             .map(duplicate_candidate)

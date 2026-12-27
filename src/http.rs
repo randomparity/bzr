@@ -62,10 +62,27 @@ pub(crate) async fn read_body_bounded(
 /// would give `text()` BOM stripping and `Content-Type` charset decoding that
 /// this does not have, silently changing every bounded read.
 pub(crate) async fn read_body_within(
-    mut response: reqwest::Response,
+    response: reqwest::Response,
     operation: &str,
     limit_bytes: u64,
 ) -> std::result::Result<String, BodyReadError> {
+    let body = read_body_bytes_within(response, operation, limit_bytes).await?;
+    // `from_utf8` reuses the buffer on the valid-UTF-8 path, where
+    // `Response::text()` pays a full copy. Invalid UTF-8 costs what `text()`
+    // costs — the failed `String` holds the buffer while the lossy decode
+    // builds up to three bytes per input byte — which is why ADR 0068 states
+    // the peak per path rather than as one multiple.
+    Ok(String::from_utf8(body)
+        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
+}
+
+/// Use the same byte limit for callers that must reject invalid UTF-8.
+pub(crate) async fn read_body_bytes_within(
+    mut response: reqwest::Response,
+    operation: &str,
+    limit_bytes: u64,
+) -> std::result::Result<Vec<u8>, BodyReadError> {
+    // The Vec is never pre-sized from Content-Length: the server writes it.
     let mut body: Vec<u8> = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(BodyReadError::Transport)? {
         // Sum in u64: `usize` addition could wrap on a 32-bit target.
@@ -77,14 +94,7 @@ pub(crate) async fn read_body_within(
         }
         body.extend_from_slice(&chunk);
     }
-    // `from_utf8` reuses the buffer on the valid-UTF-8 path, where
-    // `Response::text()` pays a full copy. Invalid UTF-8 costs what `text()`
-    // costs — the failed `String` holds the buffer while the lossy decode
-    // builds up to three bytes per input byte — which is why ADR 0068 states
-    // the peak per path rather than as one multiple.
-    // The Vec is never pre-sized from Content-Length: the server writes it.
-    Ok(String::from_utf8(body)
-        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
+    Ok(body)
 }
 
 /// Whether a status is a refusal every caller classifies rather than parses:

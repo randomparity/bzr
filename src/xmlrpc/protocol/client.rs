@@ -67,8 +67,7 @@ impl XmlRpcClient {
         method: &str,
         params: BTreeMap<String, Value>,
     ) -> Result<Value> {
-        self.call_with_status_policy(method, params, false, parse_response)
-            .await
+        self.call_with_status_policy(method, params, false).await
     }
 
     pub(crate) async fn call_strict(
@@ -76,8 +75,7 @@ impl XmlRpcClient {
         method: &str,
         params: BTreeMap<String, Value>,
     ) -> Result<Value> {
-        self.call_with_status_policy(method, params, true, parse_response)
-            .await
+        self.call_with_status_policy(method, params, true).await
     }
 
     pub(crate) async fn call_complete(
@@ -85,8 +83,17 @@ impl XmlRpcClient {
         method: &str,
         params: BTreeMap<String, Value>,
     ) -> Result<Value> {
-        self.call_with_status_policy(method, params, false, parse_complete_response)
-            .await
+        let resp = self.send_call(method, params, false).await?;
+        let body = crate::http::read_body_bytes_within(
+            resp,
+            &format!("XML-RPC {method}"),
+            crate::http::MAX_RESPONSE_BODY_BYTES,
+        )
+        .await?;
+        let body_text = std::str::from_utf8(&body)
+            .map_err(|_| BzrError::XmlRpc("invalid UTF-8 in duplicate lookup response".into()))?;
+        tracing::trace!(body_len = body_text.len(), "XML-RPC response received");
+        parse_complete_response(body_text)
     }
 
     async fn call_with_status_policy(
@@ -94,13 +101,12 @@ impl XmlRpcClient {
         method: &str,
         params: BTreeMap<String, Value>,
         require_success: bool,
-        parse: fn(&str) -> Result<Value>,
     ) -> Result<Value> {
         let resp = self.send_call(method, params, require_success).await?;
         let body_text = crate::http::read_body_bounded(resp, &format!("XML-RPC {method}")).await?;
         tracing::trace!(body_len = body_text.len(), "XML-RPC response received");
 
-        parse(&body_text)
+        parse_response(&body_text)
     }
     pub(crate) async fn send_call(
         &self,
