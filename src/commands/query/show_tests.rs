@@ -1,8 +1,7 @@
 #![expect(clippy::unwrap_used)]
 
 use crate::cli::{QueryAction, ShowArgs};
-use crate::test_helpers::setup_isolated_env;
-use crate::types::OutputFormat;
+use crate::test_helpers::{json_context, setup_isolated_env};
 
 #[tokio::test]
 async fn query_show_unknown_errors() {
@@ -14,8 +13,7 @@ async fn query_show_unknown_errors() {
             name: "missing".into(),
             projection: crate::cli::ProjectionArgs::default(),
         }),
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await

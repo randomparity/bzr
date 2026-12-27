@@ -1,43 +1,9 @@
 #![expect(clippy::unwrap_used)]
 
-use crate::cli::{BugActorFilterArgs, BugFilterArgs, QueryAction, SaveArgs};
-use crate::test_helpers::{load_config_at, setup_isolated_env};
+use crate::cli::QueryAction;
+use crate::commands::query::test_helpers::save_action;
+use crate::test_helpers::{json_context, load_config_at, setup_isolated_env};
 use crate::types::OutputFormat;
-
-fn save_action(name: &str) -> QueryAction {
-    QueryAction::Save(SaveArgs {
-        name: name.into(),
-        from_url: None,
-        search: None,
-        filters: BugFilterArgs {
-            product: vec!["Firefox".into()],
-            component: vec![],
-            status: vec!["NEW".into()],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
-        },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
-        limit: Some(25),
-        fields: None,
-        exclude_fields: None,
-        created_since: None,
-        changed_since: None,
-
-        sort_args: crate::cli::SortArgs::default(),
-    })
-}
 
 #[tokio::test]
 async fn query_list_emits_saved_query_names() {
@@ -48,8 +14,7 @@ async fn query_list_emits_saved_query_names() {
 
     let result = crate::commands::query::execute(
         &save_action("listed-query"),
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io2.writers(),
     )
     .await;
@@ -63,8 +28,7 @@ async fn query_list_emits_saved_query_names() {
         &QueryAction::List {
             projection: crate::cli::ProjectionArgs::default(),
         },
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io3.writers(),
     )
     .await;
@@ -87,8 +51,7 @@ async fn query_list_empty() {
     let mut __io_a6 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a6.writers(),
     )
     .await;
@@ -104,12 +67,7 @@ async fn query_list_table_sorts_entries_by_name() {
         let mut __io6 = crate::test_helpers::CapturedIo::new();
         let result = crate::commands::query::execute(
             &save_action(name),
-            &crate::commands::runtime::invocation::CommandContext::new(
-                None,
-                OutputFormat::Json,
-                None,
-            )
-            .with_config_path_override(Some(config_path.clone())),
+            &json_context(&config_path),
             &mut __io6.writers(),
         )
         .await;
