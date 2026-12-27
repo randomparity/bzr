@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/flag-request.json",
+  "title": "FlagRequest",
+  "description": "One visible pending flag in one direction, dated by the last flag change.",
+  "type": "object",
+  "properties": {
+    "flag": { "type": "string", "minLength": 1 },
+    "direction": { "type": "string", "enum": ["incoming", "outgoing"] },
+    "other_party": {
+      "type": ["string", "null"],
+      "description": "Setter for incoming, requestee for outgoing, null if untargeted."
+    },
+    "bug_id": { "type": "integer", "minimum": 1 },
+    "attachment_id": { "type": ["integer", "null"], "minimum": 1 },
+    "modification_date": { "type": "string", "format": "date-time" }
+  },
+  "required": ["flag", "direction", "other_party", "bug_id", "attachment_id", "modification_date"],
+  "additionalProperties": false
+}

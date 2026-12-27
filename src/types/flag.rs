@@ -111,3 +111,43 @@ impl Flag {
 #[cfg(test)]
 #[path = "flag_tests.rs"]
 mod tests;
+
+/// The queue needs evidence that tolerant bug and attachment views may omit.
+#[derive(Deserialize)]
+pub(crate) struct RequestBug {
+    pub id: u64,
+    pub flags: Vec<super::deserialization::JsonObject<RequestFlag>>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RequestAttachment {
+    pub id: u64,
+    pub bug_id: u64,
+    pub flags: Vec<super::deserialization::JsonObject<RequestFlag>>,
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+pub(crate) struct RequestFlag {
+    pub id: u64,
+    pub name: String,
+    pub status: FlagStatus,
+    pub setter: String,
+    #[serde(default, deserialize_with = "present_login")]
+    pub requestee: Option<String>,
+    pub modification_date: String,
+}
+
+// An untargeted request omits requestee. A present null cannot establish that.
+fn present_login<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
+}
+
+#[derive(Serialize)]
+pub(crate) struct FlagRequest {
+    pub flag: String,
+    pub direction: &'static str,
+    pub other_party: Option<String>,
+    pub bug_id: u64,
+    pub attachment_id: Option<u64>,
+    pub modification_date: String,
+}

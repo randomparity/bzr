@@ -69,7 +69,7 @@ in every API mode, including XML-RPC-only operations such as `bug tag` under
 `--api rest`. Every XML-RPC call is an HTTP POST, so replay safety follows the
 XML-RPC method name: the read methods listed above retry like REST GET, every
 other XML-RPC method retries only connect failures, and the strict lookups
-behind `bug adjacency` never retry. Resource-level Hybrid
+behind `bug adjacency` and `bug requests` never retry. Resource-level Hybrid
 fallbacks are decided independently of the retry budget, and a Hybrid read that
 falls back spends a budget on each protocol. The Hybrid structured-search
 fallback to XML-RPC stays inside its 8-second cap: retries that outrun it end
@@ -219,6 +219,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── search [<QUERY>] [--from-url <URL>] [--save-as [NAME]] [--limit <N>] [--offset <N>] [--paginate] [--count] [--fields <F>] [--exclude-fields <F>]
 │   │          [--saved-search <NAME>] [--sharer <ID>] [--sort <FIELD>] [--order asc|desc]
 │   ├── history <ID>... [--since <DATE>] [--field <NAME>...] [--permissive] [--fields <F>] [--exclude-fields <F>]
+│   ├── requests [--user <LOGIN>] [--direction incoming|outgoing|both]
 │   ├── possible-duplicates (--summary <TEXT> | --id <ID>) [--product <NAME>]
 │   ├── links <ID> [--recursive] [--depth <N>] [--relation <TYPE>] [--fields <F>] [--exclude-fields <F>]
 │   ├── adjacency <ID_OR_ALIAS>...
@@ -953,11 +954,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.22` envelope contains a closed result object:
+Under `--json`, the usual `4.0.23` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.22",
+  "schema_version": "4.0.23",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -1048,6 +1049,51 @@ tracker, or link exists:
 `add` and `update` previews also carry `status` and `description`. `--json`
 wraps the preview in the usual envelope; `--output ndjson` prints it as one
 bare line.
+
+### `bzr bug requests`
+
+List pending flag requests visible to the caller, including attachment flags on open
+or closed bugs. By default, show requests addressed to you. Choose `outgoing` for
+requests you made. Use `--user` with a full login to inspect another user's queue
+with your existing permissions. Logins match exactly, ignoring ASCII case.
+
+```bash
+bzr bug requests
+bzr bug requests --direction outgoing
+bzr --json bug requests --user alice@example.org --direction both
+bzr --output ndjson bug requests --direction both
+bzr schema flag-request
+```
+
+Each matching `?` contributes one row per selected direction. A self-request in
+`both` appears twice. Rows are sorted oldest first by `modification_date`, the
+last change to the flag in UTC. JSON puts the rows in `.data`. NDJSON writes a
+bare object per line. Each row includes that date and these fields.
+
+| Field | Meaning |
+|-------|---------|
+| `flag` | Flag name, without the pending marker |
+| `direction` | `incoming` or `outgoing` relative to the selected login |
+| `other_party` | Setter for incoming, requestee for outgoing, null if untargeted |
+| `bug_id` | Parent bug ID |
+| `attachment_id` | Attachment ID or null for a bug flag |
+
+The command uses REST even in XML-RPC mode. It verifies supplied credentials.
+Servers without native `whoami` require a configured email for `valid_login`.
+A public server allows `--user` without credentials when the necessary searches,
+metadata and full identities are visible. Anonymous reads refuse actors without domains,
+which can be masked email addresses. Sign in to query a server with short logins.
+
+Each direction pages through candidate bugs until an empty page, with a limit
+of 10,000 pages. The command then reads attachment metadata once per candidate.
+It checks individual flags and stops without printing a queue on failures, missing
+required data or conflicting observations. Hidden records can be omitted silently
+by the server. Changes during a scan can also go undetected.
+
+Connection setup can probe identity separately. After setup, the command makes
+one attempt per identity, search or attachment request, even with `--retry`.
+For eligible inline reads, a transient failure can still set `error.retryable`
+to true. In that case you can rerun the whole command.
 
 ### `bzr bug my`
 
@@ -3735,7 +3781,7 @@ bzr --output ndjson schema --commands       # one record per command
 `bug`, `bug-adjacency`, `comment`, `attachment`, `product`, `component`,
 `classification`, `user`, `group`, `skills-list`, `field-name`, `field-value`, `field-alias`,
 `whoami`, `config`, `template`, `template-list`, `query`, `query-list`, `bug-link`,
-`duplicate-candidate`,
+`duplicate-candidate`, `flag-request`,
 `server-info` (read shapes); `command-schemas` (the schemas of one command);
 `progress-event` (one JSON event on stderr); and the
 mutation/result envelopes `action-result`, `batch-result`,
@@ -3814,7 +3860,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.22",
+  "schema_version": "4.0.23",
   "data": <the command's payload>
 }
 ```
@@ -3832,7 +3878,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.22",
+  "schema_version": "4.0.23",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",
@@ -3971,7 +4017,8 @@ replaying. Writes, browser/file/save actions, startup errors and unproved workfl
 Named profiles conservatively remain false because they may run credential helpers or persist
 discovery. Eligible inline reads require an HTTP(S) `--server-url` without query/fragment or
 `--server-tls-pin-now`; ordinary base subpaths are supported. The read set is bug view (without
-`--web`), list, search (without `--save-as` or `--from-url`), my, history, links and adjacency;
+`--web`), list, search (without `--save-as` or `--from-url`), my, requests, history, links
+and adjacency;
 comment list/search-tags;
 attachment list/view; product/component list/view; user search; group view/list-users; field
 aliases/list; classification list/view; server info/capabilities; and whoami. All `bug search

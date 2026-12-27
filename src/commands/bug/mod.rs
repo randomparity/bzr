@@ -21,6 +21,7 @@ mod links;
 mod list;
 mod my;
 mod possible_duplicates;
+mod requests;
 mod search;
 mod tag;
 mod update;
@@ -55,6 +56,8 @@ pub(crate) fn capabilities(action: &BugAction) -> CommandCapabilities {
         | BugAction::Links(_)
         | BugAction::PossibleDuplicates(_) => CommandCapabilities::anonymous(),
         BugAction::My(_) => CommandCapabilities::authenticated("bug my"),
+        BugAction::Requests(args) if args.user.is_some() => CommandCapabilities::anonymous(),
+        BugAction::Requests(_) => CommandCapabilities::authenticated("bug requests"),
         BugAction::Create(_) => CommandCapabilities::BUG_CREATE,
         BugAction::Clone(_) => CommandCapabilities::BUG_CLONE,
         BugAction::Update(_) => CommandCapabilities::BUG_UPDATE,
@@ -128,6 +131,7 @@ pub(crate) async fn execute(
         BugAction::Adjacency(_) | BugAction::List(_) | BugAction::View(_) | BugAction::My(_) => {
             execute_connected_read(action, ctx, format, w).await
         }
+        BugAction::Requests(args) => requests::handle(args, ctx, w).await,
         BugAction::History(args) => history::handle(args, ctx, w).await,
         BugAction::PossibleDuplicates(args) => possible_duplicates::handle(args, ctx, w).await,
         BugAction::Links(args) => links::handle(args, ctx, w).await,
