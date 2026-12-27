@@ -188,8 +188,7 @@ assert_query_denial() {
   run_bzr_raw --output table "${args[@]}"
   assert_success && assert_stdout_contains '^  Bugzilla denied access to this bug\.$' || return 1
   run_bzr "${args[@]}"
-  assert_success && assert_json '.departures[0].id' "$_Q_LEFT" &&
-    assert_json '.departures | map(.outcome) == ["inaccessible"]' true
+  assert_success && assert_json ".departures == [{id:$_Q_LEFT,outcome:\"inaccessible\"}]" true
 }
 
 test_begin "credentialless-query-denial" "report a denial to an anonymous reader"
