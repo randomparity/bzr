@@ -122,7 +122,7 @@ if [[ -s $_Q_BASE ]]; then
     --op-sys Linux --platform PC --description d --summary "query new match")
   # The departure edit must be newer than the snapshot's one-second timestamp.
   sleep 1
-  run_bzr bug update "$_Q_LEFT" --whiteboard "outside"
+  run_bzr bug update "$_Q_LEFT" --whiteboard "café"
   if assert_success; then
     run_bzr comment add "$_Q_EDIT" --body "Only a comment"
     if assert_success && wait_for_changed "$_Q_EDIT" "$_Q_TIME"; then
@@ -151,7 +151,7 @@ assert_query_departure() {
     (.departures[0] | .id == $id and .outcome == "visible" and
       .current.product == "FuncTestProd" and (.current.status | length) > 0 and
       any(.history.recorded[]; (.who | length) > 0 and (.when | length) > 0 and
-        any(.changes[]; .removed == $marker and .added == "outside")))' "$BZR_STDOUT"; then
+        any(.changes[]; .removed == $marker and .added == "café")))' "$BZR_STDOUT"; then
     test_fail "expected the current bug and recorded whiteboard edit"
     return 1
   fi

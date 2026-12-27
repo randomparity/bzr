@@ -3521,7 +3521,9 @@ Each row contains `id` and an `outcome`.
 - `undetermined` means the current credential could not be verified, for example without a
   configured email. Check the account before drawing conclusions.
 - `failed` names the operation and error category. A history failure withholds
-  current details too, since access may have changed between reads.
+  current details too, since access may have changed between reads. In REST and
+  Hybrid, invalid UTF-8 anywhere in the history JSON, even in an unused alias,
+  yields `operation: "history"` and `error: "data_integrity"`.
 - `limited` marks each ID after the first 20. No lookup ran for it.
 
 Detail errors leave the completed comparison intact (exit 0). Check each outcome.
