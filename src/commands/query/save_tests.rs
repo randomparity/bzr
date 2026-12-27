@@ -1,149 +1,10 @@
 #![expect(clippy::unwrap_used)]
 
 use crate::cli::{BugActorFilterArgs, BugFilterArgs, QueryAction, SaveArgs, ShowArgs};
-use crate::test_helpers::{load_config_at, setup_isolated_env};
-use crate::types::OutputFormat;
-
-fn save_action(name: &str) -> QueryAction {
-    QueryAction::Save(SaveArgs {
-        name: name.into(),
-        from_url: None,
-        search: None,
-        filters: BugFilterArgs {
-            product: vec!["Firefox".into()],
-            component: vec![],
-            status: vec!["NEW".into()],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
-        },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
-        limit: Some(25),
-        fields: None,
-        exclude_fields: None,
-        created_since: None,
-        changed_since: None,
-
-        sort_args: crate::cli::SortArgs::default(),
-    })
-}
-
-/// Build a Save action for a single-product query with no status filters.
-fn product_save_action(name: &str, product: &str, limit: u32) -> QueryAction {
-    QueryAction::Save(SaveArgs {
-        name: name.into(),
-        from_url: None,
-        search: None,
-        filters: BugFilterArgs {
-            product: vec![product.into()],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
-        },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
-        limit: Some(limit),
-        fields: None,
-        exclude_fields: None,
-        created_since: None,
-        changed_since: None,
-
-        sort_args: crate::cli::SortArgs::default(),
-    })
-}
-
-fn empty_save_action(name: &str, search: Option<String>) -> QueryAction {
-    QueryAction::Save(SaveArgs {
-        name: name.into(),
-        from_url: None,
-        search,
-        filters: BugFilterArgs {
-            product: vec![],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
-        },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
-        limit: None,
-        fields: None,
-        exclude_fields: None,
-        created_since: None,
-        changed_since: None,
-
-        sort_args: crate::cli::SortArgs::default(),
-    })
-}
-
-fn url_save_action(name: &str, url: String) -> QueryAction {
-    QueryAction::Save(SaveArgs {
-        name: name.into(),
-        from_url: Some(url),
-        search: None,
-        filters: BugFilterArgs {
-            product: vec![],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
-        },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
-        limit: None,
-        fields: None,
-        exclude_fields: None,
-        created_since: None,
-        changed_since: None,
-
-        sort_args: crate::cli::SortArgs::default(),
-    })
-}
+use crate::commands::query::test_helpers::{
+    empty_save_action, product_save_action, save_action, url_save_action,
+};
+use crate::test_helpers::{json_context, load_config_at, setup_isolated_env};
 
 #[tokio::test]
 async fn query_save_and_show() {
@@ -153,8 +14,7 @@ async fn query_save_and_show() {
     let mut __io_a1 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a1.writers(),
     )
     .await;
@@ -168,8 +28,7 @@ async fn query_save_and_show() {
     let mut __io_a2 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a2.writers(),
     )
     .await;
@@ -197,15 +56,7 @@ async fn query_save_persists_every_field() {
             status: vec!["NEW".into()],
             priority: vec!["P1".into()],
             severity: vec!["major".into()],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
+            ..BugFilterArgs::default()
         },
         actor_filters: BugActorFilterArgs {
             assignee: vec!["dev@test.com".into()],
@@ -216,17 +67,12 @@ async fn query_save_persists_every_field() {
         exclude_fields: Some("comments".into()),
         created_since: None,
         changed_since: None,
-
         sort_args: crate::cli::SortArgs::default(),
     });
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::query::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::query::execute(&action, &json_context(&config_path), &mut __io.writers())
+            .await;
     let _ = __io.out_str().to_string();
     result.unwrap();
 
@@ -237,8 +83,7 @@ async fn query_save_persists_every_field() {
     let mut __io_a3 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a3.writers(),
     )
     .await;
@@ -265,8 +110,7 @@ async fn query_save_search_kind() {
     let mut __io_a4 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a4.writers(),
     )
     .await;
@@ -280,8 +124,7 @@ async fn query_save_search_kind() {
     let mut __io_a5 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a5.writers(),
     )
     .await;
@@ -300,8 +143,7 @@ async fn query_save_requires_filter() {
     let action = empty_save_action("empty", None);
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -323,37 +165,21 @@ async fn query_save_existing_entry_reports_updated() {
         search: None,
         filters: BugFilterArgs {
             product: vec!["Firefox".into()],
-            component: vec![],
             status: vec!["NEW".into()],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
+            ..BugFilterArgs::default()
         },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
+        actor_filters: BugActorFilterArgs::default(),
         limit: Some(10),
         fields: None,
         exclude_fields: None,
         created_since: None,
         changed_since: None,
-
         sort_args: crate::cli::SortArgs::default(),
     });
     let mut __io_a11 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &save_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a11.writers(),
     )
     .await;
@@ -364,39 +190,19 @@ async fn query_save_existing_entry_reports_updated() {
         name: "existing".into(),
         from_url: None,
         search: Some("updated".into()),
-        filters: BugFilterArgs {
-            product: vec![],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
-        },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
+        filters: BugFilterArgs::default(),
+        actor_filters: BugActorFilterArgs::default(),
         limit: Some(5),
         fields: None,
         exclude_fields: None,
         created_since: None,
         changed_since: None,
-
         sort_args: crate::cli::SortArgs::default(),
     });
     let mut __io4 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &update_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io4.writers(),
     )
     .await;
@@ -426,8 +232,7 @@ async fn query_save_from_url() {
     let mut __io_a17 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a17.writers(),
     )
     .await;
@@ -453,37 +258,20 @@ async fn query_save_rejects_malformed_created_since() {
         search: None,
         filters: BugFilterArgs {
             product: vec!["Firefox".into()],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
+            ..BugFilterArgs::default()
         },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
+        actor_filters: BugActorFilterArgs::default(),
         limit: None,
         fields: None,
         exclude_fields: None,
         created_since: Some("garbage".into()),
         changed_since: None,
-
         sort_args: crate::cli::SortArgs::default(),
     });
 
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -502,24 +290,9 @@ async fn query_save_stores_canonical_date_forms() {
         search: None,
         filters: BugFilterArgs {
             product: vec!["Firefox".into()],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
+            ..BugFilterArgs::default()
         },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
+        actor_filters: BugActorFilterArgs::default(),
         limit: None,
         fields: None,
         exclude_fields: None,
@@ -529,13 +302,9 @@ async fn query_save_stores_canonical_date_forms() {
         sort_args: crate::cli::SortArgs::default(),
     });
     let mut __io8 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::query::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut __io8.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::query::execute(&action, &json_context(&config_path), &mut __io8.writers())
+            .await;
     let _ = __io8.out_str().to_string();
     result.unwrap();
 
@@ -555,42 +324,19 @@ async fn query_save_accepts_date_only_query() {
         name: "date-only".into(),
         from_url: None,
         search: None,
-        filters: BugFilterArgs {
-            product: vec![],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
-        },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
+        filters: BugFilterArgs::default(),
+        actor_filters: BugActorFilterArgs::default(),
         limit: None,
         fields: None,
         exclude_fields: None,
         created_since: Some("2026-04-01".into()),
         changed_since: None,
-
         sort_args: crate::cli::SortArgs::default(),
     });
     let mut __io9 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::query::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut __io9.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::query::execute(&action, &json_context(&config_path), &mut __io9.writers())
+            .await;
     let _ = __io9.out_str().to_string();
     result.unwrap();
     let cfg = load_config_at(&config_path);
@@ -606,11 +352,6 @@ async fn query_save_persists_158_field_filters() {
         from_url: None,
         search: None,
         filters: BugFilterArgs {
-            product: vec![],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
             whiteboard: vec!["needs-review".into()],
             target_milestone: vec!["5.0".into()],
             version: vec!["9.4".into()],
@@ -619,25 +360,20 @@ async fn query_save_persists_158_field_filters() {
             resolution: vec!["FIXED".into()],
             qa_contact: vec!["qa@example.com".into()],
             url: vec!["github.com/foo".into()],
-            tag: vec![],
+            ..BugFilterArgs::default()
         },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
+        actor_filters: BugActorFilterArgs::default(),
         limit: None,
         fields: None,
         exclude_fields: None,
         created_since: None,
         changed_since: None,
-
         sort_args: crate::cli::SortArgs::default(),
     });
     let mut __io_a18 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a18.writers(),
     )
     .await;
@@ -669,38 +405,21 @@ async fn query_save_accepts_whiteboard_only_filter() {
         from_url: None,
         search: None,
         filters: BugFilterArgs {
-            product: vec![],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
             whiteboard: vec!["wip".into()],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
+            ..BugFilterArgs::default()
         },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
+        actor_filters: BugActorFilterArgs::default(),
         limit: None,
         fields: None,
         exclude_fields: None,
         created_since: None,
         changed_since: None,
-
         sort_args: crate::cli::SortArgs::default(),
     });
     let mut __io_a19 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a19.writers(),
     )
     .await;
@@ -721,8 +440,7 @@ async fn query_save_persists_explicit_sort() {
     }
     crate::commands::query::execute(
         &save,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut crate::test_helpers::CapturedIo::new().writers(),
     )
     .await

@@ -2,184 +2,25 @@
 
 use std::path::Path;
 
-use crate::cli::{
-    BugActorFilterArgs, BugFilterArgs, QueryAction, QueryUpdateArgs, SaveArgs, ShowArgs,
+use crate::cli::{BugActorFilterArgs, BugFilterArgs, QueryAction, QueryUpdateArgs, ShowArgs};
+use crate::commands::query::test_helpers::{
+    empty_save_action, product_save_action, save_action, url_save_action,
 };
-use crate::test_helpers::{load_config_at, setup_isolated_env};
+use crate::test_helpers::{json_context, load_config_at, setup_isolated_env};
 use crate::types::OutputFormat;
-
-fn save_action(name: &str) -> QueryAction {
-    QueryAction::Save(SaveArgs {
-        name: name.into(),
-        from_url: None,
-        search: None,
-        filters: BugFilterArgs {
-            product: vec!["Firefox".into()],
-            component: vec![],
-            status: vec!["NEW".into()],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
-        },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
-        limit: Some(25),
-        fields: None,
-        exclude_fields: None,
-        created_since: None,
-        changed_since: None,
-
-        sort_args: crate::cli::SortArgs::default(),
-    })
-}
-
-/// Build a Save action for a single-product query with no status filters.
-fn product_save_action(name: &str, product: &str, limit: u32) -> QueryAction {
-    QueryAction::Save(SaveArgs {
-        name: name.into(),
-        from_url: None,
-        search: None,
-        filters: BugFilterArgs {
-            product: vec![product.into()],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
-        },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
-        limit: Some(limit),
-        fields: None,
-        exclude_fields: None,
-        created_since: None,
-        changed_since: None,
-
-        sort_args: crate::cli::SortArgs::default(),
-    })
-}
-
-fn empty_save_action(name: &str, search: Option<String>) -> QueryAction {
-    QueryAction::Save(SaveArgs {
-        name: name.into(),
-        from_url: None,
-        search,
-        filters: BugFilterArgs {
-            product: vec![],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
-        },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
-        limit: None,
-        fields: None,
-        exclude_fields: None,
-        created_since: None,
-        changed_since: None,
-
-        sort_args: crate::cli::SortArgs::default(),
-    })
-}
-
-fn url_save_action(name: &str, url: String) -> QueryAction {
-    QueryAction::Save(SaveArgs {
-        name: name.into(),
-        from_url: Some(url),
-        search: None,
-        filters: BugFilterArgs {
-            product: vec![],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
-        },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
-        limit: None,
-        fields: None,
-        exclude_fields: None,
-        created_since: None,
-        changed_since: None,
-
-        sort_args: crate::cli::SortArgs::default(),
-    })
-}
 
 fn empty_update(name: &str) -> QueryAction {
     QueryAction::Update(QueryUpdateArgs {
         name: name.into(),
         from_url: None,
         search: None,
-        filters: BugFilterArgs {
-            product: vec![],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
-        },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
+        filters: BugFilterArgs::default(),
+        actor_filters: BugActorFilterArgs::default(),
         limit: None,
         fields: None,
         exclude_fields: None,
         created_since: None,
         changed_since: None,
-
         clear: vec![],
         sort_args: crate::cli::SortArgs::default(),
     })
@@ -187,13 +28,7 @@ fn empty_update(name: &str) -> QueryAction {
 
 async fn run_q(action: &QueryAction, config_path: &Path) -> crate::error::Result<()> {
     let mut io = crate::test_helpers::CapturedIo::new();
-    crate::commands::query::execute(
-        action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.to_path_buf())),
-        &mut io.writers(),
-    )
-    .await
+    crate::commands::query::execute(action, &json_context(config_path), &mut io.writers()).await
 }
 
 async fn run_action_output(
