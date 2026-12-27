@@ -183,6 +183,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../schemas/progress-event.json"),
     ),
     ("query", include_str!("../../schemas/query.json")),
+    (
+        "query-comparison",
+        include_str!("../../schemas/query-comparison.json"),
+    ),
     ("query-list", include_str!("../../schemas/query-list.json")),
     (
         "query-snapshot",

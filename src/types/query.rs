@@ -23,6 +23,20 @@ pub(crate) struct Observation {
     pub(crate) last_change_time: String,
 }
 
+#[derive(Serialize, Default)]
+pub(crate) struct Comparison {
+    pub(crate) entered: Vec<u64>,
+    pub(crate) left: Vec<u64>,
+    pub(crate) changed: Vec<Change>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Change {
+    pub(crate) id: u64,
+    pub(crate) before: String,
+    pub(crate) after: String,
+}
+
 /// A reusable bug query stored in the config file.
 #[derive(Debug, Clone, Deserialize, Default)]
 #[non_exhaustive]

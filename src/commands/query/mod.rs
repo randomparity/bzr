@@ -1,7 +1,7 @@
 //! Saved query management commands.
 //!
 //! Query operations (save/list/show/delete) are pure local file I/O.
-//! Running and capturing queries requires a network client.
+//! Running, capturing and comparing queries require a network client.
 
 use crate::cli::{DeleteArgs, QueryAction, ShowArgs};
 use crate::commands::runtime::invocation::CommandContext;
@@ -64,6 +64,7 @@ pub(crate) async fn execute(
             || write_query_saved(name, "Deleted", ctx.format(), w.out),
         ),
         QueryAction::Snapshot { name, file } => snapshot::capture(name, file, ctx, w).await,
+        QueryAction::Compare { name, file } => snapshot::compare(name, file, ctx, w).await,
         QueryAction::Run(args) => run::handle(args, ctx, w).await,
     }
 }

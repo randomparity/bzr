@@ -384,6 +384,15 @@ pub(crate) enum QueryAction {
         name: String,
         file: std::path::PathBuf,
     },
+
+    /// Compare every current match with an unchanged query snapshot file.
+    ///
+    /// Reports IDs that entered, left or changed last_change_time. Use the same
+    /// server, account and saved definition. See bzr schema query-comparison.
+    Compare {
+        name: String,
+        file: std::path::PathBuf,
+    },
 }
 
 #[cfg(test)]

@@ -83,16 +83,75 @@ if assert_success && assert_json '.action' "saved"; then
     run_bzr query run count-bugs --count
     if assert_success && assert_count 2; then test_pass; fi
 fi
+# Clamp the checkout's disposable server and verify the ordinary single-page
+# read really sees the cap before testing both complete scans.
+query_search_cap() {
+  with_runtime_environment "$(container_runtime)" exec -w /var/www/html/bugzilla \
+    "$(bugzilla_container_name)" perl -I. -MBugzilla -MBugzilla::Config -e '
+      print Bugzilla->params->{max_search_results};
+      if (@ARGV) {
+        Bugzilla->params->{max_search_results} = shift;
+        Bugzilla::Config::write_params();
+      }
+    ' "$@"
+}
+_Q_ORIGINAL_CAP=$(query_search_cap)
+[[ $_Q_ORIGINAL_CAP =~ ^[0-9]+$ ]]
+trap 'query_search_cap "$_Q_ORIGINAL_CAP" >/dev/null; phase_cleanup' EXIT
+query_search_cap 1 >/dev/null
+test_begin "query-snapshot-cap" "server returns only one row for a larger request"
+run_bzr query run count-bugs --limit 100
+if assert_success && assert_json_array_length '.' 1; then test_pass; fi
+
 _Q_BASE="$FUNC_CONFIG_DIR/baseline.json"
 _Q_PUBLIC="$FUNC_CONFIG_DIR/public.json"
 test_begin "query-snapshot" "snapshot reads beyond a saved limit"
-run_bzr query snapshot count-bugs "$_Q_BASE"
+run_bzr --api xmlrpc query snapshot count-bugs "$_Q_BASE"
 if assert_success && assert_count 2; then test_pass; fi
 
 test_begin "credentialless-query-snapshot" "public snapshot reads every visible match"
-run_bzr --server public query snapshot count-bugs "$_Q_PUBLIC"
+run_bzr --server public --api rest query snapshot count-bugs "$_Q_PUBLIC"
 if assert_success && assert_count 2; then test_pass; fi
-unset _Q_BASE _Q_PUBLIC
+
+test_begin "query-compare" "report exact arrivals, departures and a comment-only change"
+if [[ -s $_Q_BASE ]]; then
+  _Q_LEFT=$(jq -r '.bugs[0].id' "$_Q_BASE")
+  _Q_EDIT=$(jq -r '.bugs[1].id' "$_Q_BASE")
+  _Q_TIME=$(jq -r '.bugs[1].last_change_time' "$_Q_BASE")
+  _Q_NEW=$(make_bug --marker "$_QCOUNT_MARK" --product FuncTestProd --component Backend \
+    --op-sys Linux --platform PC --description d --summary "query new match")
+  run_bzr bug update "$_Q_LEFT" --whiteboard "outside"
+  if assert_success; then
+    # Bugzilla timestamps have one-second resolution.
+    sleep 1
+    run_bzr comment add "$_Q_EDIT" --body "Only a comment"
+    if assert_success && wait_for_changed "$_Q_EDIT" "$_Q_TIME"; then
+      _Q_AFTER=$(jq -r '.last_change_time' "$BZR_STDOUT")
+      run_bzr query compare count-bugs "$_Q_BASE"
+      if assert_success && assert_json ". == {entered:[$_Q_NEW],left:[$_Q_LEFT],
+          changed:[{id:$_Q_EDIT,before:\"$_Q_TIME\",after:\"$_Q_AFTER\"}]}" true; then test_pass; fi
+    else
+      test_fail "expected a new timestamp after the comment"
+    fi
+  fi
+else
+  test_fail "missing snapshot"
+fi
+
+test_begin "credentialless-query-compare" "public comparison sees all three groups"
+run_bzr --server public --api rest query compare count-bugs "$_Q_PUBLIC"
+if assert_success && assert_json '[.entered, .left, .changed] | map(length) == [1,1,1]' true; then
+  test_pass
+fi
+
+test_begin "query-compare-incomplete" "refuse an incomplete file with no comparison"
+write_json_fixture "$_Q_BASE.bad" '{"version":1,"complete":false}'
+run_bzr query compare count-bugs "$_Q_BASE.bad"
+if assert_exit_code 7 && assert_stdout_empty; then test_pass; fi
+
+query_search_cap "$_Q_ORIGINAL_CAP" >/dev/null
+trap phase_cleanup EXIT
+unset _Q_BASE _Q_PUBLIC _Q_ORIGINAL_CAP _Q_LEFT _Q_EDIT _Q_TIME _Q_AFTER _Q_NEW
 
 test_begin "query-run-truncation-metadata" "saved query exposes structured continuation"
 run_bzr query save count-bugs \

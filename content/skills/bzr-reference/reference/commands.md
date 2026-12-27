@@ -342,6 +342,9 @@ Operate on bugs.
 - `bzr query run my-open [--json]`
 - `bzr query snapshot my-open FILE [--json]` creates a new private `query-snapshot`
   file and prints the count. It reads all visible matches even with a saved limit.
+- `bzr query compare my-open FILE [--json]` reports `entered`, `left` and `changed`
+  (ID with before and after times) in `query-comparison`. Use the original server,
+  definition and account. A comparison leaves the file intact.
 - `bzr query delete <name>`
 - `bzr query list` / `bzr query show <name>`
   - `list` and `show` take `--fields`/`--exclude-fields`, with the same rule as `template`. They

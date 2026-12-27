@@ -285,6 +285,7 @@ const OUTPUTS: &[(&str, &str)] = &[
     ("query-list", "query list"),
     ("query", "query show q"),
     ("count-result", "query snapshot q {dir}/base.json"),
+    ("query-comparison", "query compare q {dir}/base.json"),
     ("bug", "query run q"),
     ("count-result", "query run q --count"),
     ("saved-result", "query delete q"),

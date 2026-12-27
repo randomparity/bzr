@@ -3422,6 +3422,30 @@ Raw filters and quicksearch use REST. Some servers ignore paging for quicksearch
 If pages repeat, use a structured query. Concurrent edits can shift rows between
 requests without detection.
 
+### `bzr query compare`
+
+```bash
+bzr query compare firefox-new monday.json --json
+```
+
+Compare the saved file with another complete scan. Keep the same server URL, name
+and exact saved definition. Even a limit-only edit invalidates the baseline. A file
+with the wrong version, a missing completion flag or fields, a count mismatch,
+invalid timestamps or IDs out of sequence is rejected before searching.
+Use a trusted original file. These checks cannot detect deliberate edits that
+preserve the format. The command leaves the file untouched.
+
+- `entered` lists IDs visible only now.
+- `left` lists IDs visible only in the file.
+- `changed` lists matches in both with unequal `last_change_time`, each with
+  `id`, `before` and `after`. Comments alone can change this time.
+
+Each group is in ascending ID order. Table output lists the differences or says
+`No changes.`. JSON places one `query-comparison` object in `.data`. NDJSON emits
+that object on one line. Empty groups are empty arrays. Compare with the same account.
+Visibility changes can look like membership changes. Edits within one second may be
+indistinguishable. The command does not explain why a bug left.
+
 ---
 
 ## `bzr skills` -- Bundled Agent Skills

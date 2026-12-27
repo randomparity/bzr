@@ -183,6 +183,22 @@ async fn query_snapshot_file_rejects_auth() {
         assert_eq!(error.exit_code(), 7, "{error}");
         assert!(!error.to_string().contains("secret"));
     }
+    save(&cfg, product());
+    let config = std::fs::read_to_string(&cfg).unwrap();
+    let file = tmp.path().join("base");
+    for suffix in ["?token=secret", "#secret"] {
+        std::fs::write(
+            &cfg,
+            config.replace(&mock.uri(), &format!("{}{suffix}", mock.uri())),
+        )
+        .unwrap();
+        let error = invoke(&cfg, &file, "snapshot", "rest", OutputFormat::Json)
+            .await
+            .unwrap_err();
+        assert_eq!(error.exit_code(), 7, "{error}");
+        assert!(!error.to_string().contains("secret"));
+        assert!(!file.exists());
+    }
     assert!(mock.received_requests().await.unwrap().is_empty());
 }
 
@@ -320,5 +336,151 @@ async fn query_snapshot_transport_keeps_rest() {
         .await
         .unwrap();
         assert_eq!(mock.received_requests().await.unwrap().len(), 2);
+    }
+}
+
+fn baseline(mock: &MockServer, bugs: &[Value]) -> Value {
+    json!({"version":1,"complete":true,"name":"q","server":mock.uri(),
+        "query":product(),"captured_at":10,"count":bugs.len(),"bugs":bugs})
+}
+
+#[tokio::test]
+async fn query_compare_results() {
+    let after = "2025-07-04T00:00:00Z";
+    let expected =
+        json!({"entered":[4],"left":[1],"changed":[{"id":2,"before":TIME,"after":after}]});
+    for format in [
+        OutputFormat::Json,
+        OutputFormat::Ndjson,
+        OutputFormat::Table,
+    ] {
+        let (mock, tmp, cfg) = setup_isolated_env().await;
+        save(&cfg, product());
+        let file = tmp.path().join("base");
+        let text = baseline(&mock, &[row(1), row(2), row(3)]).to_string();
+        std::fs::write(&file, &text).unwrap();
+        page(
+            &mock,
+            "0",
+            json!({"bugs":[{"id":2,"last_change_time":after}]}),
+        )
+        .await;
+        page(&mock, "1", json!({"bugs":[row(3),row(4)]})).await;
+        page(&mock, "3", json!({"bugs":[]})).await;
+        let out = invoke(&cfg, &file, "compare", "rest", format)
+            .await
+            .unwrap();
+        match format {
+            OutputFormat::Json => assert_eq!(json_envelope_data(&out), expected),
+            OutputFormat::Ndjson => {
+                assert_eq!(out.lines().count(), 1);
+                assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), expected);
+            }
+            OutputFormat::Table => assert_eq!(
+                out,
+                format!("Entered 4\nLeft 1\nChanged 2  {TIME} -> {after}\n")
+            ),
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    }
+}
+
+#[tokio::test]
+async fn query_compare_empty_and_unchanged() {
+    for bugs in [vec![], vec![row(5)]] {
+        let (mock, tmp, cfg) = setup_isolated_env().await;
+        save(&cfg, product());
+        let file = tmp.path().join("base");
+        std::fs::write(&file, baseline(&mock, &bugs).to_string()).unwrap();
+        page(&mock, "0", json!({"bugs":bugs})).await;
+        if !bugs.is_empty() {
+            page(&mock, "1", json!({"bugs":[]})).await;
+        }
+        let out = invoke(&cfg, &file, "compare", "rest", OutputFormat::Table)
+            .await
+            .unwrap();
+        assert_eq!(out, "No changes.\n");
+    }
+}
+
+#[tokio::test]
+async fn query_compare_rejects_incomplete_and_unrelated() {
+    let (mock, tmp, cfg) = setup_isolated_env().await;
+    save(&cfg, product());
+    let file = tmp.path().join("base");
+    let base = baseline(&mock, &[row(1)]);
+    let text = base.to_string();
+    let mut bad = vec![
+        text[..text.len() - 1].into(),
+        text.replace("\"id\":1", "\"id\":2,\"id\":1"),
+        text.replace("\"version\":1", "\"version\":0,\"version\":1"),
+        text.replace("\"product\":", "\"product\":[],\"product\":"),
+        json!([1, true, mock.uri(), "q", product(), 10, 1, [row(1)]]).to_string(),
+        baseline(&mock, &[json!([1, TIME])]).to_string(),
+        baseline(&mock, &[json!({"id":1})]).to_string(),
+        baseline(
+            &mock,
+            &[json!({"id":1,"last_change_time":"2026-02-29T01:02:03Z"})],
+        )
+        .to_string(),
+        baseline(&mock, &[json!({"id":1,"last_change_time":TIME,"extra":0})]).to_string(),
+        baseline(&mock, &[row(1), row(1)]).to_string(),
+        baseline(&mock, &[row(3), row(2)]).to_string(),
+        baseline(&mock, &[row(0)]).to_string(),
+    ];
+    for (key, val) in [
+        ("count", json!(0)),
+        ("complete", json!(false)),
+        ("version", json!(2)),
+        ("server", json!("https://wrong.example")),
+        ("name", json!("other")),
+        ("query", json!({"kind":"list","product":["P"],"limit":1})),
+        ("extra", json!(0)),
+    ] {
+        let mut edited = base.clone();
+        edited[key] = val;
+        bad.push(edited.to_string());
+    }
+    for key in base.as_object().unwrap().keys() {
+        let mut edited = base.clone();
+        edited.as_object_mut().unwrap().remove(key);
+        bad.push(edited.to_string());
+    }
+    for case in bad {
+        std::fs::write(&file, &case).unwrap();
+        let err = invoke(&cfg, &file, "compare", "rest", OutputFormat::Json)
+            .await
+            .unwrap_err();
+        assert_eq!(err.exit_code(), 7, "{case}: {err}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), case);
+    }
+    std::fs::File::create(&file)
+        .unwrap()
+        .set_len(128 * 1024 * 1024 + 1)
+        .unwrap();
+    for path in [&file, tmp.path()] {
+        let err = invoke(&cfg, path, "compare", "rest", OutputFormat::Table)
+            .await
+            .unwrap_err();
+        assert_eq!(err.exit_code(), 7, "{err}");
+    }
+    assert!(mock.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn query_compare_rejects_incomplete_live_response() {
+    for mode in ["rest", "xmlrpc"] {
+        let (mock, tmp, cfg) = setup_isolated_env().await;
+        save(&cfg, product());
+        let file = tmp.path().join("base");
+        std::fs::write(&file, baseline(&mock, &[row(1)]).to_string()).unwrap();
+        if mode == "rest" {
+            page(&mock, "0", json!({"bugs":[],"faults":[{}]})).await;
+        } else {
+            rpc(&mock, "0", xml("").replace("</methodResponse>", "")).await;
+        }
+        invoke(&cfg, &file, "compare", mode, OutputFormat::Json)
+            .await
+            .unwrap_err();
     }
 }

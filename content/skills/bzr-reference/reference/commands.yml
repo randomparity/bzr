@@ -14,7 +14,7 @@ server: info capabilities
 classification: list view
 component: list view create update
 template: save list show update delete
-query: save list show update delete run
+query: save list show update delete run snapshot compare
 completion:
 schema:
 skills: list install
