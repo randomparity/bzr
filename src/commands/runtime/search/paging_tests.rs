@@ -605,6 +605,19 @@ async fn fetch_all_pages_errors_when_safety_cap_reached_without_empty_page() {
             if msg.contains("--paginate") && msg.contains("safety cap")),
         "cap exhaustion should fail instead of returning incomplete results: {err:?}"
     );
+
+    let error = super::walk_pages(
+        &client,
+        &params_with_limit(2),
+        1,
+        super::Read::Snapshot,
+        |_, _| Ok(()),
+    )
+    .await
+    .unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("query scan stopped at the 1-page safety cap"));
 }
 
 #[tokio::test]

@@ -2,13 +2,34 @@ use std::collections::HashMap;
 use std::io::Write;
 
 use crate::types::output::OutputFormat;
-use crate::types::query::{QueryKind, SavedQuery};
+use crate::types::query::{Comparison, QueryKind, SavedQuery};
 use crate::validation::fields::FieldProjection;
 
 use crate::output::formatting::{
-    escape_terminal_controls, write_entries_projected, write_field, write_formatted_projected,
-    write_list_field, write_optional_field,
+    escape_terminal_controls, write_entries_projected, write_field, write_formatted,
+    write_formatted_projected, write_list_field, write_optional_field,
 };
+
+pub(crate) fn write_comparison(result: &Comparison, format: OutputFormat, out: &mut dyn Write) {
+    write_formatted(result, format, out, |result, out| {
+        if result.entered.is_empty() && result.left.is_empty() && result.changed.is_empty() {
+            let _ = writeln!(out, "No changes.");
+        }
+        for id in &result.entered {
+            let _ = writeln!(out, "Entered {id}");
+        }
+        for id in &result.left {
+            let _ = writeln!(out, "Left {id}");
+        }
+        for change in &result.changed {
+            let _ = writeln!(
+                out,
+                "Changed {}  {} -> {}",
+                change.id, change.before, change.after
+            );
+        }
+    });
+}
 
 fn kind_label(kind: QueryKind) -> &'static str {
     match kind {

@@ -177,11 +177,13 @@ pub(super) static COMMAND_SCHEMAS: LazyLock<Vec<CommandSchemas>> = LazyLock::new
         .input(&["product-update-input"])
         .dry_run(&["dry-run-result"]),
     command("product view", &["product"]),
+    command("query compare", &["query-comparison"]),
     command("query delete", &["saved-result"]),
     command("query list", &["query-list"]),
     command("query run", &["bug", "count-result"]).progress(),
     command("query save", &["saved-result"]),
     command("query show", &["query"]),
+    command("query snapshot", &["count-result"]),
     command("query update", &["saved-result"]),
     command("schema", &["command-schemas"]).note(
         "the list of schema names has no schema; a named schema prints as a JSON Schema document",

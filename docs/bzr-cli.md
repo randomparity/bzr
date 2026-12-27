@@ -815,6 +815,13 @@ prints the records with `comment_id: null` and warns on stderr. See
 Check a proposed report before filing, or look for candidates for an existing bug.
 This command only reads. It never creates a bug or changes relationships.
 
+For an active bug, the bundled `bzr-find-related` skill combines this lookup
+with `bug list --summary` across states and `bug links` for existing relationships.
+It separates active, closed and uncertain matches. You can leave the bugs
+unchanged, add a dependency in either direction or mark an active report as a
+duplicate. The skill asks you to confirm a single preview before using the
+guarded `bug update` or `bug dup` command.
+
 ```bash
 bzr bug possible-duplicates --summary "Printer stops after suspend"
 bzr --json bug possible-duplicates --summary "Printer stops" --product Core
@@ -944,11 +951,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.20` envelope contains a closed result object:
+Under `--json`, the usual `4.0.21` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.20",
+  "schema_version": "4.0.21",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -3391,6 +3398,54 @@ reset one). Manual filter updates retain raw URL parameters. If an imported quer
 has a colliding raw filter alias, persist its replacement by refreshing the
 corrected URL with `query update --from-url`.
 
+### `bzr query snapshot`
+
+```bash
+bzr query snapshot firefox-new monday.json
+```
+
+Write every visible match to a **new** private file. Choose a trusted directory and
+protect the file like your config. It contains the server base URL, name, full saved
+definition (including any imported URL), Unix completion time `captured_at`, `version: 1`,
+`complete: true`, `count` and `bugs`. Each bug has an ID and a UTC `last_change_time`
+to the second. Inspect the format with `bzr schema query-snapshot`. After publication
+the command prints the count (`count-result` under JSON or NDJSON). An existing path
+is never overwritten. The file size limit is 128 MiB.
+
+Server selection follows `query run`, including anonymous access. Remove credentials
+from imported URLs and use a server base without login, query or fragment. Keep sensitive
+text out of filters. The scan replaces limits, offsets, field selection and sort order.
+It requests 100 rows at a time in ID order, advances by the returned length even when
+the server caps results, and requires an empty page within 10,000 requests.
+Missing fields, invalid timestamps, repeated IDs or out-of-order pages fail the scan.
+Raw filters and quicksearch use REST. Some servers ignore paging for quicksearch.
+If pages repeat, use a structured query. Concurrent edits can shift rows between
+requests without detection.
+
+### `bzr query compare`
+
+```bash
+bzr query compare firefox-new monday.json --json
+```
+
+Compare the saved file with another complete scan. Keep the same server URL, name
+and exact saved definition. Even a limit-only edit invalidates the baseline. A file
+with the wrong version, a missing completion flag or fields, a count mismatch,
+invalid timestamps or IDs out of sequence is rejected before searching.
+Use a trusted original file. These checks cannot detect deliberate edits that
+preserve the format. The command leaves the file untouched.
+
+- `entered` lists IDs visible only now.
+- `left` lists IDs visible only in the file.
+- `changed` lists matches in both with unequal `last_change_time`, each with
+  `id`, `before` and `after`. Comments alone can change this time.
+
+Each group is in ascending ID order. Table output lists the differences or says
+`No changes.`. JSON places one `query-comparison` object in `.data`. NDJSON emits
+that object on one line. Empty groups are empty arrays. Compare with the same account.
+Visibility changes can look like membership changes. Edits within one second may be
+indistinguishable. The command does not explain why a bug left.
+
 ---
 
 ## `bzr skills` -- Bundled Agent Skills
@@ -3720,7 +3775,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.20",
+  "schema_version": "4.0.21",
   "data": <the command's payload>
 }
 ```
@@ -3738,7 +3793,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.20",
+  "schema_version": "4.0.21",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",
