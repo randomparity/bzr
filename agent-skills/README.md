@@ -20,6 +20,7 @@ A pinned or older standalone payload installs the skills it contains.
 | `bzr-reference` | Command surface, `--json`, auth, and safe command use |
 | `bzr-setup` | Configure a Bugzilla server and credentials |
 | `bzr-file-bug` | File a well-formed bug |
+| `bzr-find-related` | Find active and closed matches and confirm dependencies or duplicates |
 | `bzr-triage-bug` | Read before updating an existing bug |
 | `bzr-search-report` | Search and build a digest with `--json` and `jq` |
 | `bzr-bulk-triage` | Preview and update batches of bugs |

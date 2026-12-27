@@ -24,6 +24,7 @@ SKILLS_EXPECTED=(
   bzr-dependency-analysis
   bzr-dry-run-confirm
   bzr-file-bug
+  bzr-find-related
   bzr-project-manager-reporting
   bzr-reference
   bzr-release-readiness
@@ -293,6 +294,57 @@ if assert_success &&
 else
   [[ $FAIL_COUNT -gt 0 ]] || test_fail "nested bundled files were not installed"
 fi
+
+test_begin "skills-find-related-workflow" "discover and link reports with the installed skill"
+_sk_find_related() {
+  local layout active other closed stamp
+  local topic="relatedbridge$$x${RANDOM}"
+  local create=(--product FuncTestProd --component Backend --description related
+    --op-sys All --platform All --summary "$topic")
+  for layout in .agents .claude; do
+    cmp "$REPO_ROOT/content/skills/bzr-find-related/SKILL.md" \
+      "$SKILLS_PROJECT/$layout/skills/bzr-find-related/SKILL.md" || return 1
+  done
+  active=$(make_bug "${create[@]}")
+  other=$(make_bug "${create[@]}")
+  closed=$(make_bug "${create[@]}")
+  [[ $active && $other && $closed ]] || return 1
+
+  run_bzr --no-input bug view "$closed"
+  assert_success || return 1
+  stamp=$(jq -er '.last_change_time' "$BZR_STDOUT") || return 1
+  local duplicate=(bug dup "$closed" "$other" --expect-unchanged-since "$stamp")
+  run_bzr --no-input --dry-run "${duplicate[@]}"
+  assert_success && assert_json '.changes.dupe_of' "$other" || return 1
+  run_bzr --no-input "${duplicate[@]}"
+  assert_success || return 1
+
+  run_bzr --no-input --server public bug possible-duplicates --id "$active"
+  assert_success && assert_json "any(.[]; .id == $other)" true || return 1
+  run_bzr --no-input --server public bug list --summary="$topic" --limit 25 \
+    --fields id,summary,status,resolution,dupe_of
+  assert_success &&
+    assert_json "any(.[]; .id == $other and .resolution == \"\")" true &&
+    assert_json "any(.[]; .id == $closed and .dupe_of == $other
+      and .resolution == \"DUPLICATE\")" true || return 1
+
+  run_bzr --no-input bug view "$active"
+  assert_success || return 1
+  stamp=$(jq -er '.last_change_time' "$BZR_STDOUT") || return 1
+  local link=(bug update "$active" --depends-on-add "$other" --expect-unchanged-since "$stamp")
+  run_bzr --no-input --dry-run "${link[@]}"
+  assert_success && assert_json '.changes.depends_on.add[0]' "$other" || return 1
+  run_bzr --no-input "${link[@]}"
+  assert_success || return 1
+  run_bzr --no-input --server public bug links "$active"
+  assert_success && assert_json "any(.[]; .id == $other and .relation == \"depends_on\")" true
+}
+if _sk_find_related; then
+  test_pass
+else
+  test_fail "could not verify installed skill and related bug workflow"
+fi
+unset -f _sk_find_related
 
 test_begin "skills-install-omits-python-caches" "installed skills contain no Python caches"
 if _SKILL_CACHES=$(find "$SKILLS_PROJECT" \( -type d -name __pycache__ \) -o \
