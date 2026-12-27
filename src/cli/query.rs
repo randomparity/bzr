@@ -392,6 +392,12 @@ pub(crate) enum QueryAction {
     Compare {
         name: String,
         file: std::path::PathBuf,
+        /// Check current state and recorded changes for the first 20 departed IDs.
+        ///
+        /// Use a trusted file. Makes up to 40 extra requests and reports lookup
+        /// failures separately. History is unavailable in XML-RPC mode.
+        #[arg(long)]
+        explain_left: bool,
     },
 }
 

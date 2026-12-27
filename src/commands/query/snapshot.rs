@@ -194,6 +194,7 @@ fn too_large() -> BzrError {
 pub(super) async fn compare(
     name: &str,
     file: &Path,
+    explain_left: bool,
     ctx: &CommandContext,
     w: &mut Writers<'_>,
 ) -> Result<()> {
@@ -210,7 +211,10 @@ pub(super) async fn compare(
         ));
     }
     let current = scan(&client, &saved).await?;
-    let result = differences(snapshot.bugs, current);
+    let mut result = differences(&snapshot.bugs, current);
+    if explain_left {
+        super::departures::explain(&client, &mut result, &snapshot.bugs).await;
+    }
     write_comparison(&result, ctx.format(), w.out);
     Ok(())
 }
@@ -292,8 +296,8 @@ fn read_definition<'de, D: Deserializer<'de>>(
     d.deserialize_map(Definition)
 }
 
-fn differences(previous: Vec<Observation>, current: Vec<Observation>) -> Comparison {
-    let mut old = previous.into_iter().peekable();
+fn differences(previous: &[Observation], current: Vec<Observation>) -> Comparison {
+    let mut old = previous.iter().peekable();
     let mut result = Comparison::default();
     for bug in current {
         while let Some(row) = old.next_if(|row| row.id < bug.id) {
@@ -304,7 +308,7 @@ fn differences(previous: Vec<Observation>, current: Vec<Observation>) -> Compari
             Some(row) if row.last_change_time != bug.last_change_time => {
                 result.changed.push(Change {
                     id: bug.id,
-                    before: row.last_change_time,
+                    before: row.last_change_time.clone(),
                     after: bug.last_change_time,
                 });
             }

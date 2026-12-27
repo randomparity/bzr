@@ -52,6 +52,56 @@ pub(crate) struct Comparison {
     pub(crate) entered: Vec<u64>,
     pub(crate) left: Vec<u64>,
     pub(crate) changed: Vec<Change>,
+    #[serde(flatten)]
+    pub(crate) details: Option<DepartureDetails>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct DepartureDetails {
+    pub(crate) departures: Vec<Departure>,
+    pub(crate) departure_limit_reached: bool,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Departure {
+    pub(crate) id: u64,
+    #[serde(flatten)]
+    pub(crate) outcome: DepartureOutcome,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub(crate) enum DepartureOutcome {
+    Visible {
+        current: CurrentState,
+        history: DepartureHistory,
+    },
+    NotFound,
+    Inaccessible,
+    Undetermined {
+        error: &'static str,
+    },
+    Failed {
+        operation: &'static str,
+        error: &'static str,
+    },
+    Limited,
+}
+
+#[derive(Serialize)]
+pub(crate) struct CurrentState {
+    pub(crate) status: Option<String>,
+    pub(crate) resolution: Option<String>,
+    pub(crate) product: Option<String>,
+    pub(crate) version: Option<Vec<String>>,
+    pub(crate) target_milestone: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DepartureHistory {
+    Recorded(Vec<super::bug::HistoryEntry>),
+    Unsupported,
 }
 
 #[derive(Serialize)]

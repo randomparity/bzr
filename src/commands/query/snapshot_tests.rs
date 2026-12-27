@@ -531,3 +531,335 @@ async fn query_compare_rejects_incomplete_live_response() {
             .unwrap_err();
     }
 }
+
+async fn explain(
+    mock: &MockServer,
+    cfg: &Path,
+    rows: &[Value],
+    mode: &str,
+    format: OutputFormat,
+) -> Result<String, crate::error::DispatchError> {
+    save(cfg, product());
+    let file = cfg.with_extension("snapshot");
+    let text = baseline(mock, rows).to_string();
+    std::fs::write(&file, &text).unwrap();
+    let cli = crate::cli::Cli::try_parse_from([
+        "bzr",
+        "--config",
+        cfg.to_str().unwrap(),
+        "--api",
+        mode,
+        "--retry",
+        "2",
+        "query",
+        "compare",
+        "q",
+        file.to_str().unwrap(),
+        "--explain-left",
+    ]);
+    assert!(
+        cli.is_ok(),
+        "expected --explain-left: {:?}",
+        cli.as_ref().err()
+    );
+    let mut io = CapturedIo::new();
+    let result = crate::dispatch(&cli.unwrap(), format, &mut io.writers()).await;
+    assert_eq!(std::fs::read_to_string(file).unwrap(), text);
+    if result.is_err() {
+        assert!(io.out_str().is_empty());
+    }
+    result.map(|()| io.out_str().to_owned())
+}
+
+async fn state(mock: &MockServer, id: u64, response: ResponseTemplate) {
+    Mock::given(path("/rest/bug/"))
+        .and(query_param("ids", id.to_string()))
+        .respond_with(response)
+        .expect(1)
+        .mount(mock)
+        .await;
+}
+
+fn visible(id: u64) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({"bugs":[{
+        "id":id,"blocks":[],"depends_on":[],"summary":"omit me",
+        "status":"NEW","resolution":"","product":"P\u{1b}","version":"v",
+        "target_milestone":"Next"
+    }]}))
+}
+
+async fn history(mock: &MockServer, id: u64, since: &str, response: ResponseTemplate) {
+    Mock::given(path(format!("/rest/bug/{id}/history")))
+        .and(query_param("new_since", since))
+        .respond_with(response)
+        .expect(1)
+        .mount(mock)
+        .await;
+}
+
+#[tokio::test]
+async fn query_departure_uses_each_timestamp_and_escapes_only_table() {
+    let later = "2026-03-01T00:00:00Z";
+    let entry = |time: &str| {
+        json!({"who":"a\nb","when":time,"changes":[
+            {"field_name":"target_milestone","removed":"old","added":"Next\u{202e}","attachment_id":9}
+        ]})
+    };
+    for format in [
+        OutputFormat::Json,
+        OutputFormat::Ndjson,
+        OutputFormat::Table,
+    ] {
+        let (mock, _tmp, cfg) = setup_isolated_env().await;
+        page(&mock, "0", json!({"bugs":[row(4)]})).await;
+        page(&mock, "1", json!({"bugs":[]})).await;
+        for (id, time) in [(1, TIME), (3, later)] {
+            state(&mock, id, visible(id)).await;
+            let response =
+                json!({"bugs":[{"id":id,"alias":[],"history":[entry(TIME),entry(later)]}]});
+            history(
+                &mock,
+                id,
+                time,
+                ResponseTemplate::new(200).set_body_json(response),
+            )
+            .await;
+        }
+        let old = [row(1), json!({"id":3,"last_change_time":later})];
+        let out = explain(&mock, &cfg, &old, "hybrid", format).await.unwrap();
+        assert!(!out.contains("omit me"));
+        let data = match format {
+            OutputFormat::Json => json_envelope_data(&out),
+            OutputFormat::Ndjson => {
+                assert_eq!(out.lines().count(), 1);
+                serde_json::from_str(&out).unwrap()
+            }
+            OutputFormat::Table => {
+                for text in [
+                    "Left 1",
+                    "NEW",
+                    "Next",
+                    "target_milestone",
+                    "old",
+                    "a\\nb",
+                    "9",
+                    later,
+                    "unset or unavailable",
+                    "No recorded changes",
+                ] {
+                    assert!(out.contains(text), "{out}");
+                }
+                assert!(!out.contains(['\u{1b}', '\u{202e}']));
+                continue;
+            }
+        };
+        assert_eq!(data["entered"], json!([4]));
+        assert_eq!(data["left"], json!([1, 3]));
+        assert_eq!(data["departure_limit_reached"], false);
+        let first = &data["departures"][0];
+        assert_eq!(first["id"], 1);
+        assert_eq!(
+            first["current"],
+            json!({"status":"NEW","resolution":null,
+            "product":"P\u{1b}","version":["v"],"target_milestone":"Next"})
+        );
+        assert_eq!(first["history"]["recorded"], json!([entry(later)]));
+        assert_eq!(data["departures"][1]["history"]["recorded"], json!([]));
+    }
+}
+
+fn fault(code: u16) -> ResponseTemplate {
+    ResponseTemplate::new(404).set_body_json(json!({
+        "error":true,"code":code,"message":"private"
+    }))
+}
+
+#[tokio::test]
+async fn query_departure_denial_needs_current_proof() {
+    for (proof, outcome) in [
+        (json!({"result":true}), "inaccessible"),
+        (json!({"result":1}), "inaccessible"),
+        (json!([true]), "undetermined"),
+        (json!({"result":false}), "undetermined"),
+        (Value::Null, "inaccessible"),
+    ] {
+        let (mock, _tmp, cfg) = setup_isolated_env().await;
+        update_config_at(&cfg, |c| {
+            let s = c.servers.get_mut("test").unwrap();
+            if proof.is_null() {
+                s.api_key = None;
+            } else {
+                s.email = Some("a@example.invalid".into());
+            }
+            Ok(())
+        })
+        .unwrap();
+        page(&mock, "0", json!({"bugs":[]})).await;
+        state(&mock, 1, fault(102)).await;
+        if !proof.is_null() {
+            Mock::given(path("/rest/valid_login"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(&proof))
+                .expect(1)
+                .mount(&mock)
+                .await;
+        }
+        let out = explain(&mock, &cfg, &[row(1)], "rest", OutputFormat::Json)
+            .await
+            .unwrap();
+        let data = json_envelope_data(&out);
+        assert_eq!(data["departures"][0]["outcome"], outcome, "{out}");
+        assert!(!out.contains("private"));
+        assert_eq!(
+            mock.received_requests().await.unwrap().len(),
+            if proof.is_null() { 2 } else { 3 }
+        );
+    }
+}
+
+#[tokio::test]
+async fn query_departure_limits_calls_including_failures() {
+    for count in [0_u64, 19, 20, 21] {
+        let (mock, _tmp, cfg) = setup_isolated_env().await;
+        page(&mock, "0", json!({"bugs":[]})).await;
+        for id in 1..=count.min(20) {
+            state(&mock, id, visible(id)).await;
+            history(
+                &mock,
+                id,
+                TIME,
+                ResponseTemplate::new(503).set_body_string("private"),
+            )
+            .await;
+        }
+        let old: Vec<_> = (1..=count).map(row).collect();
+        let out = explain(&mock, &cfg, &old, "rest", OutputFormat::Json)
+            .await
+            .unwrap();
+        let data = json_envelope_data(&out);
+        assert_eq!(data["departure_limit_reached"], count >= 20);
+        let details = data["departures"].as_array().unwrap();
+        assert_eq!(details.len(), old.len());
+        for (i, detail) in details.iter().enumerate() {
+            assert_eq!(detail["id"], i + 1);
+            assert_eq!(
+                detail["outcome"],
+                if i >= 20 { "limited" } else { "failed" }
+            );
+        }
+        assert!(!out.contains("private"));
+        assert!(!out.contains("current"));
+        assert_eq!(
+            mock.received_requests().await.unwrap().len(),
+            1 + 2 * old.len().min(20)
+        );
+    }
+}
+
+#[tokio::test]
+async fn query_departure_mixed_failures_never_become_empty_history() {
+    let (mock, _tmp, cfg) = setup_isolated_env().await;
+    page(&mock, "0", json!({"bugs":[]})).await;
+    state(&mock, 1, fault(101)).await;
+    state(&mock, 2, fault(102)).await;
+    state(&mock, 3, visible(9)).await;
+    state(&mock, 4, ResponseTemplate::new(503)).await;
+    let replies = [
+        json!({"bugs":[]}),
+        json!({"bugs":[{"id":42,"history":[]}]}),
+        json!({"bugs":[{"id":7,"history":[]},{"id":8,"history":[]}]}),
+        json!({"bugs":[{"id":8,"history":[]}],"error":true,"message":"private"}),
+        json!({"bugs":[{"id":9,"history":[{"who":"a","when":"bad","changes":[]}]}]}),
+        json!({"bugs":[{"id":10,"history":[["a",TIME,[]]]}]}),
+        json!({"bugs":[{"id":11,"history":[]}],"faults":[{}]}),
+        json!({"bugs":[{"id":12}]}),
+    ];
+    for (id, reply) in (5..).zip(replies) {
+        state(&mock, id, visible(id)).await;
+        history(
+            &mock,
+            id,
+            TIME,
+            ResponseTemplate::new(200).set_body_json(reply),
+        )
+        .await;
+    }
+    state(&mock, 13, visible(13)).await;
+    history(
+        &mock,
+        13,
+        TIME,
+        ResponseTemplate::new(302).insert_header("Location", "/private"),
+    )
+    .await;
+    state(&mock, 14, visible(14)).await;
+    history(
+        &mock,
+        14,
+        TIME,
+        ResponseTemplate::new(200).set_body_json(json!({"bugs":[{"id":14,"history":[]}]})),
+    )
+    .await;
+    let old: Vec<_> = (1..=14).chain([u64::MAX]).map(row).collect();
+    let out = explain(&mock, &cfg, &old, "rest", OutputFormat::Json)
+        .await
+        .unwrap();
+    let data = json_envelope_data(&out);
+    let rows = data["departures"].as_array().unwrap();
+    assert_eq!(rows[0]["outcome"], "not_found");
+    assert_eq!(rows[1]["outcome"], "undetermined");
+    for row in &rows[2..13] {
+        assert_eq!(row["outcome"], "failed");
+        assert!(row.get("current").is_none());
+    }
+    assert_eq!(rows[13]["history"]["recorded"], json!([]));
+    assert_eq!(rows[14]["outcome"], "failed");
+    assert!(!out.contains("private"));
+    assert_eq!(mock.received_requests().await.unwrap().len(), 25);
+}
+
+#[tokio::test]
+async fn query_departure_xmlrpc_shows_unsupported_history() {
+    let (mock, _tmp, cfg) = setup_isolated_env().await;
+    rpc(&mock, "0", xml("")).await;
+    let row_xml = "<value><struct>
+        <member><name>id</name><value><int>1</int></value></member>
+        <member><name>status</name><value><string>NEW</string></value></member>
+        <member><name>blocks</name><value><array><data/></array></value></member>
+        <member><name>depends_on</name><value><array><data/></array></value></member>
+        </struct></value>";
+    Mock::given(path("/xmlrpc.cgi"))
+        .and(body_string_contains("Bug.get"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(xml(row_xml)))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let out = explain(&mock, &cfg, &[row(1)], "xmlrpc", OutputFormat::Json)
+        .await
+        .unwrap();
+    let data = json_envelope_data(&out);
+    assert_eq!(data["departures"][0]["history"], "unsupported", "{out}");
+    assert_eq!(data["departures"][0]["current"]["status"], "NEW");
+    assert_eq!(mock.received_requests().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn query_departure_only_after_complete_scan_and_opt_in() {
+    for explain_left in [false, true] {
+        let (mock, tmp, cfg) = setup_isolated_env().await;
+        if explain_left {
+            page(&mock, "0", json!({"bugs":[{}]})).await;
+            explain(&mock, &cfg, &[row(1)], "rest", OutputFormat::Json)
+                .await
+                .unwrap_err();
+        } else {
+            page(&mock, "0", json!({"bugs":[]})).await;
+            save(&cfg, product());
+            let file = tmp.path().join("old");
+            std::fs::write(&file, baseline(&mock, &[row(1)]).to_string()).unwrap();
+            invoke(&cfg, &file, "compare", "rest", OutputFormat::Json)
+                .await
+                .unwrap();
+        }
+        assert_eq!(mock.received_requests().await.unwrap().len(), 1);
+    }
+}
