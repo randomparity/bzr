@@ -15,6 +15,14 @@ pub enum QueryKind {
     Url,
 }
 
+/// One match from a complete saved-query scan.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Observation {
+    pub(crate) id: u64,
+    pub(crate) last_change_time: String,
+}
+
 /// A reusable bug query stored in the config file.
 #[derive(Debug, Clone, Deserialize, Default)]
 #[non_exhaustive]

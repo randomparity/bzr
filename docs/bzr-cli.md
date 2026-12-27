@@ -951,11 +951,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.20` envelope contains a closed result object:
+Under `--json`, the usual `4.0.21` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.20",
+  "schema_version": "4.0.21",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -3398,6 +3398,30 @@ reset one). Manual filter updates retain raw URL parameters. If an imported quer
 has a colliding raw filter alias, persist its replacement by refreshing the
 corrected URL with `query update --from-url`.
 
+### `bzr query snapshot`
+
+```bash
+bzr query snapshot firefox-new monday.json
+```
+
+Write every visible match to a **new** private file. Choose a trusted directory and
+protect the file like your config. It contains the server base URL, name, full saved
+definition (including any imported URL), Unix completion time `captured_at`, `version: 1`,
+`complete: true`, `count` and `bugs`. Each bug has an ID and a UTC `last_change_time`
+to the second. Inspect the format with `bzr schema query-snapshot`. After publication
+the command prints the count (`count-result` under JSON or NDJSON). An existing path
+is never overwritten. The file size limit is 128 MiB.
+
+Server selection follows `query run`, including anonymous access. Remove credentials
+from imported URLs and use a server base without login, query or fragment. Keep sensitive
+text out of filters. The scan replaces limits, offsets, field selection and sort order.
+It requests 100 rows at a time in ID order, advances by the returned length even when
+the server caps results, and requires an empty page within 10,000 requests.
+Missing fields, invalid timestamps, repeated IDs or out-of-order pages fail the scan.
+Raw filters and quicksearch use REST. Some servers ignore paging for quicksearch.
+If pages repeat, use a structured query. Concurrent edits can shift rows between
+requests without detection.
+
 ---
 
 ## `bzr skills` -- Bundled Agent Skills
@@ -3727,7 +3751,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.20",
+  "schema_version": "4.0.21",
   "data": <the command's payload>
 }
 ```
@@ -3745,7 +3769,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.20",
+  "schema_version": "4.0.21",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",

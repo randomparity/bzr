@@ -1,7 +1,7 @@
 //! Saved query management commands.
 //!
 //! Query operations (save/list/show/delete) are pure local file I/O.
-//! Only `run` requires a network client.
+//! Running and capturing queries requires a network client.
 
 use crate::cli::{DeleteArgs, QueryAction, ShowArgs};
 use crate::commands::runtime::invocation::CommandContext;
@@ -15,6 +15,7 @@ use crate::validation::fields::projection_for;
 
 mod run;
 mod save;
+mod snapshot;
 mod update;
 
 pub(crate) async fn execute(
@@ -62,8 +63,24 @@ pub(crate) async fn execute(
             |config| &mut config.queries,
             || write_query_saved(name, "Deleted", ctx.format(), w.out),
         ),
+        QueryAction::Snapshot { name, file } => snapshot::capture(name, file, ctx, w).await,
         QueryAction::Run(args) => run::handle(args, ctx, w).await,
     }
+}
+
+fn resolve(name: &str, ctx: &CommandContext) -> Result<(SavedQuery, CommandContext)> {
+    use crate::commands::runtime::invocation::context::InferredServer;
+
+    let mut config = Config::load_at(ctx.config_path_override())?;
+    let query = config
+        .queries
+        .remove(name)
+        .ok_or_else(|| saved::missing("query", name))?;
+    let selected = ctx.with_server_selection(
+        query.server.as_deref(),
+        InferredServer::SavedQuery(name.to_owned()),
+    );
+    Ok((query, selected))
 }
 
 /// The `order` clause to persist for a saved query: `Some` only when `--sort`
@@ -125,3 +142,6 @@ mod show_tests;
 
 #[cfg(test)]
 mod test_helpers;
+
+#[cfg(test)]
+mod snapshot_tests;

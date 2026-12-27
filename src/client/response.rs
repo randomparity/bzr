@@ -9,6 +9,7 @@ use crate::types::bug::deserialize_optional_string_list;
 use crate::types::{BugAdjacencyBug, BugAdjacencyError};
 
 use super::BugzillaClient;
+use crate::types::deserialization::JsonObject;
 
 #[derive(Deserialize)]
 struct ErrorResponse {
@@ -23,32 +24,6 @@ struct ErrorResponse {
 impl ErrorResponse {
     fn classified_code(&self) -> Option<i64> {
         (self.error && self.code != default_error_code()).then_some(self.code)
-    }
-}
-
-/// Require a JSON object while letting the derived reader check its original map entries.
-struct JsonObject<T>(T);
-
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for JsonObject<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        struct ObjectVisitor<T>(std::marker::PhantomData<T>);
-
-        impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for ObjectVisitor<T> {
-            type Value = JsonObject<T>;
-
-            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                formatter.write_str("a JSON object")
-            }
-
-            fn visit_map<M: serde::de::MapAccess<'de>>(
-                self,
-                map: M,
-            ) -> std::result::Result<Self::Value, M::Error> {
-                T::deserialize(serde::de::value::MapAccessDeserializer::new(map)).map(JsonObject)
-            }
-        }
-
-        deserializer.deserialize_map(ObjectVisitor(std::marker::PhantomData))
     }
 }
 
@@ -318,6 +293,46 @@ impl BugzillaClient {
         }
         Self::parse_body_to_value(&body, &safe_url)?;
         Ok(())
+    }
+
+    /// A missing page, a mixed failure and a successful empty page have distinct meanings.
+    pub(super) async fn complete_search_response(
+        resp: reqwest::Response,
+    ) -> Result<Vec<crate::types::Bug>> {
+        #[derive(Deserialize)]
+        struct Page {
+            bugs: Vec<JsonObject<crate::types::Bug>>,
+            #[serde(default)]
+            faults: Vec<serde::de::IgnoredAny>,
+        }
+
+        let status = resp.status();
+        let body = crate::http::read_body_bytes_within(
+            resp,
+            "Bug.search",
+            crate::http::MAX_RESPONSE_BODY_BYTES,
+        )
+        .await?;
+        if !status.is_success() {
+            return Err(BzrError::HttpStatus {
+                status: status.as_u16(),
+                body: crate::http::bounded_response_preview(&String::from_utf8_lossy(&body)),
+            });
+        }
+        let invalid = |_| BzrError::DataIntegrity("invalid Bug.search response".into());
+        let JsonObject(error): JsonObject<ErrorResponse> =
+            serde_json::from_slice(&body).map_err(invalid)?;
+        if error.error {
+            return Err(BzrError::Api {
+                code: error.code,
+                message: error.message.unwrap_or_else(|| "Bug.search failed".into()),
+            });
+        }
+        let JsonObject(page): JsonObject<Page> = serde_json::from_slice(&body).map_err(invalid)?;
+        if !page.faults.is_empty() {
+            return Err(BzrError::DataIntegrity("Bug.search returned faults".into()));
+        }
+        Ok(page.bugs.into_iter().map(|row| row.0).collect())
     }
 
     pub(super) async fn parse_json<T: serde::de::DeserializeOwned>(

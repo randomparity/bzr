@@ -185,6 +185,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
     ("query", include_str!("../../schemas/query.json")),
     ("query-list", include_str!("../../schemas/query-list.json")),
     (
+        "query-snapshot",
+        include_str!("../../schemas/query-snapshot.json"),
+    ),
+    (
         "saved-result",
         include_str!("../../schemas/saved-result.json"),
     ),

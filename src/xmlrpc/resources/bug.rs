@@ -30,7 +30,7 @@ fn duplicate_error(method: &'static str, mut error: BzrError) -> BzrError {
     error
 }
 
-fn duplicate_rows(response: &Value) -> Result<&[Value]> {
+fn complete_rows<'a>(response: &'a Value, operation: &str) -> Result<&'a [Value]> {
     let fields = response
         .as_struct()
         .ok_or_else(|| BzrError::XmlRpc(EXPECTED_STRUCT_RESPONSE.into()))?;
@@ -39,14 +39,14 @@ fn duplicate_rows(response: &Value) -> Result<&[Value]> {
             .get("faults")
             .is_some_and(|v| !matches!(v.as_array(), Some([])))
     {
-        return Err(BzrError::XmlRpc(
-            "duplicate lookup returned errors alongside data".into(),
-        ));
+        return Err(BzrError::XmlRpc(format!(
+            "{operation} returned errors alongside data"
+        )));
     }
     fields
         .get("bugs")
         .and_then(Value::as_array)
-        .ok_or_else(|| BzrError::XmlRpc("duplicate lookup requires a bugs array".into()))
+        .ok_or_else(|| BzrError::XmlRpc(format!("{operation} requires a bugs array")))
 }
 
 fn duplicate_record(row: &Value) -> Result<&BTreeMap<String, Value>> {
@@ -83,7 +83,7 @@ impl XmlRpcClient {
             .call_complete(METHOD, params)
             .await
             .map_err(|error| duplicate_error(METHOD, error))?;
-        match duplicate_rows(&response)? {
+        match complete_rows(&response, "duplicate lookup")? {
             [] => Err(BzrError::NotFound {
                 resource: "bug",
                 id: id.to_string(),
@@ -120,7 +120,7 @@ impl XmlRpcClient {
             .call_complete(METHOD, params)
             .await
             .map_err(|error| duplicate_error(METHOD, error))?;
-        duplicate_rows(&response)?
+        complete_rows(&response, "duplicate lookup")?
             .iter()
             .map(duplicate_candidate)
             .collect()
@@ -211,6 +211,26 @@ impl XmlRpcClient {
     }
 
     pub async fn search_bugs(&self, search: &NormalizedBugSearch<'_>) -> Result<Vec<Bug>> {
+        let result = self
+            .call("Bug.search", Self::search_params(search)?)
+            .await?;
+        extract_bugs(&result)
+    }
+
+    pub(crate) async fn complete_search_page(
+        &self,
+        search: &NormalizedBugSearch<'_>,
+    ) -> Result<Vec<Bug>> {
+        let result = self
+            .call_complete("Bug.search", Self::search_params(search)?)
+            .await?;
+        complete_rows(&result, "Bug.search")?
+            .iter()
+            .map(value_to_bug)
+            .collect()
+    }
+
+    fn search_params(search: &NormalizedBugSearch<'_>) -> Result<BTreeMap<String, Value>> {
         if search.has_quicksearch() {
             return Err(BzrError::input(
                 "quicksearch requires REST API; use --api rest".into(),
@@ -260,8 +280,7 @@ impl XmlRpcClient {
             search.exclude_fields.as_deref(),
         );
 
-        let result = self.call("Bug.search", rpc_params).await?;
-        extract_bugs(&result)
+        Ok(rpc_params)
     }
 
     pub async fn get_bug(

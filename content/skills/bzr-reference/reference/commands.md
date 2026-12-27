@@ -130,7 +130,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.20` envelope with `.data.requests` and
+    sections. JSON is the `4.0.21` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and
@@ -340,6 +340,8 @@ Operate on bugs.
   - Refreshes saved URL-derived filters while allowing stored overrides such as
     `--limit`, `--fields`, dates, and sort order.
 - `bzr query run my-open [--json]`
+- `bzr query snapshot my-open FILE [--json]` creates a new private `query-snapshot`
+  file and prints the count. It reads all visible matches even with a saved limit.
 - `bzr query delete <name>`
 - `bzr query list` / `bzr query show <name>`
   - `list` and `show` take `--fields`/`--exclude-fields`, with the same rule as `template`. They

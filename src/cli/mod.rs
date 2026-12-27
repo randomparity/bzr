@@ -739,10 +739,11 @@ pub(crate) enum Commands {
     ///   bzr query save firefox-new --product Firefox --status NEW
     ///   bzr query save my-saved --from-url 'https://bz/buglist.cgi?...'
     ///   bzr query run firefox-new --limit 10
+    ///   bzr query snapshot firefox-new before.json
     ///   bzr query run firefox-new --server staging
     ///
     /// See bzr-query-save(1), bzr-query-list(1), bzr-query-show(1),
-    /// bzr-query-delete(1), bzr-query-update(1), and bzr-query-run(1) for
+    /// bzr-query-delete(1), bzr-query-update(1), bzr-query-snapshot(1), and bzr-query-run(1) for
     /// per-action detail.
     #[command(verbatim_doc_comment)]
     Query {

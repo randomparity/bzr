@@ -203,6 +203,7 @@ fn create_deadline_requires_a_calendar_date_or_null() {
     ));
 }
 
+const UTC_PATTERN: &str = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$";
 const VERSION_PATTERN: &str = r"^\d+\.\d+\.\d+$";
 const SKILL_DIGEST_PATTERN: &str = r"^[0-9a-f]{64}(?![\s\S])";
 const SKILL_COMMIT_PATTERN: &str = r"^(unknown|[0-9a-fA-F]{8,})(?![\s\S])";
@@ -227,12 +228,20 @@ fn assert_supported_keywords(name: &str, schema: &Value) {
                 assert_supported_keywords(name, argument);
             }
             "pattern" => assert!(
-                [VERSION_PATTERN, SKILL_DIGEST_PATTERN, SKILL_COMMIT_PATTERN]
-                    .iter()
-                    .any(|pattern| argument == pattern),
+                [
+                    UTC_PATTERN,
+                    VERSION_PATTERN,
+                    SKILL_DIGEST_PATTERN,
+                    SKILL_COMMIT_PATTERN
+                ]
+                .iter()
+                .any(|pattern| argument == pattern),
                 "{name}: unsupported pattern {argument}",
             ),
-            "format" => assert_eq!(argument, "date", "{name}: unsupported format"),
+            "format" => assert!(
+                argument == "date" || argument == "date-time",
+                "{name}: unsupported format"
+            ),
             "$id" | "$schema" | "title" | "description" | "examples" | "$ref" | "type"
             | "const" | "enum" | "minimum" | "maximum" | "minLength" | "minItems" | "maxItems"
             | "required" => {}
@@ -284,11 +293,16 @@ fn reference_matches_schema(reference: &str, value: &Value, root: &Value) -> boo
             .unwrap_or_else(|| panic!("no local schema target for {reference}"));
         return value_matches_schema(target, value, root);
     }
-    let name = reference
+    let (file, fragment) = reference.split_once('#').unwrap_or((reference, ""));
+    let name = file
         .strip_suffix(".json")
         .unwrap_or_else(|| panic!("unsupported schema reference {reference}"));
     let referenced_schema = schema_for(name);
-    value_matches_schema(&referenced_schema, value, &referenced_schema)
+    value_matches_schema(
+        referenced_schema.pointer(fragment).unwrap(),
+        value,
+        &referenced_schema,
+    )
 }
 
 fn value_matches_primitive_type(kind: &Value, value: &Value) -> bool {
@@ -305,10 +319,20 @@ fn value_matches_primitive_type(kind: &Value, value: &Value) -> bool {
 }
 
 fn string_constraints_match(schema: &Value, text: &str) -> bool {
-    if schema.get("format").is_some() && crate::validation::parse_date_only(text, "date").is_err() {
+    if schema["format"] == "date-time"
+        && crate::validation::parse_iso8601_or_date(text, "time").is_err()
+    {
+        return false;
+    }
+    if schema["format"] == "date" && crate::validation::parse_date_only(text, "date").is_err() {
         return false;
     }
     let pattern_matches = match schema.get("pattern").and_then(Value::as_str) {
+        Some(UTC_PATTERN) => {
+            text.len() == 20
+                && text.ends_with('Z')
+                && crate::validation::parse_iso8601_or_date(text, "time").is_ok()
+        }
         Some(VERSION_PATTERN) => {
             let mut parts = text.split('.');
             let decimal = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
@@ -1206,7 +1230,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.20");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.21");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -2259,7 +2283,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.20","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.21","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2283,7 +2307,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.20","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.21","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -3101,5 +3125,5 @@ fn possible_duplicates_schema_requires_candidate_fields() {
         partial.as_object_mut().unwrap().remove(key);
         assert!(!schema_accepts(name, &partial));
     }
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.20");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.21");
 }

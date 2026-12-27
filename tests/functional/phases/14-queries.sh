@@ -83,6 +83,17 @@ if assert_success && assert_json '.action' "saved"; then
     run_bzr query run count-bugs --count
     if assert_success && assert_count 2; then test_pass; fi
 fi
+_Q_BASE="$FUNC_CONFIG_DIR/baseline.json"
+_Q_PUBLIC="$FUNC_CONFIG_DIR/public.json"
+test_begin "query-snapshot" "snapshot reads beyond a saved limit"
+run_bzr query snapshot count-bugs "$_Q_BASE"
+if assert_success && assert_count 2; then test_pass; fi
+
+test_begin "credentialless-query-snapshot" "public snapshot reads every visible match"
+run_bzr --server public query snapshot count-bugs "$_Q_PUBLIC"
+if assert_success && assert_count 2; then test_pass; fi
+unset _Q_BASE _Q_PUBLIC
+
 test_begin "query-run-truncation-metadata" "saved query exposes structured continuation"
 run_bzr query save count-bugs \
     --from-url "$BZ_URL/buglist.cgi?product=FuncTestProd&status_whiteboard=$_QCOUNT_MARK&offset=1" \

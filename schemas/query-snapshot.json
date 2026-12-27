@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/query-snapshot.json",
+  "title": "QuerySnapshot",
+  "description": "File written by query snapshot. The count must match the number of bugs. The server, name and saved query definition must match at comparison time.",
+  "type": "object",
+  "required": ["version", "complete", "server", "name", "query", "captured_at", "count", "bugs"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "complete": { "const": true },
+    "server": { "type": "string", "minLength": 1 },
+    "name": { "type": "string" },
+    "query": { "$ref": "query-list.json#/additionalProperties" },
+    "captured_at": { "type": "integer", "minimum": 0, "description": "Unix seconds at completion." },
+    "count": { "type": "integer", "minimum": 0 },
+    "bugs": {
+      "type": "array",
+      "description": "Strictly increasing IDs.",
+      "items": {
+        "type": "object",
+        "required": ["id", "last_change_time"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "integer", "minimum": 1 },
+          "last_change_time": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" }
+        }
+      }
+    }
+  }
+}

@@ -55,8 +55,9 @@ fn mapping_has_exactly_the_commands_that_run() {
 
 #[test]
 fn mapping_references_every_schema_and_no_other() {
-    // These wrap or replace the result of any command, so no record lists them.
-    let shared = BTreeSet::from(["envelope", "error"]);
+    // Envelope and error are global. Query-snapshot describes the positional file,
+    // checked separately from the stdout count and --from-json contracts.
+    let shared = BTreeSet::from(["envelope", "error", "query-snapshot"]);
     let registered: BTreeSet<_> = SCHEMAS.iter().map(|(name, _)| *name).collect();
     let referenced: BTreeSet<_> = COMMAND_SCHEMAS
         .iter()
@@ -283,6 +284,7 @@ const OUTPUTS: &[(&str, &str)] = &[
     ("saved-result", "query update q --component C"),
     ("query-list", "query list"),
     ("query", "query show q"),
+    ("count-result", "query snapshot q {dir}/base.json"),
     ("bug", "query run q"),
     ("count-result", "query run q --count"),
     ("saved-result", "query delete q"),
@@ -456,6 +458,11 @@ async fn mapping_matches_emitted_output() {
             .replace("{url}", &server.uri());
         let (out, err) = run(&config, dir, OutputFormat::Json, &line).await;
         assert!(!out.is_empty(), "{line}: {err}");
+        if line.starts_with("query snapshot ") {
+            let file: Value =
+                serde_json::from_slice(&std::fs::read(dir.join("base.json")).unwrap()).unwrap();
+            assert_accepts("query-snapshot", &file);
+        }
         let data = json_envelope_data(&out);
         // For an array, the schema describes one element.
         let items = data.as_array().cloned().unwrap_or_else(|| vec![data]);

@@ -375,6 +375,15 @@ pub(crate) enum QueryAction {
     /// listing without a saved query.
     #[command(verbatim_doc_comment)]
     Run(RunArgs),
+
+    /// Save a complete observation in a new JSON file and print the match count.
+    ///
+    /// Ignores stored paging, sorting and field selection. Protect the file like
+    /// the query itself. See bzr schema query-snapshot for its format.
+    Snapshot {
+        name: String,
+        file: std::path::PathBuf,
+    },
 }
 
 #[cfg(test)]
