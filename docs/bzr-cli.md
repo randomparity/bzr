@@ -815,6 +815,13 @@ prints the records with `comment_id: null` and warns on stderr. See
 Check a proposed report before filing, or look for candidates for an existing bug.
 This command only reads. It never creates a bug or changes relationships.
 
+For an active bug, the bundled `bzr-find-related` skill combines this lookup
+with `bug list --summary` across states and `bug links` for existing relationships.
+It separates active, closed and uncertain matches. You can leave the bugs
+unchanged, add a dependency in either direction or mark an active report as a
+duplicate. The skill asks you to confirm a single preview before using the
+guarded `bug update` or `bug dup` command.
+
 ```bash
 bzr bug possible-duplicates --summary "Printer stops after suspend"
 bzr --json bug possible-duplicates --summary "Printer stops" --product Core
