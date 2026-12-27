@@ -4,8 +4,25 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::{AttachmentAction, UploadArgs};
-use crate::test_helpers::{setup_empty_isolated_env, setup_isolated_env};
+use crate::test_helpers::{json_context, setup_empty_isolated_env, setup_isolated_env};
 use crate::types::OutputFormat;
+
+fn upload_args(bug_ids: Vec<u64>, file: &std::path::Path) -> UploadArgs {
+    UploadArgs {
+        bug_ids,
+        file: file.to_string_lossy().into_owned(),
+        summary: None,
+        content_type: None,
+        private: false,
+        no_private: false,
+        patch: false,
+        no_patch: false,
+        comment: None,
+        comment_file: None,
+        comment_private: false,
+        flag: vec![],
+    }
+}
 
 #[tokio::test]
 async fn attachment_upload_api_error_propagates() {
@@ -26,23 +43,12 @@ async fn attachment_upload_api_error_propagates() {
     std::fs::write(&upload_file, "test content").unwrap();
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![42],
-        file: upload_file.to_string_lossy().into_owned(),
         summary: Some("Test".into()),
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
-        comment: None,
-        comment_file: None,
-        comment_private: false,
-        flag: vec![],
+        ..upload_args(vec![42], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -59,25 +65,11 @@ async fn attachment_upload_missing_source_names_role_and_path() {
     let mut io = crate::test_helpers::CapturedIo::new();
     let (_mock, tmp, config_path) = setup_isolated_env().await;
     let missing = tmp.path().join("missing-upload.txt");
-    let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![42],
-        file: missing.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
-        comment: None,
-        comment_file: None,
-        comment_private: false,
-        flag: vec![],
-    });
+    let action = AttachmentAction::Upload(upload_args(vec![42], &missing));
 
     let err = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await
@@ -95,26 +87,12 @@ async fn attachment_upload_missing_source_names_role_and_path() {
 async fn attachment_upload_missing_source_fails_before_connect() {
     let (tmp, config_path) = setup_empty_isolated_env();
     let missing = tmp.path().join("missing-upload.txt");
-    let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![42],
-        file: missing.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
-        comment: None,
-        comment_file: None,
-        comment_private: false,
-        flag: vec![],
-    });
+    let action = AttachmentAction::Upload(upload_args(vec![42], &missing));
 
     let mut io = crate::test_helpers::CapturedIo::new();
     let err = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await
@@ -142,24 +120,14 @@ async fn attachment_upload_returns_id() {
     std::fs::write(&upload_file, "test content").unwrap();
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![42],
-        file: upload_file.to_string_lossy().into_owned(),
         summary: Some("Test upload".into()),
         content_type: Some("text/plain".into()),
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
-        comment: None,
-        comment_file: None,
-        comment_private: false,
-        flag: vec![],
+        ..upload_args(vec![42], &upload_file)
     });
     let mut __io_a2 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a2.writers(),
     )
     .await;
@@ -187,23 +155,14 @@ async fn attachment_upload_with_comment_includes_comment_in_request() {
     std::fs::write(&upload_file, "test content").unwrap();
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![42],
-        file: upload_file.to_string_lossy().into_owned(),
         summary: Some("Test".into()),
         content_type: Some("text/plain".into()),
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
         comment: Some("see this".into()),
-        comment_file: None,
-        comment_private: false,
-        flag: vec![],
+        ..upload_args(vec![42], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -233,23 +192,14 @@ async fn attachment_upload_with_comment_file_includes_comment_in_request() {
     std::fs::write(&comment_file, "from file body").unwrap();
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![42],
-        file: upload_file.to_string_lossy().into_owned(),
         summary: Some("Test".into()),
         content_type: Some("text/plain".into()),
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
-        comment: None,
         comment_file: Some(comment_file),
-        comment_private: false,
-        flag: vec![],
+        ..upload_args(vec![42], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -268,23 +218,14 @@ async fn attachment_upload_rejects_whitespace_comment() {
     std::fs::write(&upload_file, "test content").unwrap();
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![42],
-        file: upload_file.to_string_lossy().into_owned(),
         summary: Some("Test".into()),
         content_type: Some("text/plain".into()),
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
         comment: Some(" \n\t".into()),
-        comment_file: None,
-        comment_private: false,
-        flag: vec![],
+        ..upload_args(vec![42], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -305,23 +246,14 @@ async fn attachment_upload_rejects_whitespace_comment_file() {
     std::fs::write(&comment_file, " \n\t").unwrap();
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![42],
-        file: upload_file.to_string_lossy().into_owned(),
         summary: Some("Test".into()),
         content_type: Some("text/plain".into()),
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
-        comment: None,
         comment_file: Some(comment_file),
-        comment_private: false,
-        flag: vec![],
+        ..upload_args(vec![42], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -350,23 +282,12 @@ async fn attachment_upload_with_is_patch_defaults_content_type_to_text_plain() {
     std::fs::write(&upload_file, "diff --git a b").unwrap();
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![42],
-        file: upload_file.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
         patch: true,
-        no_patch: false,
-        comment: None,
-        comment_file: None,
-        comment_private: false,
-        flag: vec![],
+        ..upload_args(vec![42], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -394,23 +315,13 @@ async fn attachment_upload_is_patch_with_explicit_content_type_keeps_content_typ
     std::fs::write(&upload_file, "binary").unwrap();
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![42],
-        file: upload_file.to_string_lossy().into_owned(),
-        summary: None,
         content_type: Some("application/octet-stream".to_string()),
-        private: false,
-        no_private: false,
         patch: true,
-        no_patch: false,
-        comment: None,
-        comment_file: None,
-        comment_private: false,
-        flag: vec![],
+        ..upload_args(vec![42], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -466,23 +377,15 @@ async fn attachment_upload_with_comment_private_flips_privacy() {
         .await;
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![42],
-        file: upload_file.to_string_lossy().into_owned(),
         summary: Some("test".into()),
         content_type: Some("text/x-diff".into()),
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
         comment: Some("sensitive".into()),
-        comment_file: None,
         comment_private: true,
-        flag: vec![],
+        ..upload_args(vec![42], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -536,23 +439,15 @@ async fn attachment_upload_comment_private_with_comment_file_flips_privacy() {
         .await;
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![42],
-        file: upload_file.to_string_lossy().into_owned(),
         summary: Some("test".into()),
         content_type: Some("text/x-diff".into()),
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
-        comment: None,
         comment_file: Some(comment_file),
         comment_private: true,
-        flag: vec![],
+        ..upload_args(vec![42], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -570,23 +465,12 @@ async fn attachment_upload_comment_private_without_comment_is_input_error() {
     std::fs::write(&upload_file, "x").unwrap();
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![42],
-        file: upload_file.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
-        comment: None,
-        comment_file: None,
         comment_private: true,
-        flag: vec![],
+        ..upload_args(vec![42], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -631,23 +515,13 @@ async fn attachment_upload_comment_private_partial_failure_propagates_error() {
         .await;
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![42],
-        file: upload_file.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
         comment: Some("x".into()),
-        comment_file: None,
         comment_private: true,
-        flag: vec![],
+        ..upload_args(vec![42], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -694,23 +568,13 @@ async fn attachment_upload_comment_private_no_matching_comment_is_data_integrity
         .await;
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![42],
-        file: upload_file.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
         comment: Some("x".into()),
-        comment_file: None,
         comment_private: true,
-        flag: vec![],
+        ..upload_args(vec![42], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -734,24 +598,10 @@ async fn upload_single_bug_keeps_the_upload_result_shape() {
     let upload_file = tmp.path().join("upload.txt");
     std::fs::write(&upload_file, "test content").unwrap();
 
-    let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![1],
-        file: upload_file.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
-        comment: None,
-        comment_file: None,
-        comment_private: false,
-        flag: vec![],
-    });
+    let action = AttachmentAction::Upload(upload_args(vec![1], &upload_file));
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io.writers(),
     )
     .await;
@@ -787,24 +637,10 @@ async fn upload_fans_out_to_every_bug() {
     let upload_file = tmp.path().join("upload.txt");
     std::fs::write(&upload_file, "test content").unwrap();
 
-    let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![1, 2],
-        file: upload_file.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
-        comment: None,
-        comment_file: None,
-        comment_private: false,
-        flag: vec![],
-    });
+    let action = AttachmentAction::Upload(upload_args(vec![1, 2], &upload_file));
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io.writers(),
     )
     .await;
@@ -844,24 +680,10 @@ async fn batch_error_details_upload_partial_failure_records_both_outcomes() {
     let upload_file = tmp.path().join("upload.txt");
     std::fs::write(&upload_file, "test content").unwrap();
 
-    let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![1, 2],
-        file: upload_file.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
-        comment: None,
-        comment_file: None,
-        comment_private: false,
-        flag: vec![],
-    });
+    let action = AttachmentAction::Upload(upload_args(vec![1, 2], &upload_file));
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io.writers(),
     )
     .await;
@@ -930,23 +752,13 @@ async fn batch_error_details_upload_comment_private_failure_is_a_sub_step() {
         .await;
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![1, 2],
-        file: upload_file.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
         comment: Some("sensitive".into()),
-        comment_file: None,
         comment_private: true,
-        flag: vec![],
+        ..upload_args(vec![1, 2], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io.writers(),
     )
     .await;
@@ -1010,23 +822,13 @@ async fn batch_error_details_upload_batch_stops_after_first_flip_failure_and_mar
         .await;
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![1, 2, 3],
-        file: upload_file.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
         comment: Some("sensitive".into()),
-        comment_file: None,
         comment_private: true,
-        flag: vec![],
+        ..upload_args(vec![1, 2, 3], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io.writers(),
     )
     .await;
@@ -1086,18 +888,9 @@ async fn upload_batch_table_mode_labels_not_attempted_distinctly() {
         .await;
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![1, 2],
-        file: upload_file.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
         comment: Some("sensitive".into()),
-        comment_file: None,
         comment_private: true,
-        flag: vec![],
+        ..upload_args(vec![1, 2], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
@@ -1144,24 +937,10 @@ async fn upload_batch_above_threshold_proceeds_without_a_controlling_tty() {
             .await;
     }
 
-    let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: bug_ids.clone(),
-        file: upload_file.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
-        comment: None,
-        comment_file: None,
-        comment_private: false,
-        flag: vec![],
-    });
+    let action = AttachmentAction::Upload(upload_args(bug_ids.clone(), &upload_file));
     let result = crate::commands::attachment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io.writers(),
     )
     .await;
@@ -1201,24 +980,8 @@ async fn upload_batch_above_threshold_with_assume_yes_bypasses_the_gate() {
             .await;
     }
 
-    let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: bug_ids.clone(),
-        file: upload_file.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
-        comment: None,
-        comment_file: None,
-        comment_private: false,
-        flag: vec![],
-    });
-    let ctx =
-        crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone()))
-            .with_assume_yes(true);
+    let action = AttachmentAction::Upload(upload_args(bug_ids.clone(), &upload_file));
+    let ctx = json_context(&config_path).with_assume_yes(true);
     let result = crate::commands::attachment::execute(&action, &ctx, &mut __io.writers()).await;
     assert!(
         result.is_ok(),
@@ -1273,18 +1036,9 @@ async fn upload_batch_table_mode_labels_a_sub_step_failure() {
         .await;
 
     let action = AttachmentAction::Upload(UploadArgs {
-        bug_ids: vec![1, 2],
-        file: upload_file.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
         comment: Some("sensitive".into()),
-        comment_file: None,
         comment_private: true,
-        flag: vec![],
+        ..upload_args(vec![1, 2], &upload_file)
     });
     let result = crate::commands::attachment::execute(
         &action,
@@ -1443,23 +1197,6 @@ async fn preview(
     Ok(io.out_str().to_string())
 }
 
-fn preview_args(bug_ids: Vec<u64>, file: &std::path::Path) -> UploadArgs {
-    UploadArgs {
-        bug_ids,
-        file: file.to_string_lossy().into_owned(),
-        summary: None,
-        content_type: None,
-        private: false,
-        no_private: false,
-        patch: false,
-        no_patch: false,
-        comment: None,
-        comment_file: None,
-        comment_private: false,
-        flag: vec![],
-    }
-}
-
 fn preview_file(name: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     let tmp = tempfile::TempDir::new().unwrap();
     let file = tmp.path().join(name);
@@ -1471,7 +1208,7 @@ fn preview_file(name: &str) -> (tempfile::TempDir, std::path::PathBuf) {
 async fn attachment_upload_dry_run_previews_the_defaults() {
     let (_tmp, file) = preview_file("trace.log");
 
-    let out = preview(preview_args(vec![42], &file), OutputFormat::Json, false)
+    let out = preview(upload_args(vec![42], &file), OutputFormat::Json, false)
         .await
         .unwrap();
     assert_eq!(
@@ -1491,7 +1228,7 @@ async fn attachment_upload_dry_run_previews_the_defaults() {
             },
         })
     );
-    let out = preview(preview_args(vec![42], &file), OutputFormat::Table, false)
+    let out = preview(upload_args(vec![42], &file), OutputFormat::Table, false)
         .await
         .unwrap();
     assert_eq!(
@@ -1511,7 +1248,7 @@ async fn attachment_upload_dry_run_previews_every_option() {
         comment: Some("see this".into()),
         comment_private,
         flag: vec!["review?(a@b.c)".into(), "ok+".into()],
-        ..preview_args(vec![43, 42], &file)
+        ..upload_args(vec![43, 42], &file)
     };
 
     for (comment_private, comment) in [(false, "comment"), (true, "private comment")] {
@@ -1559,7 +1296,7 @@ async fn attachment_upload_dry_run_never_prints_the_file_content() {
         OutputFormat::Ndjson,
         OutputFormat::Table,
     ] {
-        let out = preview(preview_args(vec![42], &file), format, false)
+        let out = preview(upload_args(vec![42], &file), format, false)
             .await
             .unwrap();
         assert!(
@@ -1573,7 +1310,7 @@ async fn attachment_upload_dry_run_never_prints_the_file_content() {
 async fn attachment_upload_dry_run_needs_no_batch_acknowledgement() {
     let (_tmp, file) = preview_file("trace.log");
     let bugs: Vec<u64> = (1..=11).collect();
-    let out = preview(preview_args(bugs.clone(), &file), OutputFormat::Json, true)
+    let out = preview(upload_args(bugs.clone(), &file), OutputFormat::Json, true)
         .await
         .unwrap();
     assert_eq!(
@@ -1588,7 +1325,7 @@ async fn attachment_upload_dry_run_table_escapes_typed_text() {
     let args = UploadArgs {
         content_type: Some("text/\u{1b}[31m".into()),
         flag: vec!["re\u{7}view+".into()],
-        ..preview_args(vec![42], &file)
+        ..upload_args(vec![42], &file)
     };
     let out = preview(args, OutputFormat::Table, false).await.unwrap();
     assert!(!out.contains('\u{1b}') && !out.contains('\u{7}'), "{out:?}");
