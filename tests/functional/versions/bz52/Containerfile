@@ -2,7 +2,7 @@
 # Build:  podman build -t localhost/bzr-func-bz52:latest -f Containerfile .  (or docker)
 # Run:    tests/functional/setup-bugzilla.sh start   (BZR_BZ_VERSION=bz52 if run outside the make target)
 
-FROM docker.io/library/fedora:39
+FROM docker.io/library/fedora:45
 
 # ── System packages ──────────────────────────────────────────────────
 RUN dnf -y install \
