@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::io::Write;
 
 use crate::types::output::OutputFormat;
-use crate::types::query::{Comparison, QueryKind, SavedQuery};
+use crate::types::query::{
+    Comparison, CurrentState, DepartureHistory, DepartureOutcome, QueryKind, SavedQuery,
+};
 use crate::validation::fields::FieldProjection;
 
 use crate::output::formatting::{
@@ -18,8 +20,18 @@ pub(crate) fn write_comparison(result: &Comparison, format: OutputFormat, out: &
         for id in &result.entered {
             let _ = writeln!(out, "Entered {id}");
         }
-        for id in &result.left {
-            let _ = writeln!(out, "Left {id}");
+        if let Some(details) = &result.details {
+            for row in &details.departures {
+                let _ = writeln!(out, "Left {}", row.id);
+                write_departure(out, &row.outcome);
+            }
+            if details.departure_limit_reached {
+                let _ = writeln!(out, "Departure lookup limit reached (20 bugs).");
+            }
+        } else {
+            for id in &result.left {
+                let _ = writeln!(out, "Left {id}");
+            }
         }
         for change in &result.changed {
             let _ = writeln!(
@@ -29,6 +41,70 @@ pub(crate) fn write_comparison(result: &Comparison, format: OutputFormat, out: &
             );
         }
     });
+}
+
+fn write_departure(out: &mut dyn Write, outcome: &DepartureOutcome) {
+    let message = match outcome {
+        DepartureOutcome::Visible { current, history } => {
+            write_current(out, current);
+            write_history(out, history);
+            return;
+        }
+        DepartureOutcome::Inaccessible => "No longer visible to this account.".to_owned(),
+        DepartureOutcome::NotFound => "Bug not found.".to_owned(),
+        DepartureOutcome::Undetermined { error } => {
+            format!("Visibility undetermined (credential check failed, {error}).")
+        }
+        DepartureOutcome::Failed { operation, error } => {
+            format!("Lookup failed ({operation}, {error}).")
+        }
+        DepartureOutcome::Limited => "Skipped (departure limit).".to_owned(),
+    };
+    let _ = writeln!(out, "  {message}");
+}
+
+fn write_current(out: &mut dyn Write, current: &CurrentState) {
+    let version = current.version.as_ref().map(|v| v.join(", "));
+    for (label, value) in [
+        ("Status", &current.status),
+        ("Resolution", &current.resolution),
+        ("Product", &current.product),
+        ("Version", &version),
+        ("Target milestone", &current.target_milestone),
+    ] {
+        let value = value.as_deref().unwrap_or("unset or unavailable");
+        let _ = writeln!(out, "  {label}: {}", escape_terminal_controls(value));
+    }
+}
+
+fn write_history(out: &mut dyn Write, history: &DepartureHistory) {
+    let DepartureHistory::Recorded(entries) = history else {
+        let _ = writeln!(out, "  History unsupported in XML-RPC mode.");
+        return;
+    };
+    if entries.is_empty() {
+        let _ = writeln!(out, "  No recorded changes since the saved timestamp.");
+    }
+    for entry in entries {
+        let _ = writeln!(
+            out,
+            "  {}  {}",
+            entry.when,
+            escape_terminal_controls(&entry.who)
+        );
+        for change in &entry.changes {
+            let attachment = change
+                .attachment_id
+                .map_or_else(String::new, |id| format!(" (attachment {id})"));
+            let _ = writeln!(
+                out,
+                "    {}{attachment}\n      Removed: {}\n      Added: {}",
+                escape_terminal_controls(&change.field_name),
+                escape_terminal_controls(change.removed.as_deref().unwrap_or("unavailable")),
+                escape_terminal_controls(change.added.as_deref().unwrap_or("unavailable"))
+            );
+        }
+    }
 }
 
 fn kind_label(kind: QueryKind) -> &'static str {

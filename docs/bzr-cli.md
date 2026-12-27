@@ -372,6 +372,8 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   │                 [--limit <N>] [--fields <F>] [--exclude-fields <F>] [--created-since <D>]
 │   │                 [--changed-since <D>] [--sort <FIELD>] [--order asc|desc]
 │   ├── delete <NAME>
+│   ├── snapshot <NAME> <FILE>
+│   ├── compare <NAME> <FILE> [--explain-left]
 │   └── run <NAME> [--limit <N>] [--offset <N>] [--paginate] [--count]
 │                  [--fields <F>] [--exclude-fields <F>] [--server <NAME>]
 │                  [--product <P>...] [--component <C>...] [--status <S>...]
@@ -951,11 +953,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.21` envelope contains a closed result object:
+Under `--json`, the usual `4.0.22` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.21",
+  "schema_version": "4.0.22",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -3444,7 +3446,40 @@ Each group is in ascending ID order. Table output lists the differences or says
 `No changes.`. JSON places one `query-comparison` object in `.data`. NDJSON emits
 that object on one line. Empty groups are empty arrays. Compare with the same account.
 Visibility changes can look like membership changes. Edits within one second may be
-indistinguishable. The command does not explain why a bug left.
+indistinguishable.
+
+#### Inspect departed bugs
+
+```bash
+bzr query compare firefox-new monday.json --explain-left --json
+```
+
+Use `--explain-left` to inspect the first 20 departed IDs in ascending order.
+This authorizes reads for IDs from the file. Protect the output like bug history.
+After a successful comparison, each lookup makes one request for current state and
+at most one more for history or credential verification. These extra requests
+(up to 40) skip retries and redirects, including when `--retry` is set.
+
+The table shows details below each departed ID. JSON and NDJSON add `departures`
+in `left` order and `departure_limit_reached`, true at 20 or more departures.
+Each row contains `id` and an `outcome`.
+
+- `visible` includes `current` status, resolution, product, version and target
+  milestone. Null means unset or unavailable. In REST and Hybrid, `history.recorded`
+  lists entries strictly after that bug's saved `last_change_time`, with `who`, `when`
+  and `changes` (field name, removed and added values and optional attachment ID).
+  An empty array means no recorded changes. In XML-RPC, `history` is `"unsupported"`.
+- `not_found` means Bugzilla reported the ID missing. `inaccessible` means it
+  denied access to the anonymous reader or to a verified account. `undetermined`
+  means the current credential could not be verified, for example without a
+  configured email. Check the account before drawing conclusions.
+- `failed` names the operation and error category. A history failure withholds
+  current details too, since access may have changed between reads.
+- `limited` marks each ID after the first 20. No lookup ran for it.
+
+Detail errors leave the completed comparison intact (exit 0). Check each outcome.
+The observations can happen at different times. A move or fix in history is evidence,
+and the query may also have stopped matching for a reason history does not record.
 
 ---
 
@@ -3775,7 +3810,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.21",
+  "schema_version": "4.0.22",
   "data": <the command's payload>
 }
 ```
@@ -3793,7 +3828,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.21",
+  "schema_version": "4.0.22",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",

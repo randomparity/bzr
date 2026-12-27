@@ -120,10 +120,10 @@ if [[ -s $_Q_BASE ]]; then
   _Q_TIME=$(jq -r '.bugs[1].last_change_time' "$_Q_BASE")
   _Q_NEW=$(make_bug --marker "$_QCOUNT_MARK" --product FuncTestProd --component Backend \
     --op-sys Linux --platform PC --description d --summary "query new match")
+  # The departure edit must be newer than the snapshot's one-second timestamp.
+  sleep 1
   run_bzr bug update "$_Q_LEFT" --whiteboard "outside"
   if assert_success; then
-    # Bugzilla timestamps have one-second resolution.
-    sleep 1
     run_bzr comment add "$_Q_EDIT" --body "Only a comment"
     if assert_success && wait_for_changed "$_Q_EDIT" "$_Q_TIME"; then
       _Q_AFTER=$(jq -r '.last_change_time' "$BZR_STDOUT")
@@ -143,6 +143,27 @@ run_bzr --server public --api rest query compare count-bugs "$_Q_PUBLIC"
 if assert_success && assert_json '[.entered, .left, .changed] | map(length) == [1,1,1]' true; then
   test_pass
 fi
+
+assert_query_departure() {
+  assert_success || return 1
+  if ! jq -e --argjson id "$_Q_LEFT" --arg marker "$_QCOUNT_MARK" '
+    .departure_limit_reached == false and (.departures | length) == 1 and
+    (.departures[0] | .id == $id and .outcome == "visible" and
+      .current.product == "FuncTestProd" and (.current.status | length) > 0 and
+      any(.history.recorded[]; (.who | length) > 0 and (.when | length) > 0 and
+        any(.changes[]; .removed == $marker and .added == "outside")))' "$BZR_STDOUT"; then
+    test_fail "expected the current bug and recorded whiteboard edit"
+    return 1
+  fi
+}
+
+test_begin "query-explain-left" "show recorded changes for a departed bug"
+run_bzr --api rest query compare count-bugs "$_Q_BASE" --explain-left
+if assert_query_departure; then test_pass; fi
+
+test_begin "credentialless-query-explain-left" "explain a public departure"
+run_bzr --server public --api rest query compare count-bugs "$_Q_PUBLIC" --explain-left
+if assert_query_departure; then test_pass; fi
 
 test_begin "query-compare-incomplete" "refuse an incomplete file with no comparison"
 write_json_fixture "$_Q_BASE.bad" '{"version":1,"complete":false}'

@@ -1242,7 +1242,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.21");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.22");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -2295,7 +2295,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.21","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.22","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2319,7 +2319,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.21","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.22","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -3137,5 +3137,45 @@ fn possible_duplicates_schema_requires_candidate_fields() {
         partial.as_object_mut().unwrap().remove(key);
         assert!(!schema_accepts(name, &partial));
     }
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.21");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.22");
+}
+
+#[test]
+fn query_departure_schema() {
+    use crate::types::query::{Departure, DepartureOutcome};
+
+    let mut data = json!({"entered":[],"left":[1],"changed":[]});
+    let valid = |data: &Value| schema_accepts("query-comparison", data);
+    assert!(valid(&data));
+    data["departures"] = json!([{"id":1,"outcome":"inaccessible"}]);
+    assert!(!valid(&data));
+    data["departure_limit_reached"] = json!(false);
+    assert!(valid(&data));
+    data["departures"][0]["current"] = json!({});
+    assert!(!valid(&data));
+    for outcome in [
+        DepartureOutcome::Failed {
+            operation: "history",
+            error: "http",
+        },
+        DepartureOutcome::Undetermined { error: "auth" },
+    ] {
+        data["departures"][0] = json!(Departure { id: 1, outcome });
+        assert_conforms("query-comparison", &data);
+        data["departures"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("error");
+        assert!(!valid(&data));
+    }
+    data["departures"][0] = json!({"id":1,"outcome":"visible","current":{"status":"NEW",
+    "resolution":null,"product":"P","version":["1"],"target_milestone":null},
+    "history":{"recorded":[{"who":"a","when":"2026-02-28T12:34:56Z","changes":[
+        {"field_name":"status","removed":"NEW","added":"RESOLVED","attachment_id":null}
+    ]}]}});
+    assert_conforms("query-comparison", &data);
+    data["departures"][0]["history"] = json!("unsupported");
+    assert!(valid(&data));
+    data["departures"][0]["history"] = Value::Null;
+    assert!(!valid(&data));
 }
