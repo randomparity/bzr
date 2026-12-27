@@ -436,7 +436,8 @@ async fn xmlrpc_debug_log_omits_base_url_userinfo() {
 
 // ── #1027: --retry budget with method-aware replay (ADR 0153) ──────
 
-const READ_METHODS: [&str; 6] = [
+const READ_METHODS: [&str; 7] = [
+    "Bug.possible_duplicates",
     "Bug.attachments",
     "Bug.comments",
     "Bug.get",
@@ -574,6 +575,38 @@ async fn xmlrpc_connect_failure_retries_writes_but_not_strict_calls() {
             "strict={strict}"
         );
     }
+}
+
+#[tokio::test]
+async fn ordinary_calls_keep_numeric_parse_diagnostics() {
+    let mock = MockServer::start().await;
+    let body = "<methodResponse><params><param><value><int>field-marker</int></value>\
+        </param></params></methodResponse>";
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(body))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let client = XmlRpcClient::new(test_http_client(), &mock.uri(), None);
+    let error = client.call("Bug.get", BTreeMap::new()).await.unwrap_err();
+    assert!(error.to_string().contains("invalid integer 'field-marker'"));
+}
+
+#[tokio::test]
+async fn ordinary_calls_still_replace_invalid_utf8() {
+    let mock = MockServer::start().await;
+    let body = b"<methodResponse><params><param><value><string>a\xffb</string></value>\
+        </param></params></methodResponse>";
+    Mock::given(method("POST"))
+        .and(path("/xmlrpc.cgi"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(body.to_vec()))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let client = XmlRpcClient::new(test_http_client(), &mock.uri(), None);
+    let result = client.call("Bug.get", BTreeMap::new()).await.unwrap();
+    assert_eq!(result.as_str(), Some("a\u{fffd}b"));
 }
 
 #[tokio::test]

@@ -3,16 +3,17 @@ use std::collections::BTreeMap;
 use crate::bugzilla_auth::AUTH_QUERY_PARAM;
 use crate::error::{BzrError, Result};
 use crate::xmlrpc::protocol::call::build_request;
-use crate::xmlrpc::protocol::parsing::parse_response;
+use crate::xmlrpc::protocol::parsing::{parse_complete_response, parse_response};
 use crate::xmlrpc::protocol::Value;
 
 /// The XML-RPC methods bzr sends that only read. Every call is an HTTP POST,
 /// so the method name is the only replay-safety signal: a listed method is
 /// retried like a REST GET, any other only after a connect error (ADR 0153).
-const READ_ONLY_METHODS: [&str; 6] = [
+const READ_ONLY_METHODS: [&str; 7] = [
     "Bug.attachments",
     "Bug.comments",
     "Bug.get",
+    "Bug.possible_duplicates",
     "Bug.search",
     "Bugzilla.extensions",
     "Group.get",
@@ -75,6 +76,31 @@ impl XmlRpcClient {
         params: BTreeMap<String, Value>,
     ) -> Result<Value> {
         self.call_with_status_policy(method, params, true).await
+    }
+
+    pub(crate) async fn call_complete(
+        &self,
+        method: &str,
+        params: BTreeMap<String, Value>,
+    ) -> Result<Value> {
+        let resp = self.send_call(method, params, false).await?;
+        let body = crate::http::read_body_bytes_within(
+            resp,
+            &format!("XML-RPC {method}"),
+            crate::http::MAX_RESPONSE_BODY_BYTES,
+        )
+        .await?;
+        let body_text = std::str::from_utf8(&body)
+            .map_err(|_| BzrError::XmlRpc("invalid UTF-8 in duplicate lookup response".into()))?;
+        tracing::trace!(body_len = body_text.len(), "XML-RPC response received");
+        // Parser diagnostics may quote server fields. Decoded faults carry their
+        // own error variants, so their codes and reasons pass through unchanged.
+        parse_complete_response(body_text).map_err(|error| match error {
+            BzrError::XmlRpc(_) => {
+                BzrError::XmlRpc("malformed XML-RPC duplicate lookup response".into())
+            }
+            other => other,
+        })
     }
 
     async fn call_with_status_policy(

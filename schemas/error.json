@@ -54,7 +54,7 @@
         },
         "capability": {
           "type": "string",
-          "description": "UnsupportedServerCapability: the server capability (Bugzilla extension) the request required."
+          "description": "UnsupportedServerCapability: the server capability (Bugzilla extension or XML-RPC service) the request required."
         },
         "resource": {
           "type": "string",

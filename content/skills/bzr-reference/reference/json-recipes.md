@@ -1,7 +1,7 @@
 # bzr --json + jq recipes
 
 All read paths support `--json`. Output is wrapped in a versioned envelope —
-`{"schema_version": "4.0.19", "data": <payload>}` — so read fields under `.data`.
+`{"schema_version": "4.0.20", "data": <payload>}` — so read fields under `.data`.
 Pipe to `jq`. (`--output ndjson` records stay bare; see below.)
 
 **Pipeline trap:** every recipe below is `bzr ... | jq ...`. `$?` after a
@@ -56,6 +56,10 @@ bzr bug list --product Foo --status NEW --count --json | jq '.data.count'
 
 # Which server a key actually resolved against, before a write
 bzr whoami --json | jq -r '.data.server_name, .data.auth_mode'
+
+# Show candidates before filing. Check bzr's exit status before interpreting the array.
+bzr bug possible-duplicates --summary "Printer stops" --json \
+  | jq '.data[] | {id,summary,status,resolution}'
 
 # Everything blocking a bug, two hops out
 bzr bug links 12345 --recursive --depth 2 --json \

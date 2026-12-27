@@ -217,11 +217,30 @@ async fn server() -> (MockServer, tempfile::TempDir, PathBuf) {
             .mount(&env.0)
             .await;
     }
+    mount_candidates(&env.0).await;
     Mock::given(path_regex("/xmlrpc.cgi$"))
         .respond_with(ResponseTemplate::new(200).set_body_string(xmlrpc))
         .mount(&env.0)
         .await;
     env
+}
+
+async fn mount_candidates(server: &MockServer) {
+    let candidates = "<methodResponse><params><param><value><struct>
+        <member><name>bugs</name><value><array><data><value><struct>
+        <member><name>id</name><value><int>1</int></value></member>
+        <member><name>summary</name><value>Printer</value></member>
+        <member><name>status</name><value>NEW</value></member>
+        <member><name>resolution</name><value/></member>
+        </struct></value></data></array></value></member>
+        </struct></value></param></params></methodResponse>";
+    Mock::given(path_regex("/xmlrpc.cgi$"))
+        .and(wiremock::matchers::body_string_contains(
+            "Bug.possible_duplicates",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_string(candidates))
+        .mount(server)
+        .await;
 }
 
 /// The record of the command that a line such as `bug list --count` runs.
@@ -334,6 +353,7 @@ const OUTPUTS: &[(&str, &str)] = &[
     ("bug-adjacency", "bug adjacency 1"),
     ("history", "bug history 1"),
     ("bug-link", "bug links 1"),
+    ("duplicate-candidate", "bug possible-duplicates --summary printer"),
     ("dry-run-result", "bug clone 1 --dry-run"),
     ("action-result", "bug clone 1 --no-comment"),
     ("compound-create-result", "bug clone 1"),

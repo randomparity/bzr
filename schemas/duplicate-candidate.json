@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/duplicate-candidate.json",
+  "title": "DuplicateCandidate",
+  "description": "One possible duplicate in server order. The resolution is empty for an unresolved bug.",
+  "type": "object",
+  "properties": {
+    "id": { "type": "integer", "minimum": 1 },
+    "summary": { "type": "string", "minLength": 1 },
+    "status": { "type": "string", "minLength": 1 },
+    "resolution": { "type": "string" }
+  },
+  "required": ["id", "summary", "status", "resolution"],
+  "additionalProperties": false
+}

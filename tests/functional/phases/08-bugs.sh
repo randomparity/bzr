@@ -143,9 +143,10 @@ if assert_success && assert_json_exists '.id'; then
     test_pass
 fi
 
+_DUP_MARKER="duplicatebridge$$x${RANDOM}"
 test_begin "bug-create-duplicate-source" "bug create (duplicate source)"
-run_bzr bug create --product FuncTestProd --component Backend \
-    --summary "Duplicate source" --description "Duplicate source description" \
+run_bzr bug create --product TestProduct --component TestComponent \
+    --summary "$_DUP_MARKER" --description "Duplicate source description" \
     --op-sys All --platform All
 if assert_success && assert_json_exists '.id'; then
     BUG_DUP_SOURCE=$(jq -r '.id' "$BZR_STDOUT")
@@ -169,6 +170,53 @@ if [[ -n "$BUG_DUP_SOURCE" ]] && [[ -n "$BUG_DUP_TARGET" ]]; then
     fi
 else test_skip "no duplicate source/target"; fi
 
+test_begin "bug-possible-duplicates-original" "find original across products by summary and ID"
+if [[ -n "$BUG_DUP_SOURCE" && -n "$BUG_DUP_TARGET" ]]; then
+  run_bzr bug view "$BUG_DUP_TARGET"
+  if assert_success && assert_json_exists '.status'; then
+    _DUP_STATUS=$(jq -r .status "$BZR_STDOUT")
+    _DUP_OK=1
+    for _DUP_SERVER in test public; do
+      for _DUP_INPUT in summary id; do
+        if [[ $_DUP_INPUT == summary ]]; then
+          _DUP_ARGS=(--summary "$_DUP_MARKER")
+        else
+          _DUP_ARGS=(--id "$BUG_DUP_SOURCE")
+        fi
+        run_bzr --server "$_DUP_SERVER" --api rest bug possible-duplicates \
+          "${_DUP_ARGS[@]}" --product TestProduct
+        if ! {
+          assert_success &&
+            assert_json "any(.[]; .id == $BUG_DUP_TARGET and .summary == \"Duplicate target\" and
+              .status == \"$_DUP_STATUS\" and .resolution == \"\")" true &&
+            assert_json "all(.[]; .id != $BUG_DUP_SOURCE)" true
+        }; then
+          _DUP_OK=0
+        fi
+      done
+    done
+    if [[ $_DUP_OK == 1 ]]; then test_pass; fi
+  fi
+else
+  test_fail "missing duplicate fixture"
+fi
+
+test_begin "bug-possible-duplicates-exclude-self" "exclude the matching source bug"
+run_bzr --server public --api xmlrpc bug possible-duplicates --id "$BUG_DUP_TARGET"
+if assert_success && assert_json "all(.[]; .id != $BUG_DUP_TARGET)" true; then test_pass; fi
+
+test_begin "bug-possible-duplicates-no-match" "only search matches in the selected product"
+run_bzr --api hybrid bug possible-duplicates --summary "$_DUP_MARKER" --product FuncTestProd
+if assert_success && assert_json '.' '[]'; then test_pass; fi
+
+test_begin "bug-possible-duplicates-too-short" "distinguish an unsearchable summary"
+run_bzr --server public bug possible-duplicates --summary 'ab xy!'
+if assert_exit_code 7 && assert_stderr_contains 'not searchable'; then test_pass; fi
+
+test_begin "bug-possible-duplicates-schema" "publish candidate fields"
+run_bzr_raw schema duplicate-candidate
+if assert_success &&
+  assert_json '.required | sort | join(",")' 'id,resolution,status,summary'; then test_pass; fi
 test_begin "bug-view" "bug view"
 if [[ -n "$BUG1" ]]; then
     run_bzr bug view "$BUG1"
@@ -1224,7 +1272,7 @@ for _WEB_SERVER in test public; do
       _WEB_MACHINE_OK=0
     elif ! jq -e -s --arg format "$_WEB_FORMAT" --arg base "$BZ_URL" --arg id "$BUG1" '
       (if $format == "json" then
-        if length == 1 and .[0].schema_version == "4.0.19" then .[0].data else null end
+        if length == 1 and .[0].schema_version == "4.0.20" then .[0].data else null end
        else . end) == [
         {id:"alias&value",url:($base+"/show_bug.cgi?id=alias%26value")},
         {id:$id,url:($base+"/show_bug.cgi?id="+$id)},

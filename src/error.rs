@@ -172,9 +172,9 @@ pub enum BzrError {
         expected: String,
         actual: String,
     },
-    /// The server does not implement a vendor extension the request needs, or
-    /// bzr could not determine whether it does. Raised before dispatch, so the
-    /// server never saw the request (see ADR-0052).
+    /// A required capability is unavailable or could not be determined.
+    /// Extension probes precede writes (ADR-0052). A read can also discover
+    /// an unsupported XML-RPC endpoint or method during dispatch.
     #[error("{operation}: {detail}")]
     UnsupportedServerCapability {
         /// The capability that was required, e.g. the Bugzilla extension name.

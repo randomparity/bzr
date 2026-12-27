@@ -22,8 +22,8 @@ pub(crate) use bug::MatchTypeArgs;
 pub(crate) use bug::{
     AddExternalBugArgs, AdjacencyArgs, CloneArgs, CloseArgs, CreateArgs, DupArgs,
     ExternalBugAction, ExternalBugArgs, HistoryArgs, LinksArgs, ListArgs, MyArgs,
-    RemoveExternalBugArgs, ReopenArgs, ResolveArgs, SearchArgs, TagArgs, UpdateArgs,
-    UpdateExternalBugArgs, ViewArgs,
+    PossibleDuplicatesArgs, RemoveExternalBugArgs, ReopenArgs, ResolveArgs, SearchArgs, TagArgs,
+    UpdateArgs, UpdateExternalBugArgs, ViewArgs,
 };
 pub(crate) use bug::{
     BugAction, BugActorFilterArgs, BugFilterArgs, CommentArgs, FieldArgs, PageArgs, SortArgs,
@@ -306,8 +306,8 @@ pub struct Cli {
     /// using exponential backoff honoring `Retry-After`. HTTP 429/5xx responses
     /// and read timeouts retry only safe reads, since a write may already be
     /// applied: REST GET/HEAD and the XML-RPC read methods `Bug.get`,
-    /// `Bug.search`, `Bug.comments`, `Bug.attachments`, `Group.get`, and
-    /// `Bugzilla.extensions`. Connect failures may retry any request; a later
+    /// `Bug.search`, `Bug.possible_duplicates`, `Bug.comments`, `Bug.attachments`,
+    /// `Group.get`, and `Bugzilla.extensions`. Connect failures may retry any request. A later
     /// redirect/auth hop does not prove the original write was never received.
     /// The strict `bug adjacency` XML-RPC lookup never retries. Default 0;
     /// max 10. The final response keeps its usual error type and details.
@@ -418,7 +418,7 @@ pub(crate) enum Commands {
     ///   bzr bug update 100 200 --status RESOLVED --resolution FIXED
     ///
     /// See bzr-bug-list(1), bzr-bug-view(1), bzr-bug-search(1),
-    /// bzr-bug-history(1), bzr-bug-links(1), bzr-bug-adjacency(1),
+    /// bzr-bug-history(1), bzr-bug-links(1), bzr-bug-possible-duplicates(1), bzr-bug-adjacency(1),
     /// bzr-bug-my(1), bzr-bug-create(1), bzr-bug-clone(1),
     /// bzr-bug-update(1), bzr-bug-tag(1), bzr-bug-external-bug(1),
     /// bzr-bug-resolve(1), bzr-bug-close(1), bzr-bug-reopen(1), and

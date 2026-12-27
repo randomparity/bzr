@@ -381,6 +381,15 @@ pub const HISTORY_FIELDS: &[&str] = &[
     "comment_id",
 ];
 
+/// One visible original returned by `Bug.possible_duplicates`.
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct DuplicateCandidate {
+    pub id: u64,
+    pub summary: String,
+    pub status: String,
+    pub resolution: String,
+}
+
 #[cfg(test)]
 #[path = "bug_tests.rs"]
 mod tests;
