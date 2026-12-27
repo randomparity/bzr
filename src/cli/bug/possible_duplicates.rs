@@ -12,8 +12,10 @@ are advisory and may be incomplete. An empty result cannot establish
 uniqueness. JSON data is an array of candidates, and NDJSON gives one
 record per line. See bzr schema duplicate-candidate for the row fields.
 
-A summary with no word longer than two characters exits 7. A REST login
-token exits 9. An unavailable XML-RPC method or endpoint exits 15.
+A summary with no word longer than two characters exits 7.
+A REST login token cannot authorize this lookup (exit 9). Explicit
+--api xmlrpc or --api hybrid with a token fails configuration (exit 3).
+An unavailable XML-RPC method or endpoint exits 15.
 
 Examples
 

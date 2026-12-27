@@ -306,8 +306,8 @@ pub struct Cli {
     /// using exponential backoff honoring `Retry-After`. HTTP 429/5xx responses
     /// and read timeouts retry only safe reads, since a write may already be
     /// applied: REST GET/HEAD and the XML-RPC read methods `Bug.get`,
-    /// `Bug.search`, `Bug.comments`, `Bug.attachments`, `Group.get`, and
-    /// `Bugzilla.extensions`. Connect failures may retry any request; a later
+    /// `Bug.search`, `Bug.possible_duplicates`, `Bug.comments`, `Bug.attachments`,
+    /// `Group.get`, and `Bugzilla.extensions`. Connect failures may retry any request. A later
     /// redirect/auth hop does not prove the original write was never received.
     /// The strict `bug adjacency` XML-RPC lookup never retries. Default 0;
     /// max 10. The final response keeps its usual error type and details.

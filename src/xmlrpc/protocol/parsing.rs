@@ -204,22 +204,24 @@ fn parse_value_content<const COMPLETE: bool>(
             "XML-RPC nesting depth exceeded maximum ({MAX_XMLRPC_DEPTH})"
         )));
     }
+    let mut bare = String::new();
     loop {
         match next_event(reader, "in value")? {
+            Event::Start(_) if !bare.trim().is_empty() => return Err(unexpected("value")),
             Event::Start(ref e) => {
                 let tag = e.name();
                 let tag_name = tag.as_ref();
                 let value = match tag_name {
-                    "string" => Value::String(read_text::<COMPLETE>(reader, "string", None)?),
+                    "string" => Value::String(read_text::<COMPLETE>(reader, "string")?),
                     "int" | "i4" => {
-                        let text = read_text::<COMPLETE>(reader, tag_name, None)?;
+                        let text = read_text::<COMPLETE>(reader, tag_name)?;
                         let n = text.parse::<i64>().map_err(|e| {
                             BzrError::XmlRpc(format!("invalid integer '{text}': {e}"))
                         })?;
                         Value::Int(n)
                     }
                     "boolean" => {
-                        let text = read_text::<COMPLETE>(reader, "boolean", None)?;
+                        let text = read_text::<COMPLETE>(reader, "boolean")?;
                         if text == "1" || text.eq_ignore_ascii_case("true") {
                             Value::Bool(true)
                         } else if text == "0" || text.eq_ignore_ascii_case("false") {
@@ -229,17 +231,17 @@ fn parse_value_content<const COMPLETE: bool>(
                         }
                     }
                     "double" => {
-                        let text = read_text::<COMPLETE>(reader, "double", None)?;
+                        let text = read_text::<COMPLETE>(reader, "double")?;
                         let d = text.parse::<f64>().map_err(|e| {
                             BzrError::XmlRpc(format!("invalid double '{text}': {e}"))
                         })?;
                         Value::Double(d)
                     }
                     "dateTime.iso8601" => {
-                        Value::DateTime(read_text::<COMPLETE>(reader, "dateTime.iso8601", None)?)
+                        Value::DateTime(read_text::<COMPLETE>(reader, "dateTime.iso8601")?)
                     }
                     "base64" => {
-                        let text = read_text::<COMPLETE>(reader, "base64", None)?;
+                        let text = read_text::<COMPLETE>(reader, "base64")?;
                         let bytes = base64::Engine::decode(
                             &base64::engine::general_purpose::STANDARD,
                             &text,
@@ -257,6 +259,10 @@ fn parse_value_content<const COMPLETE: bool>(
                 skip_to_end::<COMPLETE>(reader, "value")?;
                 return Ok(value);
             }
+            // Whitespace before a type tag is formatting. In an untyped string it is data.
+            Event::Text(e) if COMPLETE => bare.push_str(e.as_ref()),
+            Event::CData(e) if COMPLETE => bare.push_str(e.as_ref()),
+            Event::GeneralRef(e) if COMPLETE => bare.push_str(&resolve_entity_ref(&e)?),
             // Bare text inside <value> without a type tag → treat as string.
             // Entity references arrive as `Event::GeneralRef` events in
             // quick-xml 0.42; the already-consumed content event is seeded
@@ -267,20 +273,39 @@ fn parse_value_content<const COMPLETE: bool>(
                     continue;
                 }
                 let text =
-                    read_text::<COMPLETE>(reader, "value", Some((false, e.as_ref().to_string())))?;
+                    read_text_content(reader, "value", Some((false, e.as_ref().to_string())))?;
                 return Ok(Value::String(text));
             }
             Event::GeneralRef(ref e) => {
                 let text =
-                    read_text::<COMPLETE>(reader, "value", Some((true, resolve_entity_ref(e)?)))?;
+                    read_text_content(reader, "value", Some((true, resolve_entity_ref(e)?)))?;
                 return Ok(Value::String(text));
             }
             // Empty `<value></value>` → empty string.
             Event::End(ref e) if is_value_end(e.name().as_ref()) => {
-                return Ok(Value::String(String::new()));
+                return Ok(Value::String(bare));
             }
             event if COMPLETE && !formatting(&event) => return Err(unexpected("value")),
             _ => {}
+        }
+    }
+}
+
+/// Complete responses preserve member names and string data across markup.
+/// Trimming a name would silently turn a different field into a requested one.
+fn read_text<const COMPLETE: bool>(reader: &mut Reader<&[u8]>, tag: &str) -> Result<String> {
+    if !COMPLETE {
+        return read_text_content(reader, tag, None);
+    }
+    let mut text = String::new();
+    loop {
+        match next_event(reader, tag)? {
+            Event::Text(e) => text.push_str(e.as_ref()),
+            Event::CData(e) => text.push_str(e.as_ref()),
+            Event::GeneralRef(e) => text.push_str(&resolve_entity_ref(&e)?),
+            Event::End(e) if e.name().as_ref() == tag => return Ok(text),
+            Event::Comment(_) | Event::PI(_) => {}
+            _ => return Err(unexpected(tag)),
         }
     }
 }
@@ -299,14 +324,6 @@ fn parse_value_content<const COMPLETE: bool>(
 /// events, so the reader-level `trim_text(true)` would otherwise conjoin
 /// `Tom &amp; Jerry` into `Tom&amp;Jerry`).
 pub(crate) fn read_text_content(
-    reader: &mut Reader<&[u8]>,
-    end_tag: &str,
-    first: Option<(bool, String)>,
-) -> Result<String> {
-    read_text::<false>(reader, end_tag, first)
-}
-
-fn read_text<const COMPLETE: bool>(
     reader: &mut Reader<&[u8]>,
     end_tag: &str,
     first: Option<(bool, String)>,
@@ -373,7 +390,6 @@ fn read_text<const COMPLETE: bool>(
                 }
                 return Ok(text);
             }
-            Event::Start(_) if COMPLETE => return Err(unexpected(end_tag)),
             // Any other markup is a boundary for both trims.
             _ => {
                 if let Some(p) = pending.take() {
@@ -444,7 +460,7 @@ fn parse_member<const COMPLETE: bool>(
 ) -> Result<(String, Value)> {
     if COMPLETE {
         expect_start(reader, "name")?;
-        let name = read_text::<true>(reader, "name", None)?;
+        let name = read_text::<true>(reader, "name")?;
         expect_start(reader, "value")?;
         let value = parse_value_content::<true>(reader, depth + 1)?;
         expect_end(reader, "member")?;
@@ -458,7 +474,7 @@ fn parse_member<const COMPLETE: bool>(
             Event::Start(ref e) => {
                 let tag = e.name();
                 if tag.as_ref() == "name" {
-                    name = Some(read_text::<COMPLETE>(reader, "name", None)?);
+                    name = Some(read_text::<COMPLETE>(reader, "name")?);
                 } else if tag.as_ref() == "value" {
                     value = Some(parse_value_content::<COMPLETE>(reader, depth + 1)?);
                 }

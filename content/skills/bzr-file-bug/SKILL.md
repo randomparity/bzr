@@ -22,7 +22,7 @@ server and caller as the proposed filing. With the final summary and product in
 quoted variables, run one lookup per proposed report before submitting anything.
 
 ```
-bzr --no-input --json bug possible-duplicates --summary "$summary" --product "$product"
+bzr --no-input --json bug possible-duplicates --summary="$summary" --product="$product"
 ```
 
 Omit `--product` for a server-wide check. If the summary, product, server or

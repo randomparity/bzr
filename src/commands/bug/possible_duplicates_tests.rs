@@ -197,11 +197,31 @@ async fn projection_preserves_machine_text_and_escapes_terminal_controls() {
 }
 
 #[tokio::test]
+async fn preserves_character_data_in_source_and_candidate_strings() {
+    let (server, _tmp, config) = setup_isolated_env().await;
+    let summary = " Paper <![CDATA[jam]]> &amp; tray ";
+    mount(&server, "Bug.get", 200, response(&row(10, summary, ""))).await;
+    let original = row(7, summary, "");
+    let bare = row(9, "other", "").replace("<string>other</string>", "<![CDATA[ A ]]> &amp; B ");
+    mount(&server, SEARCH, 200, response(&(original + &bare))).await;
+    let (out, result) = lookup(&config, Json, ID).await;
+    result.unwrap();
+    let data = json_envelope_data(&out);
+    assert_eq!(data[0]["summary"], " Paper jam & tray ");
+    assert_eq!(data[1]["summary"], " A  & B ");
+    let requests = server.received_requests().await.unwrap();
+    assert!(std::str::from_utf8(&requests[1].body)
+        .unwrap()
+        .contains("<string> Paper jam &amp; tray </string>"));
+}
+
+#[tokio::test]
 async fn malformed_replies_cannot_report_empty_or_partial_candidates() {
     let valid = row(1, "Visible", "");
     let empty = response("");
     for reply in [
         empty.replace("bugs", "wrong"),
+        empty.replace("bugs", " bugs "),
         empty.replace("<methodResponse>", "<methodResponse><other/>"),
         empty.replace("<array><data></data></array>", "<array/>"),
         empty.replace("<member>", "<member><name>other</name>"),
