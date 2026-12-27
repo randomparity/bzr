@@ -66,7 +66,7 @@ No other tasks or new interfaces.
   file map's original calls and candidate by file, function and ordinal. A
   wrong path, changed action, writer or missing case must fail comparison.
   Run `make test-one T=commands::` and require zero failures.
-- Mode: focused-test. For JSON output run `make test-one T="$cases"` using
+- Mode: focused-test. For JSON output run `make test-one T="--lib -- $cases"` using
   the following space-separated filters. Expect 11 schema version assertion
   failures with the fault below, then 11 successes when restored.
 
