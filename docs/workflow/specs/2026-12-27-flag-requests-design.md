@@ -22,10 +22,11 @@ Use Writers and existing terminal escaping. Preserve bug my, views and write beh
    by ascending bug ID, starting at zero, advancing by the number received until an
    explicit empty page, including after short pages. Use 100 per page and the existing
    10,000 page safety limit. Reject oversized, duplicate or descending pages and
-   exhaustion. Merge overlapping bug IDs before loading attachment metadata.
+   exhaustion. Merge overlapping bug IDs only when the projected flags agree
+   regardless of order. Load attachment metadata once per distinct bug.
 3. Require the bug flags array and the requested bug's attachment list with flags,
-   positive IDs and matching parentage. A missing member, fault, server error, invalid
-   response or failed read aborts before output. Keep ordinary view readers tolerant.
+   positive IDs and matching parentage. Require HTTP 200. A missing member, fault, server
+   error, invalid response or failed read aborts before output. Keep ordinary view readers tolerant.
    Inspect each returned flag. Only `?` with matching actor contributes. A missing
    requestee means untargeted. Reject malformed or ambiguous actors, including apparent
    anonymous domain stripping, and missing or invalid required dates. Ignore resolved
@@ -35,8 +36,10 @@ Use Writers and existing terminal escaping. Preserve bug my, views and write beh
    (null when untargeted), `bug_id`, nullable `attachment_id` and UTC `modification_date`.
    Sort oldest flag change first, with stable ties. Use the same rows in table, JSON
    data array and bare NDJSON. Register command mapping and bump the schema patch.
-5. Extend the functional harness with both targets, directions, a same-bug control,
-   authentication and named public reads. Update the CLI reference and bundled guidance.
+5. Extend the functional harness with both directions, an attachment-only candidate,
+   a matching bug with a same-bug control, authentication and named public reads.
+   Check for refusal when anonymous access masks the actors.
+   Update the CLI reference and bundled guidance.
 
 ## Failure model
 

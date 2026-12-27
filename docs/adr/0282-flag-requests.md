@@ -32,8 +32,7 @@ can race with edits or permission changes. The date records the last change to t
 
 - **Keep bug my alone.** verified: at 3d426874, src/commands/bug/my.rs searches
   assignee, creator and CC. None identifies the parties to a pending flag.
-- **Use the creation date.** judgment: a reused flag can make a renewed request look old.
-  The operator chose the last change.
+- **Use the creation date.** judgment: the operator chose the last change.
 - **Reuse view decoding unchanged.** verified: at 3d426874, src/types/attachment.rs
   defaults absent flags to an empty list. That would hide missing evidence.
 - **Add a second transport.** judgment: two implementations of advanced search and
