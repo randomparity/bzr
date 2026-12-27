@@ -6,9 +6,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::{handle, validate};
 use crate::cli::AdjacencyArgs;
 use crate::client::{BugzillaClient, BugzillaClientConfig};
-use crate::commands::runtime::invocation::CommandContext;
 use crate::error::BzrError;
-use crate::test_helpers::CapturedIo;
+use crate::test_helpers::{json_context, CapturedIo};
 use crate::types::{ApiMode, AuthMethod, OutputFormat};
 
 fn client(
@@ -431,8 +430,7 @@ async fn execute_keeps_adjacency_out_of_field_selection_validation() {
     let mut io = CapturedIo::new();
     let result = super::super::execute(
         &crate::cli::BugAction::Adjacency(action(&["1"])),
-        &CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await;

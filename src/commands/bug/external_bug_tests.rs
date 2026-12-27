@@ -4,6 +4,7 @@ use crate::cli::{
     AddExternalBugArgs, ExternalBugAction, ExternalBugArgs, RemoveExternalBugArgs,
     UpdateExternalBugArgs,
 };
+use crate::test_helpers::json_context;
 use crate::types::OutputFormat;
 
 #[tokio::test]
@@ -60,14 +61,10 @@ async fn external_bug_rejects_login_tokens_before_xmlrpc_dispatch() {
         }),
     });
     let mut io = crate::test_helpers::CapturedIo::new();
-    let error = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await
-    .unwrap_err();
+    let error =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await
+            .unwrap_err();
     assert_eq!(error.exit_code(), 9);
     assert!(error.to_string().contains("requires an API key"));
 }
@@ -257,12 +254,7 @@ async fn external_bug_mutations_call_the_advertised_xmlrpc_extension() {
         let mut io = crate::test_helpers::CapturedIo::new();
         crate::commands::bug::execute(
             &crate::cli::BugAction::ExternalBug(ExternalBugArgs { action }),
-            &crate::commands::runtime::invocation::CommandContext::new(
-                None,
-                OutputFormat::Json,
-                None,
-            )
-            .with_config_path_override(Some(config_path.clone())),
+            &json_context(&config_path),
             &mut io.writers(),
         )
         .await

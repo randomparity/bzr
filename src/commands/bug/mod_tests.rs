@@ -4,7 +4,7 @@
 //! (via `execute`-level field-validation behavior).
 
 use crate::cli::BugAction;
-use crate::test_helpers::setup_isolated_env;
+use crate::test_helpers::{json_context, setup_isolated_env};
 use crate::types::OutputFormat;
 
 // ---- capabilities ----
@@ -79,14 +79,9 @@ async fn assert_adjacency_rejected_before_connection(ids: Vec<String>) {
     let (_tmp, config_path) = crate::test_helpers::setup_empty_isolated_env();
     let action = BugAction::Adjacency(crate::cli::AdjacencyArgs { ids });
     let mut io = crate::test_helpers::CapturedIo::new();
-    let error = super::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await
-    .unwrap_err();
+    let error = super::execute(&action, &json_context(&config_path), &mut io.writers())
+        .await
+        .unwrap_err();
     assert!(matches!(
         error,
         crate::error::BzrError::InputValidation { .. }

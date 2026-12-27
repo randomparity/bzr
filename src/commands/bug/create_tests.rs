@@ -7,7 +7,7 @@ use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::{BugAction, TemplateAction, TemplateFields};
 use crate::error::BzrError;
-use crate::test_helpers::setup_isolated_env;
+use crate::test_helpers::{json_context, setup_isolated_env};
 use crate::types::OutputFormat;
 
 fn create_action() -> BugAction {
@@ -52,8 +52,7 @@ async fn bug_create_sends_post() {
 
     let result = crate::commands::bug::execute(
         &create_action(),
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
+        &json_context(&config_path),
         &mut __io.writers(),
     )
     .await;
@@ -162,13 +161,9 @@ async fn bug_create_sends_parity_fields_in_body() {
     });
 
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io.writers())
+            .await;
     assert!(
         result.is_ok(),
         "create with parity fields failed: {result:?}"
@@ -211,13 +206,9 @@ async fn bug_create_rejects_malformed_deadline() {
         },
     });
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io.writers())
+            .await;
     let err = result.unwrap_err();
     assert!(
         matches!(&err, BzrError::InputValidation { message: msg, .. } if msg.contains("--deadline")),
@@ -254,13 +245,9 @@ async fn bug_create_missing_product_returns_input_validation() {
         create_fields: crate::cli::CreateFieldArgs::default(),
     });
     let mut __io2 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io2.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io2.writers())
+            .await;
     let _output = __io2.out_str().to_string();
     let err = result.unwrap_err();
     assert!(
@@ -298,13 +285,9 @@ async fn bug_create_missing_component_returns_input_validation() {
         create_fields: crate::cli::CreateFieldArgs::default(),
     });
     let mut __io3 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io3.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io3.writers())
+            .await;
     let _output = __io3.out_str().to_string();
     let err = result.unwrap_err();
     assert!(
@@ -342,13 +325,9 @@ async fn bug_create_with_unknown_template_errors() {
         create_fields: crate::cli::CreateFieldArgs::default(),
     });
     let mut __io4 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io4.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io4.writers())
+            .await;
     let _output = __io4.out_str().to_string();
     let err = result.unwrap_err();
     assert!(
@@ -377,8 +356,7 @@ async fn bug_create_with_template_fills_missing_fields() {
     let mut __io5 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::template::execute(
         &save,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io5.writers(),
     )
     .await;
@@ -422,13 +400,9 @@ async fn bug_create_with_template_fills_missing_fields() {
         create_fields: crate::cli::CreateFieldArgs::default(),
     });
     let mut __io6 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io6.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io6.writers())
+            .await;
     let output = __io6.out_str().to_string();
     assert!(
         result.is_ok(),
@@ -460,14 +434,9 @@ async fn bug_create_template_applies_create_metadata_defaults() {
         },
     };
     let mut save_io = crate::test_helpers::CapturedIo::new();
-    crate::commands::template::execute(
-        &save,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut save_io.writers(),
-    )
-    .await
-    .unwrap();
+    crate::commands::template::execute(&save, &json_context(&config_path), &mut save_io.writers())
+        .await
+        .unwrap();
     let _ = save_io.out_str().to_string();
 
     let action = BugAction::Create(crate::cli::CreateArgs {
@@ -540,14 +509,9 @@ async fn bug_create_cli_create_metadata_overrides_template() {
         },
     };
     let mut save_io = crate::test_helpers::CapturedIo::new();
-    crate::commands::template::execute(
-        &save,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut save_io.writers(),
-    )
-    .await
-    .unwrap();
+    crate::commands::template::execute(&save, &json_context(&config_path), &mut save_io.writers())
+        .await
+        .unwrap();
     let _ = save_io.out_str().to_string();
 
     let action = BugAction::Create(crate::cli::CreateArgs {
@@ -651,13 +615,9 @@ async fn bug_create_reads_description_from_file() {
         create_fields: crate::cli::CreateFieldArgs::default(),
     });
     let mut __io7 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io7.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io7.writers())
+            .await;
     let _output = __io7.out_str().to_string();
     assert!(result.is_ok(), "got {result:?}");
     let _ = std::fs::remove_file(&desc_path);
@@ -692,13 +652,9 @@ async fn bug_create_description_file_missing_returns_input_validation() {
         create_fields: crate::cli::CreateFieldArgs::default(),
     });
     let mut __io8 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io8.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io8.writers())
+            .await;
     let _output = __io8.out_str().to_string();
     let err = result.unwrap_err();
     assert!(
@@ -740,13 +696,9 @@ async fn bug_create_description_file_non_utf8_returns_input_validation() {
         create_fields: crate::cli::CreateFieldArgs::default(),
     });
     let mut __io9 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io9.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io9.writers())
+            .await;
     let _output = __io9.out_str().to_string();
     let err = result.unwrap_err();
     let _ = std::fs::remove_file(&bad_path);
@@ -785,13 +737,9 @@ async fn bug_create_missing_summary_without_editor_flow_is_rejected() {
         create_fields: crate::cli::CreateFieldArgs::default(),
     });
     let mut __io10 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io10.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io10.writers())
+            .await;
     let _output = __io10.out_str().to_string();
     let err = result.unwrap_err();
     assert!(
@@ -1086,8 +1034,7 @@ async fn bug_create_explicit_description_wins_over_template_body() {
     let mut __io13 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::template::execute(
         &save,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io13.writers(),
     )
     .await;
@@ -1130,13 +1077,9 @@ async fn bug_create_explicit_description_wins_over_template_body() {
         create_fields: crate::cli::CreateFieldArgs::default(),
     });
     let mut __io14 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io14.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io14.writers())
+            .await;
     let _output = __io14.out_str().to_string();
     assert!(
         result.is_ok(),
@@ -1254,13 +1197,9 @@ async fn from_json_explicit_empty_groups_sends_empty_groups() {
     let json = r#"{"product":"P","component":"C","summary":"S","groups":[]}"#;
     let action = from_json_action(&write_json_file(&tmp, json));
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     assert!(
         result.is_ok(),
@@ -1283,13 +1222,9 @@ async fn from_json_single_object_files_a_bug() {
     let json = r#"{"product":"P","component":"C","summary":"S"}"#;
     let action = from_json_action(&write_json_file(&tmp, json));
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     assert!(
         result.is_ok(),
@@ -1314,13 +1249,9 @@ async fn from_json_array_batch_creates_one_per_element() {
                    {"product":"P","component":"C","summary":"two"}]"#;
     let action = from_json_action(&write_json_file(&tmp, json));
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     assert!(result.is_ok(), "array should batch-create: {result:?}");
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(io.out_str());
@@ -1353,13 +1284,9 @@ async fn from_json_array_partial_failure_exits_11() {
                    {"product":"P","component":"Bad","summary":"bad"}]"#;
     let action = from_json_action(&write_json_file(&tmp, json));
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     let err = result.unwrap_err();
     assert!(
@@ -1396,13 +1323,9 @@ async fn from_json_cli_flag_overrides_json_field() {
         *product = Some("FromCli".into());
     }
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
     assert!(
         result.is_ok(),
         "CLI override should win and create: {result:?}"
@@ -1415,14 +1338,10 @@ async fn from_json_rejects_unknown_field() {
     let json = r#"{"product":"P","component":"C","summary":"S","bogus":1}"#;
     let action = from_json_action(&write_json_file(&tmp, json));
     let mut io = crate::test_helpers::CapturedIo::new();
-    let err = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await
-    .unwrap_err();
+    let err =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await
+            .unwrap_err();
     match err {
         BzrError::InputValidation { message: msg, .. } => assert!(
             msg.contains("bogus") || msg.contains("unknown field"),
@@ -1439,14 +1358,10 @@ async fn from_json_missing_required_field_errors() {
     let json = r#"{"product":"P","component":"C"}"#;
     let action = from_json_action(&write_json_file(&tmp, json));
     let mut io = crate::test_helpers::CapturedIo::new();
-    let err = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await
-    .unwrap_err();
+    let err =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await
+            .unwrap_err();
     match err {
         BzrError::InputValidation { message: msg, .. } => {
             assert!(msg.contains("summary"), "names field: {msg}");
@@ -1470,13 +1385,9 @@ async fn from_json_single_element_array_returns_batch_shape() {
     let json = r#"[{"product":"P","component":"C","summary":"S"}]"#;
     let action = from_json_action(&write_json_file(&tmp, json));
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     assert!(result.is_ok(), "1-element array should create: {result:?}");
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(io.out_str());
@@ -1638,13 +1549,9 @@ async fn from_json_cli_description_overrides_json_description() {
         *description = Some("cli-desc".into());
     }
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
     assert!(
         result.is_ok(),
         "CLI --description must override the JSON description on the wire: {result:?}"
@@ -1670,13 +1577,9 @@ async fn from_json_preserves_blocks_and_depends_on_without_cli_override() {
         r#"{"product":"P","component":"C","summary":"S","blocks":[10,20],"depends_on":[30]}"#;
     let action = from_json_action(&write_json_file(&tmp, json));
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
     assert!(
         result.is_ok(),
         "JSON blocks/depends_on must reach the wire unchanged: {result:?}"
@@ -1820,14 +1723,10 @@ async fn compound_attachment_500_exits_11_with_id_on_stderr() {
         .await;
     let action = BugAction::Create(compound_args(vec![att.to_path_buf()], vec!["trace"], None));
     let mut io = crate::test_helpers::CapturedIo::new();
-    let err = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await
-    .unwrap_err();
+    let err =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await
+            .unwrap_err();
     assert_eq!(err.exit_code(), 11);
     assert!(io.err_str().contains("50"), "stderr: {}", io.err_str());
     assert!(

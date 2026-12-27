@@ -4,7 +4,7 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::cli::BugAction;
-use crate::test_helpers::setup_isolated_env;
+use crate::test_helpers::{json_context, setup_isolated_env};
 use crate::types::OutputFormat;
 
 async fn mount_whoami(mock: &MockServer) {
@@ -56,13 +56,9 @@ async fn bug_my_returns_assigned_by_default() {
         ..Default::default()
     });
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io.writers())
+            .await;
     let output = __io.out_str().to_string();
     assert!(result.is_ok(), "bug my failed: {result:?}");
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(&output);
@@ -107,13 +103,9 @@ async fn bug_my_passes_status_limit_and_field_filters() {
         ..Default::default()
     });
     let mut __io2 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io2.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io2.writers())
+            .await;
     let _ = __io2.out_str().to_string();
     assert!(result.is_ok(), "bug my with filters failed: {result:?}");
 }
@@ -179,13 +171,9 @@ async fn bug_my_all_passes_shared_filters_to_each_category() {
         changed_since: Some("2026-04-15T12:00:00Z".into()),
     });
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io.writers())
+            .await;
     assert!(
         result.is_ok(),
         "bug my --all with shared filters failed: {result:?}"
@@ -222,13 +210,9 @@ async fn bug_my_created_only_runs_creator_search_not_assigned() {
         ..Default::default()
     });
     let mut __io3 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io3.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io3.writers())
+            .await;
     let _ = __io3.out_str().to_string();
     assert!(result.is_ok(), "bug my --created failed: {result:?}");
 }
@@ -262,13 +246,9 @@ async fn bug_my_cc_only_runs_cc_search_not_assigned_or_creator() {
         ..Default::default()
     });
     let mut __io4 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io4.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io4.writers())
+            .await;
     let _ = __io4.out_str().to_string();
     assert!(result.is_ok(), "bug my --cc failed: {result:?}");
 }
@@ -309,13 +289,9 @@ async fn bug_my_all_deduplicates() {
         ..Default::default()
     });
     let mut __io5 = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io5.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io5.writers())
+            .await;
     let output = __io5.out_str().to_string();
     assert!(result.is_ok(), "bug my --all failed: {result:?}");
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(&output);
@@ -386,8 +362,7 @@ async fn bug_my_all_truncated_flag_set_when_any_category_is_truncated() {
     let result = crate::commands::bug::execute(
         &action,
         // JSON so truncation note goes to stderr (easy to assert).
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await;
@@ -440,13 +415,9 @@ async fn bug_my_all_count_reports_distinct_total() {
         ..Default::default()
     });
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut __io.writers())
+            .await;
     assert!(result.is_ok(), "my --all --count failed: {result:?}");
     let parsed: serde_json::Value = crate::test_helpers::json_envelope_data(__io.out_str());
     // Three searches each return ids {1,2}; deduped distinct count is 2.
@@ -492,13 +463,9 @@ async fn bug_my_offset_reaches_server() {
     });
 
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
     assert!(result.is_ok(), "my --offset failed: {result:?}");
     let envelope: serde_json::Value =
         serde_json::from_str(io.out_str()).expect("my returns a JSON envelope");
@@ -546,13 +513,9 @@ async fn bug_my_order_reaches_server() {
     });
 
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::bug::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::bug::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
     assert!(result.is_ok(), "my with --sort failed: {result:?}");
 }
 
@@ -668,8 +631,7 @@ async fn my_metadata_complete_union_has_false_categories_without_cursors() {
             limit: 2,
             ..Default::default()
         }),
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
+        &json_context(&config_path),
         &mut io.writers(),
     )
     .await
