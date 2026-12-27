@@ -6,80 +6,10 @@ use wiremock::matchers::{method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::{BugActorFilterArgs, BugFilterArgs, QueryAction, RunArgs, SaveArgs};
+use crate::commands::query::test_helpers::{product_save_action, save_action};
 use crate::error::Result;
-use crate::test_helpers::{setup_isolated_env, update_config_at};
+use crate::test_helpers::{json_context, setup_isolated_env, update_config_at};
 use crate::types::OutputFormat;
-
-fn save_action(name: &str) -> QueryAction {
-    QueryAction::Save(SaveArgs {
-        name: name.into(),
-        from_url: None,
-        search: None,
-        filters: BugFilterArgs {
-            product: vec!["Firefox".into()],
-            component: vec![],
-            status: vec!["NEW".into()],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
-        },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
-        limit: Some(25),
-        fields: None,
-        exclude_fields: None,
-        created_since: None,
-        changed_since: None,
-
-        sort_args: crate::cli::SortArgs::default(),
-    })
-}
-
-/// Build a Save action for a single-product query with no status filters.
-fn product_save_action(name: &str, product: &str, limit: u32) -> QueryAction {
-    QueryAction::Save(SaveArgs {
-        name: name.into(),
-        from_url: None,
-        search: None,
-        filters: BugFilterArgs {
-            product: vec![product.into()],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
-        },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
-        limit: Some(limit),
-        fields: None,
-        exclude_fields: None,
-        created_since: None,
-        changed_since: None,
-
-        sort_args: crate::cli::SortArgs::default(),
-    })
-}
 
 fn run_action(name: &str) -> QueryAction {
     QueryAction::Run(RunArgs {
@@ -107,13 +37,7 @@ fn count_run_action(name: &str) -> QueryAction {
 
 async fn run_q(action: &QueryAction, config_path: &Path) -> Result<()> {
     let mut io = crate::test_helpers::CapturedIo::new();
-    crate::commands::query::execute(
-        action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.to_path_buf())),
-        &mut io.writers(),
-    )
-    .await
+    crate::commands::query::execute(action, &json_context(config_path), &mut io.writers()).await
 }
 
 #[tokio::test]
@@ -125,8 +49,7 @@ async fn query_run_executes_saved_query() {
     let mut __io_a7 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &save_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a7.writers(),
     )
     .await;
@@ -153,8 +76,7 @@ async fn query_run_executes_saved_query() {
     let mut __io_a8 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &run_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a8.writers(),
     )
     .await;
@@ -178,8 +100,7 @@ async fn query_run_honors_saved_custom_fields() {
     let mut save_io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &save_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut save_io.writers(),
     )
     .await;
@@ -199,8 +120,7 @@ async fn query_run_honors_saved_custom_fields() {
     let mut run_io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &run_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut run_io.writers(),
     )
     .await;
@@ -220,8 +140,7 @@ async fn query_run_count_json_emits_count_object() {
     let mut save_io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &save_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut save_io.writers(),
     )
     .await;
@@ -244,8 +163,7 @@ async fn query_run_count_json_emits_count_object() {
     let mut run_io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut run_io.writers(),
     )
     .await;
@@ -263,8 +181,7 @@ async fn query_run_count_table_prints_integer_only() {
     let mut save_io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &save_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut save_io.writers(),
     )
     .await;
@@ -317,12 +234,7 @@ async fn query_run_count_rejects_offset_and_paginate() {
         let mut run_io = crate::test_helpers::CapturedIo::new();
         let result = crate::commands::query::execute(
             &action,
-            &crate::commands::runtime::invocation::CommandContext::new(
-                None,
-                OutputFormat::Json,
-                None,
-            )
-            .with_config_path_override(Some(config_path.clone())),
+            &json_context(&config_path),
             &mut run_io.writers(),
         )
         .await;
@@ -360,13 +272,9 @@ async fn query_run_rejects_saved_zero_limit_with_url_offset_before_search() {
 
     let action = run_action("invalid-window-test");
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::query::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::query::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     assert!(
         matches!(result, Err(crate::error::BzrError::InputValidation { ref message, .. })
@@ -418,8 +326,7 @@ async fn query_run_count_ignores_saved_url_offset() {
     let mut run_io = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut run_io.writers(),
     )
     .await;
@@ -437,8 +344,7 @@ async fn query_run_with_limit_override() {
     let mut __io_a9 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &save_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a9.writers(),
     )
     .await;
@@ -468,8 +374,7 @@ async fn query_run_with_limit_override() {
     let mut __io_a10 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &run_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a10.writers(),
     )
     .await;
@@ -487,37 +392,20 @@ async fn query_run_applies_field_overrides() {
         search: None,
         filters: BugFilterArgs {
             product: vec!["TestProduct".into()],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
+            ..BugFilterArgs::default()
         },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
+        actor_filters: BugActorFilterArgs::default(),
         limit: Some(10),
         fields: Some("id,status".into()),
         exclude_fields: Some("cc".into()),
         created_since: None,
         changed_since: None,
-
         sort_args: crate::cli::SortArgs::default(),
     });
     let mut __io_a13 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &save_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a13.writers(),
     )
     .await;
@@ -551,8 +439,7 @@ async fn query_run_applies_field_overrides() {
     let mut __io_a14 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &run_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a14.writers(),
     )
     .await;
@@ -568,8 +455,7 @@ async fn query_run_unknown_errors() {
     let action = run_action("nonexistent");
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -590,8 +476,7 @@ async fn query_run_with_server_override() {
     let mut __io_a15 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &save_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a15.writers(),
     )
     .await;
@@ -681,8 +566,7 @@ async fn query_run_rejects_malformed_created_since_override() {
     });
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -701,38 +585,22 @@ async fn query_run_overrides_replace_saved_field_filters() {
         from_url: None,
         search: None,
         filters: BugFilterArgs {
-            product: vec![],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
             whiteboard: vec!["original".into()],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
             resolution: vec!["FIXED".into()],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
+            ..BugFilterArgs::default()
         },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
+        actor_filters: BugActorFilterArgs::default(),
         limit: None,
         fields: None,
         exclude_fields: None,
         created_since: None,
         changed_since: None,
-
         sort_args: crate::cli::SortArgs::default(),
     });
     let mut __io_a20 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &save_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a20.writers(),
     )
     .await;
@@ -768,8 +636,7 @@ async fn query_run_overrides_replace_saved_field_filters() {
     let mut __io_a21 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &run_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a21.writers(),
     )
     .await;
@@ -786,38 +653,21 @@ async fn query_run_empty_override_keeps_saved_field_filter() {
         from_url: None,
         search: None,
         filters: BugFilterArgs {
-            product: vec![],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
             whiteboard: vec!["original".into()],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
+            ..BugFilterArgs::default()
         },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
+        actor_filters: BugActorFilterArgs::default(),
         limit: None,
         fields: None,
         exclude_fields: None,
         created_since: None,
         changed_since: None,
-
         sort_args: crate::cli::SortArgs::default(),
     });
     let mut __io_a22 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &save_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a22.writers(),
     )
     .await;
@@ -837,8 +687,7 @@ async fn query_run_empty_override_keeps_saved_field_filter() {
     let mut __io_a23 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &run_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a23.writers(),
     )
     .await;
@@ -852,8 +701,7 @@ async fn query_run_sends_default_bug_id_order() {
     let save = product_save_action("order-default", "TestProduct", 10);
     crate::commands::query::execute(
         &save,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut crate::test_helpers::CapturedIo::new().writers(),
     )
     .await
@@ -869,13 +717,9 @@ async fn query_run_sends_default_bug_id_order() {
 
     let run = run_action("order-default");
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::query::execute(
-        &run,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::query::execute(&run, &json_context(&config_path), &mut __io.writers())
+            .await;
     assert!(
         result.is_ok(),
         "run with default order should succeed: {result:?}"
@@ -888,8 +732,7 @@ async fn query_run_sort_override_takes_precedence() {
     let save = product_save_action("order-override", "TestProduct", 10);
     crate::commands::query::execute(
         &save,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut crate::test_helpers::CapturedIo::new().writers(),
     )
     .await
@@ -908,13 +751,9 @@ async fn query_run_sort_override_takes_precedence() {
         sort_args.sort = Some("priority".to_string());
     }
     let mut __io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::query::execute(
-        &run,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut __io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::query::execute(&run, &json_context(&config_path), &mut __io.writers())
+            .await;
     assert!(
         result.is_ok(),
         "run with --sort override should succeed: {result:?}"
@@ -1278,18 +1117,9 @@ async fn query_metadata_uses_saved_offset_and_cli_override() {
             args.page_args.offset = override_offset;
         }
         let mut io = crate::test_helpers::CapturedIo::new();
-        super::super::execute(
-            &action,
-            &crate::commands::runtime::invocation::CommandContext::new(
-                None,
-                OutputFormat::Json,
-                None,
-            )
-            .with_config_path_override(Some(config_path)),
-            &mut io.writers(),
-        )
-        .await
-        .unwrap();
+        super::super::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await
+            .unwrap();
         let result: serde_json::Value = serde_json::from_str(io.out_str()).unwrap();
         assert_eq!(
             result["meta"],

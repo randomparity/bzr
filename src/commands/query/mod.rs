@@ -122,3 +122,6 @@ mod list_tests;
 
 #[cfg(test)]
 mod show_tests;
+
+#[cfg(test)]
+mod test_helpers;

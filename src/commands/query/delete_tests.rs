@@ -1,44 +1,8 @@
 #![expect(clippy::unwrap_used)]
 
-use crate::cli::{BugActorFilterArgs, BugFilterArgs, DeleteArgs, QueryAction, SaveArgs, ShowArgs};
-use crate::test_helpers::setup_isolated_env;
-use crate::types::OutputFormat;
-
-/// Build a Save action for a single-product query with no status filters.
-fn product_save_action(name: &str, product: &str, limit: u32) -> QueryAction {
-    QueryAction::Save(SaveArgs {
-        name: name.into(),
-        from_url: None,
-        search: None,
-        filters: BugFilterArgs {
-            product: vec![product.into()],
-            component: vec![],
-            status: vec![],
-            priority: vec![],
-            severity: vec![],
-            whiteboard: vec![],
-            target_milestone: vec![],
-            version: vec![],
-            op_sys: vec![],
-            platform: vec![],
-            resolution: vec![],
-            qa_contact: vec![],
-            url: vec![],
-            tag: vec![],
-        },
-        actor_filters: BugActorFilterArgs {
-            assignee: vec![],
-            creator: vec![],
-        },
-        limit: Some(limit),
-        fields: None,
-        exclude_fields: None,
-        created_since: None,
-        changed_since: None,
-
-        sort_args: crate::cli::SortArgs::default(),
-    })
-}
+use crate::cli::{DeleteArgs, QueryAction, ShowArgs};
+use crate::commands::query::test_helpers::product_save_action;
+use crate::test_helpers::{json_context, setup_isolated_env};
 
 #[tokio::test]
 async fn query_delete_unknown_errors() {
@@ -50,8 +14,7 @@ async fn query_delete_unknown_errors() {
     });
     let result = crate::commands::query::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -72,8 +35,7 @@ async fn query_delete_removes_saved_query() {
     let mut __io_a12 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &save_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io_a12.writers(),
     )
     .await;
@@ -86,8 +48,7 @@ async fn query_delete_removes_saved_query() {
     let mut __io5 = crate::test_helpers::CapturedIo::new();
     let result = crate::commands::query::execute(
         &delete_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io5.writers(),
     )
     .await;
@@ -102,8 +63,7 @@ async fn query_delete_removes_saved_query() {
     });
     let err = crate::commands::query::execute(
         &show_action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await
