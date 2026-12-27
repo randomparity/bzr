@@ -96,6 +96,14 @@ impl XmlRpcClient {
                 body: "unexpected status for XML-RPC Bug.search".into(),
             });
         }
+        Self::read_complete_response(resp, method, operation).await
+    }
+
+    async fn read_complete_response(
+        resp: reqwest::Response,
+        method: &str,
+        operation: &str,
+    ) -> Result<Value> {
         let body = crate::http::read_body_bytes_within(
             resp,
             &format!("XML-RPC {method}"),
@@ -122,6 +130,10 @@ impl XmlRpcClient {
         require_success: bool,
     ) -> Result<Value> {
         let resp = self.send_call(method, params, require_success).await?;
+        if require_success {
+            // Strict Bug.get must reject duplicate identity members before conversion to a map.
+            return Self::read_complete_response(resp, method, method).await;
+        }
         let body_text = crate::http::read_body_bounded(resp, &format!("XML-RPC {method}")).await?;
         tracing::trace!(body_len = body_text.len(), "XML-RPC response received");
 

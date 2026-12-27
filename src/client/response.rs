@@ -236,30 +236,38 @@ impl BugzillaClient {
     ) -> Result<std::result::Result<BugAdjacencyBug, BugAdjacencyError>> {
         let status = response.status();
         let delay = crate::http::retry_after_secs(&response);
-        let body = crate::http::read_body_bounded(response, "strict Bug.get")
-            .await
-            .map_err(|error| {
-                let error = BzrError::from(error);
-                if status.is_success() {
-                    error
-                } else {
-                    error.with_http_response(status.as_u16(), delay, None)
-                }
-            })?;
+        let body = crate::http::read_body_bytes_within(
+            response,
+            "strict Bug.get",
+            crate::http::MAX_RESPONSE_BODY_BYTES,
+        )
+        .await
+        .map_err(|error| {
+            let error = BzrError::from(error);
+            if status.is_success() {
+                error
+            } else {
+                error.with_http_response(status.as_u16(), delay, None)
+            }
+        })?;
         if !status.is_success() {
             if status.is_client_error() {
-                return parse_strict_adjacency_resource_error(&body, requested)
+                return std::str::from_utf8(&body)
+                    .map_err(|_| {
+                        BzrError::DataIntegrity("invalid UTF-8 in strict Bug.get error".into())
+                    })
+                    .and_then(|text| parse_strict_adjacency_resource_error(text, requested))
                     .map_err(|error| error.with_http_response(status.as_u16(), delay, None));
             }
             return Err(BzrError::HttpStatus {
                 status: status.as_u16(),
-                body: crate::http::bounded_response_preview(&body),
+                body: crate::http::bounded_response_preview(&String::from_utf8_lossy(&body)),
             }
             .with_http_response(status.as_u16(), delay, None));
         }
 
-        let JsonObject(envelope): JsonObject<StrictAdjacencyEnvelope> = serde_json::from_str(&body)
-            .map_err(|error| {
+        let JsonObject(envelope): JsonObject<StrictAdjacencyEnvelope> =
+            serde_json::from_slice(&body).map_err(|error| {
                 BzrError::DataIntegrity(format!(
                     "invalid strict Bug.get response for '{requested}': {error}"
                 ))

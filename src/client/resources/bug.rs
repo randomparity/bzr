@@ -155,7 +155,12 @@ impl BugzillaClient {
                 body: String::new(),
             });
         }
-        let body = crate::http::read_body_bounded(response, "departure history").await?;
+        let body = crate::http::read_body_bytes_within(
+            response,
+            "departure history",
+            crate::http::MAX_RESPONSE_BODY_BYTES,
+        )
+        .await?;
         parse_departure_history(&body, id, since).map(Some)
     }
 
@@ -643,7 +648,7 @@ impl BugzillaClient {
     }
 }
 
-fn parse_departure_history(body: &str, id: u64, since: &str) -> Result<Vec<HistoryEntry>> {
+fn parse_departure_history(body: &[u8], id: u64, since: &str) -> Result<Vec<HistoryEntry>> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Envelope {
@@ -665,7 +670,7 @@ fn parse_departure_history(body: &str, id: u64, since: &str) -> Result<Vec<Histo
 
     let invalid = || BzrError::DataIntegrity(format!("Invalid history for bug {id}"));
     let JsonObject(envelope): JsonObject<Envelope> =
-        serde_json::from_str(body).map_err(|_| invalid())?;
+        serde_json::from_slice(body).map_err(|_| invalid())?;
     let [JsonObject(row)] = envelope.bugs;
     if row.id != id {
         return Err(invalid());

@@ -98,7 +98,7 @@ fn write_history(out: &mut dyn Write, history: &DepartureHistory) {
                 .map_or_else(String::new, |id| format!(" (attachment {id})"));
             let _ = writeln!(
                 out,
-                "    {}{attachment}: {} -> {}",
+                "    {}{attachment}\n      Removed: {}\n      Added: {}",
                 escape_terminal_controls(&change.field_name),
                 escape_terminal_controls(change.removed.as_deref().unwrap_or("unavailable")),
                 escape_terminal_controls(change.added.as_deref().unwrap_or("unavailable"))

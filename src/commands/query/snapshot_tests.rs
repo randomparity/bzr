@@ -602,7 +602,8 @@ async fn query_departure_uses_each_timestamp_and_escapes_only_table() {
     let later = "2026-03-01T00:00:00Z";
     let entry = |time: &str| {
         json!({"who":"a\nb","when":time,"changes":[
-            {"field_name":"target_milestone","removed":"old","added":"Next\u{202e}","attachment_id":9}
+            {"field_name":"target_milestone","removed":"old -> Q1",
+             "added":"Next\u{202e}","attachment_id":9}
         ]})
     };
     for format in [
@@ -640,7 +641,7 @@ async fn query_departure_uses_each_timestamp_and_escapes_only_table() {
                     "NEW",
                     "Next",
                     "target_milestone",
-                    "old",
+                    "Removed: old -> Q1\n      Added: Next",
                     "a\\nb",
                     "9",
                     later,
@@ -818,28 +819,105 @@ async fn query_departure_mixed_failures_never_become_empty_history() {
 }
 
 #[tokio::test]
-async fn query_departure_xmlrpc_shows_unsupported_history() {
+async fn query_departure_refuses_invalid_utf8() {
+    let (mock, _tmp, cfg) = setup_isolated_env().await;
+    page(&mock, "0", json!({"bugs":[]})).await;
+    update_config_at(&cfg, |c| {
+        c.servers.get_mut("test").unwrap().email = Some("a@example.invalid".into());
+        Ok(())
+    })
+    .unwrap();
+    let invalid = |body: &[u8]| ResponseTemplate::new(200).set_body_bytes(body.to_vec());
+    state(
+        &mock,
+        1,
+        invalid(b"{\"bugs\":[{\"id\":1,\"blocks\":[],\"depends_on\":[],\"status\":\"\xff\"}]}"),
+    )
+    .await;
+    state(&mock, 2, visible(2)).await;
+    history(
+        &mock,
+        2,
+        TIME,
+        invalid(
+            b"{\"bugs\":[{\"id\":2,\"history\":[{\"who\":\"\xff\",\
+        \"when\":\"2026-03-01T00:00:00Z\",\"changes\":[{\"field_name\":\"status\"}]}]}]}",
+        ),
+    )
+    .await;
+    state(&mock, 3, fault(102)).await;
+    Mock::given(path("/rest/valid_login"))
+        .respond_with(invalid(b"{\"result\":true,\"extra\":\"\xff\"}"))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let denied = b"{\"error\":true,\"code\":101,\"message\":\"\xff\"}";
+    state(
+        &mock,
+        4,
+        ResponseTemplate::new(404).set_body_bytes(denied.to_vec()),
+    )
+    .await;
+    let out = explain(
+        &mock,
+        &cfg,
+        &[row(1), row(2), row(3), row(4)],
+        "rest",
+        OutputFormat::Json,
+    )
+    .await
+    .unwrap();
+    let data = json_envelope_data(&out);
+    let rows = &data["departures"];
+    assert_eq!(rows[1]["outcome"], "failed", "{out}");
+    assert_eq!(rows[1]["operation"], "history");
+    assert_eq!(rows[0]["operation"], "state");
+    assert_eq!(rows[2]["outcome"], "undetermined");
+    assert_eq!(rows[3]["outcome"], "failed");
+    assert!(!out.contains("current"));
+    assert_eq!(mock.received_requests().await.unwrap().len(), 7);
+}
+
+async fn explain_xmlrpc(extra_member: &str) -> Value {
     let (mock, _tmp, cfg) = setup_isolated_env().await;
     rpc(&mock, "0", xml("")).await;
-    let row_xml = "<value><struct>
+    let row_xml = format!(
+        "<value><struct>{extra_member}
         <member><name>id</name><value><int>1</int></value></member>
         <member><name>status</name><value><string>NEW</string></value></member>
         <member><name>blocks</name><value><array><data/></array></value></member>
         <member><name>depends_on</name><value><array><data/></array></value></member>
-        </struct></value>";
+        </struct></value>"
+    );
     Mock::given(path("/xmlrpc.cgi"))
         .and(body_string_contains("Bug.get"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(xml(row_xml)))
+        .respond_with(ResponseTemplate::new(200).set_body_string(xml(&row_xml)))
         .expect(1)
         .mount(&mock)
         .await;
     let out = explain(&mock, &cfg, &[row(1)], "xmlrpc", OutputFormat::Json)
         .await
         .unwrap();
-    let data = json_envelope_data(&out);
-    assert_eq!(data["departures"][0]["history"], "unsupported", "{out}");
-    assert_eq!(data["departures"][0]["current"]["status"], "NEW");
     assert_eq!(mock.received_requests().await.unwrap().len(), 2);
+    json_envelope_data(&out)
+}
+
+#[tokio::test]
+async fn query_departure_xmlrpc_shows_unsupported_history() {
+    let data = explain_xmlrpc("").await;
+    assert_eq!(data["departures"][0]["history"], "unsupported");
+    assert_eq!(data["departures"][0]["current"]["status"], "NEW");
+}
+
+#[tokio::test]
+async fn query_departure_xmlrpc_refuses_ambiguous_identity() {
+    let duplicate = "<member><name>id</name><value><int>9</int></value></member>";
+    let data = explain_xmlrpc(duplicate).await;
+    assert_eq!(data["left"], json!([1]));
+    let detail = &data["departures"][0];
+    assert_eq!(detail["outcome"], "failed");
+    assert_eq!(detail["operation"], "state");
+    assert!(detail.get("current").is_none());
 }
 
 #[tokio::test]
