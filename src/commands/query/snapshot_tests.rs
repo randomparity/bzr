@@ -684,37 +684,50 @@ async fn query_departure_denial_needs_current_proof() {
         (json!({"result":false}), "undetermined"),
         (Value::Null, "inaccessible"),
     ] {
-        let (mock, _tmp, cfg) = setup_isolated_env().await;
-        update_config_at(&cfg, |c| {
-            let s = c.servers.get_mut("test").unwrap();
-            if proof.is_null() {
-                s.api_key = None;
-            } else {
-                s.email = Some("a@example.invalid".into());
-            }
-            Ok(())
-        })
-        .unwrap();
-        page(&mock, "0", json!({"bugs":[]})).await;
-        state(&mock, 1, fault(102)).await;
-        if !proof.is_null() {
-            Mock::given(path("/rest/valid_login"))
-                .respond_with(ResponseTemplate::new(200).set_body_json(&proof))
-                .expect(1)
-                .mount(&mock)
-                .await;
-        }
-        let out = explain(&mock, &cfg, &[row(1)], "rest", OutputFormat::Json)
-            .await
-            .unwrap();
+        let out = explain_denial(&proof, OutputFormat::Json).await;
         let data = json_envelope_data(&out);
         assert_eq!(data["departures"][0]["outcome"], outcome, "{out}");
-        assert!(!out.contains("private"));
-        assert_eq!(
-            mock.received_requests().await.unwrap().len(),
-            if proof.is_null() { 2 } else { 3 }
-        );
     }
+}
+
+#[tokio::test]
+async fn query_departure_denial_reports_only_current_access() {
+    for proof in [Value::Null, json!({"result":true})] {
+        let out = explain_denial(&proof, OutputFormat::Table).await;
+        assert_eq!(out, "Left 1\n  Bugzilla denied access to this bug.\n");
+    }
+}
+
+async fn explain_denial(proof: &Value, format: OutputFormat) -> String {
+    let (mock, _tmp, cfg) = setup_isolated_env().await;
+    update_config_at(&cfg, |c| {
+        let s = c.servers.get_mut("test").unwrap();
+        if proof.is_null() {
+            s.api_key = None;
+        } else {
+            s.email = Some("a@example.invalid".into());
+        }
+        Ok(())
+    })
+    .unwrap();
+    page(&mock, "0", json!({"bugs":[]})).await;
+    state(&mock, 1, fault(102)).await;
+    if !proof.is_null() {
+        Mock::given(path("/rest/valid_login"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(proof))
+            .expect(1)
+            .mount(&mock)
+            .await;
+    }
+    let out = explain(&mock, &cfg, &[row(1)], "rest", format)
+        .await
+        .unwrap();
+    assert!(!out.contains("private"));
+    assert_eq!(
+        mock.received_requests().await.unwrap().len(),
+        if proof.is_null() { 2 } else { 3 }
+    );
+    out
 }
 
 #[tokio::test]

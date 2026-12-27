@@ -50,7 +50,7 @@ fn write_departure(out: &mut dyn Write, outcome: &DepartureOutcome) {
             write_history(out, history);
             return;
         }
-        DepartureOutcome::Inaccessible => "No longer visible to this account.".to_owned(),
+        DepartureOutcome::Inaccessible => "Bugzilla denied access to this bug.".to_owned(),
         DepartureOutcome::NotFound => "Bug not found.".to_owned(),
         DepartureOutcome::Undetermined { error } => {
             format!("Visibility undetermined (credential check failed, {error}).")

@@ -172,6 +172,31 @@ if assert_exit_code 7 && assert_stdout_empty; then test_pass; fi
 
 query_search_cap "$_Q_ORIGINAL_CAP" >/dev/null
 trap phase_cleanup EXIT
+
+# The restricted account joined the group for RESTRICTED_BUG in phase 08e.
+# Use a different group to deny both readers access to the departed bug.
+test_begin "query-restrict-departure" "restrict the bug after saving the snapshot"
+if [[ -n ${_Q_LEFT:-} ]]; then
+  run_bzr bug update "$_Q_LEFT" --groups-add functest-grp
+  if assert_success; then test_pass; fi
+else
+  test_fail "missing departed bug"
+fi
+
+assert_query_denial() {
+  local args=(--server "$1" --api rest query compare count-bugs "$_Q_BASE" --explain-left)
+  run_bzr_raw --output table "${args[@]}"
+  assert_success && assert_stdout_contains '^  Bugzilla denied access to this bug\.$' || return 1
+  run_bzr "${args[@]}"
+  assert_success && assert_json ".departures == [{id:$_Q_LEFT,outcome:\"inaccessible\"}]" true
+}
+
+test_begin "credentialless-query-denial" "report a denial to an anonymous reader"
+if assert_query_denial public; then test_pass; fi
+
+test_begin "query-denial" "report a denial to a verified account"
+if assert_query_denial restricted; then test_pass; fi
+
 unset _Q_BASE _Q_PUBLIC _Q_ORIGINAL_CAP _Q_LEFT _Q_EDIT _Q_TIME _Q_AFTER _Q_NEW
 
 test_begin "query-run-truncation-metadata" "saved query exposes structured continuation"
