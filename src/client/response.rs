@@ -822,9 +822,11 @@ impl BugzillaClient {
         )
         .await?;
         let invalid =
-            |_| BzrError::DataIntegrity(format!("invalid {operation} response for bug requests"));
+            || BzrError::DataIntegrity(format!("invalid {operation} response for bug requests"));
+        // Ignored JSON strings can bypass UTF-8 validation in the byte deserializer.
+        let body = std::str::from_utf8(&body).map_err(|_| invalid())?;
         let JsonObject(error): JsonObject<ErrorResponse> =
-            serde_json::from_slice(&body).map_err(invalid)?;
+            serde_json::from_str(body).map_err(|_| invalid())?;
         if error.error {
             return Err(BzrError::Api {
                 code: error.code,
@@ -833,7 +835,7 @@ impl BugzillaClient {
                     .unwrap_or_else(|| format!("{operation} failed")),
             });
         }
-        let JsonObject(value) = serde_json::from_slice(&body).map_err(invalid)?;
+        let JsonObject(value) = serde_json::from_str(body).map_err(|_| invalid())?;
         Ok(value)
     }
 }

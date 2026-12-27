@@ -315,8 +315,24 @@ async fn identity_with_faults_cannot_prove_a_complete_read() {
 }
 
 #[tokio::test]
+async fn malformed_search_metadata_cannot_establish_an_empty_queue() {
+    let (s, _tmp, c) = setup_isolated_env().await;
+    caller(&s).await;
+    Mock::given(path("/rest/bug"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_bytes(b"{\"bugs\":[],\"extra\":\"\xff\"}".to_vec()),
+        )
+        .mount(&s)
+        .await;
+    let (out, code) = run(&c, Json, &[]).await;
+    assert_eq!(code, 10);
+    assert!(out.is_empty());
+}
+
+#[tokio::test]
 async fn partial_proof_stops_before_search() {
     for (status, proof) in [
+        (200, json!({})),
         (206, json!({"result":true})),
         (200, json!({"result":1,"faults":[{}]})),
         (200, json!({"result":"true"})),
@@ -331,6 +347,7 @@ async fn partial_proof_stops_before_search() {
             ),
         );
         get(&s, "whoami", 404, json!({})).await;
+        let missing = proof.get("result").is_none();
         get(&s, "valid_login", status, proof).await;
         Mock::given(path("/rest/bug"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"bugs":[]})))
@@ -339,6 +356,9 @@ async fn partial_proof_stops_before_search() {
             .await;
         let (out, code) = run(&c, Json, &[]).await;
         assert!(code != 0 && out.is_empty());
+        if missing {
+            assert_eq!(code, 9);
+        }
     }
 }
 

@@ -13,7 +13,7 @@ use crate::types::ApiMode;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LoginProof {
-    #[serde(deserialize_with = "option_bool_from_int_or_bool")]
+    #[serde(default, deserialize_with = "option_bool_from_int_or_bool")]
     result: Option<bool>,
     #[serde(default, rename = "faults")]
     _no_faults: [serde::de::IgnoredAny; 0],

@@ -1090,7 +1090,8 @@ It checks individual flags and stops without printing a queue on failures, missi
 required data or conflicting observations. Hidden records can be omitted silently
 by the server. Changes during a scan can also go undetected.
 
-Each identity, search and attachment request runs once, even with `--retry`.
+Connection setup can probe identity separately. After setup, the command makes
+one attempt per identity, search or attachment request, even with `--retry`.
 For eligible inline reads, a transient failure can still set `error.retryable`
 to true. In that case you can rerun the whole command.
 
