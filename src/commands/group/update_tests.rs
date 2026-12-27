@@ -4,7 +4,7 @@ use wiremock::matchers::{body_json, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::GroupAction;
-use crate::test_helpers::setup_isolated_env;
+use crate::test_helpers::{json_context, setup_isolated_env};
 use crate::types::OutputFormat;
 
 fn write_json_file(tmp: &tempfile::TempDir, json: &str) -> String {
@@ -36,8 +36,7 @@ async fn group_update_sends_put() {
     };
     let result = crate::commands::group::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -70,13 +69,9 @@ async fn group_update_from_json_uses_json_target() {
         is_active: Some(false),
     };
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::group::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::group::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     assert!(result.is_ok(), "group update from JSON failed: {result:?}");
 }
@@ -93,13 +88,9 @@ async fn group_update_from_json_rejects_positional_and_json_target() {
         is_active: None,
     };
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::group::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::group::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     assert!(
         matches!(result, Err(crate::error::BzrError::InputValidation { message: ref msg, .. })
@@ -157,13 +148,9 @@ async fn group_update_without_fields_is_rejected() {
         is_active: None,
     };
     let mut io = crate::test_helpers::CapturedIo::new();
-    let result = crate::commands::group::execute(
-        &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
-        &mut io.writers(),
-    )
-    .await;
+    let result =
+        crate::commands::group::execute(&action, &json_context(&config_path), &mut io.writers())
+            .await;
 
     assert!(
         matches!(result, Err(crate::error::BzrError::InputValidation { message: ref msg, .. })

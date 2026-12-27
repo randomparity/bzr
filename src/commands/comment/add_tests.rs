@@ -4,7 +4,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::CommentAction;
-use crate::test_helpers::setup_isolated_env;
+use crate::test_helpers::{json_context, setup_isolated_env};
 use crate::types::OutputFormat;
 
 #[tokio::test]
@@ -26,8 +26,7 @@ async fn comment_add_with_body() {
     };
     let result = crate::commands::comment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -48,8 +47,7 @@ async fn comment_add_empty_body_is_rejected() {
     };
     let result = crate::commands::comment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
@@ -84,8 +82,7 @@ async fn comment_add_api_error_returns_error() {
     };
     let result = crate::commands::comment::execute(
         &action,
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path)),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;

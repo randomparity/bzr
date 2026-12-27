@@ -3,7 +3,7 @@ use wiremock::{Mock, ResponseTemplate};
 
 use crate::cli::ProjectionArgs;
 use crate::error::BzrError;
-use crate::test_helpers::setup_isolated_env;
+use crate::test_helpers::{json_context, setup_isolated_env};
 use crate::types::OutputFormat;
 
 #[tokio::test]
@@ -25,8 +25,7 @@ async fn whoami_returns_user_info() {
 
     let result = super::execute(
         &ProjectionArgs::default(),
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __io.writers(),
     )
     .await;
@@ -56,8 +55,7 @@ async fn whoami_http_500_returns_error() {
 
     let result = super::execute(
         &ProjectionArgs::default(),
-        &crate::commands::runtime::invocation::CommandContext::new(None, OutputFormat::Json, None)
-            .with_config_path_override(Some(config_path.clone())),
+        &json_context(&config_path),
         &mut __cap_io.writers(),
     )
     .await;
