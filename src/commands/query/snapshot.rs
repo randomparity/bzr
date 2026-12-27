@@ -9,7 +9,7 @@ use tempfile::NamedTempFile;
 use crate::client::BugzillaClient;
 use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::search::paging::snapshot_pages;
-use crate::commands::runtime::shared::connect_and_configure;
+use crate::commands::runtime::shared::connect_and_configure_with_target;
 use crate::error::{io_with_context, BzrError, Result};
 use crate::output::resources::query::write_comparison;
 use crate::output::result_types::write_count;
@@ -79,13 +79,13 @@ fn credential(key: &str) -> bool {
 }
 
 fn unsafe_source(source: &str) -> bool {
+    if crate::server_url::refuse_login(source, "Query URL", None).is_err() {
+        return true;
+    }
     let Ok(url) = url::Url::parse(source) else {
         return true;
     };
-    !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
-        || url.query_pairs().any(|(k, _)| credential(&k))
+    url.fragment().is_some() || url.query_pairs().any(|(k, _)| credential(&k))
 }
 
 async fn connect(name: &str, ctx: &CommandContext) -> Result<(SavedQuery, BugzillaClient)> {
@@ -97,13 +97,16 @@ async fn connect(name: &str, ctx: &CommandContext) -> Result<(SavedQuery, Bugzil
             "Remove credentials and fragments from the saved query before using a snapshot".into(),
         ));
     }
-    let client = connect_and_configure(&selected).await?;
-    let base = client.base_url();
-    if base.contains(['?', '#']) || crate::server_url::for_display(base) != base {
-        return Err(BzrError::input(
-            "Use a server URL without credentials, query or fragment for snapshots".into(),
-        ));
-    }
+    let client = connect_and_configure_with_target(&selected, |base, _| {
+        crate::server_url::refuse_login(base, "Server URL", None)?;
+        if base.contains(['?', '#']) {
+            return Err(BzrError::input(
+                "Use a server URL without a query or fragment for snapshots".into(),
+            ));
+        }
+        Ok(())
+    })
+    .await?;
     Ok((saved, client))
 }
 

@@ -166,6 +166,10 @@ async fn query_snapshot_file_rejects_auth() {
             ..product()
         },
         SavedQuery {
+            source_url: Some("https://https//name:secret@host/buglist.cgi?product=P".into()),
+            ..product()
+        },
+        SavedQuery {
             source_url: Some("https://host/buglist.cgi?api_key=secret".into()),
             ..product()
         },
@@ -200,6 +204,45 @@ async fn query_snapshot_file_rejects_auth() {
         assert!(!file.exists());
     }
     assert!(mock.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn query_snapshot_file_validates_endpoint_before_discovery() {
+    let (mock, tmp, cfg) = setup_isolated_env().await;
+    std::fs::write(
+        &cfg,
+        format!(
+            r#"
+default_server = "test"
+[servers.test]
+url = "{}?token=secret"
+[queries.q]
+product = ["P"]
+"#,
+            mock.uri()
+        ),
+    )
+    .unwrap();
+    let file = tmp.path().join("base");
+    let cli = crate::cli::Cli::try_parse_from([
+        "bzr",
+        "--config",
+        cfg.to_str().unwrap(),
+        "query",
+        "snapshot",
+        "q",
+        file.to_str().unwrap(),
+    ])
+    .unwrap();
+    let mut io = CapturedIo::new();
+    let error = crate::dispatch(&cli, OutputFormat::Json, &mut io.writers())
+        .await
+        .unwrap_err();
+    assert!(mock.received_requests().await.unwrap().is_empty());
+    assert_eq!(error.exit_code(), 7, "{error}");
+    assert!(!error.to_string().contains("secret"));
+    assert!(io.out_str().is_empty());
+    assert!(!file.exists());
 }
 
 #[tokio::test]
