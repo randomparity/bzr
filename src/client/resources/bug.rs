@@ -669,8 +669,10 @@ fn parse_departure_history(body: &[u8], id: u64, since: &str) -> Result<Vec<Hist
     }
 
     let invalid = || BzrError::DataIntegrity(format!("Invalid history for bug {id}"));
+    // The byte deserializer can skip UTF-8 validation for ignored fields such as aliases.
+    let body = std::str::from_utf8(body).map_err(|_| invalid())?;
     let JsonObject(envelope): JsonObject<Envelope> =
-        serde_json::from_slice(body).map_err(|_| invalid())?;
+        serde_json::from_str(body).map_err(|_| invalid())?;
     let [JsonObject(row)] = envelope.bugs;
     if row.id != id {
         return Err(invalid());
