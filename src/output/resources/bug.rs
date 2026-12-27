@@ -999,6 +999,35 @@ pub(crate) struct BugViewFailure {
     pub details: Option<BatchErrorDetails>,
 }
 
+pub(crate) fn write_candidates(
+    rows: &[crate::types::bug::DuplicateCandidate],
+    format: OutputFormat,
+    width: Option<usize>,
+    out: &mut dyn Write,
+) {
+    use crate::output::formatting::{write_formatted, write_records_or_empty, TableSpec};
+
+    write_formatted(rows, format, out, |items, out| {
+        write_records_or_empty(
+            items,
+            TableSpec {
+                headers: &["Candidate ID", "Status", "Resolution", "Summary"],
+                empty_msg: "No candidates returned.",
+            },
+            |row| {
+                vec![
+                    row.id.to_string(),
+                    row.status.clone(),
+                    row.resolution.clone(),
+                    row.summary.clone(),
+                ]
+            },
+            width,
+            out,
+        );
+    });
+}
+
 #[cfg(test)]
 #[path = "bug_tests.rs"]
 mod tests;

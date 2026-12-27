@@ -3,16 +3,17 @@ use std::collections::BTreeMap;
 use crate::bugzilla_auth::AUTH_QUERY_PARAM;
 use crate::error::{BzrError, Result};
 use crate::xmlrpc::protocol::call::build_request;
-use crate::xmlrpc::protocol::parsing::parse_response;
+use crate::xmlrpc::protocol::parsing::{parse_complete_response, parse_response};
 use crate::xmlrpc::protocol::Value;
 
 /// The XML-RPC methods bzr sends that only read. Every call is an HTTP POST,
 /// so the method name is the only replay-safety signal: a listed method is
 /// retried like a REST GET, any other only after a connect error (ADR 0153).
-const READ_ONLY_METHODS: [&str; 6] = [
+const READ_ONLY_METHODS: [&str; 7] = [
     "Bug.attachments",
     "Bug.comments",
     "Bug.get",
+    "Bug.possible_duplicates",
     "Bug.search",
     "Bugzilla.extensions",
     "Group.get",
@@ -66,7 +67,8 @@ impl XmlRpcClient {
         method: &str,
         params: BTreeMap<String, Value>,
     ) -> Result<Value> {
-        self.call_with_status_policy(method, params, false).await
+        self.call_with_status_policy(method, params, false, parse_response)
+            .await
     }
 
     pub(crate) async fn call_strict(
@@ -74,7 +76,17 @@ impl XmlRpcClient {
         method: &str,
         params: BTreeMap<String, Value>,
     ) -> Result<Value> {
-        self.call_with_status_policy(method, params, true).await
+        self.call_with_status_policy(method, params, true, parse_response)
+            .await
+    }
+
+    pub(crate) async fn call_complete(
+        &self,
+        method: &str,
+        params: BTreeMap<String, Value>,
+    ) -> Result<Value> {
+        self.call_with_status_policy(method, params, false, parse_complete_response)
+            .await
     }
 
     async fn call_with_status_policy(
@@ -82,12 +94,13 @@ impl XmlRpcClient {
         method: &str,
         params: BTreeMap<String, Value>,
         require_success: bool,
+        parse: fn(&str) -> Result<Value>,
     ) -> Result<Value> {
         let resp = self.send_call(method, params, require_success).await?;
         let body_text = crate::http::read_body_bounded(resp, &format!("XML-RPC {method}")).await?;
         tracing::trace!(body_len = body_text.len(), "XML-RPC response received");
 
-        parse_response(&body_text)
+        parse(&body_text)
     }
     pub(crate) async fn send_call(
         &self,

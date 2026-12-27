@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::error::{BzrError, Result};
-use crate::types::bug::{Bug, ExternalBugMutation, NormalizedBugSearch};
+use crate::types::bug::{Bug, DuplicateCandidate, ExternalBugMutation, NormalizedBugSearch};
 use crate::xmlrpc::protocol::Value;
 use crate::xmlrpc::protocol::XmlRpcClient;
 use crate::xmlrpc::resources::mappers::{
@@ -10,7 +10,120 @@ use crate::xmlrpc::resources::mappers::{
     EXPECTED_STRUCT_RESPONSE,
 };
 
+fn duplicate_error(mut error: BzrError) -> BzrError {
+    if matches!(
+        error.underlying(),
+        BzrError::HttpStatus {
+            status: 404 | 405 | 410,
+            ..
+        } | BzrError::Api { code: -32601, .. }
+    ) {
+        *error.underlying_mut() = BzrError::UnsupportedServerCapability {
+            capability: "Bug.possible_duplicates".into(),
+            status: crate::error::CAPABILITY_ABSENT,
+            operation: "bug possible-duplicates".into(),
+            detail: format!(
+                "XML-RPC duplicate lookup unavailable. Check server support and endpoint. {error}"
+            ),
+        };
+    }
+    error
+}
+
+fn duplicate_rows(response: &Value) -> Result<&[Value]> {
+    let fields = response
+        .as_struct()
+        .ok_or_else(|| BzrError::XmlRpc(EXPECTED_STRUCT_RESPONSE.into()))?;
+    if !matches!(fields.get("error"), None | Some(Value::Bool(false)))
+        || fields
+            .get("faults")
+            .is_some_and(|v| !matches!(v.as_array(), Some([])))
+    {
+        return Err(BzrError::XmlRpc(
+            "duplicate lookup returned errors alongside data".into(),
+        ));
+    }
+    fields
+        .get("bugs")
+        .and_then(Value::as_array)
+        .ok_or_else(|| BzrError::XmlRpc("duplicate lookup requires a bugs array".into()))
+}
+
+fn duplicate_record(row: &Value) -> Result<&BTreeMap<String, Value>> {
+    row.as_struct()
+        .ok_or_else(|| BzrError::XmlRpc("expected a bug record".into()))
+}
+
+fn required_text(row: &BTreeMap<String, Value>, key: &str) -> Result<String> {
+    get_str(row, key)
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| BzrError::XmlRpc(format!("duplicate lookup requires nonblank {key}")))
+}
+
+fn duplicate_candidate(row: &Value) -> Result<DuplicateCandidate> {
+    let row = duplicate_record(row)?;
+    Ok(DuplicateCandidate {
+        id: get_u64(row, "id")
+            .filter(|&id| id > 0)
+            .ok_or_else(|| BzrError::XmlRpc("expected a positive candidate ID".into()))?,
+        summary: required_text(row, "summary")?,
+        status: required_text(row, "status")?,
+        resolution: get_str(row, "resolution")
+            .ok_or_else(|| BzrError::XmlRpc("expected a candidate resolution string".into()))?,
+    })
+}
+
 impl XmlRpcClient {
+    pub(crate) async fn duplicate_summary(&self, id: u64) -> Result<String> {
+        let mut params = BTreeMap::new();
+        params.insert("ids".into(), Value::Array(vec![xmlrpc_id(id, "bug ID")?]));
+        add_field_lists(&mut params, Some("id,summary"), None);
+        let response = self
+            .call_complete("Bug.get", params)
+            .await
+            .map_err(duplicate_error)?;
+        match duplicate_rows(&response)? {
+            [] => Err(BzrError::NotFound {
+                resource: "bug",
+                id: id.to_string(),
+            }),
+            [row] => {
+                let bug = duplicate_record(row)?;
+                if get_u64(bug, "id") != Some(id) {
+                    return Err(BzrError::XmlRpc(
+                        "Bug.get returned an unexpected bug ID".into(),
+                    ));
+                }
+                required_text(bug, "summary")
+            }
+            _ => Err(BzrError::XmlRpc(
+                "Bug.get returned multiple source bugs".into(),
+            )),
+        }
+    }
+
+    pub(crate) async fn possible_duplicates(
+        &self,
+        summary: &str,
+        product: Option<&str>,
+    ) -> Result<Vec<DuplicateCandidate>> {
+        let mut params = BTreeMap::new();
+        params.insert("summary".into(), Value::from(summary));
+        // Bugzilla filters matching reports before following their duplicate links.
+        if let Some(name) = product {
+            params.insert("products".into(), Value::Array(vec![Value::from(name)]));
+        }
+        add_field_lists(&mut params, Some("id,summary,status,resolution"), None);
+        let response = self
+            .call_complete("Bug.possible_duplicates", params)
+            .await
+            .map_err(duplicate_error)?;
+        duplicate_rows(&response)?
+            .iter()
+            .map(duplicate_candidate)
+            .collect()
+    }
+
     pub async fn add_external_bug(&self, mutation: ExternalBugMutation<'_>) -> Result<()> {
         let status = mutation
             .status

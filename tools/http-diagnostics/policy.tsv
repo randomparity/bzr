@@ -135,12 +135,17 @@
 1	diagnostic	src/xmlrpc/protocol/parsing.rs	parse_value_content	BzrError :: XmlRpc (format ! (\"unknown value type: {other}\"))	safe boundary: existing parse_value_content XML-RPC/API error contract; ADR0227 sanitizes messages at error Display
 1	diagnostic	src/xmlrpc/protocol/parsing.rs	resolve_entity_ref	BzrError :: XmlRpc (format ! (\"XML character reference error: {err}\"))	safe boundary: existing resolve_entity_ref XML-RPC/API error contract; ADR0227 sanitizes messages at error Display
 1	diagnostic	src/xmlrpc/protocol/parsing.rs	resolve_entity_ref	BzrError :: XmlRpc (format ! (\"unknown entity \'&{};\'\" , reference . as_ref ()))	safe boundary: existing resolve_entity_ref XML-RPC/API error contract; ADR0227 sanitizes messages at error Display
+1	diagnostic	src/xmlrpc/protocol/parsing.rs	unexpected	BzrError :: XmlRpc (format ! (\"unexpected XML-RPC content in {context}\"))	safe boundary: context names the expected XML element from parser constants
 1	diagnostic	src/xmlrpc/protocol/parsing.rs	unexpected_eof	BzrError :: XmlRpc (format ! (\"unexpected EOF {context}\"))	safe boundary: existing unexpected_eof XML-RPC/API error contract; ADR0227 sanitizes messages at error Display
 1	diagnostic	src/xmlrpc/protocol/parsing.rs	xml_parse_err	BzrError :: XmlRpc (format ! (\"XML parse error: {e}\"))	safe boundary: existing xml_parse_err XML-RPC/API error contract; ADR0227 sanitizes messages at error Display
 1	diagnostic	src/xmlrpc/resources/attachment.rs	extract_attachment_by_id	BzrError :: NotFound { resource : \"attachment\" , id : attachment_id . to_string () , }	intentional output: existing extract_attachment_by_id resource identifier/input validation message; preserve public error contract
 1	diagnostic	src/xmlrpc/resources/attachment.rs	extract_attachment_by_id	BzrError :: XmlRpc (EXPECTED_STRUCT_RESPONSE . into ())	safe boundary: existing extract_attachment_by_id XML-RPC/API error contract; ADR0227 sanitizes messages at error Display
+1	diagnostic	src/xmlrpc/resources/bug.rs	duplicate_error	BzrError :: UnsupportedServerCapability { capability : \"Bug.possible_duplicates\" . into () , status : crate :: error :: CAPABILITY_ABSENT , operation : \"bug possible-duplicates\" . into () , detail : format ! (\"XML-RPC duplicate lookup unavailable. Check server support and endpoint. {error}\") , }	safe boundary: HttpStatus and Api errors render through diagnostic_text at Display
+1	diagnostic	src/xmlrpc/resources/bug.rs	duplicate_rows	BzrError :: XmlRpc (EXPECTED_STRUCT_RESPONSE . into ())	safe boundary: static description of the required XML-RPC envelope
+1	diagnostic	src/xmlrpc/resources/bug.rs	duplicate_summary	BzrError :: NotFound { resource : \"bug\" , id : id . to_string () , }	intentional output: the requested numeric bug ID identifies the missing source
 1	diagnostic	src/xmlrpc/resources/bug.rs	extract_bugs	BzrError :: XmlRpc (EXPECTED_STRUCT_RESPONSE . into ())	safe boundary: existing extract_bugs XML-RPC/API error contract; ADR0227 sanitizes messages at error Display
 1	diagnostic	src/xmlrpc/resources/bug.rs	get_bug	BzrError :: NotFound { resource : \"bug\" , id : id . to_string () , }	intentional output: existing get_bug resource identifier/input validation message; preserve public error contract
+1	diagnostic	src/xmlrpc/resources/bug.rs	required_text	BzrError :: XmlRpc (format ! (\"duplicate lookup requires nonblank {key}\"))	safe boundary: required field name comes from the summary and status literals
 1	diagnostic	src/xmlrpc/resources/bug.rs	value_to_bug	BzrError :: XmlRpc (format ! (\"bug groups element {index} has unexpected XML-RPC type\"))	safe boundary: existing value_to_bug XML-RPC/API error contract; ADR0227 sanitizes messages at error Display
 1	diagnostic	src/xmlrpc/resources/bug.rs	value_to_bug	BzrError :: XmlRpc (format ! (\"bug {key} field has unexpected XML-RPC type\"))	safe boundary: existing value_to_bug XML-RPC/API error contract; ADR0227 sanitizes messages at error Display
 1	diagnostic	src/xmlrpc/resources/bug_adjacency.rs	parse_strict_response	BzrError :: DataIntegrity (format ! (\"strict XML-RPC Bug.get for \'{requested}\' must return exactly one bug or fault\"))	reviewed exception: existing parse_strict_response parse/validation diagnostic; preserve output, new raw expressions require separate review
@@ -257,6 +262,7 @@
 1	key	src/xmlrpc/protocol/client.rs	send_call	AUTH_QUERY_PARAM . into ()	sensitive: shared ADR0227 credential wire constant; its declaration and serde binding are checked
 1	key	src/xmlrpc/protocol/client.rs	send_call	\"Content-Type\"	public: Content-Type is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/protocol/parsing.rs	parse_member	n	non-key: parsed response member name/value result; no request field emitted
+1	key	src/xmlrpc/protocol/parsing.rs	parse_member	name	non-key: decoded member name in a response tuple
 1	key	src/xmlrpc/protocol/parsing.rs	parse_struct	name	non-key: decoded response struct member insertion; not an outgoing request key
 1	key	src/xmlrpc/protocol/parsing.rs	parse_value_content	false	non-key: decoded boolean/XML scalar match; not a request field
 1	key	src/xmlrpc/protocol/parsing.rs	parse_value_content	true	non-key: decoded boolean/XML scalar match; not a request field
@@ -276,12 +282,15 @@
 1	key	src/xmlrpc/resources/bug.rs	add_field_lists	\"include_fields\"	public: include_fields is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	add_field_lists	key . into ()	public dynamic: search/filter/projection key producer; authentication is applied separately through shared constants
 1	key	src/xmlrpc/resources/bug.rs	custom_fields_from_xmlrpc	name . clone ()	non-key: decoded custom-field response map; not a request field
+1	key	src/xmlrpc/resources/bug.rs	duplicate_summary	\"ids\" . into ()	public: ids selects the source bug for Bug.get
 2	key	src/xmlrpc/resources/bug.rs	get_bug	\"ids\" . into ()	public: ids is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	mutate_external_bug	\"bug_ids\" . into ()	public: bug_ids is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	mutate_external_bug	\"ext_bz_bug_id\" . into ()	public: ext_bz_bug_id is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	mutate_external_bug	\"ext_description\" . into ()	public: ext_description is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	mutate_external_bug	\"ext_status\" . into ()	public: ext_status is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	mutate_external_bug	\"ext_type_id\" . into ()	public: ext_type_id is ordinary Bugzilla request/filter data, not an authentication field
+1	key	src/xmlrpc/resources/bug.rs	possible_duplicates	\"products\" . into ()	public: products filters reports for the duplicate lookup
+1	key	src/xmlrpc/resources/bug.rs	possible_duplicates	\"summary\" . into ()	public: summary supplies the proposed text to match
 1	key	src/xmlrpc/resources/bug.rs	search_bugs	\"id\" . into ()	public: id is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	search_bugs	\"limit\" . into ()	public: limit is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug.rs	search_bugs	\"offset\" . into ()	public: offset is ordinary Bugzilla request/filter data, not an authentication field

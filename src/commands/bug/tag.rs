@@ -27,7 +27,7 @@ pub(super) async fn handle(
             "no bug tag changes; specify --add or --remove".into(),
         ));
     }
-    BugzillaClient::validate_bug_tag_id(args.id)?;
+    BugzillaClient::validate_xmlrpc_bug_id(args.id)?;
     if ctx.dry_run() {
         let changes = BugTagChanges {
             add: &args.add,

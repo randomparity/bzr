@@ -103,6 +103,12 @@ Operate on bugs.
   - `--permissive` is multi-ID only (exit 7 with one ID). Skipped bugs go to stderr
     with a count and the exit code stays 0, so read stderr before treating a bug
     with no records as unchanged.
+- `bzr bug possible-duplicates --summary "Printer stops" --product Foo`
+  - Or use `--id 12345` instead of `--summary` to check a bug and exclude it.
+    Product is optional. Matching reports can point to originals in other products.
+    The read uses XML-RPC in every mode and can run anonymously where supported.
+    Exit 7 covers unsearchable summaries and 15 covers unsupported XML-RPC.
+    An empty list cannot establish uniqueness.
 - `bzr bug links 12345`   # the bug's relationship graph, one record per related bug
   - Covers all six relationship types: `depends_on`, `blocks`, `dupe_of`,
     `duplicates`, `regressed_by`, `regressions`. Each record carries `id`,
@@ -124,7 +130,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.19` envelope with `.data.requests` and
+    sections. JSON is the `4.0.20` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and
@@ -357,6 +363,7 @@ Operate on bugs.
 - `bzr schema config`     # `config show`; stored API keys and tokens print as `***`
 - `bzr schema template`   # `template show`; `template-list` is the `template list` object
 - `bzr schema query`      # `query show`; `query-list` is the `query list` object
+- `bzr schema duplicate-candidate`   # one record of `bug possible-duplicates`
 - `bzr schema bug-link`   # one record of `bug links`
 - `bzr schema server-info`  # `server info`
 - `bzr schema progress-event`  # one stderr event of `--progress ndjson`, or a truncation notice

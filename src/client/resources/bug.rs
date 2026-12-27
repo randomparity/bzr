@@ -7,8 +7,8 @@ use crate::error::{BzrError, Result, BUGZILLA_INTERNAL_ERROR};
 use crate::http::XMLRPC_FALLBACK_TIMEOUT;
 use crate::server_url::encode_path;
 use crate::types::bug::{
-    force_id_fields, Bug, BugLinksNode, CreateBugParams, HistoryEntry, NormalizedBugSearch,
-    SearchParams, UpdateBugParams, LINKS_ID_CHUNK, LINKS_INCLUDE_FIELDS,
+    force_id_fields, Bug, BugLinksNode, CreateBugParams, DuplicateCandidate, HistoryEntry,
+    NormalizedBugSearch, SearchParams, UpdateBugParams, LINKS_ID_CHUNK, LINKS_INCLUDE_FIELDS,
 };
 use crate::types::transport::ApiMode;
 
@@ -555,9 +555,23 @@ impl BugzillaClient {
         self.put_json(&format!("bug/{id}"), updates).await
     }
 
-    /// Check that a bug ID fits the XML-RPC request [`Self::update_bug_tags`] sends,
-    /// so a command can refuse it before connecting.
-    pub(crate) fn validate_bug_tag_id(id: u64) -> Result<()> {
+    /// Both duplicate reads use XML-RPC, including on REST-configured servers.
+    pub(crate) async fn duplicate_summary(&self, id: u64) -> Result<String> {
+        self.xmlrpc_client().duplicate_summary(id).await
+    }
+
+    pub(crate) async fn possible_duplicates(
+        &self,
+        summary: &str,
+        product: Option<&str>,
+    ) -> Result<Vec<DuplicateCandidate>> {
+        self.xmlrpc_client()
+            .possible_duplicates(summary, product)
+            .await
+    }
+
+    /// Refuse out-of-range XML-RPC bug IDs before connecting.
+    pub(crate) fn validate_xmlrpc_bug_id(id: u64) -> Result<()> {
         crate::xmlrpc::xmlrpc_id(id, "bug ID").map(drop)
     }
 

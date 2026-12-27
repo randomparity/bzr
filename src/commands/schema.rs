@@ -132,6 +132,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         "dry-run-result",
         include_str!("../../schemas/dry-run-result.json"),
     ),
+    (
+        "duplicate-candidate",
+        include_str!("../../schemas/duplicate-candidate.json"),
+    ),
     ("envelope", include_str!("../../schemas/envelope.json")),
     ("error", include_str!("../../schemas/error.json")),
     (

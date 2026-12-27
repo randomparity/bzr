@@ -1206,7 +1206,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.19");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.20");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -2259,7 +2259,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.19","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.20","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2283,7 +2283,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.19","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.20","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -3082,4 +3082,24 @@ async fn resource_values_match_commands() {
                 .unwrap();
         assert_eq!(allowed, resources, "{schema}");
     }
+}
+
+#[test]
+fn possible_duplicates_schema_requires_candidate_fields() {
+    let name = "duplicate-candidate";
+    let sample = serde_json::to_value(crate::types::bug::DuplicateCandidate {
+        id: 7,
+        summary: "First".into(),
+        status: "NEW".into(),
+        resolution: String::new(),
+    })
+    .unwrap();
+    assert!(SCHEMAS.iter().any(|(n, _)| *n == name));
+    assert_conforms(name, &sample);
+    for key in ["id", "summary", "status", "resolution"] {
+        let mut partial = sample.clone();
+        partial.as_object_mut().unwrap().remove(key);
+        assert!(!schema_accepts(name, &partial));
+    }
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.20");
 }

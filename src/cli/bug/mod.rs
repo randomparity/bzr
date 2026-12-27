@@ -12,6 +12,7 @@ mod history;
 mod links;
 mod list;
 mod my;
+mod possible_duplicates;
 mod search;
 mod tag;
 mod update;
@@ -29,6 +30,7 @@ pub(crate) use history::HistoryArgs;
 pub(crate) use links::LinksArgs;
 pub(crate) use list::ListArgs;
 pub(crate) use my::MyArgs;
+pub(crate) use possible_duplicates::PossibleDuplicatesArgs;
 pub(crate) use search::SearchArgs;
 pub(crate) use tag::TagArgs;
 pub(crate) use update::UpdateArgs;
@@ -413,6 +415,9 @@ pub(crate) enum BugAction {
     /// Print a bug's relationship graph (related bugs across all link types).
     #[command(long_about = links::LONG_ABOUT)]
     Links(LinksArgs),
+    /// Find possible duplicates via XML-RPC in every API mode.
+    #[command(long_about = possible_duplicates::LONG_ABOUT)]
+    PossibleDuplicates(PossibleDuplicatesArgs),
     /// Create a new bug under a product and component.
     #[command(long_about = create::LONG_ABOUT)]
     Create(CreateArgs),

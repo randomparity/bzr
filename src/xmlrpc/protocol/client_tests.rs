@@ -436,7 +436,8 @@ async fn xmlrpc_debug_log_omits_base_url_userinfo() {
 
 // ── #1027: --retry budget with method-aware replay (ADR 0153) ──────
 
-const READ_METHODS: [&str; 6] = [
+const READ_METHODS: [&str; 7] = [
+    "Bug.possible_duplicates",
     "Bug.attachments",
     "Bug.comments",
     "Bug.get",
@@ -588,7 +589,7 @@ async fn recovery_response_xmlrpc_preserves_status_guidance_for_both_policies() 
     let client = XmlRpcClient::new(test_http_client(), &mock.uri(), None);
     for strict in [false, true] {
         let error = client
-            .call_with_status_policy("Bug.get", BTreeMap::new(), strict)
+            .call_with_status_policy("Bug.get", BTreeMap::new(), strict, super::parse_response)
             .await
             .unwrap_err();
         assert_eq!(error.exit_code(), 5);

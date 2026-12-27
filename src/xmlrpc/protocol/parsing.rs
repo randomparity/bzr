@@ -52,6 +52,75 @@ fn resolve_entity_ref(reference: &BytesRef) -> Result<String> {
     }
 }
 
+fn formatting(event: &Event<'_>) -> bool {
+    matches!(event, Event::Comment(_) | Event::PI(_))
+        || matches!(event, Event::Text(text) if text.as_ref().trim().is_empty())
+}
+
+fn unexpected(context: &str) -> BzrError {
+    BzrError::XmlRpc(format!("unexpected XML-RPC content in {context}"))
+}
+
+fn structural_event<'a>(reader: &mut Reader<&'a [u8]>) -> Result<Event<'a>> {
+    loop {
+        let event = reader.read_event().map_err(|e| xml_parse_err(&e))?;
+        if !formatting(&event) {
+            return Ok(event);
+        }
+    }
+}
+
+fn expect_start(reader: &mut Reader<&[u8]>, tag: &str) -> Result<()> {
+    match structural_event(reader)? {
+        Event::Start(e) if e.name().as_ref() == tag => Ok(()),
+        _ => Err(unexpected(tag)),
+    }
+}
+
+fn expect_end(reader: &mut Reader<&[u8]>, tag: &str) -> Result<()> {
+    match structural_event(reader)? {
+        Event::End(e) if e.name().as_ref() == tag => Ok(()),
+        _ => Err(unexpected(tag)),
+    }
+}
+
+/// For reads where skipping malformed data could turn an incomplete reply into
+/// an empty result, require a single complete value and unambiguous containers.
+pub(super) fn parse_complete_response(xml: &str) -> Result<Value> {
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().expand_empty_elements = true;
+    match structural_event(&mut reader)? {
+        Event::Decl(_) => expect_start(&mut reader, "methodResponse")?,
+        Event::Start(e) if e.name().as_ref() == "methodResponse" => {}
+        _ => return Err(unexpected("methodResponse")),
+    }
+    let fault = match structural_event(&mut reader)? {
+        Event::Start(e) if e.name().as_ref() == "fault" => true,
+        Event::Start(e) if e.name().as_ref() == "params" => {
+            expect_start(&mut reader, "param")?;
+            false
+        }
+        _ => return Err(unexpected("methodResponse")),
+    };
+    expect_start(&mut reader, "value")?;
+    let value = parse_value_content::<true>(&mut reader, 0)?;
+    if fault {
+        expect_end(&mut reader, "fault")?;
+    } else {
+        expect_end(&mut reader, "param")?;
+        expect_end(&mut reader, "params")?;
+    }
+    expect_end(&mut reader, "methodResponse")?;
+    if !matches!(structural_event(&mut reader)?, Event::Eof) {
+        return Err(unexpected("response trailer"));
+    }
+    if fault {
+        Err(fault_to_error(&value))
+    } else {
+        Ok(value)
+    }
+}
+
 /// Parse an XML-RPC method response body.
 ///
 /// Returns the first `<param>` value on success, or maps a fault response
@@ -112,7 +181,7 @@ fn parse_value(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value> {
         }
     }
 
-    parse_value_content(reader, depth)
+    parse_value_content::<false>(reader, depth)
 }
 
 /// True iff `name` is the `</value>` end-tag.
@@ -126,7 +195,10 @@ fn is_value_end(name: &str) -> bool {
 }
 
 /// Parse the content inside a `<value>` element (after the opening tag).
-fn parse_value_content(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value> {
+fn parse_value_content<const COMPLETE: bool>(
+    reader: &mut Reader<&[u8]>,
+    depth: usize,
+) -> Result<Value> {
     if depth > MAX_XMLRPC_DEPTH {
         return Err(BzrError::XmlRpc(format!(
             "XML-RPC nesting depth exceeded maximum ({MAX_XMLRPC_DEPTH})"
@@ -138,16 +210,16 @@ fn parse_value_content(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value
                 let tag = e.name();
                 let tag_name = tag.as_ref();
                 let value = match tag_name {
-                    "string" => Value::String(read_text_content(reader, "string", None)?),
+                    "string" => Value::String(read_text::<COMPLETE>(reader, "string", None)?),
                     "int" | "i4" => {
-                        let text = read_text_content(reader, tag_name, None)?;
+                        let text = read_text::<COMPLETE>(reader, tag_name, None)?;
                         let n = text.parse::<i64>().map_err(|e| {
                             BzrError::XmlRpc(format!("invalid integer '{text}': {e}"))
                         })?;
                         Value::Int(n)
                     }
                     "boolean" => {
-                        let text = read_text_content(reader, "boolean", None)?;
+                        let text = read_text::<COMPLETE>(reader, "boolean", None)?;
                         if text == "1" || text.eq_ignore_ascii_case("true") {
                             Value::Bool(true)
                         } else if text == "0" || text.eq_ignore_ascii_case("false") {
@@ -157,17 +229,17 @@ fn parse_value_content(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value
                         }
                     }
                     "double" => {
-                        let text = read_text_content(reader, "double", None)?;
+                        let text = read_text::<COMPLETE>(reader, "double", None)?;
                         let d = text.parse::<f64>().map_err(|e| {
                             BzrError::XmlRpc(format!("invalid double '{text}': {e}"))
                         })?;
                         Value::Double(d)
                     }
                     "dateTime.iso8601" => {
-                        Value::DateTime(read_text_content(reader, "dateTime.iso8601", None)?)
+                        Value::DateTime(read_text::<COMPLETE>(reader, "dateTime.iso8601", None)?)
                     }
                     "base64" => {
-                        let text = read_text_content(reader, "base64", None)?;
+                        let text = read_text::<COMPLETE>(reader, "base64", None)?;
                         let bytes = base64::Engine::decode(
                             &base64::engine::general_purpose::STANDARD,
                             &text,
@@ -175,14 +247,14 @@ fn parse_value_content(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value
                         .map_err(|e| BzrError::XmlRpc(format!("invalid base64: {e}")))?;
                         Value::Base64(bytes)
                     }
-                    "array" => parse_array(reader, depth)?,
-                    "struct" => parse_struct(reader, depth)?,
+                    "array" => parse_array::<COMPLETE>(reader, depth)?,
+                    "struct" => parse_struct::<COMPLETE>(reader, depth)?,
                     other => {
                         return Err(BzrError::XmlRpc(format!("unknown value type: {other}")));
                     }
                 };
                 // Read closing </value>
-                skip_to_end(reader, "value")?;
+                skip_to_end::<COMPLETE>(reader, "value")?;
                 return Ok(value);
             }
             // Bare text inside <value> without a type tag → treat as string.
@@ -195,18 +267,19 @@ fn parse_value_content(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value
                     continue;
                 }
                 let text =
-                    read_text_content(reader, "value", Some((false, e.as_ref().to_string())))?;
+                    read_text::<COMPLETE>(reader, "value", Some((false, e.as_ref().to_string())))?;
                 return Ok(Value::String(text));
             }
             Event::GeneralRef(ref e) => {
                 let text =
-                    read_text_content(reader, "value", Some((true, resolve_entity_ref(e)?)))?;
+                    read_text::<COMPLETE>(reader, "value", Some((true, resolve_entity_ref(e)?)))?;
                 return Ok(Value::String(text));
             }
             // Empty `<value></value>` → empty string.
             Event::End(ref e) if is_value_end(e.name().as_ref()) => {
                 return Ok(Value::String(String::new()));
             }
+            event if COMPLETE && !formatting(&event) => return Err(unexpected("value")),
             _ => {}
         }
     }
@@ -226,6 +299,14 @@ fn parse_value_content(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value
 /// events, so the reader-level `trim_text(true)` would otherwise conjoin
 /// `Tom &amp; Jerry` into `Tom&amp;Jerry`).
 pub(crate) fn read_text_content(
+    reader: &mut Reader<&[u8]>,
+    end_tag: &str,
+    first: Option<(bool, String)>,
+) -> Result<String> {
+    read_text::<false>(reader, end_tag, first)
+}
+
+fn read_text<const COMPLETE: bool>(
     reader: &mut Reader<&[u8]>,
     end_tag: &str,
     first: Option<(bool, String)>,
@@ -292,6 +373,7 @@ pub(crate) fn read_text_content(
                 }
                 return Ok(text);
             }
+            Event::Start(_) if COMPLETE => return Err(unexpected(end_tag)),
             // Any other markup is a boundary for both trims.
             _ => {
                 if let Some(p) = pending.take() {
@@ -303,7 +385,7 @@ pub(crate) fn read_text_content(
     }
 }
 
-fn parse_array(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value> {
+fn parse_array<const COMPLETE: bool>(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value> {
     // Expect <data>, then values, then </data>, then </array>
     let mut items = Vec::new();
 
@@ -311,9 +393,10 @@ fn parse_array(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value> {
     loop {
         match next_event(reader, "in array")? {
             Event::Start(ref e) if e.name().as_ref() == "data" => break,
-            Event::End(ref e) if e.name().as_ref() == "array" => {
+            Event::End(ref e) if !COMPLETE && e.name().as_ref() == "array" => {
                 return Ok(Value::Array(items));
             }
+            event if COMPLETE && !formatting(&event) => return Err(unexpected("array")),
             _ => {}
         }
     }
@@ -322,36 +405,51 @@ fn parse_array(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value> {
     loop {
         match next_event(reader, "in array data")? {
             Event::Start(ref e) if e.name().as_ref() == "value" => {
-                items.push(parse_value_content(reader, depth + 1)?);
+                items.push(parse_value_content::<COMPLETE>(reader, depth + 1)?);
             }
             Event::End(ref e) if e.name().as_ref() == "data" => break,
+            event if COMPLETE && !formatting(&event) => return Err(unexpected("array data")),
             _ => {}
         }
     }
 
     // Read closing </array>
-    skip_to_end(reader, "array")?;
+    skip_to_end::<COMPLETE>(reader, "array")?;
     Ok(Value::Array(items))
 }
 
-fn parse_struct(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value> {
+fn parse_struct<const COMPLETE: bool>(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value> {
     let mut members = BTreeMap::new();
 
     loop {
         match next_event(reader, "in struct")? {
             Event::Start(ref e) if e.name().as_ref() == "member" => {
-                let (name, value) = parse_member(reader, depth)?;
-                members.insert(name, value);
+                let (name, value) = parse_member::<COMPLETE>(reader, depth)?;
+                if members.insert(name, value).is_some() && COMPLETE {
+                    return Err(BzrError::XmlRpc("duplicate XML-RPC struct member".into()));
+                }
             }
             Event::End(ref e) if e.name().as_ref() == "struct" => {
                 return Ok(Value::Struct(members));
             }
+            event if COMPLETE && !formatting(&event) => return Err(unexpected("struct")),
             _ => {}
         }
     }
 }
 
-fn parse_member(reader: &mut Reader<&[u8]>, depth: usize) -> Result<(String, Value)> {
+fn parse_member<const COMPLETE: bool>(
+    reader: &mut Reader<&[u8]>,
+    depth: usize,
+) -> Result<(String, Value)> {
+    if COMPLETE {
+        expect_start(reader, "name")?;
+        let name = read_text::<true>(reader, "name", None)?;
+        expect_start(reader, "value")?;
+        let value = parse_value_content::<true>(reader, depth + 1)?;
+        expect_end(reader, "member")?;
+        return Ok((name, value));
+    }
     let mut name = None;
     let mut value = None;
 
@@ -360,9 +458,9 @@ fn parse_member(reader: &mut Reader<&[u8]>, depth: usize) -> Result<(String, Val
             Event::Start(ref e) => {
                 let tag = e.name();
                 if tag.as_ref() == "name" {
-                    name = Some(read_text_content(reader, "name", None)?);
+                    name = Some(read_text::<COMPLETE>(reader, "name", None)?);
                 } else if tag.as_ref() == "value" {
-                    value = Some(parse_value_content(reader, depth + 1)?);
+                    value = Some(parse_value_content::<COMPLETE>(reader, depth + 1)?);
                 }
             }
             Event::End(ref e) if e.name().as_ref() == "member" => {
@@ -378,7 +476,10 @@ fn parse_member(reader: &mut Reader<&[u8]>, depth: usize) -> Result<(String, Val
     }
 }
 
-fn skip_to_end(reader: &mut Reader<&[u8]>, tag: &str) -> Result<()> {
+fn skip_to_end<const COMPLETE: bool>(reader: &mut Reader<&[u8]>, tag: &str) -> Result<()> {
+    if COMPLETE {
+        return expect_end(reader, tag);
+    }
     let mut depth: u32 = 1;
     let context = format!("skipping to </{tag}>");
     loop {

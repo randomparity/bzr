@@ -480,7 +480,8 @@ fn rejects_malformed_boolean_without_reflecting_text() {
 fn rejects_value_entry_after_depth_budget() {
     let mut reader = quick_xml::Reader::from_str("<value><int>7</int></value>");
     reader.read_event().unwrap();
-    let result = super::parse_value_content(&mut reader, 129).map_err(|error| error.to_string());
+    let result =
+        super::parse_value_content::<false>(&mut reader, 129).map_err(|error| error.to_string());
     assert_eq!(
         result,
         Err("XML-RPC error: XML-RPC nesting depth exceeded maximum (128)".into())

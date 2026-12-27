@@ -161,6 +161,7 @@ pub(crate) fn is_replay_safe(cli: &Cli) -> bool {
                 | BugAction::My(_)
                 | BugAction::History(_)
                 | BugAction::Links(_)
+                | BugAction::PossibleDuplicates(_)
                 | BugAction::Adjacency(_),
         }
         | Commands::Comment {

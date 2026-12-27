@@ -116,7 +116,7 @@ Agent note: at an interactive TTY, `bzr` defaults to table output. For agent wor
 | 12 | Keyring error (OS keychain access failed, e.g. locked keyring or missing daemon) |
 | 13 | TLS error (certificate pin mismatch or issuer changed; use `--tls-pin-now` to re-pin, `--tls-pin-clear` to remove a named-server pin, or `--server-tls-pin-now` for session-only ad-hoc trust) |
 | 14 | Mid-air collision (`bug update`/convenience verb `--expect-unchanged-since`: the bug changed since the given time; read it again and decide again before a retry) |
-| 15 | Unsupported server capability (the server does not implement a Bugzilla extension the command requires, or bzr could not determine whether it does; the request is refused before dispatch) |
+| 15 | Unsupported server capability (required extension absent or undetermined before dispatch, or required XML-RPC endpoint or method unavailable during duplicate lookup) |
 | 16 | Response too large (the server's response body exceeds bzr's 64 MiB response-body limit; the read stops at the limit and the response is discarded unparsed). One seam differs: `server info` extension probing in Hybrid mode reports exit 4 when both the REST and XML-RPC legs are oversized. |
 
 *Exit code 2 distinguishes argument errors (`error.type: "usage"`) from missing
@@ -219,6 +219,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── search [<QUERY>] [--from-url <URL>] [--save-as [NAME]] [--limit <N>] [--offset <N>] [--paginate] [--count] [--fields <F>] [--exclude-fields <F>]
 │   │          [--saved-search <NAME>] [--sharer <ID>] [--sort <FIELD>] [--order asc|desc]
 │   ├── history <ID>... [--since <DATE>] [--field <NAME>...] [--permissive] [--fields <F>] [--exclude-fields <F>]
+│   ├── possible-duplicates (--summary <TEXT> | --id <ID>) [--product <NAME>]
 │   ├── links <ID> [--recursive] [--depth <N>] [--relation <TYPE>] [--fields <F>] [--exclude-fields <F>]
 │   ├── adjacency <ID_OR_ALIAS>...
 │   ├── my [--created] [--cc] [--all] [--status <S>...] [--product <P>...] [--component <C>...]
@@ -809,6 +810,44 @@ JSON family and unfiltered by `--since` or `--field`; if that fetch fails the co
 prints the records with `comment_id: null` and warns on stderr. See
 `bzr schema history` for the published contract.
 
+### `bzr bug possible-duplicates`
+
+Check a proposed report before filing, or look for candidates for an existing bug.
+This command only reads. It never creates a bug or changes relationships.
+
+```bash
+bzr bug possible-duplicates --summary "Printer stops after suspend"
+bzr --json bug possible-duplicates --summary "Printer stops" --product Core
+bzr --output ndjson bug possible-duplicates --id 12345
+```
+
+Supply exactly one of `--summary TEXT` or `--id ID`. With a positive numeric ID,
+bzr fetches that bug's summary and removes the bug itself from the results.
+Optional `--product NAME` limits the **matching reports**. Bugzilla follows
+duplicate links after matching, so a closed duplicate's summary can return its
+visible original even when that original belongs to another product.
+
+The table shows candidate ID, status, resolution and summary in server order.
+JSON contains a `data` array. NDJSON emits one row per candidate.
+`bzr schema duplicate-candidate` describes the `id`, `summary`, `status` and
+`resolution` fields. An unresolved bug has an empty resolution. No candidates
+returned means success with an empty array (no NDJSON rows). Visibility, server
+limits, indexing delays and ranking can all omit matches. Review the candidates
+before deciding whether to file.
+
+On stock Bugzilla 5.0 and later the lookup uses XML-RPC in every API mode,
+including `--api rest`. Use an API key or anonymous access where supported.
+REST login tokens cannot be used (exit 9).
+
+- Exit 7 covers unsearchable summaries, including those fetched by ID. Give
+  `--summary` a word longer than two characters after trimming punctuation
+  from the ends. Blank product names are invalid.
+- Exit 15 indicates unavailable XML-RPC (HTTP 404, 405 or 410, or unknown
+  method fault -32601). Verify the server URL and XML-RPC support.
+- Other faults and transport errors keep their usual failure codes.
+  Incomplete or malformed candidate data fails with exit 4. A failed check
+  gives no evidence about the presence of duplicates.
+
 ### `bzr bug links`
 
 Print a bug's relationship graph: one record per related bug across all six
@@ -904,11 +943,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.19` envelope contains a closed result object:
+Under `--json`, the usual `4.0.20` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.19",
+  "schema_version": "4.0.20",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -3601,6 +3640,7 @@ bzr --output ndjson schema --commands       # one record per command
 `bug`, `bug-adjacency`, `comment`, `attachment`, `product`, `component`,
 `classification`, `user`, `group`, `skills-list`, `field-name`, `field-value`, `field-alias`,
 `whoami`, `config`, `template`, `template-list`, `query`, `query-list`, `bug-link`,
+`duplicate-candidate`,
 `server-info` (read shapes); `command-schemas` (the schemas of one command);
 `progress-event` (one JSON event on stderr); and the
 mutation/result envelopes `action-result`, `batch-result`,
@@ -3679,7 +3719,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.19",
+  "schema_version": "4.0.20",
   "data": <the command's payload>
 }
 ```
@@ -3697,7 +3737,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.19",
+  "schema_version": "4.0.20",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",
@@ -3785,8 +3825,8 @@ relevant to that type:
 | `limit_bytes` | integer | `response_too_large` | The response-body byte limit that was exceeded. |
 | `succeeded` / `failed` | integer | `batch_partial_failure` | Counts of elements that succeeded / failed. |
 | `server` / `expected` / `actual` | string | `tls` | The server whose TLS trust changed and the expected vs. presented pin/issuer. |
-| `capability` | string | `unsupported_server_capability` | The server capability (Bugzilla extension) the command required. |
-| `capability_status` | string | `unsupported_server_capability` | `absent` when the server answered and does not advertise the capability; `undetermined` when the capability probe was inconclusive; consult `retryable` for whole-command safety. |
+| `capability` | string | `unsupported_server_capability` | The server capability (Bugzilla extension or XML-RPC service) the command required. |
+| `capability_status` | string | `unsupported_server_capability` | `absent` when the server answered without the required capability; `undetermined` when the capability probe was inconclusive; consult `retryable` for whole-command safety. |
 
 ```bash
 # Recover the field an agent must fix after a rejected mutation:
