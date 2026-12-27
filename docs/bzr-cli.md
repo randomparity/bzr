@@ -69,7 +69,7 @@ in every API mode, including XML-RPC-only operations such as `bug tag` under
 `--api rest`. Every XML-RPC call is an HTTP POST, so replay safety follows the
 XML-RPC method name: the read methods listed above retry like REST GET, every
 other XML-RPC method retries only connect failures, and the strict lookups
-behind `bug adjacency` never retry. Resource-level Hybrid
+behind `bug adjacency` and `bug requests` never retry. Resource-level Hybrid
 fallbacks are decided independently of the retry budget, and a Hybrid read that
 falls back spends a budget on each protocol. The Hybrid structured-search
 fallback to XML-RPC stays inside its 8-second cap: retries that outrun it end
@@ -1089,6 +1089,10 @@ of 10,000 pages. The command then reads attachment metadata once per candidate.
 It checks individual flags and stops without printing a queue on failures, missing
 required data or conflicting observations. Hidden records can be omitted silently
 by the server. Changes during a scan can also go undetected.
+
+Each identity, search and attachment request runs once, even with `--retry`.
+For eligible inline reads, a transient failure can still set `error.retryable`
+to true. In that case you can rerun the whole command.
 
 ### `bzr bug my`
 
@@ -4010,7 +4014,8 @@ replaying. Writes, browser/file/save actions, startup errors and unproved workfl
 Named profiles conservatively remain false because they may run credential helpers or persist
 discovery. Eligible inline reads require an HTTP(S) `--server-url` without query/fragment or
 `--server-tls-pin-now`; ordinary base subpaths are supported. The read set is bug view (without
-`--web`), list, search (without `--save-as` or `--from-url`), my, history, links and adjacency;
+`--web`), list, search (without `--save-as` or `--from-url`), my, requests, history, links
+and adjacency;
 comment list/search-tags;
 attachment list/view; product/component list/view; user search; group view/list-users; field
 aliases/list; classification list/view; server info/capabilities; and whoami. All `bug search
