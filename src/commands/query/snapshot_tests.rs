@@ -256,6 +256,7 @@ async fn query_snapshot_transport_rejects_bad_tail() {
         json!({"bugs":[{"id":5}]}),
         json!({"bugs":[[5,TIME]]}),
         json!({"bugs":[{"id":5,"last_change_time":"2026-02-31T00:00:00Z"}]}),
+        json!({"bugs":[{"id":5,"last_change_time":"2026-02-28T12:34:60Z"}]}),
         json!({"bugs":[],"error":true,"message":"denied","code":102}),
         json!({"bugs":[row(8)],"error":true,"message":"denied","code":102}),
     ] {
@@ -430,7 +431,8 @@ async fn query_compare_results() {
 
 #[tokio::test]
 async fn query_compare_empty_and_unchanged() {
-    for bugs in [vec![], vec![row(5)]] {
+    let leap = json!({"id":5,"last_change_time":"2016-12-31T23:59:60Z"});
+    for bugs in [vec![], vec![row(5)], vec![leap]] {
         let (mock, tmp, cfg) = setup_isolated_env().await;
         save(&cfg, product());
         let file = tmp.path().join("base");
@@ -455,6 +457,8 @@ async fn query_compare_rejects_incomplete_and_unrelated() {
     let text = base.to_string();
     let mut bad = vec![
         text[..text.len() - 1].into(),
+        text.replace(TIME, "2026-02-28T12:34:60Z"),
+        text.replace(TIME, "2026-02-27T23:59:60Z"),
         text.replace("\"id\":1", "\"id\":2,\"id\":1"),
         text.replace("\"version\":1", "\"version\":0,\"version\":1"),
         text.replace("\"product\":", "\"product\":[],\"product\":"),

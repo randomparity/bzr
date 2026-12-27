@@ -115,12 +115,6 @@ fn definition(saved: &SavedQuery) -> Result<serde_json::Value> {
         .map_err(|_| BzrError::DataIntegrity("Cannot encode the saved query".into()))
 }
 
-fn valid_time(time: &str) -> bool {
-    time.len() == 20
-        && time.ends_with('Z')
-        && crate::validation::parse_iso8601_or_date(time, "last_change_time").is_ok()
-}
-
 async fn scan(client: &BugzillaClient, saved: &SavedQuery) -> Result<Vec<Observation>> {
     let mut params = saved.to_search_params();
     params.raw_params.retain(|(key, _)| {
@@ -151,15 +145,15 @@ async fn scan(client: &BugzillaClient, saved: &SavedQuery) -> Result<Vec<Observa
                 )));
             }
             previous = bug.id;
-            let last_change_time =
-                bug.last_change_time
-                    .filter(|s| valid_time(s))
-                    .ok_or_else(|| {
-                        BzrError::DataIntegrity(format!(
-                            "Missing or invalid last_change_time for bug {}",
-                            bug.id
-                        ))
-                    })?;
+            let last_change_time = bug
+                .last_change_time
+                .filter(|s| Observation::valid_time(s))
+                .ok_or_else(|| {
+                    BzrError::DataIntegrity(format!(
+                        "Missing or invalid last_change_time for bug {}",
+                        bug.id
+                    ))
+                })?;
             bugs.push(Observation {
                 id: bug.id,
                 last_change_time,
@@ -257,7 +251,7 @@ fn read_snapshot(file: &Path) -> Result<Snapshot> {
     }
     let mut previous = 0;
     for bug in &snapshot.bugs {
-        if bug.id <= previous || !valid_time(&bug.last_change_time) {
+        if bug.id <= previous || !Observation::valid_time(&bug.last_change_time) {
             return Err(invalid());
         }
         previous = bug.id;

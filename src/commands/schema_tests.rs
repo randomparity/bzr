@@ -318,21 +318,33 @@ fn value_matches_primitive_type(kind: &Value, value: &Value) -> bool {
     }
 }
 
+#[test]
+fn query_comparison_schema_checks_observation_times() {
+    let value = |time| {
+        json!({"entered":[1],"left":[2],"changed":[{
+            "id":3, "before":"2016-12-31T23:59:60Z","after":time
+        }]})
+    };
+    assert!(schema_accepts(
+        "query-comparison",
+        &value("2026-02-28T12:34:56Z")
+    ));
+    assert!(!schema_accepts(
+        "query-comparison",
+        &value("2026-02-28T12:34:60Z")
+    ));
+}
+
 fn string_constraints_match(schema: &Value, text: &str) -> bool {
-    if schema["format"] == "date-time"
-        && crate::validation::parse_iso8601_or_date(text, "time").is_err()
-    {
+    if schema["format"] == "date-time" && !crate::types::query::Observation::valid_time(text) {
         return false;
     }
     if schema["format"] == "date" && crate::validation::parse_date_only(text, "date").is_err() {
         return false;
     }
     let pattern_matches = match schema.get("pattern").and_then(Value::as_str) {
-        Some(UTC_PATTERN) => {
-            text.len() == 20
-                && text.ends_with('Z')
-                && crate::validation::parse_iso8601_or_date(text, "time").is_ok()
-        }
+        // The date-time check above requires the same canonical UTC syntax.
+        Some(UTC_PATTERN) => schema["format"] == "date-time",
         Some(VERSION_PATTERN) => {
             let mut parts = text.split('.');
             let decimal = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
