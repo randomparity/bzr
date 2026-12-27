@@ -164,7 +164,11 @@ impl Queue {
         if actor.trim().is_empty() || actor.trim() != actor {
             return Err(BzrError::DataIntegrity("invalid flag actor login".into()));
         }
-        if self.anonymous && !actor.contains('@') {
+        if self.anonymous
+            && !actor.split_once('@').is_some_and(|(local, domain)| {
+                !local.trim().is_empty() && !domain.trim().is_empty() && !domain.contains('@')
+            })
+        {
             return Err(BzrError::DataIntegrity(
                 "flag actors may be masked for anonymous reads. Sign in and retry".into(),
             ));

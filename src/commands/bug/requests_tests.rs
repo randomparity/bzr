@@ -87,7 +87,7 @@ async fn current_incoming_is_exact_and_sorted_across_clamped_pages_and_targets()
     page(&s, IN, "1", json!([{"id":8,"flags":[]}])).await;
     page(&s, IN, "2", json!([])).await;
     get(&s, "bug/7/attachment", 200, json!({"bugs":{"7":[]}})).await;
-    let mut early = flag(5, THEM, ME);
+    let mut early = flag(5, "alice", ME);
     early["modification_date"] = json!(BEFORE);
     Mock::given(path("/rest/bug/8/attachment"))
         .and(query_param("include_fields", "id,bug_id,flags"))
@@ -101,7 +101,7 @@ async fn current_incoming_is_exact_and_sorted_across_clamped_pages_and_targets()
     assert_eq!(
         json_envelope_data(&out),
         json!([
-            {"direction":"incoming","other_party":THEM,"flag":"review","bug_id":8,
+            {"direction":"incoming","other_party":"alice","flag":"review","bug_id":8,
                 "attachment_id":18,"modification_date":BEFORE},
             {"direction":"incoming","other_party":THEM,"flag":"review","bug_id":7,
                 "attachment_id":null,"modification_date":DATE}
@@ -264,7 +264,12 @@ async fn refuses_malformed_or_anonymized_flags() {
     for (key, value) in [
         ("id", json!(0)),
         ("setter", json!("")),
+        ("setter", json!("alice@")),
+        ("setter", json!("@example.org")),
         ("requestee", json!("Me")),
+        ("requestee", json!("Me@")),
+        ("requestee", json!("Me@@example.org")),
+        ("requestee", json!("@example.org")),
         ("requestee", Value::Null),
         ("name", json!("")),
         ("status", json!("pending")),

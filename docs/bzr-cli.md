@@ -3778,7 +3778,7 @@ bzr --output ndjson schema --commands       # one record per command
 `bug`, `bug-adjacency`, `comment`, `attachment`, `product`, `component`,
 `classification`, `user`, `group`, `skills-list`, `field-name`, `field-value`, `field-alias`,
 `whoami`, `config`, `template`, `template-list`, `query`, `query-list`, `bug-link`,
-`duplicate-candidate`,
+`duplicate-candidate`, `flag-request`,
 `server-info` (read shapes); `command-schemas` (the schemas of one command);
 `progress-event` (one JSON event on stderr); and the
 mutation/result envelopes `action-result`, `batch-result`,
