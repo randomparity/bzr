@@ -60,13 +60,6 @@ fn attachment_json_includes_flags_array() {
 }
 
 #[test]
-fn write_attachments_json_empty() {
-    let attachments: Vec<Attachment> = vec![];
-    let json = serde_json::to_string_pretty(&attachments).unwrap();
-    assert_eq!(json, "[]");
-}
-
-#[test]
 fn write_attachments_json_one_attachment() {
     let attachments = vec![output_attachment(10, "Fix patch")];
     let json = serde_json::to_string_pretty(&attachments).unwrap();

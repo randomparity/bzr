@@ -1,6 +1,7 @@
 #![expect(clippy::unwrap_used, clippy::panic)]
 
 use super::ComponentAction;
+use crate::cli::test_helpers::parse_error_kind;
 use crate::cli::{Cli, Commands};
 use clap::error::ErrorKind;
 use clap::Parser as _;
@@ -10,13 +11,6 @@ fn component_action(args: &[&str]) -> ComponentAction {
         Commands::Component { action } => action,
         _ => panic!("expected Commands::Component"),
     }
-}
-
-/// Parse arguments expected to fail and return the clap error kind, so
-/// negative tests pin *why* parsing was rejected rather than accepting any
-/// failure (which would mask argv drift in the test itself).
-fn parse_error_kind(args: &[&str]) -> ErrorKind {
-    Cli::try_parse_from(args).err().unwrap().kind()
 }
 
 #[test]

@@ -2091,24 +2091,29 @@ async fn e2e_server_info_via_cli_args() {
 // Commands::* arm not exercised by the e2e_*_via_cli_args tests above.
 // Each test routes through bzr::test_helpers::dispatch() to ensure the match arm is hit.
 
+async fn expect_one_get_200_json(mock: &MockServer, route: &str, body: serde_json::Value) {
+    Mock::given(method("GET"))
+        .and(path(route))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .expect(1)
+        .mount(mock)
+        .await;
+}
+
 #[tokio::test]
 async fn e2e_comment_list_via_cli_args() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
 
-    Mock::given(method("GET"))
-        .and(path("/rest/bug/42/comment"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "bugs": {
-                "42": {
-                    "comments": [
-                        {"id": 1, "bug_id": 42, "text": "First", "count": 0}
-                    ]
-                }
+    let body = serde_json::json!({
+        "bugs": {
+            "42": {
+                "comments": [
+                    {"id": 1, "bug_id": 42, "text": "First", "count": 0}
+                ]
             }
-        })))
-        .expect(1)
-        .mount(&mock)
-        .await;
+        }
+    });
+    expect_one_get_200_json(&mock, "/rest/bug/42/comment", body).await;
 
     let result = dispatch_cli(
         Some(&config_path),
@@ -2122,23 +2127,19 @@ async fn e2e_comment_list_via_cli_args() {
 async fn e2e_attachment_list_via_cli_args() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
 
-    Mock::given(method("GET"))
-        .and(path("/rest/bug/42/attachment"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "bugs": {
-                "42": [{
-                    "id": 1,
-                    "bug_id": 42,
-                    "file_name": "patch.diff",
-                    "summary": "Fix",
-                    "content_type": "text/plain",
-                    "size": 100
-                }]
-            }
-        })))
-        .expect(1)
-        .mount(&mock)
-        .await;
+    let body = serde_json::json!({
+        "bugs": {
+            "42": [{
+                "id": 1,
+                "bug_id": 42,
+                "file_name": "patch.diff",
+                "summary": "Fix",
+                "content_type": "text/plain",
+                "size": 100
+            }]
+        }
+    });
+    expect_one_get_200_json(&mock, "/rest/bug/42/attachment", body).await;
 
     let result = dispatch_cli(
         Some(&config_path),
@@ -2160,17 +2161,13 @@ async fn e2e_attachment_list_via_cli_args() {
 async fn e2e_product_view_via_cli_args() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
 
-    Mock::given(method("GET"))
-        .and(path("/rest/product"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "products": [{
-                "id": 1, "name": "Firefox", "description": "Browser",
-                "is_active": true, "components": [], "versions": [], "milestones": []
-            }]
-        })))
-        .expect(1)
-        .mount(&mock)
-        .await;
+    let body = serde_json::json!({
+        "products": [{
+            "id": 1, "name": "Firefox", "description": "Browser",
+            "is_active": true, "components": [], "versions": [], "milestones": []
+        }]
+    });
+    expect_one_get_200_json(&mock, "/rest/product", body).await;
 
     let result = dispatch_cli(
         Some(&config_path),
@@ -2186,19 +2183,15 @@ async fn e2e_product_view_via_cli_args() {
 async fn e2e_field_list_via_cli_args() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
 
-    Mock::given(method("GET"))
-        .and(path("/rest/field/bug/bug%5Fstatus"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "fields": [{
-                "name": "bug_status",
-                "values": [
-                    {"name": "NEW", "sort_key": 100, "is_active": true}
-                ]
-            }]
-        })))
-        .expect(1)
-        .mount(&mock)
-        .await;
+    let body = serde_json::json!({
+        "fields": [{
+            "name": "bug_status",
+            "values": [
+                {"name": "NEW", "sort_key": 100, "is_active": true}
+            ]
+        }]
+    });
+    expect_one_get_200_json(&mock, "/rest/field/bug/bug%5Fstatus", body).await;
 
     let result = dispatch_cli(
         Some(&config_path),
@@ -2214,20 +2207,16 @@ async fn e2e_field_list_via_cli_args() {
 async fn e2e_user_search_via_cli_args() {
     let (mock, _tmp, config_path) = setup_isolated_env().await;
 
-    Mock::given(method("GET"))
-        .and(path("/rest/user"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "users": [{
-                "id": 1,
-                "name": "alice@example.com",
-                "real_name": "Alice",
-                "email": "alice@example.com",
-                "groups": []
-            }]
-        })))
-        .expect(1)
-        .mount(&mock)
-        .await;
+    let body = serde_json::json!({
+        "users": [{
+            "id": 1,
+            "name": "alice@example.com",
+            "real_name": "Alice",
+            "email": "alice@example.com",
+            "groups": []
+        }]
+    });
+    expect_one_get_200_json(&mock, "/rest/user", body).await;
 
     let result = dispatch_cli(
         Some(&config_path),

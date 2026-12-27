@@ -103,13 +103,6 @@ fn capture_aliases(format: OutputFormat, aliases: &[(&'static str, &'static str)
 }
 
 #[test]
-fn write_field_values_json_empty() {
-    let values: Vec<FieldValue> = vec![];
-    let json = serde_json::to_string_pretty(&values).unwrap();
-    assert_eq!(json, "[]");
-}
-
-#[test]
 fn write_field_values_json_with_transitions() {
     let values = vec![FieldValue {
         name: Some("NEW".into()),

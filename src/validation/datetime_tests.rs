@@ -35,40 +35,42 @@ fn timestamp_compare_key_rejects_offsets_and_garbage() {
 }
 
 #[test]
-fn accepts_bare_date_and_canonicalizes() {
-    let canon = parse_iso8601_or_date("2026-04-01", FLAG).unwrap();
-    assert_eq!(canon, "2026-04-01T00:00:00Z");
+fn canonicalizes_bare_dates_to_midnight() {
+    for (input, expected) in [
+        ("2026-04-01", "2026-04-01T00:00:00Z"),
+        ("2025-02-28", "2025-02-28T00:00:00Z"),
+        ("2024-02-29", "2024-02-29T00:00:00Z"),
+        ("2000-02-29", "2000-02-29T00:00:00Z"),
+        // Structural validation imposes no lower year bound.
+        ("0000-01-01", "0000-01-01T00:00:00Z"),
+    ] {
+        let result = parse_iso8601_or_date(input, FLAG);
+        assert_eq!(
+            result.as_deref().ok(),
+            Some(expected),
+            "{input:?} gave {result:?}"
+        );
+    }
 }
 
 #[test]
-fn accepts_naive_datetime_unchanged() {
-    let canon = parse_iso8601_or_date("2026-04-01T12:30:45", FLAG).unwrap();
-    assert_eq!(canon, "2026-04-01T12:30:45");
-}
-
-#[test]
-fn accepts_zulu_datetime_unchanged() {
-    let canon = parse_iso8601_or_date("2026-04-01T12:30:45Z", FLAG).unwrap();
-    assert_eq!(canon, "2026-04-01T12:30:45Z");
-}
-
-#[test]
-fn accepts_positive_offset_unchanged() {
-    let canon = parse_iso8601_or_date("2026-04-01T12:30:45+05:30", FLAG).unwrap();
-    assert_eq!(canon, "2026-04-01T12:30:45+05:30");
-}
-
-#[test]
-fn accepts_negative_offset_unchanged() {
-    let canon = parse_iso8601_or_date("2026-04-01T12:30:45-08:00", FLAG).unwrap();
-    assert_eq!(canon, "2026-04-01T12:30:45-08:00");
-}
-
-#[test]
-fn accepts_leap_second() {
-    // 2016-12-31T23:59:60Z was an actual leap second.
-    let canon = parse_iso8601_or_date("2016-12-31T23:59:60Z", FLAG).unwrap();
-    assert_eq!(canon, "2016-12-31T23:59:60Z");
+fn accepts_datetimes_unchanged() {
+    for input in [
+        "2026-04-01T12:30:45",
+        "2026-04-01T12:30:45Z",
+        "2016-12-31T23:59:60Z", // Leap second.
+        "2026-04-01T12:30:45+05:30",
+        "2026-04-01T12:30:45-08:00",
+        "2026-04-01T12:30:45+13:59",
+        "2026-04-01T12:30:45+14:00",
+    ] {
+        let result = parse_iso8601_or_date(input, FLAG);
+        assert_eq!(
+            result.as_deref().ok(),
+            Some(input),
+            "{input:?} gave {result:?}"
+        );
+    }
 }
 
 #[test]
@@ -84,146 +86,59 @@ fn rejects_garbage_word() {
     assert!(err.to_string().contains(FLAG));
 }
 
-#[test]
-fn rejects_year_only() {
-    assert!(parse_iso8601_or_date("2026", FLAG).is_err());
+fn assert_rejected(inputs: &[&str]) {
+    for input in inputs {
+        let result = parse_iso8601_or_date(input, FLAG);
+        assert!(result.is_err(), "accepted {input:?} as {result:?}");
+    }
 }
 
 #[test]
-fn rejects_year_month() {
-    assert!(parse_iso8601_or_date("2026-04", FLAG).is_err());
+fn rejects_unsupported_date_formats() {
+    assert_rejected(&[
+        "2026",
+        "2026-04",
+        "2026/04/01",
+        "2026-W18-3",
+        "2026-128",
+        "2026-04-0\u{00E9}",
+        "2026-04-01 12:30:45",
+        "2026-04-01T12:30:45.123Z",
+    ]);
 }
 
 #[test]
-fn rejects_slash_separators() {
-    assert!(parse_iso8601_or_date("2026/04/01", FLAG).is_err());
+fn rejects_invalid_calendar_dates() {
+    assert_rejected(&[
+        "2026-00-15",
+        "2026-13-01",
+        "2026-04-00",
+        "2026-04-32",
+        "2026-04-31",
+        "2026-02-30",
+        "2025-02-29",
+        "1900-02-29", // Divisible by 100 but not by 400.
+    ]);
 }
 
 #[test]
-fn rejects_space_separator_between_date_and_time() {
-    // Same length as the T form but uses space — strict T required.
-    assert!(parse_iso8601_or_date("2026-04-01 12:30:45", FLAG).is_err());
+fn rejects_out_of_range_times() {
+    assert_rejected(&[
+        "2026-04-01T25:00:00Z",
+        "2026-04-01T12:60:00Z",
+        "2026-04-01T12:30:61Z",
+    ]);
 }
 
 #[test]
-fn rejects_fractional_seconds() {
-    assert!(parse_iso8601_or_date("2026-04-01T12:30:45.123Z", FLAG).is_err());
-}
-
-#[test]
-fn rejects_week_date() {
-    assert!(parse_iso8601_or_date("2026-W18-3", FLAG).is_err());
-}
-
-#[test]
-fn rejects_ordinal_date() {
-    assert!(parse_iso8601_or_date("2026-128", FLAG).is_err());
-}
-
-#[test]
-fn rejects_zero_month() {
-    assert!(parse_iso8601_or_date("2026-00-15", FLAG).is_err());
-}
-
-#[test]
-fn rejects_month_above_twelve() {
-    assert!(parse_iso8601_or_date("2026-13-01", FLAG).is_err());
-}
-
-#[test]
-fn rejects_zero_day() {
-    assert!(parse_iso8601_or_date("2026-04-00", FLAG).is_err());
-}
-
-#[test]
-fn rejects_day_above_thirty_one() {
-    assert!(parse_iso8601_or_date("2026-04-32", FLAG).is_err());
-}
-
-#[test]
-fn rejects_day_past_month_length() {
-    assert!(parse_iso8601_or_date("2026-04-31", FLAG).is_err());
-    assert!(parse_iso8601_or_date("2026-02-30", FLAG).is_err());
-}
-
-#[test]
-fn rejects_february_twenty_ninth_on_non_leap_year() {
-    assert!(parse_iso8601_or_date("2025-02-29", FLAG).is_err());
-}
-
-#[test]
-fn accepts_february_twenty_ninth_on_leap_year() {
-    let canon = parse_iso8601_or_date("2024-02-29", FLAG).unwrap();
-    assert_eq!(canon, "2024-02-29T00:00:00Z");
-}
-
-#[test]
-fn rejects_february_twenty_ninth_on_century_non_leap_year() {
-    // 1900 is divisible by 100 but not 400, so it is NOT a leap year.
-    assert!(parse_iso8601_or_date("1900-02-29", FLAG).is_err());
-}
-
-#[test]
-fn accepts_february_twenty_ninth_on_quadricentennial_leap_year() {
-    // 2000 is divisible by 400, so it IS a leap year.
-    let canon = parse_iso8601_or_date("2000-02-29", FLAG).unwrap();
-    assert_eq!(canon, "2000-02-29T00:00:00Z");
-}
-
-#[test]
-fn accepts_year_zero() {
-    // Year 0000 is divisible by 400 (leap). The validator is purely
-    // structural — it does not impose a lower year bound — so 0000-01-01
-    // is accepted and canonicalized. Bugzilla itself rejects such dates;
-    // we fail fast only on malformed shapes, not implausible-but-valid ones.
-    let canon = parse_iso8601_or_date("0000-01-01", FLAG).unwrap();
-    assert_eq!(canon, "0000-01-01T00:00:00Z");
-}
-
-#[test]
-fn rejects_hour_above_twenty_three() {
-    assert!(parse_iso8601_or_date("2026-04-01T25:00:00Z", FLAG).is_err());
-}
-
-#[test]
-fn rejects_minute_above_fifty_nine() {
-    assert!(parse_iso8601_or_date("2026-04-01T12:60:00Z", FLAG).is_err());
-}
-
-#[test]
-fn rejects_second_above_sixty() {
-    assert!(parse_iso8601_or_date("2026-04-01T12:30:61Z", FLAG).is_err());
-}
-
-#[test]
-fn rejects_offset_without_colon() {
-    assert!(parse_iso8601_or_date("2026-04-01T12:30:45+0530", FLAG).is_err());
-}
-
-#[test]
-fn rejects_offset_with_invalid_sign() {
-    assert!(parse_iso8601_or_date("2026-04-01T12:30:45 05:30", FLAG).is_err());
-}
-
-#[test]
-fn rejects_offset_hours_above_fourteen() {
-    assert!(parse_iso8601_or_date("2026-04-01T12:30:45+15:00", FLAG).is_err());
-}
-
-#[test]
-fn rejects_offset_minutes_when_hour_is_fourteen() {
-    assert!(parse_iso8601_or_date("2026-04-01T12:30:45+14:01", FLAG).is_err());
-}
-
-#[test]
-fn rejects_offset_minutes_above_fifty_nine() {
-    assert!(parse_iso8601_or_date("2026-04-01T12:30:45+05:60", FLAG).is_err());
-}
-
-#[test]
-fn rejects_non_ascii_input() {
-    // 10 characters but non-ASCII — must not panic on byte indexing.
-    assert!(parse_iso8601_or_date("2026-04-0\u{00E9}", FLAG).is_err());
+fn rejects_invalid_offsets() {
+    assert_rejected(&[
+        "2026-04-01T12:30:45+0530",
+        "2026-04-01T12:30:45 05:30",
+        "2026-04-01T12:30:45+15:00",
+        "2026-04-01T12:30:45+14:01",
+        "2026-04-01T12:30:45+05:60",
+    ]);
 }
 
 #[test]
@@ -287,15 +202,6 @@ fn rejects_plus_signed_date_fields() {
 }
 
 #[test]
-fn accepts_last_day_of_non_leap_february() {
-    // A VALID non-leap-year Feb date must be accepted. Removing the `2 => 28`
-    // arm in days_in_month would reject this (all other Feb tests use the
-    // 29th, which is rejected either way and so cannot pin this arm).
-    let canon = parse_iso8601_or_date("2025-02-28", FLAG).unwrap();
-    assert_eq!(canon, "2025-02-28T00:00:00Z");
-}
-
-#[test]
 fn rejects_single_wrong_time_separator() {
     // Exactly one of the two time colons is wrong (date part valid).
     assert!(parse_iso8601_or_date("2026-04-01T12-30:45", FLAG).is_err());
@@ -315,23 +221,6 @@ fn rejects_plus_signed_offset_field() {
     // `+` in the offset hour field: rejected by the digit guard, accepted by
     // parse. Pins the offset digit guard.
     assert!(parse_iso8601_or_date("2026-04-01T12:30:45++5:00", FLAG).is_err());
-}
-
-#[test]
-fn accepts_maximum_offset_hours() {
-    // +14:00 is the maximum legal offset. It pins `h > 14` (a `>=` mutant
-    // would reject 14) and the `h == 14 && m > 0` minute guard (a `>=` mutant
-    // would reject the :00).
-    let canon = parse_iso8601_or_date("2026-04-01T12:30:45+14:00", FLAG).unwrap();
-    assert_eq!(canon, "2026-04-01T12:30:45+14:00");
-}
-
-#[test]
-fn accepts_maximum_offset_minutes_below_fourteen_hours() {
-    // 59 offset minutes at a sub-14 hour must be accepted, pinning `m > 59`
-    // (a `>=` mutant would reject :59).
-    let canon = parse_iso8601_or_date("2026-04-01T12:30:45+13:59", FLAG).unwrap();
-    assert_eq!(canon, "2026-04-01T12:30:45+13:59");
 }
 
 #[test]

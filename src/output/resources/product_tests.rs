@@ -35,9 +35,16 @@ fn make_product(id: u64, name: &str) -> Product {
 
 #[test]
 fn write_products_json_empty() {
-    let products: Vec<Product> = vec![];
-    let json = serde_json::to_string_pretty(&products).unwrap();
-    assert_eq!(json, "[]");
+    let mut out = Vec::new();
+    write_products(
+        &[],
+        OutputFormat::Json,
+        &FieldProjection::none(),
+        None,
+        &mut out,
+    );
+    let data = crate::test_helpers::json_envelope_data(std::str::from_utf8(&out).unwrap());
+    assert_eq!(data, serde_json::json!([]));
 }
 
 #[test]
