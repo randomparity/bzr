@@ -15,8 +15,8 @@ functional phases, confirmation, dry run and collision handling (#1500 R1–R6).
 ## Scope and method
 
 One opt-in experiment owns measurement and its catalogues. Reuse the functional
-runtime selector and images. Launch disposable containers without networking
-or published ports, since the normal start path can reuse a running instance.
+runtime selector, images and setup-bugzilla.sh start and stop. Use a fresh
+name and verify the image. The helper publishes its normal temporary port.
 Run curl on loopback inside each instance. Seed only fixtures using stock
 administration, matching the suite's SQL approach for missing setup APIs.
 No production caller moves. No receipt or undo implementation (#1502, #1508).
@@ -44,7 +44,7 @@ No production caller moves. No receipt or undo implementation (#1502, #1508).
 ## Failure model
 
 - Actors and deployments
-  - Local maintainer, trusted disposable functional images and runtime.
+  - Local maintainer, trusted local network, disposable images and runtime.
 - Invariants and assets at stake
   - No shared state or credentials. No false exact reversal or hidden failures.
 - Accepted failure classes
@@ -60,8 +60,8 @@ No production caller moves. No receipt or undo implementation (#1502, #1508).
 - Trust the local operator, engine and stock images. Treat malformed responses
   and unexpected fixture values as possible even on a trusted server.
 - Restrict versions, use argument arrays, no pulls or redirects, bounded calls,
-  isolated network, synthetic key only inside fixture requests. Publish selected
-  synthetic fields, no headers or raw errors. Remove only the created ID on exit.
+  dedicated instance, synthetic key only inside fixture requests. Publish selected
+  synthetic fields, no headers or raw errors. Verify identity before stopping.
 - A compromised runtime or substituted image is outside this local experiment.
 
 ## Validation
