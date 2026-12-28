@@ -525,6 +525,8 @@ async fn receipt_json_array_preserves_order_across_rejection_and_ambiguous_error
         );
         assert_eq!(data["succeeded"], json!([3]));
         assert_eq!(data["failed"].as_array().unwrap().len(), 2);
+        assert!(!data["failed"].to_string().contains("2026-03-02T11:10:09Z"));
+        assert!(!io.err_str().contains("2026-03-02T11:10:09Z"));
         assert_eq!(io.err_str().lines().count(), 3);
     }
 }

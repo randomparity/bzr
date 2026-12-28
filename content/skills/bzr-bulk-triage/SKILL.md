@@ -104,8 +104,10 @@ for id in $(jq -r '.data | select(.product == "Foo" and .status == "NEW") | .id'
 done
 ```
 
-With `bug update --json`, inspect `data.updates[]` on stdout even on exit 11
-and `error.updates[]` on a single write error. Match records by `id`. A
+With `bug update --json`, check `data.failed[]` on stdout first on exit 11.
+Read attempts with jq `.data.updates[]?` (bare `.updates[]?` for NDJSON).
+A failed JSON array preflight has no update records. On a single write
+error, read `error.updates[]` on stderr. Match records by `id`. A
 `confirmed` write stands even with a null receipt or failed comment tag.
 For `unknown`, inspect the bug and history before acting. Never replay an
 update for missing receipt data. Keep old and new field values private.

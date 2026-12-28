@@ -1105,3 +1105,45 @@ async fn receipt_mixed_repeated_metadata_preserves_server_refusal() {
     assert_eq!(error.structured_detail()["updates"][0]["outcome"], "failed");
     assert!(io.out_str().is_empty());
 }
+
+#[tokio::test]
+async fn receipt_http_errors_keep_status_and_api_messages_but_omit_change_data() {
+    let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::DEBUG);
+    for refused in [false, true] {
+        let body = serde_json::json!({
+            "error":refused,"code":115,"message":"denied",
+            "bugs":[{"id":42,"changes":{"field":{"added":"private-value","removed":""}},
+                "last_change_time":"2026-05-02T12:11:10Z"}]
+        });
+        let (result, io) = run_receipt_update(
+            ResponseTemplate::new(503)
+                .insert_header("Retry-After", "17")
+                .set_body_json(body),
+        )
+        .await;
+        let error = result.unwrap_err();
+        let details = error.structured_detail();
+        assert_eq!(details["status"], 503);
+        assert_eq!(details["retry_after_secs"], 17);
+        assert_eq!(details["updates"][0]["outcome"], "unknown");
+        assert_eq!(error.exit_code(), if refused { 4 } else { 5 });
+        if refused {
+            assert_eq!(error.api_code(), Some(115));
+            assert!(error.to_string().contains("denied"));
+        }
+        for text in [
+            error.to_string(),
+            serde_json::Value::Object(details).to_string(),
+            capture.output(),
+            io.err_str().into(),
+        ] {
+            assert!(!text.contains("private-value"));
+            assert!(!text.contains("2026-05-02T12:11:10Z"));
+        }
+        assert!(io.out_str().is_empty());
+    }
+    assert!(capture.output().contains("API error response"));
+    let (result, _) =
+        run_receipt_update(ResponseTemplate::new(403).set_body_string("plain refusal")).await;
+    assert!(result.unwrap_err().to_string().contains("plain refusal"));
+}

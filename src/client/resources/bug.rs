@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+use crate::client::response::ErrorPreview;
 use crate::client::BugzillaClient;
 use crate::error::{BzrError, Result, BUGZILLA_INTERNAL_ERROR};
 use crate::http::XMLRPC_FALLBACK_TIMEOUT;
@@ -630,8 +631,11 @@ impl BugzillaClient {
         updates: &UpdateBugParams,
     ) -> Result<UpdateRecord> {
         let path = format!("bug/{id}");
-        let (response, redirected) =
-            crate::tls::observe_redirects(async || self.send_json_put(&path, updates).await).await;
+        let (response, redirected) = crate::tls::observe_redirects(async || {
+            self.send_json_put(&path, updates, ErrorPreview::BugUpdate)
+                .await
+        })
+        .await;
         let result = match response {
             Ok(resp) => Self::parse_bug_update(resp, id).await,
             Err(error) => Err(error),

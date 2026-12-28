@@ -115,10 +115,12 @@ payload (`"action":"dry-run"`) without calling the API or checking the guard. Th
 ### Branch on structured errors instead of parsing prose
 
 When a command fails under `--json`, a structured `error` object is written to
-**stderr**. On exit 11 also read stdout. A confirmed `data.updates[]` record
-means the bug changed or the server accepted a no-op, even if tagging failed.
-Recover only the failed tag. For an `unknown` outcome in `error.updates[]` or
-`data.updates[]`, inspect history before acting. Never replay to get a receipt.
+**stderr**. On exit 11 also read `data.failed[]` on stdout. For bug updates,
+use jq `.data.updates[]?` because a failed array preflight has no attempts.
+A confirmed record means the bug changed or the server accepted a no-op,
+even if tagging failed. Recover only the failed tag. For an `unknown`
+outcome on stdout or in `error.updates`, inspect history before acting.
+Never replay to get a receipt.
 
 Detect failure by exit code, then read the
 `error` object — never grep the message. Branch on `error.type` first, then read

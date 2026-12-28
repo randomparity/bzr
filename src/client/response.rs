@@ -13,6 +13,12 @@ use crate::types::{BugAdjacencyBug, BugAdjacencyError};
 use super::BugzillaClient;
 use crate::types::deserialization::JsonObject;
 
+#[derive(Clone, Copy)]
+pub(super) enum ErrorPreview {
+    Standard,
+    BugUpdate,
+}
+
 #[derive(Deserialize)]
 struct ErrorResponse {
     #[serde(default)]
@@ -558,12 +564,13 @@ impl BugzillaClient {
     pub(super) async fn check_response_status(
         &self,
         response: reqwest::Response,
+        preview: ErrorPreview,
     ) -> Result<reqwest::Response> {
         let status = response.status();
         let delay = crate::http::retry_after_secs(&response);
         if crate::http::is_error_status(status) {
             let body = crate::http::read_refused_body(response, "error response").await?;
-            let mut error = Self::error_from_status_body(status, &body);
+            let mut error = Self::error_from_status_body(status, &body, preview);
             // Pinned clients bypass send_raw's alternate-auth classification.
             if status == reqwest::StatusCode::UNAUTHORIZED
                 && self.pinned_auth_method == Some(crate::types::transport::AuthMethod::Header)
@@ -588,13 +595,24 @@ impl BugzillaClient {
     /// bzr reports for it. Shared with the 401 alternate-auth fallback, which
     /// must consume the retried body to classify it and so cannot hand the
     /// response back to [`Self::check_response_status`] (ADR 0057).
-    pub(super) fn error_from_status_body(status: reqwest::StatusCode, body: &str) -> BzrError {
+    pub(super) fn error_from_status_body(
+        status: reqwest::StatusCode,
+        body: &str,
+        preview: ErrorPreview,
+    ) -> BzrError {
+        let envelope = serde_json::from_str::<ErrorResponse>(body);
+        // Even a refused update can include private changes. Keep the typed error
+        // and plain text diagnostics, but never preview a possible receipt object.
+        let body = match preview {
+            ErrorPreview::BugUpdate if body.contains('{') => "<bug update response omitted>",
+            _ => body,
+        };
         tracing::debug!(
             %status,
             body = crate::http::redacted_body_excerpt(body, BODY_PREVIEW_MAX_BYTES).as_str(),
             "API error response"
         );
-        if let Ok(err) = serde_json::from_str::<ErrorResponse>(body) {
+        if let Ok(err) = envelope {
             if err.error {
                 return BzrError::Api {
                     code: err.code,
@@ -869,7 +887,9 @@ impl BugzillaClient {
         operation: &'static str,
     ) -> Result<T> {
         let response = self.send_strict_once(request).await?;
-        let response = self.check_response_status(response).await?;
+        let response = self
+            .check_response_status(response, ErrorPreview::Standard)
+            .await?;
         if response.status() != reqwest::StatusCode::OK {
             return Err(BzrError::HttpStatus {
                 status: response.status().as_u16(),

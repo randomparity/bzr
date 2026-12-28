@@ -9,6 +9,7 @@ use reqwest::{Method, RequestBuilder};
 use crate::bugzilla_auth::{AUTH_HEADER_NAME, AUTH_QUERY_PARAM};
 use crate::error::{BzrError, Result};
 
+use super::response::ErrorPreview;
 use super::{BugzillaClient, PreparedAuth};
 
 /// Replacement for an address whose path contains caller-supplied private text.
@@ -89,7 +90,8 @@ impl BugzillaClient {
 
     /// Send with the configured auth method and ordinary transient retry policy.
     pub(super) async fn send(&self, builder: RequestBuilder) -> Result<reqwest::Response> {
-        self.send_with_retries(builder, None, None).await
+        self.send_with_retries(builder, None, None, ErrorPreview::Standard)
+            .await
     }
 
     /// [`Self::send`] with a diagnostic label replacing a private request path.
@@ -98,7 +100,8 @@ impl BugzillaClient {
         builder: RequestBuilder,
         label: Option<&'static str>,
     ) -> Result<reqwest::Response> {
-        self.send_with_retries(builder, label, None).await
+        self.send_with_retries(builder, label, None, ErrorPreview::Standard)
+            .await
     }
 
     /// A known read may change credential placement once under ADR 0139.
@@ -117,14 +120,16 @@ impl BugzillaClient {
             }
             _ => None,
         };
-        self.send_with_retries(builder, label, alternate_key).await
+        self.send_with_retries(builder, label, alternate_key, ErrorPreview::Standard)
+            .await
     }
 
-    async fn send_with_retries(
+    pub(super) async fn send_with_retries(
         &self,
         builder: RequestBuilder,
         label: Option<&'static str>,
         mut alternate_key: Option<&str>,
+        preview: ErrorPreview,
     ) -> Result<reqwest::Response> {
         // A write must not be replayed after 429, 5xx or a read timeout: the server
         // may have already applied it. `send_with_retry_budget` gates on `is_safe()`,
@@ -144,7 +149,7 @@ impl BugzillaClient {
         )
         .await
         .map_err(|error| self.map_tls_error(error))?;
-        self.check_response_status(response).await
+        self.check_response_status(response, preview).await
     }
 
     /// The request's method, read from the one built request instead of a throwaway copy
@@ -189,19 +194,20 @@ impl BugzillaClient {
             .is_some_and(|code| !code_proves_auth_failure(code))
         {
             return Err(
-                Self::error_from_status_body(status, &body).with_http_response(
-                    status.as_u16(),
-                    None,
-                    None,
-                ),
+                Self::error_from_status_body(status, &body, ErrorPreview::Standard)
+                    .with_http_response(status.as_u16(), None, None),
             );
         }
         *alternate_key = None;
         match self.retry_with_alternate_auth(clone, key, label).await? {
             AlternateAuth::Replace(retried) => Ok(retried),
             AlternateAuth::Refused(err) => Err(err),
-            AlternateAuth::Original => Err(Self::error_from_status_body(status, &body)
-                .with_http_response(status.as_u16(), None, None)),
+            AlternateAuth::Original => {
+                Err(
+                    Self::error_from_status_body(status, &body, ErrorPreview::Standard)
+                        .with_http_response(status.as_u16(), None, None),
+                )
+            }
         }
     }
 
@@ -257,11 +263,8 @@ impl BugzillaClient {
                     "auth fallback authenticated; server refused the request"
                 );
                 Ok(AlternateAuth::Refused(
-                    Self::error_from_status_body(status, &body).with_http_response(
-                        status.as_u16(),
-                        None,
-                        None,
-                    ),
+                    Self::error_from_status_body(status, &body, ErrorPreview::Standard)
+                        .with_http_response(status.as_u16(), None, None),
                 ))
             }
             None => {

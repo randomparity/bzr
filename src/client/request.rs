@@ -4,6 +4,7 @@
 
 use crate::error::Result;
 
+use super::response::ErrorPreview;
 use super::{BugzillaClient, IdResponse};
 
 impl BugzillaClient {
@@ -43,7 +44,9 @@ impl BugzillaClient {
     /// (`{"error":true,...}`) — some deployments report a rejected mutation
     /// with a 200 status, which a status-only check would treat as success.
     pub(super) async fn put_json(&self, path: &str, body: &impl serde::Serialize) -> Result<()> {
-        let resp = self.send_json_put(path, body).await?;
+        let resp = self
+            .send_json_put(path, body, ErrorPreview::Standard)
+            .await?;
         self.check_mutation_response(resp).await
     }
 
@@ -51,9 +54,10 @@ impl BugzillaClient {
         &self,
         path: &str,
         body: &impl serde::Serialize,
+        preview: ErrorPreview,
     ) -> Result<reqwest::Response> {
         let req = self.apply_auth(self.http.put(self.url(path)).json(body));
-        self.send(req).await
+        self.send_with_retries(req, None, None, preview).await
     }
 
     /// Send a PUT request and deserialize the JSON response.
@@ -62,7 +66,9 @@ impl BugzillaClient {
         path: &str,
         body: &impl serde::Serialize,
     ) -> Result<T> {
-        let resp = self.send_json_put(path, body).await?;
+        let resp = self
+            .send_json_put(path, body, ErrorPreview::Standard)
+            .await?;
         self.parse_json(resp).await
     }
 
