@@ -169,12 +169,14 @@ async fn undo_previews_and_inverts_exact_scalars_with_explicit_omissions() {
 
 #[tokio::test]
 async fn undo_stops_on_an_uncertain_or_failed_write_without_replay() {
-    for (status, expected) in [
-        (400, "failed"),
-        (503, "unknown"),
-        (202, "unknown"),
-        (307, "unknown"),
-        (308, "unknown"),
+    for (status, expected, api_error) in [
+        (400, "failed", false),
+        (503, "unknown", false),
+        (202, "unknown", false),
+        (307, "unknown", false),
+        (308, "unknown", false),
+        (307, "unknown", true),
+        (308, "unknown", true),
     ] {
         let (server, _tmp, config) = setup_isolated_env().await;
         let mut changes = Vec::new();
@@ -187,9 +189,13 @@ async fn undo_stops_on_an_uncertain_or_failed_write_without_replay() {
             .respond_with(ResponseTemplate::new(200))
             .mount(&server)
             .await;
+        let mut response = ResponseTemplate::new(status).insert_header("location", "/rest/bug/3");
+        if api_error {
+            response = response.set_body_json(json!({"error":true, "code":115,"message":"denied"}));
+        }
         Mock::given(method("PUT"))
             .and(path("/rest/bug/2"))
-            .respond_with(ResponseTemplate::new(status).insert_header("location", "/rest/bug/3"))
+            .respond_with(response)
             .mount(&server)
             .await;
         let (out, _, exit) =
@@ -198,6 +204,9 @@ async fn undo_stops_on_an_uncertain_or_failed_write_without_replay() {
         let report = json_envelope_data(&out);
         for (i, want) in ["confirmed", expected, "unattempted"].iter().enumerate() {
             assert_eq!(report["rows"][i]["status"], *want, "{out}");
+        }
+        if api_error {
+            assert!(out.contains("denied"));
         }
         assert_eq!(puts(&server).await, 2);
     }

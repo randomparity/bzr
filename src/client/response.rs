@@ -350,7 +350,14 @@ impl BugzillaClient {
                 }
                 _ => None,
             });
-        Self::check_bugzilla_200_error(&value, url.as_str(), row.is_some())?;
+        Self::check_bugzilla_200_error(&value, url.as_str(), row.is_some()).map_err(|error| {
+            // An API-shaped redirect is not proof that the server refused the update.
+            if status.is_redirection() {
+                error.with_http_response(status.as_u16(), None, None)
+            } else {
+                error
+            }
+        })?;
         if !status.is_success() || status == reqwest::StatusCode::ACCEPTED {
             return Ok(UpdateRecord::unknown(id));
         }
@@ -407,21 +414,20 @@ impl BugzillaClient {
         path: &str,
         since: &str,
     ) -> Result<serde_json::Value> {
-        self.evidence_json(path, &[("new_since", since)], Evidence::Collision)
-            .await
+        let request = self.http.get(self.url(path)).query(&[("new_since", since)]);
+        self.evidence_json(request, Evidence::Collision).await
     }
 
     pub(super) async fn evidence_json(
         &self,
-        path: &str,
-        query: &[(&str, &str)],
+        request: reqwest::RequestBuilder,
         purpose: Evidence,
     ) -> Result<serde_json::Value> {
         let context = match purpose {
             Evidence::Collision => "collision evidence",
             Evidence::Undo => "undo evidence",
         };
-        let request = self.apply_auth(self.http.get(self.url(path)).query(query));
+        let request = self.apply_auth(request);
         let response = self
             .send_with_retries(
                 request,

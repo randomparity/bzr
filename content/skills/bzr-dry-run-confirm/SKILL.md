@@ -34,7 +34,7 @@ jq -e '.data.action == "dry-run" and .data.ids == [42]
 bzr bug update 42 --status ASSIGNED
 ```
 
-The dry-run payload is a `DryRunResult`: with `--json` it arrives inside the
+Most previews use `DryRunResult`. With `--json` it arrives inside the
 versioned envelope as `{"schema_version":…,"data":{"resource":"bug",
 "action":"dry-run","ids":[42],"changes":{…}}}` where `changes` is the exact
 request body the write API would receive (`ids` lists affected existing bugs,
@@ -49,14 +49,18 @@ empty for creates). These commands differ:
 | `attachment upload` | empty | `bug_ids` (every target), `file_name`, `summary`, `content_type`, `size`, `is_private`, `is_patch`, plus `flags`, `comment`, `comment_private` when given; never the file content |
 | `group add-user` / `remove-user` | empty | `operation`, `user`, `group` |
 
+`bug undo` uses `bug-undo-result`. Inspect `.data.dry_run` and
+`.data.rows[]` with JSON, or `.dry_run` and `.rows[]` with NDJSON. Check
+each ID, status, candidate fields and skipped reasons before seeking approval.
+
 `skills install` changes local files, not Bugzilla, and its preview has its own shape
 (`bzr schema skills-install-preview`): `destinations[]` with an `action` for each
 destination and skill, and no `ids` or `changes`. If the install would refuse a target,
 the report is on stdout, `.data.refused` is true and the exit code is 10, or 6 for an
 I/O error. Read `unverified` too: it lists what only the real run can show.
 
-With `--output ndjson` the record is bare — read `.action`/`.changes` directly, no
-`.data`.
+NDJSON records have no `.data` wrapper. For `DryRunResult` read `.action`
+and `.changes` directly.
 
 **A preview cannot guarantee acceptance.** Missing permissions, unavailable
 targets and invalid flags can still lead to refusal on the real run.
@@ -81,7 +85,7 @@ verification step is not optional — that is the point of this skill.
 
 ## Comparing payloads
 
-Verify field-by-field before committing:
+Use these checks for `DryRunResult` previews. For undo use the row checks above.
 
 ```
 # Assert the action marker and target IDs

@@ -24,11 +24,11 @@ impl BugzillaClient {
         Ok(self)
     }
 
-    async fn undo_rows(&self, path: &str, query: &[(&str, &str)], key: &str) -> Result<Vec<Value>> {
+    async fn undo_rows(&self, request: reqwest::RequestBuilder, key: &str) -> Result<Vec<Value>> {
         let invalid =
             || BzrError::DataIntegrity(format!("Missing or ambiguous {key} in undo preflight"));
         let mut body = self
-            .evidence_json(path, query, crate::client::response::Evidence::Undo)
+            .evidence_json(request, crate::client::response::Evidence::Undo)
             .await?;
         if body
             .get("faults")
@@ -47,13 +47,11 @@ impl BugzillaClient {
     }
 
     pub(crate) async fn undo_bug(&self, id: u64) -> Result<Value> {
-        let mut rows = self
-            .undo_rows(
-                &format!("bug/{id}"),
-                &[("include_fields", PROJECTION)],
-                "bugs",
-            )
-            .await?;
+        let request = self
+            .http
+            .get(self.url(&format!("bug/{id}")))
+            .query(&[("include_fields", PROJECTION)]);
+        let mut rows = self.undo_rows(request, "bugs").await?;
         if let [bug] = rows.as_mut_slice() {
             if bug.get("id").and_then(Value::as_u64) == Some(id) {
                 return Ok(bug.take());
@@ -65,27 +63,20 @@ impl BugzillaClient {
     }
 
     pub(crate) async fn undo_product(&self, name: &str) -> Result<Option<Value>> {
-        let mut rows = self
-            .undo_rows(
-                "product",
-                &[
-                    ("names", name),
-                    ("include_fields", "name,versions,milestones"),
-                ],
-                "products",
-            )
-            .await?;
+        let request = self.http.get(self.url("product")).query(&[
+            ("names", name),
+            ("include_fields", "name,versions,milestones"),
+        ]);
+        let mut rows = self.undo_rows(request, "products").await?;
         Ok(exact(&mut rows, name).map(Value::take))
     }
 
     pub(crate) async fn undo_login(&self, name: &str) -> Result<bool> {
-        let mut rows = self
-            .undo_rows(
-                "user",
-                &[("names", name), ("include_fields", "id,name,can_login")],
-                "users",
-            )
-            .await?;
+        let request = self
+            .http
+            .get(self.url("user"))
+            .query(&[("names", name), ("include_fields", "id,name,can_login")]);
+        let mut rows = self.undo_rows(request, "users").await?;
         Ok(exact(&mut rows, name).is_some_and(|user| {
             user.get("id")
                 .and_then(Value::as_u64)
@@ -95,7 +86,8 @@ impl BugzillaClient {
     }
 
     pub(crate) async fn undo_keywords(&self) -> Result<Option<Value>> {
-        let mut rows = self.undo_rows("field/bug/keywords", &[], "fields").await?;
+        let request = self.http.get(self.url("field/bug/keywords"));
+        let mut rows = self.undo_rows(request, "fields").await?;
         Ok(exact(&mut rows, "keywords").map(Value::take))
     }
 }
