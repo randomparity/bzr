@@ -1037,7 +1037,8 @@ async fn receipt_mixed_warning_decides_acceptance_by_identity_only() {
         let (mock, _tmp, config_path) = setup_isolated_env().await;
         let body = format!(
             r#"{{
-            "error":true,"code":999,"message":"extension warning",
+            "error":true,"code":999,"code":999,
+            "message":"initial warning","message":"extension warning",
             "bugs":[{{"id":42,"changes":{changes},"last_change_time":"{stamp}"}}],
             "meta":{{"x":1,"x":1}}
         }}"#
@@ -1089,4 +1090,18 @@ async fn receipt_mixed_warning_does_not_mask_refusal_for_ambiguous_identity() {
         assert_eq!(error.structured_detail()["updates"][0]["outcome"], "failed");
         assert!(io.out_str().is_empty());
     }
+}
+
+#[tokio::test]
+async fn receipt_mixed_repeated_metadata_preserves_server_refusal() {
+    let body = r#"{
+        "error":true,"code":115,"code":"115","message":"old","message":"denied"
+    }"#;
+    let (result, io) = run_receipt_update(ResponseTemplate::new(200).set_body_string(body)).await;
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), 4);
+    assert_eq!(error.api_code(), Some(115));
+    assert!(error.to_string().contains("denied"));
+    assert_eq!(error.structured_detail()["updates"][0]["outcome"], "failed");
+    assert!(io.out_str().is_empty());
 }

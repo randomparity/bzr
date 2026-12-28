@@ -3259,3 +3259,32 @@ fn receipt_schema_requires_explicit_complete_evidence() {
         assert!(!schema_accepts(schema, &invalid), "accepted {invalid}");
     }
 }
+
+#[test]
+fn receipt_schema_covers_single_write_errors() {
+    use crate::error::{BzrError, DispatchError};
+    let error = DispatchError::from(BzrError::BugUpdate {
+        id: 42,
+        redirected: false,
+        source: Box::new(BzrError::Api {
+            code: 115,
+            message: "denied".into(),
+        }),
+    });
+    let mut detail = error.structured_detail();
+    detail.insert("type".into(), error.error_type().into());
+    detail.insert("message".into(), error.to_string().into());
+    detail.insert("exit_code".into(), error.exit_code().into());
+    let mut envelope = json!({"error":detail});
+    assert!(schema_accepts("error", &envelope));
+    envelope["schema_version"] = json!(crate::output::SCHEMA_VERSION);
+    assert!(schema_accepts("error", &envelope));
+    for invalid in [
+        json!([]),
+        json!([{"id":42, "outcome":"failed"}]),
+        json!([{"id":42, "outcome":"unknown", "receipt":{}}]),
+    ] {
+        envelope["error"]["updates"] = invalid;
+        assert!(!schema_accepts("error", &envelope));
+    }
+}

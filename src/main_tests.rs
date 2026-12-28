@@ -474,10 +474,11 @@ fn assert_error_matches_schema(schema: &serde_json::Value, value: &serde_json::V
             "error.{key} is not declared in schema"
         );
         let property = &properties[key];
-        let valid = match property["type"].as_str().expect("scalar schema type") {
+        let valid = match property["type"].as_str().expect("schema type") {
             "string" => value.is_string(),
             "integer" => value.is_i64() || value.is_u64(),
             "boolean" => value.is_boolean(),
+            "array" => value.is_array(),
             _ => false,
         };
         assert!(valid, "error.{key} has wrong type: {value}");
@@ -494,6 +495,14 @@ fn assert_error_matches_schema(schema: &serde_json::Value, value: &serde_json::V
 async fn format_dispatch_error_json_family_matches_published_schema() {
     let schema = schema_from_command("error").await;
     let errors = [
+        BzrError::BugUpdate {
+            id: 42,
+            redirected: false,
+            source: Box::new(BzrError::Api {
+                code: 115,
+                message: "denied".into(),
+            }),
+        },
         BzrError::HttpResponse {
             source: Box::new(BzrError::Api {
                 code: 100_500,

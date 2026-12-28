@@ -1,7 +1,7 @@
 //! Detect ambiguity while decoding the envelope. A normal JSON Value keeps
 //! only the last occurrence of a name, hiding conflicting identities or changes.
 
-use serde::de::{MapAccess, SeqAccess, Visitor};
+use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
@@ -9,11 +9,22 @@ pub(super) struct UpdateJson(pub Value);
 
 impl<'de> Deserialize<'de> for UpdateJson {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_any(UpdateVisitor)
+        deserializer.deserialize_any(UpdateVisitor::Envelope)
     }
 }
 
-struct UpdateVisitor;
+enum UpdateVisitor {
+    Envelope,
+    Evidence,
+}
+
+impl<'de> DeserializeSeed<'de> for UpdateVisitor {
+    type Value = UpdateJson;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<UpdateJson, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
 
 impl<'de> Visitor<'de> for UpdateVisitor {
     type Value = UpdateJson;
@@ -24,28 +35,33 @@ impl<'de> Visitor<'de> for UpdateVisitor {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<UpdateJson, A::Error> {
         let mut object = Map::new();
-        while let Some((key, UpdateJson(value))) = map.next_entry::<String, UpdateJson>()? {
-            if let Some(previous) = object.get_mut(&key) {
-                // Invalidate only the ambiguous member. A duplicate change
-                // cannot erase an independent, matching identity. A repeated
-                // error flag must never hide an explicit refusal.
-                *previous = if key == "error"
-                    && (previous.as_bool() == Some(true) || value.as_bool() == Some(true))
-                {
-                    Value::Bool(true)
-                } else {
-                    Value::Null
-                };
+        while let Some(key) = map.next_key::<String>()? {
+            let value = if matches!(self, Self::Envelope) && key != "bugs" {
+                // Preserve ordinary Value decoding for all server metadata.
+                // A repeated flag must never hide an explicit refusal.
+                let value = map.next_value::<Value>()?;
+                if key == "error" && object.get(&key) == Some(&Value::Bool(true)) {
+                    continue;
+                }
+                value
             } else {
-                object.insert(key, value);
-            }
+                // Invalidate only the duplicate member. An ambiguous change
+                // must not erase an independent, matching bug identity.
+                let UpdateJson(item) = map.next_value_seed(Self::Evidence)?;
+                if object.contains_key(&key) {
+                    Value::Null
+                } else {
+                    item
+                }
+            };
+            object.insert(key, value);
         }
         Ok(UpdateJson(Value::Object(object)))
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<UpdateJson, A::Error> {
         let mut items = Vec::new();
-        while let Some(UpdateJson(item)) = seq.next_element()? {
+        while let Some(UpdateJson(item)) = seq.next_element_seed(Self::Evidence)? {
             items.push(item);
         }
         Ok(UpdateJson(Value::Array(items)))
