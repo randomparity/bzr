@@ -1,6 +1,7 @@
 pub(crate) mod attachment;
 pub(crate) mod auth;
 pub(crate) mod batch_error;
+pub(crate) mod blockers;
 pub(crate) mod bug;
 pub(crate) mod classification;
 pub(crate) mod comment;

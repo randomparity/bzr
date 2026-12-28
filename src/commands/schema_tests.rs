@@ -1242,7 +1242,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.23");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.24");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -2295,7 +2295,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.23","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.24","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2319,7 +2319,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.23","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.24","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -3137,7 +3137,7 @@ fn possible_duplicates_schema_requires_candidate_fields() {
         partial.as_object_mut().unwrap().remove(key);
         assert!(!schema_accepts(name, &partial));
     }
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.23");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.24");
 }
 
 #[test]
@@ -3198,4 +3198,19 @@ fn flag_request_schema_covers_targets_and_both_parties() {
     }
     row["direction"] = json!("both");
     assert!(!schema_accepts(name, &row));
+}
+
+#[test]
+fn blockers_schema_checks_evidence() {
+    let mut report = json!({
+        "root": 1, "complete": false,
+        "blockers": [{"id": 2, "status": "NEW", "summary": null, "path": [1,2], "has_open_blockers": null}],
+        "issues": [{"kind": "inaccessible", "path": [1,2,3], "detail": "Access denied"}]
+    });
+    assert_conforms("bug-blockers", &report);
+    report["issues"][0]["kind"] = json!("clear");
+    assert!(!schema_accepts("bug-blockers", &report));
+    report["issues"] = json!([]);
+    report["blockers"][0]["path"] = json!([]);
+    assert!(!schema_accepts("bug-blockers", &report));
 }

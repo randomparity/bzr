@@ -5,6 +5,9 @@ description: Use when collecting and analyzing a bounded, deterministic Bugzilla
 
 # Analyze bounded Bugzilla dependency evidence
 
+For open blockers of one bug, follow **Open blockers** in `bzr-reference`.
+That read needs no Python or snapshot. Use the workflow below for multi-bug analysis.
+
 Use this read-only workflow when the user asks for dependency structure, blockers, cycles,
 parallel groups, or stale dependency evidence. It collects one bounded snapshot, analyzes only that
 snapshot, and renders safe local text artifacts. It does not change Bugzilla.

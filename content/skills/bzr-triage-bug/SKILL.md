@@ -27,6 +27,10 @@ Keep this order. The write in section 2 is guarded with the time in `bug-<id>.js
 edit made while you read the rest is still detected. The file can hold restricted bug data:
 never commit it, and remove it if you decide not to write.
 
+To check what blocks a bug, run `bzr bug blockers <id> --json`. Give each
+open blocker's path. Highlight `has_open_blockers: false` as a place to start.
+If `.data.complete` is false, include the reported issues and leave readiness open.
+
 `bzr bug links` covers all six relationship types in one read, so you see what a
 resolution would unblock — or that the bug is already a duplicate — before
 writing. Under `--json` each record carries `id`, `relation`, `direction`,

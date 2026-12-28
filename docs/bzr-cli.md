@@ -69,7 +69,7 @@ in every API mode, including XML-RPC-only operations such as `bug tag` under
 `--api rest`. Every XML-RPC call is an HTTP POST, so replay safety follows the
 XML-RPC method name: the read methods listed above retry like REST GET, every
 other XML-RPC method retries only connect failures, and the strict lookups
-behind `bug adjacency` and `bug requests` never retry. Resource-level Hybrid
+behind `bug adjacency`, `bug blockers` and `bug requests` never retry. Resource-level Hybrid
 fallbacks are decided independently of the retry budget, and a Hybrid read that
 falls back spends a budget on each protocol. The Hybrid structured-search
 fallback to XML-RPC stays inside its 8-second cap: retries that outrun it end
@@ -223,6 +223,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   ├── possible-duplicates (--summary <TEXT> | --id <ID>) [--product <NAME>]
 │   ├── links <ID> [--recursive] [--depth <N>] [--relation <TYPE>] [--fields <F>] [--exclude-fields <F>]
 │   ├── adjacency <ID_OR_ALIAS>...
+│   ├── blockers <ID> [--depth <N>] [--max-bugs <N>]
 │   ├── my [--created] [--cc] [--all] [--status <S>...] [--product <P>...] [--component <C>...]
 │   │       [--priority <P>...] [--severity <S>...] [--resolution <R>...] [--version <V>...]
 │   │       [--op-sys <OS>...] [--platform <P>...] [--whiteboard <W>...] [--target-milestone <M>...]
@@ -923,6 +924,46 @@ restricted one (`102`) with an error rather than an empty result, so exit 4 is
 the usual outcome for both. See ADR-0060. In table mode, a root with no
 in-scope relationships prints `No related bugs for #<id>.`.
 
+### `bzr bug blockers`
+
+Find the open bugs holding up one bug. Start with a positive numeric ID.
+Public bugs need no credential.
+
+```bash
+bzr bug blockers 12345
+bzr --json bug blockers 12345 --depth 2 --max-bugs 20
+bzr schema bug-blockers
+```
+
+The walk follows `depends_on` breadth first, starting at the root even if
+it is resolved. An explicit empty resolution means open. A nonempty one stops
+that branch. Each open blocker appears once, with a shortest path from the root.
+Ties use the first path in numeric order. The table's **OPEN CHILDREN** column
+shows whether that blocker has direct open prerequisites of its own.
+
+- `--depth N` limits hops from the root (1–10, default 5).
+- `--max-bugs N` limits distinct reads (1–100, default 100), including the root
+  and failed reads. Shared dependencies reuse the first observation.
+  These are sequential reads, so state can change during the walk.
+
+JSON wraps one report in `.data`. NDJSON prints the same report on one line
+without the envelope. The report contains `root`, `complete`, `blockers` and
+`issues`. A blocker has `id`, `path` (including both ends), `status`, `summary`
+and `has_open_blockers`. The last field is true for a known open child, false
+when the direct dependencies are known to be clear, and null when uncertain.
+
+**Check `complete` before interpreting an empty list.** Partial reports exit 0
+and include issues with a `kind`, `path` and `detail`.
+
+- `inaccessible` indicates Bugzilla error 102 for anonymous access or after
+  a fresh credential check. With credentials, configure the account email
+  for `valid_login`. A failed or unavailable proof yields `undetermined`,
+  as does a missing prerequisite resolution.
+- `not_found` reports error 101. Other lookup and protocol errors abort the
+  command without printing a partial report.
+- `cycle` shows a path returning to an earlier ID. `depth_limit` and
+  `bug_limit` show the first unread dependency for each cut parent.
+
 ### `bzr bug adjacency`
 
 Retrieve bounded dependency adjacency for one or more bug IDs or aliases. It
@@ -954,11 +995,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.23` envelope contains a closed result object:
+Under `--json`, the usual `4.0.24` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.23",
+  "schema_version": "4.0.24",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -3731,6 +3772,7 @@ Run without a name to list the available schemas; pass one to print it:
 bzr schema                      # list schema names
 bzr schema bug                  # the bug object (bug view / list elements)
 bzr schema bug-adjacency        # bounded bug request outcomes and adjacency
+bzr schema bug-blockers         # open blockers, paths and unresolved branches
 bzr schema bug-create-input     # `bug create --from-json` payload
 bzr schema bug-update-input     # `bug update --from-json` payload
 bzr schema error                # stderr error envelope under JSON-family output
@@ -3778,7 +3820,7 @@ bzr --output ndjson schema --commands       # one record per command
 
 ### Available schemas
 
-`bug`, `bug-adjacency`, `comment`, `attachment`, `product`, `component`,
+`bug`, `bug-adjacency`, `bug-blockers`, `comment`, `attachment`, `product`, `component`,
 `classification`, `user`, `group`, `skills-list`, `field-name`, `field-value`, `field-alias`,
 `whoami`, `config`, `template`, `template-list`, `query`, `query-list`, `bug-link`,
 `duplicate-candidate`, `flag-request`,
@@ -3860,7 +3902,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.23",
+  "schema_version": "4.0.24",
   "data": <the command's payload>
 }
 ```
@@ -3878,7 +3920,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.23",
+  "schema_version": "4.0.24",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",
@@ -4195,8 +4237,8 @@ one automatic structured `truncated` event on stderr (see
 [Pagination and truncation](#pagination-and-truncation)); stdout remains bare records.
 
 `template list`, `query list`, `comment search-tags`, and `bug view` with several IDs (without
-`--web`) currently print their items inside one object on one line. So does `bug adjacency`,
-which keeps that shape.
+`--web`) currently print their items inside one object on one line. So do `bug adjacency` and `bug blockers`,
+which keep that shape.
 
 **Next major release (scheduled):**
 [ADR 0259](adr/0259-next-major-ndjson-records-and-action-names.md) records the decision to
