@@ -1,11 +1,13 @@
 #![expect(clippy::unwrap_used)]
 
 use serde_json::{json, Value};
-use wiremock::matchers::{body_string_contains, method, path, query_param};
+use wiremock::matchers::{body_string_contains, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use crate::bugzilla_auth::{AUTH_HEADER_NAME, AUTH_QUERY_PARAM};
 use crate::client::test_helpers::{
-    test_client, test_client_hybrid, test_client_with_rest_alternate, test_client_xmlrpc,
+    test_client, test_client_anon, test_client_hybrid, test_client_with_rest_alternate,
+    test_client_xmlrpc,
 };
 use crate::error::BzrError;
 
@@ -18,6 +20,7 @@ async fn rest(route: &str, status: u16, body: &str) -> MockServer {
     let mock = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path(format!("/rest/bug/42/{route}")))
+        .and(header(AUTH_HEADER_NAME, "test-key"))
         .and(query_param("new_since", SINCE))
         .respond_with(ResponseTemplate::new(status).set_body_string(body))
         .expect(1)
@@ -228,6 +231,8 @@ async fn xml(status: u16, body: &str, rest_calls: u64) -> MockServer {
     let mock = MockServer::start().await;
     Mock::given(path("/xmlrpc.cgi"))
         .and(body_string_contains("Bug.comments"))
+        .and(body_string_contains(AUTH_QUERY_PARAM))
+        .and(body_string_contains("test-key"))
         .and(body_string_contains("new_since"))
         .and(body_string_contains(SINCE))
         .respond_with(ResponseTemplate::new(status).set_body_string(body))
@@ -235,6 +240,7 @@ async fn xml(status: u16, body: &str, rest_calls: u64) -> MockServer {
         .mount(&mock)
         .await;
     Mock::given(path("/rest/bug/42/comment"))
+        .and(header(AUTH_HEADER_NAME, "test-key"))
         .and(query_param("new_since", SINCE))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"comments":[]})))
         .expect(rest_calls)
@@ -426,19 +432,25 @@ async fn collision_private_diagnostics() {
 
 #[tokio::test]
 async fn collision_alternate_auth_preserves_named_errors_only() {
-    for body in [
-        json!([true, 102, PRIVATE]),
-        json!({"error":true,"code":102,"message":"denied"}),
+    let positional = json!([true, 102, PRIVATE]);
+    let denied = json!({"error":true,"code":102,"message":"denied"});
+    let login = json!({"error":true,"code":410,"message":"login required"});
+    for (body, alternate, code, status, message) in [
+        (&positional, &Value::Null, None, 401, ""),
+        (&denied, &Value::Null, Some(102), 401, "denied"),
+        (&login, &positional, Some(410), 401, "login required"),
+        (&login, &denied, Some(102), 403, "denied"),
     ] {
         let mock = MockServer::start().await;
         Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(401).set_body_json(&body))
+            .respond_with(ResponseTemplate::new(401).set_body_json(body))
             .up_to_n_times(1)
             .expect(1)
             .mount(&mock)
             .await;
         Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(401))
+            .and(header(AUTH_HEADER_NAME, "test-key"))
+            .respond_with(ResponseTemplate::new(403).set_body_json(alternate))
             .mount(&mock)
             .await;
         let error = test_client_with_rest_alternate(&mock.uri())
@@ -446,8 +458,37 @@ async fn collision_alternate_auth_preserves_named_errors_only() {
             .await
             .unwrap_err();
         assert!(!format!("{error:?}").contains(PRIVATE));
-        if body.is_object() {
-            assert_eq!(error.api_code(), Some(102));
-        }
+        assert_eq!(error.api_code(), code);
+        assert_eq!(error.http_status(), Some(status));
+        assert!(error.to_string().contains(message));
     }
+}
+
+#[tokio::test]
+async fn collision_comment_visibility() {
+    let mock = MockServer::start().await;
+    Mock::given(path("/rest/bug/42/comment"))
+        .respond_with(|request: &wiremock::Request| {
+            let mut rows = vec![json!({"id":1,"creator":"a","creation_time":LEAP})];
+            if request.headers.contains_key(AUTH_HEADER_NAME) {
+                rows.push(comment());
+            }
+            ResponseTemplate::new(200).set_body_json(json!({"comments":rows}))
+        })
+        .expect(2)
+        .mount(&mock)
+        .await;
+    let public = test_client_anon(&mock.uri())
+        .collision_comments(42, SINCE)
+        .await
+        .unwrap();
+    assert_eq!(public.len(), 1);
+    assert_eq!(public[0].id, 1);
+    let all = test_client(&mock.uri())
+        .collision_comments(42, SINCE)
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[1].is_private, Some(true));
+    assert_eq!(all[1].text, None);
 }

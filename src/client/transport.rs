@@ -267,7 +267,12 @@ impl BugzillaClient {
                 return Ok(AlternateAuth::Original);
             }
         };
-        match Self::bugzilla_error_code(&body) {
+        let code = match preview {
+            #[cfg(test)]
+            ErrorPreview::Collision => Self::initial_bugzilla_error_code(&body),
+            ErrorPreview::Standard | ErrorPreview::BugUpdate => Self::bugzilla_error_code(&body),
+        };
+        match code {
             Some(code) if code_proves_auth_failure(code) => {
                 tracing::debug!(code, "auth fallback also failed to authenticate");
                 Ok(AlternateAuth::Original)
