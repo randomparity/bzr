@@ -80,6 +80,7 @@ pub(super) async fn resolve(
     let request = super::update::ApplyRequest {
         ids: args.ids.clone(),
         params,
+        receipt_file: args.receipt_file.as_deref(),
         expect_unchanged_since: args.expect_unchanged_since.as_deref(),
     };
     if ctx.dry_run() {
@@ -114,6 +115,7 @@ pub(super) async fn close(
     let request = super::update::ApplyRequest {
         ids: args.ids.clone(),
         params,
+        receipt_file: args.receipt_file.as_deref(),
         expect_unchanged_since: args.expect_unchanged_since.as_deref(),
     };
     if ctx.dry_run() {
@@ -145,6 +147,7 @@ pub(super) async fn reopen(
     let request = super::update::ApplyRequest {
         ids: args.ids.clone(),
         params,
+        receipt_file: args.receipt_file.as_deref(),
         expect_unchanged_since: args.expect_unchanged_since.as_deref(),
     };
     if ctx.dry_run() {
@@ -170,6 +173,7 @@ pub(super) async fn dup(args: &DupArgs, ctx: &CommandContext, w: &mut Writers<'_
         super::update::ApplyRequest {
             ids: vec![args.id],
             params,
+            receipt_file: args.receipt_file.as_deref(),
             expect_unchanged_since: args.expect_unchanged_since.as_deref(),
         },
         ctx,

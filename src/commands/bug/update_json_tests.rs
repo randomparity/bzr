@@ -38,7 +38,7 @@ async fn batch_update_emits_batch_then_done() {
         .with_progress(Some(ProgressFormat::Ndjson))
         .with_config_path_override(Some(config_path));
     let mut io = crate::test_helpers::CapturedIo::new();
-    super::update_many_from_json(&requests, &ctx, &mut io.writers())
+    super::update_many_from_json(&requests, None, &ctx, &mut io.writers())
         .await
         .unwrap();
     assert_eq!(
@@ -72,7 +72,7 @@ async fn batch_error_details_batch_update_partial_failure_emits_no_done() {
         .with_progress(Some(ProgressFormat::Ndjson))
         .with_config_path_override(Some(config_path));
     let mut io = crate::test_helpers::CapturedIo::new();
-    let res = super::update_many_from_json(&requests, &ctx, &mut io.writers()).await;
+    let res = super::update_many_from_json(&requests, None, &ctx, &mut io.writers()).await;
     assert!(res.is_err(), "partial failure exits non-zero");
     let err = io.err_str();
     assert!(
@@ -141,7 +141,7 @@ async fn batch_update_array_form_applies_comment_tags() {
         .with_config_path_override(Some(config_path));
     let mut io = crate::test_helpers::CapturedIo::new();
 
-    let result = super::update_many_from_json(&requests, &ctx, &mut io.writers()).await;
+    let result = super::update_many_from_json(&requests, None, &ctx, &mut io.writers()).await;
 
     assert!(result.is_ok(), "array update should succeed: {result:?}");
 }
@@ -170,7 +170,7 @@ async fn batch_error_details_batch_update_array_form_tag_failure_marks_the_comme
         .with_config_path_override(Some(config_path));
     let mut io = crate::test_helpers::CapturedIo::new();
 
-    let result = super::update_many_from_json(&requests, &ctx, &mut io.writers()).await;
+    let result = super::update_many_from_json(&requests, None, &ctx, &mut io.writers()).await;
 
     assert!(result.is_err(), "tag-only failure still fails the batch");
     let data = crate::test_helpers::json_envelope_data(io.out_str());
@@ -449,7 +449,7 @@ fn reject_cli_stdin_comment_source_allows_no_stdin_comment() {
 
 #[tokio::test]
 async fn batch_error_details_json_preflight_collision_prevents_writes() {
-    let (mock, _tmp, config_path) = crate::test_helpers::setup_isolated_env().await;
+    let (mock, tmp, config_path) = crate::test_helpers::setup_isolated_env().await;
     Mock::given(method("GET"))
         .and(path("/rest/bug/1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -467,8 +467,10 @@ async fn batch_error_details_json_preflight_collision_prevents_writes() {
     let ctx = CommandContext::new(None, OutputFormat::Json, None)
         .with_config_path_override(Some(config_path));
     let mut io = crate::test_helpers::CapturedIo::new();
+    let path = tmp.path().join("guarded.jsonl");
     let error = super::update_many_from_json(
         &[guarded, sample_update_request(2)],
+        Some(&path),
         &ctx,
         &mut io.writers(),
     )
@@ -478,6 +480,7 @@ async fn batch_error_details_json_preflight_collision_prevents_writes() {
     let data = crate::test_helpers::json_envelope_data(io.out_str());
     assert_eq!(data["succeeded"], serde_json::json!([]));
     assert_eq!(data["failed"][0]["id"], 1);
+    assert!(!path.exists());
     assert_eq!(data["failed"][0]["error_type"], "collision");
     assert_eq!(data["failed"][0]["exit_code"], 14);
     assert!(data.get("updates").is_none());
@@ -503,7 +506,7 @@ async fn receipt_json_array_preserves_order_across_rejection_and_ambiguous_error
             .with_progress(Some(ProgressFormat::Ndjson));
         let requests = [3, 2, 1].map(sample_update_request);
         let mut io = crate::test_helpers::CapturedIo::new();
-        let error = super::update_many_from_json(&requests, &ctx, &mut io.writers())
+        let error = super::update_many_from_json(&requests, None, &ctx, &mut io.writers())
             .await
             .unwrap_err();
         assert_eq!(error.exit_code(), 11);

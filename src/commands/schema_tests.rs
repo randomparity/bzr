@@ -225,7 +225,7 @@ fn assert_supported_keywords(name: &str, schema: &Value) {
                     assert_supported_keywords(name, child);
                 }
             }
-            "additionalProperties" if argument.is_boolean() => {}
+            "additionalProperties" | "uniqueItems" if argument.is_boolean() => {}
             "items" | "if" | "then" | "else" | "additionalProperties" => {
                 assert_supported_keywords(name, argument);
             }
@@ -424,6 +424,14 @@ fn array_constraints_match(schema: &Value, value: &Value, root: &Value) -> bool 
     let Some(values) = value.as_array() else {
         return true;
     };
+    if schema.get("uniqueItems") == Some(&Value::Bool(true))
+        && values
+            .iter()
+            .enumerate()
+            .any(|(i, item)| values[..i].contains(item))
+    {
+        return false;
+    }
     let len = values.len() as u64;
     schema
         .get("minItems")
@@ -3286,5 +3294,28 @@ fn receipt_schema_covers_single_write_errors() {
     ] {
         envelope["error"]["updates"] = invalid;
         assert!(!schema_accepts("error", &envelope));
+    }
+}
+
+#[test]
+fn receipt_file_header_requires_server_version_and_distinct_ids() {
+    let schema = "bug-update-receipt-header";
+    let header = json!({"version":1,"server":"https://example.org/bugs","ids":[7,2]});
+    assert_conforms(schema, &header);
+    for key in ["version", "server", "ids"] {
+        let mut partial = header.clone();
+        partial.as_object_mut().unwrap().remove(key);
+        assert!(!schema_accepts(schema, &partial));
+    }
+    for (key, invalid) in [
+        ("version", json!(2)),
+        ("server", json!("")),
+        ("ids", json!([])),
+        ("ids", json!([7, 2, 7])),
+        ("ids", json!([-1])),
+    ] {
+        let mut data = header.clone();
+        data[key] = invalid;
+        assert!(!schema_accepts(schema, &data), "accepted {data}");
     }
 }

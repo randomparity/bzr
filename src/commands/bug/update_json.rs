@@ -224,6 +224,7 @@ fn write_json_array_dry_run(
 
 async fn update_many_from_json(
     requests: &[JsonUpdateRequest],
+    receipt_file: Option<&std::path::Path>,
     ctx: &CommandContext,
     w: &mut Writers<'_>,
 ) -> Result<()> {
@@ -259,10 +260,15 @@ async fn update_many_from_json(
         return super::update::ensure_batch_complete(batch.succeeded.len(), batch.failed.len());
     }
 
+    let receipts = super::update::ReceiptFile::open(
+        receipt_file,
+        client.base_url(),
+        requests.iter().map(|request| request.id),
+    )?;
     super::update::update_batch(
         &client,
         requests.iter().map(|request| (request.id, &request.params)),
-        format,
+        super::update::UpdateOutput { format, receipts },
         ctx.progress(),
         w,
     )
@@ -304,6 +310,7 @@ pub(super) async fn handle(
                 super::update::ApplyRequest {
                     ids,
                     params,
+                    receipt_file: args.receipt_file.as_deref(),
                     expect_unchanged_since: expect_unchanged_since.as_deref(),
                 },
                 ctx,
@@ -330,7 +337,7 @@ pub(super) async fn handle(
             for (index, entry) in entries.into_iter().enumerate() {
                 requests.push(build_array_request(entry, args, index, &extra)?);
             }
-            update_many_from_json(&requests, ctx, w).await
+            update_many_from_json(&requests, args.receipt_file.as_deref(), ctx, w).await
         }
     }
 }
