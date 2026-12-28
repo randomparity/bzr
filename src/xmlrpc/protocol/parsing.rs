@@ -86,7 +86,7 @@ fn expect_end(reader: &mut Reader<&[u8]>, tag: &str) -> Result<()> {
 
 /// For reads where skipping malformed data could turn an incomplete reply into
 /// an empty result, require a single complete value and unambiguous containers.
-pub(super) fn parse_complete_response(xml: &str) -> Result<Value> {
+pub(super) fn parse_complete_response<const BARE_ARRAYS: bool>(xml: &str) -> Result<Value> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().expand_empty_elements = true;
     match structural_event(&mut reader)? {
@@ -103,7 +103,7 @@ pub(super) fn parse_complete_response(xml: &str) -> Result<Value> {
         _ => return Err(unexpected("methodResponse")),
     };
     expect_start(&mut reader, "value")?;
-    let value = parse_value_content::<true>(&mut reader, 0)?;
+    let value = parse_value_content::<true, BARE_ARRAYS>(&mut reader, 0)?;
     if fault {
         expect_end(&mut reader, "fault")?;
     } else {
@@ -181,7 +181,7 @@ fn parse_value(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value> {
         }
     }
 
-    parse_value_content::<false>(reader, depth)
+    parse_value_content::<false, true>(reader, depth)
 }
 
 /// True iff `name` is the `</value>` end-tag.
@@ -195,7 +195,7 @@ fn is_value_end(name: &str) -> bool {
 }
 
 /// Parse the content inside a `<value>` element (after the opening tag).
-fn parse_value_content<const COMPLETE: bool>(
+fn parse_value_content<const COMPLETE: bool, const BARE_ARRAYS: bool>(
     reader: &mut Reader<&[u8]>,
     depth: usize,
 ) -> Result<Value> {
@@ -249,8 +249,8 @@ fn parse_value_content<const COMPLETE: bool>(
                         .map_err(|e| BzrError::XmlRpc(format!("invalid base64: {e}")))?;
                         Value::Base64(bytes)
                     }
-                    "array" => parse_array::<COMPLETE>(reader, depth)?,
-                    "struct" => parse_struct::<COMPLETE>(reader, depth)?,
+                    "array" => parse_array::<COMPLETE, BARE_ARRAYS>(reader, depth)?,
+                    "struct" => parse_struct::<COMPLETE, BARE_ARRAYS>(reader, depth)?,
                     other => {
                         return Err(BzrError::XmlRpc(format!("unknown value type: {other}")));
                     }
@@ -401,7 +401,10 @@ pub(crate) fn read_text_content(
     }
 }
 
-fn parse_array<const COMPLETE: bool>(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value> {
+fn parse_array<const COMPLETE: bool, const BARE_ARRAYS: bool>(
+    reader: &mut Reader<&[u8]>,
+    depth: usize,
+) -> Result<Value> {
     // Expect <data>, then values, then </data>, then </array>
     let mut items = Vec::new();
 
@@ -409,7 +412,7 @@ fn parse_array<const COMPLETE: bool>(reader: &mut Reader<&[u8]>, depth: usize) -
     loop {
         match next_event(reader, "in array")? {
             Event::Start(ref e) if e.name().as_ref() == "data" => break,
-            Event::End(ref e) if !COMPLETE && e.name().as_ref() == "array" => {
+            Event::End(ref e) if BARE_ARRAYS && e.name().as_ref() == "array" => {
                 return Ok(Value::Array(items));
             }
             event if COMPLETE && !formatting(&event) => return Err(unexpected("array")),
@@ -421,7 +424,10 @@ fn parse_array<const COMPLETE: bool>(reader: &mut Reader<&[u8]>, depth: usize) -
     loop {
         match next_event(reader, "in array data")? {
             Event::Start(ref e) if e.name().as_ref() == "value" => {
-                items.push(parse_value_content::<COMPLETE>(reader, depth + 1)?);
+                items.push(parse_value_content::<COMPLETE, BARE_ARRAYS>(
+                    reader,
+                    depth + 1,
+                )?);
             }
             Event::End(ref e) if e.name().as_ref() == "data" => break,
             event if COMPLETE && !formatting(&event) => return Err(unexpected("array data")),
@@ -434,13 +440,16 @@ fn parse_array<const COMPLETE: bool>(reader: &mut Reader<&[u8]>, depth: usize) -
     Ok(Value::Array(items))
 }
 
-fn parse_struct<const COMPLETE: bool>(reader: &mut Reader<&[u8]>, depth: usize) -> Result<Value> {
+fn parse_struct<const COMPLETE: bool, const BARE_ARRAYS: bool>(
+    reader: &mut Reader<&[u8]>,
+    depth: usize,
+) -> Result<Value> {
     let mut members = BTreeMap::new();
 
     loop {
         match next_event(reader, "in struct")? {
             Event::Start(ref e) if e.name().as_ref() == "member" => {
-                let (name, value) = parse_member::<COMPLETE>(reader, depth)?;
+                let (name, value) = parse_member::<COMPLETE, BARE_ARRAYS>(reader, depth)?;
                 if members.insert(name, value).is_some() && COMPLETE {
                     return Err(BzrError::XmlRpc("duplicate XML-RPC struct member".into()));
                 }
@@ -454,7 +463,7 @@ fn parse_struct<const COMPLETE: bool>(reader: &mut Reader<&[u8]>, depth: usize) 
     }
 }
 
-fn parse_member<const COMPLETE: bool>(
+fn parse_member<const COMPLETE: bool, const BARE_ARRAYS: bool>(
     reader: &mut Reader<&[u8]>,
     depth: usize,
 ) -> Result<(String, Value)> {
@@ -462,7 +471,7 @@ fn parse_member<const COMPLETE: bool>(
         expect_start(reader, "name")?;
         let name = read_text::<true>(reader, "name")?;
         expect_start(reader, "value")?;
-        let value = parse_value_content::<true>(reader, depth + 1)?;
+        let value = parse_value_content::<true, BARE_ARRAYS>(reader, depth + 1)?;
         expect_end(reader, "member")?;
         return Ok((name, value));
     }
@@ -476,7 +485,10 @@ fn parse_member<const COMPLETE: bool>(
                 if tag.as_ref() == "name" {
                     name = Some(read_text::<COMPLETE>(reader, "name")?);
                 } else if tag.as_ref() == "value" {
-                    value = Some(parse_value_content::<COMPLETE>(reader, depth + 1)?);
+                    value = Some(parse_value_content::<COMPLETE, BARE_ARRAYS>(
+                        reader,
+                        depth + 1,
+                    )?);
                 }
             }
             Event::End(ref e) if e.name().as_ref() == "member" => {

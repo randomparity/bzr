@@ -114,14 +114,22 @@ impl BugzillaClient {
         builder: RequestBuilder,
         label: Option<&'static str>,
     ) -> Result<reqwest::Response> {
-        let alternate_key = match &self.auth {
+        self.send_with_retries(
+            builder,
+            label,
+            self.alternate_read_key(),
+            ErrorPreview::Standard,
+        )
+        .await
+    }
+
+    pub(super) fn alternate_read_key(&self) -> Option<&str> {
+        match &self.auth {
             Some(PreparedAuth::QueryParam(key)) if self.rest_read_auth_alternate => {
                 Some(key.as_str())
             }
             _ => None,
-        };
-        self.send_with_retries(builder, label, alternate_key, ErrorPreview::Standard)
-            .await
+        }
     }
 
     pub(super) async fn send_with_retries(
@@ -144,7 +152,10 @@ impl BugzillaClient {
             builder,
             method.is_safe(),
             self.retry_max,
-            async |request| self.send_raw(request, label, &mut alternate_key).await,
+            async |request| {
+                self.send_raw(request, label, &mut alternate_key, preview)
+                    .await
+            },
             self.tls_error_policy,
         )
         .await
@@ -174,6 +185,7 @@ impl BugzillaClient {
         builder: RequestBuilder,
         label: Option<&'static str>,
         alternate_key: &mut Option<&str>,
+        preview: ErrorPreview,
     ) -> Result<reqwest::Response> {
         let alternate = alternate_key.and_then(|key| builder.try_clone().map(|clone| (key, clone)));
         let resp = Self::send_once(builder, label).await?;
@@ -194,20 +206,22 @@ impl BugzillaClient {
             .is_some_and(|code| !code_proves_auth_failure(code))
         {
             return Err(
-                Self::error_from_status_body(status, &body, ErrorPreview::Standard)
-                    .with_http_response(status.as_u16(), None, None),
+                Self::error_from_status_body(status, &body, preview).with_http_response(
+                    status.as_u16(),
+                    None,
+                    None,
+                ),
             );
         }
         *alternate_key = None;
-        match self.retry_with_alternate_auth(clone, key, label).await? {
+        match self
+            .retry_with_alternate_auth(clone, key, label, preview)
+            .await?
+        {
             AlternateAuth::Replace(retried) => Ok(retried),
             AlternateAuth::Refused(err) => Err(err),
-            AlternateAuth::Original => {
-                Err(
-                    Self::error_from_status_body(status, &body, ErrorPreview::Standard)
-                        .with_http_response(status.as_u16(), None, None),
-                )
-            }
+            AlternateAuth::Original => Err(Self::error_from_status_body(status, &body, preview)
+                .with_http_response(status.as_u16(), None, None)),
         }
     }
 
@@ -221,6 +235,7 @@ impl BugzillaClient {
         clone: RequestBuilder,
         key: &str,
         label: Option<&'static str>,
+        preview: ErrorPreview,
     ) -> Result<AlternateAuth> {
         tracing::debug!("401 received, retrying with alternate auth method");
         let retried = Self::send_once(self.apply_alternate_auth(clone, key)?, label).await?;
@@ -263,8 +278,11 @@ impl BugzillaClient {
                     "auth fallback authenticated; server refused the request"
                 );
                 Ok(AlternateAuth::Refused(
-                    Self::error_from_status_body(status, &body, ErrorPreview::Standard)
-                        .with_http_response(status.as_u16(), None, None),
+                    Self::error_from_status_body(status, &body, preview).with_http_response(
+                        status.as_u16(),
+                        None,
+                        None,
+                    ),
                 ))
             }
             None => {

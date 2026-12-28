@@ -480,8 +480,8 @@ fn rejects_malformed_boolean_without_reflecting_text() {
 fn rejects_value_entry_after_depth_budget() {
     let mut reader = quick_xml::Reader::from_str("<value><int>7</int></value>");
     reader.read_event().unwrap();
-    let result =
-        super::parse_value_content::<false>(&mut reader, 129).map_err(|error| error.to_string());
+    let result = super::parse_value_content::<false, true>(&mut reader, 129)
+        .map_err(|error| error.to_string());
     assert_eq!(
         result,
         Err("XML-RPC error: XML-RPC nesting depth exceeded maximum (128)".into())
@@ -595,5 +595,13 @@ fn nested_and_fault_booleans_propagate_validation_errors() {
                 "XML-RPC error: invalid XML-RPC boolean"
             );
         }
+    }
+}
+
+#[test]
+fn collision_evidence_bare_arrays_stay_invalid_for_other_complete_reads() {
+    for bare in ["<array/>", "<array></array>"] {
+        let xml = value_response(bare);
+        assert!(super::parse_complete_response::<false>(&xml).is_err());
     }
 }
