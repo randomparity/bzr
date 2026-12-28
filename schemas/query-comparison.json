@@ -6,7 +6,20 @@
   "type": "object",
   "required": ["entered", "left", "changed"],
   "additionalProperties": false,
+  "allOf": [
+    { "if": { "required": ["departures"] }, "then": { "required": ["departure_limit_reached"] } },
+    { "if": { "required": ["departure_limit_reached"] }, "then": { "required": ["departures"] } }
+  ],
   "properties": {
+    "departures": {
+      "description": "With --explain-left, one outcome per left ID in the same order.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/departure" }
+    },
+    "departure_limit_reached": {
+      "description": "True at 20 or more departures. IDs after the first 20 are limited.",
+      "type": "boolean"
+    },
     "entered": { "type": "array", "items": { "$ref": "#/$defs/id" } },
     "left": { "type": "array", "items": { "$ref": "#/$defs/id" } },
     "changed": {
@@ -24,6 +37,94 @@
     }
   },
   "$defs": {
+    "departure": {
+      "type": "object",
+      "oneOf": [
+        {
+          "required": ["id", "outcome"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "outcome": { "enum": ["inaccessible", "not_found", "limited"] }
+          }
+        },
+        {
+          "required": ["id", "outcome", "error"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "outcome": { "const": "undetermined" },
+            "error": { "type": "string" }
+          }
+        },
+        {
+          "required": ["id", "outcome", "operation", "error"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "outcome": { "const": "failed" },
+            "operation": { "enum": ["state", "history", "snapshot"] },
+            "error": { "type": "string" }
+          }
+        },
+        {
+          "required": ["id", "outcome", "current", "history"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "outcome": { "const": "visible" },
+            "current": { "$ref": "#/$defs/current" },
+            "history": {
+              "oneOf": [
+                { "const": "unsupported" },
+                {
+                  "type": "object",
+                  "required": ["recorded"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "recorded": { "type": "array", "items": { "$ref": "#/$defs/entry" } }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "current": {
+      "description": "Null fields are unset or unavailable.",
+      "type": "object",
+      "required": ["status", "resolution", "product", "version", "target_milestone"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "type": ["string", "null"] },
+        "resolution": { "type": ["string", "null"] },
+        "product": { "type": ["string", "null"] },
+        "version": { "type": ["array", "null"], "items": { "type": "string" } },
+        "target_milestone": { "type": ["string", "null"] }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "required": ["who", "when", "changes"],
+      "additionalProperties": false,
+      "properties": {
+        "who": { "type": "string", "minLength": 1 },
+        "when": { "$ref": "#/$defs/time" },
+        "changes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/change" } }
+      }
+    },
+    "change": {
+      "type": "object",
+      "required": ["field_name", "removed", "added", "attachment_id"],
+      "additionalProperties": false,
+      "properties": {
+        "field_name": { "type": "string", "minLength": 1 },
+        "removed": { "type": ["string", "null"] },
+        "added": { "type": ["string", "null"] },
+        "attachment_id": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
     "id": { "type": "integer", "minimum": 1 },
     "time": { "type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" }
   }

@@ -13,6 +13,7 @@ use crate::output::writers::Writers;
 use crate::types::query::{SavedQuery, QUERY_FIELDS};
 use crate::validation::fields::projection_for;
 
+mod departures;
 mod run;
 mod save;
 mod snapshot;
@@ -64,7 +65,11 @@ pub(crate) async fn execute(
             || write_query_saved(name, "Deleted", ctx.format(), w.out),
         ),
         QueryAction::Snapshot { name, file } => snapshot::capture(name, file, ctx, w).await,
-        QueryAction::Compare { name, file } => snapshot::compare(name, file, ctx, w).await,
+        QueryAction::Compare {
+            name,
+            file,
+            explain_left,
+        } => snapshot::compare(name, file, *explain_left, ctx, w).await,
         QueryAction::Run(args) => run::handle(args, ctx, w).await,
     }
 }

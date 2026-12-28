@@ -1,7 +1,7 @@
 # bzr --json + jq recipes
 
 All read paths support `--json`. Output is wrapped in a versioned envelope —
-`{"schema_version": "4.0.21", "data": <payload>}` — so read fields under `.data`.
+`{"schema_version": "4.0.23", "data": <payload>}` — so read fields under `.data`.
 Pipe to `jq`. (`--output ndjson` records stay bare; see below.)
 
 **Pipeline trap:** every recipe below is `bzr ... | jq ...`. `$?` after a
@@ -47,6 +47,10 @@ bzr product view Fedora --json | jq -r '.data.components[].name'
 
 # Which status values a bug can move to
 bzr field list status --json | jq '.data[] | select(.name=="NEW") | .can_change_to'
+
+# Pending flags by last change, including attachment requests
+bzr bug requests --direction both --json \
+  | jq '.data[] | {flag, direction, other_party, bug_id, attachment_id, modification_date}'
 
 # Count of your open bugs (client side)
 bzr bug my --status \!CLOSED --json | jq '.data | length'

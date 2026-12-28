@@ -614,12 +614,17 @@ async fn recovery_response_xmlrpc_preserves_status_guidance_for_both_policies() 
     let mock = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/xmlrpc.cgi"))
-        .respond_with(ResponseTemplate::new(503).insert_header("Retry-After", "70"))
+        .respond_with(
+            ResponseTemplate::new(503)
+                .insert_header("Retry-After", "70")
+                .set_body_string("private detail"),
+        )
         .expect(2)
         .mount(&mock)
         .await;
     let client = XmlRpcClient::new(test_http_client(), &mock.uri(), None);
     for strict in [false, true] {
+        let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::DEBUG);
         let error = client
             .call_with_status_policy("Bug.get", BTreeMap::new(), strict)
             .await
@@ -628,6 +633,9 @@ async fn recovery_response_xmlrpc_preserves_status_guidance_for_both_policies() 
         assert_eq!(error.structured_detail()["transient"], true);
         assert_eq!(error.structured_detail()["retry_after_secs"], 70);
         assert_eq!(error.structured_detail()["kind"], "request");
+        let log = capture.output();
+        assert!(log.contains("XML-RPC response") && log.contains("503"));
+        assert_eq!(log.contains("private detail"), !strict);
     }
 }
 

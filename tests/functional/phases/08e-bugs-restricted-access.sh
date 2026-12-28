@@ -159,7 +159,7 @@ for _RESTRICTED_MODE in rest xmlrpc; do
         run_bzr_raw --json --server "restricted-$_RESTRICTED_MODE" \
             bug adjacency "$RESTRICTED_BUG"
         if assert_exit_code 0 &&
-            assert_raw_json '.schema_version' '4.0.21' &&
+            assert_raw_json '.schema_version' '4.0.23' &&
             assert_json '. == {
                 requests: [{
                     requested: "'"$RESTRICTED_BUG"'",
@@ -676,6 +676,68 @@ if [[ -n "$RESTRICTED_BUG" ]]; then
     fi
 else test_skip "no restricted bug"; fi
 
+# Only the second bug's attachment names the requestee. A search confined
+# to bug-level flags must fail the queue assertions even if rendering works.
+test_begin "flag-request-pair" "create public bug and attachment requests"
+_FR_BUG=$(make_bug "${_RA[@]}" --summary "Review requested on bug" \
+  --flag "bzr_bug_review?($RESTRICTED_USER)" --flag 'bzr-bug-review?')
+_FR_HOST=$(make_bug "${_RA[@]}" --summary "Review requested only on attachment")
+_FR_ID=""
+if [[ -n "$_FR_BUG" && -n "$_FR_HOST" ]]; then
+  printf 'review me\n' >"$FUNC_ATTACH_FILE"
+  run_bzr attachment upload "$_FR_HOST" "$FUNC_ATTACH_FILE" --summary "Review this" \
+    --flag "bzr_attachment_review?($RESTRICTED_USER)"
+  if assert_success && assert_json_exists '.id'; then
+    _FR_ID=$(jq -r '.id' "$BZR_STDOUT")
+    test_pass
+  fi
+else
+  test_fail "could not create public flag request fixtures"
+fi
+
+_flag_pair() {
+  local direction="$1" party="$2"
+  assert_success || return 1
+  if ! jq -e --arg direction "$direction" --arg party "$party" \
+    --argjson bug "$_FR_BUG" --argjson host "$_FR_HOST" --argjson aid "$_FR_ID" '
+        [ .[] | select(.bug_id == $bug or .bug_id == $host)
+              | select($direction != "outgoing" or .flag != "bzr-bug-review") ] as $rows
+        | ($rows | length) == 2
+          and all($rows[]; .direction == $direction and .other_party == $party
+                  and (.modification_date | fromdateiso8601 > 0))
+          and $rows[0].modification_date <= $rows[1].modification_date
+          and any($rows[]; .flag == "bzr_bug_review" and .bug_id == $bug and .attachment_id == null)
+          and any($rows[]; .flag == "bzr_attachment_review" and .bug_id == $host and .attachment_id == $aid)
+        ' "$BZR_STDOUT" >/dev/null; then
+    test_fail "expected both $direction requests with the right actors, dates and targets"
+    return 1
+  fi
+}
+
+test_begin "flag-request-current" "current incoming requests exclude the unrelated flag"
+run_bzr_raw --json --server restricted bug requests
+if _flag_pair incoming "$ADMIN_EMAIL"; then test_pass; fi
+
+test_begin "flag-request-outgoing" "the setter sees both targets as outgoing"
+run_bzr bug requests --direction outgoing
+if _flag_pair outgoing "$RESTRICTED_USER"; then test_pass; fi
+
+test_begin "flag-request-public" "named public requests honor actor visibility"
+run_bzr_raw --json --server public bug view "$_FR_BUG"
+if assert_success; then
+  _FR_LOGIN=$(jq -r '.flags[] | select(.name == "bzr_bug_review") | .requestee' "$BZR_STDOUT")
+  run_bzr_raw --json --server public bug requests --user "$RESTRICTED_USER" --direction both
+  if [[ "$_FR_LOGIN" == "$RESTRICTED_USER" ]]; then
+    if _flag_pair incoming "$ADMIN_EMAIL"; then test_pass; fi
+  elif [[ "$_FR_LOGIN" == "${RESTRICTED_USER%@*}" ]]; then
+    if assert_failure && assert_stdout_empty && assert_stderr_contains "masked"; then test_pass; fi
+  else
+    test_fail "public flag read did not establish actor visibility"
+  fi
+  unset _FR_LOGIN
+fi
+unset -f _flag_pair
+unset _FR_BUG _FR_HOST _FR_ID
 unset RESTRICTED_USER RESTRICTED_KEY RESTRICTED_GROUP UNAVAILABLE_GROUP
 unset RESTRICTED_PRODUCT RESTRICTED_PROD_BUG _RA
 unset _RESTRICTED_ALIASES_OK _RESTRICTED_MODE

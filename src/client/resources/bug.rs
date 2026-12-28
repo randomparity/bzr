@@ -10,6 +10,8 @@ use crate::types::bug::{
     force_id_fields, Bug, BugLinksNode, CreateBugParams, DuplicateCandidate, HistoryEntry,
     NormalizedBugSearch, SearchParams, UpdateBugParams, LINKS_ID_CHUNK, LINKS_INCLUDE_FIELDS,
 };
+use crate::types::deserialization::JsonObject;
+use crate::types::query::Observation;
 use crate::types::transport::ApiMode;
 
 const BUG_VIEW_DEFAULT_FIELDS: &str =
@@ -131,6 +133,35 @@ impl BugzillaClient {
         mutation: crate::types::bug::ExternalBugMutation<'_>,
     ) -> Result<()> {
         self.xmlrpc_client().remove_external_bug(mutation).await
+    }
+
+    /// Strict, single-attempt read for ADR 0281. None means XML-RPC has no history reader.
+    pub(crate) async fn departure_history(
+        &self,
+        id: u64,
+        since: &str,
+    ) -> Result<Option<Vec<HistoryEntry>>> {
+        if self.api_mode == ApiMode::XmlRpc {
+            return Ok(None);
+        }
+        let request = self
+            .strict_http
+            .get(self.url(&format!("bug/{id}/history")))
+            .query(&[("new_since", since)]);
+        let response = self.send_strict_once(request).await?;
+        if !response.status().is_success() {
+            return Err(BzrError::HttpStatus {
+                status: response.status().as_u16(),
+                body: String::new(),
+            });
+        }
+        let body = crate::http::read_body_bytes_within(
+            response,
+            "departure history",
+            crate::http::MAX_RESPONSE_BODY_BYTES,
+        )
+        .await?;
+        parse_departure_history(&body, id, since).map(Some)
     }
 
     pub async fn get_bug_history_since(
@@ -615,6 +646,58 @@ impl BugzillaClient {
     pub async fn update_bug_tags(&self, id: u64, add: &[String], remove: &[String]) -> Result<()> {
         self.xmlrpc_client().update_bug_tags(id, add, remove).await
     }
+}
+
+fn parse_departure_history(body: &[u8], id: u64, since: &str) -> Result<Vec<HistoryEntry>> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Envelope {
+        bugs: [JsonObject<Row>; 1],
+    }
+
+    #[derive(Deserialize)]
+    struct Row {
+        id: u64,
+        history: Vec<JsonObject<Entry>>,
+    }
+
+    #[derive(Deserialize)]
+    struct Entry {
+        who: String,
+        when: String,
+        changes: Vec<JsonObject<crate::types::bug::FieldChange>>,
+    }
+
+    let invalid = || BzrError::DataIntegrity(format!("Invalid history for bug {id}"));
+    // The byte deserializer can skip UTF-8 validation for ignored fields such as aliases.
+    let body = std::str::from_utf8(body).map_err(|_| invalid())?;
+    let JsonObject(envelope): JsonObject<Envelope> =
+        serde_json::from_str(body).map_err(|_| invalid())?;
+    let [JsonObject(row)] = envelope.bugs;
+    if row.id != id {
+        return Err(invalid());
+    }
+    let mut recorded = Vec::new();
+    for JsonObject(entry) in row.history {
+        if !Observation::valid_time(&entry.when)
+            || entry.who.is_empty()
+            || entry.changes.is_empty()
+            || entry
+                .changes
+                .iter()
+                .any(|change| change.0.field_name.is_empty())
+        {
+            return Err(invalid());
+        }
+        if entry.when.as_str() > since {
+            recorded.push(HistoryEntry {
+                when: entry.when,
+                who: entry.who,
+                changes: entry.changes.into_iter().map(|change| change.0).collect(),
+            });
+        }
+    }
+    Ok(recorded)
 }
 
 #[cfg(test)]
