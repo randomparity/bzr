@@ -19,7 +19,8 @@ per ADR 0014 and server error precedence per ADR 0015. Use Writers for CLI outpu
 1. The REST client shares the existing PUT and authentication path. Retain the
    public unit-returning update API for attachment privacy and library users.
    CLI bug writes request evidence instead. Inspect the bounded response once.
-   Require valid UTF-8 and respect the existing body ceiling. Do not retry for a
+   Keep existing lossy envelope handling and body ceiling. Require valid UTF-8
+   only for a verbatim receipt. Do not retry for a
    receipt, follow a write with a recovery read, or change transport retry policy.
 2. A completed synchronous success with empty body or valid non-error JSON
    confirms the update. Missing or malformed receipt data leaves it confirmed.
@@ -34,7 +35,10 @@ per ADR 0014 and server error precedence per ADR 0015. Use Writers for CLI outpu
    definite client-side refusals as failed. Treat inconclusive transport failures,
    HTTP 408, 429 or 5xx even with an API body,
    Bugzilla internal error 100500, non-final statuses, and unreadable envelopes that prevent
-   establishing acceptance as unknown. Preserve existing error type, status,
+   establishing acceptance as unknown. On a non-final status such as 202
+   or a redirect that already passed mutation checks, report unknown and null
+   without changing the old exit or tag path. Lossy but readable success
+   envelopes get a null receipt. Preserve existing error type, status,
    redaction, recovery evidence and exit code. Neither class permits replay.
 4. After existing validation, dry run, duplicate checks, confirmation and collision
    preflight, share one write/tag operation across single, positional batch and
