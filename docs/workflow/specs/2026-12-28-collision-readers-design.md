@@ -9,7 +9,7 @@ Issue #1587 isolates the readers needed by #1501. See
 ## Global Constraints
 
 Rust 1.89.0, current-thread Tokio, existing dependencies, Bugzilla 5.0 and later.
-Keep Linux, macOS and Windows support. No public API or command changes.
+Keep Linux, macOS and Windows support. Keep public interfaces and command call sites unchanged.
 
 ## Scope and success
 
@@ -26,7 +26,7 @@ Keep Linux, macOS and Windows support. No public API or command changes.
   requested bug key, or REST flat comments with absent or empty bugs map. A keyed
   response may include Bugzilla's auxiliary comments map. Reject conflicting parent
   IDs, supplied nulls and nonpositive or repeated comment IDs. Allow omitted parents.
-  Require creator and creation time. Discard comment text before returning evidence.
+  Require a nonblank creator and creation time. Discard comment text before returning evidence.
 - Require named objects and explicit arrays, including empty history and comments.
   Reject duplicate member names before conversion can discard them. Use the complete
   XML parser, allowing bare empty arrays for comments. Keep other complete reads strict.
@@ -56,8 +56,9 @@ Keep Linux, macOS and Windows support. No public API or command changes.
 - **Actors** — A server or proxy controls structure and authors control comment text.
   Trust the configured endpoint for visibility and explicit server error messages.
 - **Controls** — Retain response and nesting bounds, enforce the identity and shape
-  checks above and use existing request authentication. Suppress tracing during
+  checks above and use existing request authentication. Require a successful final HTTP status. Suppress tracing during
   evidence reads, including fallback. Replace decoder messages and raw HTTP previews
   with body-free diagnostics. Preserve HTTP status and decoded API codes and messages.
+  Only named error objects can supply REST refusal messages, including alternate auth.
 - **Outside scope** — A server deliberately copying content into an explicit error
   message violates that trust assumption. Terminal escaping remains with output code.

@@ -23,7 +23,9 @@ fails decoding. Only an explicit empty array establishes an empty thread.
 ## Consequences
 
 Ordinary callers can now receive a deserialization error for the missing member.
-They keep existing wrong-type fallback. The private readers compile in unit tests
+Listing can abort even under permissive mode, cloning can stop before creation,
+and private attachment handling can fail after upload. History correlation warns.
+Ordinary reads keep existing wrong-type fallback. The private readers compile in unit tests
 until #1501 supplies their first caller. That caller owns filtering and reporting.
 
 ## Considered & rejected
