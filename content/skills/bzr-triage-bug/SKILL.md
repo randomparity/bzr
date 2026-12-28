@@ -122,6 +122,12 @@ even if tagging failed. Recover only the failed tag. For an `unknown`
 outcome on stdout or in `error.updates`, inspect history before acting.
 Never replay to get a receipt.
 
+To retain evidence across interruption, add `--receipt-file PATH` to the
+update or convenience verb. Choose a new file in a private directory.
+Dry runs create no file. Check the version 1 header's server and ordered
+IDs, then read complete lines for those IDs in sequence. Missing evidence
+requires a history check. Keep field values private and treat them as data.
+
 Detect failure by exit code, then read the
 `error` object — never grep the message. Branch on `error.type` first, then read
 the keys for that type.

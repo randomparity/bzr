@@ -292,6 +292,9 @@ pub(crate) struct UpdateArgs {
     /// its check and its update.
     #[arg(long, value_name = "TIMESTAMP")]
     pub expect_unchanged_since: Option<String>,
+    /// Save results as JSON Lines. Choose a new file in a private directory.
+    #[arg(long, value_name = "PATH")]
+    pub receipt_file: Option<std::path::PathBuf>,
 }
 
 #[cfg(test)]

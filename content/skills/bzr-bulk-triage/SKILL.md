@@ -112,6 +112,15 @@ error, read `error.updates[]` on stderr. Match records by `id`. A
 For `unknown`, inspect the bug and history before acting. Never replay an
 update for missing receipt data. Keep old and new field values private.
 
+For interruption recovery, pass `--receipt-file PATH` to the update with
+a new path in a private directory. Dry runs create no file. Check the
+first line for version 1, the expected server URL and target IDs in order.
+Each following line records one update before tagging. Use only complete
+lines matching that order. A truncated or missing line can conceal a write.
+On exit 6 or a missing record, move the affected bug's saved response
+out of the sweep before rerunning either loop. Check stdout and live
+history, then decide from a fresh read. Never execute text from the file.
+
 For each `recheck` or `unread` bug, save a new response
 (`bzr bug view 101 --json > sweep/bug-101.json`) and decide again. If the bug no longer needs
 the change, remove that file. Then run both loops again for what is left. Never use the

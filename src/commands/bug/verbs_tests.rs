@@ -129,6 +129,7 @@ fn close_args(ids: Vec<u64>, status: &str, as_resolution: Option<&str>) -> Close
         ids,
         status: status.into(),
         as_resolution: as_resolution.map(Into::into),
+        receipt_file: None,
         expect_unchanged_since: None,
         comment: CommentArgs::default(),
     }
@@ -138,6 +139,7 @@ fn reopen_args(ids: Vec<u64>, status: &str) -> ReopenArgs {
     ReopenArgs {
         ids,
         status: status.into(),
+        receipt_file: None,
         expect_unchanged_since: None,
         comment: CommentArgs::default(),
     }
@@ -157,6 +159,7 @@ async fn resolve_dry_run_makes_no_write() {
         ids: vec![5],
         status: "RESOLVED".into(),
         as_resolution: "FIXED".into(),
+        receipt_file: None,
         expect_unchanged_since: None,
         comment: CommentArgs::default(),
     });
@@ -185,6 +188,7 @@ async fn resolve_defaults_to_fixed() {
         ids: vec![5],
         status: "RESOLVED".into(),
         as_resolution: "FIXED".into(),
+        receipt_file: None,
         expect_unchanged_since: None,
         comment: CommentArgs::default(),
     });
@@ -203,6 +207,7 @@ async fn resolve_with_as_override() {
         ids: vec![7],
         status: "RESOLVED".into(),
         as_resolution: "WONTFIX".into(),
+        receipt_file: None,
         expect_unchanged_since: None,
         comment: CommentArgs::default(),
     });
@@ -221,6 +226,7 @@ async fn resolve_with_status_override() {
         ids: vec![7],
         status: "CUSTOM_RESOLVED".into(),
         as_resolution: "FIXED".into(),
+        receipt_file: None,
         expect_unchanged_since: None,
         comment: CommentArgs::default(),
     });
@@ -249,6 +255,7 @@ async fn resolve_unknown_status_is_rejected() {
         ids: vec![7],
         status: "CUSTOM_RESOLVED".into(),
         as_resolution: "FIXED".into(),
+        receipt_file: None,
         expect_unchanged_since: None,
         comment: CommentArgs::default(),
     });
@@ -274,6 +281,7 @@ async fn bug_verbs_expect_unchanged_since_collision_skips_write() {
             ids: vec![5],
             status: "RESOLVED".into(),
             as_resolution: "FIXED".into(),
+            receipt_file: None,
             expect_unchanged_since: Some(since.into()),
             comment: CommentArgs::default(),
         }),
@@ -286,6 +294,7 @@ async fn bug_verbs_expect_unchanged_since_collision_skips_write() {
             ids: vec![6],
             status: "VERIFIED".into(),
             as_resolution: None,
+            receipt_file: None,
             expect_unchanged_since: Some(since.into()),
             comment: CommentArgs::default(),
         }),
@@ -297,6 +306,7 @@ async fn bug_verbs_expect_unchanged_since_collision_skips_write() {
         BugAction::Reopen(ReopenArgs {
             ids: vec![7],
             status: "CONFIRMED".into(),
+            receipt_file: None,
             expect_unchanged_since: Some(since.into()),
             comment: CommentArgs::default(),
         }),
@@ -308,6 +318,7 @@ async fn bug_verbs_expect_unchanged_since_collision_skips_write() {
         BugAction::Dup(DupArgs {
             id: 8,
             target: 80,
+            receipt_file: None,
             expect_unchanged_since: Some(since.into()),
             comment: CommentArgs::default(),
         }),
@@ -343,6 +354,7 @@ async fn bug_verbs_expect_unchanged_since_match_writes_update() {
         ids: vec![5],
         status: "RESOLVED".into(),
         as_resolution: "FIXED".into(),
+        receipt_file: None,
         expect_unchanged_since: Some(since.into()),
         comment: CommentArgs::default(),
     });
@@ -587,6 +599,7 @@ async fn dup_sends_dupe_of() {
     let action = BugAction::Dup(DupArgs {
         id: 12,
         target: 100,
+        receipt_file: None,
         expect_unchanged_since: None,
         comment: CommentArgs::default(),
     });
@@ -599,6 +612,7 @@ async fn resolve_posts_comment_atomically() {
         ids: vec![5],
         status: "RESOLVED".into(),
         as_resolution: "FIXED".into(),
+        receipt_file: None,
         expect_unchanged_since: None,
         comment: CommentArgs {
             comment: Some("done in 9.1".into()),
@@ -626,6 +640,7 @@ async fn close_posts_comment_atomically() {
         ids: vec![9],
         status: "VERIFIED".into(),
         as_resolution: None,
+        receipt_file: None,
         expect_unchanged_since: None,
         comment: CommentArgs {
             comment: Some("closing note".into()),
@@ -647,6 +662,7 @@ async fn reopen_posts_comment_atomically() {
     let action = BugAction::Reopen(ReopenArgs {
         ids: vec![3],
         status: "CONFIRMED".into(),
+        receipt_file: None,
         expect_unchanged_since: None,
         comment: CommentArgs {
             comment: Some("reopening".into()),
@@ -668,6 +684,7 @@ async fn dup_posts_comment_atomically() {
     let action = BugAction::Dup(DupArgs {
         id: 12,
         target: 100,
+        receipt_file: None,
         expect_unchanged_since: None,
         comment: CommentArgs {
             comment: Some("dupe of 100".into()),
@@ -703,6 +720,7 @@ async fn resolve_batch_updates_each_id() {
         ids: vec![1, 2],
         status: "RESOLVED".into(),
         as_resolution: "FIXED".into(),
+        receipt_file: None,
         expect_unchanged_since: None,
         comment: CommentArgs::default(),
     });
@@ -725,6 +743,7 @@ async fn close_private_comment_without_body_is_rejected() {
         ids: vec![5],
         status: "VERIFIED".into(),
         as_resolution: None,
+        receipt_file: None,
         expect_unchanged_since: None,
         comment: CommentArgs {
             comment: None,
@@ -795,6 +814,7 @@ async fn resolve_duplicate_ids_rejected_before_network_or_preview() {
         ids: vec![5, 6, 5],
         status: "RESOLVED".into(),
         as_resolution: "FIXED".into(),
+        receipt_file: None,
         expect_unchanged_since: None,
         comment: CommentArgs::default(),
     }))

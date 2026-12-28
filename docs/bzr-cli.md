@@ -261,16 +261,16 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   │                   [--comment <BODY>] [--comment-file <PATH>] [--comment-private]
 │   │                   [--comment-tag <TAG>...] [--minor-update]
 │   │                   [--field <KEY=VALUE>...] [--field-json <PATH>]
-│   │                   [--expect-unchanged-since <TIMESTAMP>]
+│   │                   [--expect-unchanged-since <TIMESTAMP>] [--receipt-file <PATH>]
 │   ├── resolve <ID...> [--status <STATUS>] [--as <RESOLUTION>] [--comment <BODY>] [--comment-file <PATH>]
-│   │                   [--comment-private] [--expect-unchanged-since <TIMESTAMP>]
+│   │                   [--comment-private] [--expect-unchanged-since <TIMESTAMP>] [--receipt-file <PATH>]
 │   ├── close <ID...> [--status <STATUS>] [--as <RESOLUTION>] [--comment <BODY>]
 │   │                 [--comment-file <PATH>] [--comment-private]
-│   │                 [--expect-unchanged-since <TIMESTAMP>]
+│   │                 [--expect-unchanged-since <TIMESTAMP>] [--receipt-file <PATH>]
 │   ├── reopen <ID...> [--status <STATUS>] [--comment <BODY>] [--comment-file <PATH>]
-│   │                  [--comment-private] [--expect-unchanged-since <TIMESTAMP>]
+│   │                  [--comment-private] [--expect-unchanged-since <TIMESTAMP>] [--receipt-file <PATH>]
 │   └── dup <ID> <TARGET> [--comment <BODY>] [--comment-file <PATH>] [--comment-private]
-│                       [--expect-unchanged-since <TIMESTAMP>]
+│                       [--expect-unchanged-since <TIMESTAMP>] [--receipt-file <PATH>]
 ├── comment
 │   ├── list <BUG_ID>... [--permissive] [--since <DATE>] [--fields <F>] [--exclude-fields <F>]
 │   ├── add <BUG_ID> [--body <TEXT>] [--body-file <PATH>] [--private]
@@ -1521,6 +1521,7 @@ bzr bug update --from-json updates.json --json | jq '.data.failed'
 | `--comment-file <PATH>` | No | Read the comment body from a UTF-8 file; `-` reads stdin (mutually exclusive with `--comment`; missing or non-UTF-8 paths exit 7) |
 | `--comment-private` | No | Mark the comment private (requires `--comment` or `--comment-file`) |
 | `--comment-tag <TAG>` | No | Tag the comment posted with this update (repeatable). Requires `--comment` or `--comment-file`; using it alone is a usage error (exit 7). `Bug.update`'s `comment_tags` parameter is not reliably honored across supported server versions, so this issues a follow-up tag call after the update (two API round-trips), identifying the posted comment by recency rather than by an ID `Bug.update` never returns. A comment landed by another user or process on the same bug in that narrow window could be mistagged instead — a check-then-write race the same shape as `--expect-unchanged-since`'s, disclosed rather than eliminated. If tagging fails, look for `"step":"comment_tags"` and check the [update outcome](#update-receipts) for that ID. Never repeat the update to recover a tag. |
+| `--receipt-file <PATH>` | No | Save [update receipts](#update-receipts) to a new JSON Lines file as each update returns. |
 | `--minor-update` | No | Suppress bugmail notifications for this update (forwards Bugzilla's `minor_update` field). Core upstream functionality with a version floor, not a vendor extension — verified present on Bugzilla 5.3.3, absent on 5.0.6 and 5.2. bzr has no runtime capability detection for this; on a server below the floor it warns on stderr (naming the detected version) and sends the notification anyway rather than failing the update. |
 | `--expect-unchanged-since <TIMESTAMP>` | No | Optimistic-concurrency guard: only apply if the bug's `last_change_time` still equals this value (pass the `last_change_time` from a preceding `bug view`). Re-reads each target before writing and exits 14 (collision) without writing on a mismatch. Client-side, so a narrow check-then-write window remains; with multiple IDs any mismatch aborts the whole batch |
 
@@ -1647,6 +1648,55 @@ Check the current bug and its history before deciding on another action.
 Treat captured output as confidential because it can include old field values.
 Use `bzr schema bug-update-record` for the record contract.
 
+##### Save results as they arrive
+
+To keep earlier evidence if the command stops, choose a fresh path in an
+existing private directory. The following command **writes both bugs**.
+
+```bash
+bzr bug update 101 102 --whiteboard review --receipt-file private/review.jsonl
+```
+
+Pass `--receipt-file PATH` on the command line, including with `--from-json`
+objects and arrays. The flag also works in table mode. Normal output still
+arrives at the end. Previews, cancellations and preflight failures leave the
+path alone. After confirmation bzr creates a new file exclusively. A literal
+`-`, existing file or symlink is refused. On Unix bzr requests mode 0600
+subject to umask. On Windows the file inherits directory permissions.
+Protect the file as confidential. Treat all server strings as untrusted data.
+
+The format is UTF-8 JSON Lines with a final LF on each line. For example,
+a refusal after an accepted write could leave this file.
+
+```jsonl
+{"version":1,"server":"https://bugs.example.org/bz","ids":[101,102]}
+{"id":101,"outcome":"confirmed","receipt":null}
+{"id":102,"outcome":"failed","receipt":null}
+```
+
+1. Validate the first line against `bzr schema bug-update-receipt-header`.
+   Check version 1, then compare `server` with the intended client base URL
+   including spelling, port and installation path, ignoring trailing slashes.
+   The writer refuses an empty base, URL login, query or fragment. Keep
+   secrets out of installation paths. The header lists unique target IDs
+   in input order. It is flushed before the first update.
+2. Each subsequent line follows `bzr schema bug-update-record`. bzr flushes
+   it after the attempt returns, before any comment tagging or later update.
+   Expect one record per ID in exact order. Tags have no record here.
+3. A missing, extra, malformed, reordered or unterminated line means the
+   file is incomplete or inconsistent. Use only the valid matching prefix
+   as evidence. An unrecorded write may already have landed. Check the
+   current bug and history before acting. Never replay the batch to fill
+   gaps. Flushing protects against process interruption, with no guarantee
+   against power loss or delayed storage errors.
+
+Creation or header failure prevents all updates. A partial file can remain.
+On a later file error, bzr warns which record may be missing, finishes any
+tag handling for that bug and stops before the next bug. It reports attempted
+results normally. Server errors and exit 11 take precedence over file errors
+(exit 6). Check stdout and stderr even on failure.
+
+
 #### Structured update input (`--from-json`)
 
 `--from-json <PATH>` applies bug updates from a structured JSON document; `-`
@@ -1700,6 +1750,7 @@ time. Each accepts multiple IDs (batch, except `dup`) and the same
 `--comment` / `--comment-file` / `--comment-private` flags as `bug update`,
 posting the comment atomically with the change. Batch behavior (per-bug
 partial-failure reporting, exit code 11) is inherited from `bug update`.
+All four accept [`--receipt-file PATH`](#update-receipts).
 `--expect-unchanged-since <TIMESTAMP>` is also inherited from `bug update`: it
 re-reads each target and exits 14 without writing if `last_change_time` differs
 from the supplied value.
@@ -3817,6 +3868,8 @@ bzr schema bug-adjacency        # bounded bug request outcomes and adjacency
 bzr schema bug-blockers         # open blockers, paths and unresolved branches
 bzr schema bug-create-input     # `bug create --from-json` payload
 bzr schema bug-update-input     # `bug update --from-json` payload
+bzr schema bug-update-receipt-header # first line of an update receipt file
+bzr schema bug-update-record    # each subsequent line
 bzr schema error                # stderr error envelope under JSON-family output
 bzr schema product-create-input # `product create --from-json` payload
 bzr schema batch-result | jq .  # the batch `bug update` envelope

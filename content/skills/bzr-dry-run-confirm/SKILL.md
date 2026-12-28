@@ -140,6 +140,12 @@ update stands even if the comment tag failed. For an `unknown` outcome,
 check the live bug and its history before deciding whether to write again.
 Do not replay the update, even for a status assignment.
 
+For bug updates and their convenience verbs, `--receipt-file PATH` saves
+one result per attempt. A dry run leaves the path alone. Choose a new file
+in a private directory for the real run. A file error can occur after an
+update lands. Check the version 1 header's server and IDs, then compare
+complete lines in order. Stop at any gap and check live history.
+
 Exit 7 also fires when `--dry-run` is used on an unsupported command (for
 example `template save`) — the tool refuses to silently ignore
 a requested preview. Surface the offending field before retrying:
