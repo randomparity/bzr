@@ -4,6 +4,7 @@ use serde::Deserialize;
 use crate::bugzilla_auth::{AUTH_HEADER_NAME, AUTH_QUERY_PARAM};
 use crate::client::PreparedAuth;
 use crate::error::BzrError;
+use crate::types::deserialization::JsonObject;
 use crate::types::transport::AuthMethod;
 
 use super::{MalformedProbeResponse, ProbeFailures, ProbeOutcome, ProbeStop, ServerFailure};
@@ -105,8 +106,13 @@ pub(in crate::client) async fn prove_valid_login_current_method(
         .with_http_response(status.as_u16(), delay, None));
     }
 
-    let body = crate::http::read_body_bounded(response, "rest/valid_login").await?;
-    let value: serde_json::Value = serde_json::from_str(&body).map_err(|error| {
+    let body = crate::http::read_body_bytes_within(
+        response,
+        "rest/valid_login",
+        crate::http::MAX_RESPONSE_BODY_BYTES,
+    )
+    .await?;
+    let value: serde_json::Value = serde_json::from_slice(&body).map_err(|error| {
         BzrError::Auth(format!(
             "current credentials received invalid response from rest/valid_login: {error}"
         ))
@@ -117,11 +123,12 @@ pub(in crate::client) async fn prove_valid_login_current_method(
                 .to_owned(),
         ));
     }
-    let parsed: ValidLoginResponse = serde_json::from_str(&body).map_err(|error| {
-        BzrError::Auth(format!(
-            "current credentials received invalid response from rest/valid_login: {error}"
-        ))
-    })?;
+    let JsonObject(parsed): JsonObject<ValidLoginResponse> = serde_json::from_slice(&body)
+        .map_err(|error| {
+            BzrError::Auth(format!(
+                "current credentials received invalid response from rest/valid_login: {error}"
+            ))
+        })?;
     if parsed.result.is_valid() {
         Ok(())
     } else {

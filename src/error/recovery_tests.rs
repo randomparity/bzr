@@ -10,6 +10,7 @@ fn replay_safe_requires_a_proven_inline_read_and_route() {
         &["bug", "view", "42"],
         &["bug", "list"],
         &["bug", "my"],
+        &["bug", "requests", "--user", "alice@example.org"],
         &["bug", "search", "term"],
         &["bug", "history", "42"],
         &["bug", "links", "42"],

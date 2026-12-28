@@ -79,7 +79,7 @@ fn pinned_verifier_rejects_invalid_handshake_signatures() {
     damaged_signature[0] ^= 1;
     let damaged_dss =
         handshake_signature(SignatureScheme::ECDSA_NISTP256_SHA256, &damaged_signature);
-    let wrong_cert = CertificateDer::from(gen_self_signed_cert());
+    let (wrong_cert, _) = signed_handshake();
     let malformed_cert = CertificateDer::from(b"not a certificate".to_vec());
 
     for (case, message, cert, dss) in [

@@ -26,6 +26,11 @@ updates:
       - dependency-name: "sha2"
         versions: ["0.11.x"]
 
+      # deny.toml rejects the extra windows-sys version a 0.101.x bump would
+      # add. Revisit when transitive dependencies move off 0.61.2.
+      - dependency-name: "windows-sys"
+        versions: ["0.101.x"]
+
   # fuzz/deny.exceptions.toml approves libfuzzer-sys's NCSA license for one
   # exact version, so a PR bumping libfuzzer-sys must bump that exception's
   # @version too.
@@ -47,6 +52,35 @@ updates:
         versions: ["0.23.x"]
       - dependency-name: "sha2"
         versions: ["0.11.x"]
+      - dependency-name: "windows-sys"
+        versions: ["0.101.x"]
+
+  - package-ecosystem: cargo
+    directory: /tools/http-diagnostics
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      http-diagnostics-dependencies:
+        patterns:
+          - "*"
+
+  - package-ecosystem: docker
+    directories:
+      - /tests/functional/pybz
+      - /tests/functional/versions/bz50
+      - /tests/functional/versions/bz52
+      - /tests/functional/versions/bz53
+      - /tests/functional/versions/rhbz
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      docker-dependencies:
+        patterns:
+          - "*"
 
   - package-ecosystem: github-actions
     directory: /

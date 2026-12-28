@@ -121,6 +121,7 @@ pub(super) static COMMAND_SCHEMAS: LazyLock<Vec<CommandSchemas>> = LazyLock::new
     command("bug my", &["bug", "count-result"]).progress(),
     command("bug possible-duplicates", &["duplicate-candidate"]),
     command("bug reopen", &["action-result", "batch-result"]).dry_run(&["dry-run-result"]),
+    command("bug requests", &["flag-request"]),
     command("bug resolve", &["action-result", "batch-result"]).dry_run(&["dry-run-result"]),
     command("bug search", &["bug", "count-result"]).progress(),
     command("bug tag", &["bug-tag-result"]).dry_run(&["dry-run-result"]),

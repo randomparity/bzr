@@ -236,30 +236,38 @@ impl BugzillaClient {
     ) -> Result<std::result::Result<BugAdjacencyBug, BugAdjacencyError>> {
         let status = response.status();
         let delay = crate::http::retry_after_secs(&response);
-        let body = crate::http::read_body_bounded(response, "strict Bug.get")
-            .await
-            .map_err(|error| {
-                let error = BzrError::from(error);
-                if status.is_success() {
-                    error
-                } else {
-                    error.with_http_response(status.as_u16(), delay, None)
-                }
-            })?;
+        let body = crate::http::read_body_bytes_within(
+            response,
+            "strict Bug.get",
+            crate::http::MAX_RESPONSE_BODY_BYTES,
+        )
+        .await
+        .map_err(|error| {
+            let error = BzrError::from(error);
+            if status.is_success() {
+                error
+            } else {
+                error.with_http_response(status.as_u16(), delay, None)
+            }
+        })?;
         if !status.is_success() {
             if status.is_client_error() {
-                return parse_strict_adjacency_resource_error(&body, requested)
+                return std::str::from_utf8(&body)
+                    .map_err(|_| {
+                        BzrError::DataIntegrity("invalid UTF-8 in strict Bug.get error".into())
+                    })
+                    .and_then(|text| parse_strict_adjacency_resource_error(text, requested))
                     .map_err(|error| error.with_http_response(status.as_u16(), delay, None));
             }
             return Err(BzrError::HttpStatus {
                 status: status.as_u16(),
-                body: crate::http::bounded_response_preview(&body),
+                body: crate::http::bounded_response_preview(&String::from_utf8_lossy(&body)),
             }
             .with_http_response(status.as_u16(), delay, None));
         }
 
-        let JsonObject(envelope): JsonObject<StrictAdjacencyEnvelope> = serde_json::from_str(&body)
-            .map_err(|error| {
+        let JsonObject(envelope): JsonObject<StrictAdjacencyEnvelope> =
+            serde_json::from_slice(&body).map_err(|error| {
                 BzrError::DataIntegrity(format!(
                     "invalid strict Bug.get response for '{requested}': {error}"
                 ))
@@ -791,3 +799,43 @@ impl std::io::Write for PreviewCapture {
 #[cfg(test)]
 #[path = "response_tests.rs"]
 mod tests;
+
+impl BugzillaClient {
+    /// A partial success or a fault beside valid data cannot establish an empty queue.
+    pub(super) async fn request_evidence<T: serde::de::DeserializeOwned>(
+        &self,
+        request: reqwest::RequestBuilder,
+        operation: &'static str,
+    ) -> Result<T> {
+        let response = self.send_strict_once(request).await?;
+        let response = self.check_response_status(response).await?;
+        if response.status() != reqwest::StatusCode::OK {
+            return Err(BzrError::HttpStatus {
+                status: response.status().as_u16(),
+                body: format!("expected HTTP 200 for {operation}"),
+            });
+        }
+        let body = crate::http::read_body_bytes_within(
+            response,
+            operation,
+            crate::http::MAX_RESPONSE_BODY_BYTES,
+        )
+        .await?;
+        let invalid =
+            || BzrError::DataIntegrity(format!("invalid {operation} response for bug requests"));
+        // Ignored JSON strings can bypass UTF-8 validation in the byte deserializer.
+        let body = std::str::from_utf8(&body).map_err(|_| invalid())?;
+        let JsonObject(error): JsonObject<ErrorResponse> =
+            serde_json::from_str(body).map_err(|_| invalid())?;
+        if error.error {
+            return Err(BzrError::Api {
+                code: error.code,
+                message: error
+                    .message
+                    .unwrap_or_else(|| format!("{operation} failed")),
+            });
+        }
+        let JsonObject(value) = serde_json::from_str(body).map_err(|_| invalid())?;
+        Ok(value)
+    }
+}

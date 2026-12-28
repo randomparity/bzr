@@ -20,10 +20,10 @@ pub(crate) use auth::AuthAction;
 #[cfg(test)]
 pub(crate) use bug::MatchTypeArgs;
 pub(crate) use bug::{
-    AddExternalBugArgs, AdjacencyArgs, CloneArgs, CloseArgs, CreateArgs, DupArgs,
+    AddExternalBugArgs, AdjacencyArgs, CloneArgs, CloseArgs, CreateArgs, Direction, DupArgs,
     ExternalBugAction, ExternalBugArgs, HistoryArgs, LinksArgs, ListArgs, MyArgs,
-    PossibleDuplicatesArgs, RemoveExternalBugArgs, ReopenArgs, ResolveArgs, SearchArgs, TagArgs,
-    UpdateArgs, UpdateExternalBugArgs, ViewArgs,
+    PossibleDuplicatesArgs, RemoveExternalBugArgs, ReopenArgs, RequestsArgs, ResolveArgs,
+    SearchArgs, TagArgs, UpdateArgs, UpdateExternalBugArgs, ViewArgs,
 };
 pub(crate) use bug::{
     BugAction, BugActorFilterArgs, BugFilterArgs, CommentArgs, FieldArgs, PageArgs, SortArgs,

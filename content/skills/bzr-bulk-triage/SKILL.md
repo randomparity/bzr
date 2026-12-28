@@ -153,6 +153,10 @@ never let the fan-out grow with the result size.
 
 ## 5. `bug my` vs. `bug list`
 
+For pending flags, run `bzr bug requests --direction both` once. Report each
+visible flag, direction, other party, bug, attachment if present and last change.
+If the scan fails, report the failure and stop without switching accounts.
+
 When the batch is *your own* work, prefer `bug my` — it derives the identity
 filter from the authenticated user, so you cannot typo your own email:
 

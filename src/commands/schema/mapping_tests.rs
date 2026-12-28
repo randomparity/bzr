@@ -123,6 +123,33 @@ fn bug(id: u64, depends_on: &[u64]) -> Value {
     })
 }
 
+async fn mount_search_pages(server: &MockServer) {
+    // `--paginate` stops at the first empty page.
+    Mock::given(path_regex("/rest/bug$"))
+        .and(|request: &wiremock::Request| {
+            request
+                .url
+                .query_pairs()
+                .any(|(key, value)| key == "offset" && value != "0")
+        })
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"bugs": []})))
+        .mount(server)
+        .await;
+    Mock::given(path_regex("/rest/bug$"))
+        .and(wiremock::matchers::query_param(
+            "f1",
+            "requestees.login_name",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "bugs":[{"id":45,"flags":[{
+                "id":12,"name":"review","setter":"b@example.com","requestee":"a@example.com",
+                "status":"?","modification_date":"2026-01-01T00:00:00Z"
+            }]}]
+        })))
+        .mount(server)
+        .await;
+}
+
 /// A server on which bug 1 accepts every write. Bug 7, the one that `POST`
 /// creates, refuses a comment. Bug 9 refuses every write. Bug 3 has more
 /// relations than `bug links` follows.
@@ -161,17 +188,7 @@ async fn server() -> (MockServer, tempfile::TempDir, PathBuf) {
     let refused = json!({"error": true, "code": 1, "message": "refused"});
     let xmlrpc = "<?xml version=\"1.0\"?><methodResponse><params><param><value><struct/></value>\
                   </param></params></methodResponse>";
-    // `--paginate` stops at the first empty page.
-    Mock::given(path_regex("/rest/bug$"))
-        .and(|request: &wiremock::Request| {
-            request
-                .url
-                .query_pairs()
-                .any(|(key, value)| key == "offset" && value != "0")
-        })
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"bugs": []})))
-        .mount(&env.0)
-        .await;
+    mount_search_pages(&env.0).await;
     // The first mock that matches answers, so the general ones come last.
     for (verb, path, status, body) in [
         ("POST", "/bug/[79]/comment$", 400, &refused),
@@ -180,6 +197,12 @@ async fn server() -> (MockServer, tempfile::TempDir, PathBuf) {
         ("PUT", "/bug/comment/5/tags$", 400, &refused),
         ("PUT", "/tags$", 200, &json!(["new"])),
         ("GET", "/comment/tags/", 200, &json!(["new"])),
+        (
+            "GET",
+            "/bug/45/attachment$",
+            200,
+            &json!({"bugs":{"45":[]}}),
+        ),
         ("GET", "/comment$", 200, &comments),
         ("GET", "/history$", 200, &history),
         (
@@ -349,6 +372,7 @@ const OUTPUTS: &[(&str, &str)] = &[
     ("bug", "bug search s"),
     ("count-result", "bug search s --count"),
     ("bug", "bug my"),
+    ("flag-request", "bug requests"),
     ("count-result", "bug my --count"),
     ("bug", "bug view 1"),
     ("multi-bug-view", "bug view 1 1"),
