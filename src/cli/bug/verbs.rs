@@ -81,6 +81,9 @@ pub(crate) struct ResolveArgs {
     /// Only apply the update if the bug has not changed since this time.
     #[arg(long, value_name = "TIMESTAMP")]
     pub expect_unchanged_since: Option<String>,
+    /// Save results as JSON Lines. Choose a new file in a private directory.
+    #[arg(long, value_name = "PATH")]
+    pub receipt_file: Option<std::path::PathBuf>,
     #[command(flatten)]
     pub comment: CommentArgs,
 }
@@ -104,6 +107,9 @@ pub(crate) struct CloseArgs {
     /// Only apply the update if the bug has not changed since this time.
     #[arg(long, value_name = "TIMESTAMP")]
     pub expect_unchanged_since: Option<String>,
+    /// Save results as JSON Lines. Choose a new file in a private directory.
+    #[arg(long, value_name = "PATH")]
+    pub receipt_file: Option<std::path::PathBuf>,
     #[command(flatten)]
     pub comment: CommentArgs,
 }
@@ -123,6 +129,9 @@ pub(crate) struct ReopenArgs {
     /// Only apply the update if the bug has not changed since this time.
     #[arg(long, value_name = "TIMESTAMP")]
     pub expect_unchanged_since: Option<String>,
+    /// Save results as JSON Lines. Choose a new file in a private directory.
+    #[arg(long, value_name = "PATH")]
+    pub receipt_file: Option<std::path::PathBuf>,
     #[command(flatten)]
     pub comment: CommentArgs,
 }
@@ -137,6 +146,9 @@ pub(crate) struct DupArgs {
     /// Only apply the update if the bug has not changed since this time.
     #[arg(long, value_name = "TIMESTAMP")]
     pub expect_unchanged_since: Option<String>,
+    /// Save results as JSON Lines. Choose a new file in a private directory.
+    #[arg(long, value_name = "PATH")]
+    pub receipt_file: Option<std::path::PathBuf>,
     #[command(flatten)]
     pub comment: CommentArgs,
 }

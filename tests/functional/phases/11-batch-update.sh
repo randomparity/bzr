@@ -10,12 +10,19 @@ echo "── Phase 11: Batch Update ──────────────�
 
 test_begin "bug-update-batch-two-bugs" "bug update (batch — two bugs)"
 if [[ -n "$BUG2" ]] && [[ -n "$BUG4" ]]; then
-    run_bzr bug update "$BUG2" "$BUG4" --whiteboard "batch-test"
+    run_bzr bug update "$BUG2" "$BUG4" --whiteboard "batch-test" \
+        --receipt-file "$FUNC_CONFIG_DIR/batch.jsonl"
     if assert_success &&
         assert_json '.updates | map(.id) | join(",")' "$BUG2,$BUG4" &&
         assert_json '.updates | all(.outcome == "confirmed")' true &&
         assert_json '.updates | all(.receipt.last_change_time | length > 0)' true; then
-        test_pass
+        if jq -se --arg server "$BZ_URL" --slurpfile result "$BZR_STDOUT" '
+            .[0] == {version:1,server:$server,ids:($result[0].updates | map(.id))}
+            and .[1:] == $result[0].updates' "$FUNC_CONFIG_DIR/batch.jsonl" >/dev/null; then
+            test_pass
+        else
+            test_fail "receipt header or records do not match this update"
+        fi
     fi
 else test_skip "no BUG2/BUG4"; fi
 
@@ -58,12 +65,23 @@ if [[ -n "$BUG2" ]] && [[ -n "$BUG4" ]]; then
     unset _BATCH_UPDATE_JSON
 else test_fail "missing BUG2/BUG4 fixtures"; fi
 
+test_begin "bug-update-receipt-header" "receipt header schema without credentials"
+run_bzr --config "$FUNC_CONFIG_DIR/batch-update-no-config.toml" schema bug-update-receipt-header
+if assert_success && assert_json '.properties.version.const' 1 &&
+    assert_json '.required | sort | join(",")' "ids,server,version"; then test_pass; fi
+
 test_begin "bug-update-receipt-preview" "bug update preview has no receipt without credentials"
 if [[ -n "$BUG2" ]]; then
     run_bzr --config "$FUNC_CONFIG_DIR/batch-update-no-config.toml" --dry-run \
-        bug update "$BUG2" --whiteboard preview
+        bug update "$BUG2" --whiteboard preview --receipt-file "$FUNC_CONFIG_DIR/preview.jsonl"
     if assert_success && assert_json '.action' dry-run &&
-        assert_json 'has("updates")' false; then test_pass; fi
+        assert_json 'has("updates")' false; then
+        if [[ -e "$FUNC_CONFIG_DIR/preview.jsonl" ]]; then
+            test_fail "dry run created a receipt file"
+        else
+            test_pass
+        fi
+    fi
 else test_fail "missing BUG2 fixture"; fi
 
 test_begin "bug-update-duplicate-preview" "bug update rejects duplicate IDs without credentials"

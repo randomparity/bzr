@@ -83,6 +83,7 @@ async fn apply_checked_connected_dry_run_skips_expect_unchanged_get() {
             status: Some("ASSIGNED".into()),
             ..Default::default()
         },
+        receipt_file: None,
         expect_unchanged_since: Some("2026-06-19T12:00:00Z"),
     };
     let ctx = ctx_with_config(&config_path).with_dry_run(true);
@@ -111,6 +112,7 @@ async fn apply_checked_dry_run_skips_connection_setup() {
             status: Some("ASSIGNED".into()),
             ..Default::default()
         },
+        receipt_file: None,
         expect_unchanged_since: Some("2026-06-19T12:00:00Z"),
     };
     let ctx = CommandContext::new(Some("missing"), OutputFormat::Json, None)
@@ -144,6 +146,7 @@ async fn apply_checked_connected_runs_guard_before_any_write() {
             status: Some("ASSIGNED".into()),
             ..Default::default()
         },
+        receipt_file: None,
         expect_unchanged_since: Some("2026-06-19T10:00:00Z"),
     };
     let ctx = ctx_with_config(&config_path);
@@ -172,6 +175,7 @@ async fn apply_checked_connected_writes_when_guard_passes() {
             status: Some("ASSIGNED".into()),
             ..Default::default()
         },
+        receipt_file: None,
         expect_unchanged_since: Some("2026-06-19T12:00:00Z"),
     };
     let ctx = ctx_with_config(&config_path);
@@ -215,6 +219,7 @@ async fn single_update_tags_the_posted_comment_after_a_bug_update_that_ignores_t
     let request = ApplyRequest {
         ids: vec![42],
         params: params_with_comment_tags("tagged comment", &["triaged"]),
+        receipt_file: None,
         expect_unchanged_since: None,
     };
     let ctx = ctx_with_config(&config_path);
@@ -244,6 +249,7 @@ async fn single_update_tag_lookup_failure_fails_the_update_and_warns_against_ret
     let request = ApplyRequest {
         ids: vec![42],
         params: params_with_comment_tags("tagged comment", &["triaged"]),
+        receipt_file: None,
         expect_unchanged_since: None,
     };
     let ctx = ctx_with_config(&config_path);
@@ -302,6 +308,7 @@ async fn single_update_tags_the_comment_with_the_highest_count_ignoring_stale_te
     let request = ApplyRequest {
         ids: vec![42],
         params: params_with_comment_tags("tagged comment", &["triaged"]),
+        receipt_file: None,
         expect_unchanged_since: None,
     };
     let ctx = ctx_with_config(&config_path);
@@ -336,6 +343,7 @@ async fn batch_error_details_batch_update_tag_failure_reports_that_id_as_failed(
     let request = ApplyRequest {
         ids: vec![1, 2],
         params: params_with_comment_tags("tagged comment", &["triaged"]),
+        receipt_file: None,
         expect_unchanged_since: None,
     };
     let ctx = ctx_with_config(&config_path).with_assume_yes(true);
@@ -510,6 +518,7 @@ async fn apply_checked_connected_refuses_an_undeclared_field_before_any_write() 
     let request = ApplyRequest {
         ids: vec![42],
         params: params_with_extra("cf_relase", "9.6"),
+        receipt_file: None,
         expect_unchanged_since: None,
     };
     let ctx = ctx_with_config(&config_path);
@@ -533,6 +542,7 @@ async fn apply_checked_connected_sends_a_declared_extra_field() {
     let request = ApplyRequest {
         ids: vec![42],
         params: params_with_extra("cf_release", "9.6"),
+        receipt_file: None,
         expect_unchanged_since: None,
     };
     let ctx = ctx_with_config(&config_path);
@@ -574,6 +584,7 @@ async fn apply_checked_connected_refuses_when_the_catalogue_probe_fails() {
     let request = ApplyRequest {
         ids: vec![42],
         params: params_with_extra("cf_release", "9.6"),
+        receipt_file: None,
         expect_unchanged_since: None,
     };
     let ctx = ctx_with_config(&config_path);
@@ -611,6 +622,7 @@ async fn apply_checked_connected_without_extra_fields_never_probes_the_catalogue
             status: Some("ASSIGNED".into()),
             ..Default::default()
         },
+        receipt_file: None,
         expect_unchanged_since: None,
     };
     let ctx = ctx_with_config(&config_path);
@@ -690,7 +702,10 @@ async fn single_update_tag_write_failure_preserves_success_in_each_format() {
             &client,
             42,
             &params_with_comment_tags("posted once", &["triaged"]),
-            format,
+            super::UpdateOutput {
+                format,
+                receipts: super::ReceiptFile::default(),
+            },
             &mut io.writers(),
         )
         .await
@@ -734,6 +749,7 @@ async fn batch_error_details_positional_direct_failure() {
     let request = ApplyRequest {
         ids: vec![1, 2],
         params: UpdateBugParams::default(),
+        receipt_file: None,
         expect_unchanged_since: None,
     };
     let ctx = ctx_with_config(&config_path).with_assume_yes(true);
@@ -779,6 +795,7 @@ async fn run_receipt_update(response: ResponseTemplate) -> (crate::error::Result
     let request = ApplyRequest {
         ids: vec![42],
         params: params_with_comment_tags("post only once", &[]),
+        receipt_file: None,
         expect_unchanged_since: None,
     };
     let ctx = ctx_with_config(&config_path).with_retry_max(3);
@@ -968,6 +985,7 @@ async fn receipt_followed_redirect_cannot_confirm_or_refuse_an_update() {
     let request = ApplyRequest {
         ids: vec![42, 43, 44],
         params: params_with_comment_tags("only once", &[]),
+        receipt_file: None,
         expect_unchanged_since: None,
     };
     let ctx = ctx_with_config(&config_path);
@@ -1008,6 +1026,7 @@ async fn receipt_uncertain_tag_failure_does_not_claim_the_comment_was_posted() {
     let request = ApplyRequest {
         ids: vec![42],
         params: params_with_comment_tags("only once", &["triaged"]),
+        receipt_file: None,
         expect_unchanged_since: None,
     };
     let ctx = ctx_with_config(&config_path);
@@ -1059,6 +1078,7 @@ async fn receipt_mixed_warning_decides_acceptance_by_identity_only() {
         let request = ApplyRequest {
             ids: vec![42],
             params: params_with_comment_tags("tag me", &["triaged"]),
+            receipt_file: None,
             expect_unchanged_since: None,
         };
         let ctx = ctx_with_config(&config_path);
@@ -1146,4 +1166,112 @@ async fn receipt_http_errors_keep_status_and_api_messages_but_omit_change_data()
     let (result, _) =
         run_receipt_update(ResponseTemplate::new(403).set_body_string("plain refusal")).await;
     assert!(result.unwrap_err().to_string().contains("plain refusal"));
+}
+
+struct LimitedRecords(usize);
+
+impl std::io::Write for LimitedRecords {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.0 == 0 {
+            return Err(std::io::Error::other("storage full"));
+        }
+        self.0 -= usize::from(buf.contains(&b'\n'));
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn limited_file(lines: usize) -> super::ReceiptFile {
+    let mut receipts = super::ReceiptFile::default();
+    receipts.writer = Some(Box::new(LimitedRecords(lines)));
+    receipts
+}
+
+#[tokio::test]
+async fn receipt_file_batch_stops_at_io_error_with_attempts_and_primary_error() {
+    for (status, exit) in [(200, 6), (403, 11)] {
+        let (mock, _tmp, _config) = setup_isolated_env().await;
+        let client = crate::client::test_helpers::test_client(&mock.uri());
+        mock_put_bug_ok(&mock, 1).await;
+        Mock::given(method("PUT"))
+            .and(path("/rest/bug/2"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(serde_json::json!({})))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let params = UpdateBugParams::default();
+        let mut io = CapturedIo::new();
+        let error = super::update_batch(
+            &client,
+            (1..=3u8).map(|id| (u64::from(id), &params)),
+            super::UpdateOutput {
+                format: OutputFormat::Json,
+                receipts: limited_file(1),
+            },
+            Some(crate::types::ProgressFormat::Ndjson),
+            &mut io.writers(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(received_put_count(&mock).await, 2);
+        assert_eq!(error.exit_code(), exit);
+        let data = crate::test_helpers::json_envelope_data(io.out_str());
+        assert_eq!(data["updates"].as_array().unwrap().len(), 2);
+        assert_eq!(data["updates"][1]["id"], 2);
+        assert!(io.err_str().contains("bug #2"));
+        assert!(io.err_str().contains("Do not retry"));
+        assert!(!io.err_str().contains("\"done\""));
+    }
+}
+
+#[tokio::test]
+async fn receipt_file_single_keeps_server_and_tag_errors_primary() {
+    for (status, tags, exit) in [(200, false, 6), (403, false, 5), (200, true, 11)] {
+        let (mock, _tmp, _config) = setup_isolated_env().await;
+        let client = crate::client::test_helpers::test_client(&mock.uri());
+        Mock::given(method("PUT"))
+            .and(path("/rest/bug/7"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(serde_json::json!({})))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let params = if tags {
+            mock_bug_comment(&mock, 7, 700, "posted").await;
+            Mock::given(method("PUT"))
+                .and(path("/rest/bug/comment/700/tags"))
+                .respond_with(ResponseTemplate::new(403))
+                .expect(1)
+                .mount(&mock)
+                .await;
+            params_with_comment_tags("posted", &["read"])
+        } else {
+            UpdateBugParams::default()
+        };
+        let mut io = CapturedIo::new();
+        let error = super::update_single(
+            &client,
+            7,
+            &params,
+            super::UpdateOutput {
+                format: OutputFormat::Json,
+                receipts: limited_file(0),
+            },
+            &mut io.writers(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.exit_code(), exit);
+        assert!(io.err_str().contains("bug #7"));
+        assert!(io.err_str().contains("Do not retry"));
+        if status == 200 {
+            let data = crate::test_helpers::json_envelope_data(io.out_str());
+            assert_eq!(data["updates"][0]["outcome"], "confirmed");
+        } else {
+            assert!(io.out_str().is_empty());
+            assert_eq!(error.structured_detail()["updates"][0]["outcome"], "failed");
+        }
+    }
 }

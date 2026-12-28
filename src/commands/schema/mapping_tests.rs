@@ -57,7 +57,13 @@ fn mapping_has_exactly_the_commands_that_run() {
 fn mapping_references_every_schema_and_no_other() {
     // Envelope and error are global. Query-snapshot describes the positional file,
     // checked separately from the stdout count and --from-json contracts.
-    let shared = BTreeSet::from(["bug-update-record", "envelope", "error", "query-snapshot"]);
+    let shared = BTreeSet::from([
+        "bug-update-receipt-header",
+        "bug-update-record",
+        "envelope",
+        "error",
+        "query-snapshot",
+    ]);
     let registered: BTreeSet<_> = SCHEMAS.iter().map(|(name, _)| *name).collect();
     let referenced: BTreeSet<_> = COMMAND_SCHEMAS
         .iter()

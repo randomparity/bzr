@@ -21,6 +21,7 @@ use crate::types::output::OutputFormat;
 use crate::types::ProgressFormat;
 
 use super::output::{comment_suffix, write_batch_result, write_update_dry_run};
+use super::ReceiptFile;
 
 /// The lowest Bugzilla `(major, minor)` verified to honor `Bug.update`'s
 /// `minor_update` parameter. Verified against the actual server source
@@ -141,9 +142,15 @@ async fn update_one(
     client: &BugzillaClient,
     id: u64,
     params: &UpdateBugParams,
+    receipts: &mut ReceiptFile,
     w: &mut Writers<'_>,
 ) -> Result<AppliedUpdate> {
-    let record = client.update_bug_with_receipt(id, params).await?;
+    let result = client.update_bug_with_receipt(id, params).await;
+    match &result {
+        Ok(record) => receipts.record(id, record, w),
+        Err(error) => receipts.record(id, &UpdateRecord::unconfirmed(id, error), w),
+    }
+    let record = result?;
     let tag_error = if params.comment_tags.is_empty() {
         None
     } else {
@@ -165,14 +172,23 @@ async fn update_one(
     Ok(AppliedUpdate { record, tag_error })
 }
 
+pub(in crate::commands::bug) struct UpdateOutput {
+    pub format: OutputFormat,
+    pub receipts: ReceiptFile,
+}
+
 async fn update_single(
     client: &BugzillaClient,
     id: u64,
     params: &UpdateBugParams,
-    format: OutputFormat,
+    output: UpdateOutput,
     w: &mut Writers<'_>,
 ) -> Result<()> {
-    let applied = update_one(client, id, params, w).await?;
+    let UpdateOutput {
+        format,
+        mut receipts,
+    } = output;
+    let applied = update_one(client, id, params, &mut receipts, w).await?;
     let message = format!(
         "Updated bug #{id}{}",
         comment_suffix(params.comment.is_some())
@@ -186,22 +202,26 @@ async fn update_single(
     }
     let result = ActionResult::updated(id, ResourceKind::Bug);
     write_result(&SingleUpdate { result, updates }, &message, format, w.out);
-    Ok(())
+    receipts.finish()
 }
 
 pub(crate) async fn update_batch<'a>(
     client: &BugzillaClient,
     requests: impl ExactSizeIterator<Item = (u64, &'a UpdateBugParams)>,
-    format: OutputFormat,
+    output: UpdateOutput,
     progress: Option<ProgressFormat>,
     w: &mut Writers<'_>,
 ) -> Result<()> {
+    let UpdateOutput {
+        format,
+        mut receipts,
+    } = output;
     let total = requests.len();
     let mut batch = BatchResult::new(Vec::new(), Vec::new());
     let mut with_comment = false;
     for (id, params) in requests {
         with_comment |= params.comment.is_some();
-        let record = match update_one(client, id, params, w).await {
+        let record = match update_one(client, id, params, &mut receipts, w).await {
             Ok(AppliedUpdate { record, tag_error }) => {
                 if let Some(error) = tag_error {
                     batch.failed.push(
@@ -233,32 +253,43 @@ pub(crate) async fn update_batch<'a>(
                 failed: batch.failed.len(),
             },
         );
+        if receipts.failed() {
+            break;
+        }
     }
     write_batch_result(&batch, format, with_comment, w);
     ensure_batch_complete(batch.succeeded.len(), batch.failed.len())?;
+    receipts.finish()?;
     done_event(progress, w.err, total);
     Ok(())
 }
 
 async fn apply_connected(
     client: &BugzillaClient,
-    ids: Vec<u64>,
-    params: UpdateBugParams,
+    request: ApplyRequest<'_>,
     ctx: &CommandContext,
     w: &mut Writers<'_>,
 ) -> Result<()> {
     let format = ctx.format();
+    let ApplyRequest {
+        ids,
+        params,
+        receipt_file,
+        ..
+    } = request;
     if !confirm_batch(ids.len(), ctx.assume_yes(), ctx.no_input(), w)? {
         let _ = writeln!(w.err, "Aborted; no changes made.");
         return Ok(());
     }
+    let receipts = ReceiptFile::open(receipt_file, client.base_url(), ids.iter().copied())?;
+    let output = UpdateOutput { format, receipts };
     if ids.len() == 1 {
-        update_single(client, ids[0], &params, format, w).await
+        update_single(client, ids[0], &params, output, w).await
     } else {
         update_batch(
             client,
             ids.into_iter().map(|id| (id, &params)),
-            format,
+            output,
             None,
             w,
         )
@@ -269,6 +300,7 @@ async fn apply_connected(
 pub(crate) struct ApplyRequest<'a> {
     pub ids: Vec<u64>,
     pub params: UpdateBugParams,
+    pub receipt_file: Option<&'a std::path::Path>,
     pub expect_unchanged_since: Option<&'a str>,
 }
 
@@ -319,7 +351,7 @@ pub(crate) async fn apply_checked_connected(
     if let Some(expected) = request.expect_unchanged_since {
         ensure_unchanged_since(client, &request.ids, expected).await?;
     }
-    apply_connected(client, request.ids, request.params, ctx, w).await
+    apply_connected(client, request, ctx, w).await
 }
 
 /// Optimistic-concurrency guard for `--expect-unchanged-since`: refuse the
