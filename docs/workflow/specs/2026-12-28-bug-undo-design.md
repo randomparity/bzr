@@ -30,6 +30,8 @@ escape terminal controls. Keep all tests in sibling files or the functional harn
    value, missing required evidence or server error. Include skipped targets
    and dependency self-conflicts. Explicit XML-RPC mode cannot supply this
    strict REST read. Hybrid uses REST here. Do not mask server failures.
+   Use the existing no-redirect transport for target and proof reads and
+   writes. A redirect on write is uncertain. Never follow it.
 4. Build one UpdateBugParams per bug from the positive list below. Compare
    candidate values exactly with added, then restore removed. Validate extra
    keys using the existing catalogue policy. No untrusted field name is a setter.
@@ -61,7 +63,10 @@ and fail preflight on required lookup errors. Keep interacting changes together.
   an unchanged clock and a uniquely matching active old choice on that product.
 - assigned_to and qa_contact require a unique exact active old login or a
   clearable QA contact. Use explicit values even after resets. Withhold when
-  coupled to component or product changes, or when clearability is unproved.
+  coupled to component or product changes. Clear only the measured isolated
+  empty-to-login QA edit when the field is explicitly visible, still matches
+  the added login, and the catalogue accepts qa_contact. Missing or hidden
+  current evidence cannot authorize a write.
 - Only a standalone single-member cc, keywords or see_also change qualifies.
   Require an explicit list, unambiguous membership and a legal member. Invert
   add/remove, never replace. Verify users for CC, check legal keywords before
