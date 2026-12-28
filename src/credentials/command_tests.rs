@@ -114,8 +114,10 @@ mod unix {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         let start = Instant::now();
-        let error = super::super::collect(&mut child, stdout, start, budget)
+        let collection = super::super::collect(&mut child, stdout, start, budget);
+        let error = tokio::time::timeout(Duration::from_secs(2), collection)
             .await
+            .expect("collection exceeded the test deadline")
             .expect_err("retained stdout must time out");
         assert!(error.contains("timed out"), "{error}");
         assert!(error.contains("exit status: 0"), "{error}");
