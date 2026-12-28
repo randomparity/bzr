@@ -174,7 +174,7 @@ pub enum BzrError {
 
     #[error(
         "mid-air collision on bug {id}: it last changed at {actual}, not {expected} \
-         as expected — someone modified it since. {evidence}. Re-read the bug \
+         as expected. {evidence}. Re-read the bug \
          before deciding whether to retry"
     )]
     MidAirCollision {

@@ -4950,7 +4950,7 @@ async fn receipt_cli_primary_error_stays_on_stderr() {
 const SNAPSHOT: &str = "2026-06-19T10:00:00Z";
 const EDITED: &str = "2026-06-19T11:00:00Z";
 
-async fn mount_collision(mock: &MockServer, malformed: bool) {
+async fn mount_collision(mock: &MockServer, failure: Option<u16>) {
     use serde_json::json;
     Mock::given(method("PUT"))
         .respond_with(ResponseTemplate::new(200))
@@ -4977,7 +4977,7 @@ async fn mount_collision(mock: &MockServer, malformed: bool) {
         {"id":6,"creator":"earlier","creation_time":SNAPSHOT},
         {"id":7,"creator":"writer","creation_time":EDITED,"text":"PRIVATE_SENTINEL"}
     ]});
-    let responses = if malformed {
+    let responses = if failure.is_some() {
         [
             json!({"error":true,"code":102,"message":"denied Bugzilla_api_key=example1234"}),
             json!({"comments":[{"text":"PRIVATE_SENTINEL"}]}),
@@ -4988,7 +4988,7 @@ async fn mount_collision(mock: &MockServer, malformed: bool) {
     for (route, body) in ["history", "comment"].into_iter().zip(responses) {
         Mock::given(path(format!("/rest/bug/42/{route}")))
             .and(query_param("new_since", SNAPSHOT))
-            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .respond_with(ResponseTemplate::new(failure.unwrap_or(200)).set_body_json(body))
             .mount(mock)
             .await;
     }
@@ -5025,6 +5025,7 @@ fn check_collision_output(format: &str, code: i32, malformed: bool, err: &str, s
         }
     }
     if format == "table" {
+        assert!(stdout.is_empty());
         let tokens: &[&str] = if malformed {
             &["unavailable", "denied", "102"]
         } else {
@@ -5072,9 +5073,9 @@ fn check_collision_output(format: &str, code: i32, malformed: bool, err: &str, s
 #[tokio::test]
 async fn collision_evidence_cli_channels_and_refusal() {
     use serde_json::json;
-    for malformed in [false, true] {
+    for failure in [None, Some(200), Some(400)] {
         let (mock, tmp, config) = setup_isolated_env().await;
-        mount_collision(&mock, malformed).await;
+        mount_collision(&mock, failure).await;
         let receipt = tmp.path().join("receipt.jsonl");
         let input = tmp.path().join("input.json");
         let row = json!({"id":42,"summary":"stale","expect_unchanged_since":SNAPSHOT});
@@ -5111,7 +5112,10 @@ async fn collision_evidence_cli_channels_and_refusal() {
                 assert!(!receipt.exists());
                 let err = String::from_utf8(out.stderr).unwrap();
                 let stdout = String::from_utf8(out.stdout).unwrap();
-                check_collision_output(format, code, malformed, &err, &stdout);
+                check_collision_output(format, code, failure.is_some(), &err, &stdout);
+                if failure == Some(400) {
+                    assert!(format!("{err}{stdout}").contains("HTTP 400"));
+                }
             }
         }
     }

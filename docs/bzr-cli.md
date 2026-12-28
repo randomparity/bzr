@@ -1531,7 +1531,8 @@ When a timestamp differs, bzr refuses the update and reads visible field
 history and new comments since the guard time. Flags (even with multiple
 IDs) and one JSON object report the first mismatch on stderr, exit 14.
 With a JSON array, a failed guard prevents all writes. Exit 11 reports
-the batch summary on stderr and individual failures on stdout.
+the batch summary on stderr. Individual failures appear on stdout for
+JSON and NDJSON output, or on stderr for table output.
 
 Read `error.evidence` for exit 14 or `data.failed[].evidence` on collision
 rows for exit 11 (bare `failed[]` in NDJSON). See `bzr schema collision-evidence`.

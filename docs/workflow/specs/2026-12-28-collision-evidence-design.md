@@ -11,8 +11,8 @@ Bugzilla 5.0 and later. Keep the JSON contract additive and escape terminal text
 
 Keep the existing guard as owner. Flags (including multiple IDs) and a JSON
 object stop on the first mismatch, with exit 14. An array checks guarded
-items before writing, reports failures on stdout and exits 11 with the
-usual summary on stderr. Do not change confirmation, dry runs, initial read
+items before writing and exits 11 with the usual summary on stderr.
+Failures go to stdout for JSON and NDJSON, stderr for table output. Do not change confirmation, dry runs, initial read
 errors, receipt handling or matching writes. No automatic merge or retry.
 
 After a mismatch read history and comments independently with the current

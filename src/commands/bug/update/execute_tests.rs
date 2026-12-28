@@ -1354,6 +1354,13 @@ async fn collision_evidence_failure_is_local_to_its_source() {
         ),
         (
             empty.clone(),
+            json!([{"id":1,"creator":"a","creation_time":at},
+                {"id":1,"creator":"b","creation_time":"2026-06-19T09:00:00Z"}]),
+            "empty",
+            "unavailable",
+        ),
+        (
+            empty.clone(),
             json!([{"id":1,"creation_time":at}]),
             "empty",
             "unavailable",
@@ -1405,4 +1412,16 @@ async fn collision_evidence_malformed_token_is_not_a_date_filter() {
     assert_eq!(err.exit_code(), 14);
     assert!(err.to_string().contains("unavailable"));
     assert_eq!(mock.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn collision_evidence_earlier_actual_does_not_imply_an_intervening_edit() {
+    let mock = wiremock::MockServer::start().await;
+    mock_get_bug_lct(&mock, 42, "2026-06-19T11:00:00Z").await;
+    let client = crate::client::test_helpers::test_client(&mock.uri());
+    let err = super::ensure_unchanged_since(&client, &[42], "2026-06-19T12:00:00Z")
+        .await
+        .unwrap_err();
+    assert_eq!(err.exit_code(), 14);
+    assert!(!err.to_string().contains("someone modified it since"));
 }

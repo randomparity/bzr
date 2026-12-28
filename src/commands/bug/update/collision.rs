@@ -1,5 +1,7 @@
 //! Explain a refused update. Read failures cannot override the guard decision.
 
+use std::collections::HashSet;
+
 use crate::bugzilla_auth::redact_api_key;
 use crate::client::BugzillaClient;
 use crate::error::collision::{CollisionEvidence, Evidence, FieldEdit, NewComment};
@@ -47,6 +49,9 @@ fn evidence<T>(result: Result<Vec<T>>) -> Evidence<T> {
                 BzrError::Deserialize(_) | BzrError::XmlRpc(_) => {
                     "malformed server response".into()
                 }
+                BzrError::HttpStatus { status, body } if body.contains(['{', '[', '<']) => {
+                    format!("HTTP {status} (response body omitted)")
+                }
                 _ => error.to_string(),
             };
             Evidence::Unavailable { reason }
@@ -86,8 +91,9 @@ fn field_edits(rows: Vec<HistoryEntry>, since: &str) -> Result<Vec<FieldEdit>> {
 
 fn new_comments(rows: Vec<Comment>, id: u64, since: &str) -> Result<Vec<NewComment>> {
     let mut entries = Vec::new();
+    let mut seen = HashSet::new();
     for row in rows {
-        if row.bug_id != Some(id) || row.id == 0 {
+        if row.bug_id != Some(id) || row.id == 0 || !seen.insert(row.id) {
             return Err(BzrError::DataIntegrity(format!(
                 "invalid comment identity for bug {id}"
             )));
