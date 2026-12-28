@@ -22,29 +22,12 @@ before attributing changes. Invalid evidence boundaries yield unavailable
 evidence, without changing how the original guard compares timestamps.
 Use REST for history in REST and Hybrid modes. XML-RPC-only history is
 unsupported. Use existing comment transport selection (ADR 0059).
-Require one matching history row. Reject malformed XML-RPC parent IDs before
-backfill and conflicting comment IDs before reporting. Classify malformed XML-RPC comment
-responses, including missing members or IDs, as deserialization failures
-ineligible for Hybrid transport fallback.
-
-## Evidence readers
-
-The collision path accepts named REST objects for the envelope, bug, history
-event, field change, keyed comment container and each comment in either
-envelope. Positional arrays in place of objects and duplicate member names
-are malformed. Require matching bug identities and unique nonzero comment
-IDs. The parent may be omitted. A supplied parent must be a matching
-integer, including in a flat REST thread. Reject null. Validate normalized
-UTC timestamps with the same calendar and month-end leap-second rules as
-published date-time values. Leave the guard comparison unchanged.
-
-For XML-RPC collision comments, check the complete envelope and unique names
-while allowing the ordinary reader's empty `<array/>`, `<array></array>`
-and data-wrapped arrays. Missing comments stay unavailable. Preserve
-transport selection and other operations' parsing rules. Omit raw evidence
-response previews from verbose logs. Budget expanded in-memory records by
-source against the existing 64 MiB response bound before copying authors.
-Invalid or oversized evidence leaves the other source usable.
+Use the dedicated collision_history and collision_comments readers from
+#1587 (ADR 0291). Enable their production paths only. They own record
+identity, completeness, UTC validation, visibility and response privacy.
+They distinguish malformed comments from explicit empty arrays.
+Keep the per-source 64 MiB projection budget before copying authors.
+Preserve #1585's skip of unconfirmed comment tagging and its diagnostics.
 
 ## Success
 
@@ -54,6 +37,7 @@ Invalid or oversized evidence leaves the other source usable.
 - `fields` and `comments` each report `status` of `available` with nonempty
   `entries`, `empty` for no visible later records, or `unavailable` with
   `reason` preserving the redacted error or explaining the missing evidence.
+  Keep the HTTP failure status on the affected source.
   A malformed source affects only that source. Reject missing author, time,
   field, empty change sets and invalid identities. Preserve missing removed
   or added values as null and label them unknown in human output.
