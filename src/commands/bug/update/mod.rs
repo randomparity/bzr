@@ -4,6 +4,7 @@ use crate::error::Result;
 use crate::output::writers::Writers;
 
 mod collision;
+pub(super) use collision::collect as collect_collision;
 mod draft;
 mod execute;
 mod output;

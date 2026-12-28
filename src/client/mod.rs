@@ -7,6 +7,7 @@ pub(crate) use auth::{
 mod request;
 mod resources;
 mod response;
+pub(crate) use response::strict_json;
 mod transport;
 mod version;
 pub(crate) use version::parse_major_minor;

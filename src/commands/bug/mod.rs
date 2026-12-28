@@ -25,6 +25,7 @@ mod possible_duplicates;
 mod requests;
 mod search;
 mod tag;
+mod undo;
 mod update;
 mod update_json;
 mod verbs;
@@ -62,6 +63,7 @@ pub(crate) fn capabilities(action: &BugAction) -> CommandCapabilities {
         BugAction::Requests(_) => CommandCapabilities::authenticated("bug requests"),
         BugAction::Create(_) => CommandCapabilities::BUG_CREATE,
         BugAction::Clone(_) => CommandCapabilities::BUG_CLONE,
+        BugAction::Undo { .. } => CommandCapabilities::BUG_UNDO,
         BugAction::Update(_) => CommandCapabilities::BUG_UPDATE,
         BugAction::Tag(_) => CommandCapabilities::BUG_TAG,
         BugAction::ExternalBug(_) => CommandCapabilities::BUG_EXTERNAL_BUG,
@@ -141,6 +143,7 @@ pub(crate) async fn execute(
         BugAction::Links(args) => links::handle(args, ctx, w).await,
         BugAction::Create(args) => create::handle(args, ctx, w).await,
         BugAction::Clone(args) => clone::handle(args, ctx, w).await,
+        BugAction::Undo { path } => undo::handle(path, ctx, w).await,
         BugAction::Update(args) => update::handle(args, ctx, w).await,
         BugAction::Tag(args) => tag::handle(args, ctx, w).await,
         BugAction::ExternalBug(args) => external_bug::handle(args, ctx, w).await,

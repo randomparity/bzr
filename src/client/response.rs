@@ -3,6 +3,7 @@
 //! body previews for diagnostics.
 
 mod update;
+pub(crate) use update::strict_json;
 
 use serde::{Deserialize, Deserializer};
 
@@ -18,6 +19,12 @@ pub(super) enum ErrorPreview {
     Standard,
     BugUpdate,
     Collision,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Evidence {
+    Collision,
+    Undo,
 }
 
 #[derive(Deserialize)]
@@ -400,7 +407,21 @@ impl BugzillaClient {
         path: &str,
         since: &str,
     ) -> Result<serde_json::Value> {
-        let request = self.apply_auth(self.http.get(self.url(path)).query(&[("new_since", since)]));
+        self.evidence_json(path, &[("new_since", since)], Evidence::Collision)
+            .await
+    }
+
+    pub(super) async fn evidence_json(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        purpose: Evidence,
+    ) -> Result<serde_json::Value> {
+        let context = match purpose {
+            Evidence::Collision => "collision evidence",
+            Evidence::Undo => "undo evidence",
+        };
+        let request = self.apply_auth(self.http.get(self.url(path)).query(query));
         let response = self
             .send_with_retries(
                 request,
@@ -409,8 +430,12 @@ impl BugzillaClient {
                 ErrorPreview::Collision,
             )
             .await?;
-        if response.status() == reqwest::StatusCode::PARTIAL_CONTENT {
-            return Err(BzrError::Deserialize("partial collision response".into())
+        if response.status() == reqwest::StatusCode::PARTIAL_CONTENT
+            || (purpose == Evidence::Undo
+                && response.status().is_success()
+                && response.status() != reqwest::StatusCode::OK)
+        {
+            return Err(BzrError::Deserialize(format!("partial {context} response"))
                 .with_http_response(response.status().as_u16(), None, None));
         }
         if !response.status().is_success() {
@@ -422,17 +447,19 @@ impl BugzillaClient {
         let url = Self::diagnostic_url(&response);
         let body = crate::http::read_body_bytes_within(
             response,
-            "collision evidence",
+            context,
             crate::http::MAX_RESPONSE_BODY_BYTES,
         )
         .await?;
-        let value = update::collision_json(&body)
-            .map_err(|_| BzrError::Deserialize("malformed collision evidence".into()))?;
+        let value = strict_json(&body)
+            .map_err(|_| BzrError::Deserialize(format!("malformed {context}")))?;
         if value.get("error").is_some_and(|flag| !flag.is_boolean()) {
             return Err(BzrError::Deserialize("invalid Bugzilla error flag".into()));
         }
-        let has_data = value.as_object().is_some_and(Self::has_data_fields);
-        Self::check_bugzilla_200_error(&value, url.as_str(), has_data)?;
+        // Mixed envelopes can inform a collision report but cannot authorize a write.
+        let usable_data =
+            purpose == Evidence::Collision && value.as_object().is_some_and(Self::has_data_fields);
+        Self::check_bugzilla_200_error(&value, url.as_str(), usable_data)?;
         Ok(value)
     }
 

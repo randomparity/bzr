@@ -442,6 +442,22 @@ pub(crate) enum BugAction {
     /// Update one or more bugs with the same set of changes.
     #[command(long_about = update::LONG_ABOUT)]
     Update(UpdateArgs),
+    /// Restore verified fields from a trusted update receipt.
+    ///
+    /// Use the complete file saved by --receipt-file and select the same REST
+    /// server. Check the proposed fields and omissions with --dry-run first.
+    /// Both modes read every target online. A stale bug blocks the entire file.
+    ///
+    /// A correction leaves history, comments and sent mail in place and may
+    /// send new mail. Exit 11 reports a refused preflight or a stopped batch.
+    /// Earlier changes can stand. Inspect history before taking further action.
+    ///
+    ///   bzr bug undo private/triage.jsonl --dry-run --json
+    #[command(verbatim_doc_comment)]
+    Undo {
+        /// Complete JSON Lines file produced by --receipt-file.
+        path: std::path::PathBuf,
+    },
     /// Add or remove personal tags on a bug (XML-RPC servers only).
     #[command(long_about = tag::LONG_ABOUT)]
     Tag(TagArgs),

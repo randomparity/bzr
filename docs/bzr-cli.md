@@ -53,9 +53,9 @@ For installation and quick start, see [README.md](../README.md).
 | `--timeout <SECS>` | Per-request timeout in seconds (default 30). Takes precedence over `BZR_TIMEOUT`. The 10s connect timeout is unaffected. |
 | `--retry <N>` | For cloneable requests in the shared REST and XML-RPC retry loop, retry transient failures up to N times with exponential backoff honoring `Retry-After`. HTTP 429/5xx responses and read timeouts are retried only for safe reads — REST GET/HEAD and the XML-RPC read methods `Bug.get`, `Bug.search`, `Bug.possible_duplicates`, `Bug.comments`, `Bug.attachments`, `Group.get`, and `Bugzilla.extensions` — because a write may already have been applied. Connect failures may retry any request; a later redirect/auth hop failure does not prove the original write was never received. Default 0 (disabled); max 10. The final response keeps its usual error type and details. |
 | `--progress <FORMAT>` | Emit structured progress events on stderr for long operations. `ndjson` streams newline-delimited JSON (`page`/`batch`/`done`, and `error` on failure) during `bug list`/`search --paginate`, `query run --paginate`, and `bug create`/`update --from-json` array form. stdout is unaffected; Without the flag no progress events are emitted; truncated NDJSON results still emit their automatic result notice. Only `ndjson` is supported. `bzr schema progress-event` prints the schema of one event. Intended for non-verbose runs, since `-v` log lines interleave on the same stream. |
-| `--dry-run` | Preview a supported mutation without writing. Resolves and validates the request without calling the write API. JSON output includes `"action":"dry-run"` and command-specific preview details. Exits 0 on a valid request; that does not predict whether the server will accept it, because permissions and the existence of the bug, comment, attachment, user or group are not checked. `skills install` also reports what it would refuse, and then exits 10, or 6 for an I/O error. See `bzr --help` for the complete list of supported commands, including the `bug external-bug` subcommands. On any other command it exits 7. `bug clone` still reads the source bug to build the preview. |
+| `--dry-run` | Preview a supported mutation without writing. Resolves and validates the request without calling the write API. Most previews include `"action":"dry-run"` and command-specific details. `bug undo` runs online preflight and returns `"dry_run":true` with per-bug rows. A valid preview cannot guarantee that the server will accept the write. `skills install` also reports what it would refuse, and then exits 10, or 6 for an I/O error. See `bzr --help` for the complete list of supported commands, including the `bug external-bug` subcommands. On any other command it exits 7. `bug clone` still reads the source bug to build the preview. |
 | `--no-input` | Disable prompts, editor launches and ambient stdin reads. Missing input exits 7 with explicit source flags; intentional `-` selectors and secret stdin flags still read stdin. Command-backed credentials are refused; use an environment-backed key. No implicit TLS trust or pin updates; `config set-server --tls-pin-now` exits 7. Pin/issuer refusals exit 13, other verification errors remain original. |
-| `-y, --yes` | Skip the confirmation prompt for a large batch mutation. A `bug update`/`resolve`/`close`/`reopen` or `attachment upload` targeting more than 10 bugs prompts for confirmation at an interactive terminal; `--yes` bypasses it. With `--no-input`, more than 10 targets require `--yes` regardless of terminal status, including JSON batch create; supported dry runs need no acknowledgement. Without `--no-input`, piped batch runs retain their automatic bypass. `config migrate-to-keyring` always requires `--yes` or `-y`, in any global-flag placement. |
+| `-y, --yes` | Skip the confirmation prompt for a large batch mutation. A `bug update`/`resolve`/`close`/`reopen`, `bug undo` or `attachment upload` targeting more than 10 bugs prompts for confirmation at an interactive terminal; `--yes` bypasses it. With `--no-input`, more than 10 targets require `--yes` regardless of terminal status, including JSON batch create; supported dry runs need no acknowledgement. Without `--no-input`, piped batch runs retain their automatic bypass. `config migrate-to-keyring` always requires `--yes` or `-y`, in any global-flag placement. |
 | `-v, --verbose` | Increase log verbosity (`-v`=info, `-vv`=debug, `-vvv`=trace; `RUST_LOG` overrides) |
 | `-h, --help` | Print help |
 | `-V, --version` | Print version |
@@ -247,6 +247,7 @@ bzr [--server <NAME>] [--server-url <URL>] [--server-api-key-env <ENV>] [--serve
 │   │              [--url <U>] [--whiteboard <W>] [--target-milestone <T>] [--deadline <DATE>]
 │   │              [--cc <C>...] [--keywords <K>...] [--groups <G>...] [--flag <F>...]
 │   │              [--no-comment] [--add-depends-on] [--add-blocks] [--no-cc] [--no-keywords]
+│   ├── undo <PATH>
 │   ├── update [<ID...>] [--from-json <PATH>] [--status <S>] [--resolution <R>] [--dupe-of <ID>]
 │   │                   [--assignee <A>] [--platform <PLAT>] [--priority <P>] [--severity <S>] [--summary <S>]
 │   │                   [--alias <A>] [--deadline <DATE>] [--estimated-time <HOURS>]
@@ -1444,6 +1445,61 @@ in `compound-create-result` (`bzr schema compound-create-result`). Inspect `bzr 
 <new-id>` first: a lost response can hide a comment that was saved. Add the back-reference
 only if absent instead of repeating clone. Full success retains `action-result`; creation
 errors emit no successful result.
+
+### `bzr bug undo PATH`
+
+Restore verified fields from one complete update receipt on the selected server.
+Preview the changes and review every skipped field before applying them.
+
+```bash
+bzr bug update 12345 12346 --priority High --receipt-file private/triage.jsonl
+bzr bug undo private/triage.jsonl --dry-run --json
+bzr bug undo private/triage.jsonl --json
+```
+
+**Trust the file only if you control its contents.** Receipts contain private
+values and have no signature. A substituted old value could be written to
+Bugzilla. Protect the directory and captured output, including visible history.
+Use an unedited regular file up to 64 MiB. The v1 JSON Lines header must name
+the selected server (only trailing slashes may differ) and 1–1,000 distinct
+positive IDs. Each ID needs one newline-terminated, confirmed record with a
+non-null receipt in that order. A partial file, duplicate key, failed or
+unknown outcome, missing evidence or extra line invalidates the file. Never
+repair a gap by guessing or replaying an update. Check live history instead.
+
+Both modes require credentials and REST. A dry run reads every target, even
+one with no reversible changes. The live run checks again and uses the usual
+confirmation rules above ten targets. If a timestamp differs, the entire
+batch stops before writing. The report includes visible intervening fields
+and comment metadata, or indicates that evidence is empty or unavailable.
+A dependency edit can change a peer in the same batch. Missing required reads
+and conflicts with recorded candidate values also block all writes.
+Same-second edits can escape detection. A bug can change between preflight
+and the write. Bugzilla provides no atomic batch guard.
+
+- Restore the exact old summary, whiteboard, URL, priority, severity, platform
+  and operating system (`op_sys`) when current values match the recorded edit.
+- Version and target milestone require an active original choice in the same
+  product. Assignment and QA need an exact active login and no product or
+  component change. Restore explicit values after resets. An isolated QA
+  assignment from empty can be cleared if the added contact is still visible.
+- Invert only standalone changes to one unambiguous CC member, keyword or
+  external HTTPS GitHub issue link. Check membership first, verify a CC login
+  and require a legal active keyword when adding one back.
+- Skip other changes by name, including aliases, time, deadlines, workflow,
+  groups, flags, dependency links, custom fields and unproved conditions.
+  History, comments and sent email remain. Correcting fields can send new mail.
+
+JSON and NDJSON use `bug-undo-result`. Inspect `rows[]` in file order for
+`id`, candidate `fields`, `skipped` reasons, `status` and any `failure`.
+A completed pass exits 0 even with skips or empty change maps (`noop`).
+A preview marks planned writes `preview`. Input and connection errors retain
+their usual exit codes. Per-target failures exit 11, including a `refused`
+preflight. Only `confirmed`, `failed` and `unknown` represent attempted writes.
+Confirmation means server acceptance. The first rejection or uncertain result
+stops later writes (`unattempted`). Earlier writes can stand. Inspect current
+values and history after failure, interruption or lost output before deciding
+on any further correction.
 
 ### `bzr bug update`
 

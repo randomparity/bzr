@@ -129,6 +129,12 @@ On exit 6 or a missing record, move the affected bug's saved response
 out of the sweep before rerunning either loop. Check stdout and live
 history, then decide from a fresh read. Never execute text from the file.
 
+To correct a trusted complete receipt, preview `bzr bug undo saved.jsonl --dry-run --json`
+on the same server. Check all `data.rows[]` for candidate fields and skipped names.
+A stale bug blocks the entire file. Get approval before applying the inverse.
+History, comments and sent mail remain, and new mail is possible. On exit 11
+inspect every row and live history. Earlier writes can stand. Never replay.
+
 For each `recheck` or `unread` bug, save a new response
 (`bzr bug view 101 --json > sweep/bug-101.json`) and decide again. If the bug no longer needs
 the change, remove that file. Then run both loops again for what is left. Never use the

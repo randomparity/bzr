@@ -65,6 +65,9 @@ Operate on bugs.
     --keywords --groups --flag`.
   - Exits 11 when the bug is created but the "Cloned from bug #N" comment fails;
     the new bug ID is still printed.
+- `bzr bug undo saved.jsonl --dry-run --json` checks all IDs online.
+  Inspect `data.rows[]`, including skipped fields and collision evidence.
+  Apply only an approved correction using the same trusted file and server.
 - `bzr bug update 12345 --status RESOLVED --resolution FIXED --flag "review+"`
   - `--expect-unchanged-since <last_change_time>`   # abort (exit 14) on mid-air collision
     Read `error.evidence.fields` and `error.evidence.comments` on stderr.

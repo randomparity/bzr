@@ -13,7 +13,7 @@ impl<'de> Deserialize<'de> for UpdateJson {
     }
 }
 
-pub(super) fn collision_json(body: &[u8]) -> serde_json::Result<Value> {
+pub(crate) fn strict_json(body: &[u8]) -> serde_json::Result<Value> {
     let mut decoder = serde_json::Deserializer::from_slice(body);
     let value = UpdateVisitor::Collision.deserialize(&mut decoder)?;
     decoder.end()?;
@@ -55,9 +55,7 @@ impl<'de> Visitor<'de> for UpdateVisitor {
         let mut object = Map::new();
         while let Some(key) = map.next_key::<String>()? {
             if matches!(self, Self::Collision) && object.contains_key(&key) {
-                return Err(serde::de::Error::custom(
-                    "duplicate collision response member",
-                ));
+                return Err(serde::de::Error::custom("duplicate evidence member"));
             }
             let value = if matches!(self, Self::Envelope) && key != "bugs" {
                 // Preserve ordinary Value decoding for all server metadata.

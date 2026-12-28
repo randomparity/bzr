@@ -1,6 +1,6 @@
 ---
 name: bzr-dry-run-confirm
-description: Use when mutating Bugzilla data with bzr — preview every write with global --dry-run, verify the JSON payload with jq, then re-run without the flag to commit. Covers bug create/update/clone/resolve/close/reopen/dup, product/user/group create+update, component create and RHBZ-only update, bug tag, comment add/tag, attachment upload/update, group membership, skills install, batch previews via --from-json, exit-code triage, and --yes batch-confirm semantics.
+description: Use when mutating Bugzilla data with bzr — preview every write with global --dry-run, verify the JSON payload with jq, then re-run without the flag to commit. Covers bug create/update/undo/clone/resolve/close/reopen/dup, product/user/group create+update, component create and RHBZ-only update, bug tag, comment add/tag, attachment upload/update, group membership, skills install, batch previews via --from-json, exit-code triage, and --yes batch-confirm semantics.
 ---
 
 # Dry-run, verify, then commit
@@ -58,10 +58,8 @@ I/O error. Read `unverified` too: it lists what only the real run can show.
 With `--output ndjson` the record is bare — read `.action`/`.changes` directly, no
 `.data`.
 
-**A preview does not predict server-side refusals.** Exit 0 means the input is
-valid, not that the write will succeed: a missing bug, comment, attachment, user or
-group, a tag, flag or file size the server rejects and a missing permission all surface only on
-the real run.
+**A preview cannot guarantee acceptance.** Missing permissions, unavailable
+targets and invalid flags can still lead to refusal on the real run.
 
 `comment add --dry-run` reads its body the way the real command does. Prefer
 `--body-file PATH`, which both runs can read; piped stdin is consumed by the
@@ -148,6 +146,13 @@ in a private directory for the real run. A file error can occur after an
 update lands. Check the version 1 header's server and IDs, then compare
 complete lines in order. Stop at any gap and check live history.
 
+For a trusted complete receipt, run `bzr bug undo saved.jsonl --dry-run --json`
+on the same server. This checks all targets online. Require `data.dry_run`
+and inspect each `data.rows[]` entry for fields and skipped names. Get
+approval before applying. History, comments and sent mail remain. New mail
+is possible. Exit 11 can indicate stale preflight or a stopped batch. Inspect
+the rows and live history before any further action. Never replay a receipt.
+
 Exit 7 also fires when `--dry-run` is used on an unsupported command (for
 example `template save`) — the tool refuses to silently ignore
 a requested preview. Surface the offending field before retrying:
@@ -171,7 +176,7 @@ a TTY and non-TTY runs retain their ordinary bypass. Two rules still matter:
 
 - **≤ 10 bugs:** no prompt exists even interactively — the dry-run round-trip
   above is the entire safety net. Use it.
-- **> 10 bugs** in one `bug update`/`resolve`/`close`/`reopen` or
+- **> 10 bugs** in one `bug update`/`undo`/`resolve`/`close`/`reopen` or
   `attachment upload` invocation:
   interactive sessions prompt ("About to modify N bugs"); `-y`/`--yes`
   bypasses that prompt. Under `--no-input`, pass `--yes` for the live mutation
@@ -181,7 +186,7 @@ a TTY and non-TTY runs retain their ordinary bypass. Two rules still matter:
 
 ## Mutation surface
 
-Supported by `--dry-run`: `bug create`, `bug update`, `bug clone`,
+Supported by `--dry-run`: `bug create`, `bug update`, `bug undo`, `bug clone`,
 `bug resolve`, `bug close`, `bug reopen`, `bug dup`, `bug tag`,
 `bug external-bug`, `comment add`, `comment tag`, `attachment upload`,
 `attachment update`, `group add-user`,

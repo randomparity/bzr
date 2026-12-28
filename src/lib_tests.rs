@@ -495,6 +495,7 @@ fn dry_run_inventory_matches_dispatch_help_and_refusal() {
     let fixtures = [
         "bug create",
         "bug update 1",
+        "bug undo saved.jsonl",
         "bug clone 1",
         "bug resolve 1",
         "bug close 1",
