@@ -321,10 +321,32 @@ fn credential_command_fixture_waits_for_a_complete_descendant_pid() {
 #[cfg(unix)]
 #[tokio::test]
 async fn credential_command_deadline_terminates_attached_descendants_after_direct_exit() {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
     let fixture = LifetimeFixture::new();
-    let error = super::run(
-        &fixture.argv("& exit 0"),
-        std::time::Duration::from_millis(300),
+    let argv = fixture.argv("& exit 0");
+    let (program, args) = argv.split_first().expect("fixture command");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut child =
+        super::RunningChild::spawn(Command::new(program).args(args).stdout(Stdio::piped()))
+            .expect("spawn helper with attached descendant");
+    let stdout = child.child.stdout.take().expect("capture stdout");
+    loop {
+        assert!(
+            Instant::now() < deadline,
+            "fixture did not reach direct exit"
+        );
+        if fixture.ready(true) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let error = super::collect(
+        &mut child,
+        stdout,
+        Instant::now(),
+        Duration::from_millis(300),
     )
     .await
     .expect_err("retained stdout must time out");
