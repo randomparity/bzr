@@ -17,7 +17,6 @@ use crate::types::deserialization::JsonObject;
 pub(super) enum ErrorPreview {
     Standard,
     BugUpdate,
-    #[cfg(test)]
     Collision,
 }
 
@@ -396,7 +395,6 @@ impl BugzillaClient {
         Ok(page.bugs.into_iter().map(|row| row.0).collect())
     }
 
-    #[cfg(test)]
     pub(super) async fn collision_json(
         &self,
         path: &str,
@@ -645,7 +643,6 @@ impl BugzillaClient {
         preview: ErrorPreview,
     ) -> BzrError {
         let envelope = match preview {
-            #[cfg(test)]
             ErrorPreview::Collision => {
                 serde_json::from_str::<JsonObject<ErrorResponse>>(body).map(|error| error.0)
             }
@@ -656,7 +653,6 @@ impl BugzillaClient {
         // Even a refused update can include private changes. Keep the typed error
         // and plain text diagnostics, but never preview a possible receipt object.
         let body = match preview {
-            #[cfg(test)]
             ErrorPreview::Collision => "<response omitted>",
             ErrorPreview::BugUpdate if body.contains('{') => "<bug update response omitted>",
             _ => body,

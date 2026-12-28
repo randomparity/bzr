@@ -31,6 +31,7 @@
       "items": {
         "type": "object",
         "properties": {
+          "evidence": {"$ref": "collision-evidence.json"},
           "error_type": {
             "type": "string",
             "description": "Original typed error classification, when available. Paired with exit_code; not replay permission."

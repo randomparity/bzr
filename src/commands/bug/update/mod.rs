@@ -3,6 +3,7 @@ use crate::commands::runtime::invocation::CommandContext;
 use crate::error::Result;
 use crate::output::writers::Writers;
 
+mod collision;
 mod draft;
 mod execute;
 mod output;

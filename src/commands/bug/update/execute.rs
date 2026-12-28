@@ -393,6 +393,7 @@ pub(crate) async fn ensure_unchanged_since(
         })?;
         if actual_key != expected_key {
             return Err(crate::error::BzrError::MidAirCollision {
+                evidence: super::collision::collect(client, id, expected).await,
                 id,
                 expected: expected.to_string(),
                 actual,

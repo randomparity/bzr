@@ -1,15 +1,14 @@
 # bzr --json + jq recipes
 
 All read paths support `--json`. Output is wrapped in a versioned envelope —
-`{"schema_version": "4.0.25", "data": <payload>}` — so read fields under `.data`.
+`{"schema_version": "4.0.26", "data": <payload>}` — so read fields under `.data`.
 Pipe to `jq`. (`--output ndjson` records stay bare; see below.)
 
 **Pipeline trap:** every recipe below is `bzr ... | jq ...`. `$?` after a
 pipeline is the *last* command's exit status — jq's, not bzr's — so a bzr
 failure (auth, network, a missing bug) can be swallowed while jq happily
 parses an empty or error stream. Capture bzr's stdout, check bzr's own exit
-code, then parse — the same pattern `bzr-triage-bug` uses for stderr
-(`2>err.json`):
+code, then parse the captured output.
 
 ```
 out=$(bzr bug view 12345 --json) status=$?

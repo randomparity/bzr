@@ -1359,3 +1359,65 @@ async fn receipt_file_single_keeps_server_and_tag_errors_primary() {
         }
     }
 }
+
+#[tokio::test]
+async fn collision_evidence_malformed_token_is_not_a_date_filter() {
+    for token in ["2026-06-19T11::00:00Z", "2026-06-30T12:00:60Z"] {
+        let mock = wiremock::MockServer::start().await;
+        mock_get_bug_lct(&mock, 42, "2026-06-19T12:00:00Z").await;
+        let client = crate::client::test_helpers::test_client(&mock.uri());
+        let err = super::ensure_unchanged_since(&client, &[42], token)
+            .await
+            .unwrap_err();
+        assert_eq!(err.exit_code(), 14);
+        assert!(err.to_string().contains("unavailable"));
+        assert_eq!(mock.received_requests().await.unwrap().len(), 1, "{token}");
+    }
+}
+
+#[tokio::test]
+async fn collision_evidence_earlier_actual_does_not_imply_an_intervening_edit() {
+    let mock = wiremock::MockServer::start().await;
+    mock_get_bug_lct(&mock, 42, "2026-06-19T11:00:00Z").await;
+    let client = crate::client::test_helpers::test_client(&mock.uri());
+    let err = super::ensure_unchanged_since(&client, &[42], "2026-06-19T12:00:00Z")
+        .await
+        .unwrap_err();
+    assert_eq!(err.exit_code(), 14);
+    assert!(!err.to_string().contains("someone modified it since"));
+}
+
+#[tokio::test]
+async fn collision_evidence_expansion_limit_preserves_empty_comments() {
+    let mock = wiremock::MockServer::start().await;
+    mock_get_bug_lct(&mock, 42, "2026-06-19T12:00:00Z").await;
+    let history = serde_json::json!({"bugs":[{"id":42,"history":[{
+        "when":"2026-06-19T11:00:00Z","who":"a".repeat(65536),
+        "changes":vec![serde_json::json!({"field_name":"summary"});1025]
+    }]}]});
+    for (route, body) in [
+        ("history", history),
+        ("comment", serde_json::json!({"comments":[]})),
+    ] {
+        Mock::given(path(format!("/rest/bug/42/{route}")))
+            .and(wiremock::matchers::query_param(
+                "new_since",
+                "2026-06-19T10:00:00Z",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .expect(1)
+            .mount(&mock)
+            .await;
+    }
+    let client = crate::client::test_helpers::test_client(&mock.uri());
+    let err = super::ensure_unchanged_since(&client, &[42], "20260619T10:00:00")
+        .await
+        .unwrap_err();
+    assert_eq!(err.exit_code(), 14);
+    assert!(err.to_string().contains("limit"));
+    let detail = err.structured_detail();
+    let evidence = detail.get("evidence").unwrap();
+    assert_eq!(evidence["fields"]["status"], "unavailable");
+    assert_eq!(evidence["comments"]["status"], "empty");
+    assert_eq!(received_put_count(&mock).await, 0);
+}

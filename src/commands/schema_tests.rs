@@ -1259,7 +1259,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.25");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.26");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -2315,7 +2315,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.25","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.26","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2339,7 +2339,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.25","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.26","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -3157,7 +3157,7 @@ fn possible_duplicates_schema_requires_candidate_fields() {
         partial.as_object_mut().unwrap().remove(key);
         assert!(!schema_accepts(name, &partial));
     }
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.25");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.26");
 }
 
 #[test]
@@ -3318,4 +3318,45 @@ fn receipt_file_header_requires_server_version_and_distinct_ids() {
         data[key] = invalid;
         assert!(!schema_accepts(schema, &data), "accepted {data}");
     }
+}
+
+#[test]
+fn collision_evidence_schema_covers_single_errors_and_batch_rows() {
+    let evidence = json!({
+        "fields":{"status":"available", "entries":[{
+            "when":"2026-06-01T10:01:00Z","who":"a","field":"summary","removed":null,"added":"x"
+        }]},
+        "comments":{"status":"available","entries":[{
+            "when":"2026-06-01T10:02:00Z","who":"b","id":7
+        }]}
+    });
+    let accepts_both = |v: &Value| {
+        let single =
+            json!({"error":{"type":"collision","message":"stale","exit_code":14,"evidence":v}});
+        let batch = json!({"resource":"bug","action":"updated","succeeded":[],
+            "failed":[{"id":1,"error":"stale","error_type":"collision","exit_code":14,"evidence":v}]});
+        (
+            schema_accepts("error", &single),
+            schema_accepts("batch-result", &batch),
+        )
+    };
+    assert_eq!(accepts_both(&evidence), (true, true));
+    assert_eq!(
+        accepts_both(&json!({"fields":{"status":"empty"},
+        "comments":{"status":"unavailable","reason":"missing"}})),
+        (true, true)
+    );
+    for bad in [
+        json!({}),
+        json!({"status":"available","entries":[]}),
+        json!({"status":"unavailable"}),
+        json!({"status":"empty","entries":[]}),
+        evidence["fields"].clone(),
+    ] {
+        assert_eq!(
+            accepts_both(&json!({"fields":evidence["fields"], "comments":bad})),
+            (false, false)
+        );
+    }
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.26");
 }

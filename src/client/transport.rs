@@ -268,7 +268,6 @@ impl BugzillaClient {
             }
         };
         let code = match preview {
-            #[cfg(test)]
             ErrorPreview::Collision => Self::initial_bugzilla_error_code(&body),
             ErrorPreview::Standard | ErrorPreview::BugUpdate => Self::bugzilla_error_code(&body),
         };

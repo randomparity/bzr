@@ -32,7 +32,6 @@ impl XmlRpcClient {
         Ok(rpc_params)
     }
 
-    #[cfg(test)]
     pub(crate) async fn collision_comments(&self, id: u64, since: &str) -> Result<Vec<Comment>> {
         let params = Self::comment_params(id, Some(since))?;
         let response = self.send_call("Bug.comments", params, false).await?;
@@ -89,7 +88,6 @@ fn extract_comments(response: &Value, bug_id: u64) -> Result<Vec<Comment>> {
         .collect()
 }
 
-#[cfg(test)]
 fn collision_rows(response: &Value, id: u64) -> Result<Vec<Comment>> {
     if response
         .as_struct()

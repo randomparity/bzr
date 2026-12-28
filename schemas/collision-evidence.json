@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/collision-evidence.json",
+  "title": "CollisionEvidence",
+  "description": "Visible activity strictly after the guard token. Empty does not rule out hidden or unrecorded changes.",
+  "type": "object",
+  "required": ["fields", "comments"],
+  "additionalProperties": false,
+  "properties": {
+    "fields": {
+      "oneOf": [
+        {"$ref": "#/$defs/empty"},
+        {"$ref": "#/$defs/unavailable"},
+        {
+          "type": "object",
+          "required": ["status", "entries"],
+          "additionalProperties": false,
+          "properties": {
+            "status": {"const": "available"},
+            "entries": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/change"}}
+          }
+        }
+      ]
+    },
+    "comments": {
+      "oneOf": [
+        {"$ref": "#/$defs/empty"},
+        {"$ref": "#/$defs/unavailable"},
+        {
+          "type": "object",
+          "required": ["status", "entries"],
+          "additionalProperties": false,
+          "properties": {
+            "status": {"const": "available"},
+            "entries": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/comment"}}
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "empty": {
+      "type": "object",
+      "required": ["status"],
+      "additionalProperties": false,
+      "properties": {"status": {"const": "empty"}}
+    },
+    "unavailable": {
+      "type": "object",
+      "required": ["status", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"const": "unavailable"},
+        "reason": {"type": "string", "minLength": 1}
+      }
+    },
+    "change": {
+      "type": "object",
+      "required": ["who", "when", "field", "removed", "added"],
+      "additionalProperties": false,
+      "properties": {
+        "who": {"type": "string", "minLength": 1},
+        "when": {"type": "string", "format": "date-time"},
+        "field": {"type": "string", "minLength": 1},
+        "removed": {"type": ["string", "null"]},
+        "added": {"type": ["string", "null"]}
+      }
+    },
+    "comment": {
+      "type": "object",
+      "required": ["who", "when", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "who": {"type": "string", "minLength": 1},
+        "when": {"type": "string", "format": "date-time"},
+        "id": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

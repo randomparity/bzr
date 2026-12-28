@@ -13,7 +13,6 @@ impl<'de> Deserialize<'de> for UpdateJson {
     }
 }
 
-#[cfg(test)]
 pub(super) fn collision_json(body: &[u8]) -> serde_json::Result<Value> {
     let mut decoder = serde_json::Deserializer::from_slice(body);
     let value = UpdateVisitor::Collision.deserialize(&mut decoder)?;
@@ -25,14 +24,12 @@ pub(super) fn collision_json(body: &[u8]) -> serde_json::Result<Value> {
 enum UpdateVisitor {
     Envelope,
     Evidence,
-    #[cfg(test)]
     Collision,
 }
 
 impl UpdateVisitor {
     fn child(self) -> Self {
         match self {
-            #[cfg(test)]
             Self::Collision => Self::Collision,
             Self::Envelope | Self::Evidence => Self::Evidence,
         }
@@ -57,7 +54,6 @@ impl<'de> Visitor<'de> for UpdateVisitor {
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<UpdateJson, A::Error> {
         let mut object = Map::new();
         while let Some(key) = map.next_key::<String>()? {
-            #[cfg(test)]
             if matches!(self, Self::Collision) && object.contains_key(&key) {
                 return Err(serde::de::Error::custom(
                     "duplicate collision response member",
