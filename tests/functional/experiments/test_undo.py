@@ -7,7 +7,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from undo import (
-    FIELDS,
     SETUP,
     Probe,
     comment_tags,
@@ -27,6 +26,33 @@ comment_is_private reset_assigned_to reset_qa_contact flags resolution dupe_of p
 comment minor_update
 """.split()
 )
+
+
+def sample_row():
+    text = """assigned_to cf_probe component op_sys platform priority product qa_contact
+resolution severity status summary target_milestone url version whiteboard""".split()
+    row: dict[str, object] = dict.fromkeys(text, "")
+    row.update(
+        id=1, last_change_time="2026-12-28T12:00:00Z", deadline=None, dupe_of=None
+    )
+    row.update(dict.fromkeys("estimated_time remaining_time actual_time".split(), 0))
+    row.update(
+        dict.fromkeys(
+            "is_cc_accessible is_creator_accessible is_confirmed is_open".split(), True
+        )
+    )
+    lists = "alias cc cf_colors flags groups keywords see_also blocks depends_on"
+    for field in lists.split():
+        row[field] = []
+    return row
+
+
+def snapshot_responses(row, comments, history):
+    return [
+        {"bugs": [row]},
+        {"bugs": {"1": {"comments": comments}}},
+        {"bugs": [{"id": 1, "history": history}]},
+    ]
 
 
 class Measurements(unittest.TestCase):
@@ -138,6 +164,10 @@ class Measurements(unittest.TestCase):
             valid.replace('"removed"', '"removed":"z","removed"'),
             valid.replace('"bugs"', '"error":true,"error":false,"bugs"'),
             valid.replace("01-02T02:00:00", "1-2T2:0:0"),
+            *(
+                valid.replace('"bugs"', f'"extra":{n},"bugs"')
+                for n in ("NaN", "Infinity", "-Infinity", "1e400")
+            ),
         ):
             with (
                 self.subTest(raw=raw),
@@ -147,17 +177,12 @@ class Measurements(unittest.TestCase):
                 Probe("unused", "unused").put(1, {"summary": "y"})
 
     def test_missing_comment_tags_are_not_empty(self):
-        row: dict[str, object] = dict.fromkeys(FIELDS)
-        row.update(id=1, flags=[], last_change_time="2026-12-28T12:00:00Z")
+        row = sample_row()
         comments = [{"is_private": False}, {"is_private": False, "tags": []}]
         with patch.object(
             Probe,
             "request",
-            side_effect=[
-                {"bugs": [row]},
-                {"bugs": {"1": {"comments": comments}}},
-                {"bugs": [{"id": 1, "history": []}]},
-            ],
+            side_effect=snapshot_responses(row, comments, []),
         ):
             snapshot, _, _ = Probe("unused", "unused").read(1)
             self.assertEqual(snapshot["comments"], [[False, None], [False, []]])
@@ -168,8 +193,7 @@ class Measurements(unittest.TestCase):
 
     def test_reject_malformed_collections(self):
         for invalid in ({}, "", [None]):
-            row: dict[str, object] = dict.fromkeys(FIELDS)
-            row.update(id=1, flags=[], last_change_time="2026-12-28T12:00:00Z")
+            row = sample_row()
             for field in ("flags", "comments", "history", "changes"):
                 entries: dict[str, object] = {
                     "flags": [],
@@ -184,17 +208,56 @@ class Measurements(unittest.TestCase):
                     if field == "history"
                     else [{"changes": entries["changes"]}]
                 )
-                responses = [
-                    {"bugs": [row]},
-                    {"bugs": {"1": {"comments": entries["comments"]}}},
-                    {"bugs": [{"id": 1, "history": history}]},
-                ]
+                responses = snapshot_responses(row, entries["comments"], history)
                 with (
                     self.subTest(field=field, invalid=invalid),
                     patch.object(Probe, "request", side_effect=responses),
                     self.assertRaisesRegex(ValueError, "records"),
                 ):
                     Probe("unused", "unused").read(1)
+
+    def test_invalid_snapshot_evidence(self):
+        for patch_row in (
+            {"groups": {}},
+            {"alias": [False]},
+            {"blocks": [True]},
+            {"summary": None},
+            {"estimated_time": False},
+            {"is_open": 1},
+            {"deadline": 1},
+            {"dupe_of": False},
+            {
+                "flags": [
+                    {
+                        "id": 1,
+                        "name": "review",
+                        "requestee": 5,
+                        "setter": "x",
+                        "status": "?",
+                    }
+                ]
+            },
+        ):
+            responses = snapshot_responses(sample_row() | patch_row, [], [])
+            with (
+                self.subTest(change=patch_row),
+                patch.object(Probe, "request", side_effect=responses),
+                self.assertRaises(ValueError),
+            ):
+                Probe("unused", "unused").read(1)
+
+    def test_invalid_associated_evidence(self):
+        for privacy, removed in [(0, "x"), (True, 1)]:
+            change = {"field_name": "summary", "removed": removed, "added": "y"}
+            responses = snapshot_responses(
+                sample_row(), [{"is_private": privacy}], [{"changes": [change]}]
+            )
+            with (
+                self.subTest(privacy=privacy, removed=removed),
+                patch.object(Probe, "request", side_effect=responses),
+                self.assertRaises(ValueError),
+            ):
+                Probe("unused", "unused").read(1)
 
     def test_snapshot_types(self):
         samples = [

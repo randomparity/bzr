@@ -1,6 +1,7 @@
 """Measure stock Bug.update inverses on disposable functional images."""
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -84,6 +85,13 @@ def timestamp(value):
     return instant
 
 
+def finite_number(token):
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("Expected a finite JSON number")
+    return value
+
+
 def unique_object(pairs):
     obj = dict(pairs)
     if len(obj) != len(pairs):
@@ -153,7 +161,12 @@ exec curl -q -sS --noproxy '*' --max-time 30 -X "$1" -H 'Content-Type: applicati
             data=json.dumps(data) if data else "",
         )
         raw, code = result.rsplit("\n", 1)
-        body = json.loads(raw, object_pairs_hook=unique_object)
+        body = json.loads(
+            raw,
+            object_pairs_hook=unique_object,
+            parse_constant=finite_number,
+            parse_float=finite_number,
+        )
         if not isinstance(body, dict):
             raise ValueError(f"{method} {path}: expected an object")
         if code not in ("200", "201") or body.get("error") or body.get("faults"):
@@ -254,20 +267,17 @@ for my $name ('red, blue','red','blue','green') {
         (row,) = checked_records(result["bugs"])
         if identifier(row["id"]) != bug:
             raise ValueError("Wrong snapshot ID")
-        values = {k: row[k] for k in FIELDS}
-        values["flags"] = [
-            {k: f[k] for k in ("id", "name", "status", "requestee", "setter")}
-            for f in checked_records(values["flags"])
-        ]
+        values = snapshot(row)
         comments = self.request("GET", path + "/comment")["bugs"][str(bug)]["comments"]
         values["comments"] = [
-            [c["is_private"], comment_tags(c)] for c in checked_records(comments)
+            [typed(c["is_private"], bool), comment_tags(c)]
+            for c in checked_records(comments)
         ]
         (history,) = checked_records(self.request("GET", path + "/history")["bugs"])
         if identifier(history["id"]) != bug:
             raise ValueError("Wrong history ID")
         entries = Counter(
-            (c["field_name"], c["removed"], c["added"])
+            tuple(typed(c[k], str) for k in ("field_name", "removed", "added"))
             for h in checked_records(history["history"])
             for c in checked_records(h["changes"])
         )
@@ -294,7 +304,7 @@ for my $name ('red, blue','red','blue','green') {
             (comment,) = checked_records(
                 self.request("GET", f"bug/{bug}/comment")["bugs"][str(bug)]["comments"]
             )
-            cid = str(comment["id"])
+            cid = str(identifier(comment["id"]))
             forward = {case: {cid: True}}
             back = {case: {cid: False}}
 
@@ -345,11 +355,41 @@ def summarize(case, receipts, source, target):
     return result
 
 
-FIELDS = """alias assigned_to blocks cc cf_probe cf_colors component deadline depends_on dupe_of
-estimated_time flags groups is_cc_accessible is_creator_accessible is_confirmed
-is_open keywords op_sys platform priority product qa_contact remaining_time
-resolution see_also severity status summary target_milestone url version whiteboard
-actual_time""".split()
+def typed(value, *types):
+    # bool is a subclass of int in Python, but they are distinct on the wire.
+    if type(value) not in types:
+        raise ValueError("Unexpected JSON field type")
+    return value
+
+
+def flag_values(value):
+    return [
+        {
+            "id": identifier(f["id"]),
+            **{k: typed(f[k], str) for k in ("name", "status", "requestee", "setter")},
+        }
+        for f in checked_records(value)
+    ]
+
+
+TEXT = """assigned_to cf_probe component op_sys platform priority product qa_contact
+resolution severity status summary target_milestone url version whiteboard""".split()
+BOOLEANS = "is_cc_accessible is_creator_accessible is_confirmed is_open".split()
+TIMES = "estimated_time remaining_time actual_time".split()
+STRINGS = "alias cc cf_colors groups keywords see_also".split()
+LINKS = ("blocks", "depends_on")
+
+
+def snapshot(row):
+    values = {k: typed(row[k], str) for k in TEXT}
+    values.update({k: typed(row[k], bool) for k in BOOLEANS})
+    values.update({k: typed(row[k], int, float) for k in TIMES})
+    values.update({k: [typed(v, str) for v in typed(row[k], list)] for k in STRINGS})
+    values.update({k: [identifier(v) for v in typed(row[k], list)] for k in LINKS})
+    values["dupe_of"] = None if row["dupe_of"] is None else identifier(row["dupe_of"])
+    values["deadline"] = typed(row["deadline"], str, type(None))
+    values["flags"] = flag_values(row["flags"])
+    return values
 
 
 def differences(samples):
@@ -458,7 +498,7 @@ def experiment(version, image):
             raise ValueError("Unexpected Bugzilla version")
         probe.seed()
         fields = probe.request("GET", "field/bug")["fields"]
-        names = sorted(f["name"] for f in checked_records(fields))
+        names = sorted(typed(f["name"], str) for f in checked_records(fields))
         if not {"cf_probe", "cf_colors"} <= set(names) or len(set(names)) != len(names):
             raise ValueError("Check the fixture field catalogue")
         rows = [{"version": observed, "catalogue": names}]
