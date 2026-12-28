@@ -85,8 +85,8 @@ could not distinguish two originals.
 * **work_time**. +1 then −1 restored actual time but increased remaining time to 1. Two
   comments persisted and the first receipt was empty.
 * **comment, comment_tags**. A note and its correction persisted. Only 5.3.3+ kept the tag.
-  5.0.6 and 5.2 ignored it. Empty change maps on all three. The CLI follow-up tag operation
-  is separate.
+  5.0.6 and 5.2 returned an empty tag array. Empty change maps on all three. The CLI
+  follow-up tag operation is separate.
 * **comment_is_private**. Public → private → public. Empty receipts despite history entries
   and access effects.
 * **minor_update**. Accompanying whiteboard round-tripped. Only whiteboard appeared in

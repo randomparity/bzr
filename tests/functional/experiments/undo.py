@@ -78,7 +78,26 @@ def fixture(version, image):
 
 
 def timestamp(value):
-    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+    instant = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+    if instant.isoformat() + "Z" != value:
+        raise ValueError("Expected a canonical UTC timestamp")
+    return instant
+
+
+def unique_object(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Repeated JSON member in server response")
+    return obj
+
+
+def comment_tags(comment):
+    if "tags" not in comment:
+        return None
+    tags = comment["tags"]
+    if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+        raise ValueError("Expected an array of comment tags")
+    return sorted(tags)
 
 
 def identifier(value):
@@ -133,7 +152,7 @@ exec curl -q -sS --noproxy '*' --max-time 30 -X "$1" -H 'Content-Type: applicati
             data=json.dumps(data) if data else "",
         )
         raw, code = result.rsplit("\n", 1)
-        body = json.loads(raw)
+        body = json.loads(raw, object_pairs_hook=unique_object)
         if not isinstance(body, dict):
             raise ValueError(f"{method} {path}: expected an object")
         if code not in ("200", "201") or body.get("error") or body.get("faults"):
@@ -240,9 +259,7 @@ for my $name ('red, blue','red','blue','green') {
             for f in values["flags"]
         ]
         comments = self.request("GET", path + "/comment")["bugs"][str(bug)]["comments"]
-        values["comments"] = [
-            [c["is_private"], sorted(c.get("tags", []))] for c in comments
-        ]
+        values["comments"] = [[c["is_private"], comment_tags(c)] for c in comments]
         (history,) = self.request("GET", path + "/history")["bugs"]
         if identifier(history["id"]) != bug:
             raise ValueError("Wrong history ID")
@@ -336,7 +353,7 @@ def differences(samples):
     values = {}
     for key in samples[0][0]:
         triple = [s[0][key] for s in samples]
-        if triple[0] != triple[1] or triple[0] != triple[2]:
+        if len({json.dumps(v, sort_keys=True, allow_nan=False) for v in triple}) > 1:
             values[key] = triple
     return values
 

@@ -6,7 +6,17 @@ from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
-from undo import SETUP, Probe, experiment, fixture, receipt, summarize
+from undo import (
+    FIELDS,
+    SETUP,
+    Probe,
+    comment_tags,
+    differences,
+    experiment,
+    fixture,
+    receipt,
+    summarize,
+)
 
 EXPECTED = set(
     """
@@ -117,6 +127,51 @@ class Measurements(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 receipt(bad, 1)
+
+    def test_reject_ambiguous_json_and_invalid_clock(self):
+        valid = (
+            '{"bugs":[{"id":1,"last_change_time":"2026-01-02T02:00:00Z",'
+            '"changes":{"summary":{"removed":"x","added":"y"}}}]}'
+        )
+        for raw in (
+            valid.replace('"id":1', '"id":2,"id":1'),
+            valid.replace('"removed"', '"removed":"z","removed"'),
+            valid.replace('"bugs"', '"error":true,"error":false,"bugs"'),
+            valid.replace("01-02T02:00:00", "1-2T2:0:0"),
+        ):
+            with (
+                self.subTest(raw=raw),
+                patch("undo.run", return_value=raw + "\n200"),
+                self.assertRaises(ValueError),
+            ):
+                Probe("unused", "unused").put(1, {"summary": "y"})
+
+    def test_missing_comment_tags_are_not_empty(self):
+        row: dict[str, object] = dict.fromkeys(FIELDS)
+        row.update(id=1, flags=[], last_change_time="2026-12-28T12:00:00Z")
+        comments = [{"is_private": False}, {"is_private": False, "tags": []}]
+        with patch.object(
+            Probe,
+            "request",
+            side_effect=[
+                {"bugs": [row]},
+                {"bugs": {"1": {"comments": comments}}},
+                {"bugs": [{"id": 1, "history": []}]},
+            ],
+        ):
+            snapshot, _, _ = Probe("unused", "unused").read(1)
+            self.assertEqual(snapshot["comments"], [[False, None], [False, []]])
+
+        for invalid in (None, "triage", [1]):
+            with self.assertRaises(ValueError):
+                comment_tags({"tags": invalid})
+
+    def test_snapshot_types(self):
+        samples = [
+            ({"is_open": value, "nested": [value]}, None, None)
+            for value in (True, 1, True)
+        ]
+        self.assertEqual(set(differences(samples)), {"is_open", "nested"})
 
     def test_reject_nonlocal_input(self):
         for version, image in (("bz50", "remote:latest"), ("other", "a" * 64)):

@@ -41,7 +41,8 @@ reverse and optional initial writes. prepare() supplies generated IDs. Each reco
 
 - `values` and `peer` with triples of original, edited and final JSON values for
   fields that differed at either step. FIELDS lists the comparison set. Comments
-  retain privacy and tags only. Flags omit timestamps.
+  retain privacy and tags only. An omitted tag list is recorded as `null`, an
+  observed empty list as `[]`. Flags omit timestamps.
 - `receipts` with the two PUT change maps as removed/added pairs. The probe checks
   each receipt timestamp against the corresponding read. `history` and `peer_history`
   contain new field/removed/added triples from the two history reads relative to the
