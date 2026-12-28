@@ -218,7 +218,7 @@
 1	key	src/client/resources/attachment.rs	get_attachments_value	\"exclude_fields\"	public: exclude_fields is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/bug.rs	departure_history	\"new_since\"	public: new_since filters the history by timestamp
 1	key	src/client/resources/bug.rs	get_bug	inc . as_deref ()	non-key: include/exclude projection context pair; emitted query names classified separately
-1	key	src/client/resources/bug.rs	get_bug_history_since	\"new_since\"	public: new_since is ordinary Bugzilla request/filter data, not an authentication field
+1	key	src/client/resources/bug.rs	get_bug_history_response	\"new_since\"	public: new_since is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/bug.rs	get_bug_links_nodes_rest	\"id\"	public: id is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/bug.rs	get_bug_links_nodes_rest	\"include_fields\"	public: include_fields is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/bug.rs	get_bug_links_root_node_rest	\"include_fields\"	public: include_fields is ordinary Bugzilla request/filter data, not an authentication field
@@ -369,7 +369,7 @@
 1	key-source	src/client/resources/attachment.rs	get_attachment_metadata_rest	& [(\"exclude_fields\" , \"data\")]	reviewed query source: get_attachment_metadata_rest argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/attachment.rs	get_attachments_value	& [(\"exclude_fields\" , \"data\")]	reviewed query source: get_attachments_value argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/bug.rs	departure_history	& [(\"new_since\" , since)]	reviewed query source: the sole value is the validated saved UTC timestamp
-1	key-source	src/client/resources/bug.rs	get_bug_history_since	& [(\"new_since\" , since)]	reviewed query source: get_bug_history_since argument; visible pairs are classified separately, opaque pairs require explicit source review
+1	key-source	src/client/resources/bug.rs	get_bug_history_response	& [(\"new_since\" , since)]	reviewed query source: get_bug_history_response argument filters history by an optional public timestamp
 1	key-source	src/client/resources/bug.rs	get_bug_links_nodes_rest	& [(\"id\" , id)]	reviewed query source: get_bug_links_nodes_rest argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/bug.rs	get_bug_links_nodes_rest	& [(\"include_fields\" , LINKS_INCLUDE_FIELDS)]	reviewed query source: get_bug_links_nodes_rest argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/bug.rs	get_bug_links_root_node_rest	& [(\"include_fields\" , LINKS_INCLUDE_FIELDS)]	reviewed query source: get_bug_links_root_node_rest argument; visible pairs are classified separately, opaque pairs require explicit source review

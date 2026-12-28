@@ -110,3 +110,38 @@ fi
 unset -f check_activity
 unset _CC CID LCT MATCH_ID COLLISION_ID LINKED_ID COMMENT_ID _ACTIVITY_FILE
 echo ""
+
+test_begin "collision-evidence-schema" "publish the shared collision evidence schema"
+run_bzr --server public schema collision-evidence
+if assert_success && assert_json '.required | sort == ["comments","fields"]' true; then test_pass; fi
+
+test_begin "collision-second-editor" "a second editor changes a field and comments before a guarded write"
+collision_second_editor() {
+    local id stamp item expected
+    run_bzr --server restricted bug create --product FuncTestProd --component Backend \
+        --op-sys Linux --platform PC --description d --summary "Before collision"
+    assert_success && assert_json_exists '.id' || return 1
+    id=$(jq -r '.id' "$BZR_STDOUT")
+    run_bzr --server restricted bug view "$id"
+    assert_success && assert_json_exists '.last_change_time' || return 1
+    stamp=$(jq -r '.last_change_time' "$BZR_STDOUT")
+    sleep 1.1
+    run_bzr bug update "$id" --summary "After collision" --comment "Second editor"
+    assert_success || return 1
+    expected='(.fields.entries | any(.who == "admin@test.bzr" and .field == "summary"
+        and .removed == "Before collision" and .added == "After collision" and (.when | length > 0)))
+        and (.comments.entries | length == 1 and .[0].who == "admin@test.bzr"
+        and .[0].id > 0 and (.[0].when | length > 0))'
+    run_bzr --server restricted bug update "$id" --summary stale --expect-unchanged-since "$stamp"
+    assert_exit_code 14 && assert_stderr_json ".error.evidence | $expected" true || return 1
+    item=$(jq -n --argjson id "$id" --arg stamp "$stamp" \
+        '{id:$id, summary:"stale", expect_unchanged_since:$stamp}')
+    run_bzr --server restricted bug update --from-json - <<<"$item"
+    assert_exit_code 14 && assert_stderr_json ".error.evidence | $expected" true || return 1
+    run_bzr --server restricted --yes bug update --from-json - <<<"[$item]"
+    assert_exit_code 11 && assert_json ".failed[0].evidence | $expected" true || return 1
+    run_bzr bug view "$id"
+    assert_success && assert_json '.summary' "After collision"
+}
+if collision_second_editor; then test_pass; fi
+unset -f collision_second_editor

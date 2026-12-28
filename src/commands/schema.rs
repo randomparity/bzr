@@ -94,6 +94,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../schemas/classification.json"),
     ),
     (
+        "collision-evidence",
+        include_str!("../../schemas/collision-evidence.json"),
+    ),
+    (
         "command-schemas",
         include_str!("../../schemas/command-schemas.json"),
     ),

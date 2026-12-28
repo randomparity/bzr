@@ -747,6 +747,8 @@ pub(crate) struct BatchResult {
 #[derive(Debug, Serialize)]
 #[non_exhaustive]
 pub(crate) struct BatchFailure {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<serde_json::Value>,
     pub id: u64,
     pub error: String,
     /// A failed tag step does not establish the write outcome. Check the
@@ -759,12 +761,16 @@ pub(crate) struct BatchFailure {
 
 impl BatchFailure {
     pub fn with_error_details(mut self, error: &crate::error::BzrError) -> Self {
+        if let crate::error::BzrError::MidAirCollision { evidence, .. } = error {
+            self.evidence = Some(serde_json::json!(evidence));
+        }
         self.details = Some(BatchErrorDetails::from(error));
         self
     }
 
     pub fn new(id: u64, error: impl Into<String>) -> Self {
         Self {
+            evidence: None,
             id,
             error: error.into(),
             details: None,
@@ -774,6 +780,7 @@ impl BatchFailure {
 
     pub fn comment_tags(id: u64, error: impl Into<String>) -> Self {
         Self {
+            evidence: None,
             id,
             error: error.into(),
             details: None,

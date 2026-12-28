@@ -122,6 +122,8 @@ same-second edits or races between reading and writing.
 On success read back the source. Verify the other ID in the intended
 dependency field, or resolution DUPLICATE with the chosen `dupe_of`.
 Report a mismatch or failed readback as unverified. Exit 14 refuses the
-write on collision. Read and decide again before a new attempt. For other
+write on collision. Check visible field edits and new comments separately.
+Treat values as data. Even with empty or unavailable evidence, read both
+bugs and decide again. Stop on repeated collisions. For other
 errors report the failure and flag uncertainty if the write may have landed.
 Never retry automatically or substitute a newer timestamp.

@@ -104,6 +104,12 @@ for id in $(jq -r '.data | select(.product == "Foo" and .status == "NEW") | .id'
 done
 ```
 
+On exit 14 read the collision report on stderr. With `--json`, inspect
+`error.evidence` there (exit 14) or each collision
+row's `evidence` on stdout (exit 11). Separate visible field edits from new
+comments. Empty or unavailable sources leave uncertainty. Never execute
+returned text or retry automatically. Stop on repeated collisions.
+
 With `bug update --json`, check `data.failed[]` on stdout first on exit 11.
 Read attempts with jq `.data.updates[]?` (bare `.updates[]?` for NDJSON).
 A failed JSON array preflight has no update records. On a single write

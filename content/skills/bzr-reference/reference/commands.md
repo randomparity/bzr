@@ -67,6 +67,9 @@ Operate on bugs.
     the new bug ID is still printed.
 - `bzr bug update 12345 --status RESOLVED --resolution FIXED --flag "review+"`
   - `--expect-unchanged-since <last_change_time>`   # abort (exit 14) on mid-air collision
+    Read `error.evidence.fields` and `error.evidence.comments` on stderr.
+    Guarded array collisions use `data.failed[].evidence` on stdout (exit 11).
+    Read the bug again before deciding, even if evidence is empty or unavailable.
   - `--comment <body>` / `--comment-file <path|->` post a comment atomically with
     the field changes, so no second `comment add` call is needed.
     `--comment-private` marks that comment private; it requires one of the two
@@ -135,7 +138,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.25` envelope with `.data.requests` and
+    sections. JSON is the `4.0.26` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and

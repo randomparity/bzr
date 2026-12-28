@@ -210,6 +210,9 @@ fn exit_code_maps_non_validation_variant() {
 #[test]
 fn exit_code_maps_highest_code() {
     let err = BzrError::MidAirCollision {
+        evidence: Box::new(bzr::error::collision::CollisionEvidence::unavailable(
+            "fixture",
+        )),
         id: 123,
         expected: "2026-06-22T01:02:03Z".into(),
         actual: "2026-06-22T01:02:04Z".into(),
@@ -295,6 +298,9 @@ fn format_dispatch_error_ndjson_renders_compact_json_object() {
 #[test]
 fn format_dispatch_error_collision_carries_retry_tokens() {
     let err = BzrError::MidAirCollision {
+        evidence: Box::new(bzr::error::collision::CollisionEvidence::unavailable(
+            "fixture",
+        )),
         id: 12345,
         expected: "TOKEN-A".into(),
         actual: "2026-06-22T01:02:04Z".into(),
@@ -362,6 +368,9 @@ fn format_dispatch_error_universal_keys_present_and_correct_across_variants() {
             failed: 2,
         },
         BzrError::MidAirCollision {
+            evidence: Box::new(bzr::error::collision::CollisionEvidence::unavailable(
+                "fixture",
+            )),
             id: 9,
             expected: "a".into(),
             actual: "b".into(),
@@ -479,6 +488,7 @@ fn assert_error_matches_schema(schema: &serde_json::Value, value: &serde_json::V
             "integer" => value.is_i64() || value.is_u64(),
             "boolean" => value.is_boolean(),
             "array" => value.is_array(),
+            "object" => value.is_object(),
             _ => false,
         };
         assert!(valid, "error.{key} has wrong type: {value}");
@@ -493,7 +503,15 @@ fn assert_error_matches_schema(schema: &serde_json::Value, value: &serde_json::V
 
 #[tokio::test]
 async fn format_dispatch_error_json_family_matches_published_schema() {
-    let schema = schema_from_command("error").await;
+    let mut schema = schema_from_command("error").await;
+    let evidence = schema
+        .pointer_mut("/properties/error/properties/evidence")
+        .expect("error schema must describe collision evidence");
+    assert_eq!(
+        *evidence,
+        serde_json::json!({"$ref": "collision-evidence.json"})
+    );
+    *evidence = schema_from_command("collision-evidence").await;
     let errors = [
         BzrError::BugUpdate {
             id: 42,
@@ -558,6 +576,9 @@ async fn format_dispatch_error_json_family_matches_published_schema() {
             actual: "BBBB".into(),
         },
         BzrError::MidAirCollision {
+            evidence: Box::new(bzr::error::collision::CollisionEvidence::unavailable(
+                "fixture",
+            )),
             id: 123,
             expected: "2026-06-22T01:02:03Z".into(),
             actual: "2026-06-22T01:02:04Z".into(),

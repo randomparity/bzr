@@ -43,13 +43,10 @@ fn extract_comments(response: &Value, bug_id: u64) -> Result<Vec<Comment>> {
         .as_struct()
         .ok_or_else(|| BzrError::XmlRpc("expected bug entry struct".into()))?;
 
-    let Some(comments_val) = entry_struct.get("comments") else {
-        return Ok(Vec::new());
-    };
-
-    let comments_arr = comments_val
-        .as_array()
-        .ok_or_else(|| BzrError::XmlRpc("expected comments array".into()))?;
+    let comments_arr = entry_struct
+        .get("comments")
+        .and_then(Value::as_array)
+        .ok_or_else(|| BzrError::Deserialize("Bug.comments expected a comments array".into()))?;
 
     let mut comments = Vec::with_capacity(comments_arr.len());
     for c in comments_arr {
@@ -65,7 +62,13 @@ fn value_to_comment(val: &Value) -> Result<Comment> {
 
     Ok(Comment {
         id: require_u64(m, "id", "comment")?,
-        bug_id: get_u64(m, "bug_id"),
+        bug_id: m
+            .get("bug_id")
+            .map(|_| {
+                get_u64(m, "bug_id")
+                    .ok_or_else(|| BzrError::Deserialize("invalid comment bug_id".into()))
+            })
+            .transpose()?,
         text: get_str(m, "text"),
         creator: get_nonempty_str(m, "creator"),
         creation_time: get_datetime_str(m, "creation_time"),

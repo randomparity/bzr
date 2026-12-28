@@ -4946,3 +4946,173 @@ async fn receipt_cli_primary_error_stays_on_stderr() {
         );
     }
 }
+
+const SNAPSHOT: &str = "2026-06-19T10:00:00Z";
+const EDITED: &str = "2026-06-19T11:00:00Z";
+
+async fn mount_collision(mock: &MockServer, malformed: bool) {
+    use serde_json::json;
+    Mock::given(method("PUT"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(mock)
+        .await;
+    for (id, stamp) in [(1, SNAPSHOT), (42, EDITED)] {
+        Mock::given(path(format!("/rest/bug/{id}")))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"bugs":[{"id":id,"last_change_time":stamp}]})),
+            )
+            .mount(mock)
+            .await;
+    }
+    let history = json!({"bugs":[{"id":42,"history":[
+        {"who":"earlier","when":SNAPSHOT,"changes":[{"field_name":"priority"}]},
+        {"who":"editor","when":EDITED,"changes":[
+            {"field_name":"summary","removed":"old","added":"new\u{1b}\u{202e}"},
+            {"field_name":"assigned_to","added":"owner"}
+        ]}
+    ]}]});
+    let comments = json!({"comments":[
+        {"id":6,"creator":"earlier","creation_time":SNAPSHOT},
+        {"id":7,"creator":"writer","creation_time":EDITED,"text":"PRIVATE_SENTINEL"}
+    ]});
+    let responses = if malformed {
+        [
+            json!({"error":true,"code":102,"message":"denied Bugzilla_api_key=example1234"}),
+            json!({"comments":[{"text":"PRIVATE_SENTINEL"}]}),
+        ]
+    } else {
+        [history, comments]
+    };
+    for (route, body) in ["history", "comment"].into_iter().zip(responses) {
+        Mock::given(path(format!("/rest/bug/42/{route}")))
+            .and(query_param("new_since", SNAPSHOT))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(mock)
+            .await;
+    }
+}
+
+fn check_collision_entries(evidence: &serde_json::Value) {
+    use serde_json::json;
+    assert_eq!(
+        evidence["fields"],
+        json!({"status":"available","entries":[
+            {"who":"editor","when":EDITED,"field":"summary","removed":"old","added":"new\u{1b}\u{202e}"},
+            {"who":"editor","when":EDITED,"field":"assigned_to","removed":null,"added":"owner"}
+        ]})
+    );
+    assert_eq!(
+        evidence["comments"],
+        json!({"status":"available","entries":[
+            {"who":"writer","when":EDITED,"id":7}
+        ]})
+    );
+}
+
+fn check_collision_output(format: &str, code: i32, malformed: bool, err: &str, stdout: &str) {
+    use serde_json::{json, Value};
+    for text in [err, stdout] {
+        for hidden in [
+            "PRIVATE_SENTINEL",
+            "earlier",
+            "example1234",
+            "\u{1b}",
+            "\u{202e}",
+        ] {
+            assert!(!text.contains(hidden), "{text}");
+        }
+    }
+    if format == "table" {
+        let tokens: &[&str] = if malformed {
+            &["unavailable", "denied", "102"]
+        } else {
+            &[
+                "editor", "summary", "old", "new", "writer", "7", EDITED, "unknown",
+            ]
+        };
+        for token in tokens {
+            assert!(err.contains(token), "{err}");
+        }
+        return;
+    }
+    let result: Value = serde_json::from_str(err).unwrap();
+    assert_eq!(
+        result.get("schema_version"),
+        (format == "json").then_some(&json!("4.0.26"))
+    );
+    let evidence = if code == 11 {
+        assert!(result["error"].get("evidence").is_none());
+        let result: Value = serde_json::from_str(stdout).unwrap();
+        let data = result.get("data").unwrap_or(&result);
+        assert_eq!(data["succeeded"], json!([]));
+        assert_eq!(data["failed"][0]["id"], 42);
+        assert_eq!(data["failed"][0]["exit_code"], 14);
+        assert_eq!(data["failed"][1]["id"], 99);
+        assert!(data["failed"][1].get("evidence").is_none());
+        data["failed"][0]["evidence"].clone()
+    } else {
+        assert!(stdout.is_empty());
+        assert_eq!(result["error"]["if_match_token"], SNAPSHOT);
+        result["error"]["evidence"].clone()
+    };
+    if malformed {
+        assert_eq!(evidence["comments"]["status"], "unavailable");
+        assert_eq!(evidence["fields"]["status"], "unavailable");
+        assert!(evidence["fields"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("102"));
+    } else {
+        check_collision_entries(&evidence);
+    }
+}
+
+#[tokio::test]
+async fn collision_evidence_cli_channels_and_refusal() {
+    use serde_json::json;
+    for malformed in [false, true] {
+        let (mock, tmp, config) = setup_isolated_env().await;
+        mount_collision(&mock, malformed).await;
+        let receipt = tmp.path().join("receipt.jsonl");
+        let input = tmp.path().join("input.json");
+        let row = json!({"id":42,"summary":"stale","expect_unchanged_since":SNAPSHOT});
+        let batch = json!([{"id":1,"summary":"skip"},row,{"id":99,"summary":"missing",
+            "expect_unchanged_since":SNAPSHOT}]);
+        for format in ["json", "ndjson", "table"] {
+            for (payload, code) in [(None, 14), (Some(&row), 14), (Some(&batch), 11)] {
+                let mut args = vec![
+                    "--config",
+                    config.to_str().unwrap(),
+                    "--output",
+                    format,
+                    "--yes",
+                    "bug",
+                    "update",
+                    "--receipt-file",
+                    receipt.to_str().unwrap(),
+                ];
+                if let Some(value) = payload {
+                    std::fs::write(&input, value.to_string()).unwrap();
+                    args.extend(["--from-json", input.to_str().unwrap()]);
+                } else {
+                    args.extend([
+                        "1",
+                        "42",
+                        "--summary",
+                        "stale",
+                        "--expect-unchanged-since",
+                        SNAPSHOT,
+                    ]);
+                }
+                let out = startup_process(&args, None, &[]).await;
+                assert_eq!(out.status.code(), Some(code), "{out:?}");
+                assert!(!receipt.exists());
+                let err = String::from_utf8(out.stderr).unwrap();
+                let stdout = String::from_utf8(out.stdout).unwrap();
+                check_collision_output(format, code, malformed, &err, &stdout);
+            }
+        }
+    }
+}

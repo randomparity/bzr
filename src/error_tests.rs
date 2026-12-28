@@ -11,6 +11,9 @@ fn exit_code_config() {
 #[test]
 fn mid_air_collision_has_distinct_exit_code_and_type() {
     let err = BzrError::MidAirCollision {
+        evidence: Box::new(crate::error::collision::CollisionEvidence::unavailable(
+            "fixture",
+        )),
         id: 42,
         expected: "2026-06-19T10:00:00Z".into(),
         actual: "2026-06-19T12:00:00Z".into(),
@@ -361,6 +364,9 @@ fn detail(err: &BzrError) -> serde_json::Map<String, serde_json::Value> {
 #[test]
 fn structured_detail_collision_carries_retry_tokens() {
     let err = BzrError::MidAirCollision {
+        evidence: Box::new(crate::error::collision::CollisionEvidence::unavailable(
+            "fixture",
+        )),
         id: 42,
         expected: "TOKEN-A".into(),
         actual: "2026-06-19T12:00:00Z".into(),
@@ -518,6 +524,9 @@ fn structured_detail_never_emits_reserved_keys() {
             failed: 1,
         },
         BzrError::MidAirCollision {
+            evidence: Box::new(crate::error::collision::CollisionEvidence::unavailable(
+                "fixture",
+            )),
             id: 1,
             expected: "a".into(),
             actual: "b".into(),

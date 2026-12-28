@@ -995,11 +995,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.25` envelope contains a closed result object:
+Under `--json`, the usual `4.0.26` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.25",
+  "schema_version": "4.0.26",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -1524,6 +1524,30 @@ bzr bug update --from-json updates.json --json | jq '.data.failed'
 | `--receipt-file <PATH>` | No | Save [update receipts](#update-receipts) to a new JSON Lines file as each update returns. |
 | `--minor-update` | No | Suppress bugmail notifications for this update (forwards Bugzilla's `minor_update` field). Core upstream functionality with a version floor, not a vendor extension — verified present on Bugzilla 5.3.3, absent on 5.0.6 and 5.2. bzr has no runtime capability detection for this; on a server below the floor it warns on stderr (naming the detected version) and sends the notification anyway rather than failing the update. |
 | `--expect-unchanged-since <TIMESTAMP>` | No | Optimistic-concurrency guard: only apply if the bug's `last_change_time` still equals this value (pass the `last_change_time` from a preceding `bug view`). Re-reads each target before writing and exits 14 (collision) without writing on a mismatch. Client-side, so a narrow check-then-write window remains; with multiple IDs any mismatch aborts the whole batch |
+
+#### Collision evidence
+
+When a timestamp differs, bzr refuses the update and reads visible field
+history and new comments since the guard time. Flags (even with multiple
+IDs) and one JSON object report the first mismatch on stderr, exit 14.
+With a JSON array, a failed guard prevents all writes. Exit 11 reports
+the batch summary on stderr and individual failures on stdout.
+
+Read `error.evidence` for exit 14 or `data.failed[].evidence` on collision
+rows for exit 11 (bare `failed[]` in NDJSON). See `bzr schema collision-evidence`.
+Each source, `fields` and `comments`, has its own `status`.
+
+- `available` includes `entries` with `who` and `when`. Fields give `field`,
+  `removed` and `added` (null means unknown). Comments give `id` only in
+  addition to author and time. Comment text stays out of the report.
+- `empty` means no visible later records from that source.
+- `unavailable` gives a `reason`, for example a failed read or unsupported
+  history on an XML-RPC-only connection.
+
+Private records, same-second edits and later activity can limit what
+the report explains. An empty or unavailable source never permits a write.
+Keep the output private. Read the bug again and reassess before editing.
+A refusal creates no update receipt and bzr never retries the rejected edit.
 
 #### Arbitrary declared fields (`--field` / `--field-json`)
 
@@ -3997,7 +4021,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.25",
+  "schema_version": "4.0.26",
   "data": <the command's payload>
 }
 ```
@@ -4015,7 +4039,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.25",
+  "schema_version": "4.0.26",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",
@@ -4095,6 +4119,7 @@ relevant to that type:
 | `bug_id` | integer | `collision` | The bug whose write was rejected. |
 | `last_change_time` | string | `collision` | The bug's current `last_change_time`. Do not retry with it alone: read the bug again and decide again. |
 | `if_match_token` | string | `collision` | The now-stale token the client sent. |
+| `evidence` | object | `collision` | [Visible field history and new comments](#collision-evidence). |
 | `resource` | string | `not_found` | The resource kind (e.g. `bug`). |
 | `identifier` | string | `not_found` | The identifier that was not found. |
 | `status` | integer | HTTP context, including `api` | Received status, including contextual refusals and known error statuses on oversized responses. |

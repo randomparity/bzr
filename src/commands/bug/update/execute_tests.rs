@@ -1277,3 +1277,132 @@ async fn receipt_file_single_keeps_server_and_tag_errors_primary() {
         }
     }
 }
+
+#[tokio::test]
+async fn collision_evidence_xml_comments_missing_does_not_fall_back_to_rest_empty() {
+    use crate::client::test_helpers::{test_client_hybrid, test_client_xmlrpc};
+    use wiremock::matchers::body_string_contains;
+
+    for (member, status) in [
+        ("", "unavailable"),
+        (
+            "<member><name>comments</name><value><array><data/></array></value></member>",
+            "empty",
+        ),
+    ] {
+        let mock = wiremock::MockServer::start().await;
+        mock_get_bug_lct(&mock, 42, "2026-06-19T12:00:00Z").await;
+        let xml = format!(
+            r#"<?xml version="1.0"?>
+<methodResponse><params><param><value><struct>
+<member><name>bugs</name><value><struct>
+<member><name>42</name><value><struct>{member}</struct></value></member>
+</struct></value></member></struct></value></param></params></methodResponse>"#
+        );
+        Mock::given(body_string_contains("Bug.comments"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(xml))
+            .mount(&mock)
+            .await;
+        Mock::given(path("/rest/bug/42/comment"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"comments":[]})),
+            )
+            .expect(0)
+            .mount(&mock)
+            .await;
+        let hybrid = test_client_hybrid(&mock.uri());
+        let error = super::ensure_unchanged_since(&hybrid, &[42], "20260619T11:00:00")
+            .await
+            .unwrap_err();
+        let detail = error.structured_detail();
+        assert_eq!(
+            detail.get("evidence").unwrap()["comments"]["status"],
+            status
+        );
+        let xml = test_client_xmlrpc(&mock.uri());
+        assert_eq!(
+            xml.get_comments_since(42, None).await.is_ok(),
+            status == "empty"
+        );
+    }
+}
+
+#[tokio::test]
+async fn collision_evidence_failure_is_local_to_its_source() {
+    use serde_json::json;
+    let at = "2026-06-19T12:00:00Z";
+    let valid = json!([{"id":9,"creator":"a","creation_time":at}]);
+    let empty = json!({"bugs":[{"id":42,"history":[]}]});
+    for (history, comments, fields_status, comments_status) in [
+        (
+            json!({"bugs":[{"id":43,"history":[]}]}),
+            valid.clone(),
+            "unavailable",
+            "available",
+        ),
+        (
+            json!({"bugs":[{"history":[]}]}),
+            valid.clone(),
+            "unavailable",
+            "available",
+        ),
+        (
+            json!({"bugs":[{"id":42,"history":[{"when":at,"who":"a","changes":[]}]}]}),
+            valid,
+            "unavailable",
+            "available",
+        ),
+        (
+            empty.clone(),
+            json!([{"id":1,"creation_time":at}]),
+            "empty",
+            "unavailable",
+        ),
+        (
+            empty.clone(),
+            json!([{"id":1,"creator":"b","creation_time":"bad"}]),
+            "empty",
+            "unavailable",
+        ),
+        (
+            empty,
+            json!([{"id":2,"creator":"b","bug_id":43,"creation_time":at}]),
+            "empty",
+            "unavailable",
+        ),
+    ] {
+        let mock = wiremock::MockServer::start().await;
+        mock_get_bug_lct(&mock, 42, at).await;
+        for (route, body) in [
+            ("history", history),
+            ("comment", json!({"comments":comments})),
+        ] {
+            Mock::given(path(format!("/rest/bug/42/{route}")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(body))
+                .mount(&mock)
+                .await;
+        }
+        let client = crate::client::test_helpers::test_client(&mock.uri());
+        let err = super::ensure_unchanged_since(&client, &[42], "20260619T10:00:00")
+            .await
+            .unwrap_err();
+        let detail = err.structured_detail();
+        let evidence = detail.get("evidence").unwrap();
+        assert_eq!(evidence["fields"]["status"], fields_status);
+        assert_eq!(evidence["comments"]["status"], comments_status);
+        assert_eq!(received_put_count(&mock).await, 0);
+    }
+}
+
+#[tokio::test]
+async fn collision_evidence_malformed_token_is_not_a_date_filter() {
+    let mock = wiremock::MockServer::start().await;
+    mock_get_bug_lct(&mock, 42, "2026-06-19T12:00:00Z").await;
+    let client = crate::client::test_helpers::test_client(&mock.uri());
+    let err = super::ensure_unchanged_since(&client, &[42], "2026-06-19T11::00:00Z")
+        .await
+        .unwrap_err();
+    assert_eq!(err.exit_code(), 14);
+    assert!(err.to_string().contains("unavailable"));
+    assert_eq!(mock.received_requests().await.unwrap().len(), 1);
+}

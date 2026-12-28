@@ -258,3 +258,33 @@ async fn xmlrpc_present_key_with_empty_comments_is_still_ok() {
     let comments = client.get_comments_since(42, None).await.unwrap();
     assert!(comments.is_empty());
 }
+
+#[test]
+fn collision_evidence_requires_a_comments_array() {
+    let response = |row| {
+        Value::Struct(BTreeMap::from([(
+            "bugs".into(),
+            Value::Struct(BTreeMap::from([("42".into(), Value::Struct(row))])),
+        )]))
+    };
+    let missing = super::extract_comments(&response(BTreeMap::new()), 42);
+    assert!(matches!(missing, Err(BzrError::Deserialize(_))));
+    let empty = response(BTreeMap::from([("comments".into(), Value::Array(vec![]))]));
+    assert!(super::extract_comments(&empty, 42).unwrap().is_empty());
+}
+
+#[test]
+fn collision_evidence_rejects_invalid_supplied_xml_parent_ids() {
+    let mut row = BTreeMap::from([("id".into(), Value::Int(12))]);
+    assert_eq!(
+        value_to_comment(&Value::Struct(row.clone()))
+            .unwrap()
+            .bug_id,
+        None
+    );
+    for parent in [Value::String("99".into()), Value::Int(-1)] {
+        row.insert("bug_id".into(), parent);
+        let result = value_to_comment(&Value::Struct(row.clone()));
+        assert!(matches!(result, Err(BzrError::Deserialize(_))));
+    }
+}

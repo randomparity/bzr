@@ -1,5 +1,6 @@
 use std::fmt;
 
+pub mod collision;
 pub(crate) mod recovery;
 
 /// Typed HTTP failure evidence, independent of replay safety.
@@ -173,12 +174,14 @@ pub enum BzrError {
 
     #[error(
         "mid-air collision on bug {id}: it last changed at {actual}, not {expected} \
-         as expected — someone modified it since; re-read the bug and retry"
+         as expected — someone modified it since. {evidence}. Re-read the bug \
+         before deciding whether to retry"
     )]
     MidAirCollision {
         id: u64,
         expected: String,
         actual: String,
+        evidence: Box<collision::CollisionEvidence>,
     },
     /// A required capability is unavailable or could not be determined.
     /// Extension probes precede writes (ADR-0052). A read can also discover
@@ -565,7 +568,9 @@ impl BzrError {
                 id,
                 expected,
                 actual,
+                evidence,
             } => {
+                map.insert("evidence".into(), serde_json::json!(evidence));
                 map.insert("bug_id".into(), Value::from(*id));
                 map.insert("last_change_time".into(), Value::from(actual.clone()));
                 map.insert("if_match_token".into(), Value::from(expected.clone()));

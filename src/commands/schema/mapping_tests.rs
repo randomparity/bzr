@@ -60,6 +60,7 @@ fn mapping_references_every_schema_and_no_other() {
     let shared = BTreeSet::from([
         "bug-update-receipt-header",
         "bug-update-record",
+        "collision-evidence",
         "envelope",
         "error",
         "query-snapshot",

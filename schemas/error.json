@@ -12,6 +12,7 @@
     "error": {
       "type": "object",
       "properties": {
+        "evidence": {"$ref": "collision-evidence.json"},
         "updates": {
           "description": "One bug write error. Partial results use stdout.",
           "type": "array",
