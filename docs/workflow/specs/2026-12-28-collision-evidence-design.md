@@ -17,17 +17,18 @@ errors, receipt handling or matching writes. No automatic merge or retry.
 
 After a mismatch read history and comments independently with the current
 client. Use the expected UTC instant as new_since and filter again locally
-to strictly later times, including XML-RPC basic timestamps. Validate times
+to strictly later times, including XML-RPC basic timestamps. Validate original timestamp syntax and dates
 before attributing changes. Invalid evidence boundaries yield unavailable
 evidence, without changing how the original guard compares timestamps.
 Use REST for history in REST and Hybrid modes. XML-RPC-only history is
 unsupported. Use existing comment transport selection (ADR 0059).
-Require one matching history row, reject conflicting comment bug IDs and
-treat a missing XML-RPC comments member as a protocol error.
+Require one matching history row. Reject malformed XML-RPC parent IDs before
+backfill and conflicting comment IDs before reporting. A missing XML-RPC comments
+member is a deserialization failure, ineligible for Hybrid transport fallback.
 
 ## Success
 
-- Add optional `evidence` to `error` and to `failed[]` collision rows in
+- Under schema version 4.0.26 (ADR 0007) add optional `evidence` to `error` and to `failed[]` collision rows in
   JSON and NDJSON, published via `bzr schema collision-evidence`. Preserve
   the existing timestamps on single errors and the typed batch row codes.
 - `fields` and `comments` each report `status` of `available` with nonempty
@@ -64,7 +65,7 @@ treat a missing XML-RPC comments member as a protocol error.
 - Controls — use existing authenticated, size-limited reads. Validate row
   identity and dates. Redact credentials in diagnostics and evidence before
   rendering. Escape controls in human text and use existing JSON encoding.
-  Project comment metadata only. Invalid rows yield a reason without payload.
+  Project comment metadata only. Invalid rows yield a reason without a response preview.
 - Outside scope — server dishonesty and changes hidden by access policy
   cannot be independently detected. Do not infer completeness from silence.
 
