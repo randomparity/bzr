@@ -5,6 +5,7 @@ use crate::types::output::SortDirection;
 use crate::types::query::SavedQuery;
 
 mod adjacency;
+mod blockers;
 mod clone;
 mod create;
 mod external_bug;
@@ -21,6 +22,7 @@ mod verbs;
 mod view;
 
 pub(crate) use adjacency::AdjacencyArgs;
+pub(crate) use blockers::BlockersArgs;
 pub(crate) use clone::CloneArgs;
 pub(crate) use create::CreateArgs;
 pub(crate) use external_bug::{
@@ -402,6 +404,10 @@ pub(crate) enum BugAction {
     /// Retrieve bounded dependency adjacency for bug IDs and aliases.
     #[command(long_about = adjacency::LONG_ABOUT)]
     Adjacency(AdjacencyArgs),
+
+    /// Show open prerequisites, paths and incomplete branches for one bug.
+    #[command(long_about = blockers::LONG_ABOUT)]
+    Blockers(BlockersArgs),
     /// List bugs that match the given filters.
     #[command(long_about = list::LONG_ABOUT)]
     List(ListArgs),

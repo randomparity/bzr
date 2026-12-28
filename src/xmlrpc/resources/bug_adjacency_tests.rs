@@ -306,7 +306,7 @@ fn bug_adjacency_xmlrpc_rejects_nonexclusive_or_open_success_envelopes() {
 }
 
 #[test]
-fn bug_adjacency_xmlrpc_normalizes_missing_and_empty_scalars_byte_equivalently() {
+fn blockers_xmlrpc_retains_open_resolution_and_normalizes_other_scalars() {
     let missing = parse_strict_response(&strict_value_bug(minimal_value_bug(55)), "alias")
         .unwrap()
         .unwrap();
@@ -323,10 +323,11 @@ fn bug_adjacency_xmlrpc_normalizes_missing_and_empty_scalars_byte_equivalently()
     ] {
         empty_bug.insert(field.into(), Value::String(String::new()));
     }
-    let empty = parse_strict_response(&strict_value_bug(empty_bug), "alias")
+    let mut empty = parse_strict_response(&strict_value_bug(empty_bug), "alias")
         .unwrap()
         .unwrap();
 
+    assert_eq!(empty.resolution.take().as_deref(), Some(""));
     assert_eq!(
         serde_json::to_vec(&missing).unwrap(),
         serde_json::to_vec(&empty).unwrap()
@@ -417,4 +418,27 @@ async fn bug_adjacency_xmlrpc_non_success_is_fatal_before_body_parsing() {
         result.as_ref().map_err(crate::error::BzrError::underlying),
         Err(crate::error::BzrError::HttpStatus { status: 500, .. })
     ));
+}
+
+#[tokio::test]
+async fn blockers_xmlrpc_keeps_public_adjacency_normalized() {
+    let server = MockServer::start().await;
+    let client = test_client_xmlrpc(&server.uri());
+    let empty = xml_success(55, None, &[], &[]);
+    let missing = empty.replace(
+        "<member><name>resolution</name><value><string></string></value></member>",
+        "",
+    );
+    for (alias, body) in [("empty", empty), ("missing", missing)] {
+        Mock::given(method("POST"))
+            .and(body_string_contains(format!("<string>{alias}</string>")))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let empty = client.get_bug_adjacency("empty").await.unwrap().unwrap();
+    let missing = client.get_bug_adjacency("missing").await.unwrap().unwrap();
+    assert_eq!(empty.resolution, None);
+    assert_eq!(empty, missing);
 }

@@ -378,6 +378,7 @@ const OUTPUTS: &[(&str, &str)] = &[
     ("multi-bug-view", "bug view 1 1"),
     ("bug-web-url", "bug view 1 --web"),
     ("bug-adjacency", "bug adjacency 1"),
+    ("bug-blockers", "bug blockers 1"),
     ("history", "bug history 1"),
     ("bug-link", "bug links 1"),
     ("duplicate-candidate", "bug possible-duplicates --summary printer"),
