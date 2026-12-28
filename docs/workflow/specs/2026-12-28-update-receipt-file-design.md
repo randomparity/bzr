@@ -12,7 +12,7 @@ A user can save evidence before a later failure ends a run. No managed history.
    resolve, close, reopen and dup. Reject a literal dash. The path is a CLI
    option only. Dry runs, cancellations and failed preflights leave files alone.
 2. After checks and confirmation, validate the connected client's base against
-   the login guard and reject queries and fragments. Keep spelling, port and
+   the login guard and reject empty bases, queries and fragments. Keep spelling, port and
    installation path, dropping trailing slashes as in endpoint_key. Create a
    new file exclusively, Unix mode 0600 subject to umask, Windows inherited ACL.
    Flush a UTF-8 JSON line with version 1, server and unique ids in input order.

@@ -12,7 +12,7 @@ can post a second comment.
 
 ## Decision
 
-With `--receipt-file PATH`, exclusively create a private file after preflight
+With `--receipt-file PATH`, exclusively create a new file in an operator-chosen private directory after preflight
 and confirmation. Write a version 1 JSON Lines header with the client server
 base and ordered target IDs. Refuse logins, queries and fragments. Flush the
 header before writes and one [ADR 0285](0285-bug-update-receipts.md) record after
