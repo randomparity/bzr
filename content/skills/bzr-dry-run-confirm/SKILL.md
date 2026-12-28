@@ -137,7 +137,9 @@ Errors print to stderr as structured JSON under `error` (with `--json`), or
 For a single bug update error, inspect `error.updates` when present.
 On exit 11 check `data.failed` and any `data.updates` on stdout. A confirmed
 update stands even if the comment tag failed. For an `unknown` outcome,
-check the live bug and its history before deciding whether to write again.
+check the live bug and its history. A `comment_tags` step with this outcome
+means bzr skipped the follow-up. Identify the intended comment and check
+its tags before adding missing ones.
 Do not replay the update, even for a status assignment.
 
 For bug updates and their convenience verbs, `--receipt-file PATH` saves
