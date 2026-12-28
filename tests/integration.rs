@@ -3434,7 +3434,9 @@ async fn compound_update_recovery_distinguishes_primary_partial_and_success_rece
             let update = if outcome == "primary" {
                 rejected.clone()
             } else {
-                serde_json::json!({"bugs":[{"id":42,"changes":{},"last_change_time":"2026-02-03T04:05:06Z"}]})
+                serde_json::json!({"bugs":[{
+                    "id":42, "changes":{}, "last_change_time":"2026-02-03T04:05:06Z"
+                }]})
             };
             Mock::given(method("PUT"))
                 .and(path("/rest/bug/42"))

@@ -54,7 +54,11 @@ pub enum BzrError {
 
     /// A single Bug.update attempt, retaining its original error and exit.
     #[error("{source}")]
-    BugUpdate { id: u64, source: Box<BzrError> },
+    BugUpdate {
+        id: u64,
+        redirected: bool,
+        source: Box<BzrError>,
+    },
 
     /// HTTP evidence around the existing classified failure.
     #[error("{source}")]
@@ -483,9 +487,9 @@ impl BzrError {
     /// per-element `failed[]` array is published on stdout in the command's result
     /// body (see ADR-0014), not duplicated here.
     pub fn structured_detail(&self) -> serde_json::Map<String, serde_json::Value> {
-        if let Self::BugUpdate { id, source } = self {
+        if let Self::BugUpdate { id, source, .. } = self {
             let mut detail = source.structured_detail();
-            let update = crate::types::bug::UpdateRecord::unconfirmed(*id, source);
+            let update = crate::types::bug::UpdateRecord::unconfirmed(*id, self);
             detail.insert("updates".into(), serde_json::json!([update]));
             return detail;
         }

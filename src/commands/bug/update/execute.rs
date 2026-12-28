@@ -100,7 +100,7 @@ fn find_latest_comment_id(comments: &[Comment]) -> Option<u64> {
 /// `resolve_comment_tags` (in `payload.rs`) guarantees only holds when
 /// `params.comment` is also `Some` — i.e. a comment was just posted for this
 /// call to find.
-pub(crate) async fn apply_comment_tags(
+async fn apply_comment_tags(
     client: &BugzillaClient,
     bug_id: u64,
     params: &UpdateBugParams,
@@ -122,7 +122,7 @@ pub(crate) async fn apply_comment_tags(
 /// tag-only sub-step failed, so a caller does not retry with the same
 /// `--comment` text — `Bug.update` posts a new comment on every call, so a
 /// retry would duplicate it.
-pub(crate) fn warn_comment_tags_failed(w: &mut Writers<'_>, id: u64, e: &BzrError) {
+fn warn_comment_tags_failed(w: &mut Writers<'_>, id: u64, e: &BzrError) {
     let _ = writeln!(
         w.err,
         "warning: updated bug #{id} and posted its comment, but failed to tag it: {}. \
@@ -150,7 +150,17 @@ async fn update_one(
         apply_comment_tags(client, id, params).await.err()
     };
     if let Some(error) = &tag_error {
-        warn_comment_tags_failed(w, id, error);
+        if record.is_confirmed() {
+            warn_comment_tags_failed(w, id, error);
+        } else {
+            let _ = writeln!(
+                w.err,
+                "warning: update of bug #{id} is unconfirmed and comment tagging failed: {}. \
+                 Do not retry the update. First check the bug history and identify the intended \
+                 comment before using `bzr comment tag`.",
+                escape_terminal_controls(&error.to_string())
+            );
+        }
     }
     Ok(AppliedUpdate { record, tag_error })
 }
@@ -162,13 +172,7 @@ async fn update_single(
     format: OutputFormat,
     w: &mut Writers<'_>,
 ) -> Result<()> {
-    let applied =
-        update_one(client, id, params, w)
-            .await
-            .map_err(|source| BzrError::BugUpdate {
-                id,
-                source: Box::new(source),
-            })?;
+    let applied = update_one(client, id, params, w).await?;
     let message = format!(
         "Updated bug #{id}{}",
         comment_suffix(params.comment.is_some())

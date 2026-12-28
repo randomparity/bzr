@@ -629,8 +629,22 @@ impl BugzillaClient {
         id: u64,
         updates: &UpdateBugParams,
     ) -> Result<UpdateRecord> {
-        let resp = self.send_json_put(&format!("bug/{id}"), updates).await?;
-        Self::parse_bug_update(resp, id).await
+        let path = format!("bug/{id}");
+        let (response, redirected) =
+            crate::tls::observe_redirects(async || self.send_json_put(&path, updates).await).await;
+        let result = match response {
+            Ok(resp) => Self::parse_bug_update(resp, id).await,
+            Err(error) => Err(error),
+        };
+        match result {
+            Ok(_) if redirected => Ok(UpdateRecord::unknown(id)),
+            Ok(record) => Ok(record),
+            Err(source) => Err(BzrError::BugUpdate {
+                id,
+                redirected,
+                source: Box::new(source),
+            }),
+        }
     }
 
     /// Both duplicate reads use XML-RPC, including on REST-configured servers.

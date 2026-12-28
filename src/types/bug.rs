@@ -12,9 +12,9 @@ mod links;
 mod normalized_search;
 mod payload;
 mod receipt;
+mod search;
 
 pub(crate) use receipt::{UpdateReceipt, UpdateRecord};
-mod search;
 
 pub use adjacency::{BugAdjacencyBug, BugAdjacencyError, BugAdjacencyRequest, BugAdjacencyResult};
 pub(crate) use fields::resolve_bug_field;

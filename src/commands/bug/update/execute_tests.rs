@@ -877,6 +877,12 @@ async fn receipt_single_error_retains_classification_and_exit() {
         ),
         (
             200,
+            r#"{"error":true,"code":115,"message":"denied","error":false}"#,
+            4,
+            "failed",
+        ),
+        (
+            200,
             r#"{"error":true,"code":115,"message":"denied","bugs":[{"id":7}]}"#,
             4,
             "failed",
@@ -913,4 +919,105 @@ async fn receipt_single_error_retains_classification_and_exit() {
         assert_eq!(detail["retryable"], false);
         assert!(io.out_str().is_empty());
     }
+}
+
+#[tokio::test]
+async fn receipt_duplicate_members_do_not_attribute_changes() {
+    for row in [
+        r#""id":7,"id":42,"changes":{}"#,
+        r#""id":42,"changes":{},"changes":{}"#,
+        r#""id":42,"changes":{"x":{},"x":{"added":"a","removed":"b"}}"#,
+        r#""id":42,"changes":{"x":{"added":"a","added":"b","removed":"b"}}"#,
+    ] {
+        let body = format!(r#"{{"bugs":[{{{row},"last_change_time":"2026-02-03T04:05:06Z"}}]}}"#);
+        let (result, io) =
+            run_receipt_update(ResponseTemplate::new(200).set_body_string(body)).await;
+        result.unwrap();
+        let data = crate::test_helpers::json_envelope_data(io.out_str());
+        assert_eq!(
+            data["updates"],
+            serde_json::json!([
+                {"id":42, "outcome":"confirmed", "receipt":null}
+            ])
+        );
+    }
+}
+
+#[tokio::test]
+async fn receipt_followed_redirect_cannot_confirm_or_refuse_an_update() {
+    use serde_json::json;
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    for (id, destination, status) in [(42, "/status", 404), (43, "/rest/bug/43", 200)] {
+        Mock::given(method("PUT"))
+            .and(path(format!("/rest/bug/{id}")))
+            .respond_with(ResponseTemplate::new(303).insert_header("Location", destination))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(destination))
+            .respond_with(ResponseTemplate::new(status).set_body_json(json!({"bugs":[{
+                "id":id, "changes":{}, "last_change_time":"2026-02-03T04:05:06Z"
+            }]})))
+            .expect(1)
+            .mount(&mock)
+            .await;
+    }
+    mock_put_bug_ok(&mock, 44).await;
+    let client = crate::client::test_helpers::test_client(&mock.uri());
+    let request = ApplyRequest {
+        ids: vec![42, 43, 44],
+        params: params_with_comment_tags("only once", &[]),
+        expect_unchanged_since: None,
+    };
+    let ctx = ctx_with_config(&config_path);
+    let mut io = CapturedIo::new();
+    let error = apply_checked_connected(&client, request, &ctx, &mut io.writers())
+        .await
+        .unwrap_err();
+    assert_eq!(error.exit_code(), 11);
+    assert_eq!(received_put_count(&mock).await, 3);
+    let data = crate::test_helpers::json_envelope_data(io.out_str());
+    assert_eq!(data["succeeded"], json!([43, 44]));
+    assert_eq!(data["failed"][0]["id"], 42);
+    assert_eq!(
+        data["updates"],
+        json!([
+            {"id":42, "outcome":"unknown", "receipt":null},
+            {"id":43, "outcome":"unknown", "receipt":null},
+            {"id":44, "outcome":"confirmed", "receipt":null}
+        ])
+    );
+}
+
+#[tokio::test]
+async fn receipt_uncertain_tag_failure_does_not_claim_the_comment_was_posted() {
+    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    Mock::given(method("PUT"))
+        .and(path("/rest/bug/42"))
+        .respond_with(ResponseTemplate::new(202))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/rest/bug/42/comment"))
+        .respond_with(ResponseTemplate::new(404))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let request = ApplyRequest {
+        ids: vec![42],
+        params: params_with_comment_tags("only once", &["triaged"]),
+        expect_unchanged_since: None,
+    };
+    let ctx = ctx_with_config(&config_path);
+    let mut io = CapturedIo::new();
+    let error = apply_checked(request, &ctx, &mut io.writers())
+        .await
+        .unwrap_err();
+    assert_eq!(error.exit_code(), 11);
+    let data = crate::test_helpers::json_envelope_data(io.out_str());
+    assert_eq!(data["updates"][0]["outcome"], "unknown");
+    assert!(!io.err_str().contains("posted its comment"));
+    assert!(io.err_str().contains("check the bug history"));
 }

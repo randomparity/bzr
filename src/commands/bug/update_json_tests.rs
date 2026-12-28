@@ -516,7 +516,9 @@ async fn receipt_json_array_preserves_order_across_rejection_and_ambiguous_error
         assert_eq!(
             data["updates"],
             json!([
-                {"id":3,"outcome":"confirmed","receipt":{"changes":{},"last_change_time":"2026-03-02T11:10:09Z"}},
+                {"id":3,"outcome":"confirmed","receipt":{
+                    "changes":{},"last_change_time":"2026-03-02T11:10:09Z"
+                }},
                 {"id":2,"outcome":"unknown","receipt":null},
                 {"id":1,"outcome":"failed","receipt":null},
             ])

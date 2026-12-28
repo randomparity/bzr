@@ -28,7 +28,8 @@ per ADR 0014 and server error precedence per ADR 0015. Use Writers for CLI outpu
    in a supported REST datetime form and a changes object. Preserve field names,
    added and removed strings including controls, commas, whitespace and empty
    values, and timestamp spelling. An empty map is valid. A malformed field pair,
-   wrong ID or incomplete row yields null for the whole receipt.
+   wrong ID or incomplete row yields null for the whole receipt. Detect repeated
+   JSON members in that same parse before a map can discard conflicting data.
 3. Keep rejection errors and diagnostics, including HTTP 200 errors. A mixed
    error with genuine matching update data retains ADR 0015 warning behavior.
    Do not let unrelated data mask a refusal. Classify explicit API rejection and
@@ -37,7 +38,11 @@ per ADR 0014 and server error precedence per ADR 0015. Use Writers for CLI outpu
    Bugzilla internal error 100500, non-final statuses, and unreadable envelopes that prevent
    establishing acceptance as unknown. On a non-final status such as 202
    or a redirect that already passed mutation checks, report unknown and null
-   without changing the old exit or tag path. Lossy but readable success
+   without changing the old exit or tag path. A followed redirect can end
+   in a GET even at the original URL. The response exposes the final URL
+   only, so observe the existing redirect policy during this one request.
+   A final response cannot confirm or refuse the original write after a hop.
+   Lossy but readable success
    envelopes get a null receipt. Preserve existing error type, status,
    redaction, recovery evidence and exit code. Neither class permits replay.
 4. After existing validation, dry run, duplicate checks, confirmation and collision
@@ -45,7 +50,8 @@ per ADR 0014 and server error precedence per ADR 0015. Use Writers for CLI outpu
    JSON array execution. JSON objects and convenience verbs already enter these
    paths. Consolidate the batch loop while preserving array progress and per-item
    payloads. Keep input order, earlier successes, partial exit 11, tag recovery
-   warning and existing table output. A tag failure keeps the write confirmed.
+   warning and existing table output. A tag failure leaves the primary outcome
+   intact. If unknown, advise checking history before tagging a comment.
 5. JSON `data.updates` and bare NDJSON `updates` carry one entry per attempted
    write. Single write errors use `error.updates` instead. Batch and partial stderr
    summaries retain counts. No dry-run or preflight-only output claims a write.

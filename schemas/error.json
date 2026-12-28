@@ -13,7 +13,7 @@
       "type": "object",
       "properties": {
         "updates": {
-          "description": "One primary bug write error. Partial results carry their records on stdout.",
+          "description": "One bug write error. Partial results use stdout.",
           "type": "array",
           "minItems": 1,
           "maxItems": 1,

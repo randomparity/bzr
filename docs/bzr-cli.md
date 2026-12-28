@@ -1634,7 +1634,8 @@ For example, a confirmed priority change could produce this array element.
 - `failed` means a refusal. Inspect the original error for the reason.
 - `unknown` means the reply could not establish the outcome. The server
   may have committed the write. Even a successful exit can carry this
-  outcome for a non-final reply. Both `failed` and `unknown` have null receipts.
+  outcome for a non-final reply or after a redirect. Both `failed` and
+  `unknown` have null receipts.
 
 On exit 11, read stdout too. A failed comment tag can leave an update
 confirmed even when the command lists that bug as failed. Follow the tag

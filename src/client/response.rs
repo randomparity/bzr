@@ -2,6 +2,8 @@
 //! HTTP-200 error classification, multi-envelope tolerance, and redacted
 //! body previews for diagnostics.
 
+mod update;
+
 use serde::{Deserialize, Deserializer};
 
 use crate::error::{BzrError, Result};
@@ -314,21 +316,28 @@ impl BugzillaClient {
         )
         .await?;
         let body = String::from_utf8_lossy(&bytes);
-        let mut value = if body.trim().is_empty() {
-            serde_json::Value::Null
+        let json = if body.trim().is_empty() {
+            "null"
         } else {
-            serde_json::from_str(&body).map_err(|error| {
-                BzrError::Deserialize(format!(
-                    "failed to parse update response: {}",
-                    crate::http::diagnostic_text(&error.to_string())
-                ))
-            })?
+            &body
         };
+        let update::UpdateJson {
+            mut value,
+            duplicate,
+        } = serde_json::from_str(json).map_err(|error| {
+            BzrError::Deserialize(format!(
+                "failed to parse update response: {}",
+                crate::http::diagnostic_text(&error.to_string())
+            ))
+        })?;
         let row = value
             .get_mut("bugs")
             .and_then(serde_json::Value::as_array_mut)
             .and_then(|bugs| match bugs.as_mut_slice() {
-                [bug] if bug.get("id").and_then(serde_json::Value::as_u64) == Some(id) => {
+                [bug]
+                    if !duplicate
+                        && bug.get("id").and_then(serde_json::Value::as_u64) == Some(id) =>
+                {
                     Some(bug.take())
                 }
                 _ => None,

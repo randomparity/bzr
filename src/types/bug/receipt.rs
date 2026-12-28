@@ -50,7 +50,20 @@ impl UpdateRecord {
         }
     }
 
+    pub(crate) fn is_confirmed(&self) -> bool {
+        matches!(self.outcome, UpdateOutcome::Confirmed)
+    }
+
     pub(crate) fn unconfirmed(id: u64, error: &BzrError) -> Self {
+        if matches!(
+            error,
+            BzrError::BugUpdate {
+                redirected: true,
+                ..
+            }
+        ) {
+            return Self::unknown(id);
+        }
         // A server error can follow the commit (e.g. when sending bugmail).
         // HTTP evidence takes precedence over an API-shaped body.
         let refused = match (error.http_status(), error.api_code()) {

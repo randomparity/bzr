@@ -13,7 +13,8 @@ if [[ -n "$BUG2" ]] && [[ -n "$BUG4" ]]; then
     run_bzr bug update "$BUG2" "$BUG4" --whiteboard "batch-test"
     if assert_success &&
         assert_json '.updates | map(.id) | join(",")' "$BUG2,$BUG4" &&
-        assert_json '.updates | all(.outcome == "confirmed" and (.receipt.last_change_time | length > 0))' true; then
+        assert_json '.updates | all(.outcome == "confirmed")' true &&
+        assert_json '.updates | all(.receipt.last_change_time | length > 0)' true; then
         test_pass
     fi
 else test_skip "no BUG2/BUG4"; fi
@@ -61,7 +62,8 @@ test_begin "bug-update-receipt-preview" "bug update preview has no receipt witho
 if [[ -n "$BUG2" ]]; then
     run_bzr --config "$FUNC_CONFIG_DIR/batch-update-no-config.toml" --dry-run \
         bug update "$BUG2" --whiteboard preview
-    if assert_success && assert_json '.action' dry-run && assert_json 'has("updates")' false; then test_pass; fi
+    if assert_success && assert_json '.action' dry-run &&
+        assert_json 'has("updates")' false; then test_pass; fi
 else test_fail "missing BUG2 fixture"; fi
 
 test_begin "bug-update-duplicate-preview" "bug update rejects duplicate IDs without credentials"
