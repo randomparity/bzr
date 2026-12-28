@@ -723,6 +723,14 @@ fn write_unavailable_block(id: &str, error: &str, out: &mut (impl Write + ?Sized
     let _ = writeln!(out, "  Error: {}", escape_terminal_controls(error));
 }
 
+/// Extend the existing action or compound payload only for a bug update.
+#[derive(Debug, Serialize)]
+pub(crate) struct SingleUpdate<T> {
+    #[serde(flatten)]
+    pub result: T,
+    pub updates: [crate::types::bug::UpdateRecord; 1],
+}
+
 /// Typed result payload for batch update operations.
 #[derive(Debug, Serialize)]
 #[non_exhaustive]
@@ -731,6 +739,8 @@ pub(crate) struct BatchResult {
     pub action: ActionKind,
     pub succeeded: Vec<u64>,
     pub failed: Vec<BatchFailure>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub updates: Vec<crate::types::bug::UpdateRecord>,
 }
 
 /// A single failure in a batch operation.
@@ -739,12 +749,8 @@ pub(crate) struct BatchResult {
 pub(crate) struct BatchFailure {
     pub id: u64,
     pub error: String,
-    /// Set when the bug's own field/comment update already succeeded and
-    /// only a post-update sub-step (currently just `comment_tags`) failed —
-    /// distinct from `id`'s `Bug.update` call itself failing. A caller must
-    /// not retry a `comment_tags`-stepped failure with the same `--comment`
-    /// text: `Bug.update` posts a new comment on every call, so a retry
-    /// would duplicate it.
+    /// A failed tag step does not establish the write outcome. Check the
+    /// matching update before recovering. Repeating a comment may duplicate it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
     #[serde(flatten)]
@@ -783,6 +789,7 @@ impl BatchResult {
             action: ActionKind::Updated,
             succeeded,
             failed,
+            updates: Vec::new(),
         }
     }
 }
@@ -951,7 +958,7 @@ impl CompoundCreateResult {
     }
 }
 
-/// A single bug update committed, but a supplementary comment-tag step failed.
+/// Tagging failed after one update. The enclosing record carries its outcome.
 #[derive(Debug, Serialize)]
 #[non_exhaustive]
 pub(crate) struct CompoundUpdateResult {

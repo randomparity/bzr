@@ -52,6 +52,14 @@ pub enum BzrError {
     #[error("HTTP request failed: {}", format_http_error(.0))]
     Http(#[from] reqwest::Error),
 
+    /// A single Bug.update attempt, retaining its original error and exit.
+    #[error("{source}")]
+    BugUpdate {
+        id: u64,
+        redirected: bool,
+        source: Box<BzrError>,
+    },
+
     /// HTTP evidence around the existing classified failure.
     #[error("{source}")]
     HttpResponse {
@@ -421,7 +429,9 @@ impl BzrError {
             | BzrError::XmlRpc(_)
             | BzrError::XmlRpcFault { .. }
             | BzrError::XmlRpcFallback { .. } => EXIT_CODE_API,
-            BzrError::HttpResponse { source, .. } => source.exit_code(),
+            BzrError::BugUpdate { source, .. } | BzrError::HttpResponse { source, .. } => {
+                source.exit_code()
+            }
             BzrError::Http(_) | BzrError::HttpStatus { .. } => EXIT_CODE_HTTP,
             BzrError::Io(_) => EXIT_CODE_IO,
             BzrError::NotFound { .. } => EXIT_CODE_NOT_FOUND,
@@ -445,7 +455,9 @@ impl BzrError {
             | BzrError::XmlRpc(_)
             | BzrError::XmlRpcFault { .. }
             | BzrError::XmlRpcFallback { .. } => ERROR_TYPE_API,
-            BzrError::HttpResponse { source, .. } => source.error_type(),
+            BzrError::BugUpdate { source, .. } | BzrError::HttpResponse { source, .. } => {
+                source.error_type()
+            }
             BzrError::Http(_) | BzrError::HttpStatus { .. } => ERROR_TYPE_HTTP,
             BzrError::Io(_) => ERROR_TYPE_IO,
             BzrError::NotFound { .. } => ERROR_TYPE_NOT_FOUND,
@@ -475,6 +487,12 @@ impl BzrError {
     /// per-element `failed[]` array is published on stdout in the command's result
     /// body (see ADR-0014), not duplicated here.
     pub fn structured_detail(&self) -> serde_json::Map<String, serde_json::Value> {
+        if let Self::BugUpdate { id, source, .. } = self {
+            let mut detail = source.structured_detail();
+            let update = crate::types::bug::UpdateRecord::unconfirmed(*id, self);
+            detail.insert("updates".into(), serde_json::json!([update]));
+            return detail;
+        }
         let mut map =
             if let Self::HttpResponse { source, .. } | Self::XmlRpcFallback { source, .. } = self {
                 source.structured_detail()
@@ -570,7 +588,9 @@ impl BzrError {
                 map.insert("api_code".into(), (-1).into());
                 map.insert("api_code_status".into(), code_status.as_str().into());
             }
-            BzrError::HttpResponse { source, .. } | BzrError::XmlRpcFallback { source, .. } => {
+            BzrError::BugUpdate { source, .. }
+            | BzrError::HttpResponse { source, .. }
+            | BzrError::XmlRpcFallback { source, .. } => {
                 return source.variant_detail();
             }
             BzrError::Config(_)

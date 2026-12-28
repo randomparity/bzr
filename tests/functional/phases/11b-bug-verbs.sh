@@ -19,7 +19,8 @@ _VERB_CREATE=(--product FuncTestProd --component Backend --op-sys Linux --platfo
 test_begin "bug-resolve-default-fixed" "bug resolve (default FIXED)"
 VID=$(make_bug "${_VERB_CREATE[@]}" --summary "verb resolve default")
 run_bzr bug resolve "$VID"
-if assert_success; then
+if assert_success && assert_json '.updates[0].outcome' confirmed &&
+    assert_json '.updates[0].receipt.changes.status.added' RESOLVED; then
     run_bzr bug view "$VID"
     if assert_json '.status' "RESOLVED" && assert_json '.resolution' "FIXED"; then test_pass; fi
 fi

@@ -108,10 +108,29 @@ fn validate_redirect(previous: &[reqwest::Url], target: &reqwest::Url) -> Result
     Ok(())
 }
 
+tokio::task_local! {
+    static FOLLOWED_REDIRECT: std::cell::Cell<bool>;
+}
+
+/// The final URL alone cannot distinguish a PUT from a redirected GET to
+/// that same URL. Observe the policy only while polling this request.
+pub(crate) async fn observe_redirects<T>(request: impl AsyncFnOnce() -> T) -> (T, bool) {
+    FOLLOWED_REDIRECT
+        .scope(std::cell::Cell::new(false), async {
+            let result = request().await;
+            (result, FOLLOWED_REDIRECT.with(std::cell::Cell::get))
+        })
+        .await
+}
+
 fn same_origin_redirect_policy() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
         match validate_redirect(attempt.previous(), attempt.url()) {
-            Ok(()) => attempt.follow(),
+            Ok(()) => {
+                // Ordinary requests have no observer.
+                let _ = FOLLOWED_REDIRECT.try_with(|seen| seen.set(true));
+                attempt.follow()
+            }
             Err(error) => attempt.error(error),
         }
     })

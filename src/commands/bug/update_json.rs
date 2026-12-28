@@ -259,49 +259,14 @@ async fn update_many_from_json(
         return super::update::ensure_batch_complete(batch.succeeded.len(), batch.failed.len());
     }
 
-    let mut succeeded = Vec::new();
-    let mut failed = Vec::new();
-    for request in requests {
-        match client.update_bug(request.id, &request.params).await {
-            Ok(()) if request.params.comment_tags.is_empty() => succeeded.push(request.id),
-            Ok(()) => match super::update::apply_comment_tags(&client, request.id, &request.params)
-                .await
-            {
-                Ok(()) => succeeded.push(request.id),
-                Err(e) => {
-                    super::update::warn_comment_tags_failed(w, request.id, &e);
-                    failed.push(
-                        BatchFailure::comment_tags(request.id, e.to_string())
-                            .with_error_details(&e),
-                    );
-                }
-            },
-            Err(e) => {
-                failed.push(BatchFailure::new(request.id, e.to_string()).with_error_details(&e));
-            }
-        }
-        crate::output::progress::batch_event(
-            ctx.progress(),
-            w.err,
-            &crate::output::progress::BatchProgress {
-                n: succeeded.len() + failed.len(),
-                total: requests.len(),
-                ok: succeeded.len(),
-                failed: failed.len(),
-            },
-        );
-    }
-
-    let batch = BatchResult::new(succeeded, failed);
-    let with_comment = requests
-        .iter()
-        .any(|request| request.params.comment.is_some());
-    super::update::write_batch_result(&batch, format, with_comment, w);
-    let result = super::update::ensure_batch_complete(batch.succeeded.len(), batch.failed.len());
-    if result.is_ok() {
-        crate::output::progress::done_event(ctx.progress(), w.err, requests.len());
-    }
-    result
+    super::update::update_batch(
+        &client,
+        requests.iter().map(|request| (request.id, &request.params)),
+        format,
+        ctx.progress(),
+        w,
+    )
+    .await
 }
 
 async fn preflight_expect_unchanged_since(

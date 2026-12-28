@@ -332,9 +332,13 @@ fn diagnostic_redaction_caps_the_rest_status_preview() {
     let (capture, _guard) = crate::test_helpers::TracingCapture::install(tracing::Level::DEBUG);
     let placeholder = "sample-value";
     let _context = crate::bugzilla_auth::active_api_key_test_guard(Some(placeholder));
-    let prefix = "x".repeat(BODY_PREVIEW_MAX_BYTES - 2);
+    let prefix = format!("{{{}", "x".repeat(BODY_PREVIEW_MAX_BYTES - 3));
     let body = format!("{prefix}{placeholder}");
-    let err = BugzillaClient::error_from_status_body(reqwest::StatusCode::BAD_GATEWAY, &body);
+    let err = BugzillaClient::error_from_status_body(
+        reqwest::StatusCode::BAD_GATEWAY,
+        &body,
+        ErrorPreview::Standard,
+    );
 
     let log = capture.output();
     assert!(err.to_string().starts_with("HTTP 502: "));
@@ -381,7 +385,7 @@ fn error_payload_debug_message_redacts_api_key() {
         "message": format!("request Bugzilla_api_key={secret} rejected")
     });
 
-    let _ = BugzillaClient::check_bugzilla_200_error(&value, "http://bugzilla.test");
+    let _ = BugzillaClient::check_bugzilla_200_error(&value, "http://bugzilla.test", false);
 
     assert_log_redacted(&capture.output(), secret);
 }
@@ -406,7 +410,9 @@ async fn http_error_debug_body_redacts_api_key() {
         .await
         .unwrap();
 
-    let _ = client.check_response_status(response).await;
+    let _ = client
+        .check_response_status(response, ErrorPreview::Standard)
+        .await;
 
     assert_log_redacted(&capture.output(), secret);
 }
@@ -497,7 +503,10 @@ async fn api_error_with_string_code_parsed_correctly() {
         .send()
         .await
         .unwrap();
-    let err = client.check_response_status(resp).await.unwrap_err();
+    let err = client
+        .check_response_status(resp, ErrorPreview::Standard)
+        .await
+        .unwrap_err();
     assert!(
         matches!(
             err.underlying(),
@@ -542,7 +551,10 @@ async fn http_error_preview_handles_multibyte_debug_preview_boundary() {
         .send()
         .await
         .unwrap();
-    let err = client.check_response_status(resp).await.unwrap_err();
+    let err = client
+        .check_response_status(resp, ErrorPreview::Standard)
+        .await
+        .unwrap_err();
 
     let expected = format!("{}…", "a".repeat(super::BODY_PREVIEW_MAX_BYTES - 1));
     assert!(
@@ -577,7 +589,10 @@ async fn http_error_preview_redacts_bare_key_crossing_boundary() {
         .send()
         .await
         .unwrap();
-    let err = client.check_response_status(resp).await.unwrap_err();
+    let err = client
+        .check_response_status(resp, ErrorPreview::Standard)
+        .await
+        .unwrap_err();
 
     match err.underlying() {
         crate::error::BzrError::HttpStatus { body, .. } => {
@@ -618,7 +633,10 @@ async fn http_error_preview_keeps_marker_after_marked_key_redaction() {
             .send()
             .await
             .unwrap();
-        let err = client.check_response_status(resp).await.unwrap_err();
+        let err = client
+            .check_response_status(resp, ErrorPreview::Standard)
+            .await
+            .unwrap_err();
 
         match err.underlying() {
             crate::error::BzrError::HttpStatus { body, .. } => {
@@ -656,7 +674,10 @@ async fn http_error_body_read_failure_preserves_bounded_context() {
         let client = test_client(&url);
         let resp = client.http.get(&url).send().await.unwrap();
 
-        let err = client.check_response_status(resp).await.unwrap_err();
+        let err = client
+            .check_response_status(resp, ErrorPreview::Standard)
+            .await
+            .unwrap_err();
         handle.join().unwrap();
 
         match err.underlying() {
@@ -1263,7 +1284,10 @@ async fn api_error_from_4xx_body_redacts_echoed_api_key() {
         .send()
         .await
         .unwrap();
-    let err = client.check_response_status(resp).await.unwrap_err();
+    let err = client
+        .check_response_status(resp, ErrorPreview::Standard)
+        .await
+        .unwrap_err();
     let msg = err.to_string();
     assert!(
         matches!(
@@ -1376,7 +1400,10 @@ async fn error_body_without_a_code_reports_the_unknown_code_sentinel() {
         .send()
         .await
         .unwrap();
-    let err = client.check_response_status(resp).await.unwrap_err();
+    let err = client
+        .check_response_status(resp, ErrorPreview::Standard)
+        .await
+        .unwrap_err();
     match err.underlying() {
         BzrError::Api { code, message } => {
             assert_eq!(*code, -1);
@@ -1541,7 +1568,10 @@ async fn recovery_response_rest_keeps_api_identity_with_status_and_delay() {
         .await;
     let client = test_client(&mock.uri());
     let response = client.http.get(mock.uri()).send().await.unwrap();
-    let error = client.check_response_status(response).await.unwrap_err();
+    let error = client
+        .check_response_status(response, ErrorPreview::Standard)
+        .await
+        .unwrap_err();
     assert_eq!(error.exit_code(), 4);
     assert!(!error.is_transport_failure());
     assert_eq!(error.api_code(), Some(100_500));
@@ -1588,7 +1618,10 @@ async fn recovery_response_body_timeout_retains_kind_even_with_nontransient_stat
             client.whoami().await.map(|_| ())
         } else {
             let response = client.http.get(&url).send().await.unwrap();
-            client.check_response_status(response).await.map(|_| ())
+            client
+                .check_response_status(response, ErrorPreview::Standard)
+                .await
+                .map(|_| ())
         };
         release.send(()).unwrap();
         handle.join().unwrap();

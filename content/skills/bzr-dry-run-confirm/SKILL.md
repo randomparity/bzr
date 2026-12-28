@@ -76,10 +76,6 @@ verification step is not optional — that is the point of this skill.
 - **Read-only commands** never need it: `bug search/list/view/my/history`,
   `comment list`, `attachment list/download`, `product/component/user/group`
   lookups, `query run`. There is nothing to preview.
-- **Idempotent re-runs** of an already-applied change can skip it: setting
-  `--status ASSIGNED` on a bug that is already `ASSIGNED` converges to the
-  same state, so re-running after an ambiguous failure is safe without a
-  second preview.
 - Everything else should dry-run first. Note `--dry-run` is fail-fast, not
   silently ignored: on a command that does not support it, `bzr` exits 7
   rather than writing anyway. If you asked for a preview and got exit 7, you
@@ -134,9 +130,15 @@ Errors print to stderr as structured JSON under `error` (with `--json`), or
 | Exit | Type | Meaning |
 |------|------|---------|
 | 7 | `input` | `InputValidation` — request rejected before any API call; names `field`/`value` |
-| 5 | `http` | `HttpStatus` — server rejected the request (auth, permissions, bad state) |
+| 5 | `http` | HTTP failure. The write may have taken effect. |
 | 4 | `api` | Bugzilla API error surfaced from the response body |
 | 10 | `data_integrity` | `skills install` would refuse a target — read the report on stdout |
+
+For a single bug update error, inspect `error.updates` when present.
+On exit 11 check `data.failed` and any `data.updates` on stdout. A confirmed
+update stands even if the comment tag failed. For an `unknown` outcome,
+check the live bug and its history before deciding whether to write again.
+Do not replay the update, even for a status assignment.
 
 Exit 7 also fires when `--dry-run` is used on an unsupported command (for
 example `template save`) — the tool refuses to silently ignore

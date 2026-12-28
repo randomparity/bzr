@@ -9,14 +9,16 @@ use crate::commands::runtime::invocation::CommandContext;
 use crate::commands::runtime::mutation::ensure_batch_complete;
 use crate::error::{BzrError, Result};
 use crate::output::escape_terminal_controls;
+use crate::output::progress::{batch_event, done_event, BatchProgress};
 use crate::output::resources::bug::{
-    BatchFailure, BatchResult, CompoundUpdateResult, SubStepFailure,
+    BatchFailure, BatchResult, CompoundUpdateResult, SingleUpdate, SubStepFailure,
 };
 use crate::output::result_types::{write_result, ActionResult, ResourceKind};
 use crate::output::writers::Writers;
-use crate::types::bug::UpdateBugParams;
+use crate::types::bug::{UpdateBugParams, UpdateRecord};
 use crate::types::comment::{Comment, UpdateCommentTagsParams};
 use crate::types::output::OutputFormat;
+use crate::types::ProgressFormat;
 
 use super::output::{comment_suffix, write_batch_result, write_update_dry_run};
 
@@ -98,7 +100,7 @@ fn find_latest_comment_id(comments: &[Comment]) -> Option<u64> {
 /// `resolve_comment_tags` (in `payload.rs`) guarantees only holds when
 /// `params.comment` is also `Some` — i.e. a comment was just posted for this
 /// call to find.
-pub(crate) async fn apply_comment_tags(
+async fn apply_comment_tags(
     client: &BugzillaClient,
     bug_id: u64,
     params: &UpdateBugParams,
@@ -120,7 +122,7 @@ pub(crate) async fn apply_comment_tags(
 /// tag-only sub-step failed, so a caller does not retry with the same
 /// `--comment` text — `Bug.update` posts a new comment on every call, so a
 /// retry would duplicate it.
-pub(crate) fn warn_comment_tags_failed(w: &mut Writers<'_>, id: u64, e: &BzrError) {
+fn warn_comment_tags_failed(w: &mut Writers<'_>, id: u64, e: &BzrError) {
     let _ = writeln!(
         w.err,
         "warning: updated bug #{id} and posted its comment, but failed to tag it: {}. \
@@ -130,6 +132,39 @@ pub(crate) fn warn_comment_tags_failed(w: &mut Writers<'_>, id: u64, e: &BzrErro
     );
 }
 
+struct AppliedUpdate {
+    record: UpdateRecord,
+    tag_error: Option<BzrError>,
+}
+
+async fn update_one(
+    client: &BugzillaClient,
+    id: u64,
+    params: &UpdateBugParams,
+    w: &mut Writers<'_>,
+) -> Result<AppliedUpdate> {
+    let record = client.update_bug_with_receipt(id, params).await?;
+    let tag_error = if params.comment_tags.is_empty() {
+        None
+    } else {
+        apply_comment_tags(client, id, params).await.err()
+    };
+    if let Some(error) = &tag_error {
+        if record.is_confirmed() {
+            warn_comment_tags_failed(w, id, error);
+        } else {
+            let _ = writeln!(
+                w.err,
+                "warning: update of bug #{id} is unconfirmed and comment tagging failed: {}. \
+                 Do not retry the update. First check the bug history and identify the intended \
+                 comment before using `bzr comment tag`.",
+                escape_terminal_controls(&error.to_string())
+            );
+        }
+    }
+    Ok(AppliedUpdate { record, tag_error })
+}
+
 async fn update_single(
     client: &BugzillaClient,
     id: u64,
@@ -137,65 +172,72 @@ async fn update_single(
     format: OutputFormat,
     w: &mut Writers<'_>,
 ) -> Result<()> {
-    client.update_bug(id, params).await?;
-    if !params.comment_tags.is_empty() {
-        if let Err(e) = apply_comment_tags(client, id, params).await {
-            warn_comment_tags_failed(w, id, &e);
-            write_result(
-                &CompoundUpdateResult::new(id, vec![SubStepFailure::comment_tags(e.to_string())]),
-                &format!(
-                    "Updated bug #{id}{}",
-                    comment_suffix(params.comment.is_some())
-                ),
-                format,
-                w.out,
-            );
-            return ensure_batch_complete(1, 1);
-        }
+    let applied = update_one(client, id, params, w).await?;
+    let message = format!(
+        "Updated bug #{id}{}",
+        comment_suffix(params.comment.is_some())
+    );
+    let updates = [applied.record];
+    if let Some(error) = applied.tag_error {
+        let failed = vec![SubStepFailure::comment_tags(error.to_string())];
+        let result = CompoundUpdateResult::new(id, failed);
+        write_result(&SingleUpdate { result, updates }, &message, format, w.out);
+        return ensure_batch_complete(1, 1);
     }
-    match format {
-        OutputFormat::Json | OutputFormat::Ndjson => {
-            write_result(
-                &ActionResult::updated(id, ResourceKind::Bug),
-                "",
-                format,
-                w.out,
-            );
-        }
-        OutputFormat::Table => {
-            let suffix = comment_suffix(params.comment.is_some());
-            let _ = writeln!(w.out, "Updated bug #{id}{suffix}");
-        }
-    }
+    let result = ActionResult::updated(id, ResourceKind::Bug);
+    write_result(&SingleUpdate { result, updates }, &message, format, w.out);
     Ok(())
 }
 
-async fn update_batch(
+pub(crate) async fn update_batch<'a>(
     client: &BugzillaClient,
-    ids: &[u64],
-    params: &UpdateBugParams,
+    requests: impl ExactSizeIterator<Item = (u64, &'a UpdateBugParams)>,
     format: OutputFormat,
+    progress: Option<ProgressFormat>,
     w: &mut Writers<'_>,
 ) -> Result<()> {
-    let mut succeeded = Vec::new();
-    let mut failed = Vec::new();
-    for &id in ids {
-        match client.update_bug(id, params).await {
-            Ok(()) if params.comment_tags.is_empty() => succeeded.push(id),
-            Ok(()) => match apply_comment_tags(client, id, params).await {
-                Ok(()) => succeeded.push(id),
-                Err(e) => {
-                    warn_comment_tags_failed(w, id, &e);
-                    failed
-                        .push(BatchFailure::comment_tags(id, e.to_string()).with_error_details(&e));
+    let total = requests.len();
+    let mut batch = BatchResult::new(Vec::new(), Vec::new());
+    let mut with_comment = false;
+    for (id, params) in requests {
+        with_comment |= params.comment.is_some();
+        let record = match update_one(client, id, params, w).await {
+            Ok(AppliedUpdate { record, tag_error }) => {
+                if let Some(error) = tag_error {
+                    batch.failed.push(
+                        BatchFailure::comment_tags(id, error.to_string())
+                            .with_error_details(&error),
+                    );
+                } else {
+                    batch.succeeded.push(id);
                 }
-            },
-            Err(e) => failed.push(BatchFailure::new(id, e.to_string()).with_error_details(&e)),
+                record
+            }
+            Err(error) => {
+                batch
+                    .failed
+                    .push(BatchFailure::new(id, error.to_string()).with_error_details(&error));
+                UpdateRecord::unconfirmed(id, &error)
+            }
+        };
+        if format != OutputFormat::Table {
+            batch.updates.push(record);
         }
+        batch_event(
+            progress,
+            w.err,
+            &BatchProgress {
+                n: batch.succeeded.len() + batch.failed.len(),
+                total,
+                ok: batch.succeeded.len(),
+                failed: batch.failed.len(),
+            },
+        );
     }
-    let batch = BatchResult::new(succeeded, failed);
-    write_batch_result(&batch, format, params.comment.is_some(), w);
-    ensure_batch_complete(batch.succeeded.len(), batch.failed.len())
+    write_batch_result(&batch, format, with_comment, w);
+    ensure_batch_complete(batch.succeeded.len(), batch.failed.len())?;
+    done_event(progress, w.err, total);
+    Ok(())
 }
 
 async fn apply_connected(
@@ -213,7 +255,14 @@ async fn apply_connected(
     if ids.len() == 1 {
         update_single(client, ids[0], &params, format, w).await
     } else {
-        update_batch(client, &ids, &params, format, w).await
+        update_batch(
+            client,
+            ids.into_iter().map(|id| (id, &params)),
+            format,
+            None,
+            w,
+        )
+        .await
     }
 }
 

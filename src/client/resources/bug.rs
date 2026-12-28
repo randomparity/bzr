@@ -2,13 +2,15 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+use crate::client::response::ErrorPreview;
 use crate::client::BugzillaClient;
 use crate::error::{BzrError, Result, BUGZILLA_INTERNAL_ERROR};
 use crate::http::XMLRPC_FALLBACK_TIMEOUT;
 use crate::server_url::encode_path;
 use crate::types::bug::{
     force_id_fields, Bug, BugLinksNode, CreateBugParams, DuplicateCandidate, HistoryEntry,
-    NormalizedBugSearch, SearchParams, UpdateBugParams, LINKS_ID_CHUNK, LINKS_INCLUDE_FIELDS,
+    NormalizedBugSearch, SearchParams, UpdateBugParams, UpdateRecord, LINKS_ID_CHUNK,
+    LINKS_INCLUDE_FIELDS,
 };
 use crate::types::deserialization::JsonObject;
 use crate::types::query::Observation;
@@ -619,6 +621,34 @@ impl BugzillaClient {
     /// Update a bug. Always uses REST (XML-RPC mutation support is not implemented).
     pub async fn update_bug(&self, id: u64, updates: &UpdateBugParams) -> Result<()> {
         self.put_json(&format!("bug/{id}"), updates).await
+    }
+
+    /// Preserve write evidence for CLI updates. Attachment comment privacy only
+    /// needs the ordinary mutation check in `update_bug`.
+    pub(crate) async fn update_bug_with_receipt(
+        &self,
+        id: u64,
+        updates: &UpdateBugParams,
+    ) -> Result<UpdateRecord> {
+        let path = format!("bug/{id}");
+        let (response, redirected) = crate::tls::observe_redirects(async || {
+            self.send_json_put(&path, updates, ErrorPreview::BugUpdate)
+                .await
+        })
+        .await;
+        let result = match response {
+            Ok(resp) => Self::parse_bug_update(resp, id).await,
+            Err(error) => Err(error),
+        };
+        match result {
+            Ok(_) if redirected => Ok(UpdateRecord::unknown(id)),
+            Ok(record) => Ok(record),
+            Err(source) => Err(BzrError::BugUpdate {
+                id,
+                redirected,
+                source: Box::new(source),
+            }),
+        }
     }
 
     /// Both duplicate reads use XML-RPC, including on REST-configured servers.

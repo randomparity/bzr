@@ -2,9 +2,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/randomparity/bzr/schemas/compound-update-result.json",
   "title": "CompoundUpdateResult",
-  "description": "A single bug update committed but its comment-tag follow-up failed (exit 11). The ID identifies the committed bug; full success emits action-result instead.",
+  "description": "Comment tagging failed (exit 11). Check updates for the write outcome.",
   "type": "object",
   "properties": {
+    "updates": {
+      "description": "One attempted bug update.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {"$ref": "bug-update-record.json"}
+    },
     "resource": {"type": "string", "enum": ["bug"]},
     "action": {"type": "string", "enum": ["updated"]},
     "id": {"type": "integer", "minimum": 0},

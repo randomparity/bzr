@@ -176,7 +176,10 @@ async fn batch_error_details_batch_update_array_form_tag_failure_marks_the_comme
     let data = crate::test_helpers::json_envelope_data(io.out_str());
     assert_eq!(data["failed"][0]["id"], 1);
     assert_eq!(data["failed"][0]["step"], "comment_tags");
-    let data = crate::test_helpers::json_envelope_data(io.out_str());
+    assert_eq!(
+        data["updates"],
+        serde_json::json!([{"id":1,"outcome":"confirmed","receipt":null}])
+    );
     assert_eq!(data["failed"][0]["error_type"], "not_found");
     assert_eq!(data["failed"][0]["exit_code"], 2);
 }
@@ -477,4 +480,53 @@ async fn batch_error_details_json_preflight_collision_prevents_writes() {
     assert_eq!(data["failed"][0]["id"], 1);
     assert_eq!(data["failed"][0]["error_type"], "collision");
     assert_eq!(data["failed"][0]["exit_code"], 14);
+    assert!(data.get("updates").is_none());
+}
+
+#[tokio::test]
+async fn receipt_json_array_preserves_order_across_rejection_and_ambiguous_error() {
+    use serde_json::json;
+    for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+        let (mock, _tmp, config_path) = crate::test_helpers::setup_isolated_env().await;
+        for (id, status) in [(3, 200), (2, 500), (1, 400)] {
+            Mock::given(method("PUT"))
+                .and(path(format!("/rest/bug/{id}")))
+                .respond_with(ResponseTemplate::new(status).set_body_json(json!({"bugs":[
+                    {"id":id,"changes":{},"last_change_time":"2026-03-02T11:10:09Z"}
+                ]})))
+                .expect(1)
+                .mount(&mock)
+                .await;
+        }
+        let ctx = CommandContext::new(None, format, None)
+            .with_config_path_override(Some(config_path))
+            .with_progress(Some(ProgressFormat::Ndjson));
+        let requests = [3, 2, 1].map(sample_update_request);
+        let mut io = crate::test_helpers::CapturedIo::new();
+        let error = super::update_many_from_json(&requests, &ctx, &mut io.writers())
+            .await
+            .unwrap_err();
+        assert_eq!(error.exit_code(), 11);
+        let data = if format == OutputFormat::Ndjson {
+            assert_eq!(io.out_str().lines().count(), 1);
+            serde_json::from_str(io.out_str()).unwrap()
+        } else {
+            crate::test_helpers::json_envelope_data(io.out_str())
+        };
+        assert_eq!(
+            data["updates"],
+            json!([
+                {"id":3,"outcome":"confirmed","receipt":{
+                    "changes":{},"last_change_time":"2026-03-02T11:10:09Z"
+                }},
+                {"id":2,"outcome":"unknown","receipt":null},
+                {"id":1,"outcome":"failed","receipt":null},
+            ])
+        );
+        assert_eq!(data["succeeded"], json!([3]));
+        assert_eq!(data["failed"].as_array().unwrap().len(), 2);
+        assert!(!data["failed"].to_string().contains("2026-03-02T11:10:09Z"));
+        assert!(!io.err_str().contains("2026-03-02T11:10:09Z"));
+        assert_eq!(io.err_str().lines().count(), 3);
+    }
 }

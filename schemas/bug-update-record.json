@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/randomparity/bzr/schemas/bug-update-record.json",
+  "title": "BugUpdateRecord",
+  "description": "One Bug.update attempt, independent of follow-up tagging.",
+  "type": "object",
+  "properties": {
+    "id": {"type": "integer", "minimum": 0},
+    "outcome": {"enum": ["confirmed", "failed", "unknown"]},
+    "receipt": {
+      "description": "Null for an unconfirmed write or an unusable receipt.",
+      "type": ["object", "null"],
+      "properties": {
+        "last_change_time": {"type": "string", "minLength": 1},
+        "changes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "added": {"type": "string"},
+              "removed": {"type": "string"}
+            },
+            "required": ["added", "removed"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["changes", "last_change_time"],
+      "additionalProperties": false
+    }
+  },
+  "if": {"properties": {"outcome": {"enum": ["failed", "unknown"]}}},
+  "then": {"properties": {"receipt": {"type": "null"}}},
+  "required": ["id", "outcome", "receipt"],
+  "additionalProperties": false
+}
