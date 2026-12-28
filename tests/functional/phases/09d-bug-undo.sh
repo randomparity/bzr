@@ -97,14 +97,21 @@ undo_single_field() {
   shift 4
   local receipt="$FUNC_CONFIG_DIR/undo-$id.jsonl" before
   local preview=preview live=confirmed
+
+  run_bzr bug update "$id" --receipt-file "$receipt" "$@"
+  assert_success || return 1
   if [[ $final == noop ]]; then
+    # An ambiguous delta gets the same omission reason before the catalogue lookup.
+    if ! jq -es '.[1].receipt.changes == {keywords: {added: "", removed: "fix-needed"}}' \
+      "$receipt" >/dev/null; then
+      test_fail "expected a receipt removing only fix-needed"
+      return 1
+    fi
     preview=noop
     live=noop
     final=$edited
   fi
 
-  run_bzr bug update "$id" --receipt-file "$receipt" "$@"
-  assert_success || return 1
   run_bzr bug view "$id"
   assert_success && assert_json ".$field | tojson" "$edited" || return 1
   before=$(jq -c . "$BZR_STDOUT") || return 1
