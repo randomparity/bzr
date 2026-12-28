@@ -20,8 +20,8 @@ pub(crate) use auth::AuthAction;
 #[cfg(test)]
 pub(crate) use bug::MatchTypeArgs;
 pub(crate) use bug::{
-    AddExternalBugArgs, AdjacencyArgs, CloneArgs, CloseArgs, CreateArgs, Direction, DupArgs,
-    ExternalBugAction, ExternalBugArgs, HistoryArgs, LinksArgs, ListArgs, MyArgs,
+    AddExternalBugArgs, AdjacencyArgs, BlockersArgs, CloneArgs, CloseArgs, CreateArgs, Direction,
+    DupArgs, ExternalBugAction, ExternalBugArgs, HistoryArgs, LinksArgs, ListArgs, MyArgs,
     PossibleDuplicatesArgs, RemoveExternalBugArgs, ReopenArgs, RequestsArgs, ResolveArgs,
     SearchArgs, TagArgs, UpdateArgs, UpdateExternalBugArgs, ViewArgs,
 };
@@ -309,7 +309,7 @@ pub struct Cli {
     /// `Bug.search`, `Bug.possible_duplicates`, `Bug.comments`, `Bug.attachments`,
     /// `Group.get`, and `Bugzilla.extensions`. Connect failures may retry any request. A later
     /// redirect/auth hop does not prove the original write was never received.
-    /// The strict `bug adjacency` XML-RPC lookup never retries. Default 0;
+    /// Strict `bug adjacency` and `bug blockers` lookups never retry. Default 0;
     /// max 10. The final response keeps its usual error type and details.
     #[arg(long, value_name = "N", global = true, value_parser = clap::value_parser!(u32).range(0..=10))]
     pub retry: Option<u32>,
@@ -419,6 +419,7 @@ pub(crate) enum Commands {
     ///
     /// See bzr-bug-list(1), bzr-bug-view(1), bzr-bug-search(1),
     /// bzr-bug-history(1), bzr-bug-links(1), bzr-bug-possible-duplicates(1), bzr-bug-adjacency(1),
+    /// bzr-bug-blockers(1),
     /// bzr-bug-my(1), bzr-bug-create(1), bzr-bug-clone(1),
     /// bzr-bug-update(1), bzr-bug-tag(1), bzr-bug-external-bug(1),
     /// bzr-bug-resolve(1), bzr-bug-close(1), bzr-bug-reopen(1), and

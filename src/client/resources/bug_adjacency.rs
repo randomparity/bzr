@@ -10,6 +10,18 @@ impl BugzillaClient {
         &self,
         requested: &str,
     ) -> Result<std::result::Result<BugAdjacencyBug, BugAdjacencyError>> {
+        let result = self.get_bug_with_resolution(requested).await?;
+        Ok(result.map(|mut bug| {
+            bug.resolution = bug.resolution.filter(|value| !value.is_empty());
+            bug
+        }))
+    }
+
+    /// Preserve explicit empty resolution (open) separately from missing evidence.
+    pub(crate) async fn get_bug_with_resolution(
+        &self,
+        requested: &str,
+    ) -> Result<std::result::Result<BugAdjacencyBug, BugAdjacencyError>> {
         match self.api_mode {
             ApiMode::Rest | ApiMode::Hybrid => self.get_bug_adjacency_rest(requested).await,
             ApiMode::XmlRpc => {

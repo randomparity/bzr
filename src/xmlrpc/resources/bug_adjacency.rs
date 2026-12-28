@@ -107,15 +107,15 @@ fn strict_bug(value: &Value, requested: &str) -> Result<BugAdjacencyBug> {
 
     let mut bug = BugAdjacencyBug {
         id,
-        summary: strict_string_scalar(bug.get("summary"), "summary")?,
-        status: strict_string_scalar(bug.get("status"), "status")?,
+        summary: optional_string_detail(bug.get("summary"), "summary")?,
+        status: optional_string_detail(bug.get("status"), "status")?,
         resolution: strict_string_scalar(bug.get("resolution"), "resolution")?,
-        product: strict_string_scalar(bug.get("product"), "product")?,
-        version: strict_string_scalar(bug.get("version"), "version")?
+        product: optional_string_detail(bug.get("product"), "product")?,
+        version: optional_string_detail(bug.get("version"), "version")?
             .and_then(crate::types::bug::scalar_string_list),
-        assigned_to: strict_string_scalar(bug.get("assigned_to"), "assigned_to")?,
+        assigned_to: optional_string_detail(bug.get("assigned_to"), "assigned_to")?,
         last_change_time: strict_time_scalar(bug.get("last_change_time"), "last_change_time")?,
-        target_milestone: strict_string_scalar(bug.get("target_milestone"), "target_milestone")?,
+        target_milestone: optional_string_detail(bug.get("target_milestone"), "target_milestone")?,
         blocks: strict_ids(bug.get("blocks"), "blocks")?,
         depends_on: strict_ids(bug.get("depends_on"), "depends_on")?,
     };
@@ -175,6 +175,10 @@ fn validate_fault_identity(value: Option<&Value>, requested: &str) -> Result<()>
     )))
 }
 
+fn optional_string_detail(value: Option<&Value>, field: &str) -> Result<Option<String>> {
+    Ok(strict_string_scalar(value, field)?.filter(|value| !value.is_empty()))
+}
+
 fn strict_string_scalar(value: Option<&Value>, field: &str) -> Result<Option<String>> {
     let Some(value) = value else {
         return Ok(None);
@@ -184,7 +188,7 @@ fn strict_string_scalar(value: Option<&Value>, field: &str) -> Result<Option<Str
             "strict XML-RPC Bug.get {field} must be a string"
         )));
     };
-    Ok((!text.is_empty()).then(|| text.clone()))
+    Ok(Some(text.clone()))
 }
 
 fn strict_time_scalar(value: Option<&Value>, field: &str) -> Result<Option<String>> {

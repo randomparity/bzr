@@ -86,19 +86,38 @@ mod unix {
 
     #[tokio::test]
     async fn credential_command_times_out_with_stdout_closed_or_retained() {
+        use std::process::{Command, Stdio};
+
         let budget = Duration::from_millis(120);
-        for (script, exited) in [
-            ("exec 1>&-; exec sleep 2", false),
-            ("sleep 2 & exit 0", true),
-        ] {
-            let start = Instant::now();
-            let error = run(&argv(&["/bin/sh", "-c", script]), budget)
-                .await
-                .expect_err("helper must time out");
-            assert!(error.contains("timed out"));
-            assert_eq!(error.contains("exit status: 0"), exited, "{error}");
-            assert!(start.elapsed() < Duration::from_secs(2));
+        let closed = argv(&["/bin/sh", "-c", "exec 1>&-; exec sleep 2"]);
+        let start = Instant::now();
+        let error = run(&closed, budget)
+            .await
+            .expect_err("helper with closed stdout must time out");
+        assert!(error.contains("timed out"), "{error}");
+        assert!(!error.contains("exit status: 0"), "{error}");
+        assert!(start.elapsed() < Duration::from_secs(2));
+
+        // The exit status must be observable before we time the descendant's open pipe.
+        let mut child = super::super::RunningChild::spawn(
+            Command::new("/bin/sh")
+                .args(["-c", "sleep 2 & exit 0"])
+                .stdout(Stdio::piped()),
+        )
+        .expect("spawn helper with retained stdout");
+        let stdout = child.child.stdout.take().expect("capture stdout");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while child.status().expect("observe direct child").is_none() {
+            assert!(Instant::now() < deadline, "direct helper did not exit");
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        let start = Instant::now();
+        let error = super::super::collect(&mut child, stdout, start, budget)
+            .await
+            .expect_err("retained stdout must time out");
+        assert!(error.contains("timed out"), "{error}");
+        assert!(error.contains("exit status: 0"), "{error}");
+        assert!(start.elapsed() < Duration::from_secs(2));
     }
 
     #[tokio::test]

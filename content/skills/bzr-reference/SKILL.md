@@ -89,6 +89,9 @@ Surface facts agents get wrong:
   often the convenient one-shot view.
 - **Flags** are changed through `bzr bug update --flag ...` — there is **no**
   standalone `bzr flags` command.
+- **Open blockers** of one bug are available with `bzr bug blockers 12345 --json`.
+  Report incomplete paths from `.data.issues`. An empty `.data.blockers` establishes
+  a clear result only when `.data.complete` is true.
 - **Relationships** have a dedicated verb as of 0.7.0: `bzr bug links <id>`
   emits one record per related bug across all six Bugzilla relationship types,
   with `--recursive --depth <N>` for a bounded, cycle-safe walk. Do not
