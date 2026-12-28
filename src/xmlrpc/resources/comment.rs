@@ -15,6 +15,27 @@ impl XmlRpcClient {
         bug_id: u64,
         since: Option<&str>,
     ) -> Result<Vec<Comment>> {
+        let result = self
+            .call("Bug.comments", Self::comment_params(bug_id, since)?)
+            .await?;
+        extract_comments(&result, bug_id)
+    }
+
+    pub(crate) async fn collision_comments(&self, id: u64, since: &str) -> Result<Vec<Comment>> {
+        let params = Self::comment_params(id, Some(since))?;
+        let response = self.send_call("Bug.comments", params, false).await?;
+        let result = Self::read_complete_response(response, "Bug.comments", "Bug.comments")
+            .await
+            .map_err(|error| match error {
+                BzrError::XmlRpc(_) => {
+                    BzrError::Deserialize("malformed Bug.comments response".into())
+                }
+                other => other,
+            })?;
+        extract_comments(&result, id)
+    }
+
+    fn comment_params(bug_id: u64, since: Option<&str>) -> Result<BTreeMap<String, Value>> {
         let mut rpc_params = BTreeMap::new();
         let bug_id_value = xmlrpc_id(bug_id, "bug ID")?;
         rpc_params.insert("ids".into(), Value::Array(vec![bug_id_value]));
@@ -22,8 +43,7 @@ impl XmlRpcClient {
             rpc_params.insert("new_since".into(), Value::from(s));
         }
 
-        let result = self.call("Bug.comments", rpc_params).await?;
-        extract_comments(&result, bug_id)
+        Ok(rpc_params)
     }
 }
 

@@ -218,7 +218,7 @@
 1	key	src/client/resources/attachment.rs	get_attachments_value	\"exclude_fields\"	public: exclude_fields is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/bug.rs	departure_history	\"new_since\"	public: new_since filters the history by timestamp
 1	key	src/client/resources/bug.rs	get_bug	inc . as_deref ()	non-key: include/exclude projection context pair; emitted query names classified separately
-1	key	src/client/resources/bug.rs	get_bug_history_response	\"new_since\"	public: new_since is ordinary Bugzilla request/filter data, not an authentication field
+1	key	src/client/resources/bug.rs	get_bug_history_since	\"new_since\"	public: new_since is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/bug.rs	get_bug_links_nodes_rest	\"id\"	public: id is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/bug.rs	get_bug_links_nodes_rest	\"include_fields\"	public: include_fields is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/bug.rs	get_bug_links_root_node_rest	\"include_fields\"	public: include_fields is ordinary Bugzilla request/filter data, not an authentication field
@@ -271,6 +271,7 @@
 1	key	src/client/resources/user.rs	search_users	\"match\"	public: match is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/user.rs	whoami_via_user_lookup	\"names\"	public: names is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/response.rs	check_response_status	& self . auth	non-key: matching auth/API-key context to classify a status; no request field emitted
+1	key	src/client/response.rs	collision_json	\"new_since\"	public: new_since is the validated collision guard timestamp
 1	key	src/client/response.rs	parse_strict_bug_adjacency_response	envelope . bugs . as_slice ()	non-key: strict response bugs/faults slice match; no request field emitted
 1	key	src/client/response/update.rs	visit_map	key	non-key: JSON response member inserted into the local parse tree to detect duplicates, never a request field
 1	key	src/client/transport.rs	apply_alternate_auth	AUTH_HEADER_NAME	sensitive: reviewed API-key/Bearer header path; header names are separate from query/body declaration
@@ -335,8 +336,8 @@
 1	key	src/xmlrpc/resources/bug_adjacency.rs	get_bug_adjacency	\"include_fields\" . into ()	public: include_fields is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug_adjacency.rs	get_bug_adjacency	\"permissive\" . into ()	public: permissive is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/bug_adjacency.rs	parse_strict_response	bugs	non-key: strict decoded bugs/faults result match; no request field emitted
-1	key	src/xmlrpc/resources/comment.rs	get_comments_since	\"ids\" . into ()	public: ids is ordinary Bugzilla request/filter data, not an authentication field
-1	key	src/xmlrpc/resources/comment.rs	get_comments_since	\"new_since\" . into ()	public: new_since is ordinary Bugzilla request/filter data, not an authentication field
+1	key	src/xmlrpc/resources/comment.rs	comment_params	\"ids\" . into ()	public: ids is ordinary Bugzilla request/filter data, not an authentication field
+1	key	src/xmlrpc/resources/comment.rs	comment_params	\"new_since\" . into ()	public: new_since is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/component.rs	update_component	\"component\" . into ()	public: component is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/component.rs	update_component	\"default_assignee\" . into ()	public: default_assignee is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/xmlrpc/resources/component.rs	update_component	\"description\" . into ()	public: description is ordinary Bugzilla request/filter data, not an authentication field
@@ -369,7 +370,7 @@
 1	key-source	src/client/resources/attachment.rs	get_attachment_metadata_rest	& [(\"exclude_fields\" , \"data\")]	reviewed query source: get_attachment_metadata_rest argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/attachment.rs	get_attachments_value	& [(\"exclude_fields\" , \"data\")]	reviewed query source: get_attachments_value argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/bug.rs	departure_history	& [(\"new_since\" , since)]	reviewed query source: the sole value is the validated saved UTC timestamp
-1	key-source	src/client/resources/bug.rs	get_bug_history_response	& [(\"new_since\" , since)]	reviewed query source: get_bug_history_response argument filters history by an optional public timestamp
+1	key-source	src/client/resources/bug.rs	get_bug_history_since	& [(\"new_since\" , since)]	reviewed query source: get_bug_history_since argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/bug.rs	get_bug_links_nodes_rest	& [(\"id\" , id)]	reviewed query source: get_bug_links_nodes_rest argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/bug.rs	get_bug_links_nodes_rest	& [(\"include_fields\" , LINKS_INCLUDE_FIELDS)]	reviewed query source: get_bug_links_nodes_rest argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/bug.rs	get_bug_links_root_node_rest	& [(\"include_fields\" , LINKS_INCLUDE_FIELDS)]	reviewed query source: get_bug_links_root_node_rest argument; visible pairs are classified separately, opaque pairs require explicit source review
@@ -392,6 +393,7 @@
 1	key-source	src/client/resources/user.rs	rest_logout	& [(crate :: bugzilla_auth :: TOKEN_QUERY_PARAM , token)]	reviewed query source: rest_logout argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/user.rs	search_users	& [(\"match\" , query) , (\"include_fields\" , fields)]	reviewed query source: search_users argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/user.rs	whoami_via_user_lookup	& [(\"names\" , email)]	reviewed query source: whoami_via_user_lookup argument; visible pairs are classified separately, opaque pairs require explicit source review
+1	key-source	src/client/response.rs	collision_json	& [(\"new_since\" , since)]	reviewed query source: the sole value is the normalized UTC guard timestamp
 1	serde	src/types/user.rs	CreateUserParams	# [derive (Debug , Serialize)]	public model: canonical CreateUserParams # [derive (Debug , Serialize)]; serializer shape changes require review
 1	serde	src/types/user.rs	CreateUserParams	# [non_exhaustive]	public model: canonical CreateUserParams # [non_exhaustive]; serializer shape changes require review
 1	serde	src/types/user.rs	CreateUserParams	# [serde (skip_serializing_if = \"Option::is_none\")] pub full_name : Option < String >	public model: canonical CreateUserParams # [serde (skip_serializing_if = \"Option::is_none\")] pub full_name : Option < String >; serializer shape changes require review

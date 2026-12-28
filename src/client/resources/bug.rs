@@ -177,7 +177,11 @@ impl BugzillaClient {
                 "field history requires REST".into(),
             ));
         }
-        let data = self.get_bug_history_response(id, Some(since)).await?;
+        let value = self
+            .collision_json(&format!("bug/{id}/history"), since)
+            .await?;
+        let data = HistoryResponse::deserialize(value)
+            .map_err(|_| BzrError::Deserialize("invalid collision history".into()))?;
         let Ok([row]) = <[_; 1]>::try_from(data.bugs) else {
             return Err(BzrError::DataIntegrity("expected one history row".into()));
         };
@@ -189,25 +193,17 @@ impl BugzillaClient {
         Ok(row.history)
     }
 
-    async fn get_bug_history_response(
-        &self,
-        bug_id: u64,
-        since: Option<&str>,
-    ) -> Result<HistoryResponse> {
-        let path = format!("bug/{bug_id}/history");
-        if let Some(since) = since {
-            self.get_json_query(&path, &[("new_since", since)]).await
-        } else {
-            self.get_json(&path).await
-        }
-    }
-
     pub async fn get_bug_history_since(
         &self,
         bug_id: u64,
         since: Option<&str>,
     ) -> Result<Vec<HistoryEntry>> {
-        let data = self.get_bug_history_response(bug_id, since).await?;
+        let data: HistoryResponse = if let Some(since) = since {
+            self.get_json_query(&format!("bug/{bug_id}/history"), &[("new_since", since)])
+                .await?
+        } else {
+            self.get_json(&format!("bug/{bug_id}/history")).await?
+        };
         // Callers label these changes with the requested ID, so another bug's row
         // must not pass as this one's (ADR 0255).
         let Some(row) = data.bugs.into_iter().next() else {

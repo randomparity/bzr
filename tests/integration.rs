@@ -5120,3 +5120,32 @@ async fn collision_evidence_cli_channels_and_refusal() {
         }
     }
 }
+
+#[tokio::test]
+async fn collision_evidence_verbose_logs_omit_comment_text() {
+    for failure in [None, Some(200), Some(400)] {
+        let (mock, _tmp, config) = setup_isolated_env().await;
+        mount_collision(&mock, failure).await;
+        let out = startup_process(
+            &[
+                "-vvv",
+                "--config",
+                config.to_str().unwrap(),
+                "bug",
+                "update",
+                "42",
+                "--summary",
+                "stale",
+                "--expect-unchanged-since",
+                SNAPSHOT,
+            ],
+            None,
+            &[("RUST_LOG", None)],
+        )
+        .await;
+        assert_eq!(out.status.code(), Some(14));
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.contains("TRACE"), "{err}");
+        assert!(!err.contains("PRIVATE_SENTINEL"), "{err}");
+    }
+}

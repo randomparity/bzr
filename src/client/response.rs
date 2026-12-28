@@ -394,6 +394,28 @@ impl BugzillaClient {
         Ok(page.bugs.into_iter().map(|row| row.0).collect())
     }
 
+    /// Validate identities before a normal JSON map can discard repeated names.
+    pub(super) async fn collision_json(
+        &self,
+        path: &str,
+        since: &str,
+    ) -> Result<serde_json::Value> {
+        let request = self.apply_auth(self.http.get(self.url(path)).query(&[("new_since", since)]));
+        let response = self.send_read(request).await?;
+        let url = Self::diagnostic_url(&response);
+        let body = crate::http::read_body_bytes_within(
+            response,
+            "collision evidence",
+            crate::http::MAX_RESPONSE_BODY_BYTES,
+        )
+        .await?;
+        let value = update::collision_json(&body)
+            .map_err(|_| BzrError::Deserialize("invalid collision evidence".into()))?;
+        let has_data = value.as_object().is_some_and(Self::has_data_fields);
+        Self::check_bugzilla_200_error(&value, url.as_str(), has_data)?;
+        Ok(value)
+    }
+
     pub(super) async fn parse_json<T: serde::de::DeserializeOwned>(
         &self,
         resp: reqwest::Response,

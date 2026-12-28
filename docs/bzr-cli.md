@@ -1543,7 +1543,9 @@ Each source, `fields` and `comments`, has its own `status`.
   addition to author and time. Comment text stays out of the report.
 - `empty` means no visible later records from that source.
 - `unavailable` gives a `reason`, for example a failed read or unsupported
-  history on an XML-RPC-only connection.
+  history on an XML-RPC-only connection. Repeated response members or
+  expanded evidence above the per-source 64 MiB limit also make that
+  source unavailable. Verbose logs omit the evidence response bodies.
 
 Private records, same-second edits and later activity can limit what
 the report explains. An empty or unavailable source never permits a write.

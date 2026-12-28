@@ -57,6 +57,20 @@ impl BugzillaClient {
         Ok(comments)
     }
 
+    pub(crate) async fn collision_comments(&self, id: u64, since: &str) -> Result<Vec<Comment>> {
+        self.dispatch_xmlrpc_first(
+            "collision comments",
+            || async {
+                let value = self
+                    .collision_json(&format!("bug/{id}/comment"), since)
+                    .await?;
+                Self::extract_comments_for(&value, id)
+            },
+            || self.xmlrpc_client().collision_comments(id, since),
+        )
+        .await
+    }
+
     async fn get_comments_since_rest(
         &self,
         bug_id: u64,

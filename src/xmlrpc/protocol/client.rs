@@ -99,7 +99,7 @@ impl XmlRpcClient {
         Self::read_complete_response(resp, method, operation).await
     }
 
-    async fn read_complete_response(
+    pub(crate) async fn read_complete_response(
         resp: reqwest::Response,
         method: &str,
         operation: &str,

@@ -1283,12 +1283,12 @@ async fn collision_evidence_xml_comments_missing_does_not_fall_back_to_rest_empt
     use crate::client::test_helpers::{test_client_hybrid, test_client_xmlrpc};
     use wiremock::matchers::body_string_contains;
 
-    for (member, status) in [
-        ("", "unavailable"),
-        (
-            "<member><name>comments</name><value><array><data/></array></value></member>",
-            "empty",
-        ),
+    let empty = "<member><name>comments</name><value><array><data/></array></value></member>";
+    let repeated = format!("{empty}{empty}");
+    for (member, status, ordinary_ok) in [
+        ("", "unavailable", false),
+        (empty, "empty", true),
+        (repeated.as_str(), "unavailable", true),
     ] {
         let mock = wiremock::MockServer::start().await;
         mock_get_bug_lct(&mock, 42, "2026-06-19T12:00:00Z").await;
@@ -1320,10 +1320,7 @@ async fn collision_evidence_xml_comments_missing_does_not_fall_back_to_rest_empt
             status
         );
         let xml = test_client_xmlrpc(&mock.uri());
-        assert_eq!(
-            xml.get_comments_since(42, None).await.is_ok(),
-            status == "empty"
-        );
+        assert_eq!(xml.get_comments_since(42, None).await.is_ok(), ordinary_ok);
     }
 }
 
@@ -1424,4 +1421,53 @@ async fn collision_evidence_earlier_actual_does_not_imply_an_intervening_edit() 
         .unwrap_err();
     assert_eq!(err.exit_code(), 14);
     assert!(!err.to_string().contains("someone modified it since"));
+}
+
+#[tokio::test]
+async fn collision_evidence_rejects_duplicate_rest_members_and_excessive_expansion() {
+    let ambiguous = r#"{"bugs":[{"id":43,"id":42,"history":[]}]}"#;
+    let repeated = r#"{"bugs":{"42":{"comments":[{"id":1,"bug_id":43,"bug_id":42,
+        "creator":"a","creation_time":"2026-06-19T11:00:00Z"}]}}}"#;
+    let oversized = serde_json::json!({"bugs":[{"id":42,"history":[{
+        "when":"2026-06-19T11:00:00Z","who":"a".repeat(65536),
+        "changes":vec![serde_json::json!({"field_name":"summary"});1025]
+    }]}]})
+    .to_string();
+    for (history, comments, fields, thread) in [
+        (ambiguous, r#"{"comments":[]}"#, "unavailable", "empty"),
+        (
+            r#"{"bugs":[{"id":42,"history":[]}]}"#,
+            repeated,
+            "empty",
+            "unavailable",
+        ),
+        (
+            oversized.as_str(),
+            r#"{"comments":[]}"#,
+            "unavailable",
+            "empty",
+        ),
+    ] {
+        let mock = wiremock::MockServer::start().await;
+        mock_get_bug_lct(&mock, 42, "2026-06-19T12:00:00Z").await;
+        for (route, body) in [("history", history), ("comment", comments)] {
+            Mock::given(path(format!("/rest/bug/42/{route}")))
+                .respond_with(ResponseTemplate::new(200).set_body_string(body))
+                .mount(&mock)
+                .await;
+        }
+        let client = crate::client::test_helpers::test_client(&mock.uri());
+        let err = super::ensure_unchanged_since(&client, &[42], "2026-06-19T10:00:00Z")
+            .await
+            .unwrap_err();
+        assert_eq!(err.exit_code(), 14);
+        if history == oversized {
+            assert!(err.to_string().contains("limit"));
+        }
+        let detail = err.structured_detail();
+        let evidence = detail.get("evidence").unwrap();
+        assert_eq!(evidence["fields"]["status"], fields);
+        assert_eq!(evidence["comments"]["status"], thread);
+        assert_eq!(received_put_count(&mock).await, 0);
+    }
 }
