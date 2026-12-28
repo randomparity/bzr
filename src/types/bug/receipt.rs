@@ -50,6 +50,10 @@ impl UpdateRecord {
         }
     }
 
+    pub(crate) fn is_failed(&self) -> bool {
+        matches!(self.outcome, UpdateOutcome::Failed)
+    }
+
     pub(crate) fn is_confirmed(&self) -> bool {
         matches!(self.outcome, UpdateOutcome::Confirmed)
     }

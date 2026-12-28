@@ -329,8 +329,9 @@ pub struct Cli {
     /// Preview a supported mutation without writing.
     #[arg(long, global = true, long_help = format!(
         "Preview a supported mutation without writing.\n\n\
-         Resolves and validates the request without calling the write API. JSON output includes \
-         the action \"dry-run\" and command-specific preview details. \
+         Resolves and validates the request without calling the write API. Most JSON previews include \
+         the action \"dry-run\" and command-specific details. \"bug undo\" checks all targets \
+         online and returns dry_run and rows, with exit 11 on preflight failure. \
          A preview does not predict whether the server will accept the change. \
          Exits 0 on a valid request and 7 on unsupported commands. \
          \"skills install\" also reports what it would refuse, and then exits 10, or 6 for an \
@@ -341,7 +342,7 @@ pub struct Cli {
 
     /// Confirm keyring migration or skip large batch confirmation.
     ///
-    /// A `bug update` (or `resolve`/`close`/`reopen`) or `attachment upload`
+    /// A `bug update` (or `resolve`/`close`/`reopen`), `bug undo` or `attachment upload`
     /// targeting more than 10 bugs prompts for confirmation at an
     /// interactive terminal; `--yes` bypasses that prompt. Non-interactive
     /// batch runs retain their bypass unless --no-input is set: that policy

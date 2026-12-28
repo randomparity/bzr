@@ -1259,7 +1259,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.26");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.27");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -2315,7 +2315,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.26","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.27","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2339,7 +2339,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.26","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.27","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -3157,7 +3157,7 @@ fn possible_duplicates_schema_requires_candidate_fields() {
         partial.as_object_mut().unwrap().remove(key);
         assert!(!schema_accepts(name, &partial));
     }
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.26");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.27");
 }
 
 #[test]
@@ -3358,5 +3358,5 @@ fn collision_evidence_schema_covers_single_errors_and_batch_rows() {
             (false, false)
         );
     }
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.26");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.27");
 }

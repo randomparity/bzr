@@ -5041,7 +5041,7 @@ fn check_collision_output(format: &str, code: i32, malformed: bool, err: &str, s
     let result: Value = serde_json::from_str(err).unwrap();
     assert_eq!(
         result.get("schema_version"),
-        (format == "json").then_some(&json!("4.0.26"))
+        (format == "json").then_some(&json!("4.0.27"))
     );
     let evidence = if code == 11 {
         assert!(result["error"].get("evidence").is_none());

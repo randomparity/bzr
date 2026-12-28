@@ -1,7 +1,7 @@
 # bzr command manifest — authored against bzr 0.11.1-dev.
 # Format: "<group>: <verb> <verb> ...". Consumed by tests/drift-check.sh.
 auth: login logout
-bug: list view search possible-duplicates create clone update history my requests resolve close reopen dup links adjacency blockers tag external-bug
+bug: list view search possible-duplicates create clone update undo history my requests resolve close reopen dup links adjacency blockers tag external-bug
 comment: list add tag search-tags
 attachment: list view download upload update
 config: set-server update-server show set-default set-keyring unset-keyring migrate-to-keyring remove-server rename-server import-bugzillarc

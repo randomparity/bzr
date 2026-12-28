@@ -236,6 +236,12 @@ async fn server() -> (MockServer, tempfile::TempDir, PathBuf) {
             200,
             &json!({"bugs": [bug(3, &(4..=1004).collect::<Vec<_>>())]}),
         ),
+        (
+            "GET",
+            "/bug/55$",
+            200,
+            &json!({"bugs":[{"id":55,"last_change_time":"2026-01-01T00:00:00Z","priority":"high"}]}),
+        ),
         ("GET", "/login$", 200, &json!({"token": "t"})),
         ("GET", "/logout$", 200, &json!({})),
         ("POST", "/rest/", 200, &written),
@@ -397,6 +403,8 @@ const OUTPUTS: &[(&str, &str)] = &[
     ("compound-create-result", "{new-bug} --with-comment text"),
     ("batch-bug-dry-run-result", "bug create --from-json {dir}/new.json --dry-run"),
     ("batch-create-result", "bug create --from-json {dir}/new.json"),
+    ("bug-undo-result", "bug undo {dir}/undo.jsonl --dry-run"),
+    ("bug-undo-result", "bug undo {dir}/undo.jsonl"),
     ("dry-run-result", "bug update 1 --priority high --dry-run"),
     ("action-result", "bug update 1 --priority high"),
     ("batch-result", "bug update 1 9 --priority high"),
@@ -450,6 +458,10 @@ async fn mapping_matches_emitted_output() {
     let dir = tmp.path();
     let file = |name: &str, body: &str| std::fs::write(dir.join(name), body).unwrap();
     file("file.txt", "a");
+    let undo = json!({"id":55,"outcome":"confirmed","receipt":{
+        "last_change_time":"2026-01-01T00:00:00Z","changes":{"priority":{"added":"high","removed":"low"}}}});
+    let header = json!({"version":1,"server":server.uri(),"ids":[55]});
+    file("undo.jsonl", &format!("{header}\n{undo}\n"));
     file(
         "bugzillarc",
         "[DEFAULT]\nurl=https://imported.example\napi_key=k\n",

@@ -8,7 +8,7 @@ use crate::types::bug::HistoryEntry;
 use crate::types::comment::Comment;
 use crate::validation::parse_iso8601_or_date;
 
-pub(super) async fn collect(
+pub(in crate::commands::bug) async fn collect(
     client: &BugzillaClient,
     id: u64,
     expected: &str,

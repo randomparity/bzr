@@ -61,6 +61,7 @@ dry_run_capabilities! {
     SKILLS_INSTALL = "skills install";
     BUG_CREATE = "bug create",
     BUG_CLONE = "bug clone",
+    BUG_UNDO = "bug undo",
     BUG_UPDATE = "bug update",
     BUG_TAG = "bug tag",
     BUG_EXTERNAL_BUG = "bug external-bug",

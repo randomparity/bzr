@@ -14,4 +14,5 @@ pub(crate) mod query;
 pub(crate) mod server;
 pub(crate) mod skills;
 pub(crate) mod template;
+pub(crate) mod undo;
 pub(crate) mod user;
