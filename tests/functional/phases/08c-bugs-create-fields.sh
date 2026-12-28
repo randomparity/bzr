@@ -78,14 +78,10 @@ if assert_success; then
         assert_json '.flags[0].status' '?'; then test_pass; fi
 fi
 
-# --keywords round-trip. The fix-needed keyword is seeded only on bz52+; gate so
-# older Bugzilla (no keyword definition) skips cleanly rather than erroring.
 test_begin "bug-create-keywords-round-trips" "bug create --keywords round-trips"
-if require_version 520 "fix-needed keyword seeded on bz52+"; then
-    KID=$(make_bug "${_CF[@]}" --summary "kw create" --keywords fix-needed)
-    run_bzr bug view "$KID"
-    if assert_success && assert_json_contains '.keywords | join(",")' "fix-needed"; then test_pass; fi
-fi
+KID=$(make_bug "${_CF[@]}" --summary "kw create" --keywords fix-needed)
+run_bzr bug view "$KID"
+if assert_success && assert_json_contains '.keywords | join(",")' "fix-needed"; then test_pass; fi
 unset KID
 
 test_begin "bug-create-target-milestone-and-deadline-round-trip" "bug create --target-milestone and --deadline round-trip"
