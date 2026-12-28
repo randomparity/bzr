@@ -723,6 +723,14 @@ fn write_unavailable_block(id: &str, error: &str, out: &mut (impl Write + ?Sized
     let _ = writeln!(out, "  Error: {}", escape_terminal_controls(error));
 }
 
+/// Extend the existing action or compound payload only for a bug update.
+#[derive(Debug, Serialize)]
+pub(crate) struct SingleUpdate<T> {
+    #[serde(flatten)]
+    pub result: T,
+    pub updates: [crate::types::bug::UpdateRecord; 1],
+}
+
 /// Typed result payload for batch update operations.
 #[derive(Debug, Serialize)]
 #[non_exhaustive]
@@ -731,6 +739,8 @@ pub(crate) struct BatchResult {
     pub action: ActionKind,
     pub succeeded: Vec<u64>,
     pub failed: Vec<BatchFailure>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub updates: Vec<crate::types::bug::UpdateRecord>,
 }
 
 /// A single failure in a batch operation.
@@ -783,6 +793,7 @@ impl BatchResult {
             action: ActionKind::Updated,
             succeeded,
             failed,
+            updates: Vec::new(),
         }
     }
 }

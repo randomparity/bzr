@@ -245,6 +245,15 @@ Three traps worth knowing:
 
 `bzr schema error` is the full contract for the keys.
 
+For `bug update` and its convenience verbs, inspect `data.updates[]`
+(bare `updates[]` in NDJSON) even on exit 11. A single write error carries
+`error.updates[]` on stderr. Each record has `id`, `outcome` and `receipt`.
+`confirmed` means accepted even if tagging failed or the receipt is null.
+A receipt preserves the server's `last_change_time` and `changes` with
+`added` and `removed` strings. Keep those values private. `failed` means
+refused. For `unknown`, check live history before acting. Never repeat a
+write to recover missing details.
+
 ## Cardinal rules
 
 - **Prefer `--json` when parsing.** Tables are for humans.

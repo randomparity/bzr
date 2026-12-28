@@ -13,6 +13,12 @@
       "type": "string",
       "enum": ["created", "updated", "added", "removed", "renamed", "downloaded", "dry-run"]
     },
+    "updates": {
+      "description": "Attempted bug updates in request order, when writes were attempted.",
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "bug-update-record.json"}
+    },
     "succeeded": {
       "type": "array",
       "items": {

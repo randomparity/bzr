@@ -14,6 +14,8 @@
 use serde_json::{json, Value};
 
 use super::SCHEMAS;
+use crate::output::resources::bug::SingleUpdate;
+use crate::types::bug::UpdateRecord;
 
 #[test]
 fn qa_contact_projection_schema_declares_nullable_string() {
@@ -495,16 +497,17 @@ fn sample_bug() -> crate::types::Bug {
 
 #[test]
 fn action_result_conforms() {
-    // Maximal: both optional `id` and `name` populated so the phantom-property
-    // check exercises every declared property.
-    assert_conforms(
-        "action-result",
-        &to_value(&ActionResult::created_named(
-            7,
-            "acme",
-            ResourceKind::Product,
-        )),
-    );
+    let named = ActionResult::created_named(7, "acme", ResourceKind::Product);
+    assert!(schema_accepts("action-result", &to_value(&named)));
+    // Exercise the union of optional keys across the two real output forms.
+    let updated = SingleUpdate {
+        result: ActionResult::updated(7, ResourceKind::Bug),
+        updates: [UpdateRecord::confirmed(7, None)],
+    };
+    let mut maximal = to_value(&updated);
+    assert!(schema_accepts("action-result", &maximal));
+    maximal["name"] = to_value(&named)["name"].take();
+    assert_conforms("action-result", &maximal);
 }
 
 #[test]
@@ -514,13 +517,19 @@ fn count_result_conforms() {
 
 #[test]
 fn batch_result_conforms() {
-    let batch = BatchResult::new(
+    let mut batch = BatchResult::new(
         vec![1, 2],
         vec![
             BatchFailure::new(3, "boom"),
             BatchFailure::comment_tags(4, "not found"),
         ],
     );
+    batch.updates = vec![
+        UpdateRecord::confirmed(1, None),
+        UpdateRecord::confirmed(2, None),
+        UpdateRecord::unknown(3),
+        UpdateRecord::confirmed(4, None),
+    ];
     assert_conforms("batch-result", &to_value(&batch));
 }
 
@@ -1242,7 +1251,7 @@ async fn mutation_schema_batch_previews() {
 
 #[test]
 fn mutation_schema_version() {
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.24");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.25");
 }
 
 // ── Resource object types ────────────────────────────────────────────
@@ -1863,13 +1872,16 @@ fn bug_web_url_schema() {
 fn compound_update_result_schema_rejects_invalid_recovery() {
     let valid = json!({"resource":"bug","action":"updated","id":42,
         "failed":[{"step":"comment_tags","error":"tag rejected"}]});
-    assert_conforms("compound-update-result", &valid);
+    assert!(schema_accepts("compound-update-result", &valid));
     assert_conforms(
         "compound-update-result",
-        &to_value(&CompoundUpdateResult::new(
-            42,
-            vec![SubStepFailure::comment_tags("tag rejected")],
-        )),
+        &to_value(&SingleUpdate {
+            result: CompoundUpdateResult::new(
+                42,
+                vec![SubStepFailure::comment_tags("tag rejected")],
+            ),
+            updates: [UpdateRecord::confirmed(42, None)],
+        }),
     );
     let schema = schema_for("compound-update-result");
     for invalid in [
@@ -2295,7 +2307,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.24","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.25","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -2319,7 +2331,7 @@ fn envelope_metadata_accepts_only_closed_applicable_shapes() {
         assert!(
             !schema_accepts(
                 "envelope",
-                &json!({"schema_version":"4.0.24","data":[],"meta":meta})
+                &json!({"schema_version":"4.0.25","data":[],"meta":meta})
             ),
             "{meta}"
         );
@@ -3137,7 +3149,7 @@ fn possible_duplicates_schema_requires_candidate_fields() {
         partial.as_object_mut().unwrap().remove(key);
         assert!(!schema_accepts(name, &partial));
     }
-    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.24");
+    assert_eq!(crate::output::SCHEMA_VERSION, "4.0.25");
 }
 
 #[test]
@@ -3220,4 +3232,30 @@ fn blockers_schema_checks_evidence() {
     assert!(!schema_accepts("bug-blockers", &omitted));
     report["blockers"][0]["path"] = json!([]);
     assert!(!schema_accepts("bug-blockers", &report));
+}
+
+#[test]
+fn receipt_schema_requires_explicit_complete_evidence() {
+    let schema = "bug-update-record";
+    let full = json!({"id":42,"outcome":"confirmed","receipt":{
+        "changes":{"summary":{"added":"new","removed":"old"}},
+        "last_change_time":"2026-02-03T04:05:06Z"}});
+    assert_conforms(schema, &full);
+    for outcome in ["confirmed", "failed", "unknown"] {
+        assert!(schema_accepts(
+            schema,
+            &json!({"id":42,"outcome":outcome,"receipt":null})
+        ));
+    }
+    for invalid in [
+        json!({"id":42,"outcome":"confirmed"}),
+        json!({"id":42,"outcome":"ok","receipt":null}),
+        json!({"id":42,"outcome":"failed","receipt":full["receipt"]}),
+        json!({"id":42,"outcome":"unknown","receipt":full["receipt"]}),
+        json!({"id":42,"outcome":"confirmed","receipt":{"changes":{}}}),
+        json!({"id":42,"outcome":"confirmed","receipt":{
+            "changes":{"summary":{"added":"new"}},"last_change_time":"2026-02-03T04:05:06Z"}}),
+    ] {
+        assert!(!schema_accepts(schema, &invalid), "accepted {invalid}");
+    }
 }

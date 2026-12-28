@@ -3426,7 +3426,7 @@ fn web_machine_cli() {
 }
 
 #[tokio::test]
-async fn compound_update_recovery_distinguishes_primary_partial_and_success() {
+async fn compound_update_recovery_distinguishes_primary_partial_and_success_receipt() {
     for format in ["json", "ndjson"] {
         for outcome in ["primary", "partial", "success"] {
             let (mock, _tmp, config_path) = setup_isolated_env().await;
@@ -3434,7 +3434,7 @@ async fn compound_update_recovery_distinguishes_primary_partial_and_success() {
             let update = if outcome == "primary" {
                 rejected.clone()
             } else {
-                serde_json::json!({"bugs":[{"id":42,"changes":{}}]})
+                serde_json::json!({"bugs":[{"id":42,"changes":{},"last_change_time":"2026-02-03T04:05:06Z"}]})
             };
             Mock::given(method("PUT"))
                 .and(path("/rest/bug/42"))
@@ -3490,6 +3490,11 @@ async fn compound_update_recovery_distinguishes_primary_partial_and_success() {
             };
             assert_eq!(data["id"], 42);
             assert_eq!(data["action"], "updated");
+            assert_eq!(
+                data["updates"],
+                serde_json::json!([{"id":42,"outcome":"confirmed",
+                "receipt":{"changes":{},"last_change_time":"2026-02-03T04:05:06Z"}}])
+            );
             if outcome == "success" {
                 assert!(result.is_ok());
                 assert!(data.get("failed").is_none());
@@ -4885,5 +4890,57 @@ async fn skills_list_binary_is_offline_and_preserves_isolated_roots() {
         assert_eq!(std::fs::read(&config).unwrap(), malformed);
         assert!(!home.exists());
         assert_eq!(std::fs::read_dir(temporary.path()).unwrap().count(), 1);
+    }
+}
+
+#[tokio::test]
+async fn receipt_cli_primary_error_stays_on_stderr() {
+    for format in ["json", "ndjson"] {
+        let (mock, _tmp, config_path) = setup_isolated_env().await;
+        Mock::given(method("PUT"))
+            .and(path("/rest/bug/42"))
+            .respond_with(
+                ResponseTemplate::new(503)
+                    .insert_header("Retry-After", "2")
+                    .set_body_json(serde_json::json!({
+                        "error":true,"code":100_500,"message":"internal"
+                    })),
+            )
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let config = config_path.to_str().unwrap();
+        let output = startup_process(
+            &[
+                "--config",
+                config,
+                "--output",
+                format,
+                "--retry",
+                "3",
+                "bug",
+                "update",
+                "42",
+                "--comment",
+                "post only once",
+            ],
+            None,
+            &[],
+        )
+        .await;
+        assert_eq!(output.status.code(), Some(4), "{output:?}");
+        assert!(output.stdout.is_empty());
+        let body: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(body.get("schema_version").is_some(), format == "json");
+        assert_eq!(body["error"]["type"], "api");
+        assert_eq!(body["error"]["status"], 503);
+        assert_eq!(body["error"]["retry_after_secs"], 2);
+        assert_eq!(body["error"]["retryable"], false);
+        assert_eq!(
+            body["error"]["updates"],
+            serde_json::json!([
+                {"id":42,"outcome":"unknown","receipt":null}
+            ])
+        );
     }
 }

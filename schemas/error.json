@@ -12,6 +12,13 @@
     "error": {
       "type": "object",
       "properties": {
+        "updates": {
+          "description": "One primary bug write error. Partial results carry their records on stdout.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {"$ref": "bug-update-record.json"}
+        },
         "type": {
           "type": "string",
           "description": "CLI parsing uses usage at exit 2; missing resources use not_found at exit 2. Format resolution and missing skill-install scope use input at exit 7. Explicit progress events and independent diagnostics remain separate stderr records."

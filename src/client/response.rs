@@ -5,7 +5,7 @@
 use serde::{Deserialize, Deserializer};
 
 use crate::error::{BzrError, Result};
-use crate::types::bug::deserialize_optional_string_list;
+use crate::types::bug::{deserialize_optional_string_list, UpdateReceipt, UpdateRecord};
 use crate::types::{BugAdjacencyBug, BugAdjacencyError};
 
 use super::BugzillaClient;
@@ -302,6 +302,49 @@ impl BugzillaClient {
         Ok(())
     }
 
+    /// A complete envelope decides the mutation. Extracting the optional
+    /// receipt must never turn an accepted write into a retryable error.
+    pub(super) async fn parse_bug_update(resp: reqwest::Response, id: u64) -> Result<UpdateRecord> {
+        let status = resp.status();
+        let url = crate::http::safe_url(resp.url());
+        let bytes = crate::http::read_body_bytes_within(
+            resp,
+            "mutation response",
+            crate::http::MAX_RESPONSE_BODY_BYTES,
+        )
+        .await?;
+        let body = String::from_utf8_lossy(&bytes);
+        let mut value = if body.trim().is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_str(&body).map_err(|error| {
+                BzrError::Deserialize(format!(
+                    "failed to parse update response: {}",
+                    crate::http::diagnostic_text(&error.to_string())
+                ))
+            })?
+        };
+        let row = value
+            .get_mut("bugs")
+            .and_then(serde_json::Value::as_array_mut)
+            .and_then(|bugs| match bugs.as_mut_slice() {
+                [bug] if bug.get("id").and_then(serde_json::Value::as_u64) == Some(id) => {
+                    Some(bug.take())
+                }
+                _ => None,
+            });
+        Self::check_bugzilla_200_error(&value, url.as_str(), row.is_some())?;
+        if !status.is_success() || status == reqwest::StatusCode::ACCEPTED {
+            return Ok(UpdateRecord::unknown(id));
+        }
+        let receipt = if let std::borrow::Cow::Borrowed(_) = body {
+            row.and_then(update_receipt)
+        } else {
+            None
+        };
+        Ok(UpdateRecord::confirmed(id, receipt))
+    }
+
     /// A missing page, a mixed failure and a successful empty page have distinct meanings.
     pub(super) async fn complete_search_response(
         resp: reqwest::Response,
@@ -397,7 +440,8 @@ impl BugzillaClient {
             ))
         })?;
 
-        Self::check_bugzilla_200_error(&value, safe_url.as_str())?;
+        let has_data = value.as_object().is_some_and(Self::has_data_fields);
+        Self::check_bugzilla_200_error(&value, safe_url.as_str(), has_data)?;
         Ok(value)
     }
 
@@ -411,11 +455,12 @@ impl BugzillaClient {
     /// restricted-bug lookup with an error and an empty `bugs: []` placeholder
     /// has told us only the error, and swallowing it leaves an empty result
     /// that the caller reports as "bug not found" (issue #504, ADR 0015).
-    fn check_bugzilla_200_error(value: &serde_json::Value, url: &str) -> Result<()> {
-        let Some(map) = value.as_object() else {
-            return Ok(());
-        };
-        let is_error = map
+    fn check_bugzilla_200_error(
+        value: &serde_json::Value,
+        url: &str,
+        has_data: bool,
+    ) -> Result<()> {
+        let is_error = value
             .get("error")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
@@ -426,7 +471,6 @@ impl BugzillaClient {
         let error = parse_error_response_value(value, url)?;
         let code = error.code;
         let message = error.message;
-        let has_data = Self::has_data_fields(map);
 
         tracing::debug!(
             url,
@@ -695,6 +739,21 @@ fn value_carries_data(value: &serde_json::Value) -> bool {
         serde_json::Value::Object(map) => !map.is_empty(),
         _ => true,
     }
+}
+
+fn update_receipt(row: serde_json::Value) -> Option<UpdateReceipt> {
+    let changes = row.get("changes")?.as_object()?;
+    if !changes.values().all(serde_json::Value::is_object) {
+        return None;
+    }
+    let receipt: UpdateReceipt = serde_json::from_value(row).ok()?;
+    let time = &receipt.last_change_time;
+    if time.len() <= 10
+        || crate::validation::parse_iso8601_or_date(time, "last_change_time").is_err()
+    {
+        return None;
+    }
+    Some(receipt)
 }
 
 fn parse_error_response_value(value: &serde_json::Value, url: &str) -> Result<ErrorResponse> {

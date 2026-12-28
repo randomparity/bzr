@@ -995,11 +995,11 @@ table always includes the fixed fields `ID`, `SUMMARY`, `STATUS`, `RESOLUTION`,
 `BLOCKS`, and `DEPENDS ON`; the two adjacency columns are complete,
 comma-separated ID lists.
 
-Under `--json`, the usual `4.0.24` envelope contains a closed result object:
+Under `--json`, the usual `4.0.25` envelope contains a closed result object:
 
 ```json
 {
-  "schema_version": "4.0.24",
+  "schema_version": "4.0.25",
   "data": {
     "requests": [
       {"requested": "00123", "bug_id": 123},
@@ -1604,6 +1604,44 @@ and then ignored by the server, so use the REST names this document lists.
 the previewed payload shows them as they would be sent. The strict `--from-json`
 document shapes do not accept these keys — combine `--from-json` with `--field`
 on the command line instead.
+
+#### Update receipts
+
+`bug update`, including `--from-json` and convenience verbs such as
+`bug resolve`, reports one record per attempted bug write in input order.
+Look for `data.updates` in JSON or `updates` in NDJSON on stdout, even for
+one bug. A single write error puts the same array in `error.updates` on
+stderr. Dry runs and errors before the write have no records.
+
+For example, a confirmed priority change could produce this array element.
+
+```json
+{
+  "id": 101,
+  "outcome": "confirmed",
+  "receipt": {
+    "last_change_time": "2026-01-15T11:08:43Z",
+    "changes": {"priority": {"removed": "Normal", "added": "High"}}
+  }
+}
+```
+
+- `confirmed` means the server accepted the update. The receipt preserves
+  the server's timestamp, field names and added and removed strings. Keep
+  strings intact, including commas. An empty `changes` object means the
+  server reported no field changes. A null receipt means usable details
+  were unavailable, for example if the reply omitted the timestamp.
+- `failed` means a refusal. Inspect the original error for the reason.
+- `unknown` means the reply could not establish the outcome. The server
+  may have committed the write. Even a successful exit can carry this
+  outcome for a non-final reply. Both `failed` and `unknown` have null receipts.
+
+On exit 11, read stdout too. A failed comment tag can leave an update
+confirmed even when the command lists that bug as failed. Follow the tag
+recovery guidance separately. Never replay a write to obtain a receipt.
+Check the current bug and its history before deciding on another action.
+Treat captured output as confidential because it can include old field values.
+Use `bzr schema bug-update-record` for the record contract.
 
 #### Structured update input (`--from-json`)
 
@@ -3902,7 +3940,7 @@ under [Pagination and truncation](#pagination-and-truncation):
 
 ```json
 {
-  "schema_version": "4.0.24",
+  "schema_version": "4.0.25",
   "data": <the command's payload>
 }
 ```
@@ -3920,7 +3958,7 @@ bzr --json schema | jq -r '.schema_version'   # the contract version itself
 
 ```json
 {
-  "schema_version": "4.0.24",
+  "schema_version": "4.0.25",
   "error": {
     "type": "input",
     "message": "EDITOR must be valid UTF-8",

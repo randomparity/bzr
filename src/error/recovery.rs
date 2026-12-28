@@ -12,14 +12,18 @@ impl BzrError {
     /// The classified cause, without HTTP response context. Hybrid failure keeps its identity.
     pub fn underlying(&self) -> &Self {
         match self {
-            Self::HttpResponse { source, .. } => source.underlying(),
+            Self::BugUpdate { source, .. } | Self::HttpResponse { source, .. } => {
+                source.underlying()
+            }
             other => other,
         }
     }
 
     pub(crate) fn underlying_mut(&mut self) -> &mut Self {
         match self {
-            Self::HttpResponse { source, .. } => source.underlying_mut(),
+            Self::BugUpdate { source, .. } | Self::HttpResponse { source, .. } => {
+                source.underlying_mut()
+            }
             other => other,
         }
     }
@@ -38,7 +42,9 @@ impl BzrError {
         match self {
             Self::HttpResponse { status, .. } | Self::HttpStatus { status, .. } => Some(*status),
             Self::ResponseTooLarge { status, .. } => *status,
-            Self::XmlRpcFallback { source, .. } => source.http_status(),
+            Self::BugUpdate { source, .. } | Self::XmlRpcFallback { source, .. } => {
+                source.http_status()
+            }
             _ => None,
         }
     }
@@ -78,7 +84,9 @@ impl BzrError {
                 kind.or_else(|| source.http_kind())
                     .unwrap_or(HttpErrorKind::Request),
             ),
-            Self::XmlRpcFallback { source, .. } => source.http_kind(),
+            Self::BugUpdate { source, .. } | Self::XmlRpcFallback { source, .. } => {
+                source.http_kind()
+            }
             _ => None,
         }
     }
@@ -95,7 +103,9 @@ impl BzrError {
                     || self.http_kind() == Some(HttpErrorKind::Connect);
                 transport || crate::http::is_retryable_status(*status)
             }
-            Self::XmlRpcFallback { source, .. } => source.is_transient(),
+            Self::BugUpdate { source, .. } | Self::XmlRpcFallback { source, .. } => {
+                source.is_transient()
+            }
             _ => false,
         }
     }
@@ -106,9 +116,9 @@ impl BzrError {
             | Self::PinMismatch { .. }
             | Self::IssuerChanged { .. } => true,
             Self::Http(error) => is_fixed_tls_failure(error.is_connect(), error.source()),
-            Self::HttpResponse { source, .. } | Self::XmlRpcFallback { source, .. } => {
-                source.is_fixed_refusal()
-            }
+            Self::HttpResponse { source, .. }
+            | Self::BugUpdate { source, .. }
+            | Self::XmlRpcFallback { source, .. } => source.is_fixed_refusal(),
             _ => false,
         }
     }

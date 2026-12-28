@@ -8,7 +8,8 @@ use crate::http::XMLRPC_FALLBACK_TIMEOUT;
 use crate::server_url::encode_path;
 use crate::types::bug::{
     force_id_fields, Bug, BugLinksNode, CreateBugParams, DuplicateCandidate, HistoryEntry,
-    NormalizedBugSearch, SearchParams, UpdateBugParams, LINKS_ID_CHUNK, LINKS_INCLUDE_FIELDS,
+    NormalizedBugSearch, SearchParams, UpdateBugParams, UpdateRecord, LINKS_ID_CHUNK,
+    LINKS_INCLUDE_FIELDS,
 };
 use crate::types::deserialization::JsonObject;
 use crate::types::query::Observation;
@@ -619,6 +620,17 @@ impl BugzillaClient {
     /// Update a bug. Always uses REST (XML-RPC mutation support is not implemented).
     pub async fn update_bug(&self, id: u64, updates: &UpdateBugParams) -> Result<()> {
         self.put_json(&format!("bug/{id}"), updates).await
+    }
+
+    /// Preserve write evidence for CLI updates. Attachment comment privacy only
+    /// needs the ordinary mutation check in `update_bug`.
+    pub(crate) async fn update_bug_with_receipt(
+        &self,
+        id: u64,
+        updates: &UpdateBugParams,
+    ) -> Result<UpdateRecord> {
+        let resp = self.send_json_put(&format!("bug/{id}"), updates).await?;
+        Self::parse_bug_update(resp, id).await
     }
 
     /// Both duplicate reads use XML-RPC, including on REST-configured servers.

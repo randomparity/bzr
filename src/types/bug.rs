@@ -11,6 +11,9 @@ mod fields;
 mod links;
 mod normalized_search;
 mod payload;
+mod receipt;
+
+pub(crate) use receipt::{UpdateReceipt, UpdateRecord};
 mod search;
 
 pub use adjacency::{BugAdjacencyBug, BugAdjacencyError, BugAdjacencyRequest, BugAdjacencyResult};

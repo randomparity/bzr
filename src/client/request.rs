@@ -43,9 +43,17 @@ impl BugzillaClient {
     /// (`{"error":true,...}`) — some deployments report a rejected mutation
     /// with a 200 status, which a status-only check would treat as success.
     pub(super) async fn put_json(&self, path: &str, body: &impl serde::Serialize) -> Result<()> {
-        let req = self.apply_auth(self.http.put(self.url(path)).json(body));
-        let resp = self.send(req).await?;
+        let resp = self.send_json_put(path, body).await?;
         self.check_mutation_response(resp).await
+    }
+
+    pub(super) async fn send_json_put(
+        &self,
+        path: &str,
+        body: &impl serde::Serialize,
+    ) -> Result<reqwest::Response> {
+        let req = self.apply_auth(self.http.put(self.url(path)).json(body));
+        self.send(req).await
     }
 
     /// Send a PUT request and deserialize the JSON response.
@@ -54,8 +62,7 @@ impl BugzillaClient {
         path: &str,
         body: &impl serde::Serialize,
     ) -> Result<T> {
-        let req = self.apply_auth(self.http.put(self.url(path)).json(body));
-        let resp = self.send(req).await?;
+        let resp = self.send_json_put(path, body).await?;
         self.parse_json(resp).await
     }
 

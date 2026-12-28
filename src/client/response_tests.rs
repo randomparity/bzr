@@ -381,7 +381,7 @@ fn error_payload_debug_message_redacts_api_key() {
         "message": format!("request Bugzilla_api_key={secret} rejected")
     });
 
-    let _ = BugzillaClient::check_bugzilla_200_error(&value, "http://bugzilla.test");
+    let _ = BugzillaClient::check_bugzilla_200_error(&value, "http://bugzilla.test", false);
 
     assert_log_redacted(&capture.output(), secret);
 }

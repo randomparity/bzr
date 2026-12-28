@@ -5,6 +5,13 @@
   "description": "Standard mutation result for create/update on a single resource.",
   "type": "object",
   "properties": {
+    "updates": {
+      "description": "One attempted bug update.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {"$ref": "bug-update-record.json"}
+    },
     "id": {
       "type": "integer",
       "minimum": 0
