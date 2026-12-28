@@ -31,7 +31,7 @@ fn pinned_verifier_advertises_default_signature_schemes() {
 const HANDSHAKE_MESSAGE: &[u8] = b"pinned TLS handshake signature";
 
 fn signed_handshake() -> (CertificateDer<'static>, Vec<u8>) {
-    let key = rcgen::KeyPair::generate().unwrap();
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let cert = rcgen::CertificateParams::new(vec!["localhost".to_owned()])
         .unwrap()
         .self_signed(&key)
@@ -79,7 +79,7 @@ fn pinned_verifier_rejects_invalid_handshake_signatures() {
     damaged_signature[0] ^= 1;
     let damaged_dss =
         handshake_signature(SignatureScheme::ECDSA_NISTP256_SHA256, &damaged_signature);
-    let wrong_cert = CertificateDer::from(gen_self_signed_cert());
+    let (wrong_cert, _) = signed_handshake();
     let malformed_cert = CertificateDer::from(b"not a certificate".to_vec());
 
     for (case, message, cert, dss) in [

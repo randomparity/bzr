@@ -86,19 +86,42 @@ mod unix {
 
     #[tokio::test]
     async fn credential_command_times_out_with_stdout_closed_or_retained() {
+        use std::process::{Command, Stdio};
+
         let budget = Duration::from_millis(120);
-        for (script, exited) in [
-            ("exec 1>&-; exec sleep 2", false),
-            ("sleep 2 & exit 0", true),
-        ] {
-            let start = Instant::now();
-            let error = run(&argv(&["/bin/sh", "-c", script]), budget)
-                .await
-                .expect_err("helper must time out");
-            assert!(error.contains("timed out"));
-            assert_eq!(error.contains("exit status: 0"), exited, "{error}");
-            assert!(start.elapsed() < Duration::from_secs(2));
+        let closed = argv(&["/bin/sh", "-c", "exec 1>&-; exec sleep 2"]);
+        let start = Instant::now();
+        let error = run(&closed, budget)
+            .await
+            .expect_err("helper with closed stdout must time out");
+        assert!(error.contains("timed out"), "{error}");
+        assert!(!error.contains("exit status: 0"), "{error}");
+        assert!(start.elapsed() < Duration::from_secs(2));
+
+        // The exit status must be observable before we time the descendant's open pipe.
+        let mut child = super::super::RunningChild::spawn(
+            Command::new("/bin/sh")
+                // Save stdin before the shell redirects background commands to /dev/null.
+                .args(["-c", "exec 3<&0; cat <&3 & exit 0"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped()),
+        )
+        .expect("spawn helper with retained stdout");
+        let stdout = child.child.stdout.take().expect("capture stdout");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while child.status().expect("observe direct child").is_none() {
+            assert!(Instant::now() < deadline, "direct helper did not exit");
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        let start = Instant::now();
+        let collection = super::super::collect(&mut child, stdout, start, budget);
+        let error = tokio::time::timeout(Duration::from_secs(2), collection)
+            .await
+            .expect("collection exceeded the test deadline")
+            .expect_err("retained stdout must time out");
+        assert!(error.contains("timed out"), "{error}");
+        assert!(error.contains("exit status: 0"), "{error}");
+        assert!(start.elapsed() < Duration::from_secs(2));
     }
 
     #[tokio::test]
@@ -300,10 +323,32 @@ fn credential_command_fixture_waits_for_a_complete_descendant_pid() {
 #[cfg(unix)]
 #[tokio::test]
 async fn credential_command_deadline_terminates_attached_descendants_after_direct_exit() {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
     let fixture = LifetimeFixture::new();
-    let error = super::run(
-        &fixture.argv("& exit 0"),
-        std::time::Duration::from_millis(300),
+    let argv = fixture.argv("& exit 0");
+    let (program, args) = argv.split_first().expect("fixture command");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut child =
+        super::RunningChild::spawn(Command::new(program).args(args).stdout(Stdio::piped()))
+            .expect("spawn helper with attached descendant");
+    let stdout = child.child.stdout.take().expect("capture stdout");
+    loop {
+        assert!(
+            Instant::now() < deadline,
+            "fixture did not reach direct exit"
+        );
+        if fixture.ready(true) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let error = super::collect(
+        &mut child,
+        stdout,
+        Instant::now(),
+        Duration::from_millis(300),
     )
     .await
     .expect_err("retained stdout must time out");
