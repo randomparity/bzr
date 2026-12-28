@@ -24,7 +24,10 @@ value of `-` for either flag reads the comment from stdin.
 `--comment-private` marks it private. Empty / whitespace-only
 bodies are rejected (exit 7). `--comment-tag <TAG>` (repeatable)
 tags the posted comment; it requires `--comment` or
-`--comment-file`. `--minor-update` suppresses bugmail
+`--comment-file`. If a successful response leaves the update
+unconfirmed, bzr skips the tag follow-up and exits 11. Check the
+bug history and identify the intended comment before tagging.
+Do not replay the update. `--minor-update` suppresses bugmail
 notifications for the whole update.
 
 List-typed fields support `*-add` / `*-remove` pairs for
@@ -180,12 +183,12 @@ pub(crate) struct UpdateArgs {
     /// Requires `--comment` or `--comment-file`; using
     /// `--comment-tag` alone is a usage error (exit 7). `Bug.update`'s
     /// `comment_tags` parameter is not reliably honored across
-    /// supported server versions, so this issues a follow-up tag
-    /// call after the update (two API round-trips), identifying the
-    /// posted comment by recency. A comment landed by another user or
-    /// process on this bug in that narrow window could be mistagged
-    /// instead — a check-then-write race the same shape as
-    /// `--expect-unchanged-since`'s, disclosed rather than eliminated.
+    /// supported server versions. Only a confirmed update triggers
+    /// a follow-up lookup and tag request, even with a null receipt.
+    /// A concurrent post can become the newest comment during lookup
+    /// and receive the tags instead. On exit 11 check the update outcome,
+    /// history and comment ID before adding missing tags. Do not replay
+    /// the update.
     #[arg(long, value_name = "TAG")]
     pub comment_tag: Vec<String>,
     /// Suppress bugmail notifications for this update.

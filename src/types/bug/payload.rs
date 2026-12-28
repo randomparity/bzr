@@ -235,8 +235,8 @@ pub struct UpdateBugParams {
     /// wire as a best-effort hint for servers that honor it, but not relied
     /// on: `Bug.update`'s `comment_tags` parameter is not reliably honored
     /// across supported server versions (issue #672), so
-    /// `commands::bug::update::execute::apply_comment_tags` always issues a
-    /// follow-up `bug/comment/{id}/tags` call as the correctness guarantee.
+    /// `commands::bug::update::execute::apply_comment_tags` follows up
+    /// only after the server confirms the update.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub comment_tags: Vec<String>,
     /// Suppress bugmail notifications for this update.

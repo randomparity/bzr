@@ -36,6 +36,10 @@ pub(crate) fn write_batch_result(
                 let _ = writeln!(w.out, "Updated bugs: {}{suffix}", ids_str.join(", "));
             }
             for f in &batch.failed {
+                // A skipped step already emitted its warning and has no underlying server error.
+                if f.step.is_some() && f.details.is_none() {
+                    continue;
+                }
                 let _ = writeln!(
                     w.err,
                     "Failed to update bug #{}: {}",

@@ -109,8 +109,10 @@ Read attempts with jq `.data.updates[]?` (bare `.updates[]?` for NDJSON).
 A failed JSON array preflight has no update records. On a single write
 error, read `error.updates[]` on stderr. Match records by `id`. A
 `confirmed` write stands even with a null receipt or failed comment tag.
-For `unknown`, inspect the bug and history before acting. Never replay an
-update for missing receipt data. Keep old and new field values private.
+For `unknown`, inspect the bug and history. A `comment_tags` failure with
+that outcome means the follow-up was skipped. Identify the intended comment
+and inspect its tags before adding missing ones. Never replay an update for
+tags or receipt data. Keep old and new field values private.
 
 For interruption recovery, pass `--receipt-file PATH` to the update with
 a new path in a private directory. Dry runs create no file. Check the
