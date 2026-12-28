@@ -175,6 +175,7 @@ recipe triage-read
 recipe triage-write
 expect writes "$(writes)" ''
 expect message "$(grep -c 'nothing written' "$WORK/output")" 1
+expect 'private collision output on disk' "$(find "$CWD" -type f)" ''
 expect 'saved response' "$(find "$CWD" -name 'bug-7.json')" ''
 recipe triage-write
 expect 'writes on a second run' "$(writes)" ''
