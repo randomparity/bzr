@@ -80,4 +80,17 @@ if [[ -n "$BUG1" ]]; then
     fi
 else test_skip "no BUG1"; fi
 
+_empty_since="$(( $(date -u +%Y) + 1 ))-01-01"
+test_begin "xmlrpc-empty-since" "XML-RPC returns an empty comments array after the cutoff"
+if [[ -n "$BUG1" ]]; then
+    run_bzr --server test --api xmlrpc comment list "$BUG1" --since "$_empty_since"
+    if assert_success && assert_json '. == []' true; then test_pass; fi
+else test_skip "no BUG1"; fi
+
+test_begin "public-xmlrpc-empty-since" "Public XML-RPC returns an empty comments array"
+if [[ -n "$BUG1" ]]; then
+    run_bzr --server public --api xmlrpc comment list "$BUG1" --since "$_empty_since"
+    if assert_success && assert_json '. == []' true; then test_pass; fi
+else test_skip "no BUG1"; fi
+
 echo ""

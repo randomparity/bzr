@@ -17,6 +17,8 @@ use crate::types::deserialization::JsonObject;
 pub(super) enum ErrorPreview {
     Standard,
     BugUpdate,
+    #[cfg(test)]
+    Collision,
 }
 
 #[derive(Deserialize)]
@@ -394,6 +396,48 @@ impl BugzillaClient {
         Ok(page.bugs.into_iter().map(|row| row.0).collect())
     }
 
+    #[cfg(test)]
+    pub(super) async fn collision_json(
+        &self,
+        path: &str,
+        since: &str,
+    ) -> Result<serde_json::Value> {
+        let request = self.apply_auth(self.http.get(self.url(path)).query(&[("new_since", since)]));
+        let response = self
+            .send_with_retries(
+                request,
+                None,
+                self.alternate_read_key(),
+                ErrorPreview::Collision,
+            )
+            .await?;
+        if response.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+            return Err(BzrError::Deserialize("partial collision response".into())
+                .with_http_response(response.status().as_u16(), None, None));
+        }
+        if !response.status().is_success() {
+            return Err(BzrError::HttpStatus {
+                status: response.status().as_u16(),
+                body: String::new(),
+            });
+        }
+        let url = Self::diagnostic_url(&response);
+        let body = crate::http::read_body_bytes_within(
+            response,
+            "collision evidence",
+            crate::http::MAX_RESPONSE_BODY_BYTES,
+        )
+        .await?;
+        let value = update::collision_json(&body)
+            .map_err(|_| BzrError::Deserialize("malformed collision evidence".into()))?;
+        if value.get("error").is_some_and(|flag| !flag.is_boolean()) {
+            return Err(BzrError::Deserialize("invalid Bugzilla error flag".into()));
+        }
+        let has_data = value.as_object().is_some_and(Self::has_data_fields);
+        Self::check_bugzilla_200_error(&value, url.as_str(), has_data)?;
+        Ok(value)
+    }
+
     pub(super) async fn parse_json<T: serde::de::DeserializeOwned>(
         &self,
         resp: reqwest::Response,
@@ -600,10 +644,20 @@ impl BugzillaClient {
         body: &str,
         preview: ErrorPreview,
     ) -> BzrError {
-        let envelope = serde_json::from_str::<ErrorResponse>(body);
+        let envelope = match preview {
+            #[cfg(test)]
+            ErrorPreview::Collision => {
+                serde_json::from_str::<JsonObject<ErrorResponse>>(body).map(|error| error.0)
+            }
+            ErrorPreview::Standard | ErrorPreview::BugUpdate => {
+                serde_json::from_str::<ErrorResponse>(body)
+            }
+        };
         // Even a refused update can include private changes. Keep the typed error
         // and plain text diagnostics, but never preview a possible receipt object.
         let body = match preview {
+            #[cfg(test)]
+            ErrorPreview::Collision => "<response omitted>",
             ErrorPreview::BugUpdate if body.contains('{') => "<bug update response omitted>",
             _ => body,
         };

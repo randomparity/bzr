@@ -2,6 +2,8 @@ mod attachment;
 mod bug;
 mod bug_adjacency;
 mod classification;
+#[cfg(test)]
+mod collision;
 mod comment;
 mod component;
 mod field;
