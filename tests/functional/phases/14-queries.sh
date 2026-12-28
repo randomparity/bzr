@@ -113,6 +113,23 @@ test_begin "credentialless-query-snapshot" "public snapshot reads every visible 
 run_bzr --server public --api rest query snapshot count-bugs "$_Q_PUBLIC"
 if assert_success && assert_count 2; then test_pass; fi
 
+set_query_departure() {
+  if [[ $BZ_VERSION == bz53 ]]; then
+    # Bugzilla 5.3 double-encodes literal UTF-8 on write. Seed the history with a JSON escape.
+    if ! curl --disable --noproxy '*' --max-time 30 -fsS -X PUT \
+      -H "X-BUGZILLA-API-KEY: $API_KEY" -H 'Content-Type: application/json' \
+      --data-binary '{"whiteboard":"caf\u00e9"}' "$BZ_URL/rest/bug/$_Q_LEFT" \
+      >"$BZR_STDOUT" 2>"$BZR_STDERR"; then
+      test_fail "could not update the whiteboard for bug $_Q_LEFT"
+      return 1
+    fi
+    assert_json '.bugs[0].id' "$_Q_LEFT"
+  else
+    run_bzr bug update "$_Q_LEFT" --whiteboard "café"
+    assert_success
+  fi
+}
+
 test_begin "query-compare" "report exact arrivals, departures and a comment-only change"
 if [[ -s $_Q_BASE ]]; then
   _Q_LEFT=$(jq -r '.bugs[0].id' "$_Q_BASE")
@@ -122,8 +139,7 @@ if [[ -s $_Q_BASE ]]; then
     --op-sys Linux --platform PC --description d --summary "query new match")
   # The departure edit must be newer than the snapshot's one-second timestamp.
   sleep 1
-  run_bzr bug update "$_Q_LEFT" --whiteboard "café"
-  if assert_success; then
+  if set_query_departure; then
     run_bzr comment add "$_Q_EDIT" --body "Only a comment"
     if assert_success && wait_for_changed "$_Q_EDIT" "$_Q_TIME"; then
       _Q_AFTER=$(jq -r '.last_change_time' "$BZR_STDOUT")
