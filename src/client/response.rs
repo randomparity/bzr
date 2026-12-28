@@ -17,6 +17,7 @@ use crate::types::deserialization::JsonObject;
 pub(super) enum ErrorPreview {
     Standard,
     BugUpdate,
+    Collision,
 }
 
 #[derive(Deserialize)]
@@ -394,28 +395,30 @@ impl BugzillaClient {
         Ok(page.bugs.into_iter().map(|row| row.0).collect())
     }
 
-    /// Serde also accepts positional arrays for structs. Collision evidence must
-    /// name the fields we attribute to an editor, at every level of the response.
-    pub(super) fn collision_rows<'a>(
-        record: &'a serde_json::Value,
-        member: &str,
-    ) -> Result<&'a [serde_json::Value]> {
-        record
-            .get(member)
-            .and_then(serde_json::Value::as_array)
-            .filter(|rows| rows.iter().all(serde_json::Value::is_object))
-            .map(Vec::as_slice)
-            .ok_or_else(|| BzrError::Deserialize("expected collision object rows".into()))
-    }
-
-    /// Validate identities before a normal JSON map can discard repeated names.
     pub(super) async fn collision_json(
         &self,
         path: &str,
         since: &str,
     ) -> Result<serde_json::Value> {
         let request = self.apply_auth(self.http.get(self.url(path)).query(&[("new_since", since)]));
-        let response = self.send_read(request).await?;
+        let response = self
+            .send_with_retries(
+                request,
+                None,
+                self.alternate_read_key(),
+                ErrorPreview::Collision,
+            )
+            .await?;
+        if response.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+            return Err(BzrError::Deserialize("partial collision response".into())
+                .with_http_response(response.status().as_u16(), None, None));
+        }
+        if !response.status().is_success() {
+            return Err(BzrError::HttpStatus {
+                status: response.status().as_u16(),
+                body: String::new(),
+            });
+        }
         let url = Self::diagnostic_url(&response);
         let body = crate::http::read_body_bytes_within(
             response,
@@ -424,7 +427,10 @@ impl BugzillaClient {
         )
         .await?;
         let value = update::collision_json(&body)
-            .map_err(|_| BzrError::Deserialize("invalid collision evidence".into()))?;
+            .map_err(|_| BzrError::Deserialize("malformed collision evidence".into()))?;
+        if value.get("error").is_some_and(|flag| !flag.is_boolean()) {
+            return Err(BzrError::Deserialize("invalid Bugzilla error flag".into()));
+        }
         let has_data = value.as_object().is_some_and(Self::has_data_fields);
         Self::check_bugzilla_200_error(&value, url.as_str(), has_data)?;
         Ok(value)
@@ -636,10 +642,18 @@ impl BugzillaClient {
         body: &str,
         preview: ErrorPreview,
     ) -> BzrError {
-        let envelope = serde_json::from_str::<ErrorResponse>(body);
+        let envelope = match preview {
+            ErrorPreview::Collision => {
+                serde_json::from_str::<JsonObject<ErrorResponse>>(body).map(|error| error.0)
+            }
+            ErrorPreview::Standard | ErrorPreview::BugUpdate => {
+                serde_json::from_str::<ErrorResponse>(body)
+            }
+        };
         // Even a refused update can include private changes. Keep the typed error
         // and plain text diagnostics, but never preview a possible receipt object.
         let body = match preview {
+            ErrorPreview::Collision => "<response omitted>",
             ErrorPreview::BugUpdate if body.contains('{') => "<bug update response omitted>",
             _ => body,
         };

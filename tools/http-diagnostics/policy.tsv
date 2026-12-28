@@ -84,6 +84,7 @@
 1	diagnostic	src/client/response.rs	check_bugzilla_200_error	BzrError :: Api { code , message : message . unwrap_or_else (|| \"unknown API error\" . into ()) , }	safe boundary: existing check_bugzilla_200_error XML-RPC/API error contract; ADR0227 sanitizes messages at error Display
 1	diagnostic	src/client/response.rs	check_bugzilla_200_error	tracing :: debug ! (url , code , error_message = crate :: http :: diagnostic_text (message . as_deref () . unwrap_or (\"unknown\")) . as_str () , has_data , \"error payload in 200 response\")	reviewed exception: existing check_bugzilla_200_error trace fields/captures; no new raw expression is authorized by this entry
 1	diagnostic	src/client/response.rs	check_bugzilla_200_error	tracing :: warn ! (url , \"server returned error alongside data; using data\")	reviewed exception: existing check_bugzilla_200_error trace fields/captures; no new raw expression is authorized by this entry
+1	diagnostic	src/client/response.rs	collision_json	BzrError :: HttpStatus { status : response . status () . as_u16 () , body : String :: new () , }	ordinary: numeric HTTP status only, response body omitted
 1	diagnostic	src/client/response.rs	complete_search_response	BzrError :: Api { code : error . code , message : error . message . unwrap_or_else (|| \"Bug.search failed\" . into ()) , }	safe boundary: Bugzilla result code and API error message sanitized at Display under ADR0227
 1	diagnostic	src/client/response.rs	complete_search_response	BzrError :: HttpStatus { status : status . as_u16 () , body : crate :: http :: bounded_response_preview (& String :: from_utf8_lossy (& body)) , }	safe boundary: bounded_response_preview storage with ADR0227 sanitization at HttpStatus Display
 1	diagnostic	src/client/response.rs	error_from_status_body	BzrError :: Api { code : err . code , message : err . message . unwrap_or_else (|| status . to_string ()) , }	safe boundary: existing error_from_status_body XML-RPC/API error contract; ADR0227 sanitizes messages at error Display
@@ -173,7 +174,8 @@
 1	diagnostic	src/xmlrpc/resources/bug_adjacency.rs	strict_string_scalar	BzrError :: DataIntegrity (format ! (\"strict XML-RPC Bug.get {field} must be a string\"))	reviewed exception: existing strict_string_scalar parse/validation diagnostic; preserve output, new raw expressions require separate review
 1	diagnostic	src/xmlrpc/resources/bug_adjacency.rs	strict_time_scalar	BzrError :: DataIntegrity (format ! (\"strict XML-RPC Bug.get {field} must be a string or datetime\"))	reviewed exception: existing strict_time_scalar parse/validation diagnostic; preserve output, new raw expressions require separate review
 1	diagnostic	src/xmlrpc/resources/bug_adjacency.rs	validate_fault_identity	BzrError :: DataIntegrity (format ! (\"strict XML-RPC Bug.get fault identity does not match requested \'{requested}\'\"))	reviewed exception: existing validate_fault_identity parse/validation diagnostic; preserve output, new raw expressions require separate review
-1	diagnostic	src/xmlrpc/resources/comment.rs	extract_comments	BzrError :: NotFound { resource : \"bug\" , id : bug_id . to_string () , }	intentional output: existing extract_comments resource identifier/input validation message; preserve public error contract
+1	diagnostic	src/xmlrpc/resources/comment.rs	comment_array	BzrError :: NotFound { resource : \"bug\" , id : bug_id . to_string () , }	intentional output: existing comment_array resource identifier/input validation message; preserve public error contract
+1	diagnostic	src/xmlrpc/resources/comment.rs	collision_comments	BzrError :: HttpStatus { status : response . status () . as_u16 () , body : String :: new () , }	ordinary: numeric HTTP status only, response body omitted
 1	diagnostic	src/xmlrpc/resources/group.rs	get_group	BzrError :: NotFound { resource : \"group\" , id : name . to_string () , }	intentional output: existing get_group resource identifier/input validation message; preserve public error contract
 1	diagnostic	src/xmlrpc/resources/group.rs	get_group	BzrError :: XmlRpc (EXPECTED_STRUCT_RESPONSE . into ())	safe boundary: existing get_group XML-RPC/API error contract; ADR0227 sanitizes messages at error Display
 1	diagnostic	src/xmlrpc/resources/mappers.rs	get_optional_string_list	BzrError :: XmlRpc (format ! (\"bug {key} element {index} has unexpected XML-RPC type\"))	safe boundary: existing get_optional_string_list XML-RPC/API error contract; ADR0227 sanitizes messages at error Display
@@ -245,6 +247,7 @@
 1	key	src/client/resources/bug_adjacency.rs	get_bug_adjacency_rest	\"include_fields\"	public: include_fields is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/bug_adjacency.rs	get_bug_adjacency_rest	\"permissive\"	public: permissive is ordinary Bugzilla request/filter data, not an authentication field
 2	key	src/client/resources/comment.rs	extract_comments_for	\"comments\"	non-key: response envelope selector passed to try_envelopes; never an outgoing request field
+1	key	src/client/resources/collision.rs	collision_comments	comment . id	non-key: local set of numeric comment IDs used to reject duplicates
 1	key	src/client/resources/comment.rs	get_comments_since_rest	\"new_since\"	public: new_since is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/field.rs	bug_field_names	\"include_fields\"	public: include_fields is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/group.rs	get_group_members	\"groups\"	public: groups is ordinary Bugzilla request/filter data, not an authentication field
@@ -271,8 +274,8 @@
 1	key	src/client/resources/user.rs	search_users	\"match\"	public: match is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/resources/user.rs	whoami_via_user_lookup	\"names\"	public: names is ordinary Bugzilla request/filter data, not an authentication field
 1	key	src/client/response.rs	check_response_status	& self . auth	non-key: matching auth/API-key context to classify a status; no request field emitted
-1	key	src/client/response.rs	collision_json	\"new_since\"	public: new_since is the validated collision guard timestamp
 1	key	src/client/response.rs	parse_strict_bug_adjacency_response	envelope . bugs . as_slice ()	non-key: strict response bugs/faults slice match; no request field emitted
+1	key	src/client/response.rs	collision_json	\"new_since\"	public: new_since filters evidence by UTC timestamp
 1	key	src/client/response/update.rs	visit_map	key	non-key: JSON response member inserted into the local parse tree to detect duplicates, never a request field
 1	key	src/client/transport.rs	apply_alternate_auth	AUTH_HEADER_NAME	sensitive: reviewed API-key/Bearer header path; header names are separate from query/body declaration
 1	key	src/client/transport.rs	apply_auth	reqwest :: header :: AUTHORIZATION	sensitive: reviewed API-key/Bearer header path; header names are separate from query/body declaration
@@ -393,8 +396,8 @@
 1	key-source	src/client/resources/user.rs	rest_logout	& [(crate :: bugzilla_auth :: TOKEN_QUERY_PARAM , token)]	reviewed query source: rest_logout argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/user.rs	search_users	& [(\"match\" , query) , (\"include_fields\" , fields)]	reviewed query source: search_users argument; visible pairs are classified separately, opaque pairs require explicit source review
 1	key-source	src/client/resources/user.rs	whoami_via_user_lookup	& [(\"names\" , email)]	reviewed query source: whoami_via_user_lookup argument; visible pairs are classified separately, opaque pairs require explicit source review
-1	key-source	src/client/response.rs	collision_json	& [(\"new_since\" , since)]	reviewed query source: the sole value is the normalized UTC guard timestamp
 1	serde	src/types/user.rs	CreateUserParams	# [derive (Debug , Serialize)]	public model: canonical CreateUserParams # [derive (Debug , Serialize)]; serializer shape changes require review
+1	key-source	src/client/response.rs	collision_json	& [(\"new_since\" , since)]	reviewed query source: the sole value is the collision timestamp
 1	serde	src/types/user.rs	CreateUserParams	# [non_exhaustive]	public model: canonical CreateUserParams # [non_exhaustive]; serializer shape changes require review
 1	serde	src/types/user.rs	CreateUserParams	# [serde (skip_serializing_if = \"Option::is_none\")] pub full_name : Option < String >	public model: canonical CreateUserParams # [serde (skip_serializing_if = \"Option::is_none\")] pub full_name : Option < String >; serializer shape changes require review
 1	serde	src/types/user.rs	CreateUserParams	# [serde (skip_serializing_if = \"Option::is_none\")] pub login : Option < String >	public model: canonical CreateUserParams # [serde (skip_serializing_if = \"Option::is_none\")] pub login : Option < String >; serializer shape changes require review

@@ -5149,3 +5149,61 @@ async fn collision_evidence_verbose_logs_omit_comment_text() {
         assert!(!err.contains("PRIVATE_SENTINEL"), "{err}");
     }
 }
+
+#[tokio::test]
+async fn collision_evidence_partial_history_preserves_comments_and_refusal() {
+    use serde_json::json;
+    let (mock, tmp, config) = setup_isolated_env().await;
+    mount_collision(&mock, None).await;
+    Mock::given(path("/rest/bug/42/history"))
+        .and(query_param("new_since", SNAPSHOT))
+        .respond_with(ResponseTemplate::new(206).set_body_json(json!({
+            "bugs":[{"id":42,"history":[]}], "preview":"PRIVATE_SENTINEL"
+        })))
+        .with_priority(1)
+        .expect(1)
+        .mount(&mock)
+        .await;
+
+    let receipt = tmp.path().join("receipt.jsonl");
+    let out = startup_process(
+        &[
+            "--config",
+            config.to_str().unwrap(),
+            "--json",
+            "bug",
+            "update",
+            "42",
+            "--summary",
+            "stale",
+            "--expect-unchanged-since",
+            SNAPSHOT,
+            "--receipt-file",
+            receipt.to_str().unwrap(),
+        ],
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(out.status.code(), Some(14));
+    assert!(!receipt.exists());
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(!err.contains("PRIVATE_SENTINEL"));
+    let result: serde_json::Value = serde_json::from_str(&err).unwrap();
+    let evidence = &result["error"]["evidence"];
+    assert_eq!(
+        evidence["comments"],
+        json!({
+            "status":"available","entries":[{"who":"writer","when":EDITED,"id":7}]
+        })
+    );
+    assert_eq!(evidence["fields"]["status"], "unavailable");
+    assert!(
+        evidence["fields"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("HTTP 206"),
+        "{err}"
+    );
+}

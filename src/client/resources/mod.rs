@@ -2,6 +2,7 @@ mod attachment;
 mod bug;
 mod bug_adjacency;
 mod classification;
+mod collision;
 mod comment;
 mod component;
 mod field;

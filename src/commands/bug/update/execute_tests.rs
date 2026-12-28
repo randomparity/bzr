@@ -1011,36 +1011,118 @@ async fn receipt_followed_redirect_cannot_confirm_or_refuse_an_update() {
 }
 
 #[tokio::test]
-async fn receipt_uncertain_tag_failure_does_not_claim_the_comment_was_posted() {
-    let (mock, _tmp, config_path) = setup_isolated_env().await;
-    Mock::given(method("PUT"))
-        .and(path("/rest/bug/42"))
-        .respond_with(ResponseTemplate::new(202))
-        .expect(1)
-        .mount(&mock)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/rest/bug/42/comment"))
-        .respond_with(ResponseTemplate::new(404))
-        .expect(1)
-        .mount(&mock)
-        .await;
-    let request = ApplyRequest {
-        ids: vec![42],
-        params: params_with_comment_tags("only once", &["triaged"]),
-        receipt_file: None,
-        expect_unchanged_since: None,
-    };
-    let ctx = ctx_with_config(&config_path);
-    let mut io = CapturedIo::new();
-    let error = apply_checked(request, &ctx, &mut io.writers())
-        .await
-        .unwrap_err();
+async fn unconfirmed_tags_skip_older_comment_and_keep_receipts() {
+    use serde_json::json;
+
+    for batch in [false, true] {
+        for format in [
+            OutputFormat::Json,
+            OutputFormat::Ndjson,
+            OutputFormat::Table,
+        ] {
+            let (mock, tmp, _) = setup_isolated_env().await;
+            Mock::given(method("PUT"))
+                .and(path("/rest/bug/42"))
+                .respond_with(ResponseTemplate::new(202))
+                .expect(1)
+                .mount(&mock)
+                .await;
+            mock_bug_comment(&mock, 42, 900, "older").await;
+            let client = crate::client::test_helpers::test_client(&mock.uri());
+            let tags = params_with_comment_tags("only once", &["triaged"]);
+            let file = tmp.path().join("attempts");
+            let ids = if batch { vec![42, 43] } else { vec![42] };
+            let receipts =
+                super::ReceiptFile::open(Some(&file), &mock.uri(), ids.into_iter()).unwrap();
+            let output = super::UpdateOutput { format, receipts };
+            let mut io = CapturedIo::new();
+            let mut paths = vec!["/rest/bug/42"];
+            let mut records = vec![json!({"id":42,"outcome":"unknown","receipt":null})];
+            let result = if batch {
+                paths.push("/rest/bug/43");
+                records.push(json!({"id":43,"outcome":"confirmed","receipt":null}));
+                mock_put_bug_ok(&mock, 43).await;
+                let fields_only = UpdateBugParams {
+                    whiteboard: Some("done".into()),
+                    ..Default::default()
+                };
+                // A field-only success must not inherit the skipped item's comment suffix.
+                let second = if format == OutputFormat::Table {
+                    &fields_only
+                } else {
+                    paths.extend(["/rest/bug/43/comment", "/rest/bug/comment/901/tags"]);
+                    mock_bug_comment(&mock, 43, 901, "only once").await;
+                    Mock::given(method("PUT"))
+                        .and(path("/rest/bug/comment/901/tags"))
+                        .respond_with(ResponseTemplate::new(200).set_body_json(json!(["triaged"])))
+                        .expect(1)
+                        .mount(&mock)
+                        .await;
+                    &tags
+                };
+                let requests = [(42, &tags), (43, second)].into_iter();
+                super::update_batch(&client, requests, output, None, &mut io.writers()).await
+            } else {
+                super::update_single(&client, 42, &tags, output, &mut io.writers()).await
+            };
+            let requests = mock.received_requests().await.unwrap();
+            assert_eq!(
+                requests.iter().map(|r| r.url.path()).collect::<Vec<_>>(),
+                paths
+            );
+            let saved: Vec<serde_json::Value> = std::fs::read_to_string(file)
+                .unwrap()
+                .lines()
+                .skip(1)
+                .map(|s| serde_json::from_str(s).unwrap())
+                .collect();
+            assert_eq!(saved, records);
+            assert_skipped_tags(&io, &result.unwrap_err(), format, &records);
+        }
+    }
+}
+
+fn assert_skipped_tags(
+    io: &CapturedIo,
+    error: &crate::error::BzrError,
+    format: OutputFormat,
+    records: &[serde_json::Value],
+) {
+    let batch = records.len() > 1;
     assert_eq!(error.exit_code(), 11);
-    let data = crate::test_helpers::json_envelope_data(io.out_str());
-    assert_eq!(data["updates"][0]["outcome"], "unknown");
-    assert!(!io.err_str().contains("posted its comment"));
+    let crate::error::BzrError::BatchPartialFailure { succeeded, failed } = error else {
+        unreachable!("expected a partial failure");
+    };
+    assert_eq!((*succeeded, *failed), (usize::from(batch), 1));
     assert!(io.err_str().contains("check the bug history"));
+    assert!(io.err_str().contains("identify the intended comment"));
+    assert!(!io.err_str().contains("posted"));
+    let data = match format {
+        OutputFormat::Json => crate::test_helpers::json_envelope_data(io.out_str()),
+        OutputFormat::Ndjson => serde_json::from_str(io.out_str()).unwrap(),
+        OutputFormat::Table => {
+            assert!(!io.err_str().contains("Failed to update bug #42"));
+            if batch {
+                assert_eq!(io.out_str(), "Updated bugs: #43\n");
+            } else {
+                assert_eq!(io.out_str(), "Update of bug #42 is unconfirmed\n");
+            }
+            return;
+        }
+    };
+    assert_eq!(data["updates"], serde_json::json!(records));
+    assert_eq!(data["action"], "updated");
+    assert_eq!(data["failed"][0]["step"], "comment_tags");
+    assert!(data["failed"][0]["error"]
+        .as_str()
+        .unwrap()
+        .contains("skipped"));
+    if batch {
+        assert_eq!(data["succeeded"], serde_json::json!([43]));
+        assert_eq!(data["failed"][0]["id"], 42);
+        assert!(data["failed"][0].get("error_type").is_none());
+        assert!(data["failed"][0].get("exit_code").is_none());
+    }
 }
 
 #[tokio::test]
@@ -1279,155 +1361,6 @@ async fn receipt_file_single_keeps_server_and_tag_errors_primary() {
 }
 
 #[tokio::test]
-async fn collision_evidence_xml_comments_missing_does_not_fall_back_to_rest_empty() {
-    use crate::client::test_helpers::{test_client_hybrid, test_client_xmlrpc};
-    use wiremock::matchers::body_string_contains;
-
-    let wrap = |xml: &str| format!("<member><name>comments</name><value>{xml}</value></member>");
-    let empty = wrap("<array><data/></array>");
-    let mut failures = Vec::new();
-    for (member, status, ordinary_ok) in [
-        (String::new(), "unavailable", false),
-        (empty.clone(), "empty", true),
-        (format!("{empty}{empty}"), "unavailable", true),
-        (wrap("<array/>"), "empty", true),
-        (wrap("<array></array>"), "empty", true),
-        (wrap("<array><unexpected/></array>"), "unavailable", true),
-        (
-            wrap("<array><data><value><struct/></value></data></array>"),
-            "unavailable",
-            false,
-        ),
-        (wrap("<string>wrong type</string>"), "unavailable", false),
-    ] {
-        let mock = wiremock::MockServer::start().await;
-        mock_get_bug_lct(&mock, 42, "2026-06-19T12:00:00Z").await;
-        Mock::given(path("/rest/bug/42/history"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_json(serde_json::json!({"bugs":[{"id":42,"history":[]}]})),
-            )
-            .mount(&mock)
-            .await;
-        let xml = format!(
-            r#"<?xml version="1.0"?>
-<methodResponse><params><param><value><struct>
-<member><name>bugs</name><value><struct>
-<member><name>42</name><value><struct>{member}</struct></value></member>
-</struct></value></member></struct></value></param></params></methodResponse>"#
-        );
-        Mock::given(body_string_contains("Bug.comments"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(xml))
-            .mount(&mock)
-            .await;
-        Mock::given(path("/rest/bug/42/comment"))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(serde_json::json!({"comments":[]})),
-            )
-            .mount(&mock)
-            .await;
-        let hybrid = test_client_hybrid(&mock.uri());
-        let error = super::ensure_unchanged_since(&hybrid, &[42], "20260619T11:00:00")
-            .await
-            .unwrap_err();
-        let detail = error.structured_detail();
-        assert_eq!(error.exit_code(), 14);
-        assert_eq!(received_put_count(&mock).await, 0);
-        let evidence = detail.get("evidence").unwrap();
-        assert_eq!(evidence["fields"]["status"], "empty");
-        let fallback = mock
-            .received_requests()
-            .await
-            .unwrap()
-            .iter()
-            .any(|r| r.url.path() == "/rest/bug/42/comment");
-        if fallback || evidence["comments"]["status"] != status {
-            failures.push((member, fallback, evidence["comments"]["status"].clone()));
-        }
-        let xml = test_client_xmlrpc(&mock.uri());
-        assert_eq!(xml.get_comments_since(42, None).await.is_ok(), ordinary_ok);
-    }
-    assert!(
-        failures.is_empty(),
-        "member, REST fallback, status: {failures:?}"
-    );
-}
-
-#[tokio::test]
-async fn collision_evidence_failure_is_local_to_its_source() {
-    use serde_json::json;
-    let at = "2026-06-19T12:00:00Z";
-    let valid = json!([{"id":9,"creator":"a","creation_time":at}]);
-    let empty = json!({"bugs":[{"id":42,"history":[]}]});
-    for (history, comments, fields_status, comments_status) in [
-        (
-            json!({"bugs":[{"id":43,"history":[]}]}),
-            valid.clone(),
-            "unavailable",
-            "available",
-        ),
-        (
-            json!({"bugs":[{"history":[]}]}),
-            valid.clone(),
-            "unavailable",
-            "available",
-        ),
-        (
-            json!({"bugs":[{"id":42,"history":[{"when":at,"who":"a","changes":[]}]}]}),
-            valid,
-            "unavailable",
-            "available",
-        ),
-        (
-            empty.clone(),
-            json!([{"id":1,"creator":"a","creation_time":at},
-                {"id":1,"creator":"b","creation_time":"2026-06-19T09:00:00Z"}]),
-            "empty",
-            "unavailable",
-        ),
-        (
-            empty.clone(),
-            json!([{"id":1,"creation_time":at}]),
-            "empty",
-            "unavailable",
-        ),
-        (
-            empty.clone(),
-            json!([{"id":1,"creator":"b","creation_time":"bad"}]),
-            "empty",
-            "unavailable",
-        ),
-        (
-            empty,
-            json!([{"id":2,"creator":"b","bug_id":43,"creation_time":at}]),
-            "empty",
-            "unavailable",
-        ),
-    ] {
-        let mock = wiremock::MockServer::start().await;
-        mock_get_bug_lct(&mock, 42, at).await;
-        for (route, body) in [
-            ("history", history),
-            ("comment", json!({"comments":comments})),
-        ] {
-            Mock::given(path(format!("/rest/bug/42/{route}")))
-                .respond_with(ResponseTemplate::new(200).set_body_json(body))
-                .mount(&mock)
-                .await;
-        }
-        let client = crate::client::test_helpers::test_client(&mock.uri());
-        let err = super::ensure_unchanged_since(&client, &[42], "20260619T10:00:00")
-            .await
-            .unwrap_err();
-        let detail = err.structured_detail();
-        let evidence = detail.get("evidence").unwrap();
-        assert_eq!(evidence["fields"]["status"], fields_status);
-        assert_eq!(evidence["comments"]["status"], comments_status);
-        assert_eq!(received_put_count(&mock).await, 0);
-    }
-}
-
-#[tokio::test]
 async fn collision_evidence_malformed_token_is_not_a_date_filter() {
     let mock = wiremock::MockServer::start().await;
     mock_get_bug_lct(&mock, 42, "2026-06-19T12:00:00Z").await;
@@ -1453,177 +1386,31 @@ async fn collision_evidence_earlier_actual_does_not_imply_an_intervening_edit() 
 }
 
 #[tokio::test]
-async fn collision_evidence_rejects_duplicate_rest_members_and_excessive_expansion() {
-    let ambiguous = r#"{"bugs":[{"id":43,"id":42,"history":[]}]}"#;
-    let repeated = r#"{"bugs":{"42":{"comments":[{"id":1,"bug_id":43,"bug_id":42,
-        "creator":"a","creation_time":"2026-06-19T11:00:00Z"}]}}}"#;
-    let oversized = serde_json::json!({"bugs":[{"id":42,"history":[{
+async fn collision_evidence_expansion_limit_preserves_empty_comments() {
+    let mock = wiremock::MockServer::start().await;
+    mock_get_bug_lct(&mock, 42, "2026-06-19T12:00:00Z").await;
+    let history = serde_json::json!({"bugs":[{"id":42,"history":[{
         "when":"2026-06-19T11:00:00Z","who":"a".repeat(65536),
         "changes":vec![serde_json::json!({"field_name":"summary"});1025]
-    }]}]})
-    .to_string();
-    for (history, comments, fields, thread) in [
-        (ambiguous, r#"{"comments":[]}"#, "unavailable", "empty"),
-        (
-            r#"{"bugs":[{"id":42,"history":[]}]}"#,
-            repeated,
-            "empty",
-            "unavailable",
-        ),
-        (
-            oversized.as_str(),
-            r#"{"comments":[]}"#,
-            "unavailable",
-            "empty",
-        ),
+    }]}]});
+    for (route, body) in [
+        ("history", history),
+        ("comment", serde_json::json!({"comments":[]})),
     ] {
-        let mock = wiremock::MockServer::start().await;
-        mock_get_bug_lct(&mock, 42, "2026-06-19T12:00:00Z").await;
-        for (route, body) in [("history", history), ("comment", comments)] {
-            Mock::given(path(format!("/rest/bug/42/{route}")))
-                .respond_with(ResponseTemplate::new(200).set_body_string(body))
-                .mount(&mock)
-                .await;
-        }
-        let client = crate::client::test_helpers::test_client(&mock.uri());
-        let err = super::ensure_unchanged_since(&client, &[42], "2026-06-19T10:00:00Z")
-            .await
-            .unwrap_err();
-        assert_eq!(err.exit_code(), 14);
-        if history == oversized {
-            assert!(err.to_string().contains("limit"));
-        }
-        let detail = err.structured_detail();
-        let evidence = detail.get("evidence").unwrap();
-        assert_eq!(evidence["fields"]["status"], fields);
-        assert_eq!(evidence["comments"]["status"], thread);
-        assert_eq!(received_put_count(&mock).await, 0);
-    }
-}
-
-async fn collision_status(
-    since: &str,
-    history: &serde_json::Value,
-    thread: &serde_json::Value,
-) -> (String, String) {
-    let mock = wiremock::MockServer::start().await;
-    mock_get_bug_lct(&mock, 42, "2026-07-01T12:00:00Z").await;
-    for (route, body) in [("history", history), ("comment", thread)] {
         Mock::given(path(format!("/rest/bug/42/{route}")))
             .respond_with(ResponseTemplate::new(200).set_body_json(body))
             .mount(&mock)
             .await;
     }
     let client = crate::client::test_helpers::test_client(&mock.uri());
-    let err = super::ensure_unchanged_since(&client, &[42], since)
+    let err = super::ensure_unchanged_since(&client, &[42], "2026-06-19T10:00:00Z")
         .await
         .unwrap_err();
     assert_eq!(err.exit_code(), 14);
-    assert_eq!(received_put_count(&mock).await, 0);
+    assert!(err.to_string().contains("limit"));
     let detail = err.structured_detail();
     let evidence = detail.get("evidence").unwrap();
-    let status = |key: &str| evidence[key]["status"].as_str().unwrap().to_owned();
-    (status("fields"), status("comments"))
-}
-
-#[tokio::test]
-async fn collision_evidence_rest_requires_named_objects_at_every_level() {
-    use serde_json::json;
-    let at = "2026-06-19T12:00:00Z";
-    let since = "20260619T10:00:00";
-    let change = json!({"field_name":"summary","added":"b"});
-    let event = json!({"who":"a","when":at,"changes":[change]});
-    let bug = json!({"id":42,"history":[event]});
-    let history = json!({"bugs":[bug]});
-    let comment = json!({"id":9,"creator":"a","creation_time":at});
-    let flat = json!({"comments":[comment]});
-    let mut failures = Vec::new();
-    for (name, bad) in [
-        ("history envelope", json!([[bug]])),
-        ("history bug", json!({"bugs":[[42,[event]]]})),
-        (
-            "event",
-            json!({"bugs":[{"id":42,"history":[["a",at,[change]]]}]}),
-        ),
-        (
-            "change",
-            json!({"bugs":[{"id":42,"history":[
-                {"who":"a","when":at,"changes":[["summary",null,"b"]]}
-            ]}]}),
-        ),
-    ] {
-        let (fields, comments) = collision_status(since, &bad, &flat).await;
-        assert_eq!(comments, "available");
-        if fields != "unavailable" {
-            failures.push(name);
-        }
-    }
-    for (name, bad) in [
-        ("flat envelope", json!([[comment]])),
-        ("keyed container", json!({"bugs":{"42":[[comment]]}})),
-        ("flat row", json!({"comments":[[9,42,null,"a",at]]})),
-        (
-            "keyed row",
-            json!({"bugs":{"42":{"comments":[[9,42,null,"a",at]]}}}),
-        ),
-    ] {
-        let (fields, comments) = collision_status(since, &history, &bad).await;
-        assert_eq!(fields, "available");
-        if comments != "unavailable" {
-            failures.push(name);
-        }
-    }
-    assert!(
-        failures.is_empty(),
-        "accepted positional data: {failures:?}"
-    );
-}
-
-#[tokio::test]
-async fn collision_evidence_rest_parent_can_be_omitted_but_not_null() {
-    use serde_json::json;
-    let history = json!({"bugs":[{"id":42,"history":[]}]});
-    for (parent, expected) in [
-        (None, "available"),
-        (Some(json!(42)), "available"),
-        (Some(json!(null)), "unavailable"),
-        (Some(json!(43)), "unavailable"),
-    ] {
-        let mut row = json!({"id":9,"creator":"a","creation_time":"2026-06-19T12:00:00Z"});
-        if let Some(value) = parent {
-            row["bug_id"] = value;
-        }
-        let flat = json!({"comments":[row]});
-        let keyed = json!({"bugs":{"42":flat}});
-        for thread in [flat, keyed] {
-            let (fields, comments) = collision_status("20260619T10:00:00", &history, &thread).await;
-            assert_eq!(fields, "empty");
-            assert_eq!(comments, expected, "{thread}");
-        }
-    }
-}
-
-#[tokio::test]
-async fn collision_evidence_reuses_utc_rules_for_guard_and_both_sources() {
-    use serde_json::json;
-    let valid = "2026-06-30T23:59:60Z";
-    let noon = "2026-06-30T12:00:60Z";
-    let early = "20260619T10:00:00";
-    for (since, when, created, fields, comments) in [
-        (early, valid, valid, "available", "available"),
-        (valid, valid, valid, "empty", "empty"),
-        (noon, valid, valid, "unavailable", "unavailable"),
-        (early, noon, valid, "unavailable", "available"),
-        (early, valid, noon, "available", "unavailable"),
-    ] {
-        let history = json!({"bugs":[{"id":42,"history":[
-            {"who":"a","when":when,"changes":[{"field_name":"summary"}]}
-        ]}]});
-        let thread = json!({"comments":[{"id":9,"creator":"b","creation_time":created}]});
-        assert_eq!(
-            collision_status(since, &history, &thread).await,
-            (fields.to_owned(), comments.to_owned()),
-            "{since} {when} {created}"
-        );
-    }
+    assert_eq!(evidence["fields"]["status"], "unavailable");
+    assert_eq!(evidence["comments"]["status"], "empty");
+    assert_eq!(received_put_count(&mock).await, 0);
 }

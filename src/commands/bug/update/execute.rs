@@ -83,11 +83,9 @@ pub(crate) fn warn_if_minor_update_unsupported(
     }
 }
 
-/// Select the comment the update just posted. Bugzilla does not reliably
-/// round-trip a comment's body byte-for-byte (observed: trailing whitespace
-/// stripped), so matching by text is unreliable — the newly-posted comment
-/// is always the one with the highest `count`, or the last entry returned
-/// when `count` is absent (comments are returned in chronological order).
+/// After confirmation, use the highest count (or last entry if counts are
+/// absent). Bugzilla can trim the body and returns no posted comment ID.
+/// A competing post can still become the newest before the lookup.
 fn find_latest_comment_id(comments: &[Comment]) -> Option<u64> {
     comments.iter().max_by_key(|c| c.count).map(|c| c.id)
 }
@@ -97,10 +95,7 @@ fn find_latest_comment_id(comments: &[Comment]) -> Option<u64> {
 /// on a live Bugzilla 5.0.6), unlike `Bug.create`'s hard rejection of the
 /// same parameter. Tag the just-posted comment directly via the
 /// confirmed-working `bug/comment/{id}/tags` endpoint instead of relying on
-/// it. Callers gate this on `params.comment_tags` being non-empty, which
-/// `resolve_comment_tags` (in `payload.rs`) guarantees only holds when
-/// `params.comment` is also `Some` — i.e. a comment was just posted for this
-/// call to find.
+/// it. Call only for a confirmed update with requested tags.
 async fn apply_comment_tags(
     client: &BugzillaClient,
     bug_id: u64,
@@ -135,7 +130,7 @@ fn warn_comment_tags_failed(w: &mut Writers<'_>, id: u64, e: &BzrError) {
 
 struct AppliedUpdate {
     record: UpdateRecord,
-    tag_error: Option<BzrError>,
+    tag_failure: Option<BatchFailure>,
 }
 
 async fn update_one(
@@ -151,25 +146,24 @@ async fn update_one(
         Err(error) => receipts.record(id, &UpdateRecord::unconfirmed(id, error), w),
     }
     let record = result?;
-    let tag_error = if params.comment_tags.is_empty() {
+    let tag_failure = if params.comment_tags.is_empty() {
         None
+    } else if !record.is_confirmed() {
+        let reason = "comment tag follow-up skipped because the update is unconfirmed. \
+                      Do not retry the update. First check the bug history and identify the \
+                      intended comment. Check its tags before using `bzr comment tag`.";
+        let _ = writeln!(w.err, "warning: bug #{id}: {reason}");
+        Some(BatchFailure::comment_tags(id, reason))
+    } else if let Err(error) = apply_comment_tags(client, id, params).await {
+        warn_comment_tags_failed(w, id, &error);
+        Some(BatchFailure::comment_tags(id, error.to_string()).with_error_details(&error))
     } else {
-        apply_comment_tags(client, id, params).await.err()
+        None
     };
-    if let Some(error) = &tag_error {
-        if record.is_confirmed() {
-            warn_comment_tags_failed(w, id, error);
-        } else {
-            let _ = writeln!(
-                w.err,
-                "warning: update of bug #{id} is unconfirmed and comment tagging failed: {}. \
-                 Do not retry the update. First check the bug history and identify the intended \
-                 comment before using `bzr comment tag`.",
-                escape_terminal_controls(&error.to_string())
-            );
-        }
-    }
-    Ok(AppliedUpdate { record, tag_error })
+    Ok(AppliedUpdate {
+        record,
+        tag_failure,
+    })
 }
 
 pub(in crate::commands::bug) struct UpdateOutput {
@@ -194,11 +188,17 @@ async fn update_single(
         comment_suffix(params.comment.is_some())
     );
     let updates = [applied.record];
-    if let Some(error) = applied.tag_error {
-        let failed = vec![SubStepFailure::comment_tags(error.to_string())];
+    if let Some(failure) = applied.tag_failure {
+        let confirmed = updates[0].is_confirmed();
+        let message = if confirmed {
+            message
+        } else {
+            format!("Update of bug #{id} is unconfirmed")
+        };
+        let failed = vec![SubStepFailure::comment_tags(failure.error)];
         let result = CompoundUpdateResult::new(id, failed);
         write_result(&SingleUpdate { result, updates }, &message, format, w.out);
-        return ensure_batch_complete(1, 1);
+        return ensure_batch_complete(usize::from(confirmed), 1);
     }
     let result = ActionResult::updated(id, ResourceKind::Bug);
     write_result(&SingleUpdate { result, updates }, &message, format, w.out);
@@ -220,14 +220,15 @@ pub(crate) async fn update_batch<'a>(
     let mut batch = BatchResult::new(Vec::new(), Vec::new());
     let mut with_comment = false;
     for (id, params) in requests {
-        with_comment |= params.comment.is_some();
+        let mut item_has_comment = params.comment.is_some();
         let record = match update_one(client, id, params, &mut receipts, w).await {
-            Ok(AppliedUpdate { record, tag_error }) => {
-                if let Some(error) = tag_error {
-                    batch.failed.push(
-                        BatchFailure::comment_tags(id, error.to_string())
-                            .with_error_details(&error),
-                    );
+            Ok(AppliedUpdate {
+                record,
+                tag_failure,
+            }) => {
+                if let Some(failure) = tag_failure {
+                    item_has_comment = record.is_confirmed();
+                    batch.failed.push(failure);
                 } else {
                     batch.succeeded.push(id);
                 }
@@ -240,6 +241,7 @@ pub(crate) async fn update_batch<'a>(
                 UpdateRecord::unconfirmed(id, &error)
             }
         };
+        with_comment |= item_has_comment;
         if format != OutputFormat::Table {
             batch.updates.push(record);
         }

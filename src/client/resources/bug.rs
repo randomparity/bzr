@@ -166,38 +166,6 @@ impl BugzillaClient {
         parse_departure_history(&body, id, since).map(Some)
     }
 
-    /// Collision evidence requires unambiguous attribution and the original server error.
-    pub(crate) async fn collision_history(
-        &self,
-        id: u64,
-        since: &str,
-    ) -> Result<Vec<HistoryEntry>> {
-        if self.api_mode == ApiMode::XmlRpc {
-            return Err(BzrError::DataIntegrity(
-                "field history requires REST".into(),
-            ));
-        }
-        let value = self
-            .collision_json(&format!("bug/{id}/history"), since)
-            .await?;
-        for bug in Self::collision_rows(&value, "bugs")? {
-            for event in Self::collision_rows(bug, "history")? {
-                Self::collision_rows(event, "changes")?;
-            }
-        }
-        let data = HistoryResponse::deserialize(value)
-            .map_err(|_| BzrError::Deserialize("invalid collision history".into()))?;
-        let Ok([row]) = <[_; 1]>::try_from(data.bugs) else {
-            return Err(BzrError::DataIntegrity("expected one history row".into()));
-        };
-        if row.id != Some(id) {
-            return Err(BzrError::DataIntegrity(
-                "missing or mismatched history ID".into(),
-            ));
-        }
-        Ok(row.history)
-    }
-
     pub async fn get_bug_history_since(
         &self,
         bug_id: u64,

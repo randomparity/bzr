@@ -123,7 +123,9 @@ use jq `.data.updates[]?` because a failed array preflight has no attempts.
 A confirmed record means the bug changed or the server accepted a no-op,
 even if tagging failed. Recover only the failed tag. For an `unknown`
 outcome on stdout or in `error.updates`, inspect history before acting.
-Never replay to get a receipt.
+If `comment_tags` appears with `unknown`, bzr skipped the follow-up.
+Identify the intended comment and check its tags before adding missing
+ones. Never replay the update for tags or a receipt.
 
 To retain evidence across interruption, add `--receipt-file PATH` to the
 update or convenience verb. Choose a new file in a private directory.
