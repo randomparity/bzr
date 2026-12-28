@@ -56,7 +56,8 @@ Keep Linux, macOS and Windows support. Keep public interfaces and command call s
 - **Actors** — A server or proxy controls structure and authors control comment text.
   Trust the configured endpoint for visibility and explicit server error messages.
 - **Controls** — Retain response and nesting bounds, enforce the identity and shape
-  checks above and use existing request authentication. Require a successful final HTTP status. Suppress tracing during
+  checks above and use existing request authentication. Require a successful final HTTP status.
+  Suppress tracing during
   evidence reads, including fallback. Replace decoder messages and raw HTTP previews
   with body-free diagnostics. Preserve HTTP status and decoded API codes and messages.
   Only named error objects can supply REST refusal messages, including alternate auth.
