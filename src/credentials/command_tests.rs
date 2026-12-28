@@ -101,7 +101,9 @@ mod unix {
         // The exit status must be observable before we time the descendant's open pipe.
         let mut child = super::super::RunningChild::spawn(
             Command::new("/bin/sh")
-                .args(["-c", "sleep 2 & exit 0"])
+                // Save stdin before the shell redirects background commands to /dev/null.
+                .args(["-c", "exec 3<&0; cat <&3 & exit 0"])
+                .stdin(Stdio::piped())
                 .stdout(Stdio::piped()),
         )
         .expect("spawn helper with retained stdout");
