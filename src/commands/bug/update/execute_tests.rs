@@ -1021,3 +1021,72 @@ async fn receipt_uncertain_tag_failure_does_not_claim_the_comment_was_posted() {
     assert!(!io.err_str().contains("posted its comment"));
     assert!(io.err_str().contains("check the bug history"));
 }
+
+#[tokio::test]
+async fn receipt_mixed_warning_decides_acceptance_by_identity_only() {
+    use serde_json::json;
+    let stamp = "2026-02-03T04:05:06Z";
+    let complete = json!({"changes":{}, "last_change_time":stamp});
+    for (changes, expected) in [
+        ("{}", complete),
+        (
+            r#"{"x":{"added":"a","added":"b","removed":""}}"#,
+            json!(null),
+        ),
+    ] {
+        let (mock, _tmp, config_path) = setup_isolated_env().await;
+        let body = format!(
+            r#"{{
+            "error":true,"code":999,"message":"extension warning",
+            "bugs":[{{"id":42,"changes":{changes},"last_change_time":"{stamp}"}}],
+            "meta":{{"x":1,"x":1}}
+        }}"#
+        );
+        Mock::given(method("PUT"))
+            .and(path("/rest/bug/42"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        mock_bug_comment(&mock, 42, 900, "tag me").await;
+        Mock::given(method("PUT"))
+            .and(path("/rest/bug/comment/900/tags"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!(["triaged"])))
+            .expect(1)
+            .mount(&mock)
+            .await;
+        let request = ApplyRequest {
+            ids: vec![42],
+            params: params_with_comment_tags("tag me", &["triaged"]),
+            expect_unchanged_since: None,
+        };
+        let ctx = ctx_with_config(&config_path);
+        let mut io = CapturedIo::new();
+        apply_checked(request, &ctx, &mut io.writers())
+            .await
+            .unwrap();
+        let data = crate::test_helpers::json_envelope_data(io.out_str());
+        assert_eq!(
+            data["updates"],
+            json!([
+                {"id":42,"outcome":"confirmed","receipt":expected}
+            ])
+        );
+    }
+}
+
+#[tokio::test]
+async fn receipt_mixed_warning_does_not_mask_refusal_for_ambiguous_identity() {
+    for bugs in [
+        r#""bugs":[{"id":7,"id":42}]"#,
+        r#""bugs":[],"bugs":[{"id":42}]"#,
+    ] {
+        let body = format!(r#"{{"error":true,"code":115,"message":"denied",{bugs}}}"#);
+        let (result, io) =
+            run_receipt_update(ResponseTemplate::new(200).set_body_string(body)).await;
+        let error = result.unwrap_err();
+        assert_eq!(error.api_code(), Some(115));
+        assert_eq!(error.structured_detail()["updates"][0]["outcome"], "failed");
+        assert!(io.out_str().is_empty());
+    }
+}

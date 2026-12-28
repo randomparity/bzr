@@ -1520,7 +1520,7 @@ bzr bug update --from-json updates.json --json | jq '.data.failed'
 | `--comment <BODY>` | No | Post a comment atomically with the field changes; `-` reads stdin (mutually exclusive with `--comment-file`) |
 | `--comment-file <PATH>` | No | Read the comment body from a UTF-8 file; `-` reads stdin (mutually exclusive with `--comment`; missing or non-UTF-8 paths exit 7) |
 | `--comment-private` | No | Mark the comment private (requires `--comment` or `--comment-file`) |
-| `--comment-tag <TAG>` | No | Tag the comment posted with this update (repeatable). Requires `--comment` or `--comment-file`; using it alone is a usage error (exit 7). `Bug.update`'s `comment_tags` parameter is not reliably honored across supported server versions, so this issues a follow-up tag call after the update (two API round-trips), identifying the posted comment by recency rather than by an ID `Bug.update` never returns. A comment landed by another user or process on the same bug in that narrow window could be mistagged instead — a check-then-write race the same shape as `--expect-unchanged-since`'s, disclosed rather than eliminated. If only the tag call fails, the field changes and comment have already landed: a batch failure for that ID carries `"step":"comment_tags"` (see [Structured update input](#structured-update-input---from-json)'s batch shape) — do **not** retry with the same `--comment` text, since `Bug.update` posts a new comment on every call and a retry would duplicate it; use `bzr comment tag` on the existing comment instead. |
+| `--comment-tag <TAG>` | No | Tag the comment posted with this update (repeatable). Requires `--comment` or `--comment-file`; using it alone is a usage error (exit 7). `Bug.update`'s `comment_tags` parameter is not reliably honored across supported server versions, so this issues a follow-up tag call after the update (two API round-trips), identifying the posted comment by recency rather than by an ID `Bug.update` never returns. A comment landed by another user or process on the same bug in that narrow window could be mistagged instead — a check-then-write race the same shape as `--expect-unchanged-since`'s, disclosed rather than eliminated. If tagging fails, look for `"step":"comment_tags"` and check the [update outcome](#update-receipts) for that ID. Never repeat the update to recover a tag. |
 | `--minor-update` | No | Suppress bugmail notifications for this update (forwards Bugzilla's `minor_update` field). Core upstream functionality with a version floor, not a vendor extension — verified present on Bugzilla 5.3.3, absent on 5.0.6 and 5.2. bzr has no runtime capability detection for this; on a server below the floor it warns on stderr (naming the detected version) and sends the notification anyway rather than failing the update. |
 | `--expect-unchanged-since <TIMESTAMP>` | No | Optimistic-concurrency guard: only apply if the bug's `last_change_time` still equals this value (pass the `last_change_time` from a preceding `bug view`). Re-reads each target before writing and exits 14 (collision) without writing on a mismatch. Client-side, so a narrow check-then-write window remains; with multiple IDs any mismatch aborts the whole batch |
 
@@ -1638,8 +1638,11 @@ For example, a confirmed priority change could produce this array element.
   `unknown` have null receipts.
 
 On exit 11, read stdout too. A failed comment tag can leave an update
-confirmed even when the command lists that bug as failed. Follow the tag
-recovery guidance separately. Never replay a write to obtain a receipt.
+confirmed even when the command lists that bug as failed. Match the
+`comment_tags` failure to its update by ID. If the outcome is `unknown`,
+check the bug history and locate the intended comment before tagging.
+Once you verify the comment, use `bzr comment tag` on its ID. Repeating
+`--comment` could post a duplicate. Never replay a write to obtain a receipt.
 Check the current bug and its history before deciding on another action.
 Treat captured output as confidential because it can include old field values.
 Use `bzr schema bug-update-record` for the record contract.

@@ -749,12 +749,8 @@ pub(crate) struct BatchResult {
 pub(crate) struct BatchFailure {
     pub id: u64,
     pub error: String,
-    /// Set when the bug's own field/comment update already succeeded and
-    /// only a post-update sub-step (currently just `comment_tags`) failed —
-    /// distinct from `id`'s `Bug.update` call itself failing. A caller must
-    /// not retry a `comment_tags`-stepped failure with the same `--comment`
-    /// text: `Bug.update` posts a new comment on every call, so a retry
-    /// would duplicate it.
+    /// A failed tag step does not establish the write outcome. Check the
+    /// matching update before recovering. Repeating a comment may duplicate it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
     #[serde(flatten)]
@@ -962,7 +958,7 @@ impl CompoundCreateResult {
     }
 }
 
-/// A single bug update committed, but a supplementary comment-tag step failed.
+/// Tagging failed after one update. The enclosing record carries its outcome.
 #[derive(Debug, Serialize)]
 #[non_exhaustive]
 pub(crate) struct CompoundUpdateResult {

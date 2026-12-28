@@ -5,19 +5,7 @@ use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
-pub(super) struct UpdateJson {
-    pub value: Value,
-    pub duplicate: bool,
-}
-
-impl UpdateJson {
-    fn new(value: Value) -> Self {
-        Self {
-            value,
-            duplicate: false,
-        }
-    }
-}
+pub(super) struct UpdateJson(pub Value);
 
 impl<'de> Deserialize<'de> for UpdateJson {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -36,56 +24,54 @@ impl<'de> Visitor<'de> for UpdateVisitor {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<UpdateJson, A::Error> {
         let mut object = Map::new();
-        let mut duplicate = false;
-        while let Some((key, item)) = map.next_entry::<String, UpdateJson>()? {
-            duplicate |= item.duplicate;
-            // Do not let a repeated key hide an explicit server error.
-            if key == "error" && object.get("error") == Some(&Value::Bool(true)) {
-                duplicate = true;
-                continue;
+        while let Some((key, UpdateJson(value))) = map.next_entry::<String, UpdateJson>()? {
+            if let Some(previous) = object.get_mut(&key) {
+                // Invalidate only the ambiguous member. A duplicate change
+                // cannot erase an independent, matching identity. A repeated
+                // error flag must never hide an explicit refusal.
+                *previous = if key == "error"
+                    && (previous.as_bool() == Some(true) || value.as_bool() == Some(true))
+                {
+                    Value::Bool(true)
+                } else {
+                    Value::Null
+                };
+            } else {
+                object.insert(key, value);
             }
-            duplicate |= object.insert(key, item.value).is_some();
         }
-        Ok(UpdateJson {
-            value: Value::Object(object),
-            duplicate,
-        })
+        Ok(UpdateJson(Value::Object(object)))
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<UpdateJson, A::Error> {
         let mut items = Vec::new();
-        let mut duplicate = false;
-        while let Some(item) = seq.next_element::<UpdateJson>()? {
-            duplicate |= item.duplicate;
-            items.push(item.value);
+        while let Some(UpdateJson(item)) = seq.next_element()? {
+            items.push(item);
         }
-        Ok(UpdateJson {
-            value: Value::Array(items),
-            duplicate,
-        })
+        Ok(UpdateJson(Value::Array(items)))
     }
 
     fn visit_unit<E>(self) -> Result<UpdateJson, E> {
-        Ok(UpdateJson::new(Value::Null))
+        Ok(UpdateJson(Value::Null))
     }
 
     fn visit_bool<E>(self, value: bool) -> Result<UpdateJson, E> {
-        Ok(UpdateJson::new(value.into()))
+        Ok(UpdateJson(value.into()))
     }
 
     fn visit_str<E>(self, value: &str) -> Result<UpdateJson, E> {
-        Ok(UpdateJson::new(value.into()))
+        Ok(UpdateJson(value.into()))
     }
 
     fn visit_i64<E>(self, value: i64) -> Result<UpdateJson, E> {
-        Ok(UpdateJson::new(value.into()))
+        Ok(UpdateJson(value.into()))
     }
 
     fn visit_u64<E>(self, value: u64) -> Result<UpdateJson, E> {
-        Ok(UpdateJson::new(value.into()))
+        Ok(UpdateJson(value.into()))
     }
 
     fn visit_f64<E>(self, value: f64) -> Result<UpdateJson, E> {
-        Ok(UpdateJson::new(value.into()))
+        Ok(UpdateJson(value.into()))
     }
 }

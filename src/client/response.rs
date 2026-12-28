@@ -321,10 +321,7 @@ impl BugzillaClient {
         } else {
             &body
         };
-        let update::UpdateJson {
-            mut value,
-            duplicate,
-        } = serde_json::from_str(json).map_err(|error| {
+        let update::UpdateJson(mut value) = serde_json::from_str(json).map_err(|error| {
             BzrError::Deserialize(format!(
                 "failed to parse update response: {}",
                 crate::http::diagnostic_text(&error.to_string())
@@ -334,10 +331,7 @@ impl BugzillaClient {
             .get_mut("bugs")
             .and_then(serde_json::Value::as_array_mut)
             .and_then(|bugs| match bugs.as_mut_slice() {
-                [bug]
-                    if !duplicate
-                        && bug.get("id").and_then(serde_json::Value::as_u64) == Some(id) =>
-                {
+                [bug] if bug.get("id").and_then(serde_json::Value::as_u64) == Some(id) => {
                     Some(bug.take())
                 }
                 _ => None,
