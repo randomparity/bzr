@@ -8,8 +8,7 @@ Pipe to `jq`. (`--output ndjson` records stay bare; see below.)
 pipeline is the *last* command's exit status — jq's, not bzr's — so a bzr
 failure (auth, network, a missing bug) can be swallowed while jq happily
 parses an empty or error stream. Capture bzr's stdout, check bzr's own exit
-code, then parse — the same pattern `bzr-triage-bug` uses for stderr
-(`2>err.json`):
+code, then parse the captured output.
 
 ```
 out=$(bzr bug view 12345 --json) status=$?
