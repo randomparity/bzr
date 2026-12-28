@@ -247,7 +247,9 @@ Three traps worth knowing:
   permission failure as a missing bug; branch on **2 or 4**, and read
   `error.message` to tell them apart.
 - For a partial batch the error carries only `succeeded`/`failed` **counts**;
-  the per-element `failed[]` rows are in the result body on **stdout**.
+  read the result on **stdout**. For `bug undo`, inspect `.data.rows[]` in JSON
+  or `.rows[]` in NDJSON for each status and optional `failure`. Other batch
+  commands report per-element failures in `failed[]`.
 - **Exit 2 also covers usage errors.** A malformed invocation (unknown flag,
   bad enum value, out-of-range number) emits `error.type: "usage"` under JSON/
   NDJSON, distinct from `not_found`. Fix the invocation before inferring absence.

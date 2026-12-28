@@ -630,12 +630,33 @@ impl BugzillaClient {
         id: u64,
         updates: &UpdateBugParams,
     ) -> Result<UpdateRecord> {
+        self.record_update(id, updates, false).await
+    }
+
+    pub(crate) async fn undo_update(
+        &self,
+        id: u64,
+        updates: &UpdateBugParams,
+    ) -> Result<UpdateRecord> {
+        self.record_update(id, updates, true).await
+    }
+
+    async fn record_update(
+        &self,
+        id: u64,
+        updates: &UpdateBugParams,
+        undo: bool,
+    ) -> Result<UpdateRecord> {
         let path = format!("bug/{id}");
         let (response, redirected) = crate::tls::observe_redirects(async || {
             self.send_json_put(&path, updates, ErrorPreview::BugUpdate)
                 .await
         })
         .await;
+        // Undo deliberately stops at the first redirect. Its body cannot prove refusal,
+        // even if it resembles an API error. Ordinary updates track followed redirects.
+        let redirected =
+            redirected || (undo && response.as_ref().is_ok_and(|r| r.status().is_redirection()));
         let result = match response {
             Ok(resp) => Self::parse_bug_update(resp, id).await,
             Err(error) => Err(error),

@@ -114,7 +114,7 @@ fn failure(id: u64, error: &BzrError) -> BatchFailure {
 
 async fn apply(client: &BugzillaClient, row: &mut Row, params: &UpdateBugParams) -> bool {
     let id = row.id;
-    match client.update_bug_with_receipt(id, params).await {
+    match client.undo_update(id, params).await {
         Ok(record) if record.is_confirmed() => {
             row.status = Status::Confirmed;
             return true;

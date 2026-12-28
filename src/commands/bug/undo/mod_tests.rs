@@ -322,3 +322,92 @@ async fn undo_never_retries_a_lost_response() {
     assert_eq!(exit, 11);
     assert_eq!(json_envelope_data(&out)["rows"][0]["status"], "unknown");
 }
+
+#[tokio::test]
+async fn undo_login_proof_timeout_keeps_the_query_private() {
+    let (server, _tmp, config) = setup_isolated_env().await;
+    current(&server, 1, json!({"assigned_to":"new"})).await;
+    Mock::given(method("GET"))
+        .and(path("/rest/user"))
+        .and(wiremock::matchers::query_param(
+            "names",
+            "former@example.org",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(3)))
+        .mount(&server)
+        .await;
+    let receipt = config.with_extension("jsonl");
+    let data = file(
+        &server.uri(),
+        &[json!({"assigned_to":pair("former@example.org","new")})],
+    );
+    std::fs::write(&receipt, data).unwrap();
+    for format in [OutputFormat::Json, OutputFormat::Table] {
+        let (out, err, exit) = run_cli_at(
+            &config,
+            format,
+            &[
+                "bug",
+                "undo",
+                receipt.to_str().unwrap(),
+                "--timeout",
+                "1",
+                "--retry",
+                "0",
+            ],
+        )
+        .await;
+        assert_eq!(exit, 11);
+        if format == OutputFormat::Json {
+            let failure = &json_envelope_data(&out)["rows"][0]["failure"];
+            assert_eq!(failure["error_type"], "http", "{out}");
+            assert!(!failure["error"].as_str().unwrap().is_empty());
+        } else {
+            assert!(err.contains("#1"));
+        }
+        assert!(
+            !out.contains("former") && !err.contains("former"),
+            "{out} {err}"
+        );
+    }
+    assert_eq!(puts(&server).await, 0);
+}
+
+#[tokio::test]
+async fn undo_treats_redirects_as_uncertain_without_changing_ordinary_receipts() {
+    let (server, _tmp, config) = setup_isolated_env().await;
+    current(&server, 1, json!({"summary":"now"})).await;
+    Mock::given(method("PUT"))
+        .and(path("/rest/bug/1"))
+        .respond_with(
+            ResponseTemplate::new(307)
+                .set_body_json(json!({"error": true, "code":115, "message":"denied"})),
+        )
+        .mount(&server)
+        .await;
+    let receipt = config.with_extension("update");
+    let (_, _, exit) = run_cli_at(
+        &config,
+        OutputFormat::Json,
+        &[
+            "bug",
+            "update",
+            "1",
+            "--summary",
+            "old",
+            "--receipt-file",
+            receipt.to_str().unwrap(),
+        ],
+    )
+    .await;
+    assert_eq!(exit, 4);
+    let saved = std::fs::read_to_string(receipt).unwrap();
+    let row: Value = serde_json::from_str(saved.lines().nth(1).unwrap()).unwrap();
+    assert_eq!(row["outcome"], "failed");
+
+    let data = file(&server.uri(), &[json!({"summary":pair("old", "now")})]);
+    let (out, _, exit) = invoke(&config, &data, &[]).await;
+    assert_eq!(exit, 11);
+    assert_eq!(json_envelope_data(&out)["rows"][0]["status"], "unknown");
+    assert_eq!(puts(&server).await, 2);
+}

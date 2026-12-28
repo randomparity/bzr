@@ -4011,7 +4011,7 @@ bzr --output ndjson schema --commands       # one record per command
 `progress-event` (one JSON event on stderr); and the
 mutation/result envelopes `action-result`, `batch-result`,
 `batch-create-result`, `compound-create-result`, `compound-update-result`,
-`multi-bug-view`, `bug-web-url`, `tag-result`, `bug-tag-result`,
+`bug-undo-result`, `multi-bug-view`, `bug-web-url`, `tag-result`, `bug-tag-result`,
 `membership-result`, `count-result`, `download-result`, `upload-result`,
 `attachment-download-batch-result`, `attachment-upload-batch-result`,
 `auth-result`, `saved-result`, `config-import-result`, `skills-install-result`,
@@ -4216,9 +4216,11 @@ bzr --json bug update 123 --status RESOLVED --resolution FIXED \
 ```
 
 For a **partial failure** (`type: "batch_partial_failure"`, exit 11) the stderr
-`error` object carries only the `succeeded`/`failed` counts. Read the successful
-IDs and `failed[]` detail from the command's **stdout** result body, printed before
-the error. For bug create, clone and update, select the schema by command and input mode:
+`error` object carries only the `succeeded`/`failed` counts. Read the command's **stdout**
+result body, printed before the error. For `bug undo`, inspect `.data.rows[]` in JSON
+or `.rows[]` in NDJSON. Each row has a status and can include a `failure` object.
+Other batch results report successful IDs and `failed[]` detail.
+For bug create, clone and update, select the schema by command and input mode:
 clone and single create use
 `compound-create-result`, and single update uses `compound-update-result`. These
 compound results carry a top-level `id` and `failed[]` entries with `step` / `error`.

@@ -350,14 +350,7 @@ impl BugzillaClient {
                 }
                 _ => None,
             });
-        Self::check_bugzilla_200_error(&value, url.as_str(), row.is_some()).map_err(|error| {
-            // An API-shaped redirect is not proof that the server refused the update.
-            if status.is_redirection() {
-                error.with_http_response(status.as_u16(), None, None)
-            } else {
-                error
-            }
-        })?;
+        Self::check_bugzilla_200_error(&value, url.as_str(), row.is_some())?;
         if !status.is_success() || status == reqwest::StatusCode::ACCEPTED {
             return Ok(UpdateRecord::unknown(id));
         }
@@ -431,7 +424,7 @@ impl BugzillaClient {
         let response = self
             .send_with_retries(
                 request,
-                None,
+                (purpose == Evidence::Undo).then_some("bug undo preflight"),
                 self.alternate_read_key(),
                 ErrorPreview::Collision,
             )
