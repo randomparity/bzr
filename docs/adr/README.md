@@ -150,3 +150,16 @@ rejected.
 | [0273](0273-server-url-secrets.md) | Send no server URL secrets before trust, and hide its query | Accepted |
 | [0274](0274-history-comment-id-likely-match.md) | Treat a history `comment_id` as a likely match | Accepted |
 | [0275](0275-sign-in-detection-failures.md) | Report a server failure during sign-in detection as one | Accepted |
+| [0278](0278-possible-duplicates.md) | Search for duplicate candidates before filing | Accepted |
+| [0279](0279-find-related.md) | Confirm one relationship at a time | Accepted |
+| [0280](0280-query-snapshots.md) | Compare complete saved-query observations | Accepted |
+| [0281](0281-query-departures.md) | Explain departures on request | Accepted |
+| [0282](0282-flag-requests.md) | List visible flag requests by direction | Accepted |
+| [0283](0283-bug-blockers.md) | Report incomplete blocker paths separately from open bugs | Accepted |
+| [0285](0285-bug-update-receipts.md) | Report bug writes separately from their receipts | Accepted |
+| [0286](0286-incremental-update-receipts.md) | Save a prefix of update receipts | Accepted |
+| [0288](0288-undo-field-evidence.md) | Which bug updates can be reversed from a receipt? | Accepted |
+| [0289](0289-collision-evidence.md) | Report evidence for refused bug updates | Accepted |
+| [0290](0290-confirm-comment-tags.md) | Report skipped comment tags on unconfirmed updates | Accepted |
+| [0291](0291-collision-readers.md) | Validate collision evidence before attribution | Accepted |
+| [0292](0292-bug-undo.md) | Undo confirmed updates from a receipt | Accepted |
