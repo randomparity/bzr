@@ -16,7 +16,13 @@ pub(crate) use error::{
 pub(crate) fn default_provider() -> Arc<rustls::crypto::CryptoProvider> {
     rustls::crypto::CryptoProvider::get_default()
         .cloned()
-        .unwrap_or_else(|| Arc::new(rustls::crypto::ring::default_provider()))
+        .unwrap_or_else(|| {
+            #[expect(
+                deprecated,
+                reason = "Keep the ring fallback until a separate provider migration"
+            )]
+            Arc::new(rustls::crypto::ring::default_provider())
+        })
 }
 
 /// Create a `rustls::ConfigBuilder` with the default provider and safe
