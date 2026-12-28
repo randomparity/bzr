@@ -166,6 +166,36 @@ class Measurements(unittest.TestCase):
             with self.assertRaises(ValueError):
                 comment_tags({"tags": invalid})
 
+    def test_reject_malformed_collections(self):
+        for invalid in ({}, "", [None]):
+            row: dict[str, object] = dict.fromkeys(FIELDS)
+            row.update(id=1, flags=[], last_change_time="2026-12-28T12:00:00Z")
+            for field in ("flags", "comments", "history", "changes"):
+                entries: dict[str, object] = {
+                    "flags": [],
+                    "comments": [],
+                    "history": [],
+                    "changes": [],
+                }
+                entries[field] = invalid
+                row["flags"] = entries["flags"]
+                history = (
+                    entries["history"]
+                    if field == "history"
+                    else [{"changes": entries["changes"]}]
+                )
+                responses = [
+                    {"bugs": [row]},
+                    {"bugs": {"1": {"comments": entries["comments"]}}},
+                    {"bugs": [{"id": 1, "history": history}]},
+                ]
+                with (
+                    self.subTest(field=field, invalid=invalid),
+                    patch.object(Probe, "request", side_effect=responses),
+                    self.assertRaisesRegex(ValueError, "records"),
+                ):
+                    Probe("unused", "unused").read(1)
+
     def test_snapshot_types(self):
         samples = [
             ({"is_open": value, "nested": [value]}, None, None)

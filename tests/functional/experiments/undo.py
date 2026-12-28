@@ -91,6 +91,12 @@ def unique_object(pairs):
     return obj
 
 
+def checked_records(value):
+    if not isinstance(value, list) or not all(isinstance(r, dict) for r in value):
+        raise ValueError("Expected an array of records")
+    return value
+
+
 def comment_tags(comment):
     if "tags" not in comment:
         return None
@@ -107,12 +113,7 @@ def identifier(value):
 
 
 def receipt(rows, bug):
-    if (
-        not isinstance(rows, list)
-        or len(rows) != 1
-        or not isinstance(rows[0], dict)
-        or identifier(rows[0].get("id")) != bug
-    ):
+    if len(checked_records(rows)) != 1 or identifier(rows[0].get("id")) != bug:
         raise ValueError("Need one matching update row")
     row = rows[0]
     timestamp(row["last_change_time"])
@@ -250,23 +251,25 @@ for my $name ('red, blue','red','blue','green') {
     def read(self, bug):
         path = f"bug/{bug}"
         result = self.request("GET", path)
-        (row,) = result["bugs"]
+        (row,) = checked_records(result["bugs"])
         if identifier(row["id"]) != bug:
             raise ValueError("Wrong snapshot ID")
         values = {k: row[k] for k in FIELDS}
         values["flags"] = [
             {k: f[k] for k in ("id", "name", "status", "requestee", "setter")}
-            for f in values["flags"]
+            for f in checked_records(values["flags"])
         ]
         comments = self.request("GET", path + "/comment")["bugs"][str(bug)]["comments"]
-        values["comments"] = [[c["is_private"], comment_tags(c)] for c in comments]
-        (history,) = self.request("GET", path + "/history")["bugs"]
+        values["comments"] = [
+            [c["is_private"], comment_tags(c)] for c in checked_records(comments)
+        ]
+        (history,) = checked_records(self.request("GET", path + "/history")["bugs"])
         if identifier(history["id"]) != bug:
             raise ValueError("Wrong history ID")
         entries = Counter(
             (c["field_name"], c["removed"], c["added"])
-            for h in history["history"]
-            for c in h["changes"]
+            for h in checked_records(history["history"])
+            for c in checked_records(h["changes"])
         )
         return values, entries, timestamp(row["last_change_time"])
 
@@ -288,9 +291,9 @@ for my $name ('red, blue','red','blue','green') {
                 else {case: {"add": [peer]}}
             )
         if case == "comment_is_private":
-            (comment,) = self.request("GET", f"bug/{bug}/comment")["bugs"][str(bug)][
-                "comments"
-            ]
+            (comment,) = checked_records(
+                self.request("GET", f"bug/{bug}/comment")["bugs"][str(bug)]["comments"]
+            )
             cid = str(comment["id"])
             forward = {case: {cid: True}}
             back = {case: {cid: False}}
@@ -455,7 +458,7 @@ def experiment(version, image):
             raise ValueError("Unexpected Bugzilla version")
         probe.seed()
         fields = probe.request("GET", "field/bug")["fields"]
-        names = sorted(f["name"] for f in fields)
+        names = sorted(f["name"] for f in checked_records(fields))
         if not {"cf_probe", "cf_colors"} <= set(names) or len(set(names)) != len(names):
             raise ValueError("Check the fixture field catalogue")
         rows = [{"version": observed, "catalogue": names}]
