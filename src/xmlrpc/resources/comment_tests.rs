@@ -269,6 +269,14 @@ fn collision_evidence_requires_a_comments_array() {
     };
     let missing = super::extract_comments(&response(BTreeMap::new()), 42);
     assert!(matches!(missing, Err(BzrError::Deserialize(_))));
+    let wrong = response(BTreeMap::from([(
+        "comments".into(),
+        Value::String("x".into()),
+    )]));
+    assert!(matches!(
+        super::extract_comments(&wrong, 42),
+        Err(BzrError::XmlRpc(_))
+    ));
     let empty = response(BTreeMap::from([("comments".into(), Value::Array(vec![]))]));
     assert!(super::extract_comments(&empty, 42).unwrap().is_empty());
 }

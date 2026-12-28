@@ -45,8 +45,9 @@ fn extract_comments(response: &Value, bug_id: u64) -> Result<Vec<Comment>> {
 
     let comments_arr = entry_struct
         .get("comments")
-        .and_then(Value::as_array)
-        .ok_or_else(|| BzrError::Deserialize("Bug.comments expected a comments array".into()))?;
+        .ok_or_else(|| BzrError::Deserialize("Bug.comments missing comments array".into()))?
+        .as_array()
+        .ok_or_else(|| BzrError::XmlRpc("expected comments array".into()))?;
 
     let mut comments = Vec::with_capacity(comments_arr.len());
     for c in comments_arr {
