@@ -282,7 +282,7 @@ done
 test_begin "public-blockers-limits" "public walk distinguishes depth and count limits"
 run_bzr_raw --json --server public bug blockers "$_PARENT" --depth 1
 if assert_success && assert_json '.issues[0].kind' depth_limit &&
-    assert_json '.blockers[0].has_open_blockers' null; then
+    assert_json '.blockers[0] | contains({"has_open_blockers": null})' true; then
     run_bzr_raw --json --server public bug blockers "$_PARENT" --max-bugs 1
     if assert_success && assert_json '.issues[0].kind' bug_limit &&
         assert_json '.complete' false; then test_pass; fi

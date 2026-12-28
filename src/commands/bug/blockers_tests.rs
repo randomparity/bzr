@@ -75,6 +75,10 @@ async fn report(client: &BugzillaClient, args: &BlockersArgs) -> Value {
     json_envelope_data(io.out_str())
 }
 
+fn assert_unknown_children(blocker: &Value) {
+    assert_eq!(blocker.get("has_open_blockers"), Some(&Value::Null));
+}
+
 #[tokio::test]
 async fn shortest_paths_distinguish_joins_from_cycles_and_resolved_stops() {
     let server = MockServer::start().await;
@@ -126,7 +130,7 @@ async fn limits_leave_unread_children_unknown_and_count_failed_reads() {
         assert_eq!(data["issues"][0]["kind"], "not_found");
         assert_eq!(data["issues"][1]["kind"], kind);
         assert_eq!(data["issues"][1]["path"], json!([1, 3, 4]));
-        assert_eq!(data["blockers"][0]["has_open_blockers"], Value::Null);
+        assert_unknown_children(&data["blockers"][0]);
     }
 }
 
@@ -150,7 +154,7 @@ async fn missing_or_null_resolution_does_not_establish_readiness() {
     assert_eq!(data["complete"], false);
     assert_eq!(data["issues"][0]["kind"], "undetermined");
     assert_eq!(data["issues"][1]["kind"], "undetermined");
-    assert_eq!(data["blockers"][0]["has_open_blockers"], Value::Null);
+    assert_unknown_children(&data["blockers"][0]);
 }
 
 #[tokio::test]
@@ -185,7 +189,7 @@ async fn every_credentialed_denial_needs_a_fresh_proof() {
         }
         let data = report(&client(&server, key, email), &args(5, 100)).await;
         assert_eq!(data["complete"], false);
-        assert_eq!(data["blockers"][0]["has_open_blockers"], Value::Null);
+        assert_unknown_children(&data["blockers"][0]);
         for index in 0..2 {
             assert_eq!(data["issues"][index]["kind"], kind);
             assert_eq!(data["issues"][index]["path"], json!([1, 2, index + 3]));

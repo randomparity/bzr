@@ -3204,13 +3204,20 @@ fn flag_request_schema_covers_targets_and_both_parties() {
 fn blockers_schema_checks_evidence() {
     let mut report = json!({
         "root": 1, "complete": false,
-        "blockers": [{"id": 2, "status": "NEW", "summary": null, "path": [1,2], "has_open_blockers": null}],
+        "blockers": [{"id": 2, "status": "NEW", "summary": null,
+            "path": [1, 2], "has_open_blockers": null}],
         "issues": [{"kind": "inaccessible", "path": [1,2,3], "detail": "Access denied"}]
     });
     assert_conforms("bug-blockers", &report);
     report["issues"][0]["kind"] = json!("clear");
     assert!(!schema_accepts("bug-blockers", &report));
     report["issues"] = json!([]);
+    let mut omitted = report.clone();
+    omitted["blockers"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("has_open_blockers");
+    assert!(!schema_accepts("bug-blockers", &omitted));
     report["blockers"][0]["path"] = json!([]);
     assert!(!schema_accepts("bug-blockers", &report));
 }
