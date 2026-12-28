@@ -201,6 +201,46 @@ if [[ -n "$BUG3" ]]; then
   fi
   unset BZR_COMPOUND_KEY
 else test_skip "no BUG3"; fi
+
+test_begin "compound-update-unconfirmed-skips-tags" "HTTP 202 leaves older comments untouched"
+if [[ -n "$BUG3" ]]; then
+  run_bzr --api rest comment list "$BUG3"
+  if assert_success && assert_json 'length > 0' true; then
+    cp "$BZR_STDOUT" "$FUNC_CONFIG_DIR/older-comments.json"
+    python3 "$SCRIPT_DIR/retry-status-proxy.py" "$BZ_URL" PUT "/rest/bug/$BUG3" \
+      "$FUNC_CONFIG_DIR/pending-port" "$FUNC_CONFIG_DIR/pending-counts" status 202 \
+      >"$FUNC_CONFIG_DIR/pending-proxy.log" 2>&1 &
+    _CB_PROXY_PID=$!
+    for _CB_ATTEMPT in {1..50}; do
+      [[ ! -s "$FUNC_CONFIG_DIR/pending-port" ]] || break
+      kill -0 "$_CB_PROXY_PID" 2>/dev/null || break
+      sleep 0.1
+    done
+    if [[ -s "$FUNC_CONFIG_DIR/pending-port" ]]; then
+      _CB_PORT=$(<"$FUNC_CONFIG_DIR/pending-port")
+      export BZR_COMPOUND_KEY="$API_KEY"
+      run_bzr --server-url "http://127.0.0.1:$_CB_PORT" --server-email "$ADMIN_EMAIL" \
+        --server-api-key-env BZR_COMPOUND_KEY --api rest \
+        bug update "$BUG3" --comment "pending-$_CB_MARKER" --comment-tag q1585
+      unset BZR_COMPOUND_KEY
+      if assert_exit_code 11 && assert_json '.failed[0].step' comment_tags &&
+        assert_json '.failed[0].error | contains("skipped")' true &&
+        assert_json '.updates[0].outcome' unknown &&
+        assert_json '.updates[0] | has("receipt") and .receipt == null' true &&
+        assert_stderr_contains "identify the intended comment"; then
+        run_bzr --api rest comment list "$BUG3"
+        if assert_success &&
+          jq -e '. == [202]' "$FUNC_CONFIG_DIR/pending-counts" >/dev/null &&
+          jq -e --slurpfile old "$FUNC_CONFIG_DIR/older-comments.json" \
+            '. == $old[0]' "$BZR_STDOUT" >/dev/null; then
+          test_pass
+        else test_fail "expected one update attempt and unchanged older comments"; fi
+      fi
+    else test_fail "pending update proxy did not publish its port"; fi
+    stop_fixture_process "$_CB_PROXY_PID"
+    _CB_PROXY_PID=''
+  fi
+else test_skip "no BUG3"; fi
 trap phase_cleanup EXIT
 
 test_begin "compound-update-published-schema" "published update schema describes the live recovery body"

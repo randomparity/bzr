@@ -72,10 +72,11 @@ Operate on bugs.
     `--comment-private` marks that comment private; it requires one of the two
     (passing it alone is exit 7).
   - `--comment-tag <tag>` (repeatable) tags the posted comment; requires
-    `--comment`/`--comment-file`, or it's exit 7. Issues a follow-up tag call
-    after the update (Bugzilla's `Bug.update` doesn't reliably honor tags
-    inline) — do not retry with the same `--comment` text if only tagging
-    fails, or the comment posts twice. `--minor-update` suppresses bugmail.
+    `--comment`/`--comment-file`, or it's exit 7. Only a confirmed update
+    triggers a follow-up tag request. On exit 11 with `comment_tags` and
+    `unknown`, bzr skipped that step. Check history, identify the intended
+    comment and inspect its tags before adding missing tags. Do not replay
+    the update. `--minor-update` suppresses bugmail.
   - `--field <KEY=VALUE>` / `--field-json <path|->` work as on `bug create`;
     `--field key=` sends the empty string, which clears the field.
 - `bzr bug resolve 12345 [--as WONTFIX]` (sugar over `update`)

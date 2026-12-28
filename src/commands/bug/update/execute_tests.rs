@@ -1011,36 +1011,118 @@ async fn receipt_followed_redirect_cannot_confirm_or_refuse_an_update() {
 }
 
 #[tokio::test]
-async fn receipt_uncertain_tag_failure_does_not_claim_the_comment_was_posted() {
-    let (mock, _tmp, config_path) = setup_isolated_env().await;
-    Mock::given(method("PUT"))
-        .and(path("/rest/bug/42"))
-        .respond_with(ResponseTemplate::new(202))
-        .expect(1)
-        .mount(&mock)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/rest/bug/42/comment"))
-        .respond_with(ResponseTemplate::new(404))
-        .expect(1)
-        .mount(&mock)
-        .await;
-    let request = ApplyRequest {
-        ids: vec![42],
-        params: params_with_comment_tags("only once", &["triaged"]),
-        receipt_file: None,
-        expect_unchanged_since: None,
-    };
-    let ctx = ctx_with_config(&config_path);
-    let mut io = CapturedIo::new();
-    let error = apply_checked(request, &ctx, &mut io.writers())
-        .await
-        .unwrap_err();
+async fn unconfirmed_tags_skip_older_comment_and_keep_receipts() {
+    use serde_json::json;
+
+    for batch in [false, true] {
+        for format in [
+            OutputFormat::Json,
+            OutputFormat::Ndjson,
+            OutputFormat::Table,
+        ] {
+            let (mock, tmp, _) = setup_isolated_env().await;
+            Mock::given(method("PUT"))
+                .and(path("/rest/bug/42"))
+                .respond_with(ResponseTemplate::new(202))
+                .expect(1)
+                .mount(&mock)
+                .await;
+            mock_bug_comment(&mock, 42, 900, "older").await;
+            let client = crate::client::test_helpers::test_client(&mock.uri());
+            let tags = params_with_comment_tags("only once", &["triaged"]);
+            let file = tmp.path().join("attempts");
+            let ids = if batch { vec![42, 43] } else { vec![42] };
+            let receipts =
+                super::ReceiptFile::open(Some(&file), &mock.uri(), ids.into_iter()).unwrap();
+            let output = super::UpdateOutput { format, receipts };
+            let mut io = CapturedIo::new();
+            let mut paths = vec!["/rest/bug/42"];
+            let mut records = vec![json!({"id":42,"outcome":"unknown","receipt":null})];
+            let result = if batch {
+                paths.push("/rest/bug/43");
+                records.push(json!({"id":43,"outcome":"confirmed","receipt":null}));
+                mock_put_bug_ok(&mock, 43).await;
+                let fields_only = UpdateBugParams {
+                    whiteboard: Some("done".into()),
+                    ..Default::default()
+                };
+                // A field-only success must not inherit the skipped item's comment suffix.
+                let second = if format == OutputFormat::Table {
+                    &fields_only
+                } else {
+                    paths.extend(["/rest/bug/43/comment", "/rest/bug/comment/901/tags"]);
+                    mock_bug_comment(&mock, 43, 901, "only once").await;
+                    Mock::given(method("PUT"))
+                        .and(path("/rest/bug/comment/901/tags"))
+                        .respond_with(ResponseTemplate::new(200).set_body_json(json!(["triaged"])))
+                        .expect(1)
+                        .mount(&mock)
+                        .await;
+                    &tags
+                };
+                let requests = [(42, &tags), (43, second)].into_iter();
+                super::update_batch(&client, requests, output, None, &mut io.writers()).await
+            } else {
+                super::update_single(&client, 42, &tags, output, &mut io.writers()).await
+            };
+            let requests = mock.received_requests().await.unwrap();
+            assert_eq!(
+                requests.iter().map(|r| r.url.path()).collect::<Vec<_>>(),
+                paths
+            );
+            let saved: Vec<serde_json::Value> = std::fs::read_to_string(file)
+                .unwrap()
+                .lines()
+                .skip(1)
+                .map(|s| serde_json::from_str(s).unwrap())
+                .collect();
+            assert_eq!(saved, records);
+            assert_skipped_tags(&io, &result.unwrap_err(), format, &records);
+        }
+    }
+}
+
+fn assert_skipped_tags(
+    io: &CapturedIo,
+    error: &crate::error::BzrError,
+    format: OutputFormat,
+    records: &[serde_json::Value],
+) {
+    let batch = records.len() > 1;
     assert_eq!(error.exit_code(), 11);
-    let data = crate::test_helpers::json_envelope_data(io.out_str());
-    assert_eq!(data["updates"][0]["outcome"], "unknown");
-    assert!(!io.err_str().contains("posted its comment"));
+    let crate::error::BzrError::BatchPartialFailure { succeeded, failed } = error else {
+        unreachable!("expected a partial failure");
+    };
+    assert_eq!((*succeeded, *failed), (usize::from(batch), 1));
     assert!(io.err_str().contains("check the bug history"));
+    assert!(io.err_str().contains("identify the intended comment"));
+    assert!(!io.err_str().contains("posted"));
+    let data = match format {
+        OutputFormat::Json => crate::test_helpers::json_envelope_data(io.out_str()),
+        OutputFormat::Ndjson => serde_json::from_str(io.out_str()).unwrap(),
+        OutputFormat::Table => {
+            assert!(!io.err_str().contains("Failed to update bug #42"));
+            if batch {
+                assert_eq!(io.out_str(), "Updated bugs: #43\n");
+            } else {
+                assert_eq!(io.out_str(), "Update of bug #42 is unconfirmed\n");
+            }
+            return;
+        }
+    };
+    assert_eq!(data["updates"], serde_json::json!(records));
+    assert_eq!(data["action"], "updated");
+    assert_eq!(data["failed"][0]["step"], "comment_tags");
+    assert!(data["failed"][0]["error"]
+        .as_str()
+        .unwrap()
+        .contains("skipped"));
+    if batch {
+        assert_eq!(data["succeeded"], serde_json::json!([43]));
+        assert_eq!(data["failed"][0]["id"], 42);
+        assert!(data["failed"][0].get("error_type").is_none());
+        assert!(data["failed"][0].get("exit_code").is_none());
+    }
 }
 
 #[tokio::test]
