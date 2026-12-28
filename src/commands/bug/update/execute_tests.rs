@@ -136,7 +136,8 @@ async fn apply_checked_dry_run_skips_connection_setup() {
 async fn apply_checked_connected_runs_guard_before_any_write() {
     // The guard re-reads bug 42 and sees a newer last_change_time than the
     // caller expected: the write must be refused before any PUT.
-    let (mock, _tmp, config_path) = setup_isolated_env().await;
+    let (mock, tmp, config_path) = setup_isolated_env().await;
+    let receipt = tmp.path().join("guarded.jsonl");
     mock_get_bug_lct(&mock, 42, "2026-06-19T12:00:00Z").await;
     forbid_put(&mock).await;
     let client = crate::client::test_helpers::test_client(&mock.uri());
@@ -146,7 +147,7 @@ async fn apply_checked_connected_runs_guard_before_any_write() {
             status: Some("ASSIGNED".into()),
             ..Default::default()
         },
-        receipt_file: None,
+        receipt_file: Some(&receipt),
         expect_unchanged_since: Some("2026-06-19T10:00:00Z"),
     };
     let ctx = ctx_with_config(&config_path);
@@ -160,6 +161,7 @@ async fn apply_checked_connected_runs_guard_before_any_write() {
         "expected a collision on bug 42, got {err:?}"
     );
     assert_eq!(received_put_count(&mock).await, 0);
+    assert!(!receipt.exists());
 }
 
 #[tokio::test]
