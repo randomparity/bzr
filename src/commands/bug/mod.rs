@@ -11,6 +11,7 @@ use crate::output::writers::Writers;
 use crate::types::output::OutputFormat;
 
 mod adjacency;
+mod blockers;
 mod clone;
 mod compound;
 mod create;
@@ -49,6 +50,7 @@ fn bug_column_spec(action: &BugAction) -> Option<ColumnSpec<'_>> {
 pub(crate) fn capabilities(action: &BugAction) -> CommandCapabilities {
     match action {
         BugAction::Adjacency(_)
+        | BugAction::Blockers(_)
         | BugAction::List(_)
         | BugAction::View(_)
         | BugAction::Search(_)
@@ -128,9 +130,11 @@ pub(crate) async fn execute(
     }
 
     match action {
-        BugAction::Adjacency(_) | BugAction::List(_) | BugAction::View(_) | BugAction::My(_) => {
-            execute_connected_read(action, ctx, format, w).await
-        }
+        BugAction::Blockers(_)
+        | BugAction::Adjacency(_)
+        | BugAction::List(_)
+        | BugAction::View(_)
+        | BugAction::My(_) => execute_connected_read(action, ctx, format, w).await,
         BugAction::Requests(args) => requests::handle(args, ctx, w).await,
         BugAction::History(args) => history::handle(args, ctx, w).await,
         BugAction::PossibleDuplicates(args) => possible_duplicates::handle(args, ctx, w).await,
@@ -156,6 +160,7 @@ async fn execute_connected_read(
 ) -> Result<()> {
     let client = crate::commands::runtime::shared::connect_and_configure(ctx).await?;
     match action {
+        BugAction::Blockers(args) => blockers::handle(&client, args, format, w).await,
         BugAction::Adjacency(args) => adjacency::handle(&client, args, format, w).await,
         BugAction::List(args) => list::handle(&client, args, format, ctx.progress(), w).await,
         BugAction::View(args) => view::handle(&client, args, format, w).await,

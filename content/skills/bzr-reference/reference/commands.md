@@ -121,6 +121,11 @@ Operate on bugs.
     `--recursive`, is a *usage* error: exit 2 with `error.type: "usage"` in
     JSON/NDJSON modes. That is clap rejecting the invocation, distinct from
     the `not_found` exit 2 in the error table.
+- `bzr --json bug blockers 12345 --depth 2 --max-bugs 20`
+  - Follow open prerequisites of one bug. Each blocker has a shortest `path`.
+    `has_open_blockers` is false only for a proven leaf and null for an unknown answer.
+    Inspect `.data.issues` when `.data.complete` is false, even on exit 0.
+    See `bzr schema bug-blockers`.
 - `bzr bug adjacency 12345 release/2026 [--json]`
   - Read-only bounded dependency adjacency for 1–100 IDs or exact aliases;
     public bugs need no API key. It has no field-selection, recursion,
@@ -130,7 +135,7 @@ Operate on bugs.
     lexical order; canonical `bugs` are unique and numeric-ID ordered, and
     `blocks`/`depends_on` are sorted and deduplicated.
   - Table output has `Requests` (requested/result) and `Canonical bugs`
-    sections. JSON is the `4.0.23` envelope with `.data.requests` and
+    sections. JSON is the `4.0.24` envelope with `.data.requests` and
     `.data.bugs`; NDJSON is one bare compact result object. Inspect the closed
     payload with `bzr schema bug-adjacency`.
   - Only Bugzilla codes `100` (invalid alias), `101` (invalid numeric ID), and

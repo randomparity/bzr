@@ -98,6 +98,7 @@ pub(super) static COMMAND_SCHEMAS: LazyLock<Vec<CommandSchemas>> = LazyLock::new
     command("auth login", &["auth-result"]),
     command("auth logout", &["auth-result"]),
     command("bug adjacency", &["bug-adjacency"]),
+    command("bug blockers", &["bug-blockers"]),
     command("bug clone", &["action-result", "compound-create-result"]).dry_run(&["dry-run-result"]),
     command("bug close", &["action-result", "batch-result"]).dry_run(&["dry-run-result"]),
     command(

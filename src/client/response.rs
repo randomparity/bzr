@@ -44,7 +44,6 @@ struct StrictAdjacencyBug {
     summary: Option<String>,
     #[serde(default, deserialize_with = "deserialize_optional_detail")]
     status: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_optional_detail")]
     resolution: Option<String>,
     #[serde(default, deserialize_with = "deserialize_optional_detail")]
     product: Option<String>,

@@ -159,7 +159,7 @@ for _RESTRICTED_MODE in rest xmlrpc; do
         run_bzr_raw --json --server "restricted-$_RESTRICTED_MODE" \
             bug adjacency "$RESTRICTED_BUG"
         if assert_exit_code 0 &&
-            assert_raw_json '.schema_version' '4.0.23' &&
+            assert_raw_json '.schema_version' '4.0.24' &&
             assert_json '. == {
                 requests: [{
                     requested: "'"$RESTRICTED_BUG"'",
@@ -254,6 +254,40 @@ if [[ -n "$RESTRICTED_BUG" && -n "${_RL_PUBLIC:-}" ]]; then
         assert_stdout_empty; then test_pass; fi
 else test_skip "no restricted bug"; fi
 
+test_begin "fixture-blockers" "public root with a restricted open prerequisite"
+_BLOCKER=$(make_bug "${_RA[@]}" --summary "hidden prerequisite" --groups "$RESTRICTED_GROUP")
+_BLOCKED=$(make_bug "${_RA[@]}" --summary "blocked root" --depends-on "$_BLOCKER")
+_PARENT=$(make_bug "${_RA[@]}" --summary "parent of blocked root" --depends-on "$_BLOCKED")
+run_bzr config set-server blockers-no-email --url "$BZ_URL" --api-key "$RESTRICTED_KEY" \
+    --auth-method query_param --api rest
+if [[ -z "$_BLOCKER" || -z "$_BLOCKED" || -z "$_PARENT" ]]; then
+    test_fail "could not create blocker chain"
+elif assert_success; then
+    test_pass
+fi
+
+test_begin "hidden-blockers" "anonymous, proven and unproven readers see incomplete evidence"
+for _READER in public restricted-rest blockers-no-email; do
+    _KIND=inaccessible
+    if [[ $_READER == blockers-no-email ]]; then _KIND=undetermined; fi
+    run_bzr_raw --json --server "$_READER" bug blockers "$_BLOCKED"
+    if ! assert_success || ! assert_json '.complete == false and .blockers == []' true ||
+        ! assert_json '.issues[0].kind' "$_KIND" ||
+        ! assert_json '.issues[0].path | join(",")' "$_BLOCKED,$_BLOCKER"; then
+        break
+    fi
+    if [[ $_READER == blockers-no-email ]]; then test_pass; fi
+done
+
+test_begin "public-blockers-limits" "public walk distinguishes depth and count limits"
+run_bzr_raw --json --server public bug blockers "$_PARENT" --depth 1
+if assert_success && assert_json '.issues[0].kind' depth_limit &&
+    assert_json '.blockers[0] | contains({"has_open_blockers": null})' true; then
+    run_bzr_raw --json --server public bug blockers "$_PARENT" --max-bugs 1
+    if assert_success && assert_json '.issues[0].kind' bug_limit &&
+        assert_json '.complete' false; then test_pass; fi
+fi
+
 test_begin "group-member-sees-the-restricted-bug" "group member sees the restricted bug"
 # The reporter's actual scenario, and the direction the suite could not
 # reach before: access granted purely by group membership, not by being the
@@ -267,6 +301,16 @@ if [[ -n "$RESTRICTED_BUG" ]]; then
         fi
     fi
 else test_skip "no restricted bug"; fi
+
+test_begin "member-blockers" "member sees the open path, leaf and clear control"
+run_bzr_raw --json --server restricted-xmlrpc bug blockers "$_PARENT"
+if assert_success && assert_json '.complete' true &&
+    assert_json '.blockers[1].path | join(",")' "$_PARENT,$_BLOCKED,$_BLOCKER" &&
+    assert_json '.blockers[0].has_open_blockers' true &&
+    assert_json '.blockers[1].has_open_blockers' false; then
+    run_bzr_raw --json --server restricted-rest bug blockers "$_BLOCKER"
+    if assert_success && assert_json '.complete and .blockers == []' true; then test_pass; fi
+fi
 
 test_begin "member-view-is-stable-across-repeated-invocations" "member view is stable across repeated invocations"
 # #504 was reported as intermittent. A loop cannot prove absence of a race,

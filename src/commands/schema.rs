@@ -61,6 +61,10 @@ pub(crate) const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../schemas/bug-adjacency.json"),
     ),
     (
+        "bug-blockers",
+        include_str!("../../schemas/bug-blockers.json"),
+    ),
+    (
         "bug-create-input",
         include_str!("../../schemas/bug-create-input.json"),
     ),

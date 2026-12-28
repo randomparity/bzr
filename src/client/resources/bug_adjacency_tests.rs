@@ -462,3 +462,21 @@ async fn bug_adjacency_hybrid_never_follows_redirect_or_invokes_xmlrpc() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn blockers_rest_keeps_explicit_empty_resolution() {
+    let server = MockServer::start().await;
+    Mock::given(path("/rest/bug/"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({"bugs":[complete_bug(42)]})),
+        )
+        .mount(&server)
+        .await;
+    let bug = test_client(&server.uri())
+        .get_bug_with_resolution("42")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(bug.resolution.as_deref(), Some(""));
+}
