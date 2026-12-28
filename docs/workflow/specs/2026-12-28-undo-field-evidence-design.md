@@ -31,6 +31,8 @@ No production caller moves. No receipt or undo implementation (#1502, #1508).
   evidence, refusals, ignored writes and genuine changes. An inverse may use
   prior snapshots to diagnose loss. Count it as receipt-reversible only when
   the original value is unambiguous from the receipt and current state.
+  Check the entire receipt against ADR 0285 and its reader. Require a single
+  matching bug, valid timestamp and string added/removed pairs for every change.
 * C3. For both dependency directions, add then remove an edge. Observe both
   bugs across distinct server seconds, check the source clock advanced past
   both prior clocks, and retain relative clock observations for the peer.
