@@ -180,6 +180,11 @@ impl BugzillaClient {
         let value = self
             .collision_json(&format!("bug/{id}/history"), since)
             .await?;
+        for bug in Self::collision_rows(&value, "bugs")? {
+            for event in Self::collision_rows(bug, "history")? {
+                Self::collision_rows(event, "changes")?;
+            }
+        }
         let data = HistoryResponse::deserialize(value)
             .map_err(|_| BzrError::Deserialize("invalid collision history".into()))?;
         let Ok([row]) = <[_; 1]>::try_from(data.bugs) else {

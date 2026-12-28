@@ -394,6 +394,20 @@ impl BugzillaClient {
         Ok(page.bugs.into_iter().map(|row| row.0).collect())
     }
 
+    /// Serde also accepts positional arrays for structs. Collision evidence must
+    /// name the fields we attribute to an editor, at every level of the response.
+    pub(super) fn collision_rows<'a>(
+        record: &'a serde_json::Value,
+        member: &str,
+    ) -> Result<&'a [serde_json::Value]> {
+        record
+            .get(member)
+            .and_then(serde_json::Value::as_array)
+            .filter(|rows| rows.iter().all(serde_json::Value::is_object))
+            .map(Vec::as_slice)
+            .ok_or_else(|| BzrError::Deserialize("expected collision object rows".into()))
+    }
+
     /// Validate identities before a normal JSON map can discard repeated names.
     pub(super) async fn collision_json(
         &self,

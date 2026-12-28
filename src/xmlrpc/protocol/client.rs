@@ -115,7 +115,14 @@ impl XmlRpcClient {
         tracing::trace!(body_len = body_text.len(), "XML-RPC response received");
         // Parser diagnostics may quote server fields. Decoded faults carry their
         // own error variants, so their codes and reasons pass through unchanged.
-        parse_complete_response(body_text).map_err(|error| match error {
+        // Bug.comments can use a bare array for an empty thread. Other complete
+        // reads still require the data wrapper even when the result is empty.
+        let result = if method == "Bug.comments" {
+            parse_complete_response::<true>(body_text)
+        } else {
+            parse_complete_response::<false>(body_text)
+        };
+        result.map_err(|error| match error {
             BzrError::XmlRpc(_) => {
                 BzrError::XmlRpc(format!("malformed XML-RPC {operation} response"))
             }

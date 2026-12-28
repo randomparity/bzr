@@ -53,7 +53,7 @@ fn utc(value: &str) -> Option<String> {
     if time.len() == 19 {
         time.push('Z');
     }
-    (time.len() == 20).then_some(time)
+    crate::types::query::Observation::valid_time(&time).then_some(time)
 }
 
 fn evidence<T>(result: Result<Vec<T>>) -> Evidence<T> {

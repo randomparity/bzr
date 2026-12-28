@@ -24,15 +24,15 @@ impl XmlRpcClient {
     pub(crate) async fn collision_comments(&self, id: u64, since: &str) -> Result<Vec<Comment>> {
         let params = Self::comment_params(id, Some(since))?;
         let response = self.send_call("Bug.comments", params, false).await?;
-        let result = Self::read_complete_response(response, "Bug.comments", "Bug.comments")
+        Self::read_complete_response(response, "Bug.comments", "Bug.comments")
             .await
+            .and_then(|result| extract_comments(&result, id))
             .map_err(|error| match error {
                 BzrError::XmlRpc(_) => {
                     BzrError::Deserialize("malformed Bug.comments response".into())
                 }
                 other => other,
-            })?;
-        extract_comments(&result, id)
+            })
     }
 
     fn comment_params(bug_id: u64, since: Option<&str>) -> Result<BTreeMap<String, Value>> {

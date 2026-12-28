@@ -64,6 +64,21 @@ impl BugzillaClient {
                 let value = self
                     .collision_json(&format!("bug/{id}/comment"), since)
                     .await?;
+                let entry = value
+                    .get("bugs")
+                    .and_then(|bugs| bugs.get(id.to_string()))
+                    .unwrap_or(&value);
+                for row in Self::collision_rows(entry, "comments")? {
+                    // Option<u64> would conflate a supplied null with an omitted parent.
+                    if row
+                        .get("bug_id")
+                        .is_some_and(|parent| parent.as_u64() != Some(id))
+                    {
+                        return Err(crate::error::BzrError::Deserialize(
+                            "invalid collision comment parent".into(),
+                        ));
+                    }
+                }
                 Self::extract_comments_for(&value, id)
             },
             || self.xmlrpc_client().collision_comments(id, since),

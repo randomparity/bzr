@@ -1283,15 +1283,32 @@ async fn collision_evidence_xml_comments_missing_does_not_fall_back_to_rest_empt
     use crate::client::test_helpers::{test_client_hybrid, test_client_xmlrpc};
     use wiremock::matchers::body_string_contains;
 
-    let empty = "<member><name>comments</name><value><array><data/></array></value></member>";
-    let repeated = format!("{empty}{empty}");
+    let wrap = |xml: &str| format!("<member><name>comments</name><value>{xml}</value></member>");
+    let empty = wrap("<array><data/></array>");
+    let mut failures = Vec::new();
     for (member, status, ordinary_ok) in [
-        ("", "unavailable", false),
-        (empty, "empty", true),
-        (repeated.as_str(), "unavailable", true),
+        (String::new(), "unavailable", false),
+        (empty.clone(), "empty", true),
+        (format!("{empty}{empty}"), "unavailable", true),
+        (wrap("<array/>"), "empty", true),
+        (wrap("<array></array>"), "empty", true),
+        (wrap("<array><unexpected/></array>"), "unavailable", true),
+        (
+            wrap("<array><data><value><struct/></value></data></array>"),
+            "unavailable",
+            false,
+        ),
+        (wrap("<string>wrong type</string>"), "unavailable", false),
     ] {
         let mock = wiremock::MockServer::start().await;
         mock_get_bug_lct(&mock, 42, "2026-06-19T12:00:00Z").await;
+        Mock::given(path("/rest/bug/42/history"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"bugs":[{"id":42,"history":[]}]})),
+            )
+            .mount(&mock)
+            .await;
         let xml = format!(
             r#"<?xml version="1.0"?>
 <methodResponse><params><param><value><struct>
@@ -1307,7 +1324,6 @@ async fn collision_evidence_xml_comments_missing_does_not_fall_back_to_rest_empt
             .respond_with(
                 ResponseTemplate::new(200).set_body_json(serde_json::json!({"comments":[]})),
             )
-            .expect(0)
             .mount(&mock)
             .await;
         let hybrid = test_client_hybrid(&mock.uri());
@@ -1315,13 +1331,26 @@ async fn collision_evidence_xml_comments_missing_does_not_fall_back_to_rest_empt
             .await
             .unwrap_err();
         let detail = error.structured_detail();
-        assert_eq!(
-            detail.get("evidence").unwrap()["comments"]["status"],
-            status
-        );
+        assert_eq!(error.exit_code(), 14);
+        assert_eq!(received_put_count(&mock).await, 0);
+        let evidence = detail.get("evidence").unwrap();
+        assert_eq!(evidence["fields"]["status"], "empty");
+        let fallback = mock
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .any(|r| r.url.path() == "/rest/bug/42/comment");
+        if fallback || evidence["comments"]["status"] != status {
+            failures.push((member, fallback, evidence["comments"]["status"].clone()));
+        }
         let xml = test_client_xmlrpc(&mock.uri());
         assert_eq!(xml.get_comments_since(42, None).await.is_ok(), ordinary_ok);
     }
+    assert!(
+        failures.is_empty(),
+        "member, REST fallback, status: {failures:?}"
+    );
 }
 
 #[tokio::test]
@@ -1469,5 +1498,132 @@ async fn collision_evidence_rejects_duplicate_rest_members_and_excessive_expansi
         assert_eq!(evidence["fields"]["status"], fields);
         assert_eq!(evidence["comments"]["status"], thread);
         assert_eq!(received_put_count(&mock).await, 0);
+    }
+}
+
+async fn collision_status(
+    since: &str,
+    history: &serde_json::Value,
+    thread: &serde_json::Value,
+) -> (String, String) {
+    let mock = wiremock::MockServer::start().await;
+    mock_get_bug_lct(&mock, 42, "2026-07-01T12:00:00Z").await;
+    for (route, body) in [("history", history), ("comment", thread)] {
+        Mock::given(path(format!("/rest/bug/42/{route}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(&mock)
+            .await;
+    }
+    let client = crate::client::test_helpers::test_client(&mock.uri());
+    let err = super::ensure_unchanged_since(&client, &[42], since)
+        .await
+        .unwrap_err();
+    assert_eq!(err.exit_code(), 14);
+    assert_eq!(received_put_count(&mock).await, 0);
+    let detail = err.structured_detail();
+    let evidence = detail.get("evidence").unwrap();
+    let status = |key: &str| evidence[key]["status"].as_str().unwrap().to_owned();
+    (status("fields"), status("comments"))
+}
+
+#[tokio::test]
+async fn collision_evidence_rest_requires_named_objects_at_every_level() {
+    use serde_json::json;
+    let at = "2026-06-19T12:00:00Z";
+    let since = "20260619T10:00:00";
+    let change = json!({"field_name":"summary","added":"b"});
+    let event = json!({"who":"a","when":at,"changes":[change]});
+    let bug = json!({"id":42,"history":[event]});
+    let history = json!({"bugs":[bug]});
+    let comment = json!({"id":9,"creator":"a","creation_time":at});
+    let flat = json!({"comments":[comment]});
+    let mut failures = Vec::new();
+    for (name, bad) in [
+        ("history envelope", json!([[bug]])),
+        ("history bug", json!({"bugs":[[42,[event]]]})),
+        (
+            "event",
+            json!({"bugs":[{"id":42,"history":[["a",at,[change]]]}]}),
+        ),
+        (
+            "change",
+            json!({"bugs":[{"id":42,"history":[
+                {"who":"a","when":at,"changes":[["summary",null,"b"]]}
+            ]}]}),
+        ),
+    ] {
+        let (fields, comments) = collision_status(since, &bad, &flat).await;
+        assert_eq!(comments, "available");
+        if fields != "unavailable" {
+            failures.push(name);
+        }
+    }
+    for (name, bad) in [
+        ("flat envelope", json!([[comment]])),
+        ("keyed container", json!({"bugs":{"42":[[comment]]}})),
+        ("flat row", json!({"comments":[[9,42,null,"a",at]]})),
+        (
+            "keyed row",
+            json!({"bugs":{"42":{"comments":[[9,42,null,"a",at]]}}}),
+        ),
+    ] {
+        let (fields, comments) = collision_status(since, &history, &bad).await;
+        assert_eq!(fields, "available");
+        if comments != "unavailable" {
+            failures.push(name);
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "accepted positional data: {failures:?}"
+    );
+}
+
+#[tokio::test]
+async fn collision_evidence_rest_parent_can_be_omitted_but_not_null() {
+    use serde_json::json;
+    let history = json!({"bugs":[{"id":42,"history":[]}]});
+    for (parent, expected) in [
+        (None, "available"),
+        (Some(json!(42)), "available"),
+        (Some(json!(null)), "unavailable"),
+        (Some(json!(43)), "unavailable"),
+    ] {
+        let mut row = json!({"id":9,"creator":"a","creation_time":"2026-06-19T12:00:00Z"});
+        if let Some(value) = parent {
+            row["bug_id"] = value;
+        }
+        let flat = json!({"comments":[row]});
+        let keyed = json!({"bugs":{"42":flat}});
+        for thread in [flat, keyed] {
+            let (fields, comments) = collision_status("20260619T10:00:00", &history, &thread).await;
+            assert_eq!(fields, "empty");
+            assert_eq!(comments, expected, "{thread}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn collision_evidence_reuses_utc_rules_for_guard_and_both_sources() {
+    use serde_json::json;
+    let valid = "2026-06-30T23:59:60Z";
+    let noon = "2026-06-30T12:00:60Z";
+    let early = "20260619T10:00:00";
+    for (since, when, created, fields, comments) in [
+        (early, valid, valid, "available", "available"),
+        (valid, valid, valid, "empty", "empty"),
+        (noon, valid, valid, "unavailable", "unavailable"),
+        (early, noon, valid, "unavailable", "available"),
+        (early, valid, noon, "available", "unavailable"),
+    ] {
+        let history = json!({"bugs":[{"id":42,"history":[
+            {"who":"a","when":when,"changes":[{"field_name":"summary"}]}
+        ]}]});
+        let thread = json!({"comments":[{"id":9,"creator":"b","creation_time":created}]});
+        assert_eq!(
+            collision_status(since, &history, &thread).await,
+            (fields.to_owned(), comments.to_owned()),
+            "{since} {when} {created}"
+        );
     }
 }
