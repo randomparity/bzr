@@ -30,9 +30,10 @@ Use `load_scenario(path)`, `JournalStore(state_dir)`, `canonical.resolve(scenari
 
 ### Verification
 
-Set `ROOT` to the bzr checkout, `LIVE` to the dedicated fixture and use the guide's variables.
+Set `BZR_ROOT` to the bzr checkout, `LIVE` to the dedicated fixture and use the guide's variables.
 
-- Mode: focused-test. Run `uv run --directory "$LIVE" --locked python "$ROOT/tests/live/test_payments.py"`.
+- Mode: focused-test. Run `uv run --directory "$LIVE" --locked --python 3.13 python "$BZR_ROOT/tests/live/test_payments.py"`.
+  The malformed whoami case must identify the command and keep raw output private.
   The cases below first fail to import the missing checker. Removing the membership,
   duplicate, page or move checks individually must fail the related cases. Restore for OK.
 - Mode: focused-test. Exercise both calls in the guide against strict acceptance of the
@@ -50,10 +51,16 @@ Set `ROOT` to the bzr checkout, `LIVE` to the dedicated fixture and use the guid
 import json
 import unittest
 
-from payments import check_moves, check_pages, check_rows
+from payments import check_actor, check_moves, check_pages, check_rows
 
 
 class PaymentsTest(unittest.TestCase):
+    def test_actor(self):
+        for raw in ('{"other":"secret"}', "secret", '{"data":{"name":"other"}}'):
+            with self.assertRaisesRegex(ValueError, "whoami") as error:
+                check_actor(raw)
+            self.assertNotIn("secret", str(error.exception))
+
     def test_rows(self):
         expected = set(range(1, 11))
         for fmt in ("json", "ndjson"):
@@ -112,6 +119,16 @@ ANALYSIS = "release-blocker-analysis-closed"
 CLEANUP = "post-release-cleanup-closed"
 
 
+def check_actor(raw: str) -> None:
+    try:
+        actor = json.loads(raw)["data"]
+        if actor["name"] == "rosa-marin@harborline.test" and actor["auth_mode"] == "api_key":
+            return
+    except (ValueError, TypeError, KeyError):
+        raise ValueError("invalid whoami response, check the selected binary") from None
+    raise ValueError("whoami expected Rosa Marin using the fixture API key")
+
+
 def check_rows(raw: str, fmt: str, expected: set[int]) -> set[int]:
     if fmt == "json":
         result = json.loads(raw)
@@ -153,16 +170,17 @@ def query(bzr: Path, port: int, key: str, expected: list[set[int]]) -> list[set[
     with TemporaryDirectory() as home:
         def run(*args: str) -> subprocess.CompletedProcess[str]:
             env = {"HOME": home, "PAYMENTS_KEY": key, "TMPDIR": os.environ.get("TMPDIR", home)}
-            return subprocess.run(
-                [bzr, "--config", Path(home) / "config.toml", "--no-input", *args],
-                check=True, capture_output=True, text=True, env=env,
-            )
+            try:
+                return subprocess.run(
+                    [bzr, "--config", Path(home) / "config.toml", "--no-input", *args],
+                    check=True, capture_output=True, text=True, env=env,
+                )
+            except UnicodeError:
+                raise ValueError(f"invalid text from bzr {' '.join(args)}") from None
 
         run("config", "set-server", "rosa", "--url", f"http://127.0.0.1:{port}/",
             "--api-key-env", "PAYMENTS_KEY", "--email", "rosa-marin@harborline.test")
-        actor = json.loads(run("--server", "rosa", "--json", "whoami").stdout)["data"]
-        if actor["name"] != "rosa-marin@harborline.test" or actor["auth_mode"] != "api_key":
-            raise ValueError("expected Rosa Marin using the fixture API key")
+        check_actor(run("--server", "rosa", "--json", "whoami").stdout)
         found = []
         for milestone, ids in zip(("pay-m-4-0", "pay-m-4-1"), expected, strict=True):
             filters = ["--product", "payments", "--target-milestone", milestone]
@@ -216,8 +234,6 @@ if __name__ == "__main__":
         main()
     except subprocess.CalledProcessError as exc:
         sys.exit(f"payments command failed ({exc.returncode}): {exc.cmd}")
-    except (KeyError, TypeError, UnicodeError, json.JSONDecodeError):
-        sys.exit("invalid candidate response, check the selected binary")
     except ValueError as exc:
         sys.exit(f"payments check failed: {exc}")
 ```
@@ -227,8 +243,8 @@ if __name__ == "__main__":
 #### Run the payments checks
 
 Use the disposable fixture at `251783b3ed2a90a2eeaa6be1b7f169bf2fa8154f`.
-Start in that checkout with its locked uv environment. Use absolute paths for
-`BZR`, `STATE` and `CHECK` (this repository's `tests/live/payments.py`).
+Use a dedicated uv environment in that checkout. Use absolute paths for
+`BZR`, `STATE` and `CHECK` (`$BZR_ROOT/tests/live/payments.py` in the bzr checkout).
 Use the fixture's numeric loopback port for `PORT`.
 
 Follow the fixture's demo runbook through strict acceptance of
@@ -236,20 +252,20 @@ Follow the fixture's demo runbook through strict acceptance of
 writers stopped, and the same binary, state root, port and shell throughout.
 
 ```sh
-before=$(uv run --locked python "$CHECK" "$STATE" "$BZR" "$PORT") || exit 1
+before=$(uv run --locked --python 3.13 python "$CHECK" "$STATE" "$BZR" "$PORT") || exit 1
 ```
 
 Expect 37/0 on stderr. Resume the same replay through
 `post-release-cleanup-closed` and pass strict acceptance there before continuing.
 
 ```sh
-uv run --locked python "$CHECK" "$STATE" "$BZR" "$PORT" --before "$before"
+uv run --locked --python 3.13 python "$CHECK" "$STATE" "$BZR" "$PORT" --before "$before"
 ```
 
 Expect 27/10. An error invalidates the comparison. After a reset use a fresh
 state root and repeat both checks. Follow the runbook's cleanup steps.
 
-4. Check Python files with `ruff format --check tests/live`, `ruff check tests/live`
+4. Return with `cd "$BZR_ROOT"`. Check Python files with `ruff format --check tests/live`, `ruff check tests/live`
    and `ty check --python "$LIVE/.venv" tests/live` (no findings). Run
    `make lint && make test` (zero failures), inspect the diff and commit the three files.
    Run `make functional-test` before opening the PR. On failure retain diagnostics,
