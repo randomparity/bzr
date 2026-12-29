@@ -67,6 +67,12 @@ def grants(scenario, trackers, read, base, binary):
     require(len(seen) == 6, "missing tracker")
 
 
+def intake(read, number):
+    rows = checked_rows(read("search", "shows the list price"))
+    require(set(rows) == {number}, "wrong report")
+    require(rows[number]["status"] == "CONFIRMED", "wrong status")
+
+
 def triage(read, number):
     print("assignment", file=sys.stderr)
     bug = read("view", str(number))["data"]
@@ -119,9 +125,7 @@ def main():
 
     if event == "intake-closed":
         print("intake", file=sys.stderr)
-        rows = checked_rows(read("search", "shows the list price"))
-        require(set(rows) == {ids[canonical.REPORT]}, "wrong report")
-        require(rows[ids[canonical.REPORT]]["status"] == "CONFIRMED", "wrong status")
+        intake(read, ids[canonical.REPORT])
     elif event == "active-triage-closed":
         triage(read, ids[canonical.CART])
     else:
