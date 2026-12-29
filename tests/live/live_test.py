@@ -211,18 +211,23 @@ def live(root):
 
 def main():
     started = time.monotonic()
+    operation = "setup"
     try:
         with tempfile.TemporaryDirectory(prefix="bzr-live-") as temp:
-            live(Path(temp).resolve())
-    except (OSError, RuntimeError, KeyboardInterrupt) as error:
-        print(
-            f"live-test failed ({type(error).__name__}), check prerequisites and rerun",
-            file=sys.stderr,
-        )
+            root = Path(temp).resolve()
+            operation = "cleanup"
+            try:
+                live(root)
+            except (OSError, RuntimeError, KeyboardInterrupt):
+                # The stage already reported the failure without raw child output.
+                return 1
+    except OSError as error:
+        print(f"FAILED workspace {operation}: {type(error).__name__}", file=sys.stderr)
         return 1
     finally:
         print(f"total duration={time.monotonic() - started:.2f}s")
     if CANCELLED:
+        print("FAILED cancellation during cleanup", file=sys.stderr)
         return 1
     print("live-test passed")
     return 0

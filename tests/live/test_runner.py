@@ -4,6 +4,7 @@ import io
 import os
 import socket
 import subprocess
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -53,6 +54,8 @@ class RunnerTest(unittest.TestCase):
         if goal == "init" and self.fault != "init":
             (cwd / ".env").touch()
         if goal == "clean":
+            if self.fault == "cancel-clean":
+                live_test.cancel()
             self.assertEqual(env["CONFIRM_CLEAN"], "1")
             if self.fault != "leftover":
                 (cwd / ".env").unlink()
@@ -145,6 +148,22 @@ class RunnerTest(unittest.TestCase):
         self.attempt()
         self.assertNotEqual(first, self.root)
 
+    def test_workspace_errors(self):
+        for operation, method in (("setup", "__enter__"), ("cleanup", "__exit__")):
+            with self.subTest(operation=operation), tempfile.TemporaryDirectory() as path:
+                self.goals = []
+                self.fault = ""
+                log = io.StringIO()
+                with patch("tempfile.TemporaryDirectory") as directory:
+                    directory.return_value.__enter__.return_value = path
+                    getattr(directory.return_value, method).side_effect = OSError("private")
+                    with patch.dict(os.environ), patch("subprocess.run", self.command):
+                        os.environ.pop("BZR_LIVE_BZR", None)
+                        with redirect_stdout(log), redirect_stderr(log):
+                            self.assertEqual(live_test.main(), 1)
+                self.assertIn("FAILED workspace " + operation, log.getvalue())
+                self.assertNotIn("private", log.getvalue())
+
     def test_failures(self):
         for fault, stage, expected in (
             ("--version", "build", []),
@@ -156,6 +175,7 @@ class RunnerTest(unittest.TestCase):
             ("up", "up", ["init", "up", "clean"]),
             ("compose", "up", ["init", "up", "clean"]),
             ("run", "scenario", ["init", "up", "clean"]),
+            ("cancel-clean", "cancellation", GOALS),
             ("clean", "clean", GOALS),
             ("leftover", "clean", GOALS),
             ("search-policy-smoke", "search-policy-smoke", GOALS),
