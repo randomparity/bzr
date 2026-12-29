@@ -41,9 +41,14 @@ class TriageTest(unittest.TestCase):
             self.assertEqual(homes[0], homes[2])
 
     def test_controls(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        binary = Path(temp.name) / "candidate"
+        binary.write_bytes(b"initial")
+        checksum = triage.live.digest(binary)
         failure = "FAILED triage: fixture test failed at triage_live.py:71"
         with self.assertRaises(RuntimeError):
-            confirm(1, failure + "\nFAILED workspace: OSError", 71)
+            confirm(1, failure + "\nFAILED workspace: OSError", 71, binary, checksum)
         signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
         original = {sig: signal.getsignal(sig) for sig in signals}
         try:
@@ -52,10 +57,13 @@ class TriageTest(unittest.TestCase):
                 self.assertIs(signal.getsignal(signal.SIGTERM), triage.live.cancel)
                 signal.raise_signal(signal.SIGTERM)
                 with self.assertRaises(RuntimeError):
-                    confirm(1, failure, 71)
+                    confirm(1, failure, 71, binary, checksum)
         finally:
             for sig, handler in original.items():
                 signal.signal(sig, handler)
+        binary.write_bytes(b"rebuild")
+        with self.assertRaisesRegex(RuntimeError, "delegated candidate changed"):
+            confirm(1, failure, 71, binary, checksum)
 
     def test_runs(self):
         for fault in (
@@ -167,7 +175,10 @@ class TriageTest(unittest.TestCase):
         self.assertEqual("triage passed" in output.getvalue(), not fault)
 
 
-def confirm(status, log, line):
+def confirm(status, log, line, binary, checksum):
+    triage.live.require(
+        triage.live.digest(binary) == checksum, "delegated candidate changed"
+    )
     expected = f"FAILED triage: fixture test failed at triage_live.py:{line}"
     if triage.live.CANCELLED or status != 1 or log.splitlines() != [expected]:
         raise RuntimeError(f"expected only {expected}, received {log}")
@@ -175,6 +186,8 @@ def confirm(status, log, line):
 
 def controls(binary):
     triage.handle_signals()
+    checksum = triage.live.digest(binary)
+    print(f"delegated_sha256={checksum}", flush=True)
     for args, line in (("bug adjacency", 71), ("attachment update", 99)):
         with tempfile.TemporaryDirectory() as temp:
             proxy = Path(temp) / "candidate"
@@ -193,7 +206,7 @@ def controls(binary):
             output = io.StringIO()
             with redirect_stderr(output):
                 status = triage.main(proxy)
-            confirm(status, output.getvalue(), line)
+            confirm(status, output.getvalue(), line, binary, checksum)
             print(f"detected bad {args}")
 
 

@@ -20,7 +20,9 @@ The member reads its open blocker. The nonmember gets denial 102, requests
 The member checks the attachment, parent bug, pending request and both logins.
 Expect `triage passed`.
 
-The second command runs two fresh controls. Expect `detected bad bug adjacency`
+The second command runs two fresh controls. Its `delegated_sha256` identifies
+your binary. The per-run digests identify the temporary wrappers.
+Expect `detected bad bug adjacency`
 and `detected bad attachment update`. They simulate visible blocker data for
 the nonmember and an acknowledged write that saves nothing. Review the
 assertion locations and digest when updating the fixture pin in `live_test.py`.
