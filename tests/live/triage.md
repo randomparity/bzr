@@ -2,6 +2,8 @@
 
 Use the [live smoke prerequisites](../functional/README.md#live-smoke-with-bzr-live).
 From the bzr checkout, build a trusted candidate and pass its path explicitly.
+The example uses Cargo’s default native layout. With a custom target directory
+or target triple, substitute the executable your build produced in both checks.
 
 ```sh
 cargo build --locked
