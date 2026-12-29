@@ -437,11 +437,23 @@ transient error, rerun verification and dependent jobs. If the artifact expired
 or changed, rerun the build and replay together before release creation.
 A weekly run or local rebuild cannot replace this proof.
 
-For a nonpublishing rehearsal, follow step 5 of the
-[Linux rehearsal](docs/workflow/plans/2026-12-29-release-live.md#steps). Use a disposable checkout and local Docker with Compose and uv.
-Run `python3 -B tests/live/packaged.py replay`, then
-`python3 -B tests/live/packaged.py check` with `TESTED_SHA256` set to the emitted `sha256`.
-Changing the staged archive must make the second command fail.
+To rehearse without publishing, use a fresh disposable checkout of the build
+commit on Linux x86_64 GNU with local Docker, Compose and uv. Put the matching
+tarball in `artifacts/` at the checkout root. To build that tarball locally,
+follow step 5 of the [rehearsal plan](docs/workflow/plans/2026-12-29-release-live.md#steps)
+through packaging. It sets `CARGO_TARGET_DIR="$PWD/target"` before building.
+
+```bash
+set -euo pipefail
+GITHUB_SHA=$(git rev-parse HEAD)
+GITHUB_REF_NAME="v$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
+GITHUB_OUTPUT=$(mktemp)
+export GITHUB_SHA GITHUB_REF_NAME GITHUB_OUTPUT
+python3 -B tests/live/packaged.py replay
+TESTED_SHA256=$(sed -n 's/^sha256=//p' "$GITHUB_OUTPUT") python3 -B tests/live/packaged.py check
+```
+
+Changing the staged archive must make `packaged.py check` fail.
 
 ### crates.io publish
 

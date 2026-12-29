@@ -430,6 +430,7 @@ GITHUB_REF_NAME="v$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
 GITHUB_OUTPUT=$(mktemp)
 export GITHUB_OUTPUT GITHUB_SHA GITHUB_REF_NAME
 export RUSTUP_TOOLCHAIN=stable
+export CARGO_TARGET_DIR="$PWD/target"
 target=x86_64-unknown-linux-gnu
 stage="bzr-$GITHUB_REF_NAME-$target"
 cargo run -p xtask --no-default-features --release --locked -- man --out man/man1
