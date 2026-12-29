@@ -62,7 +62,7 @@ class FocusedTest(unittest.TestCase):
         args = ["--fixture", "/demo", "--check", "intake-search",
                 "--checkpoint", "intake-closed"]
         with contextlib.redirect_stderr(io.StringIO()):
-            for bad in (args, args + ["--rep"], args[:-1] + ["other", "--replace"]):
+            for bad in (args, args + ["--rep"], args + ["--fixture", "/other"], args[:-1] + ["other", "--replace"]):
                 with self.assertRaises(SystemExit):
                     focused.options(bad)
         self.assertEqual(focused.options(args + ["--replace"]).fixture, Path("/demo"))
@@ -133,20 +133,38 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import live_test as live
-from live_test import require, run, stage
+from live_test import require, run
 from release_checks import intake
 
 EVENT = "intake-closed"
 
 
+@contextmanager
+def stage(label):
+    try:
+        if label != "cleanup":
+            require(not live.CANCELLED, "cancelled")
+        yield
+    except (Exception, KeyboardInterrupt) as error:
+        print(f"FAILED {label} ({type(error).__name__})", file=sys.stderr, flush=True)
+        raise
+
+
 def options(argv):
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    parser.add_argument("--fixture", type=Path, required=True)
-    parser.add_argument("--checkpoint", choices=[EVENT], required=True)
-    parser.add_argument("--check", choices=["intake-search", "intake-update"], required=True)
+    parser.add_argument("--fixture", type=Path, required=True, action="append")
+    parser.add_argument("--checkpoint", choices=[EVENT], required=True, action="append")
+    parser.add_argument("--check", choices=["intake-search", "intake-update"],
+                        required=True, action="append")
     parser.add_argument("--replace", action="store_true", required=True,
                         help="discard both active volumes and runner state")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    for name in ("fixture", "checkpoint", "check"):
+        values = getattr(args, name)
+        if len(values) != 1:
+            parser.error(f"select --{name} exactly once")
+        setattr(args, name, values[0])
+    return args
 
 
 @contextmanager
@@ -193,11 +211,12 @@ def exercise(check, restore, number):
         read = baseline()
     if check == "intake-update":
         try:
-            with stage("update and readback"):
+            with stage("update"):
                 read("update", "--target-milestone", "store-m-4-0", "--", str(number))
+            with stage("readback"):
                 milestone(read, number, "store-m-4-0")
         finally:
-            with stage("clean"):
+            with stage("cleanup"):
                 baseline()
 
 
@@ -260,10 +279,11 @@ def main(argv):
                 candidate = live.build(root, canonical=True)
                 env = live.environment(root, candidate[0])
                 del env["BZ_PORT"]
-            print("checking pinned fixture, bundle and journal", flush=True)
-            store = check_checkout(args.fixture, env)
+            with stage("fixture revision and private paths"):
+                store = check_checkout(args.fixture, env)
             sys.path.insert(0, str(args.fixture / "src"))
-            restore, number = prepare(root, args.fixture, store, candidate, env)
+            with stage("bundle and archived canonical journal"):
+                restore, number = prepare(root, args.fixture, store, candidate, env)
             exercise(args.check, restore, number)
             require(not live.CANCELLED, "cancelled")
     except Exception as error:
@@ -286,7 +306,11 @@ if __name__ == "__main__":
 4. Add `python3 -B tests/live/test_focused.py` beside the canonical test in
    `check-shell`. Run it and `python3 -B tests/live/test_canonical.py` for OK.
    Extend controls for missing results, failed readback, cancellation, private
-   diagnostics and invalid fixture inputs. Check restore both on normal return
+   diagnostics and invalid fixture inputs. With a successful bundle validation
+   and a failing archived journal resolver, require no restore command. Move
+   resolution after restore to see this test fail. Combine a malformed update
+   reply and missing fields on cleanup. Require both failure labels on stderr
+   and no raw data. Check restore both on normal return
    and after failure. Apply the mutations above. Run `make lint && make test`
    and `make functional-test` for zero failures before delivery.
 
@@ -298,12 +322,15 @@ if __name__ == "__main__":
    Keep the running stack unchanged. Set FIXTURE to its physical root.
 
 ```sh
+(
+set -e
 cargo build --locked
 export BZR_LIVE_BZR="$PWD/target/debug/bzr"
 for check in intake-search intake-update intake-search intake-update; do
   uv run --no-project --python 3.11 python -B tests/live/focused.py \
     --fixture "$FIXTURE" --checkpoint intake-closed --check "$check" --replace
 done
+)
 ```
 
 6. Run the same search command with `--checkpoint active-triage-closed`.
