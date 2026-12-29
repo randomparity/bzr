@@ -78,10 +78,14 @@ graph_errors=$(awk -v guard="$stable_guard" -v required="${required_needs[*]}" \
   job == "" { next }
   job == "packaged-live" || job == "release" {
     if (/^ +(- )?if:/) print job " must be unconditional"
-    if (/^ +(- run: )?python3 -B tests\/live\/packaged\.py replay( |$)/) replay[job]++
+    if (/^      - /) step++
+    if (/^      - id: replay$/) replay_step = step
+    if (/^ +(- run: )?python3 -B tests\/live\/packaged\.py replay( |$)/) {
+      replay[job]++
+      if (!replay_step || replay_step != step) print "replay must run in the step with id replay"
+    }
     if (job == "packaged-live" && $0 == "      sha256: ${{ steps.replay.outputs.sha256 }}") output++
     if ($0 == "          TESTED_SHA256: ${{ needs.packaged-live.outputs.sha256 }}") bound = step
-    if (/^      - /) step++
     if (/^          python3 -B tests\/live\/packaged\.py check$/) {
       check[job]++
       checked_step = step

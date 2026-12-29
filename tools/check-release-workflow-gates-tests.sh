@@ -141,6 +141,10 @@ expect_rejected "conditional replay" "$dir" "unconditional"
 dir=$(new_fixture ignored)
 insert_after "$dir/release.yml" "  packaged-live:" "    continue-on-error: true"
 expect_rejected "ignored replay" "$dir" "sets continue-on-error"
+dir=$(new_fixture split-replay)
+insert_after "$dir/release.yml" "      - id: replay" "        run: echo starting replay"
+insert_after "$dir/release.yml" "        run: echo starting replay" "      - name: Run replay"
+expect_rejected "split replay" "$dir" "replay must run in the step with id replay"
 dir=$(new_fixture disconnected)
 binding="          TESTED_SHA256: \${{ needs.packaged-live.outputs.sha256 }}"
 replace_line "$dir/release.yml" "$binding" "          TESTED_SHA256: missing"
