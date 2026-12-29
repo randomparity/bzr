@@ -1,0 +1,58 @@
+name: Live smoke
+
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git show "$GITHUB_SHA:tests/live/ci.py" > "$RUNNER_TEMP/ci.py"
+          python3 -B "$RUNNER_TEMP/ci.py" select
+
+      - if: steps.select.outputs.run != 'false'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: '0.14.0'
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          enable-cache: false
+
+      - name: Install build prerequisites
+        if: steps.select.outputs.run != 'false'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev pkg-config
+          rustup toolchain install
+
+      - name: Run live smoke
+        if: steps.select.outputs.run != 'false'
+        run: python3 -B "$RUNNER_TEMP/ci.py" smoke
+
+      - name: Flag failed job
+        if: failure()
+        run: |
+          set -euo pipefail
+          echo "::warning::Live smoke failed. Inspect the failed step and job summary."
+          echo "FAILED for event $GITHUB_SHA on attempt $GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
