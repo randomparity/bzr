@@ -4,7 +4,10 @@ Exercise one two-actor edit through both runners. Keep selection and restoration
 with each runner. Share the CLI assertions and rollback checks. Use Python
 stdlib, uv, bzr and the fixture's checkpoint helper.
 
-Expected implementation size: 310–490 changed lines (S) — 150–220 for a shared probe, 60–100 for integration and guidance, 100–170 for controls. Most lines exercise the one case.
+Expected implementation size: 455–590 changed lines (S) — 170–210 for the probe, 115–150 for both callers and guidance, 170–230 for controls.
+
+The first estimate omitted the cost of testing independent server replies
+and both cleanup failures. The change still covers a single triage decision.
 
 ## Global Constraints
 
@@ -35,7 +38,8 @@ rollback callback. Return normally only after checking both targets again.
   Green with `uv run --no-project --python 3.11 python -B tests/live/test_collision.py`.
 - Mode: focused-test. Include selection, entry, cleanup and combined failure
   controls in the same file. Expect rejection of the new selection before
-  wiring, and a failed restore assertion if rollback is omitted. Check both diagnostics through live.run with private stderr noise.
+  wiring, and a failed restore assertion if rollback is omitted. Check both
+  diagnostics through live.run with private stderr noise.
   Green with
   `uv run --no-project --python 3.11 python -B tests/live/test_collision.py`.
 - Mode: task-test-not-applicable. Human preparation notes have no executable
@@ -60,7 +64,7 @@ rollback callback. Return normally only after checking both targets again.
    `live_test.py` before resume. Preserve a fixed combined label on double failure.
 6. Update the guide, repeat the focused command twice and inject wrong comment
    attribution and an actual peer write. Require refusal and baseline recovery.
-   Verify `BZR_LIVE_BZR="$PWD/target/debug/bzr" make live-canonical` after
-   `cargo build --locked` reaches cleanup and prints `live-canonical passed`.
+   Verify `BZR_LIVE_BZR="$PWD/target/release/bzr" make live-canonical` after
+   `cargo build --locked --release` reaches cleanup and prints `live-canonical passed`.
    Run `make functional-test`, `make lint && make test` to exit zero, review
    the diff and commit the integrated check. Clean only disposable projects.
