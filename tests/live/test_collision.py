@@ -17,6 +17,8 @@ import live_test as live
 
 EVENT = "active-triage-closed"
 DEV = "priya-raman@harborline.test"
+TRIAGER = "devon-pryce@harborline.test"
+ACTORS = {"triage": TRIAGER, "edit": DEV}
 OLD, NEW = "2026-12-27T00:00:00Z", "2026-12-27T00:00:02Z"
 
 
@@ -102,8 +104,11 @@ class CollisionTest(unittest.TestCase):
             binary.touch()
             candidate = (binary, "", live.digest(binary))
             canonical = SimpleNamespace(CART="cart", REPORT="report")
+            provision = Mock()
+            keys = {email.split("@")[0]: key for key, email in ACTORS.items()}
+            provision.KeyStore.return_value.actor_key.side_effect = keys.get
             modules = {
-                "bzr_live.provision": Mock(),
+                "bzr_live.provision": provision,
                 "bzr_live.verify": SimpleNamespace(canonical=canonical),
             }
             rollback = Mock(side_effect=restore)
@@ -142,13 +147,20 @@ class CollisionTest(unittest.TestCase):
             return self.comments if number == 3 else []
         return self.views[number]
 
+    def assert_actor(self, args, env):
+        actor = ACTORS[env["ACTOR_KEY"]]
+        self.assertEqual(args[args.index("--server-email") + 1], actor)
+        if args[-1] != "whoami":
+            self.assertEqual(actor, DEV if "--comment" in args else TRIAGER)
+        return actor
+
     def command(self, args, *, env, input=None, **kwargs):
         def response(value, code=0):
             truncated = self.fault == "truncated" and self.history and "history" in args
             raw = json.dumps({"data": value, "meta": {"truncated": bool(truncated)}}).encode()
             return subprocess.CompletedProcess(args, code, raw, b"")
 
-        actor = args[args.index("--server-email") + 1]
+        actor = self.assert_actor(args, env)
         if "update" not in args:
             return response(self.read(args, actor))
         if actor == DEV:
