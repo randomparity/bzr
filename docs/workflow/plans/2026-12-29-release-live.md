@@ -131,11 +131,14 @@ class PackageTest(unittest.TestCase):
                 self.archive.write_bytes(b"replacement")
                 with self.assertRaises(RuntimeError):
                     packaged.gate("check", self.root)
+
+
+if __name__ == "__main__":
+    unittest.main()
 ```
 
 2. Add the following to the inert test fixture between preflight and release,
-   replacing the release header and its old dependency. Change the fake release
-   step to include the same digest comparison as step 4. Run the module and
+   replacing the complete fake release job. Run the module and
    negative cases after the helper functions and before the existing positives.
 
 ```yaml
@@ -149,6 +152,13 @@ class PackageTest(unittest.TestCase):
       - run: python3 -B tests/live/packaged.py replay
   release:
     needs: packaged-live
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fake release
+        run: |
+          set -euo pipefail
+          python3 -B tests/live/packaged.py check
+          gh release create fake
 ```
 
 ```bash
@@ -164,6 +174,12 @@ expect_rejected "conditional replay" "$dir" "unconditional"
 dir=$(new_fixture ignored)
 insert_after "$dir/release.yml" "  packaged-live:" "    continue-on-error: true"
 expect_rejected "ignored replay" "$dir" "sets continue-on-error"
+dir=$(new_fixture late)
+replace_line "$dir/release.yml" "          python3 -B tests/live/packaged.py check" \
+  "          echo before"
+insert_after "$dir/release.yml" "          gh release create fake" \
+  "          python3 -B tests/live/packaged.py check"
+expect_rejected "late digest check" "$dir" "check staged digest before upload"
 python3 -B "$SCRIPT_DIR/../tests/live/test_packaged.py"
 ```
 
@@ -251,8 +267,8 @@ if __name__ == "__main__":
    `TESTED_SHA256: ${{ needs.packaged-live.outputs.sha256 }}`. Start that
    step's script with `set -euo pipefail` and
    `python3 -B tests/live/packaged.py check` before the existing tag logic.
-   The inert release uses `- run: python3 -B tests/live/packaged.py check`
-   instead of `echo fake-release`. Update its matching test anchor.
+   Use `      - name: Fake release` as the test anchor instead of the
+   old `      - run: echo fake-release`.
 
 ```yaml
   packaged-live:
@@ -290,14 +306,23 @@ if __name__ == "__main__":
   job == "packaged-live" || job == "release" {
     if (/^ +(- )?if:/) print job " must be unconditional"
     if (/^ +(- run: )?python3 -B tests\/live\/packaged\.py replay( |$)/) replay[job]++
-    if (/^ +(- run: )?python3 -B tests\/live\/packaged\.py check$/) check[job]++
+    if (/^      - /) step++
+    if (/^          python3 -B tests\/live\/packaged\.py check$/) {
+      check[job]++
+      checked_step = step
+    }
+    if (job == "release" && /^          gh release create /) {
+      uploads++
+      if (check[job] != 1 || checked_step != step)
+        print "check staged digest before upload"
+    }
   }
 ```
 
 ```awk
     if (needs["packaged-live"] != "build") print "packaged-live must wait for build"
     if (needs["release"] != "packaged-live") print "release must wait for packaged-live"
-    if (replay["packaged-live"] != 1 || check["release"] != 1)
+    if (replay["packaged-live"] != 1 || check["release"] != 1 || uploads != 1)
       print "missing packaged replay or release digest check"
 ```
 
@@ -317,7 +342,7 @@ if __name__ == "__main__":
 ```bash
 set -euo pipefail
 GITHUB_SHA=$(git rev-parse HEAD)
-GITHUB_REF_NAME="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)"
+GITHUB_REF_NAME="v$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
 GITHUB_OUTPUT=$(mktemp)
 export GITHUB_OUTPUT GITHUB_SHA GITHUB_REF_NAME
 export RUSTUP_TOOLCHAIN=stable

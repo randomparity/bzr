@@ -23,9 +23,11 @@ replay even if the executable inside is identical.
 
 ## Considered & rejected
 
-- **Keep the weekly check alone.** judgment: It cannot establish which archive
-  will ship.
-- **Run inside Release.** judgment: Saving one download would put fixture and
-  candidate execution in a job with publication permissions.
-- **Compare only executable versions.** judgment: A version cannot distinguish
-  two packages built from the same commit.
+- **Keep the weekly check alone.** verified: At e8fa5f52,
+  `.github/workflows/live-canonical.yml` invokes `make live-canonical` without
+  a candidate. `tests/live/live_test.py:108–113` builds from source in that case.
+- **Run inside Release.** verified: At e8fa5f52,
+  `.github/workflows/release.yml:329–334` grants that job write permission.
+- **Compare only executable versions.** verified: At e8fa5f52,
+  `src/cli/mod.rs:96` includes the version and commit suffix, omitting archive
+  identity.
