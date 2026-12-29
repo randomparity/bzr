@@ -139,21 +139,23 @@ class LiveCI(unittest.TestCase):
         pair = f"bzr={sha} bzr-live={'1' * 40}"
         make = self.root / "make"
         self.env["PATH"] = str(self.root) + os.pathsep + self.env["PATH"]
-        for output, code, message in (
-            ("FAILED cancellation during cleanup", 0, "FAILED cancellation"),
-            ("FAILED smoke: private", 0, "FAILED smoke"),
-            ("private", 0, "FAILED evidence"),
-            ("live-test passed", 1, "FAILED evidence"),
-            ("live-test passed", 0, "PASSED"),
+        wrong_pair = pair.replace(sha, "0" * 40)
+        for reported, output, code, message in (
+            (pair, "FAILED cancellation during cleanup", 0, "FAILED cancellation"),
+            (pair, "FAILED smoke: private", 0, "FAILED smoke"),
+            (pair, "private", 0, "FAILED evidence"),
+            (pair, "live-test passed", 1, "FAILED evidence"),
+            (wrong_pair, "live-test passed", 0, "FAILED evidence"),
+            (pair, "live-test passed", 0, "PASSED"),
         ):
             make.write_text(
-                f"#!/usr/bin/env python3\nprint({pair!r})\nprint({output!r})\n"
+                f"#!/usr/bin/env python3\nprint({reported!r})\nprint({output!r})\n"
                 f"raise SystemExit({code})\n"
             )
             make.chmod(0o700)
             report = self.invoke("smoke", int(message != "PASSED"))
             self.assertIn(message, report)
-            self.assertIn(pair, report)
+            self.assertIn(pair if reported == pair else sha, report)
             self.assertIn("seconds", report)
 
     def test_registration(self):
