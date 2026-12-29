@@ -18,6 +18,15 @@ from release_checks import intake
 
 EVENT = "intake-closed"
 SAFE_ASSERTIONS = {
+    "cancelled",
+    "wrong root",
+    "wrong fixture revision",
+    "dirty fixture",
+    "need owner-only store and state",
+    "wrong project",
+    "wrong journal",
+    "missing actor",
+    "candidate changed",
     "partial result",
     "expected records",
     "invalid or duplicate ID",

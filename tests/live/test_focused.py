@@ -44,14 +44,21 @@ class FocusedTest(unittest.TestCase):
             store = root.with_name("demo-checkpoints")
             store.mkdir(0o700)
             (root / "state").mkdir(0o700, parents=True)
-            for revision, dirty in (("old", ""), (focused.live.PIN, "? dirty")):
-                with patch("focused.run", side_effect=[str(root), revision, dirty]):
-                    with self.assertRaises(RuntimeError):
-                        focused.check_checkout(root, {})
-            store.chmod(0o755)
-            with patch("focused.run", side_effect=[str(root), focused.live.PIN, ""]):
-                with self.assertRaises(RuntimeError):
+            for revision, dirty, mode, reason in (
+                ("old", "", 0o700, "wrong fixture revision"),
+                (focused.live.PIN, "? secret", 0o700, "dirty fixture"),
+                (focused.live.PIN, "", 0o755, "need owner-only store and state"),
+            ):
+                store.chmod(mode)
+                output = io.StringIO()
+                with (
+                    patch("focused.run", side_effect=[str(root), revision, dirty]),
+                    redirect_stderr(output),
+                    self.assertRaises(RuntimeError),
+                    focused.stage("checkout"),
+                ):
                     focused.check_checkout(root, {})
+                self.assertEqual(output.getvalue(), f"FAILED checkout ({reason})\n")
 
     def test_search(self):
         row = {"id": 3, "status": "NEW"}
