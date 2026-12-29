@@ -100,7 +100,9 @@ def install_candidate(root):
 
 
 def build(root, canonical=False):
-    sha = run("git", "rev-parse", "HEAD")
+    # Hooks can export another repository's GIT_DIR and related selectors.
+    git_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    sha = run("git", "rev-parse", "HEAD", env=git_env)
     require(re.fullmatch("[0-9a-f]{40}", sha), "invalid checkout revision")
     print(f"bzr={sha} bzr-live={PIN}", flush=True)
     if "BZR_LIVE_BZR" in os.environ:
@@ -111,7 +113,7 @@ def build(root, canonical=False):
         binary = install_candidate(root)
     checksum = digest(binary)
     version = run(binary, "--version")
-    short = run("git", "rev-parse", "--short=8", "HEAD")
+    short = run("git", "rev-parse", "--short=8", "HEAD", env=git_env)
     require(sha.startswith(short) and len(short) >= 8, "checkout revision changed")
     pattern = r"[\w.+-]{1,128}"
     if canonical:

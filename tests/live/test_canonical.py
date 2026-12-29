@@ -167,6 +167,29 @@ class CanonicalTest(unittest.TestCase):
                 self.assertIn("replay", calls[2])
                 self.assertIn("--acceptance", calls[3])
 
+    def test_redirected_git_directory(self):
+        run = live.run
+        short = run("git", "rev-parse", "--short=8", "HEAD", env={"PATH": os.environ["PATH"]})
+        package = (live.ROOT / "Cargo.toml").read_text()
+        version = re.findall(r'^version = "([^"]+)"', package, re.M)[0]
+
+        def command(*args, **kwargs):
+            if args == (binary, "--version"):
+                return f"bzr {version} ({revision})"
+            return run(*args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            binary = root / "bzr"
+            binary.touch()
+            with patch.dict(os.environ, GIT_DIR=str(root / "other"), BZR_LIVE_BZR=str(binary)):
+                with patch("live_test.run", side_effect=command):
+                    revision = short
+                    self.assertEqual(live.build(root, True)[0], binary)
+                    revision = "0" * 8 if short != "0" * 8 else "1" * 8
+                    with self.assertRaisesRegex(RuntimeError, "^wrong candidate version$"):
+                        live.build(root, True)
+
     def test_package(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bzr"
