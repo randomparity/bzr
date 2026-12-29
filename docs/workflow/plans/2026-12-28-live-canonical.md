@@ -21,7 +21,6 @@ and call `tests/live/payments.py`. Add `tests/live/test_canonical.py` for
 offline controls, register it and the target in `Makefile`, and document the
 command in `tests/functional/README.md`. Add `.github/workflows/live-canonical.yml`.
 Keep the smoke entry and its caller intact. No migration or retired paths.
-The estimate includes real and simulated failure controls and job wiring.
 
 ## Task 1. Prove one uninterrupted release
 
@@ -29,9 +28,7 @@ The estimate includes real and simulated failure controls and job wiring.
 
 The Make target runs `live_test.py canonical`. Its `walkthrough(fixture, env, candidate)`
 uses the existing private project and runs the helper with the event and prior
-payments IDs. The helper imports the pinned checkout's scenario and verification
-modules and the sibling payments checks. The job consumes the same target and
-exit status. No other task.
+payments IDs. The job consumes the same exit status.
 
 ### Verification
 
@@ -56,6 +53,7 @@ exit status. No other task.
 
 ```python
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -114,6 +112,37 @@ class CanonicalTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             resolved(history)
 
+        history[0]["when"] = "2026-12-25T00:00:01-05:00"
+        with self.assertRaises(RuntimeError):
+            resolved(history)
+        with self.assertRaises(ValueError):
+            resolved([dict(row, when="?") for row in history])
+        with self.assertRaises(RuntimeError):
+            checked_rows(dict(good, data=[dict(item, depth=True)]))
+
+    def test_privacy(self):
+        for label in ("payments", "links"):
+            response = subprocess.CompletedProcess([], 1, b"private", label.encode()+b"\nsecret")
+            with patch("subprocess.run", return_value=response):
+                with self.assertRaisesRegex(RuntimeError, "^" + label + "$"):
+                    live.run("uv", probe=True)
+                with self.assertRaisesRegex(RuntimeError, "^candidate exited 1$"):
+                    live.run(Path("private\nname"), "--version")
+
+    def test_stop(self):
+        with tempfile.TemporaryDirectory() as folder:
+            binary = Path(folder) / "bzr"
+            binary.touch()
+            answers = [DIGEST, "", "", "verify: 722 checks, 0 divergences, 0 unverifiable\nwrong"]
+            with patch("live_test.run", side_effect=answers) as commands:
+                with self.assertRaisesRegex(RuntimeError, "marker"):
+                    live.walkthrough(Path(folder), {"BZ_PORT": "1234"},
+                                     (binary, "", live.digest(binary)))
+                calls = [c.args for c in commands.call_args_list]
+                self.assertEqual(len(calls), 4)
+                self.assertIn("replay", calls[2])
+                self.assertIn("--acceptance", calls[3])
+
     def test_package(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bzr"
@@ -151,9 +180,24 @@ if __name__ == "__main__":
         binary = install_candidate(root)
 ```
 
-Insert before `live` and keep the fixture's existing start and cleanup guards.
+Give `run` a final `probe=False` keyword and replace the return-code check.
+Accept only a known marker from the private helper.
 
 ```python
+    if result.returncode:
+        if probe:
+            for line in reversed(result.stderr.splitlines()):
+                if line in PROBES:
+                    raise RuntimeError(line.decode())
+        name = "candidate" if isinstance(args[0], Path) else args[0]
+        raise RuntimeError(f"{name} exited {result.returncode}")
+```
+
+Insert before `live`.
+
+```python
+PROBES = {b"intake", b"assignment", b"history", b"payments", b"links", b"tracker",
+          b"moves", b"journal", *(f"open grant {i}".encode() for i in range(1, 7))}
 STOPS = {
     "intake-closed": 722,
     "active-triage-closed": 998,
@@ -181,7 +225,7 @@ def walkthrough(fixture, env, candidate):
     def python(*parts):
         require(digest(binary) == checksum, "candidate changed")
         result = run("uv", "run", "--locked", "--python", "3.13", "python", "-B",
-                     *parts, cwd=fixture, env=env)
+                     *parts, cwd=fixture, env=env, probe=parts[0] == helper)
         require(digest(binary) == checksum, "candidate changed")
         return result
 
@@ -197,7 +241,7 @@ def walkthrough(fixture, env, candidate):
         through = [*args, "--through", event]
         with stage(event + " replay"):
             python("-m", "bzr_live.replay", "resume" if completed else "replay", *through)
-        with stage(event + " verification"):
+        with stage(event + " strict acceptance"):
             output = python("-m", "bzr_live.replay", "verify", "--acceptance", *through)
             accepted(output, event, scenario_hash)
         checks = ("intake search", "triage assignment and history",
@@ -243,6 +287,7 @@ Replace the scenario and exercise block, final success print and exit respective
    The pinned fixture owns the scenario fold and journal validation.
 
 ```python
+from datetime import datetime
 import json
 import os
 import subprocess
@@ -260,6 +305,8 @@ def checked_rows(reply):
     for row in rows:
         number = row["id"]
         require(type(number) is int and number not in by_id, "invalid or duplicate ID")
+        if "depth" in row:
+            require(type(row["depth"]) is int, "invalid depth")
         by_id[number] = row
     return by_id
 
@@ -277,7 +324,9 @@ def resolved(history):
                    if (row["field"], row["new_value"]) == (field, value)]
         require(len(matches) == 1, "missing or repeated history")
         require(isinstance(matches[0], str) and matches[0], "missing time")
-        return matches[0]
+        instant = datetime.fromisoformat(matches[0].replace("Z", "+00:00"))
+        require(instant.tzinfo is not None, "time zone missing")
+        return instant
 
     require(time("flagtypes.name", "signoff+") <= time("resolution", "FIXED"),
             "reversed sign-off")
@@ -289,6 +338,7 @@ def grants(scenario, trackers, read, base, binary):
         alias = event.name.removeprefix("grant-signoff-")
         if alias not in trackers or event.name == alias:
             continue
+        print(f"open grant {len(seen)+1}", file=sys.stderr)
         subprocess.run([sys.executable, "-m", "bzr_live.replay", "resume", "scenarios/canonical",
                         "--base-url", base, "--state-root", "state", "--bzr", binary,
                         "--through", event.name], capture_output=True, check=True)
@@ -315,6 +365,7 @@ def main():
         print(scenario.digest)
         return
     require(scenario.digest == sys.argv[2], "scenario changed")
+    print("journal", file=sys.stderr)
     with JournalStore(Path("state/journal/canonical")) as store:
         ids = canonical.resolve(scenario, store, event)
     binary = Path(os.environ["BZR_LIVE_BZR"])
@@ -332,24 +383,29 @@ def main():
         return json.loads(result.stdout)
 
     if event == "intake-closed":
+        print("intake", file=sys.stderr)
         rows = checked_rows(read("search", "shows the list price"))
         require(set(rows) == {ids[canonical.REPORT]}, "wrong report")
         require(rows[ids[canonical.REPORT]]["status"] == "CONFIRMED", "wrong status")
     elif event == "active-triage-closed":
+        print("assignment", file=sys.stderr)
         number = ids[canonical.CART]
         bug = read("view", str(number))["data"]
         fields = {"assigned_to": "priya-raman@harborline.test", "status": "IN_PROGRESS",
                   "target_milestone": "store-m-4-0"}
         require(bug["id"] == number and fields.items() <= bug.items(), "wrong assignment")
+        print("history", file=sys.stderr)
         changes = {(r["field"], r["new_value"]) for r in read("history", str(number))["data"]}
         require(fields.items() <= changes and ("keywords", "data-loss") in changes, "triage")
     else:
         trackers = {a: ids[a] for a in canonical.TRACKERS}
+        print("payments", file=sys.stderr)
         groups = [{ids[a] for a in aliases} for aliases in canonical.PAYMENTS[event]]
         payments.query(binary, port, key, groups)
         four, next_release = groups
         if event == payments.ANALYSIS:
             require(len(four) == 37 and not next_release, "wrong payments baseline")
+            print("links", file=sys.stderr)
             bugs = fold(split_at(scenario, event)[0]).bugs
             hops = reachable(link_edges(bugs), canonical.STOREFRONT)
             expected = {ids[a]: d for a, d in hops.items() if d <= 3}
@@ -360,10 +416,12 @@ def main():
             grants(scenario, trackers, read, base, binary)
             print("checked", *sorted(four))
             return
+        print("moves", file=sys.stderr)
         prior = set(map(int, sys.argv[3].split()))
         require(prior == {ids[a] for a in canonical.PAYMENTS[payments.ANALYSIS][0]}, "ID drift")
         payments.check_moves(prior, four, next_release)
         require(len(ids) == 301 and len(trackers) == 6, "incomplete journal")
+        print("tracker", file=sys.stderr)
         for number in trackers.values():
             bug = read("view", str(number))["data"]
             require((bug["id"], bug["status"], bug["resolution"]) == (number, "RESOLVED", "FIXED"),
