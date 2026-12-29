@@ -97,6 +97,13 @@ make functional-test
 If Podman and Docker are genuinely unavailable, state that in the pull-request body and name the
 functional tier you could not run. Do not describe an omitted check as passing.
 
+Use [live smoke](tests/functional/README.md#live-smoke-with-bzr-live) to
+exercise this checkout against a pinned multi-actor fixture. `make live-test`
+supplements the mandatory Bugzilla 5.0, 5.2 and 5.3 tests. Before filing a
+defect, obtain operator approval and link the corresponding bzr-live finding
+in the report. For each confirmed CLI defect, add a focused CLI regression
+test and retain the realistic trigger where useful.
+
 Documentation-only changes should also confirm that every added relative link resolves and every
 documented command still exists in the repository.
 

@@ -228,6 +228,7 @@ ci-shell-tools:
 	printf '%s\n' "$$dir" >> "$$GITHUB_PATH"
 
 check-shell: ## Lint shell scripts and run script self-tests
+	python3 -B tests/live/test_runner.py
 	no_proxy=127.0.0.1 python3 tests/functional/redhat-shape-proxy.py --self-test
 	bash tools/ci-timing-history-tests.sh
 	bash tools/compare-sha256-tests.sh
@@ -288,6 +289,10 @@ audit-mutant-skips: ## Print every `mutants::skip` site with surrounding context
 	fi
 
 ## Functional Tests
+
+.PHONY: live-test
+live-test: ## Test this checkout against pinned bzr-live
+	python3 -B tests/live/live_test.py
 
 functional-build: ## Build the Bugzilla container image
 	tests/functional/setup-bugzilla.sh build
