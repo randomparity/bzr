@@ -16,9 +16,10 @@ DIGEST = "c" * 64
 
 class CanonicalTest(unittest.TestCase):
     def setUp(self):
+        self.output = []
         for stream in (redirect_stdout, redirect_stderr):
             capture = stream(io.StringIO())
-            capture.__enter__()
+            self.output.append(capture.__enter__())
             self.addCleanup(capture.__exit__, None, None, None)
 
     def test_selected_candidate_error(self):
@@ -112,6 +113,9 @@ class CanonicalTest(unittest.TestCase):
             with patch("subprocess.run", return_value=response):
                 with self.assertRaisesRegex(RuntimeError, "^" + label + "$"):
                     live.run("uv", probe=True)
+        for stream in self.output:
+            self.assertNotIn("private", stream.getvalue())
+            self.assertNotIn("secret", stream.getvalue())
 
     def test_failure_labels(self):
         for reason in ("wrong report", "wrong status", "wrong walk", "missing sign-off"):
