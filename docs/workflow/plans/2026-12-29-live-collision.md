@@ -18,6 +18,7 @@ Under `tests/live/` add `collision.py` and `test_collision.py` for criteria 1–
 Extend `focused.py`, `release_checks.py` and `live_test.py` at their existing
 entry points for criterion 3. Explain selection in `tests/functional/README.md`.
 Keep the owners of setup and candidate identity unchanged.
+Register the new test beside the other live suites in Makefile check-shell.
 
 ## Task 1. Check both refusals and restore active triage
 
@@ -34,7 +35,8 @@ rollback callback. Return normally only after checking both targets again.
   Green with `uv run --no-project --python 3.11 python -B tests/live/test_collision.py`.
 - Mode: focused-test. Include selection, entry, cleanup and combined failure
   controls in the same file. Expect rejection of the new selection before
-  wiring, and a failed restore assertion if rollback is omitted. Green with
+  wiring, and a failed restore assertion if rollback is omitted. Check both diagnostics through live.run with private stderr noise.
+  Green with
   `uv run --no-project --python 3.11 python -B tests/live/test_collision.py`.
 - Mode: task-test-not-applicable. Human preparation notes have no executable
   consumer. Follow their steps for live validation.
@@ -55,7 +57,7 @@ rollback callback. Return normally only after checking both targets again.
 5. In `release_checks.py` preserve triage reads, then invoke scripts/checkpoint
    save with explicit sibling store and runner state. Exercise the same probe
    with restore from those paths. Require a distinct success marker in
-   `live_test.py` before resume. Publish only fixed assertion labels.
+   `live_test.py` before resume. Preserve a fixed combined label on double failure.
 6. Update the guide, repeat the focused command twice and inject wrong comment
    attribution and an actual peer write. Require refusal and baseline recovery.
    Verify `BZR_LIVE_BZR="$PWD/target/debug/bzr" make live-canonical` after

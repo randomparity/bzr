@@ -21,6 +21,9 @@ A failed probe or rollback fails the run. Focused results cannot qualify a candi
 
 ## Considered & rejected
 
-- **Keep functional coverage alone.** judgment: misses the triaged case.
-- **Edit the field back.** judgment: leaves misleading history and a comment.
+- **Keep functional coverage alone.** verified: at 90032520,
+  `tests/functional/phases/09b-bug-collision.sh:119–143` creates its own bug.
+- **Edit the field back.** verified: #1523 requires restoration. An inverse
+  update cannot meet the baseline history and comment checks in Success 3 of
+  the [spec](../workflow/specs/2026-12-29-live-collision-design.md).
 - **Replay a second project.** judgment: extra provisioning for one short check.
