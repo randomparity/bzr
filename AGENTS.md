@@ -24,6 +24,7 @@ cargo clippy -- -D warnings # Lint (warnings are errors)
 make lint                   # Format, clippy, and guardrail checks in one step
 make setup                  # Full dev environment setup
 make functional-test-all   # Run functional tests on real Bugzilla containers
+make live-test             # Exercise a locked checkout build against pinned bzr-live
 cargo install --path .      # Install locally
 ```
 
@@ -237,7 +238,7 @@ output.
   full rationale.
 - **Functional tests are mandatory, not optional.** The harness under
   `tests/functional/` runs the real `bzr` binary against real Bugzilla
-  containers (Docker or podman, auto-detected) and is the **only** tier
+  containers (Docker or podman, auto-detected) and is the mandatory tier
   that catches REST response-shape and server-behavior mismatches that
   `wiremock` fixtures cannot — fixtures only prove "given this shape, we
   parse it right", never that the shape matches a live server. The following requirements apply,
@@ -271,6 +272,11 @@ output.
     body and state which tier you could not run — never silently skip it. CI
     does not gate these on PRs (they need containers; a scheduled workflow
     runs them daily), so the discipline is on the author, not the pipeline.
+- `make live-test` supplements the mandatory Bugzilla 5.0, 5.2 and 5.3 matrix.
+  Follow [the live smoke guide](tests/functional/README.md#live-smoke-with-bzr-live).
+  Obtain operator approval before filing a defect and link the bzr-live finding.
+  Add a focused CLI regression test for each confirmed defect and keep the
+  realistic trigger where useful.
 - Clippy pedantic is enabled with strict rules (see `[lints.clippy]` in
   Cargo.toml). `unwrap_used` is denied, `expect_used` and `allow_attributes`
   are warned.

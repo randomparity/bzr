@@ -42,6 +42,41 @@ even when `BZR_FUNC_KEEP` is inherited. The matrix keeps the inner suite’s
 container for its own first checked teardown; inner file cleanup and single-version
 KEEP and warning-only cleanup behavior are unchanged.
 
+## Live smoke with bzr-live
+
+Run `make live-test` from the bzr checkout on Linux or macOS. This adds a
+multi-actor replay to the mandatory Bugzilla 5.0, 5.2 and 5.3 matrix. Keep
+running the functional tests above.
+
+Use the normal [build prerequisites](../../CONTRIBUTING.md#development-setup),
+Python 3, Git, Make, Bash 3.2+, curl, OpenSSL and uv with access to Python
+3.11. Start local Docker Engine or Docker Desktop with a Unix socket. Check
+that `docker compose up --help` lists both `--wait` and `--wait-timeout`.
+Allow network access for GitHub, Cargo, uv and image builds. Leave
+`BZR_LIVE_BZR` unset. Each invocation builds a locked release from the working
+tree, including uncommitted changes, in a new temporary directory.
+
+The runner fetches [bzr-live](https://github.com/randomparity/bzr-live) at
+the full commit in [PIN](../live/live_test.py). It uses a fresh Compose
+project, temporary profile and loopback port. Smoke verifies the scenario
+before and after a checkpoint restore. Search policy checks the same database.
+The runner checks the executable and both results, then asks the fixture to
+remove the project, including its volumes. Cancellation waits for the current
+command before cleanup.
+
+To reproduce, use a separate checkout of the printed bzr revision with the
+same local edits and run `make live-test` again. Compare both revisions, the
+binary version and SHA-256, scenario digest and boundary. Check the first
+`FAILED` stage and timings. A port collision during startup fails that run.
+A retry selects a fresh port. After interrupted or failed cleanup, inspect
+only the reported project with `docker compose ls --all` before removing
+leftovers. Keep fixture files, actor keys and raw output private.
+
+To update the pin, review the upstream changes including the project name,
+port mapping, cleanup, scenario loader and output markers. Replace `PIN` with
+the reviewed full commit. Check `python3 -B tests/live/test_runner.py` and
+`make live-test` before proposing the update.
+
 ## Manual Steps
 
 ```bash
