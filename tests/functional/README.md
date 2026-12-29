@@ -98,6 +98,47 @@ failed stage. Diagnose project leftovers as for smoke. Reproduce from scratch
 with the same candidate. A restored checkpoint cannot qualify. When changing
 the pin, run both targets and review the four baselines and the alias mappings.
 
+## Focused checks from local checkpoints
+
+**Both checks replace the active database, Bugzilla data volume and entire
+`state/` directory.** Use a dedicated, disposable checkout. Stop other writers
+and keep the stack running. The runner excludes overlapping focused checks.
+A focused result cannot certify a release or replace `make live-canonical`.
+
+Use the [smoke prerequisites](#live-smoke-with-bzr-live). In bzr run
+`cargo build --locked` and export `BZR_LIVE_BZR="$PWD/target/debug/bzr"`,
+or select a trusted build as for the canonical replay. In a new bzr-live
+clone check out the full [PIN](../live/live_test.py) and export
+`FIXTURE=$(pwd -P)`. Run `make init`, set only `BZ_PORT` in the private
+`.env` to a free loopback port and follow that checkout’s `docs/demo-runbook.md`.
+
+- For manual preparation follow **First run** through **Intake**. Set
+  `port=$(sed -n 's/^BZ_PORT=//p' .env)` and pass
+  `--base-url "http://127.0.0.1:$port/"` to provision,
+  replay and strict verification. Save only after acceptance passes.
+- For automatic preparation run
+  `uv run --python 3.11 python -m bzr_live.demo prepare --bzr "$BZR_LIVE_BZR"`
+  instead. This prepares four verified boundaries in one replay.
+
+Keep `state/` and the store `$FIXTURE-checkpoints` private (0700).
+Back in bzr, choose one check or run this repeatability test.
+
+```sh
+(
+  set -e
+  for check in intake-search intake-update intake-search intake-update; do
+    uv run --no-project --python 3.11 python -B tests/live/focused.py \
+      --fixture "$FIXTURE" --checkpoint intake-closed --check "$check" --replace
+  done
+)
+```
+
+Expect the same ID, CONFIRMED status and original milestone each time.
+Update sets the milestone to `store-m-4-0`, reads it back and restores
+even on failure. If cleanup fails or a run is killed, stop writers and use
+the runbook’s recovery instructions before continuing. For a stale bundle
+prepare a fresh checkout. Never upload bundles, profiles or keys.
+
 ## Manual Steps
 
 ```bash
