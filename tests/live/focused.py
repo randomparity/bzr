@@ -12,12 +12,14 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+import collision
 import live_test as live
 from live_test import require, run
 from release_checks import intake
 
 EVENT = "intake-closed"
 SAFE_ASSERTIONS = {
+    *live.COLLISION_FAILURES,
     "cancelled",
     "wrong root",
     "wrong fixture revision",
@@ -55,7 +57,7 @@ def stage(label, *, cancellable=False):
 class Selection(argparse.ArgumentParser):
     def error(self, message):
         super().error(
-            "Select one prepared intake-closed checkpoint and one check. "
+            "Select a prepared checkpoint and its matching check. "
             "Use --replace only to discard both volumes and active state."
         )
 
@@ -63,9 +65,14 @@ class Selection(argparse.ArgumentParser):
 def options(argv):
     parser = Selection(allow_abbrev=False)
     parser.add_argument("--fixture", type=Path, required=True, action="append")
-    parser.add_argument("--checkpoint", choices=[EVENT], required=True, action="append")
     parser.add_argument(
-        "--check", choices=["intake-search", "intake-update"], required=True, action="append"
+        "--checkpoint", choices=[EVENT, collision.EVENT], required=True, action="append"
+    )
+    parser.add_argument(
+        "--check",
+        choices=["intake-search", "intake-update", "collision"],
+        required=True,
+        action="append",
     )
     parser.add_argument(
         "--replace",
@@ -79,6 +86,8 @@ def options(argv):
         if len(values) != 1:
             parser.error(f"select --{name} exactly once")
         setattr(args, name, values[0])
+    if (args.check == "collision") != (args.checkpoint == collision.EVENT):
+        parser.error("wrong checkpoint")
     return args
 
 
@@ -139,8 +148,8 @@ def exercise(check, restore, number):
                 baseline()
 
 
-def prepare(root, fixture, store, candidate, env):
-    """Validate the archived journal before returning the restore operation."""
+def prepare(root, fixture, store, candidate, env, *, event=EVENT):
+    """Validate the archived journal before returning the selected check."""
     from bzr_live import checkpoint, demo
     from bzr_live.provision import KeyStore
     from bzr_live.scenario import JournalStore, load_scenario
@@ -151,22 +160,23 @@ def prepare(root, fixture, store, candidate, env):
     state = fixture / "state"
     scenario = load_scenario(fixture / "scenarios/canonical")
     print(f"scenario_sha256={scenario.digest}")
-    paths = checkpoint.validate_paths("restore", fixture, EVENT, str(store), str(state))
+    paths = checkpoint.validate_paths("restore", fixture, event, str(store), str(state))
     fingerprint = checkpoint.stack_fingerprint(fixture, state)
-    checkpoint.validate_bundle(paths.final, name=EVENT, revision=live.PIN, fingerprint=fingerprint)
+    checkpoint.validate_bundle(paths.final, name=event, revision=live.PIN, fingerprint=fingerprint)
     archived = root / "archive"
     checkpoint.extract_runner_archive(paths.final / "runner-state.tar", archived)
 
     def resolve(directory):
         with JournalStore(directory / "journal/canonical") as journal:
-            return canonical.resolve(scenario, journal, EVENT)
+            return canonical.resolve(scenario, journal, event)
 
     with stage("archived journal"):
         ids = resolve(archived)
     project = demo.compose_project_name(str(fixture))
-    address = "127.0.0.1:" + str(demo.endpoint()[1])
+    port = str(demo.endpoint()[1])
+    address = "127.0.0.1:" + port
 
-    restore_args = [Path(sys.executable), "-B", "-m", "bzr_live.demo", "restore", EVENT]
+    restore_args = [Path(sys.executable), "-B", "-m", "bzr_live.demo", "restore", event]
     compose = ["docker", "compose", "--project-name", project, "--file", "compose.yaml"]
     server = ["--server-url", f"http://{address}/"]
     actor = ["--server-api-key-env", "ROSA_KEY", "--server-email", ROSA]
@@ -177,10 +187,13 @@ def prepare(root, fixture, store, candidate, env):
             python_env = dict(env, PYTHONPATH=str(fixture / "src"))
             run(*restore_args, "--replace", cwd=fixture, env=python_env)
         with stage("project port"):
-            port = run(*compose, "port", "bugzilla", "80", cwd=fixture, env=env)
-            require(port == address, "wrong project")
+            published = run(*compose, "port", "bugzilla", "80", cwd=fixture, env=env)
+            require(published == address, "wrong project")
         with stage("restored journal"):
             require(resolve(state) == ids, "wrong journal")
+
+    def intake_restore():
+        restore()
         with stage("actor"):
             key = KeyStore(state).actor_key("rosa-marin")
             require(key, "missing actor")
@@ -194,7 +207,15 @@ def prepare(root, fixture, store, candidate, env):
 
         return read
 
-    return restore, ids[canonical.REPORT]
+    def check(name):
+        if event == collision.EVENT:
+            with stage("collision", cancellable=True):
+                restore()
+                collision.exercise(candidate, fixture, dict(env, BZ_PORT=port), ids, restore)
+        else:
+            exercise(name, intake_restore, ids[canonical.REPORT])
+
+    return check
 
 
 def main(argv):
@@ -212,8 +233,8 @@ def main(argv):
                 store = check_checkout(args.fixture, env)
             sys.path.insert(0, str(args.fixture / "src"))
             with stage("bundle and archived canonical journal"):
-                restore, number = prepare(root, args.fixture, store, candidate, env)
-            exercise(args.check, restore, number)
+                check = prepare(root, args.fixture, store, candidate, env, event=args.checkpoint)
+            check(args.check)
             require(not live.CANCELLED, "cancelled")
     except (Exception, KeyboardInterrupt) as error:
         print(

@@ -211,7 +211,18 @@ def check_project(fixture, env):
     return project
 
 
+COLLISION_FAILURES = {
+    "collision rollback",
+    *(
+        f"collision {step}{suffix}"
+        for step in ("edit", "single", "batch")
+        for suffix in ("", " and rollback")
+    ),
+}
 PROBES = {
+    *(reason.encode() for reason in COLLISION_FAILURES),
+    b"collision checkpoint",
+    b"collision baseline",
     b"intake",
     b"wrong report",
     b"wrong status",
@@ -304,6 +315,9 @@ def walkthrough(fixture, env, candidate):
                 )
                 before = result[8:]
                 print("payments 37/0, six open sign-offs", flush=True)
+            elif event == "active-triage-closed":
+                require(result == "checked collision", "missing collision check")
+                print("collision passed and restored", flush=True)
             else:
                 require(result == "checked", "missing checks")
             if event == "post-release-cleanup-closed":
