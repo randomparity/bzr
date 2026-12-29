@@ -48,6 +48,7 @@ class LiveCI(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def invoke(self, mode, code=0):
+        (self.root / "summary").write_text("")
         result = subprocess.run(
             [sys.executable, "-B", self.script, mode],
             cwd=self.root,
@@ -107,7 +108,6 @@ class LiveCI(unittest.TestCase):
         self.env["GITHUB_SHA"] = head
         for event in ("schedule", "workflow_dispatch"):
             self.env["GITHUB_EVENT_NAME"] = event
-            (self.root / "summary").write_text("")
             self.select("true")
 
     def test_move_and_unknown(self):
@@ -146,7 +146,6 @@ class LiveCI(unittest.TestCase):
             ("live-test passed", 1, "FAILED evidence"),
             ("live-test passed", 0, "PASSED"),
         ):
-            (self.root / "summary").write_text("")
             make.write_text(
                 f"#!/usr/bin/env python3\nprint({pair!r})\nprint({output!r})\n"
                 f"raise SystemExit({code})\n"
