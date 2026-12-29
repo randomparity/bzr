@@ -61,9 +61,24 @@ def build(root):
     require(re.fullmatch("[0-9a-f]{40}", sha), "invalid checkout revision")
     print(f"bzr={sha} bzr-live={PIN}", flush=True)
     require("BZR_LIVE_BZR" not in os.environ, "unset BZR_LIVE_BZR to test this checkout")
+    # Cargo can place release builds under a configured target triple. A private
+    # install root keeps the selected executable independent of that layout.
+    install = root / "candidate"
     target = root / "target"
-    run("cargo", "build", "--release", "--locked", "--bin", "bzr", "--target-dir", target)
-    binary = target / "release/bzr"
+    run(
+        "cargo",
+        "install",
+        "--path",
+        ".",
+        "--locked",
+        "--bin",
+        "bzr",
+        "--root",
+        install,
+        "--target-dir",
+        target,
+    )
+    binary = install / "bin/bzr"
     checksum = digest(binary)
     version = run(binary, "--version")
     short = run("git", "rev-parse", "--short=8", "HEAD")

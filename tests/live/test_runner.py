@@ -29,8 +29,13 @@ class RunnerTest(unittest.TestCase):
 
     def cargo(self, args):
         self.assertIn("--locked", args)
-        self.assertIn("--release", args)
-        self.binary = args[args.index("--target-dir") + 1] / "release/bzr"
+        self.assertNotIn("--debug", args)
+        target = args[args.index("--target-dir") + 1]
+        if "--root" in args:
+            self.assertEqual(args[args.index("--path") + 1], ".")
+            self.binary = args[args.index("--root") + 1] / "bin/bzr"
+        else:
+            self.binary = target / "native-triple/release/bzr"
         self.assertTrue(self.binary.is_absolute())
         self.assertFalse(self.binary.exists())
         self.binary.parent.mkdir(parents=True)
