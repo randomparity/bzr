@@ -4,10 +4,9 @@ Gate the tag workflow for #1520. A read-only Ubuntu job feeds the extracted
 binary to the Python canonical runner. Release compares SHA-256 in its upload
 step. Use GitHub Actions, Python's standard library and the Bash/awk guard.
 
-Expected implementation size: 315–375 changed lines (M) — 85–100 helper, 115–135 offline cases, 85–100 workflow and guards, 30–40 guide
+Expected implementation size: 335–400 changed lines (M) — 95–110 helper, 120–140 offline cases, 90–110 workflow and guards, 30–40 guide
 
-The first estimate omitted streaming the long replay and matching its executable
-identity, plus negative cases for cancellation and incorrect output.
+Includes streamed identity, alias rejection and disconnected-output controls.
 
 ## Global Constraints
 
@@ -82,7 +81,7 @@ class PackageTest(unittest.TestCase):
         self.data += b"/lib64/ld-linux-x86-64.so.2\0"
         self.archive = self.root / "bzr-v1.0.0-x86_64-unknown-linux-gnu.tar.gz"
 
-    def pack(self, count=1, kind=tarfile.REGTYPE):
+    def pack(self, count=1, kind=tarfile.REGTYPE, alias=False):
         with tarfile.open(self.archive, "w:gz") as package:
             for _ in range(count):
                 info = tarfile.TarInfo(self.archive.name[:-7] + "/bzr")
@@ -90,6 +89,10 @@ class PackageTest(unittest.TestCase):
                 info.mode = 0o755
                 info.type = kind
                 package.addfile(info, io.BytesIO(self.data))
+            if alias:
+                second = tarfile.TarInfo("./" + self.archive.name[:-7] + "/bzr")
+                second.size = 5
+                package.addfile(second, io.BytesIO(b"other"))
 
     def test_member(self):
         for count, kind in (
@@ -100,6 +103,9 @@ class PackageTest(unittest.TestCase):
             self.pack(count, kind)
             with self.assertRaises(RuntimeError):
                 packaged.extract(self.archive, self.root / "bzr")
+        self.pack(alias=True)
+        with self.assertRaises(RuntimeError):
+            packaged.extract(self.archive, self.root / "bzr")
         self.data = b"wrong target"
         self.pack()
         with self.assertRaises(RuntimeError):
@@ -176,9 +182,7 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-2. Add the following to the inert test fixture between preflight and release,
-   replacing the complete fake release job. Run the module and
-   negative cases after the helper functions and before the existing positives.
+2. Replace the fake release job and add negatives before existing positives.
 
 ```yaml
   build:
@@ -187,13 +191,19 @@ if __name__ == "__main__":
       - run: echo fake-build
   packaged-live:
     needs: build
+    outputs:
+      sha256: ${{ steps.replay.outputs.sha256 }}
     steps:
-      - run: python3 -B tests/live/packaged.py replay
+      - id: replay
+        run: |
+          python3 -B tests/live/packaged.py replay
   release:
     needs: packaged-live
     runs-on: ubuntu-latest
     steps:
       - name: Fake release
+        env:
+          TESTED_SHA256: ${{ needs.packaged-live.outputs.sha256 }}
         run: |
           set -euo pipefail
           python3 -B tests/live/packaged.py check
@@ -213,6 +223,10 @@ expect_rejected "conditional replay" "$dir" "unconditional"
 dir=$(new_fixture ignored)
 insert_after "$dir/release.yml" "  packaged-live:" "    continue-on-error: true"
 expect_rejected "ignored replay" "$dir" "sets continue-on-error"
+dir=$(new_fixture disconnected)
+replace_line "$dir/release.yml" '          TESTED_SHA256: ${{ needs.packaged-live.outputs.sha256 }}' \
+  "          TESTED_SHA256: missing"
+expect_rejected "disconnected digest" "$dir" "missing replay digest binding"
 dir=$(new_fixture late)
 replace_line "$dir/release.yml" "          python3 -B tests/live/packaged.py check" \
   "          echo before"
@@ -222,9 +236,7 @@ expect_rejected "late digest check" "$dir" "check staged digest before upload"
 python3 -B "$SCRIPT_DIR/../tests/live/test_packaged.py"
 ```
 
-3. Add the helper. Match the streamed executable identity and final marker.
-   Run the module tests. Mutation check the digest comparison
-   and restore it.
+3. Add the helper. Run the module tests and mutation check the digest comparison.
 
 ```python
 """Bind package verification to the release job's staged archive."""
@@ -247,7 +259,15 @@ def require(condition, reason):
 def extract(archive, binary):
     """Copy the one executable by content, ignoring archive-controlled paths."""
     with tarfile.open(archive, "r:gz") as package:
-        members = [item for item in package if item.name == archive.name[:-7] + "/bzr"]
+        root = archive.name.removesuffix(".tar.gz")
+        members = []
+        for entry in package:
+            path = Path(entry.name)
+            require(str(path) == entry.name and ".." not in path.parts, "ambiguous member")
+            require(path.parts[:1] == (root,), "wrong archive root")
+            require(entry.isfile() or entry.isdir(), "unexpected link or special file")
+            if entry.name == f"{root}/bzr":
+                members.append(entry)
         require(len(members) == 1, "expected one tagged bzr executable")
         item = members[0]
         require(item.isfile() and item.mode & 0o111, "expected regular executable")
@@ -367,6 +387,8 @@ if __name__ == "__main__":
   job == "packaged-live" || job == "release" {
     if (/^ +(- )?if:/) print job " must be unconditional"
     if (/^ +(- run: )?python3 -B tests\/live\/packaged\.py replay( |$)/) replay[job]++
+    if (job == "packaged-live" && $0 == "      sha256: ${{ steps.replay.outputs.sha256 }}") output++
+    if ($0 == "          TESTED_SHA256: ${{ needs.packaged-live.outputs.sha256 }}") bound = step
     if (/^      - /) step++
     if (/^          python3 -B tests\/live\/packaged\.py check$/) {
       check[job]++
@@ -374,6 +396,7 @@ if __name__ == "__main__":
     }
     if (job == "release" && /^          gh release create /) {
       uploads++
+      if (output != 1 || bound != step) print "missing replay digest binding"
       if (check[job] != 1 || checked_step != step)
         print "check staged digest before upload"
     }
