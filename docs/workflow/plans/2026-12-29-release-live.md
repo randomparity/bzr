@@ -1,0 +1,340 @@
+# Verify the tagged archive before publication
+
+Gate the tag workflow for #1520. A read-only Ubuntu job feeds the extracted
+binary to the Python canonical runner. Release compares SHA-256 in its upload
+step. Use GitHub Actions, Python's standard library and the Bash/awk guard.
+
+Expected implementation size: 220–315 changed lines (M) — 65–90 helper, 75–105 offline cases, 60–90 workflow and guards, 20–30 guide
+
+## Global Constraints
+
+Keep the seven release targets, stable release compiler, vendored Linux bottle
+keyring, tag/version check, attestations, installer smoke, release-note checks,
+functional matrix and ADR 0140 publisher policy. Use the existing Ubuntu, Docker,
+Python, uv and pinned action setup. Keep the pinned fixture and private state
+lifecycle of the canonical runner. No remote tag or publication in rehearsal.
+
+## File map
+
+Extend `.github/workflows/release.yml` and `tools/check-release-workflow-gates.sh`
+with the job and dependency. Add `tests/live/packaged.py` for selection and
+digest binding, leaving `tests/live/live_test.py` in charge of the replay.
+Add `tests/live/test_packaged.py` and run it with the graph negatives in
+`tools/check-release-workflow-gates-tests.sh`. Update `RELEASING.md`. No migration.
+
+## Task 1. Bind the replay to the upload
+
+### Interfaces
+
+`python3 -B tests/live/packaged.py replay` reads the named tarball in
+`artifacts/`, takes the tag and commit from Actions and emits `sha256` to
+`GITHUB_OUTPUT`. The same script's `check` takes `TESTED_SHA256` from the
+upstream output and checks the staged archive before release creation.
+
+### Verification
+
+- Mode: focused-test. `python3 -B tests/live/test_packaged.py` initially lacks
+  the module. Expect OK for extraction, identity, missing or failed verification,
+  bad outputs and rerun mismatch. Remove the final digest comparison to see red.
+- Mode: focused-test. `bash tools/check-release-workflow-gates-tests.sh` must
+  initially accept a broken chain and fail its negative. Expect OK for the
+  graph, both tags and publisher ordering after wiring the gate.
+- Mode: focused-test. The rehearsal in step 5 initially lacks the entry point.
+  Expect all four boundaries, the canonical marker and matching digest.
+- Mode: task-test-not-applicable. The operator recovery prose has no parser.
+  Follow the nonpublishing instructions and review them against the graph.
+
+### Steps
+
+1. Write the offline module tests, then run the first focused command.
+
+```python
+import io
+import os
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import packaged
+
+
+class PackageTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.output = self.root / "output"
+        self.sha = "a" * 40
+        env = patch.dict(os.environ, GITHUB_SHA=self.sha, GITHUB_OUTPUT=str(self.output))
+        env.start()
+        self.addCleanup(env.stop)
+        self.data = b"\x7fELF\x02\x01" + bytes(12) + b"\x3e\0"
+        self.data += b"/lib64/ld-linux-x86-64.so.2\0"
+        self.archive = self.root / "bzr-v1.0.0-x86_64-unknown-linux-gnu.tar.gz"
+
+    def pack(self, count=1, kind=tarfile.REGTYPE):
+        with tarfile.open(self.archive, "w:gz") as package:
+            for _ in range(count):
+                info = tarfile.TarInfo(self.archive.name[:-7] + "/bzr")
+                info.size = len(self.data)
+                info.mode = 0o755
+                info.type = kind
+                package.addfile(info, io.BytesIO(self.data))
+
+    def test_member(self):
+        for count, kind in ((0, tarfile.REGTYPE), (2, tarfile.REGTYPE), (1, tarfile.SYMTYPE)):
+            self.pack(count, kind)
+            with self.assertRaises(RuntimeError):
+                packaged.extract(self.archive, self.root / "bzr")
+        self.data = b"wrong target"
+        self.pack()
+        with self.assertRaises(RuntimeError):
+            packaged.extract(self.archive, self.root / "bzr")
+
+    def test_replay(self):
+        def runner(command, *, env, **kwargs):
+            self.assertEqual(command, ["make", "live-canonical"])
+            binary = Path(env["BZR_LIVE_BZR"])
+            self.assertTrue(binary.is_absolute() and os.access(binary, os.X_OK))
+            self.assertEqual(binary.read_bytes(), self.data)
+            return subprocess.CompletedProcess(command, code, result)
+
+        for tag in ("v1.0.0", "v1.0.0-rc1"):
+            self.archive = self.root / f"bzr-{tag}-x86_64-unknown-linux-gnu.tar.gz"
+            os.environ["GITHUB_REF_NAME"] = tag
+            self.pack()
+            with patch("subprocess.run", side_effect=runner), patch(
+                "subprocess.check_output", return_value=self.sha
+            ):
+                with patch.dict(os.environ, GITHUB_SHA="b" * 40), self.assertRaises(RuntimeError):
+                    packaged.gate("replay", self.root)
+                for code, result in (
+                    (0, ""),
+                    (0, "live-test passed"),
+                    (1, "live-canonical passed"),
+                ):
+                    with self.assertRaises(RuntimeError):
+                        packaged.gate("replay", self.root)
+                    self.assertFalse(self.output.exists())
+                code, result = 0, "live-canonical passed\n"
+                packaged.gate("replay", self.root)
+            digest = self.output.read_text().strip().removeprefix("sha256=")
+            self.output.unlink()
+            for wrong in ("", "bad", "a" * 64):
+                with patch.dict(os.environ, TESTED_SHA256=wrong), self.assertRaises(RuntimeError):
+                    packaged.gate("check", self.root)
+            with patch.dict(os.environ, TESTED_SHA256=digest):
+                packaged.gate("check", self.root)
+                self.archive.write_bytes(b"replacement")
+                with self.assertRaises(RuntimeError):
+                    packaged.gate("check", self.root)
+```
+
+2. Add the following to the inert test fixture between preflight and release,
+   replacing the release header and its old dependency. Change the fake release
+   step to include the same digest comparison as step 4. Run the module and
+   negative cases after the helper functions and before the existing positives.
+
+```yaml
+  build:
+    needs: preflight
+    steps:
+      - run: echo fake-build
+  packaged-live:
+    needs: build
+    steps:
+      - run: python3 -B tests/live/packaged.py replay
+  release:
+    needs: packaged-live
+```
+
+```bash
+dir=$(new_fixture detached)
+replace_line "$dir/release.yml" "    needs: packaged-live" "    needs: build"
+expect_rejected "detached replay" "$dir" "release must wait for packaged-live"
+dir=$(new_fixture detached-build)
+replace_line "$dir/release.yml" "    needs: build" "    needs: preflight"
+expect_rejected "missing build" "$dir" "packaged-live must wait for build"
+dir=$(new_fixture allow-skip)
+insert_after "$dir/release.yml" "  packaged-live:" "    if: false"
+expect_rejected "conditional replay" "$dir" "unconditional"
+dir=$(new_fixture ignored)
+insert_after "$dir/release.yml" "  packaged-live:" "    continue-on-error: true"
+expect_rejected "ignored replay" "$dir" "sets continue-on-error"
+python3 -B "$SCRIPT_DIR/../tests/live/test_packaged.py"
+```
+
+3. Add the helper. Run the module tests. Mutation check the digest comparison
+   and restore it.
+
+```python
+"""Bind package verification to the release job's staged archive."""
+
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+
+def require(condition, reason):
+    if not condition:
+        raise RuntimeError(reason)
+
+
+def extract(archive, binary):
+    """Copy the one executable by content, ignoring archive-controlled paths."""
+    with tarfile.open(archive, "r:gz") as package:
+        members = [item for item in package if item.name == archive.name[:-7] + "/bzr"]
+        require(len(members) == 1, "expected one tagged bzr executable")
+        item = members[0]
+        require(item.isfile() and item.mode & 0o111, "expected regular executable")
+        source = package.extractfile(item)
+        if source is None:
+            raise RuntimeError("missing binary data")
+        with source:
+            data = source.read()
+    require(data.startswith(b"\x7fELF\x02\x01") and data[18:20] == b"\x3e\0", "wrong ELF target")
+    require(b"/lib64/ld-linux-x86-64.so.2\0" in data, "expected GNU loader")
+    binary.write_bytes(data)
+    binary.chmod(0o700)
+
+
+def replay(archive):
+    with tempfile.TemporaryDirectory() as temp:
+        binary = Path(temp).resolve() / "bzr"
+        extract(archive, binary)
+        result = subprocess.run(
+            ["make", "live-canonical"],
+            env={**os.environ, "BZR_LIVE_BZR": str(binary)},
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        print(result.stdout, end="")
+        require(result.returncode == 0, "canonical replay failed")
+        require(result.stdout.splitlines()[-1:] == ["live-canonical passed"], "missing replay")
+
+
+def gate(mode, directory):
+    tag = os.environ["GITHUB_REF_NAME"]
+    require(re.fullmatch(r"v[\w.+-]+", tag), "invalid tag")
+    archive = directory / f"bzr-{tag}-x86_64-unknown-linux-gnu.tar.gz"
+    require(archive.is_file() and not archive.is_symlink(), "missing tagged archive")
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    print(f"{archive.name} sha256={digest}", flush=True)
+    if mode == "check":
+        require(digest == os.environ.get("TESTED_SHA256"), "untested release archive")
+        return
+    require(mode == "replay", "expected replay or check")
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    require(head == os.environ["GITHUB_SHA"], "wrong tag checkout")
+    replay(archive)
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+        print(f"sha256={digest}", file=output)
+
+
+if __name__ == "__main__":
+    try:
+        gate(sys.argv[1], Path("artifacts"))
+    except (RuntimeError, OSError, tarfile.TarError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Release gate failed ({error}). Check the build and rerun verification.")
+```
+
+4. Add the job before release. Replace release's `needs: build` with
+   `needs: packaged-live`. In Create GitHub Release add the env value
+   `TESTED_SHA256: ${{ needs.packaged-live.outputs.sha256 }}`. Start that
+   step's script with `set -euo pipefail` and
+   `python3 -B tests/live/packaged.py check` before the existing tag logic.
+   The inert release uses `- run: python3 -B tests/live/packaged.py check`
+   instead of `echo fake-release`. Update its matching test anchor.
+
+```yaml
+  packaged-live:
+    name: Replay packaged Linux candidate
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.replay.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: bzr-x86_64-unknown-linux-gnu
+          path: artifacts
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: '0.14.0'
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          enable-cache: false
+      - id: replay
+        run: |
+          set -euo pipefail
+          python3 -B tests/live/packaged.py replay 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+```
+
+   In the guard add `packaged-live` to both job lists and insert these awk
+   rules before the existing needs parser and inside its END block respectively.
+
+```awk
+  job == "packaged-live" || job == "release" {
+    if (/^ +(- )?if:/) print job " must be unconditional"
+    if (/^ +(- run: )?python3 -B tests\/live\/packaged\.py replay( |$)/) replay[job]++
+    if (/^ +(- run: )?python3 -B tests\/live\/packaged\.py check$/) check[job]++
+  }
+```
+
+```awk
+    if (needs["packaged-live"] != "build") print "packaged-live must wait for build"
+    if (needs["release"] != "packaged-live") print "release must wait for packaged-live"
+    if (replay["packaged-live"] != 1 || check["release"] != 1)
+      print "missing packaged replay or release digest check"
+```
+
+   Run `make check-release-workflow` for green graph and policy controls,
+   then `make check-actionlint check-zizmor` for clean workflow lint.
+
+5. Update the tag sequence, automation, retry and final checklist in the guide.
+   Document the read-only job, both digests, checkout and fixture revisions,
+   the exact check commands below and the need to repeat replay for changed
+   bytes. Missing evidence stops manual recovery too on tags with this gate.
+
+   In a disposable Linux x86_64 GNU environment, with Docker Compose and uv
+   available, rehearse on an isolated checkout with no publisher credentials.
+   Use its actual version, build the binary and manpages before packaging,
+   and run the gate without publishing. Run from the checkout root.
+
+```bash
+set -euo pipefail
+GITHUB_SHA=$(git rev-parse HEAD)
+GITHUB_REF_NAME="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)"
+GITHUB_OUTPUT=$(mktemp)
+export GITHUB_OUTPUT GITHUB_SHA GITHUB_REF_NAME
+export RUSTUP_TOOLCHAIN=stable
+target=x86_64-unknown-linux-gnu
+stage="bzr-$GITHUB_REF_NAME-$target"
+cargo run -p xtask --no-default-features --release --locked -- man --out man/man1
+cargo build --release --locked --target "$target" --features vendored-keyring
+mkdir -p "$stage/man/man1" artifacts
+cp "target/$target/release/bzr" LICENSE README.md "$stage/"
+cp man/man1/*.1 "$stage/man/man1/"
+tar czf "artifacts/$stage.tar.gz" "$stage"
+python3 -B tests/live/packaged.py replay
+TESTED_SHA256=$(sed -n 's/^sha256=//p' "$GITHUB_OUTPUT") python3 -B tests/live/packaged.py check
+```
+
+   Check the four reports, successful cleanup, identity and matching archive.
+   Change one byte in the disposable archive. Repeat the last command and
+   expect rejection. Remove only rehearsal resources. Run `make lint && make test`
+   and `make functional-test` for zero failures before delivery. Commit the
+   gate and its checks together. Roll back with a revert before tagging.
