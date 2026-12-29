@@ -119,7 +119,7 @@ clone check out the full [PIN](../live/live_test.py) and export
 - For manual preparation start with **First run**. Set
   `port=$(sed -n 's/^BZ_PORT=//p' .env)` and pass
   `--base-url "http://127.0.0.1:$port/"` to provision,
-  replay and strict verification. Save only after acceptance passes.
+  replay, resume and strict verification. Save only after acceptance passes.
   Stop immediately after `scripts/checkpoint save intake-closed` succeeds,
   before the demo's search and update commands. For the collision check,
   skip those demo edits and continue the original replay with the runbook's
