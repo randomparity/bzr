@@ -5,7 +5,7 @@ Run the pinned fixture's own test in a fresh project following ADR 0293.
 Use Python's standard library for isolation and evidence checks, with Git,
 Make, Docker Compose and uv behind the existing smoke helpers.
 
-Expected implementation size: 265–350 changed lines (M) — code 110–145, tests 135–170, docs 20–35.
+Expected implementation size: 300–395 changed lines (M) — code 120–150, tests 160–210, docs 20–35.
 
 The two fault candidates and cleanup checks explain the extra lines above the
 M planning reference. Both exercise one command and the same isolated lifecycle.
@@ -38,7 +38,7 @@ candidate receives the original arguments. No later task consumes these files.
 - Mode: focused-test. Profile selection and forwarding in `test_profiles`.
   Without isolation the two homes coincide. Run `python3 -B tests/live/test_triage.py`.
 - Mode: focused-test. Lifecycle, identity, safe output and cleanup in
-  `test_runs`. Missing checks let mismatches or failed cleanup pass.
+  `test_runs` and `test_controls`. Missing checks let mismatches or failed cleanup pass.
   Run `python3 -B tests/live/test_triage.py`.
 - Mode: focused-test. The pinned case must reject a visible blocker and a
   lost request. Run `python3 -B tests/live/test_triage.py target/debug/bzr`
@@ -55,6 +55,7 @@ candidate receives the original arguments. No later task consumes these files.
 ```python
 import io
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -67,6 +68,7 @@ import triage
 
 SHA = "1" * 40
 VERSION = "bzr 1 (" + SHA[:8] + ")"
+OTHER = "bzr 1 (abcdef01)"
 
 
 class TriageTest(unittest.TestCase):
@@ -84,10 +86,28 @@ class TriageTest(unittest.TestCase):
             self.assertNotEqual(homes[0], homes[1])
             self.assertEqual(homes[0], homes[2])
 
+    def test_controls(self):
+        failure = "FAILED triage: fixture test failed at triage_live.py:71"
+        with self.assertRaises(RuntimeError):
+            confirm(1, failure + "\nFAILED workspace: OSError", 71)
+        signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+        original = {sig: signal.getsignal(sig) for sig in signals}
+        try:
+            with patch.object(triage.live, "CANCELLED", False):
+                triage.handle_signals()
+                self.assertIs(signal.getsignal(signal.SIGTERM), triage.live.cancel)
+                signal.raise_signal(signal.SIGTERM)
+                with self.assertRaises(RuntimeError):
+                    confirm(1, failure, 71)
+        finally:
+            for sig, handler in original.items():
+                signal.signal(sig, handler)
+
     def test_runs(self):
         for fault in (
             "", "version", "config", "up", "port", "missing", "skip", "fail", "swap",
-            "clean", "leftover", "missing-ready", "io", "cancel", "early-swap"
+            "clean", "leftover", "missing-ready", "io", "cancel", "early-swap",
+            "wrong-sha", "reported-sha", "reported-version"
         ):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
                 self.attempt(Path(temp), fault)
@@ -104,7 +124,7 @@ class TriageTest(unittest.TestCase):
             if name == "git":
                 reply = SHA
             elif arg == "--version":
-                reply = "private" if fault == "version" else VERSION
+                reply = {"version": "private", "wrong-sha": OTHER}.get(fault, VERSION)
             elif name == "make":
                 reply = self.make(arg, cwd, env, binary=binary, fault=fault)
             elif arg == "compose":
@@ -138,11 +158,13 @@ class TriageTest(unittest.TestCase):
 
     def fixture(self, args, env, binary, fault):
         self.assertEqual(args[-1], "tests.triage_live.TriageLive.test_triage")
-        self.assertEqual(env["TRIAGE_BINARY"], str(binary.resolve()))
+        self.assertEqual(env["TRIAGE_BINARY"], str(binary.absolute()))
         self.assertEqual(env["BZR_LIVE_BZR"], str(triage.LAUNCHER))
         if fault == "swap":
             binary.write_bytes(b"changed")
-        lines = [triage.live.PIN, VERSION, triage.ACCEPT]
+        pin = SHA if fault == "reported-sha" else triage.live.PIN
+        version = OTHER if fault == "reported-version" else VERSION
+        lines = [pin, version, triage.ACCEPT]
         err = b"OK (skipped=1)" if fault == "skip" else b"OK"
         if fault == "missing":
             lines.pop()
@@ -164,11 +186,22 @@ class TriageTest(unittest.TestCase):
         ):
             self.assertEqual(triage.main(binary), int(bool(fault)))
         self.assertNotIn("private", output.getvalue())
-        self.assertEqual("clean" in calls, fault not in ("version", "config"))
+        self.assertEqual("clean" in calls, fault not in ("version", "wrong-sha", "config"))
+        if fault == "wrong-sha":
+            self.assertIn("FAILED candidate", output.getvalue())
+        if fault.startswith("reported-"):
+            self.assertIn("FAILED triage", output.getvalue())
         self.assertEqual("triage passed" in output.getvalue(), not fault)
 
 
+def confirm(status, log, line):
+    expected = f"FAILED triage: fixture test failed at triage_live.py:{line}"
+    if triage.live.CANCELLED or status != 1 or log.splitlines() != [expected]:
+        raise RuntimeError(f"expected only {expected}, received {log}")
+
+
 def controls(binary):
+    triage.handle_signals()
     for args, line in (("bug adjacency", 71), ("attachment update", 99)):
         with tempfile.TemporaryDirectory() as temp:
             proxy = Path(temp) / "candidate"
@@ -187,10 +220,7 @@ def controls(binary):
             output = io.StringIO()
             with redirect_stderr(output):
                 status = triage.main(proxy)
-            expected = f"triage_live.py:{line}"
-            log = output.getvalue()
-            if status != 1 or expected not in log or "FAILED clean" in log:
-                raise RuntimeError(f"expected rejection at {expected}")
+            confirm(status, output.getvalue(), line)
             print(f"detected bad {args}")
 
 
@@ -324,15 +354,19 @@ def main(binary):
     return 0
 
 
+def handle_signals():
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, live.cancel)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path)
-    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(sig, live.cancel)
+    handle_signals()
     sys.exit(main(parser.parse_args().candidate))
 ```
 
-5. Run the offline command in Verification. Expect two passing tests and a
+5. Run the offline command in Verification. Expect three passing tests and a
    nonzero result for the two deliberate breaks separately. Restore the code
    after each. Run the live commands. Expect `triage passed` and two detections.
    Inspect only the reported Compose project if cleanup fails.
