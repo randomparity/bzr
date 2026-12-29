@@ -77,6 +77,27 @@ port mapping, cleanup, scenario loader and output markers. Replace `PIN` with
 the reviewed full commit. Check `python3 -B tests/live/test_runner.py` and
 `make live-test` before proposing the update.
 
+## Canonical release replay
+
+Use the [smoke prerequisites](#live-smoke-with-bzr-live) with Python 3.13
+available to uv. Run `make live-canonical` to build this checkout or
+`BZR_LIVE_BZR=/absolute/path/to/bzr make live-canonical` to test a trusted
+executable directly. Supply a regular, executable file at the same revision.
+An invalid selection fails without rebuilding. The weekly and manual
+**Canonical release replay** workflow allows three hours including setup.
+
+Expect 301 bugs and 1,396 events in one fresh project. Intake, active triage,
+release-blocker analysis and cleanup require at least 722, 998, 1,130 and
+1,174 checks respectively, with no divergences or unverifiable results.
+Rosa's reads cover search, triage history, depth-three links, six open
+sign-offs followed by resolution, and the [payments transition](../live/payments.md)
+from 37/0 to 27/10. Success ends with `live-canonical passed` after cleanup.
+
+On failure compare both revisions, binary and scenario digests, and the first
+failed stage. Diagnose project leftovers as for smoke. Reproduce from scratch
+with the same candidate. A restored checkpoint cannot qualify. When changing
+the pin, run both targets and review the four baselines and the alias mappings.
+
 ## Manual Steps
 
 ```bash

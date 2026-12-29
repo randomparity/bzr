@@ -1,0 +1,169 @@
+"""Check the verified boundary as Rosa in the private fixture environment."""
+
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from live_test import require
+
+
+def checked_rows(reply):
+    require(reply["meta"]["truncated"] is False, "partial result")
+    rows = reply["data"]
+    require(isinstance(rows, list), "expected records")
+    by_id = {}
+    for row in rows:
+        number = row["id"]
+        require(type(number) is int and number not in by_id, "invalid or duplicate ID")
+        if "depth" in row:
+            require(type(row["depth"]) is int, "invalid depth")
+        by_id[number] = row
+    return by_id
+
+
+def signed(bug):
+    require(bug["status"] in ("CONFIRMED", "IN_PROGRESS"), "tracker already resolved")
+    require("resolution" in bug and bug["resolution"] in (None, ""), "open resolution")
+    flags = [f["status"] for f in bug["flags"] if f["name"] == "signoff"]
+    require(flags == ["+"], "missing sign-off")
+
+
+def resolved(history):
+    def time(field, value):
+        matches = [
+            row["when"] for row in history if (row["field"], row["new_value"]) == (field, value)
+        ]
+        require(len(matches) == 1, "missing or repeated history")
+        require(isinstance(matches[0], str) and matches[0], "missing time")
+        instant = datetime.fromisoformat(matches[0].replace("Z", "+00:00"))
+        require(instant.tzinfo is not None, "time zone missing")
+        return instant
+
+    require(
+        time("flagtypes.name", "signoff+") <= time("resolution", "FIXED"),
+        "reversed sign-off",
+    )
+
+
+def grants(scenario, trackers, read, base, binary):
+    # Bugzilla can return tied history records in either order. Read each open
+    # tracker while the journal ends at the grant, before the next event closes it.
+    seen = set()
+    for event in scenario.events:
+        alias = event.name.removeprefix("grant-signoff-")
+        if alias not in trackers or event.name == alias:
+            continue
+        print(f"open grant {len(seen) + 1}", file=sys.stderr)
+        resume = [sys.executable, "-m", "bzr_live.replay", "resume", "scenarios/canonical"]
+        command = [*resume, "--base-url", base, "--bzr", binary, "--through", event.name]
+        subprocess.run(command, capture_output=True, check=True)
+        bug = read("view", str(trackers[alias]))["data"]
+        require(bug["id"] == trackers[alias], "wrong tracker")
+        signed(bug)
+        seen.add(alias)
+    require(len(seen) == 6, "missing tracker")
+
+
+def triage(read, number):
+    print("assignment", file=sys.stderr)
+    bug = read("view", str(number))["data"]
+    fields = {
+        "assigned_to": "priya-raman@harborline.test",
+        "status": "IN_PROGRESS",
+        "target_milestone": "store-m-4-0",
+    }
+    require(bug["id"] == number and fields.items() <= bug.items(), "wrong assignment")
+    print("history", file=sys.stderr)
+    changes = {(r["field"], r["new_value"]) for r in read("history", str(number))["data"]}
+    require(fields.items() <= changes and ("keywords", "data-loss") in changes, "triage history")
+
+
+def main():
+    import payments
+    from bzr_live.provision import KeyStore
+    from bzr_live.scenario import JournalStore, load_scenario
+    from bzr_live.verify import canonical
+    from bzr_live.verify.expected import fold, link_edges, reachable
+    from bzr_live.verify.runner import split_at
+
+    scenario = load_scenario("scenarios/canonical")
+    event = sys.argv[1]
+    if event == "scenario":
+        require(len(scenario.events) == 1396, "wrong event count")
+        require(
+            sum(e.action == "bug.create" for e in scenario.events) == 301,
+            "wrong bug count",
+        )
+        print(scenario.digest)
+        return
+    require(scenario.digest == sys.argv[2], "scenario changed")
+    print("journal", file=sys.stderr)
+    with JournalStore(Path("state/journal/canonical")) as store:
+        ids = canonical.resolve(scenario, store, event)
+    binary = Path(os.environ["BZR_LIVE_BZR"])
+    port = int(os.environ["BZ_PORT"])
+    base = f"http://127.0.0.1:{port}/"
+    key = KeyStore("state").actor_key("rosa-marin")
+    if not key:
+        raise RuntimeError("missing actor")
+
+    def read(*args):
+        command = [binary, "--json", "--server-url", base, "--server-api-key-env", "ROSA_KEY"]
+        command.extend(["--server-email", payments.ROSA, "bug", *args])
+        env = {**os.environ, "ROSA_KEY": key}
+        result = subprocess.run(command, capture_output=True, check=True, env=env)
+        return json.loads(result.stdout)
+
+    if event == "intake-closed":
+        print("intake", file=sys.stderr)
+        rows = checked_rows(read("search", "shows the list price"))
+        require(set(rows) == {ids[canonical.REPORT]}, "wrong report")
+        require(rows[ids[canonical.REPORT]]["status"] == "CONFIRMED", "wrong status")
+    elif event == "active-triage-closed":
+        triage(read, ids[canonical.CART])
+    else:
+        trackers = {a: ids[a] for a in canonical.TRACKERS}
+        print("payments", file=sys.stderr)
+        groups = [{ids[a] for a in aliases} for aliases in canonical.PAYMENTS[event]]
+        payments.query(binary, port, key, groups)
+        four, next_release = groups
+        if event == payments.ANALYSIS:
+            require(len(four) == 37 and not next_release, "wrong payments baseline")
+            print("links", file=sys.stderr)
+            bugs = fold(split_at(scenario, event)[0]).bugs
+            hops = reachable(link_edges(bugs), canonical.STOREFRONT)
+            expected = {ids[a]: d for a, d in hops.items() if d <= 3}
+            root = ids[canonical.STOREFRONT]
+            rows = checked_rows(read("links", "--recursive", "--depth", "3", str(root)))
+            require({i: r["depth"] for i, r in rows.items()} == expected, "wrong walk")
+            require(expected[ids[canonical.EXPORT]] == 3, "missing export")
+            grants(scenario, trackers, read, base, binary)
+            print("checked", *sorted(four))
+            return
+        print("moves", file=sys.stderr)
+        prior = set(map(int, sys.argv[3].split()))
+        require(
+            prior == {ids[a] for a in canonical.PAYMENTS[payments.ANALYSIS][0]},
+            "ID drift",
+        )
+        payments.check_moves(prior, four, next_release)
+        require(len(ids) == 301 and len(trackers) == 6, "incomplete journal")
+        print("tracker", file=sys.stderr)
+        for number in trackers.values():
+            bug = read("view", str(number))["data"]
+            require(
+                (bug["id"], bug["status"], bug["resolution"]) == (number, "RESOLVED", "FIXED"),
+                "tracker resolution",
+            )
+            resolved(read("history", str(number))["data"])
+    print("checked")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except RuntimeError as error:
+        sys.exit(str(error))
