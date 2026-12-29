@@ -99,6 +99,7 @@ class TriageTest(unittest.TestCase):
             calls.append(arg)
             reply = ""
             if name == "git":
+                self.assertIsNone((os.environ if env is None else env).get("GIT_DIR"))
                 reply = SHA
             elif arg == "--version":
                 reply = {"version": "private", "wrong-sha": OTHER}.get(fault, VERSION)
@@ -159,6 +160,7 @@ class TriageTest(unittest.TestCase):
             patch.object(triage.live, "environment", return_value=env),
             patch.object(triage.live, "checkout", lambda path, env: path.mkdir()),
             patch.object(triage.live, "check_project", return_value="project"),
+            patch.dict(os.environ, GIT_DIR="/other/checkout/.git"),
             patch("subprocess.run", command),
             redirect_stdout(output),
             redirect_stderr(output),

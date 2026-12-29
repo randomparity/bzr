@@ -43,9 +43,9 @@ def exercise(fixture, env, version):
 def check(binary, root):
     fixture = root / "fixture"
     with live.stage("candidate"):
-        sha = live.run("git", "rev-parse", "HEAD")
         checksum = live.digest(binary)
         env = live.environment(root, LAUNCHER)
+        sha = live.run("git", "rev-parse", "HEAD", env=env)
         env["TRIAGE_BINARY"] = str(binary)
         version = live.run(LAUNCHER, "--version", env=env)
         match = re.fullmatch(r"bzr [\w.+-]+ \(([0-9a-f]{8,40})\)", version)
