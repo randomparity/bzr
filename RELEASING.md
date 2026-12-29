@@ -325,7 +325,10 @@ git tag -a vX.Y.Z -m "bzr vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
-Pushing the tag triggers `release.yml`: it verifies the tag version matches `Cargo.toml`, then runs the multi-arch build, GitHub Release, and installer smoke, and only on stable tags whose release and installer smoke succeeded publishes to crates.io and bumps the Homebrew tap.
+Pushing the tag starts `release.yml`. It checks the tag against `Cargo.toml`,
+builds the platform archives, runs the packaged replay, creates the GitHub
+Release and runs installer smoke. Only stable tags that pass those checks
+publish to crates.io and update Homebrew.
 
 ## What automation does
 
@@ -340,6 +343,8 @@ Pushing a `v*` tag triggers `.github/workflows/release.yml`, which:
 - Builds `.rpm` packages for `x86_64`, `aarch64`, `ppc64le`, and `s390x` Linux targets
 - Runs `lintian` and `rpmlint` (warn-only) on the resulting packages
 - Smoke-tests `dpkg`/`dnf` install of the x86_64 packages in containers
+- Replays the full canonical suite on the packaged Linux x86_64 GNU executable
+  in a read-only job for both stable and prerelease tags
 - Generates a `SHA256SUMS` file covering every artifact (tarballs, zips, `.deb`, `.rpm`) for download verification
 - Stages `install.sh` and `install.ps1` as release assets, with the release
   tag baked into the `BZR_VERSION` default
@@ -417,6 +422,27 @@ event that never arrives.
 **Future goal:** publish to `homebrew-core` so users don't need a custom tap. Defer
 until `bzr` has a stable track record across multiple releases.
 
+### Packaged replay and recovery
+
+Check **Replay packaged Linux candidate** for the tag and archive SHA-256,
+checkout commit, pinned bzr-live revision, executable version and SHA-256, and
+four successful boundaries. The job downloads this run's
+`bzr-x86_64-unknown-linux-gnu` artifact. It extracts the executable from
+`bzr-<tag>-x86_64-unknown-linux-gnu.tar.gz` and passes its absolute path to
+`make live-canonical`. Release rechecks the staged archive digest before upload.
+
+Missing evidence, failure, cancellation, a skipped replay or a changed archive
+blocks the release and its publishers. Inspect the first failed stage. For a
+transient error, rerun verification and dependent jobs. If the artifact expired
+or changed, rerun the build and replay together before release creation.
+A weekly run or local rebuild cannot replace this proof.
+
+For a nonpublishing rehearsal, follow step 5 of the
+[Linux rehearsal](docs/workflow/plans/2026-12-29-release-live.md#steps). Use a disposable checkout and local Docker with Compose and uv.
+Run `python3 -B tests/live/packaged.py replay`, then
+`python3 -B tests/live/packaged.py check` with `TESTED_SHA256` set to the emitted `sha256`.
+Changing the staged archive must make the second command fail.
+
 ### crates.io publish
 
 The `crates-io` job in `release.yml` runs after the `release` job and every
@@ -443,7 +469,9 @@ version is still unpublished.
   use the original commit. Do not retry an unguarded run against a newer
   tap. From a clean checkout of that exact stable tag, first verify the
   tag matches `Cargo.toml`, the release succeeded and each installer smoke
-  check passed. Stop if verification is incomplete. With crates.io
+  check passed. For tags with packaged replay, confirm its success and match
+  its archive digest to the published checksum. Stop if verification is
+  incomplete. With crates.io
   publish credentials, run `cargo publish --dry-run --locked` and,
   if it succeeds, `cargo publish --locked`.
 
@@ -468,7 +496,8 @@ Create the token from crates.io and store it in GitHub Actions secrets as:
    [Advisory surfaces to review](#advisory-surfaces-to-review)) and run the
    generated-note and security-assessment validation command above.
 5. Push the validated tag (`git push origin vX.Y.Z`)
-6. Confirm `release.yml` succeeds (preflight → manpages → build → release → installer-smoke → crates-io and homebrew)
+6. Confirm `release.yml` succeeds through preflight, manpages, build, packaged-live,
+   release, installer smoke and the stable-only publishers.
 7. Confirm the `crates-io` job published the crate (stable tags only)
 8. Verify installation from crates.io:
 

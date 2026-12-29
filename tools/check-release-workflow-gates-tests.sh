@@ -23,11 +23,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo fake-version-check
-  release:
+  build:
     needs: preflight
+    steps:
+      - run: echo fake-build
+  packaged-live:
+    needs: build
+    outputs:
+      sha256: ${{ steps.replay.outputs.sha256 }}
+    steps:
+      - id: replay
+        run: |
+          python3 -B tests/live/packaged.py replay
+  release:
+    needs: packaged-live
     runs-on: ubuntu-latest
     steps:
-      - run: echo fake-release
+      - name: Fake release
+        env:
+          TESTED_SHA256: ${{ needs.packaged-live.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          python3 -B tests/live/packaged.py check
+          gh release create fake
   installer-smoke:
     needs: release
     runs-on: ubuntu-latest
@@ -111,6 +129,30 @@ expect_rejected() {
   fi
 }
 
+dir=$(new_fixture detached)
+replace_line "$dir/release.yml" "    needs: packaged-live" "    needs: build"
+expect_rejected "detached replay" "$dir" "release must wait for packaged-live"
+dir=$(new_fixture detached-build)
+replace_line "$dir/release.yml" "    needs: build" "    needs: preflight"
+expect_rejected "missing build" "$dir" "packaged-live must wait for build"
+dir=$(new_fixture allow-skip)
+insert_after "$dir/release.yml" "  packaged-live:" "    if: false"
+expect_rejected "conditional replay" "$dir" "unconditional"
+dir=$(new_fixture ignored)
+insert_after "$dir/release.yml" "  packaged-live:" "    continue-on-error: true"
+expect_rejected "ignored replay" "$dir" "sets continue-on-error"
+dir=$(new_fixture disconnected)
+binding="          TESTED_SHA256: \${{ needs.packaged-live.outputs.sha256 }}"
+replace_line "$dir/release.yml" "$binding" "          TESTED_SHA256: missing"
+expect_rejected "disconnected digest" "$dir" "missing replay digest binding"
+dir=$(new_fixture late)
+replace_line "$dir/release.yml" "          python3 -B tests/live/packaged.py check" \
+  "          echo before"
+insert_after "$dir/release.yml" "          gh release create fake" \
+  "          python3 -B tests/live/packaged.py check"
+expect_rejected "late digest check" "$dir" "check staged digest before upload"
+python3 -B "$SCRIPT_DIR/../tests/live/test_packaged.py"
+
 expect_allowed "gated publishers" "$(new_fixture gated)"
 expect_allowed "the repository workflows" "$SCRIPT_DIR/../.github/workflows"
 
@@ -158,7 +200,7 @@ expect_rejected "a smoke step that continues on error" "$dir" \
   "verification job installer-smoke has a step with continue-on-error: true"
 
 dir=$(new_fixture release-step-continue)
-insert_after "$dir/release.yml" "      - run: echo fake-release" "        continue-on-error: true"
+insert_after "$dir/release.yml" "      - name: Fake release" "        continue-on-error: true"
 expect_rejected "a release step that continues on error" "$dir" \
   "verification job release has a step with continue-on-error: true"
 
