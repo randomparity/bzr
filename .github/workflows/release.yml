@@ -326,9 +326,36 @@ jobs:
             *.deb
             *.rpm
 
+  packaged-live:
+    name: Replay packaged Linux candidate
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.replay.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: bzr-x86_64-unknown-linux-gnu
+          path: artifacts
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: '0.14.0'
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          enable-cache: false
+      - id: replay
+        run: |
+          set -euo pipefail
+          python3 -B tests/live/packaged.py replay 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+
   release:
     name: Create Release
-    needs: build
+    needs: packaged-live
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -424,9 +451,12 @@ jobs:
 
       - name: Create GitHub Release
         env:
+          TESTED_SHA256: ${{ needs.packaged-live.outputs.sha256 }}
           GH_TOKEN: ${{ github.token }}
           NOTES_FILE: ${{ steps.notes.outputs.notes_file }}
         run: |
+          set -euo pipefail
+          python3 -B tests/live/packaged.py check
           PRERELEASE=""
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
             PRERELEASE="--prerelease"

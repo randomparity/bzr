@@ -8,10 +8,10 @@ workflows=${1:-.github/workflows}
 release="$workflows/release.yml"
 stable_guard="\${{ !contains(github.ref_name, '-') }}"
 # preflight carries the only tag/Cargo.toml version check.
-required_needs=(preflight release installer-smoke)
+required_needs=(preflight packaged-live release installer-smoke)
 # Jobs whose steps must not tolerate failure: the tag/version check and the
 # verification the publishers wait for.
-verification_jobs=(preflight release installer-smoke)
+verification_jobs=(preflight packaged-live release installer-smoke)
 q="'"
 # Publishing credentials in any reference form, or every secret at once.
 secret_use="secrets([.]|[[][${q}\"])(CARGO_REGISTRY_TOKEN|HOMEBREW_TAP_TOKEN)"
@@ -76,6 +76,27 @@ graph_errors=$(awk -v guard="$stable_guard" -v required="${required_needs[*]}" \
   }
   /^  [^ #]/ { print "unsupported job key form: " $0; job = ""; next }
   job == "" { next }
+  job == "packaged-live" || job == "release" {
+    if (/^ +(- )?if:/) print job " must be unconditional"
+    if (/^      - /) step++
+    if (/^      - id: replay$/) replay_step = step
+    if (/^ +(- run: )?python3 -B tests\/live\/packaged\.py replay( |$)/) {
+      replay[job]++
+      if (!replay_step || replay_step != step) print "replay must run in the step with id replay"
+    }
+    if (job == "packaged-live" && $0 == "      sha256: ${{ steps.replay.outputs.sha256 }}") output++
+    if ($0 == "          TESTED_SHA256: ${{ needs.packaged-live.outputs.sha256 }}") bound = step
+    if (/^          python3 -B tests\/live\/packaged\.py check$/) {
+      check[job]++
+      checked_step = step
+    }
+    if (job == "release" && /^          gh release create /) {
+      uploads++
+      if (output != 1 || bound != step) print "missing replay digest binding"
+      if (check[job] != 1 || checked_step != step)
+        print "check staged digest before upload"
+    }
+  }
   /^    needs:/ {
     value = $0; sub(/^    needs:[[:space:]]*/, "", value)
     if (value == "" || value ~ /^[|>]/)
@@ -98,6 +119,10 @@ graph_errors=$(awk -v guard="$stable_guard" -v required="${required_needs[*]}" \
   }
   publishes($0) { pub[job] = 1 }
   END {
+    if (needs["packaged-live"] != "build") print "packaged-live must wait for build"
+    if (needs["release"] != "packaged-live") print "release must wait for packaged-live"
+    if (replay["packaged-live"] != 1 || check["release"] != 1 || uploads != 1)
+      print "missing packaged replay or release digest check"
     nreq = split(required, req, " ")
     nver = split(verification, ver, " ")
     for (v = 1; v <= nver; v++)
@@ -137,7 +162,7 @@ if [[ -n $graph_errors ]]; then
 fi
 
 if ((failures > 0)); then
-  echo "Package publication must wait for preflight, release and installer-smoke (ADR 0140)." >&2
+  echo "Package publication requires preflight, packaged-live, release and installer-smoke." >&2
   exit 1
 fi
 echo "release workflow gates: OK"
