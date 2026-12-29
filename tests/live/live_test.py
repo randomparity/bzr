@@ -1,4 +1,4 @@
-"""Run the checkout against a disposable bzr-live fixture."""
+"""Run smoke or the canonical release against a disposable bzr-live fixture."""
 
 import hashlib
 import os
@@ -45,9 +45,15 @@ def stage(name):
         print(f"{name} duration={time.monotonic() - start:.2f}s", flush=True)
 
 
-def run(*args, cwd=ROOT, env=None):
+def run(*args, cwd=ROOT, env=None, probe=False):
     result = subprocess.run(args, cwd=cwd, env=env, capture_output=True, start_new_session=True)
-    require(result.returncode == 0, f"{Path(args[0]).name} exited {result.returncode}")
+    if result.returncode:
+        if probe:
+            for line in reversed(result.stderr.splitlines()):
+                if line in PROBES:
+                    raise RuntimeError(line.decode())
+        name = "candidate" if isinstance(args[0], Path) else args[0]
+        raise RuntimeError(f"{name} exited {result.returncode}")
     return result.stdout.decode(errors="replace").strip()
 
 
@@ -56,11 +62,7 @@ def digest(binary):
     return hashlib.sha256(binary.read_bytes()).hexdigest()
 
 
-def build(root):
-    sha = run("git", "rev-parse", "HEAD")
-    require(re.fullmatch("[0-9a-f]{40}", sha), "invalid checkout revision")
-    print(f"bzr={sha} bzr-live={PIN}", flush=True)
-    require("BZR_LIVE_BZR" not in os.environ, "unset BZR_LIVE_BZR to test this checkout")
+def install_candidate(root):
     # Cargo can place release builds under a configured target triple. A private
     # install root keeps the selected executable independent of that layout.
     install = root / "candidate"
@@ -78,7 +80,19 @@ def build(root):
         "--target-dir",
         target,
     )
-    binary = install / "bin/bzr"
+    return install / "bin/bzr"
+
+
+def build(root, canonical=False):
+    sha = run("git", "rev-parse", "HEAD")
+    require(re.fullmatch("[0-9a-f]{40}", sha), "invalid checkout revision")
+    print(f"bzr={sha} bzr-live={PIN}", flush=True)
+    if "BZR_LIVE_BZR" in os.environ:
+        require(canonical, "unset BZR_LIVE_BZR to test this checkout")
+        binary = Path(os.environ["BZR_LIVE_BZR"])
+        require(binary.is_absolute(), "supply an absolute candidate path")
+    else:
+        binary = install_candidate(root)
     checksum = digest(binary)
     version = run(binary, "--version")
     short = run("git", "rev-parse", "--short=8", "HEAD")
@@ -94,7 +108,10 @@ def checkout(fixture, env):
     run("git", "init", "-q", cwd=fixture, env=env)
     run("git", "fetch", "--depth=1", URL, PIN, cwd=fixture, env=env)
     run("git", "checkout", "--detach", PIN, cwd=fixture, env=env)
-    require(run("git", "rev-parse", "HEAD", cwd=fixture, env=env) == PIN, "wrong fixture revision")
+    require(
+        run("git", "rev-parse", "HEAD", cwd=fixture, env=env) == PIN,
+        "wrong fixture revision",
+    )
 
 
 def environment(root, binary):
@@ -141,7 +158,10 @@ def scenario(fixture, env):
 
 def exercise(make, candidate, expected):
     binary, version, checksum = candidate
-    checks = (("smoke", "smoke scenario"), ("search-policy-smoke", "search policy smoke"))
+    checks = (
+        ("smoke", "smoke scenario"),
+        ("search-policy-smoke", "search policy smoke"),
+    )
     for goal, label in checks:
         with stage(goal):
             require(digest(binary) == checksum, "candidate changed before check")
@@ -166,10 +186,84 @@ def check_project(fixture, env):
     return project
 
 
-def live(root):
+PROBES = {
+    b"intake",
+    b"assignment",
+    b"history",
+    b"payments",
+    b"links",
+    b"tracker",
+    b"moves",
+    b"journal",
+    *(f"open grant {i}".encode() for i in range(1, 7)),
+}
+STOPS = {
+    "intake-closed": 722,
+    "active-triage-closed": 998,
+    "release-blocker-analysis-closed": 1130,
+    "post-release-cleanup-closed": 1174,
+}
+
+
+def accepted(output, event, checksum):
+    lines = output.splitlines()
+    require(len(lines) == 2, "incomplete or ambiguous verification")
+    report = re.fullmatch(r"verify: ([0-9]{1,8}) checks, 0 divergences, 0 unverifiable", lines[0])
+    require(report and int(report[1]) >= STOPS[event], "coverage or verification failure")
+    marker = f"acceptance passed: canonical {event} {checksum}"
+    require(lines[1] == marker, "wrong acceptance marker")
+    print(lines[0], marker, flush=True)
+
+
+def walkthrough(fixture, env, candidate):
+    binary, _, checksum = candidate
+    base = "http://127.0.0.1:" + env["BZ_PORT"] + "/"
+    args = ["scenarios/canonical", "--state-root", "state", "--base-url", base, "--bzr", binary]
+    interpreter = ["uv", "run", "--locked", "--python", "3.13", "python", "-B"]
+    helper = ROOT / "tests/live/release_checks.py"
+
+    def python(*parts):
+        require(digest(binary) == checksum, "candidate changed")
+        result = run(*interpreter, *parts, cwd=fixture, env=env, probe=parts[0] == helper)
+        require(digest(binary) == checksum, "candidate changed")
+        return result
+
+    with stage("canonical scenario"):
+        scenario_hash = python(helper, "scenario")
+        require(re.fullmatch("[0-9a-f]{64}", scenario_hash), "invalid scenario")
+        print(f"scenario_sha256={scenario_hash} bugs=301 events=1396", flush=True)
+    with stage("provision"):
+        python("-m", "bzr_live.provision", *args)
+    before = ""
+    completed = 0
+    for event in STOPS:
+        through = [*args, "--through", event]
+        with stage(event + " replay"):
+            python("-m", "bzr_live.replay", "resume" if completed else "replay", *through)
+        with stage(event + " strict acceptance"):
+            output = python("-m", "bzr_live.replay", "verify", "--acceptance", *through)
+            accepted(output, event, scenario_hash)
+        with stage(event + " candidate reads"):
+            result = python(helper, event, scenario_hash, before)
+            if event == "release-blocker-analysis-closed":
+                require(
+                    re.fullmatch(r"checked( [1-9][0-9]*){37}", result),
+                    "missing analysis",
+                )
+                before = result[8:]
+                print("payments 37/0, six open sign-offs", flush=True)
+            else:
+                require(result == "checked", "missing checks")
+            if event == "post-release-cleanup-closed":
+                print("payments 27/10, six resolved trackers", flush=True)
+            completed += 1
+    require(completed == 4 and before, "incomplete walkthrough")
+
+
+def live(root, canonical=False):
     fixture = root / "fixture"
     with stage("build"):
-        candidate = build(root)
+        candidate = build(root, canonical)
     with stage("fixture"):
         env = environment(root, candidate[0])
         checkout(fixture, env)
@@ -199,9 +293,12 @@ def live(root):
                 env=env,
             )
             require(endpoint == "127.0.0.1:" + env["BZ_PORT"], "wrong loopback mapping")
-        with stage("scenario"):
-            expected = scenario(fixture, env)
-        exercise(make, candidate, expected)
+        if canonical:
+            walkthrough(fixture, env, candidate)
+        else:
+            with stage("scenario"):
+                expected = scenario(fixture, env)
+            exercise(make, candidate, expected)
     finally:
         with stage("clean"):
             env["CONFIRM_CLEAN"] = "1"
@@ -209,7 +306,7 @@ def live(root):
             require(not (fixture / ".env").exists(), "incomplete cleanup")
 
 
-def main():
+def main(canonical=False):
     started = time.monotonic()
     operation = "setup"
     try:
@@ -217,7 +314,7 @@ def main():
             root = Path(temp).resolve()
             operation = "cleanup"
             try:
-                live(root)
+                live(root, canonical)
             except (OSError, RuntimeError, KeyboardInterrupt):
                 # The stage already reported the failure without raw child output.
                 return 1
@@ -229,11 +326,13 @@ def main():
     if CANCELLED:
         print("FAILED cancellation during cleanup", file=sys.stderr)
         return 1
-    print("live-test passed")
+    print("live-canonical passed" if canonical else "live-test passed")
     return 0
 
 
 if __name__ == "__main__":
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, cancel)
-    sys.exit(main())
+    if sys.argv[1:] not in ([], ["canonical"]):
+        sys.exit("expected no argument or canonical")
+    sys.exit(main(sys.argv[1:] == ["canonical"]))

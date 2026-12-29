@@ -230,6 +230,7 @@ ci-shell-tools:
 check-shell: ## Lint shell scripts and run script self-tests
 	python3 -B tests/live/test_runner.py
 	python3 -B tests/live/test_ci.py
+	python3 -B tests/live/test_canonical.py
 	no_proxy=127.0.0.1 python3 tests/functional/redhat-shape-proxy.py --self-test
 	bash tools/ci-timing-history-tests.sh
 	bash tools/compare-sha256-tests.sh
@@ -294,6 +295,10 @@ audit-mutant-skips: ## Print every `mutants::skip` site with surrounding context
 .PHONY: live-test
 live-test: ## Test this checkout against pinned bzr-live
 	python3 -B tests/live/live_test.py
+
+.PHONY: live-canonical
+live-canonical: ## Run the complete pinned release replay
+	python3 -B tests/live/live_test.py canonical
 
 functional-build: ## Build the Bugzilla container image
 	tests/functional/setup-bugzilla.sh build
