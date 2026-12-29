@@ -10,7 +10,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
 import focused
-from release_checks import intake
 
 
 class FocusedTest(unittest.TestCase):
@@ -55,10 +54,18 @@ class FocusedTest(unittest.TestCase):
                     focused.check_checkout(root, {})
 
     def test_search(self):
-        for rows in ([], [{"id": 3, "status": "NEW"}], [{"id": 4}]):
+        row = {"id": 3, "status": "NEW"}
+        for rows, reason in (
+            ([], "wrong report"),
+            ([{"id": 4}], "wrong report"),
+            ([row], "wrong status"),
+            ([row, row], "invalid or duplicate ID"),
+        ):
             reply = {"data": rows, "meta": {"truncated": False}}
-            with self.assertRaises(RuntimeError):
-                intake(Mock(return_value=reply), 3)
+            output = io.StringIO()
+            with redirect_stderr(output), self.assertRaises(RuntimeError):
+                focused.exercise("intake-search", Mock(return_value=Mock(return_value=reply)), 3)
+            self.assertIn("FAILED search (" + reason + ")", output.getvalue())
 
     def test_restore(self):
         self.assertEqual(self.probe("intake-search"), ["restore", "search", "view"])

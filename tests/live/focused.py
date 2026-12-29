@@ -17,6 +17,16 @@ from live_test import require, run
 from release_checks import intake
 
 EVENT = "intake-closed"
+SAFE_ASSERTIONS = {
+    "partial result",
+    "expected records",
+    "invalid or duplicate ID",
+    "invalid depth",
+    "wrong report",
+    "wrong status",
+    "wrong view",
+    "wrong milestone",
+}
 
 
 @contextmanager
@@ -26,7 +36,10 @@ def stage(label, *, cancellable=False):
             require(not live.CANCELLED, "cancelled")
         yield
     except (Exception, KeyboardInterrupt) as error:
-        print(f"FAILED {label} ({type(error).__name__})", file=sys.stderr, flush=True)
+        reason = type(error).__name__
+        if type(error) is RuntimeError and str(error) in SAFE_ASSERTIONS:
+            reason = str(error)
+        print(f"FAILED {label} ({reason})", file=sys.stderr, flush=True)
         raise
 
 

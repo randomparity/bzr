@@ -112,10 +112,12 @@ clone check out the full [PIN](../live/live_test.py) and export
 `FIXTURE=$(pwd -P)`. Run `make init`, set only `BZ_PORT` in the private
 `.env` to a free loopback port and follow that checkout’s `docs/demo-runbook.md`.
 
-- For manual preparation follow **First run** through **Intake**. Set
+- For manual preparation start with **First run**. Set
   `port=$(sed -n 's/^BZ_PORT=//p' .env)` and pass
   `--base-url "http://127.0.0.1:$port/"` to provision,
   replay and strict verification. Save only after acceptance passes.
+  Stop immediately after `scripts/checkpoint save intake-closed` succeeds,
+  before the demo's search and update commands.
 - For automatic preparation run
   `uv run --python 3.11 python -m bzr_live.demo prepare --bzr "$BZR_LIVE_BZR"`
   instead. This prepares four verified boundaries in one replay.
