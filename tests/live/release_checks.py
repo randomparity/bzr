@@ -25,10 +25,8 @@ def checked_rows(reply):
 
 
 def signed(bug):
-    require(
-        bug["status"] in ("CONFIRMED", "IN_PROGRESS") and not bug.get("resolution"),
-        "tracker already resolved",
-    )
+    require(bug["status"] in ("CONFIRMED", "IN_PROGRESS"), "tracker already resolved")
+    require("resolution" in bug and bug["resolution"] in (None, ""), "open resolution")
     flags = [f["status"] for f in bug["flags"] if f["name"] == "signoff"]
     require(flags == ["+"], "missing sign-off")
 
@@ -80,7 +78,7 @@ def triage(read, number):
     require(bug["id"] == number and fields.items() <= bug.items(), "wrong assignment")
     print("history", file=sys.stderr)
     changes = {(r["field"], r["new_value"]) for r in read("history", str(number))["data"]}
-    require(fields.items() <= changes and ("keywords", "data-loss") in changes, "triage")
+    require(fields.items() <= changes and ("keywords", "data-loss") in changes, "triage history")
 
 
 def main():
@@ -165,4 +163,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except RuntimeError as error:
+        sys.exit(str(error))

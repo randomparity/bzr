@@ -45,9 +45,25 @@ def stage(name):
         print(f"{name} duration={time.monotonic() - start:.2f}s", flush=True)
 
 
+def verification_failure(stderr):
+    report = re.search(
+        rb"^verify failed: checks=[0-9]+ minimum=[0-9]+ deficit=([0-9]+) "
+        rb"divergences=([0-9]+) unverifiable=([0-9]+)$",
+        stderr,
+        re.MULTILINE,
+    )
+    if report:
+        for count, reason in zip(report.groups(), ("coverage", "divergence", "unverifiable")):
+            if count != b"0":
+                return reason
+    return "verification"
+
+
 def run(*args, cwd=ROOT, env=None, probe=False):
     result = subprocess.run(args, cwd=cwd, env=env, capture_output=True, start_new_session=True)
     if result.returncode:
+        if "--acceptance" in args:
+            raise RuntimeError(verification_failure(result.stderr))
         if probe:
             for line in reversed(result.stderr.splitlines()):
                 if line in PROBES:
@@ -97,7 +113,14 @@ def build(root, canonical=False):
     version = run(binary, "--version")
     short = run("git", "rev-parse", "--short=8", "HEAD")
     require(sha.startswith(short) and len(short) >= 8, "checkout revision changed")
-    require(re.fullmatch(rf"bzr [\w.+-]+ \({short}\)", version), "wrong candidate version")
+    pattern = r"[\w.+-]{1,128}"
+    if canonical:
+        manifest = (ROOT / "Cargo.toml").read_text()
+        package = re.search(r'^version = "([\w.+-]{1,128})"', manifest, re.MULTILINE)
+        if not package:
+            raise RuntimeError("missing package version")
+        pattern = re.escape(package[1])
+    require(re.fullmatch(rf"bzr {pattern} \({short}\)", version), "wrong candidate version")
     print(f"{version} sha256={checksum}", flush=True)
     return binary, version, checksum
 
@@ -188,6 +211,33 @@ def check_project(fixture, env):
 
 PROBES = {
     b"intake",
+    b"wrong report",
+    b"wrong status",
+    b"wrong assignment",
+    b"triage history",
+    b"partial result",
+    b"expected records",
+    b"invalid or duplicate ID",
+    b"invalid depth",
+    b"wrong payments baseline",
+    b"wrong walk",
+    b"missing export",
+    b"wrong tracker",
+    b"tracker already resolved",
+    b"open resolution",
+    b"missing sign-off",
+    b"missing tracker",
+    b"tracker resolution",
+    b"missing or repeated history",
+    b"missing time",
+    b"time zone missing",
+    b"reversed sign-off",
+    b"ID drift",
+    b"incomplete journal",
+    b"missing actor",
+    b"scenario changed",
+    b"wrong event count",
+    b"wrong bug count",
     b"assignment",
     b"history",
     b"payments",

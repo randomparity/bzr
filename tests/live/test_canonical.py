@@ -1,5 +1,6 @@
 import io
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -66,7 +67,14 @@ class CanonicalTest(unittest.TestCase):
 
     def test_open_signoff(self):
         bug = {"status": "CONFIRMED", "flags": [{"name": "signoff", "status": "+"}]}
-        signed(bug)
+        with self.assertRaises(RuntimeError):
+            signed(bug)
+        bug["resolution"] = ""
+        for value in (None, ""):
+            signed(dict(bug, resolution=value))
+        for invalid in (False, 0, [], {}, "FIXED"):
+            with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
+                signed(dict(bug, resolution=invalid))
         for bad in (dict(bug, status="RESOLVED"), dict(bug, flags=[])):
             with self.assertRaises(RuntimeError):
                 signed(bad)
@@ -105,6 +113,33 @@ class CanonicalTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "^" + label + "$"):
                     live.run("uv", probe=True)
 
+    def test_failure_labels(self):
+        for reason in ("wrong report", "wrong status", "wrong walk", "missing sign-off"):
+            stderr = f"private\nintake\n{reason}\n".encode()
+            response = subprocess.CompletedProcess([], 1, b"private", stderr)
+            with patch("subprocess.run", return_value=response):
+                with (
+                    self.subTest(reason=reason),
+                    self.assertRaisesRegex(RuntimeError, f"^{reason}$"),
+                ):
+                    live.run("uv", probe=True)
+
+    def test_verification_failure(self):
+        for counts, reason in (
+            ("checks=721 minimum=722 deficit=1 divergences=0 unverifiable=0", "coverage"),
+            ("checks=722 minimum=722 deficit=0 divergences=1 unverifiable=0", "divergence"),
+            ("checks=722 minimum=722 deficit=0 divergences=0 unverifiable=1", "unverifiable"),
+            ("private", "verification"),
+        ):
+            stderr = f"acceptance failed: private\nverify failed: {counts}\n".encode()
+            response = subprocess.CompletedProcess([], 1, b"private", stderr)
+            with patch("subprocess.run", return_value=response):
+                with (
+                    self.subTest(reason=reason),
+                    self.assertRaisesRegex(RuntimeError, f"^{reason}$"),
+                ):
+                    live.run("uv", "--acceptance")
+
     def test_stop(self):
         with tempfile.TemporaryDirectory() as folder:
             binary = Path(folder) / "bzr"
@@ -133,11 +168,25 @@ class CanonicalTest(unittest.TestCase):
             path = Path(directory) / "bzr"
             path.write_bytes(b"sample")
             with patch.dict(os.environ, BZR_LIVE_BZR=str(path)):
-                with patch(
-                    "live_test.run",
-                    side_effect=["a" * 40, "bzr 1-dev (aaaaaaaa)", "a" * 8],
-                ):
+                package = (live.ROOT / "Cargo.toml").read_text()
+                version = re.findall(r'^version = "([^"]+)"', package, re.M)[0]
+                reply = f"bzr {version} (aaaaaaaa)"
+                with patch("live_test.run", side_effect=["a" * 40, reply, "a" * 8]):
                     self.assertEqual(live.build(Path(directory), True)[0], path)
+                for release in ("1.0.0", "1.0.0-rc.1+dist"):
+                    reply = f"bzr {release} (aaaaaaaa)"
+                    with patch.object(Path, "read_text", return_value=f'version = "{release}"'):
+                        with patch("live_test.run", side_effect=["a" * 40, reply, "a" * 8]):
+                            self.assertEqual(live.build(Path(directory), True)[0], path)
+                with patch.object(Path, "read_text", return_value=""):
+                    with patch("live_test.run", side_effect=["a" * 40, reply, "a" * 8]):
+                        with self.assertRaisesRegex(RuntimeError, "^missing package version$"):
+                            live.build(Path(directory), True)
+                for malformed in ("private_sample_value", "9.9.9-foo", "x" * 100000):
+                    reply = f"bzr {malformed} (aaaaaaaa)"
+                    with patch("live_test.run", side_effect=["a" * 40, reply, "a" * 8]):
+                        with self.assertRaisesRegex(RuntimeError, "^wrong candidate version$"):
+                            live.build(Path(directory), True)
                 with self.assertRaises(RuntimeError):
                     live.build(Path(directory))
 
