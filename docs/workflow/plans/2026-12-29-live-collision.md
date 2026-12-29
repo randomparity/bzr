@@ -6,9 +6,6 @@ stdlib, uv, bzr and the fixture's checkpoint helper.
 
 Expected implementation size: 455–590 changed lines (S) — 170–210 for the probe, 115–150 for both callers and guidance, 170–230 for controls.
 
-The first estimate omitted the cost of testing independent server replies
-and both cleanup failures. The change still covers a single triage decision.
-
 ## Global Constraints
 
 Use existing uv Python 3.11 focused and 3.13 canonical, local Docker Compose
@@ -19,7 +16,8 @@ packaged Linux gate, Intake and smoke intact. Add no dependencies.
 
 Under `tests/live/` add `collision.py` and `test_collision.py` for criteria 1–3.
 Extend `focused.py`, `release_checks.py` and `live_test.py` at their existing
-entry points for criterion 3. Explain selection in `tests/functional/README.md`.
+entry points for criterion 3. In `tests/functional/README.md` explain
+selection and distinguish same-run rollback from prebuilt checkpoints.
 Keep the owners of setup and candidate identity unchanged.
 Register the new test beside the other live suites in Makefile check-shell.
 

@@ -18,7 +18,8 @@ packaged Linux gate, Intake and smoke intact. Add no dependencies.
    summary and add a public comment. Check both logins, a strictly newer
    server timestamp and a single matching history and visible comment delta.
 2. Devon submits the stale summary via flags, then a JSON array with
-   current REPORT first and stale CART second. Require exit 14 on the single
+   current REPORT first and stale CART second. Propose a different summary
+   for each than it currently holds. Require exit 14 on the single
    and 11 on the array with only CART failed and no successes. Compare both
    evidence sets to the observed actor, times, field, before/after values and
    comment ID and author. Recheck both views, histories and comments after
