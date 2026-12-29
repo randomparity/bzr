@@ -4,7 +4,7 @@ Run #1516 against the proposed binary with visible advisory PR failures.
 A dedicated Actions workflow supplies trusted event IDs. A Python 3 adapter
 selects the work and reports the existing Make target's result.
 
-Expected implementation size: 240–310 changed lines (M) — job 50–60, CI 70–90, tests 120–160
+Expected implementation size: 275–350 changed lines (M) — job 55–65, CI 80–105, tests 140–180
 
 ## Global Constraints
 
@@ -26,12 +26,15 @@ continues to own the fixture as described in ADR 0293.
 
 ### Interfaces
 
-`python3 -B tests/live/ci.py select` verifies `EXPECTED_SHA` and compares
+Stage `tests/live/ci.py` from the event commit in `RUNNER_TEMP` before changing
+checkout. `python3 -B "$RUNNER_TEMP/ci.py" select` verifies the candidate and compares
 the PR against `BASE_SHA`, returning `run=true` or `run=false` via
-`GITHUB_OUTPUT`. `python3 -B tests/live/ci.py smoke` verifies again,
+`GITHUB_OUTPUT`. `python3 -B "$RUNNER_TEMP/ci.py" smoke` verifies again,
 calls `make live-test`, reports to `GITHUB_STEP_SUMMARY`, exits 1 on
 a failed target or incomplete evidence. Actions supplies event and attempt.
-Use the existing revision pair, first FAILED stage and final pass marker.
+On a PR use `HEAD_SHA` or, for missing fork fields, the second parent of
+`GITHUB_SHA`. The first parent supplies a missing base. On other events use
+`GITHUB_SHA`. Use the existing revision pair, first FAILED stage and final pass marker.
 
 ### Verification
 
@@ -83,6 +86,8 @@ class LiveCI(unittest.TestCase):
         self.git("config", "user.email", "ci@example.invalid")
         self.git("config", "user.name", "CI")
         self.env["BASE_SHA"] = self.commit("src/lib.rs")
+        self.env["GITHUB_SHA"] = self.env["BASE_SHA"]
+        self.script = SCRIPT
         self.git("checkout", "--detach", "-q")
 
     def git(self, *args):
@@ -100,7 +105,7 @@ class LiveCI(unittest.TestCase):
 
     def invoke(self, mode, code=0):
         result = subprocess.run(
-            [sys.executable, "-B", SCRIPT, mode],
+            [sys.executable, "-B", self.script, mode],
             cwd=self.root,
             env=self.env,
             capture_output=True,
@@ -126,15 +131,28 @@ class LiveCI(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 self.env["BASE_SHA"] = self.git("rev-parse", "HEAD")
-                self.env["EXPECTED_SHA"] = self.commit(name)
+                self.env["HEAD_SHA"] = self.commit(name)
                 self.select("true")
 
     def test_fork_and_events(self):
         ancestor = self.env["BASE_SHA"]
-        self.env["BASE_SHA"] = self.commit("build.rs")
+        self.commit("build.rs")
+        self.commit("ci.py")
+        shutil.copy(SCRIPT, self.root / "ci.py")
+        self.git("commit", "-am", "workflow adapter")
+        base = self.git("rev-parse", "HEAD")
         self.git("checkout", "--detach", "-q", ancestor)
-        self.env["EXPECTED_SHA"] = self.commit("docs/nested/file.md")
+        head = self.commit("docs/nested/file.md")
+        self.git("checkout", "--detach", "-q", base)
+        self.git("merge", "-qm", "proposed merge", head)
+        self.env["GITHUB_SHA"] = self.git("rev-parse", "HEAD")
+        self.env.pop("BASE_SHA")
+        self.script = self.root / "staged.py"
+        self.script.write_text(self.git("show", "HEAD:ci.py"))
         self.select("false")
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertFalse((self.root / "ci.py").exists())
+        self.env["GITHUB_SHA"] = head
         for event in ("schedule", "workflow_dispatch"):
             self.env["GITHUB_EVENT_NAME"] = event
             (self.root / "summary").write_text("")
@@ -142,18 +160,19 @@ class LiveCI(unittest.TestCase):
 
     def test_move_and_unknown(self):
         self.git("mv", "src/lib.rs", "README.md")
-        self.env["EXPECTED_SHA"] = self.commit("docs/note.md")
+        self.env["HEAD_SHA"] = self.commit("docs/note.md")
         self.select("true")
-        self.env["BASE_SHA"] = self.env["EXPECTED_SHA"]
+        self.env["BASE_SHA"] = self.env["HEAD_SHA"]
         self.select("true")
         self.env["BASE_SHA"] = "f" * 40
         self.select("true")
-        self.env["EXPECTED_SHA"] = "0" * 40
+        self.env["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+        self.env["GITHUB_SHA"] = "0" * 40
         for mode in ("select", "smoke"):
             self.assertIn("FAILED checkout", self.invoke(mode, 1))
 
     def test_real_negative(self):
-        self.env["EXPECTED_SHA"] = self.env["BASE_SHA"]
+        self.env["HEAD_SHA"] = self.env["BASE_SHA"]
         self.env["BZR_LIVE_BZR"] = "private"
         shutil.copy(ROOT / "Makefile", self.root)
         dest = self.root / "tests/live"
@@ -162,9 +181,10 @@ class LiveCI(unittest.TestCase):
         self.assertIn("FAILED build", self.invoke("smoke", 1))
 
     def test_results(self):
-        sha = self.env["EXPECTED_SHA"] = self.env["BASE_SHA"]
+        sha = self.env["HEAD_SHA"] = self.env["BASE_SHA"]
         pair = f"bzr={sha} bzr-live={'1' * 40}"
         for output, status, message in (
+            ("FAILED cancellation during cleanup", 1, "FAILED cancellation"),
             ("FAILED smoke: private", 1, "FAILED smoke"),
             ("private", 1, "FAILED evidence"),
             ("live-test passed", 0, "PASSED"),
@@ -186,11 +206,13 @@ class LiveCI(unittest.TestCase):
         for token in (
             "pull_request:", "branches: [main]", "schedule:", "workflow_dispatch:",
             "contents: read", "persist-credentials: false", "fetch-depth: 0",
-            "github.event.pull_request.head.sha || github.sha",
-            "github.event.pull_request.base.sha", "ref: ${{ env.EXPECTED_SHA }}",
-            "continue-on-error: ${{ github.event_name == 'pull_request' }}",
-            "steps.select.outputs.run != 'false'",
-            "if: failure()", "::warning::", "ci.py select", "ci.py smoke",
+            "github.event.pull_request.head.sha", "github.event.pull_request.base.sha",
+            'git show "$GITHUB_SHA:tests/live/ci.py" > "$RUNNER_TEMP/ci.py"',
+            "\n    continue-on-error: ${{ github.event_name == 'pull_request' }}\n",
+            "if: failure()", "::warning::", '"$RUNNER_TEMP/ci.py" select',
+            "      - name: Run live smoke\n"
+            "        if: steps.select.outputs.run != 'false'\n"
+            '        run: python3 -B "$RUNNER_TEMP/ci.py" smoke',
         ):
             self.assertIn(token, text)
         for token in ("secrets.", "pull_request_target", "upload-artifact", "paths:"):
@@ -225,7 +247,7 @@ def report(message):
 
 
 def docs_only():
-    base = ENV.get("BASE_SHA", "")
+    base = ENV.get("BASE_SHA") or revision("^1")
     if not re.fullmatch("[0-9a-f]{40}", base):
         report("Missing PR base, running smoke")
         return False
@@ -258,7 +280,8 @@ def smoke(sha):
     failure = next((line for line in lines if line.startswith("FAILED ")), "")
     passed = pair and not run.returncode and not failure and lines[-1] == "live-test passed"
     stage = re.match(
-        r"FAILED (build|fixture|init|up|scenario|smoke|search-policy-smoke|clean|workspace)\b",
+        r"FAILED (build|fixture|init|up|scenario|smoke|search-policy-smoke|"
+        r"clean|workspace|cancellation)\b",
         failure,
     )
     result = "PASSED" if passed else "FAILED " + (stage[1] if stage else "evidence")
@@ -266,13 +289,23 @@ def smoke(sha):
     return int(not passed)
 
 
+def revision(parent):
+    return subprocess.check_output(
+        ["git", "rev-parse", ENV["GITHUB_SHA"] + parent], text=True
+    ).strip()
+
+
 def main():
-    sha = ENV["EXPECTED_SHA"]
+    pr = ENV["GITHUB_EVENT_NAME"] == "pull_request"
+    selecting = sys.argv[1] == "select"
+    sha = (ENV.get("HEAD_SHA") or revision("^2")) if pr else ENV["GITHUB_SHA"]
+    if pr and selecting:
+        subprocess.run(["git", "checkout", "--detach", "--quiet", sha], check=True)
     if subprocess.check_output(["git", "rev-parse", "HEAD"]).decode().strip() != sha:
         report("FAILED checkout")
         return 1
-    if sys.argv[1] == "select":
-        skip = ENV["GITHUB_EVENT_NAME"] == "pull_request" and docs_only()
+    if selecting:
+        skip = pr and docs_only()
         report(f"{sha} SKIPPED documentation" if skip else f"{sha} selected")
         with Path(ENV["GITHUB_OUTPUT"]).open("a") as output:
             print("run=false" if skip else "run=true", file=output)
@@ -312,18 +345,20 @@ jobs:
     timeout-minutes: 60
     continue-on-error: ${{ github.event_name == 'pull_request' }}
     env:
-      EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ env.EXPECTED_SHA }}
           persist-credentials: false
           fetch-depth: 0
 
       - id: select
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python3 -B tests/live/ci.py select
+        run: |
+          set -euo pipefail
+          git show "$GITHUB_SHA:tests/live/ci.py" > "$RUNNER_TEMP/ci.py"
+          python3 -B "$RUNNER_TEMP/ci.py" select
 
       - if: steps.select.outputs.run != 'false'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
@@ -342,20 +377,20 @@ jobs:
 
       - name: Run live smoke
         if: steps.select.outputs.run != 'false'
-        run: python3 -B tests/live/ci.py smoke
+        run: python3 -B "$RUNNER_TEMP/ci.py" smoke
 
       - name: Flag failed job
         if: failure()
         run: |
           set -euo pipefail
           echo "::warning::Live smoke failed. Inspect the failed step and job summary."
-          echo "FAILED for $EXPECTED_SHA on attempt $GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
+          echo "FAILED for event $GITHUB_SHA on attempt $GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
 ```
 
 5. Run `ruff format tests/live/{ci,test_ci}.py`. Expect formatted files.
    Run `ruff check tests/live/{ci,test_ci}.py`, `ty check tests/live/{ci,test_ci}.py`,
    `python3 -B tests/live/test_ci.py` and `make check-actionlint check-zizmor`.
-   Expect passing tests and clean linters. Remove the advisory expression temporarily
+   Expect passing tests and clean linters. Remove the smoke step guard temporarily
    and require the workflow case to fail. Restore it and confirm green.
 6. Run `make lint && make test` before committing. Expect zero failures. Use
    `ci(ci): report pinned live smoke on pull requests and nightly`.
@@ -364,5 +399,6 @@ jobs:
    Run `make functional-test` on the default version. Expect the matrix arm to pass.
 8. Check the PR run for candidate SHA and summary. The PR failure policy should
    preserve evidence without requiring the job. Verify hosted execution of the real
-   negative in `check-shell`. Revert the implementation commit to roll back. Git
+   negative in `check-shell`. Distinguish this controlled failure from a failed
+   hosted job. Revert the implementation commit to roll back. Git
    fixtures use temporary directories. The live runner owns Compose cleanup.

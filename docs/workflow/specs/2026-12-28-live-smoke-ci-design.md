@@ -16,7 +16,9 @@ Keep the daily version matrix and companion weekly check unchanged.
 ## Success
 
 - For PRs into main, fetch full history and check the immutable contributor
-  head, including forks. Nightly main and manual dispatch select the event SHA.
+  head, including forks. Stage the adapter from the event commit so a PR
+  based on an earlier checkout with the target can still run. Use merge parents
+  when a fork lacks payload fields. Nightly main and dispatch use the event SHA.
   Refuse a different HEAD before selection or execution.
 - Compare base to PR head from their merge base. Only a nonempty diff confined
   to root documentation or docs Markdown may skip, with a visible reason.
