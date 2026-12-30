@@ -4,7 +4,7 @@ Prove #1526 against the [photo pair](../specs/2026-12-30-live-duplicates-design.
 Share one Python check using the existing authenticated subprocess helper.
 Keep journal resolution, restore and replay in their current owners.
 
-Expected implementation size: 155–270 changed lines (S) — 40–70 probe, 25–50 glue, 90–150 tests.
+Expected implementation size: 260–360 changed lines (S) — 45–65 probe, 45–65 routing, 170–230 tests.
 
 ## Global Constraints
 
@@ -19,7 +19,8 @@ for the actor's exit 15 handling. Extend focused.py and live_test.py for
 selection, diagnostics and completion. Add test_duplicates.py, update
 test_undo.py and test_receipts.py for the combined marker. Register the
 offline command in Makefile and explain usage in tests/functional/README.md.
-One pair needs no new state or migration. Test controls drive the line range.
+One pair needs no new state or migration. Controls cover both input paths,
+invalid capability evidence and both runners refusing missing completion.
 
 ## Task 1. Require the original before leaving active triage
 
