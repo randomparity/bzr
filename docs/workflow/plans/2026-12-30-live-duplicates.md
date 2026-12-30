@@ -70,7 +70,8 @@ before implementation, then OK.
    Require its result before success and before canonical check_writes.
    Replace the old canonical marker with `checked duplicates collision undo`
    in emitter and reader. Document both paths. Preserve cleanup on failures.
-4. Run the focused commands. Break each lookup check separately to confirm
+4. Omit the original for each input separately in the offline controls,
+   retaining a plausible peer. Break each lookup check separately to confirm
    refusal tests fail, then restore. Require `make lint && make test` green,
    inspect and commit, then require `make functional-test` green.
 5. Run live_test.walkthrough(fixture, env, candidate) with a fresh private
@@ -79,5 +80,5 @@ before implementation, then OK.
    and payments 27/10. Before cleanup run twice
    `uv run --no-project --python 3.11 python -B tests/live/focused.py
    --fixture "$FIXTURE" --checkpoint active-triage-closed --check duplicates
-   --replace`. Require focused success, unchanged bundle and failure on
-   omitted original. Clean only this disposable project even on failure.
+   --replace`. Require two focused successes and an unchanged bundle.
+   Clean only this disposable project even on failure.
