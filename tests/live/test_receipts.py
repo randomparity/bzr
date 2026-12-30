@@ -160,6 +160,8 @@ class ReceiptTest(unittest.TestCase):
             "preview write",
             "preview PUT",
             "preflight",
+            "resource",
+            "action",
             "exit",
             "stderr",
             "counts",
@@ -389,7 +391,13 @@ class ReceiptTest(unittest.TestCase):
         if self.fault == "failure":
             failure["error_type"] = "collision"
         ok = {"extra success": keys, "duplicate success": [31, 31]}.get(self.fault, keys[:2])
-        data = dict(succeeded=ok, failed=[failure], updates=self.records("stdout"))
+        data = dict(
+            resource="user" if self.fault == "resource" else "bug",
+            action="dry-run" if self.fault == "action" else "updated",
+            succeeded=ok,
+            failed=[failure],
+            updates=self.records("stdout"),
+        )
         if self.fault == "preflight":
             data = dict(succeeded=[], failed=[failure])
         error = dict(type="batch_partial_failure", exit_code=11, succeeded=2, failed=1)

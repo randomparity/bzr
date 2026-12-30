@@ -90,6 +90,7 @@ def reconcile(result, path, server, before, after):
     exact(after[peer], before[peer])
     expected = [confirmed(before[n], after[n]) for n in targets[:-1]]
     expected.append(dict(id=peer, outcome="failed", receipt=None))
+    require(result["resource"] == "bug" and result["action"] == "updated", "wrong action")
     exact(result["succeeded"], targets[:-1])
     (failure,) = result["failed"]
     exact(failure["id"], peer)
