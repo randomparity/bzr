@@ -109,6 +109,11 @@ def duplicates(candidate, fixture, env, ids):
         reason = "duplicates " + option[2:]
         rows = run_as_rosa("bug", "possible-duplicates", option, value)
         require(isinstance(rows, list), reason)
+        for row in rows:
+            require(isinstance(row, dict) and expected.keys() <= row.keys(), reason)
+            for field in ("summary", "status"):
+                require(isinstance(row[field], str) and row[field], reason)
+            require(isinstance(row["resolution"], str), reason)
         numbers = [row["id"] for row in rows]
         require(all(type(i) is int and i > 0 for i in numbers), reason)
         require(source not in numbers and len(numbers) == len(set(numbers)), reason)

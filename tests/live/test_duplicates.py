@@ -22,7 +22,7 @@ PHOTO = dict(
     status="RESOLVED",
     resolution="FIXED",
 )
-PEER = dict(PHOTO, id=12, summary="Review photo upload")
+PEER = dict(id=12, summary="Review photo upload", status="NEW", resolution="")
 ABSENT = dict(
     type="unsupported_server_capability",
     exit_code=15,
@@ -84,6 +84,10 @@ class DuplicateTest(unittest.TestCase):
                 [PHOTO, dict(PEER, id=3)],
                 [PHOTO, PHOTO],
                 [PHOTO, dict(PEER, id=True)],
+                [PHOTO, {"id": 12}],
+                [PHOTO, dict(PEER, summary="")],
+                [PHOTO, dict(PEER, status=None)],
+                [PHOTO, dict(PEER, resolution=False)],
                 [dict(PHOTO, summary="unrelated")],
                 [dict(PHOTO, status="CONFIRMED")],
                 [dict(PHOTO, resolution="")],
@@ -125,11 +129,30 @@ class DuplicateTest(unittest.TestCase):
             with self.subTest(error=error), self.assertRaisesRegex(RuntimeError, f"^{reason}$"):
                 self.probe(index, subprocess.CompletedProcess([], 15, b"", stderr))
         valid = json.dumps(dict(error=ABSENT)).encode()
-        for stdout, stderr in ((b"", b"private"), (b"", valid + b"\nprivate"), (b"[]", valid)):
+        conflict = json.dumps(dict(data=[], error=ABSENT)).encode()
+        for stdout, stderr in (
+            (b"", b"private"),
+            (b"", valid + b"\nprivate"),
+            (b"[]", valid),
+            (b"", conflict),
+        ):
             with self.assertRaisesRegex(RuntimeError, "^invalid duplicate error$"):
                 self.probe(1, subprocess.CompletedProcess([], 15, stdout, stderr))
         with self.assertRaisesRegex(RuntimeError, "^wrong exit$"):
             self.probe(1, subprocess.CompletedProcess([], 5, b"", valid))
+
+    def test_conflicting_evidence(self):
+        empty = success([])
+        for diagnostic in (b"first-use message\n", b'{"message":"trace"}\n'):
+            empty.stderr = diagnostic
+            self.probe(3, empty)
+        empty.stderr += json.dumps(dict(error=ABSENT)).encode() + b"\n"
+        for reply in (success([], error=ABSENT), empty):
+            with (
+                self.subTest(reply=reply),
+                self.assertRaisesRegex(RuntimeError, "invalid duplicate"),
+            ):
+                self.probe(3, reply)
 
     def test_safe_diagnostic(self):
         for label in ("duplicates unsupported", "duplicates summary", "duplicates id"):
