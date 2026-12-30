@@ -18,7 +18,7 @@ RUN git clone https://pagure.io/Red-Hat-Bugzilla/rh-bugzilla.git /var/www/html/b
     && cd /var/www/html/bugzilla \
     && git checkout --detach 167ccca1b256f9462cb4aebcb1edbced7e4663d5 \
     && test "$(git rev-parse HEAD)" = 167ccca1b256f9462cb4aebcb1edbced7e4663d5 \
-    && mysql_install_db --user=mysql --datadir=/var/lib/mysql
+    && mariadb-install-db --user=mysql --datadir=/var/lib/mysql
 
 # CPAN archives retain owner IDs that are invalid in rootless CI image builds.
 # cpanm resolves tar from PATH, so suppress ownership restoration there only.
@@ -60,6 +60,10 @@ RUN sed -i '/## REDHAT EXTENSION START 2186036/,/## REDHAT EXTENSION END 2186036
 # does not load the module on the REST path.
 RUN sed -i '/^use Bugzilla::Flag;/a use Bugzilla::Install::Filesystem ();' \
         /var/www/html/bugzilla/extensions/RedHat/Extension.pm
+
+# Perl 5.44 warns on the pinned fork's negated string comparison at module load.
+RUN sed -i 's/if !ref($products) eq /if ref($products) ne /' \
+        /var/www/html/bugzilla/Bugzilla/Bug.pm
 
 # The pinned fork's WebService asks for these legacy list accessors although
 # its Bug model stores one scalar component/version. Keep this compatibility

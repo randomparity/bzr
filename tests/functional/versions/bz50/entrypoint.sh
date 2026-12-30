@@ -5,27 +5,27 @@ BZ_DIR=/var/www/html/bugzilla
 API_KEY="FuncTest0123456789abcdef0123456789abcdef"
 
 echo "==> Starting MariaDB..."
-/usr/libexec/mysqld --user=mysql --datadir=/var/lib/mysql &
+/usr/libexec/mariadbd --user=mysql --datadir=/var/lib/mysql &
 MYSQL_PID=$!
 trap 'kill "$MYSQL_PID" 2>/dev/null || true' EXIT
 
 # Wait for MariaDB socket (up to 30s)
 for i in $(seq 1 30); do
-    if mysqladmin ping --silent 2>/dev/null; then
+    if mariadb-admin ping --silent 2>/dev/null; then
         echo "==> MariaDB ready after ${i}s"
         break
     fi
     sleep 1
 done
 
-if ! mysqladmin ping --silent 2>/dev/null; then
+if ! mariadb-admin ping --silent 2>/dev/null; then
     echo "FATAL: MariaDB did not start within 30 seconds"
     exit 1
 fi
 
 # ── Create DB and user ──────────────────────────────────────────────
 echo "==> Creating database and user..."
-mysql -u root <<'SQL'
+mariadb -u root <<'SQL'
 CREATE DATABASE IF NOT EXISTS bugs CHARACTER SET utf8;
 GRANT ALL ON bugs.* TO 'bugs'@'localhost' IDENTIFIED BY 'bugzilla';
 FLUSH PRIVILEGES;
@@ -41,7 +41,7 @@ perl checksetup.pl answers.txt 2>&1 | tail -5
 
 # ── Insert API key for admin user ────────────────────────────────────
 echo "==> Inserting API key..."
-mysql -u root bugs <<SQL
+mariadb -u root bugs <<SQL
 INSERT IGNORE INTO user_api_keys (user_id, api_key, description, revoked)
 SELECT userid, '${API_KEY}', 'functional-test', 0
 FROM profiles
@@ -51,7 +51,7 @@ SQL
 
 # ── Seed functional-test keywords ───────────────────────────────────
 echo "==> Seeding functional-test keywords..."
-mysql -u root bugs <<'SQL'
+mariadb -u root bugs <<'SQL'
 INSERT IGNORE INTO keyworddefs (name, description)
 VALUES ('fix-needed', 'Functional test keyword');
 SQL
