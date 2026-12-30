@@ -35,13 +35,15 @@ Mock only the process and fixture edges, including the reader key store.
 - Mode: focused-test. History. In test_query_diff.py exercise the ordinary
   and explained comparisons, direct views and history for ten distinct IDs.
   Observations — read the checked 4.0 baseline and direct list, plain diff,
-  per-ID views and history, explained diff and final file digest.
+  4.1 direct list and plain diff, per-ID views and history, explained
+  diff and final file digest.
   Agreement — match ordered groups, current state, time and the single
-  post-snapshot Rosa edit per mover. Ignore order of earlier records.
+  post-snapshot Rosa edit per mover. The 4.1 list and view timestamps
+  must equal the edit time. Ignore order of earlier records.
   Invalidated by — stale, foreign, absent, repeated or changed evidence.
   Refusal — vary a later view ID or milestone, history time, actor or value,
   detail ID, actor, current value, edit time, old or new value, row count,
-  bound, changed groups and file digest independently.
+  bound, changed groups, one 4.1 timestamp and file digest independently.
 - Mode: focused-test. Visibility. In test_query_diff.py observe the saved
   journal and original Rosa profile, reader setup and identity, query save,
   direct rows, snapshot confirmation and bytes, both views and histories,
@@ -79,8 +81,9 @@ Mock only the process and fixture edges, including the reader key store.
    reject either failure using fixed labels and withhold grants on failure.
    Require the visibility marker before grants and at the analysis stop.
 4. At cleanup retain the plain comparisons. For OLD use receipts.observe
-   on the ten reviewed departures. Filter field history strictly after each
-   saved stamp. Build each expected visible row with the confirmed edit
+   on the ten reviewed departures after both plain comparisons. Match the
+   edit time to the corresponding 4.1 list and view timestamps. Filter field
+   history strictly after each saved stamp. Build each expected visible row with the confirmed edit
    and direct state, mapping empty resolution to null per get_bug_adjacency.
    Compare the full enhanced data via receipts.exact. Propagate history
    completion only after the checks and the original digest verification.
