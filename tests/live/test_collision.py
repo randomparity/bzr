@@ -121,6 +121,10 @@ class CollisionTest(unittest.TestCase):
                 if fault:
                     with self.assertRaises(RuntimeError) as raised:
                         collision.exercise(*args)
+                    if fault == "time":
+                        self.assertEqual(self.guards, [])
+                    if fault == "single write":
+                        self.assertEqual(self.guards, [14])
                 else:
                     collision.exercise(*args)
                     self.assertEqual(self.guards, [14, 11])
