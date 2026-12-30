@@ -65,11 +65,15 @@ class ReceiptTest(unittest.TestCase):
                 self.fail("receipts unavailable at analysis")
 
     def test_marker(self):
+        self.assert_missing_check("checked collision", "undo")
+        self.assert_missing_check("checked collision undo", "receipt")
+
+    def assert_missing_check(self, triage, missing):
         sha = "a" * 64
         answers: list[object] = [sha, ""]
         for event, response in zip(
             live.STOPS,
-            ["checked", "checked collision", "checked " + " ".join(map(str, range(1, 38)))],
+            ["checked", triage, "checked " + " ".join(map(str, range(1, 38)))],
         ):
             answers += [
                 "",
@@ -77,13 +81,13 @@ class ReceiptTest(unittest.TestCase):
                 f"acceptance passed: canonical {event} {sha}",
                 response,
             ]
-        answers.append(AssertionError("advanced with no receipt check"))
+        answers.append(AssertionError(f"advanced without {missing}"))
         with (
             patch("live_test.run", side_effect=answers),
             redirect_stdout(io.StringIO()),
             redirect_stderr(io.StringIO()),
         ):
-            with self.assertRaisesRegex(RuntimeError, "receipt"):
+            with self.assertRaisesRegex(RuntimeError, missing):
                 live.walkthrough(self.root, {"BZ_PORT": "8123"}, self.candidate)
 
     def test_failed_probe_blocks_grants(self):
@@ -115,7 +119,7 @@ class ReceiptTest(unittest.TestCase):
             self.assertRaisesRegex(RuntimeError, "rollback"),
         ):
             release_checks.main()
-        check.assert_called_once_with(receipts, self.binary, canonical.resolve.return_value)
+        check.assert_called_once_with(self.binary, canonical.resolve.return_value, receipts)
         grants.assert_not_called()
 
     def test_restored_checkpoint(self):

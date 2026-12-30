@@ -9,6 +9,7 @@ from pathlib import Path
 
 import collision
 import receipts
+import undo
 from live_test import digest, require, run
 
 
@@ -89,7 +90,7 @@ def triage(read, number):
     require(fields.items() <= changes and ("keywords", "data-loss") in changes, "triage history")
 
 
-def check_writes(probe, binary, ids):
+def check_writes(binary, ids, probe, *additional):
     from bzr_live.demo import compose_project_name
 
     fixture = Path.cwd()
@@ -117,9 +118,10 @@ def check_writes(probe, binary, ids):
     print(probe.__name__, "checkpoint", file=sys.stderr)
     store.mkdir(mode=0o700, exist_ok=True)
     checkpoint("save")
-    print(probe.__name__, "baseline", file=sys.stderr)
     candidate = (binary, "", digest(binary))
-    probe.exercise(candidate, fixture, os.environ, ids, lambda: checkpoint("restore"))
+    for check in (probe, *additional):
+        print(check.__name__, "baseline", file=sys.stderr)
+        check.exercise(candidate, fixture, os.environ, ids, lambda: checkpoint("restore"))
 
 
 def main():
@@ -163,8 +165,8 @@ def main():
         intake(read, ids[canonical.REPORT])
     elif event == collision.EVENT:
         triage(read, ids[canonical.CART])
-        check_writes(collision, binary, ids)
-        print("checked collision")
+        check_writes(binary, ids, collision, undo)
+        print("checked collision undo")
         return
     else:
         trackers = {a: ids[a] for a in canonical.TRACKERS}
@@ -182,7 +184,7 @@ def main():
             rows = checked_rows(read("links", "--recursive", "--depth", "3", str(root)))
             require({i: r["depth"] for i, r in rows.items()} == expected, "wrong walk")
             require(expected[ids[canonical.EXPORT]] == 3, "missing export")
-            check_writes(receipts, binary, ids)
+            check_writes(binary, ids, receipts)
             grants(scenario, trackers, read, base, binary)
             print("checked receipts", *sorted(four))
             return

@@ -96,6 +96,10 @@ def reconcile(result, path, server, before, after):
     refusal = dict(id=peer, error_type="api", exit_code=4, error=message)
     batch = dict(resource="bug", action="updated", succeeded=targets[:-1], failed=[refusal])
     exact(result, dict(batch, updates=expected))
+    check_file(path, server, targets, expected)
+
+
+def check_file(path, server, targets, expected):
     data = path.read_bytes()
     require(data.endswith(b"\n"), "incomplete receipt")
     header, *records = [collision.decode(line) for line in data[:-1].split(b"\n")]

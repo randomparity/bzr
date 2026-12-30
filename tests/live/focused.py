@@ -15,6 +15,7 @@ from pathlib import Path
 import collision
 import live_test as live
 import receipts
+import undo
 from live_test import require, run
 from release_checks import intake
 
@@ -23,11 +24,13 @@ CHECKS = {
     "intake-search": EVENT,
     "intake-update": EVENT,
     "collision": collision.EVENT,
+    "undo": collision.EVENT,
     "receipts": receipts.EVENT,
 }
 SAFE_ASSERTIONS = {
     *live.RECEIPT_FAILURES,
     *live.COLLISION_FAILURES,
+    *live.UNDO_FAILURES,
     "cancelled",
     "wrong root",
     "wrong fixture revision",
@@ -215,7 +218,7 @@ def prepare(root, fixture, store, candidate, env, *, event=EVENT):
 
     def check(name):
         if event != EVENT:
-            probe = collision if event == collision.EVENT else receipts
+            probe = {"collision": collision, "undo": undo, "receipts": receipts}[name]
             with stage(name, cancellable=True):
                 restore()
                 probe.exercise(candidate, fixture, dict(env, BZ_PORT=port), ids, restore)
