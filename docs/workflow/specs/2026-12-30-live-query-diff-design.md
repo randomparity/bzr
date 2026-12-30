@@ -54,7 +54,8 @@ test interpreters. Preserve the functional matrix, smoke and focused runs.
 - Actors — trust the operator, pinned fixture and selected build to execute.
   Treat subprocess replies, server content and files as fallible and private.
 - Controls — fixed argument vectors and run-owned paths, environment key,
-  verified Rosa identity, candidate digest, typed exact evidence and fixed
+  same Rosa key verified by the fresh payments profile at each boundary,
+  candidate digest, typed exact evidence and fixed
   failure labels. Expose no raw output, keys or snapshots.
 - Out of scope — a malicious executable with host access. The runner already
   requires a trusted candidate. Use no personal profiles or checkpoints.

@@ -16,14 +16,16 @@ test interpreters. Preserve the functional matrix, smoke and focused runs.
 
 Under tests/live/ add query_diff.py and test_query_diff.py. Extend release_checks.py
 at analysis and cleanup and live_test.py for the private result and safe labels.
-Adjust test_receipts.py for the additional independent probe. Register the new
+Preserve test_receipts.py's independently checked call. Register the new
 test in Makefile check-shell. Document #1527 in tests/functional/README.md.
 Replace both prior stop markers. No migration, new fixture or workflow.
 
 ## Task 1. Carry two complete snapshots through the replay
 
 **Interfaces** — Implement query_diff.exercise(candidate, fixture, env, ids, restore)
-as the second analysis probe after receipts in release_checks.check_writes.
+after receipts. Return the existing restore callback from release_checks.check_writes
+to reuse the same private save. Pass env with the very same ROSA_KEY used by
+payments.query at that boundary. Do the same at cleanup without another key read.
 Return a digest of the config and two files, carried with the analysis IDs to
 query_diff.compare(candidate, fixture, env, ids, scenario_and_digest) at cleanup.
 Use the current candidate tuple, isolated environment, journal map and callback.
@@ -37,7 +39,9 @@ Expect missing probe and acceptance of obsolete markers first, then OK.
   snapshot counts and files, then two refused comparisons. Match actor, server,
   limit, milestone, ordered exact IDs and UTC times. Reject wrong identity,
   second save or snapshot drift, truncated, repeated or missing rows, mismatched
-  stamps or counts. Vary each refusal's exit, empty stdout and last stderr JSON
+  stamps or counts. Verify each command receives the checked key in its
+  environment alone, including both direct reads and compares at cleanup.
+  Vary each refusal's exit, empty stdout and last stderr JSON
   separately. Candidate digests bracket helper calls as in live_test.walkthrough.
 - Mode: focused-test. Exercise the controlled baseline, swaps and comment in
   test_query_diff.py. Observe journal, three bugs with history and comments,
