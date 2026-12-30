@@ -139,6 +139,11 @@ class UndoTest(unittest.TestCase):
             ],
         )
 
+    def test_distinct_originals(self):
+        report, cart = undo.prepare(Mock(), IDS.values()).values()
+        for field in FIELDS:
+            self.assertNotEqual(report[field], cart[field], field)
+
     def test_contracts(self):
         self.probe("", "")
         cases = {
