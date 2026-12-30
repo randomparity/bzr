@@ -2,21 +2,33 @@
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 
 import collision
+import receipts
 from live_test import require
 from receipts import NEW, OLD, exact
 
 COMMENT = "Rechecked the payment after the milestone swap."
 
 
-def profile(candidate, fixture, env, *, baseline):
+def profile(candidate, fixture, env, *, baseline, reader=False):
     from payments import ROSA
 
     binary, _, _ = candidate
-    home = fixture.parent / "queries"
+    login, email, variable = "rosa", ROSA, "ROSA_KEY"
+    if reader:
+        from bzr_live.provision import KeyStore
+
+        key = KeyStore(fixture / "state").actor_key("chloe-martin")
+        if not key:
+            raise RuntimeError("missing actor")
+        env = dict(env, CHLOE_KEY=key)
+        del env["ROSA_KEY"]
+        login, email, variable = "chloe", "chloe-martin@harborline.test", "CHLOE_KEY"
+    home = fixture.parent / ("reader" if reader else "queries")
     config = home / "config.toml"
     server = f"http://127.0.0.1:{int(env['BZ_PORT'])}"
 
@@ -37,6 +49,9 @@ def profile(candidate, fixture, env, *, baseline):
             return None
         require(result.returncode == 0, "command failed")
         reply = collision.decode(result.stdout)
+        if reader and "--explain-left" in args:
+            require(not result.stderr and reply.keys() == {"schema_version", "data"}, "disclosure")
+            require(re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", reply["schema_version"]), "version")
         collision.lookup_success(reply, result.stderr)
         require(reply.get("meta", {}).get("truncated", False) is False, "partial reply")
         return reply["data"]
@@ -46,18 +61,18 @@ def profile(candidate, fixture, env, *, baseline):
         run(
             "config",
             "set-server",
-            "rosa",
+            login,
             "--url",
             server,
             "--api-key-env",
-            "ROSA_KEY",
+            variable,
             "--email",
-            ROSA,
+            email,
         )
     else:
         require(fingerprint(home) == baseline, "changed baseline")
     identity = run("whoami")
-    require(identity["name"] == ROSA and identity["auth_mode"] == "api_key", "wrong actor")
+    require(identity["name"] == email and identity["auth_mode"] == "api_key", "wrong actor")
     return run, home, server
 
 
@@ -162,6 +177,71 @@ def swap(profile_data, targets, original, observed):
     exact(run("query", "compare", OLD, path), expected)
 
 
+def restrict(run, read, path, number):
+    target = str(number)
+    group = "partner-restricted"
+    run("bug", "update", target, "--groups-add", group)
+    bug = run("bug", "view", target)
+    exact([bug["id"], bug["groups"], bug["target_milestone"]], [number, [group], OLD])
+    error = dict(type="inaccessible", api_code=102)
+    denied = dict(bugs=[], requests=[dict(requested=target, error=error)])
+    exact(read("bug", "adjacency", target), denied)
+    expected = dict(
+        entered=[],
+        left=[number],
+        changed=[],
+        departure_limit_reached=False,
+        departures=[dict(id=number, outcome="inaccessible")],
+    )
+    exact(read("query", "compare", OLD, path, "--explain-left"), expected)
+
+
+def visibility(session, reader, ids, original, restore):
+    run, _, _ = session
+    read, home, _ = reader
+    target = ids["gateway-currency-with-no-minor-unit-is-c"]
+    # The canonical scenario has three restricted payments reports before cleanup.
+    hidden = {
+        ids["gateway-gateway-credentials-are-written"],
+        ids["gateway-partner-acquirer-drops-the-refer"],
+        ids["ledger-payout-file-sends-partner-balance"],
+    }
+    visible = original.keys() - hidden
+    path = home / OLD
+    read("query", "save", OLD, *filters(OLD), "--limit", "3")
+    times = capture(reader, OLD, path, visible)
+    exact(times, {i: original[i] for i in visible})
+
+    def observations():
+        return receipts.observe(run, target), receipts.observe(read, target)
+
+    member, ordinary = observations()
+    exact(ordinary[1], member[1])
+    for bug, _ in (member, ordinary):
+        exact(
+            [bug["groups"], bug["target_milestone"], bug["last_change_time"]],
+            [[], OLD, times[target]],
+        )
+    config = home / "config.toml"
+    saved = path.read_bytes(), config.read_bytes()
+    stage = "query visibility"
+    try:
+        restrict(run, read, path, target)
+        stage = ""
+    except (Exception, KeyboardInterrupt):
+        raise RuntimeError(stage) from None
+    finally:
+        try:
+            restore()
+            exact(observations(), (member, ordinary))
+            exact(direct(read, OLD, visible), times)
+            require((path.read_bytes(), config.read_bytes()) == saved, "changed reader files")
+        except (Exception, KeyboardInterrupt):
+            message = "query visibility and rollback" if stage else "query visibility rollback"
+            raise RuntimeError(message) from None
+    return "visibility"
+
+
 def exercise(candidate, fixture, env, ids, restore):
     """Save both originals, isolate controlled writes and restore before the first grant."""
     from bzr_live.verify import canonical
@@ -191,6 +271,15 @@ def exercise(candidate, fixture, env, ids, restore):
         return {n: collision.observe(run, n) for n in targets}
 
     observed = observe()
+
+    def reset():
+        restore()
+        require(journal() == baseline, "changed journal")
+        exact(observe(), observed)
+        exact(direct(run, OLD, analysis), original)
+        direct(run, NEW, set())
+        require(fingerprint(home) == token, "changed baseline")
+
     stage = "query control"
     try:
         swap(session, targets, original, observed)
@@ -199,15 +288,37 @@ def exercise(candidate, fixture, env, ids, restore):
         raise RuntimeError(stage) from None
     finally:
         try:
-            restore()
-            require(journal() == baseline, "changed journal")
-            exact(observe(), observed)
-            exact(direct(run, OLD, analysis), original)
-            direct(run, NEW, set())
-            require(fingerprint(home) == token, "changed baseline")
+            reset()
         except (Exception, KeyboardInterrupt):
             raise RuntimeError(f"{stage} and rollback" if stage else "query rollback") from None
-    return token
+    print("query visibility", file=sys.stderr)
+    try:
+        reader = profile(candidate, fixture, env, baseline=None, reader=True)
+        return token, visibility(session, reader, ids, original, reset)
+    except (KeyError, TypeError, ValueError, OSError):
+        raise RuntimeError("query visibility") from None
+
+
+def departure(run, number, saved, arrival):
+    from payments import ROSA
+
+    bug, history = receipts.observe(run, number)
+    exact([bug["target_milestone"], bug["last_change_time"]], [NEW, arrival])
+    changes = [row for row in history if collision.instant(row["when"]) > collision.instant(saved)]
+    require(len(changes) == 1, "expected a single move")
+    row = changes[0]
+    exact(
+        [row["field"], row["old_value"], row["new_value"], row["who"], row["when"]],
+        ["target_milestone", OLD, NEW, ROSA, arrival],
+    )
+    edit = dict(field_name="target_milestone", removed=OLD, added=NEW, attachment_id=None)
+    record = dict(who=ROSA, when=arrival, changes=[edit])
+    current = {
+        k: bug[k] for k in ("product", "status", "resolution", "version", "target_milestone")
+    }
+    if current["resolution"] == "":
+        current["resolution"] = None
+    return dict(id=number, outcome="visible", current=current, history=dict(recorded=[record]))
 
 
 def compare(candidate, fixture, env, ids, scenario_and_digest):
@@ -223,7 +334,8 @@ def compare(candidate, fixture, env, ids, scenario_and_digest):
     touched = {
         ref.name for event in later if isinstance(ref := event.payload.get("bug"), Reference)
     }
-    for name, aliases in zip((OLD, NEW), canonical.PAYMENTS[CLEANUP]):
+
+    def compare_saved(name, aliases):
         path = home / name
         before = {
             row["id"]: row["last_change_time"]
@@ -232,5 +344,15 @@ def compare(candidate, fixture, env, ids, scenario_and_digest):
         after = direct(run, name, {ids[a] for a in aliases})
         expected = differences(before, after, {ids[a] for a in touched & aliases})
         exact(run("query", "compare", name, path), expected)
+        return before, after, expected
+
+    kept, moved = canonical.PAYMENTS[CLEANUP]
+    before, _, expected = compare_saved(OLD, kept)
+    _, arrivals, _ = compare_saved(NEW, moved)
+    print("query history", file=sys.stderr)
+    require(len(arrivals) == 10 and expected["left"] == sorted(arrivals), "wrong departures")
+    rows = [departure(run, n, before[n], arrivals[n]) for n in expected["left"]]
+    explained = run("query", "compare", OLD, home / OLD, "--explain-left")
+    exact(explained, dict(expected, departures=rows, departure_limit_reached=False))
     require(fingerprint(home) == token, "changed baseline")
-    return "comparisons"
+    return "comparisons history"

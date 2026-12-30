@@ -255,6 +255,10 @@ PROBES = {
     b"query control and rollback",
     b"query rollback",
     b"query comparisons",
+    b"query visibility",
+    b"query visibility and rollback",
+    b"query visibility rollback",
+    b"query history",
     b"receipts checkpoint",
     b"receipts baseline",
     *(reason.encode() for reason in COLLISION_FAILURES),
@@ -348,13 +352,15 @@ def walkthrough(fixture, env, candidate):
             if event == "release-blocker-analysis-closed":
                 require(
                     re.fullmatch(
-                        r"checked receipts snapshots [a-f0-9]{64}( [1-9][0-9]*){37}", result
+                        r"checked receipts snapshots visibility [a-f0-9]{64}( [1-9][0-9]*){37}",
+                        result,
                     ),
-                    "missing receipts, snapshots or analysis",
+                    "missing receipts, snapshots, visibility or analysis",
                 )
-                before = result.removeprefix("checked receipts snapshots ")
+                before = result.removeprefix("checked receipts snapshots visibility ")
                 print("receipts passed and restored", flush=True)
                 print("query snapshots passed and restored", flush=True)
+                print("query visibility passed and restored", flush=True)
                 print("payments 37/0, six open sign-offs", flush=True)
             elif event == "active-triage-closed":
                 require(
@@ -365,8 +371,8 @@ def walkthrough(fixture, env, candidate):
                 print("collision passed and restored", flush=True)
                 print("undo passed and restored", flush=True)
             elif event == "post-release-cleanup-closed":
-                require(result == "checked comparisons", "missing query comparisons")
-                print("query comparisons passed", flush=True)
+                require(result == "checked comparisons history", "missing comparisons or history")
+                print("query comparisons and history passed", flush=True)
                 print("payments 27/10, six resolved trackers", flush=True)
             else:
                 require(result == "checked", "missing checks")

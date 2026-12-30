@@ -21,9 +21,16 @@ INVALID_TIMES = {"earlier": "2025-12-01T01:00:00Z", "fractional": "2026-12-01T01
 BAD_CAPTURE = {"boolean": False, "negative": -1, "overflow": 2**64}
 SERVER = "http://127.0.0.1:8123"
 ANALYSIS, CLEANUP = list(live.STOPS)[-2:]
-IDS = {str(i): i for i in range(1, 38)}
+CHLOE = "chloe-martin@harborline.test"
+ALIASES = {
+    1: "gateway-currency-with-no-minor-unit-is-c",
+    35: "gateway-gateway-credentials-are-written",
+    36: "gateway-partner-acquirer-drops-the-refer",
+    37: "ledger-payout-file-sends-partner-balance",
+}
+IDS = {ALIASES.get(i, str(i)): i for i in range(1, 38)}
 MOVED = list(range(1, 11))
-KEPT = set(IDS) - set(map(str, MOVED))
+KEPT = {alias for alias, number in IDS.items() if number not in MOVED}
 GROUPS = {ANALYSIS: (set(IDS), set()), CLEANUP: (KEPT, set(IDS) - KEPT)}
 
 
@@ -50,13 +57,15 @@ class QueryTest(unittest.TestCase):
 
     def test_markers(self):
         sha = "b" * 64
-        before = " ".join(IDS)
-        saved = f"checked receipts snapshots {sha} {before}"
-        compared = "checked comparisons"
+        before = " ".join(map(str, IDS.values()))
+        saved = f"checked receipts snapshots visibility {sha} {before}"
+        compared = "checked comparisons history"
         for a, b in (
             (saved, compared),
             (f"checked receipts {before}", compared),
             (saved, "checked"),
+            (saved.replace(" visibility", ""), compared),
+            (saved, "checked comparisons"),
         ):
             answers = [sha, ""]
             replies = ["checked", "checked duplicates collision undo", a, b]
@@ -82,7 +91,15 @@ class QueryTest(unittest.TestCase):
                     self.assertEqual(run.call_count, 11 if a != saved else 14)
 
     def test_diagnostics(self):
-        for stage in ("query snapshots", "query control and rollback", "query comparisons"):
+        for stage in (
+            "query snapshots",
+            "query control and rollback",
+            "query comparisons",
+            "query visibility",
+            "query visibility and rollback",
+            "query visibility rollback",
+            "query history",
+        ):
             response = subprocess.CompletedProcess([], 1, b"private", stage.encode() + b"\nsecret")
             with (
                 patch("subprocess.run", return_value=response),
@@ -94,9 +111,67 @@ class QueryTest(unittest.TestCase):
     def test_cycle(self):
         self.exercise("")
         self.assertEqual(self.invalid, ["partial", "short"])
-        self.assertEqual(self.compared, [OLD, OLD, NEW])
+        self.assertEqual(self.compared, [OLD, OLD, NEW, "explained"])
         self.assertEqual(self.saved, [OLD, NEW])
         self.assertEqual(self.stream.getvalue().count("checked-key"), 0)
+
+    def test_history_evidence(self):
+        for fault in (
+            "arrival time",
+            "view id",
+            "view milestone",
+            "view time",
+            "stale",
+            "actor",
+            "from",
+            "to",
+            "field",
+            "extra edit",
+            "missing history",
+            "detail id",
+            "detail time",
+            "detail actor",
+            "detail from",
+            "detail to",
+            "detail status",
+            "missing detail",
+            "repeat detail",
+            "limit reached",
+            "changed membership",
+            "summary only",
+            "late snapshot",
+        ):
+            with self.subTest(fault=fault):
+                self.exercise(fault)
+
+    def test_reader_evidence(self):
+        for fault in (
+            "reader key",
+            "reader name",
+            "reader rows",
+            "reader snapshot",
+            "reader access",
+            "reader history",
+            "write failed",
+            "unchanged group",
+            "changed milestone",
+            "wrong denial",
+            "still visible",
+            "unverified",
+            "leaked change",
+            "leaked envelope",
+            "leaked stderr",
+            "leaked history",
+            "reader rollback",
+            "reader both",
+            "reader journal",
+            "reader restored view",
+            "reader restored rows",
+            "reader file",
+            "rosa restored history",
+        ):
+            with self.subTest(fault=fault):
+                self.exercise(fault)
 
     def test_faults(self):
         for fault in (
@@ -148,6 +223,8 @@ class QueryTest(unittest.TestCase):
         self.record.write_text("original")
         self.fault = fault
         self.phase = "initial"
+        self.reader = False
+        self.restrictions = 0
         self.comment = ""
         self.invalid, self.compared, self.saved = [], [], []
         self.files = {}
@@ -159,6 +236,13 @@ class QueryTest(unittest.TestCase):
         ]
         events.append(SimpleNamespace(payload={}))
         modules = {
+            "bzr_live.provision": SimpleNamespace(
+                KeyStore=lambda _: SimpleNamespace(
+                    actor_key=lambda name: (
+                        "reader-key" if name == "chloe-martin" and fault != "reader key" else None
+                    )
+                )
+            ),
             "payments": SimpleNamespace(ROSA=ROSA, ANALYSIS=ANALYSIS, CLEANUP=CLEANUP),
             "bzr_live.scenario": SimpleNamespace(Reference=SimpleNamespace),
             "bzr_live.verify": SimpleNamespace(canonical=SimpleNamespace(PAYMENTS=GROUPS)),
@@ -168,7 +252,10 @@ class QueryTest(unittest.TestCase):
         args = self.candidate, self.fixture, self.env, IDS
 
         def cycle():
-            token = query_diff.exercise(*args, restore)
+            proof = query_diff.exercise(*args, restore)
+            self.assertEqual(self.restrictions, 1, "reader was never restricted")
+            token, marker = proof
+            self.assertEqual(marker, "visibility")
             self.assertRegex(token, r"^[0-9a-f]{64}$")
             self.phase = "cleanup"
             self.env["ROSA_KEY"] = "cleanup-key"
@@ -178,7 +265,7 @@ class QueryTest(unittest.TestCase):
             if fault == "file":
                 self.files[NEW].write_bytes(b"changed")
             result = query_diff.compare(*args, (object(), token))
-            self.assertEqual(result, "comparisons")
+            self.assertEqual(result, "comparisons history")
 
         with patch.dict(sys.modules, modules), patch("subprocess.run", side_effect=self.command):
             if fault:
@@ -187,15 +274,23 @@ class QueryTest(unittest.TestCase):
                 if fault in BAD_CAPTURE:
                     restore.assert_not_called()
                     self.assertEqual(self.phase, "initial")
-                if fault == "both":
+                if fault in ("both", "reader both"):
                     self.assertIn("and rollback", str(error.exception))
                 if self.moved or self.phase != "initial":
-                    restore.assert_called_once()
+                    self.assertEqual(restore.call_count, 1 + self.restrictions)
+                self.assertNotIn("private", str(error.exception))
             else:
                 cycle()
-                restore.assert_called_once()
+                self.assertEqual(restore.call_count, 2)
 
     def restore(self):
+        if self.restrictions:
+            self.phase = "visible"
+            if self.fault in ("reader rollback", "reader both"):
+                raise OSError("private")
+            if self.fault == "reader journal":
+                self.record.write_text("changed")
+            return
         self.phase = "restored"
         if self.fault in ("restore", "both"):
             raise OSError("private")
@@ -209,7 +304,11 @@ class QueryTest(unittest.TestCase):
         for i in range(1, 38):
             if (i in self.moved) != (name == NEW):
                 continue
-            updated = self.phase == "cleanup" and i in (11, 12)
+            if self.reader and i >= 35:
+                continue
+            updated = self.phase == "cleanup" and i <= 12
+            if self.fault == "arrival time" and i == 8:
+                updated = False
             stamp = END if updated or (i == 3 and self.comment) else START
             if self.phase == "cleanup" and i == 13 and self.fault == "extra":
                 stamp = END
@@ -233,6 +332,8 @@ class QueryTest(unittest.TestCase):
                 rows = rows[:3]
             if name == OLD and self.fault == "snapshot stamp":
                 rows[0]["last_change_time"] = END
+        if self.reader and self.fault == "reader snapshot":
+            rows[0]["last_change_time"] = END
         data = dict(
             name=name,
             query=query,
@@ -272,7 +373,6 @@ class QueryTest(unittest.TestCase):
         )
 
     def result(self, name):
-        self.compared.append(name)
         if self.phase != "cleanup":
             row = changed(3)
             if self.fault == "frozen":
@@ -299,6 +399,21 @@ class QueryTest(unittest.TestCase):
         )
 
     def command(self, args, *, env, **kwargs):
+        self.reader = "CHLOE_KEY" in env
+        if self.reader:
+            self.assertEqual(env["CHLOE_KEY"], "reader-key")
+            self.assertNotIn("ROSA_KEY", env)
+            self.assertNotIn("reader-key", args)
+            self.assertEqual(args[0], self.binary)
+            config = Path(args[args.index("--config") + 1])
+            self.assertNotEqual(config.parent, self.config.parent)
+            return self.reader_command(args, config)
+        if "--groups-add" in args:
+            self.assertEqual(args[-3:], ["1", "--groups-add", "partner-restricted"])
+            self.restrictions += 1
+            self.phase = "restricted"
+            if self.fault == "write failed":
+                return subprocess.CompletedProcess(args, 1, b"", b"private")
         self.assertEqual(
             env["ROSA_KEY"], "cleanup-key" if self.phase == "cleanup" else "checked-key"
         )
@@ -308,6 +423,15 @@ class QueryTest(unittest.TestCase):
         self.assertEqual(args[0], self.binary)
         self.config = Path(args[args.index("--config") + 1])
         self.assertNotIn(self.fixture, self.config.parents)
+        if "compare" in args and self.phase == "initial":
+            return self.refusal(Path(args[-1]))
+        data = self.rosa_data(args)
+        reply = dict(data=data, schema_version="4.0.27")
+        if self.fault == "truncation" and self.phase == "cleanup" and "list" in args:
+            reply["meta"] = dict(truncated=True)
+        return subprocess.CompletedProcess(args, 0, json.dumps(reply).encode(), b"")
+
+    def rosa_data(self, args):
         data = {}
         if "set-server" in args:
             self.assertIn("ROSA_KEY", args)
@@ -319,18 +443,108 @@ class QueryTest(unittest.TestCase):
             self.saved.append(args[args.index("save") + 1])
         elif "snapshot" in args:
             data = self.snapshot(args[-2], Path(args[-1]))
+        elif "--explain-left" in args:
+            self.assertEqual(args[-3:], [OLD, self.files[OLD], "--explain-left"])
+            self.compared.append("explained")
+            data = self.explained()
         elif "compare" in args:
-            path = Path(args[-1])
-            if self.phase == "initial":
-                return self.refusal(path)
+            self.compared.append(args[-2])
             data = self.result(args[-2])
         else:
             data = self.bug_command(args)
-        truncated = self.fault == "truncation" and self.phase == "cleanup" and "list" in args
-        raw = json.dumps(dict(data=data, meta=dict(truncated=truncated))).encode()
-        return subprocess.CompletedProcess(args, 0, raw, b"")
+        return data
+
+    def reader_command(self, args, config):
+        data = {}
+        if "set-server" in args:
+            self.assertIn("CHLOE_KEY", args)
+            self.assertIn(CHLOE, args)
+            config.touch()
+        elif "whoami" in args:
+            data = dict(name=ROSA if self.fault == "reader name" else CHLOE, auth_mode="api_key")
+        elif "save" in args:
+            self.assertEqual(args[-3:], ["pay-m-4-0", "--limit", "3"])
+        elif "snapshot" in args:
+            self.reader_file = Path(args[-1])
+            data = self.snapshot(OLD, self.reader_file)
+        elif "adjacency" in args:
+            self.assertEqual(args[-1], "1")
+            error = dict(type="inaccessible", api_code=101 if self.fault == "wrong denial" else 102)
+            data = dict(bugs=[], requests=[dict(requested="1", error=error)])
+            if self.fault == "still visible":
+                data = dict(data, bugs=[dict(id=1)])
+        elif "compare" in args:
+            return self.reader_comparison(args)
+        else:
+            data = self.bug_command(args)
+        reply = dict(data=data, schema_version="4.0.27")
+        return subprocess.CompletedProcess(args, 0, json.dumps(reply).encode(), b"")
+
+    def reader_comparison(self, args):
+        stderr = b""
+        self.assertEqual(self.phase, "restricted")
+        self.assertEqual(args[-3:], [OLD, self.reader_file, "--explain-left"])
+        row: dict = dict(id=1, outcome="inaccessible")
+        if self.fault in ("unverified", "reader both"):
+            row["outcome"] = "undetermined"
+        if self.fault == "leaked change":
+            row["cause"] = "fixed"
+        if self.fault == "leaked history":
+            row["history"] = {"recorded": ["private"]}
+        if self.fault == "reader file":
+            self.reader_file.write_bytes(b"changed")
+        if self.fault == "leaked stderr":
+            stderr = b"private"
+        data = dict(
+            entered=[], left=[1], changed=[], departures=[row], departure_limit_reached=False
+        )
+        reply = dict(data=data, schema_version="4.0.27")
+        if self.fault == "leaked envelope":
+            reply["secret"] = "private"
+        return subprocess.CompletedProcess(args, 0, json.dumps(reply).encode(), stderr)
+
+    def detail(self, n):
+        fault = self.fault if n == 10 else ""
+        change = dict(
+            field_name="target_milestone",
+            removed=NEW if fault == "detail from" else OLD,
+            added=OLD if fault == "detail to" else NEW,
+            attachment_id=None,
+        )
+        event = dict(
+            who=CHLOE if fault == "detail actor" else ROSA,
+            when=START if fault == "detail time" else END,
+            changes=[change],
+        )
+        state = dict(
+            status="RESOLVED" if fault == "detail status" else "NEW",
+            product="payments",
+            resolution=None,
+            version=["4.0"],
+            target_milestone=NEW,
+        )
+        number = 9 if fault == "detail id" else n
+        return dict(id=number, current=state, outcome="visible", history=dict(recorded=[event]))
+
+    def explained(self):
+        result = self.result(OLD)
+        if self.fault == "summary only":
+            return result
+        rows = [self.detail(n) for n in MOVED]
+        if self.fault == "missing detail":
+            rows.pop()
+        if self.fault == "repeat detail":
+            rows.append(rows[-1])
+        if self.fault == "changed membership":
+            result["left"] = []
+        if self.fault == "late snapshot":
+            self.files[OLD].write_bytes(b"changed")
+        result.update(departures=rows, departure_limit_reached=self.fault == "limit reached")
+        return result
 
     def bug_command(self, args):
+        if "--groups-add" in args:
+            return {}
         if "update" in args:
             self.phase = "control"
             n = int(args[args.index("update") + 1])
@@ -357,15 +571,74 @@ class QueryTest(unittest.TestCase):
             for row in data:
                 if row["id"] == 3:
                     row["last_change_time"] = START
+        drift = {"restored": "reader rows", "visible": "reader restored rows"}
+        if self.reader and self.fault == drift.get(self.phase):
+            data.pop()
         return data
 
+    def cleanup_observation(self, command, n):
+        fault = self.fault if n == 8 else ""
+        if command == "view":
+            return dict(
+                id=9 if fault == "view id" else n,
+                status="NEW",
+                product="payments",
+                resolution="",
+                version=["4.0"],
+                target_milestone=OLD if fault == "view milestone" else NEW,
+                last_change_time=START if fault == "view time" else END,
+            )
+        row = dict(
+            who=CHLOE if fault == "actor" else ROSA,
+            when=START if fault == "stale" else END,
+            field="status" if fault == "field" else "target_milestone",
+            old_value="wrong" if fault == "from" else OLD,
+            new_value="wrong" if fault == "to" else NEW,
+            comment_id=None,
+        )
+        rows = [dict(row, when=START)]
+        if fault != "missing history":
+            rows.append(row)
+        if fault == "extra edit":
+            rows.append(row)
+        return rows
+
     def observation(self, command, n):
+        if self.phase == "cleanup":
+            return self.cleanup_observation(command, n)
+        if self.reader or self.phase in ("visible", "restricted"):
+            return self.visibility_observation(command, n)
+        return self.control_observation(command, n)
+
+    def visibility_observation(self, command, n):
+        if self.phase == "restored":
+            if command == "view" and self.fault == "reader access":
+                return {}
+            if command == "history" and self.fault == "reader history":
+                return [dict(field="summary")]
+        if self.phase == "visible":
+            if self.reader and command == "view" and self.fault == "reader restored view":
+                return {}
+            if not self.reader and command == "history" and self.fault == "rosa restored history":
+                return [dict(field="summary")]
+        if self.phase == "restricted" and command == "view":
+            return dict(
+                id=n,
+                product="payments",
+                groups=[] if self.fault == "unchanged group" else ["partner-restricted"],
+                target_milestone=NEW if self.fault == "changed milestone" else OLD,
+            )
+        return self.control_observation(command, n)
+
+    def control_observation(self, command, n):
         edited = n == 3 and self.comment
         if command == "view":
             changed = (edited and self.fault != "frozen") or (
                 self.fault == "restored bug" and self.phase == "restored" and n == 2
             )
             return dict(
+                product="payments",
+                groups=[],
                 id=2 if edited and self.fault == "wrong comment bug" else n,
                 target_milestone=NEW if n in self.moved else OLD,
                 last_change_time=END if changed else START,
