@@ -1,4 +1,4 @@
-FROM docker.io/library/fedora:39
+FROM docker.io/library/fedora:45
 
 RUN dnf -y install mariadb-server mariadb httpd mod_perl perl-interpreter \
         perl-CGI perl-DBI perl-DBD-MySQL perl-DateTime perl-Email-MIME perl-Memoize perl-Safe \
