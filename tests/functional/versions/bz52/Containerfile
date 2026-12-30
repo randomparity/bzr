@@ -2,9 +2,10 @@
 # Build:  podman build -t localhost/bzr-func-bz52:latest -f Containerfile .  (or docker)
 # Run:    tests/functional/setup-bugzilla.sh start   (BZR_BZ_VERSION=bz52 if run outside the make target)
 
-FROM docker.io/library/fedora:39
+FROM docker.io/library/fedora:45
 
-# ── System packages ──────────────────────────────────────────────────
+# DBD::mysql needs the client plugin shipped only in mysql-server, which
+# conflicts with MariaDB. Extract it from the signed RPM matching mysql-libs.
 RUN dnf -y install \
         mariadb-server mariadb \
         httpd mod_perl \
@@ -25,9 +26,14 @@ RUN dnf -y install \
         perl-LDAP perl-Authen-Radius \
         perl-App-cpanminus \
         git wget patch procps-ng \
+    && server="mysql-server-$(rpm -q --qf '%{EVR}.%{ARCH}' mysql-libs)" \
+    && dnf -y download --destdir=/tmp "$server" \
+    && rpmkeys --checksig "/tmp/$server.rpm" \
+    && rpm2archive -n - < "/tmp/$server.rpm" > /tmp/mysql-server.tar \
+    && tar -xf /tmp/mysql-server.tar -C / ./usr/lib64/mysql/plugin/mysql_native_password.so \
+    && rm "/tmp/$server.rpm" /tmp/mysql-server.tar \
     && dnf clean all
 
-# Fedora 39 supplies Cpanel::JSON::XS 4.37, but JSON::MaybeXS requires 4.38.
 # Verify this pinned CPAN archive before the later dependency resolution.
 RUN curl --fail --location --retry 3 --retry-all-errors --output /tmp/Cpanel-JSON-XS-4.42.tar.gz \
         https://cpan.metacpan.org/authors/id/R/RU/RURBAN/Cpanel-JSON-XS-4.42.tar.gz \
