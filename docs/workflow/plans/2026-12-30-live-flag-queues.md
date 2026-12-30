@@ -31,7 +31,7 @@ One end-to-end case covers the four success criteria of the
 alone cannot show that a user can act on its answer. Require the correct
 open subset to survive both changes on the same binary #1514 will ship.
 
-**Interfaces** — `triage.check(binary, root, *, selected=None)` receives
+**Interfaces** — `triage.check(binary, root, *, selected=None, stage=live.stage)` receives
 the existing selected tuple (path, version, SHA-256) for this case only.
 `flag_queues.exercise(candidate, fixture, env, ids, restore)` runs inside
 `release_checks.check_writes(binary, ids, probe, *additional)`. The callable
@@ -49,7 +49,9 @@ plus `python3 -B tests/live/test_packaged.py` for the last one.
   user's default, outgoing and both, then repeat after each write.
   Agreement: compare identities and IDs to fixture constants and aliases.
   Compare queue rows with the observed states, matching timestamps across
-  directions and actors and retaining feedback's timestamp after each write.
+  directions and actors. Keep review's timestamp across both trials and
+  feedback's timestamp until restoration. Refuse a consistent, later review
+  on the second trial alone and a parseable date with a space in place of T.
   Invalidated by: missing, duplicate, unrelated, wrong, malformed, partial or
   reversed rows, missing control, no-op and wrong transition. Flag array order
   has no meaning. Refusal: vary each later view, direction or actor response
@@ -97,6 +99,7 @@ feedback = dict(review, flag="feedback", direction="incoming", attachment_id=8,
 
 ```python
 import os
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -130,6 +133,8 @@ def queues(clients, root, notes, pending, dates):
                     continue
                 name = "review" if review else "feedback"
                 stamp = data[0]["modification_date"]
+                require(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z",
+                                     stamp), "wrong UTC time")
                 require(dates.setdefault(name, stamp) == stamp, "changed time")
                 rows.append(dict(flag=name, direction=direction, other_party=other,
                                  bug_id=root, attachment_id=None if review else notes,
@@ -187,10 +192,11 @@ def exercise(candidate, fixture, env, ids, restore):
         return context, reader
 
     original = journal()
+    dates = {}
     for action in ("+", "X"):
         context, reader = baseline()
         clients = [context.client(role) for role in roles]
-        dates = {}
+        dates.pop("feedback", None)
         try:
             case.check_attachment(context, ids)
             for transition in ("?", action):
@@ -234,9 +240,12 @@ if __name__ == "__main__":
 ```
 
 4. Extend `triage.exercise(fixture, env, version, *, queues=False)` and
-   `triage.check(binary, root, *, selected=None)`. When selected, require
+   `triage.check(binary, root, *, selected=None, stage=live.stage)`. When selected, require
    `selected == (binary, version, checksum)` after version validation and
-   pass `queues=selected is not None` to exercise. Retain digest checks,
+   pass `queues=selected is not None` to exercise. Use the supplied stage
+   callable throughout check so cancellation is shared when invoked as a
+   script. Simulate cancellation during startup and require cleanup without
+   starting a new probe. Retain digest checks,
    first-use isolation, captured streams, pin, version, acceptance, OK and
    cleanup. Use this command in subprocess.run and add the marker check
    after reading stdout. For the new case expose only fixed labels for
@@ -268,7 +277,7 @@ if canonical:
     with stage("flag queues"):
         isolated = root / "triage"
         isolated.mkdir(mode=0o700)
-        triage.check(candidate[0], isolated, selected=candidate)
+        triage.check(candidate[0], isolated, selected=candidate, stage=stage)
         require(digest(candidate[0]) == candidate[2], "candidate changed")
     print("flag queues passed and restored", flush=True)
 ```
@@ -277,7 +286,7 @@ if canonical:
    count `queues += last == "flag queues passed and restored"` and require
    `queues == 1` alongside the existing matched digest and final marker.
    Under Makefile check-shell add `python3 -B tests/live/test_flag_queues.py`
-   and `python3 -B tests/live/test_packaged.py` after the existing live tests.
+   after the existing live tests. check-release-workflow runs the package suite.
    In the canonical replay guide explain that uv also needs Python 3.11,
    and to expect the queue marker after the separate triage cleanup.
 7. Run the two focused commands and expect OK. Change one response at a time
@@ -287,10 +296,12 @@ if canonical:
    and the other affected offline suites. Require OK.
 8. Review the diff and run `make lint && make test` before committing.
    Run `make functional-test` with the verified 5.0 image and require no
-   failures. With `cargo build --locked --release`, run
-   `python3 -B tests/live/test_triage.py target/release/bzr` for the two
+   failures. After `cargo build --locked --release`, set `binary` to the
+   resulting executable's absolute path (default native layout uses
+   `binary="$PWD/target/release/bzr"`). Run
+   `python3 -B tests/live/test_triage.py "$binary"` for the two
    detected controls, and inject an incorrect queue in a disposable launch.
    Confirm failure, rollback and cleanup. Verify
-   `BZR_LIVE_BZR="$PWD/target/release/bzr" make live-canonical` passes both
+   `BZR_LIVE_BZR="$binary" make live-canonical` passes both
    triage and the four canonical boundaries before `live-canonical passed`.
    Retain only safe results and inspect cleanup of run-owned projects.
