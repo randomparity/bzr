@@ -130,7 +130,7 @@ run_case() (
 exec
 -i
 fixture-container
-mysql
+mariadb
 -u
 root
 bugs
