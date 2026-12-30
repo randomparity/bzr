@@ -47,7 +47,8 @@ before implementation, then OK.
   missing original, unsupported capability and other bad exits. Check the
   last stderr JSON line against exit, type, absent status and matching
   capability. Reject missing, conflicting or malformed evidence and raw
-  diagnostic leaks.
+  diagnostic leaks. Check unsupported and missing-original labels through
+  live_test.run(probe=True) and focused.stage with private diagnostics.
 - Mode: focused-test. In test_undo.py verify focused selection and restore
   before lookup, canonical lookup before save, collision and undo after it.
   Match restored port and journal to the selected project and archive.
@@ -78,7 +79,9 @@ before implementation, then OK.
 5. Run live_test.walkthrough(fixture, env, candidate) with a fresh private
    stack and locked optimized binary as in `make live-canonical`. Record
    the selected port in the private .env before save. Require four boundaries
-   and payments 27/10. Before cleanup run twice
+   and payments 27/10. Set BZR_LIVE_BZR to the absolute walkthrough binary
+   path for both focused runs and verify their printed digests match the
+   walkthrough candidate. Before cleanup run twice
    `uv run --no-project --python 3.11 python -B tests/live/focused.py
    --fixture "$FIXTURE" --checkpoint active-triage-closed --check duplicates
    --replace`. Require two focused successes and an unchanged bundle.
