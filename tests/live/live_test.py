@@ -219,7 +219,18 @@ COLLISION_FAILURES = {
         for suffix in ("", " and rollback")
     ),
 }
+RECEIPT_FAILURES = {
+    "receipts rollback",
+    *(
+        f"receipts {step}{suffix}"
+        for step in ("preview", "batch", "requests", "evidence")
+        for suffix in ("", " and rollback")
+    ),
+}
 PROBES = {
+    *(reason.encode() for reason in RECEIPT_FAILURES),
+    b"receipts checkpoint",
+    b"receipts baseline",
     *(reason.encode() for reason in COLLISION_FAILURES),
     b"collision checkpoint",
     b"collision baseline",
@@ -310,10 +321,11 @@ def walkthrough(fixture, env, candidate):
             result = python(helper, event, scenario_hash, before)
             if event == "release-blocker-analysis-closed":
                 require(
-                    re.fullmatch(r"checked( [1-9][0-9]*){37}", result),
-                    "missing analysis",
+                    re.fullmatch(r"checked receipts( [1-9][0-9]*){37}", result),
+                    "missing receipts or analysis",
                 )
-                before = result[8:]
+                before = result.removeprefix("checked receipts ")
+                print("receipts passed and restored", flush=True)
                 print("payments 37/0, six open sign-offs", flush=True)
             elif event == "active-triage-closed":
                 require(result == "checked collision", "missing collision check")

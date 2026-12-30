@@ -14,6 +14,15 @@ SUMMARY = "Guest cart drops quantities after sign-in"
 COMMENT = "Reproduced while merging a guest cart."
 
 
+def decode(raw):
+    def unique(pairs):
+        value = dict(pairs)
+        require(len(value) == len(pairs), "duplicate member")
+        return value
+
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+
+
 def actor(candidate, state, env, login):
     from bzr_live.provision import KeyStore
 
@@ -49,7 +58,18 @@ def actor(candidate, state, env, login):
         if code == 14:
             # HTTP tracing can precede the compact error (tests/functional/lib.sh).
             return json.loads(result.stderr.splitlines()[-1])["error"]
-        reply = json.loads(result.stdout)
+        reply = decode(result.stdout)
+        if code == 11 and "--receipt-file" in args:
+            error = decode(result.stderr.splitlines()[-1])["error"]
+            require(
+                error["type"] == "batch_partial_failure" and error["exit_code"] == 11,
+                "wrong batch error",
+            )
+            for name in ("succeeded", "failed"):
+                require(
+                    type(error[name]) is int and error[name] == len(reply["data"][name]),
+                    "wrong batch counts",
+                )
         require(reply.get("meta", {}).get("truncated", False) is False, "partial result")
         return reply["data"]
 

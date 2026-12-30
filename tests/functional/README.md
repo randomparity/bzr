@@ -94,7 +94,9 @@ sign-offs followed by resolution, and the [payments transition](../live/payments
 from 37/0 to 27/10. Active triage also saves a private checkpoint, checks
 Devon's stale single and batch writes after Priya edits the cart bug and
 comments, then restores the same journal and verifies both bugs before
-continuing. Expect `collision passed and restored`.
+continuing. Expect `collision passed and restored`. At blocker analysis
+the runner checks the payments receipts described below (#1524). Expect
+`receipts passed and restored` before the original ten moves.
 Success ends with `live-canonical passed` after cleanup.
 
 On failure compare both revisions, binary and scenario digests, and the first
@@ -124,7 +126,8 @@ clone check out the full [PIN](../live/live_test.py) and export
   before the demo's search and update commands. For the collision check,
   skip those demo edits and continue the original replay with the runbook's
   Active triage resume, verification and save steps. Stop after saving
-  `active-triage-closed`.
+  `active-triage-closed`. For receipts, continue without demo edits through
+  the next resume, verification and save at `release-blocker-analysis-closed`.
 - For automatic preparation run
   `uv run --python 3.11 python -m bzr_live.demo prepare --bzr "$BZR_LIVE_BZR"`
   instead. This prepares four verified boundaries in one replay.
@@ -156,6 +159,21 @@ uv run --no-project --python 3.11 python -B tests/live/focused.py \
 Expect `focused only: passed` after each restore. The check compares the
 developer's history and public comment to both collision reports (exit 14
 and array exit 11), then checks the original state after rollback.
+
+For #1524, run this twice after preparing blocker analysis.
+
+```sh
+uv run --no-project --python 3.11 python -B tests/live/focused.py \
+  --fixture "$FIXTURE" --checkpoint release-blocker-analysis-closed --check receipts --replace
+```
+
+Expect `focused only: passed` each time. A preview must leave no writes
+or receipt file. Rosa moves two payments bugs to 4.1, then Bugzilla
+rejects a third move to a nonexistent milestone (batch exit 11). The
+check compares stdout and private file records with the three targets,
+their history and the server request order before restoring all three.
+It reads the pinned Apache access log inside the container. Keep the
+project private and do not export that log.
 
 If cleanup fails or a run is killed, stop writers and use
 the runbook’s recovery instructions before continuing. For a stale bundle
