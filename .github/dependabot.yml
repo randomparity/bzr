@@ -31,6 +31,11 @@ updates:
       - dependency-name: "windows-sys"
         versions: ["0.101.x"]
 
+      # Tokio 1.55 requires windows-link 0.101 while windows-sys 0.61.2
+      # still uses 0.2.1. Revisit when both resolve to one version.
+      - dependency-name: "tokio"
+        versions: ["1.55.x"]
+
   # fuzz/deny.exceptions.toml approves libfuzzer-sys's NCSA license for one
   # exact version, so a PR bumping libfuzzer-sys must bump that exception's
   # @version too.
@@ -54,6 +59,8 @@ updates:
         versions: ["0.11.x"]
       - dependency-name: "windows-sys"
         versions: ["0.101.x"]
+      - dependency-name: "tokio"
+        versions: ["1.55.x"]
 
   - package-ecosystem: cargo
     directory: /tools/http-diagnostics
