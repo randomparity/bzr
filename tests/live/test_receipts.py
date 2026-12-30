@@ -66,7 +66,8 @@ class ReceiptTest(unittest.TestCase):
 
     def test_marker(self):
         self.assert_missing_check("checked collision", "undo")
-        self.assert_missing_check("checked collision undo", "receipt")
+        self.assert_missing_check("checked collision undo", "duplicates")
+        self.assert_missing_check("checked duplicates collision undo", "receipt")
 
     def assert_missing_check(self, triage, missing):
         sha = "a" * 64

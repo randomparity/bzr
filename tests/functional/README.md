@@ -91,7 +91,8 @@ release-blocker analysis and cleanup require at least 722, 998, 1,130 and
 1,174 checks respectively, with no divergences or unverifiable results.
 Rosa's reads cover search, triage history, depth-three links, six open
 sign-offs followed by resolution, and the [payments transition](../live/payments.md)
-from 37/0 to 27/10. Active triage also saves a private checkpoint, checks
+from 37/0 to 27/10. At active triage expect `duplicates passed` for the
+photo pair (#1526) described below. The runner then saves a private checkpoint, checks
 Devon's stale single and batch writes after Priya edits the cart bug and
 comments, then restores the same journal and verifies both bugs before
 continuing. The undo check (#1525) uses the same saved boundary after
@@ -125,7 +126,7 @@ clone check out the full [PIN](../live/live_test.py) and export
   `--base-url "http://127.0.0.1:$port/"` to provision,
   replay, resume and strict verification. Save only after acceptance passes.
   Stop immediately after `scripts/checkpoint save intake-closed` succeeds,
-  before the demo's search and update commands. For collision or undo,
+  before the demo's search and update commands. For duplicates, collision or undo,
   skip those demo edits and continue the original replay with the runbook's
   Active triage resume, verification and save steps. Stop after saving
   `active-triage-closed`. For receipts, continue without demo edits through
@@ -150,6 +151,19 @@ Back in bzr, choose one check or run this repeatability test.
 Expect the same ID, CONFIRMED status and original milestone each time.
 Update sets the milestone to `store-m-4-0`, reads it back and restores
 even on failure.
+
+For #1526, use the same active-triage checkpoint.
+
+```sh
+uv run --no-project --python 3.11 python -B tests/live/focused.py \
+  --fixture "$FIXTURE" --checkpoint active-triage-closed --check duplicates --replace
+```
+
+After restore, Rosa searches by duplicate summary and ID. Both results
+must contain the resolved and fixed original photo report and exclude
+the source, regardless of rank. Only the separate no-match query should
+return an empty list. Expect `focused only: passed`. If you see
+`duplicates unsupported`, check XML-RPC availability (exit 15 from bzr).
 
 For #1523, run this twice after preparing active triage.
 

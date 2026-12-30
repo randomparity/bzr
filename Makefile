@@ -235,6 +235,7 @@ check-shell: ## Lint shell scripts and run script self-tests
 	python3 -B tests/live/test_collision.py
 	python3 -B tests/live/test_receipts.py
 	python3 -B tests/live/test_undo.py
+	python3 -B tests/live/test_duplicates.py
 	no_proxy=127.0.0.1 python3 tests/functional/redhat-shape-proxy.py --self-test
 	bash tools/ci-timing-history-tests.sh
 	bash tools/compare-sha256-tests.sh

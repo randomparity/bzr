@@ -90,6 +90,34 @@ def triage(read, number):
     require(fields.items() <= changes and ("keywords", "data-loss") in changes, "triage history")
 
 
+def duplicates(candidate, fixture, env, ids):
+    """Check the photo pair before the original reopens later in the replay."""
+    source = ids["reviews-my-review-photo-is-sideways"]
+    original = ids["reviews-photo-upload-rotates-portrait-pi"]
+    require(
+        all(type(i) is int and i > 0 for i in (source, original)) and source != original,
+        "duplicates journal",
+    )
+    run_as_rosa = collision.actor(candidate, fixture / "state", env, "rosa-marin")
+    expected = dict(
+        id=original,
+        summary="Photo upload rotates portrait pictures sideways",
+        status="RESOLVED",
+        resolution="FIXED",
+    )
+    for option, value in (("--summary", "My review photo is sideways"), ("--id", str(source))):
+        reason = "duplicates " + option[2:]
+        rows = run_as_rosa("bug", "possible-duplicates", option, value)
+        require(isinstance(rows, list), reason)
+        numbers = [row["id"] for row in rows]
+        require(all(type(i) is int and i > 0 for i in numbers), reason)
+        require(source not in numbers and len(numbers) == len(set(numbers)), reason)
+        require(any(expected.items() <= row.items() for row in rows), reason)
+    empty = run_as_rosa("bug", "possible-duplicates", "--summary", "bzrnomatchphotocontrol")
+    require(empty == [], "duplicates empty control")
+    return "duplicates"
+
+
 def check_writes(binary, ids, probe, *additional):
     from bzr_live.demo import compose_project_name
 
@@ -165,8 +193,11 @@ def main():
         intake(read, ids[canonical.REPORT])
     elif event == collision.EVENT:
         triage(read, ids[canonical.CART])
+        candidate = (binary, "", digest(binary))
+        result = duplicates(candidate, Path.cwd(), os.environ, ids)
+        require(result == "duplicates", "missing duplicates check")
         check_writes(binary, ids, collision, undo)
-        print("checked collision undo")
+        print("checked duplicates collision undo")
         return
     else:
         trackers = {a: ids[a] for a in canonical.TRACKERS}
