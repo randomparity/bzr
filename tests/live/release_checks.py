@@ -7,7 +7,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from live_test import require
+import collision
+from live_test import digest, require, run
 
 
 def checked_rows(reply):
@@ -87,6 +88,39 @@ def triage(read, number):
     require(fields.items() <= changes and ("keywords", "data-loss") in changes, "triage history")
 
 
+def check_collision(binary, ids):
+    from bzr_live.demo import compose_project_name
+
+    fixture = Path.cwd()
+    store = fixture.with_name(fixture.name + "-checkpoints")
+    project = compose_project_name(str(fixture))
+
+    def checkpoint(action):
+        run(
+            Path(sys.executable),
+            "-B",
+            "scripts/checkpoint",
+            action,
+            collision.EVENT,
+            "--store",
+            store,
+            "--runner-state",
+            fixture / "state",
+            cwd=fixture,
+        )
+        address = run(
+            "docker", "compose", "--project-name", project, "port", "bugzilla", "80", cwd=fixture
+        )
+        require(address == "127.0.0.1:" + os.environ["BZ_PORT"], "wrong project")
+
+    print("collision checkpoint", file=sys.stderr)
+    store.mkdir(mode=0o700)
+    checkpoint("save")
+    print("collision baseline", file=sys.stderr)
+    candidate = (binary, "", digest(binary))
+    collision.exercise(candidate, fixture, os.environ, ids, lambda: checkpoint("restore"))
+
+
 def main():
     import payments
     from bzr_live.provision import KeyStore
@@ -126,8 +160,11 @@ def main():
     if event == "intake-closed":
         print("intake", file=sys.stderr)
         intake(read, ids[canonical.REPORT])
-    elif event == "active-triage-closed":
+    elif event == collision.EVENT:
         triage(read, ids[canonical.CART])
+        check_collision(binary, ids)
+        print("checked collision")
+        return
     else:
         trackers = {a: ids[a] for a in canonical.TRACKERS}
         print("payments", file=sys.stderr)
