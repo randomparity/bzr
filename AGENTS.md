@@ -3,6 +3,10 @@
 This file provides guidance to programming agents when working with code in
 this repository.
 
+## Project goal
+
+See [the project goal](PROJECT_GOAL.md).
+
 ## What is bzr?
 
 A Rust CLI for interacting with Bugzilla REST and XML-RPC API servers. Supports
