@@ -100,7 +100,13 @@ collision rollback. Expect `collision passed and restored` followed by
 `undo passed and restored`. At blocker analysis
 the runner checks the payments receipts described below (#1524). Expect
 `receipts passed and restored` before the original ten moves.
-Success ends with `live-canonical passed` after cleanup.
+For #1527, Rosa saves both payments queries with a limit of three. The
+runner checks both complete snapshots, rejects two incomplete copies, then
+tests a controlled entry, departure and comment-only change. Expect
+`query snapshots passed and restored` before sign-offs and
+`query comparisons passed` after checking the same ten moves and retained
+changes at cleanup. The private files expire with the run and are separate
+from weekly status data. Success ends with `live-canonical passed` after cleanup.
 
 On failure compare both revisions, binary and scenario digests, and the first
 failed stage. Diagnose project leftovers as for smoke. Reproduce from scratch

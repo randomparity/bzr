@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 import collision
+import query_diff
 import receipts
 import undo
 from live_test import digest, require, run
@@ -152,9 +153,14 @@ def check_writes(binary, ids, probe, *additional):
     store.mkdir(mode=0o700, exist_ok=True)
     checkpoint("save")
     candidate = (binary, "", digest(binary))
+
+    def restore():
+        checkpoint("restore")
+
     for check in (probe, *additional):
         print(check.__name__, "baseline", file=sys.stderr)
-        check.exercise(candidate, fixture, os.environ, ids, lambda: checkpoint("restore"))
+        check.exercise(candidate, fixture, os.environ, ids, restore)
+    return restore
 
 
 def main():
@@ -186,10 +192,11 @@ def main():
     if not key:
         raise RuntimeError("missing actor")
 
+    env = {**os.environ, "ROSA_KEY": key}
+
     def read(*args):
         command = [binary, "--json", "--server-url", base, "--server-api-key-env", "ROSA_KEY"]
         command.extend(["--server-email", payments.ROSA, "bug", *args])
-        env = {**os.environ, "ROSA_KEY": key}
         result = subprocess.run(command, capture_output=True, check=True, env=env)
         return json.loads(result.stdout)
 
@@ -211,6 +218,7 @@ def main():
         groups = [{ids[a] for a in aliases} for aliases in canonical.PAYMENTS[event]]
         payments.query(binary, port, key, groups)
         four, next_release = groups
+        candidate = (binary, "", digest(binary))
         if event == payments.ANALYSIS:
             require(len(four) == 37 and not next_release, "wrong payments baseline")
             print("links", file=sys.stderr)
@@ -221,12 +229,14 @@ def main():
             rows = checked_rows(read("links", "--recursive", "--depth", "3", str(root)))
             require({i: r["depth"] for i, r in rows.items()} == expected, "wrong walk")
             require(expected[ids[canonical.EXPORT]] == 3, "missing export")
-            check_writes(binary, ids, receipts)
+            restore = check_writes(binary, ids, receipts)
+            token = query_diff.exercise(candidate, Path.cwd(), env, ids, restore)
             grants(scenario, trackers, read, base, binary)
-            print("checked receipts", *sorted(four))
+            print("checked receipts snapshots", token, *sorted(four))
             return
         print("moves", file=sys.stderr)
-        prior = set(map(int, sys.argv[3].split()))
+        token, *before = sys.argv[3].split()
+        prior = set(map(int, before))
         require(
             prior == {ids[a] for a in canonical.PAYMENTS[payments.ANALYSIS][0]},
             "ID drift",
@@ -241,6 +251,10 @@ def main():
                 "tracker resolution",
             )
             resolved(read("history", str(number))["data"])
+        print("query comparisons", file=sys.stderr)
+        result = query_diff.compare(candidate, Path.cwd(), env, ids, (scenario, token))
+        print("checked", result)
+        return
     print("checked")
 
 
