@@ -90,13 +90,12 @@ def reconcile(result, path, server, before, after):
     exact(after[peer], before[peer])
     expected = [confirmed(before[n], after[n]) for n in targets[:-1]]
     expected.append(dict(id=peer, outcome="failed", receipt=None))
-    require(result["resource"] == "bug" and result["action"] == "updated", "wrong action")
-    exact(result["succeeded"], targets[:-1])
     (failure,) = result["failed"]
-    exact(failure["id"], peer)
-    require(failure["error_type"] == "api" and "step" not in failure, "wrong refusal")
-    exact(failure["exit_code"], 4)
-    exact(result["updates"], expected)
+    message = failure["error"]
+    require(isinstance(message, str), "missing error string")
+    refusal = dict(id=peer, error_type="api", exit_code=4, error=message)
+    batch = dict(resource="bug", action="updated", succeeded=targets[:-1], failed=[refusal])
+    exact(result, dict(batch, updates=expected))
     data = path.read_bytes()
     require(data.endswith(b"\n"), "incomplete receipt")
     header, *records = [collision.decode(line) for line in data[:-1].split(b"\n")]

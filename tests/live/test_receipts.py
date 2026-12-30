@@ -167,6 +167,10 @@ class ReceiptTest(unittest.TestCase):
             "counts",
             "type",
             "failure",
+            "missing error",
+            "wrong error type",
+            "extra failure member",
+            "extra batch member",
             "extra success",
             "duplicate success",
             "missing PUT",
@@ -377,6 +381,18 @@ class ReceiptTest(unittest.TestCase):
             raw = raw.replace('"receipt": null', '"receipt": {}, "receipt": null')
         return raw.encode()
 
+    def failure(self):
+        failure = dict(id=19, error_type="api", exit_code=4, error="private")
+        if self.fault == "failure":
+            failure["error_type"] = "collision"
+        if self.fault == "missing error":
+            del failure["error"]
+        if self.fault == "wrong error type":
+            failure["error"] = 4
+        if self.fault == "extra failure member":
+            failure["other"] = "private"
+        return failure
+
     def update(self, path):
         self.phase = "written"
         keys = [31, 18, 19]
@@ -387,9 +403,7 @@ class ReceiptTest(unittest.TestCase):
         )
         content = b"\n".join(self.encode(row, "file") for row in [header, *self.records("file")])
         path.write_bytes(content if self.fault == "line end" else content + b"\n")
-        failure = dict(id=19, error_type="api", exit_code=4, error="bad milestone")
-        if self.fault == "failure":
-            failure["error_type"] = "collision"
+        failure = self.failure()
         ok = {"extra success": keys, "duplicate success": [31, 31]}.get(self.fault, keys[:2])
         data = dict(
             resource="user" if self.fault == "resource" else "bug",
@@ -398,6 +412,8 @@ class ReceiptTest(unittest.TestCase):
             failed=[failure],
             updates=self.records("stdout"),
         )
+        if self.fault == "extra batch member":
+            data["other"] = "private"
         if self.fault == "preflight":
             data = dict(succeeded=[], failed=[failure])
         error = dict(type="batch_partial_failure", exit_code=11, succeeded=2, failed=1)
