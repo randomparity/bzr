@@ -1,22 +1,30 @@
-FROM docker.io/library/fedora:39
+FROM docker.io/library/fedora:45
 
+# DBD::mysql needs the client plugin shipped only in mysql-server, which
+# conflicts with MariaDB. Extract it from the signed RPM matching mysql-libs.
 RUN dnf -y install mariadb-server mariadb httpd mod_perl perl-interpreter \
         perl-CGI perl-DBI perl-DBD-MySQL perl-DateTime perl-Email-MIME perl-Memoize perl-Safe \
         perl-Email-Sender perl-Encode perl-JSON-XS perl-Template-Toolkit \
-        perl-URI perl-XMLRPC-Lite perl-App-cpanminus gmp-devel openssl-devel gnupg2 which git && dnf clean all
+        perl-URI perl-XMLRPC-Lite perl-App-cpanminus gmp-devel openssl-devel gnupg2 which git \
+    && server="mysql-server-$(rpm -q --qf '%{EVR}.%{ARCH}' mysql-libs)" \
+    && dnf -y download --destdir=/tmp "$server" \
+    && rpmkeys --checksig "/tmp/$server.rpm" \
+    && rpm2archive -n - < "/tmp/$server.rpm" > /tmp/mysql-server.tar \
+    && tar -xf /tmp/mysql-server.tar -C / ./usr/lib64/mysql/plugin/mysql_native_password.so \
+    && rm "/tmp/$server.rpm" /tmp/mysql-server.tar \
+    && dnf clean all
 
 RUN git clone https://pagure.io/Red-Hat-Bugzilla/rh-bugzilla.git /var/www/html/bugzilla \
     && cd /var/www/html/bugzilla \
     && git checkout --detach 167ccca1b256f9462cb4aebcb1edbced7e4663d5 \
     && test "$(git rev-parse HEAD)" = 167ccca1b256f9462cb4aebcb1edbced7e4663d5 \
-    && mysql_install_db --user=mysql --datadir=/var/lib/mysql
+    && mariadb-install-db --user=mysql --datadir=/var/lib/mysql
 
 # CPAN archives retain owner IDs that are invalid in rootless CI image builds.
 # cpanm resolves tar from PATH, so suppress ownership restoration there only.
 RUN printf '%s\n' '#!/bin/sh' 'exec /usr/bin/tar "$@" --no-same-owner' > /usr/local/bin/tar \
     && chmod +x /usr/local/bin/tar
 
-# Fedora 39 supplies Cpanel::JSON::XS 4.37, but JSON::MaybeXS requires 4.38.
 # Pin a CPAN mirror archive and verify its published SHA-256 before cpanm sees
 # the dependency, avoiding an unpinned network resolution during the next step.
 RUN curl --fail --location --retry 3 --retry-all-errors --output /tmp/Cpanel-JSON-XS-4.42.tar.gz \
@@ -52,6 +60,10 @@ RUN sed -i '/## REDHAT EXTENSION START 2186036/,/## REDHAT EXTENSION END 2186036
 # does not load the module on the REST path.
 RUN sed -i '/^use Bugzilla::Flag;/a use Bugzilla::Install::Filesystem ();' \
         /var/www/html/bugzilla/extensions/RedHat/Extension.pm
+
+# Perl 5.44 warns on the pinned fork's negated string comparison at module load.
+RUN sed -i 's/if !ref($products) eq /if ref($products) ne /' \
+        /var/www/html/bugzilla/Bugzilla/Bug.pm
 
 # The pinned fork's WebService asks for these legacy list accessors although
 # its Bug model stores one scalar component/version. Keep this compatibility

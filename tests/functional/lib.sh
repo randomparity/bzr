@@ -745,7 +745,7 @@ run_bugzilla_sql_file() {
     local container
     runtime=$(container_runtime)
     container=$(bugzilla_container_name)
-    with_runtime_environment "$runtime" exec -i "$container" mysql -u root bugs <"$sql_file"
+    with_runtime_environment "$runtime" exec -i "$container" mariadb -u root bugs <"$sql_file"
 }
 
 # ── Group non-member fixture (issue #617) ────────────────────────────
