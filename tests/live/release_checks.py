@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 import collision
+import receipts
 from live_test import digest, require, run
 
 
@@ -88,7 +89,7 @@ def triage(read, number):
     require(fields.items() <= changes and ("keywords", "data-loss") in changes, "triage history")
 
 
-def check_collision(binary, ids):
+def check_writes(probe, binary, ids):
     from bzr_live.demo import compose_project_name
 
     fixture = Path.cwd()
@@ -101,7 +102,7 @@ def check_collision(binary, ids):
             "-B",
             "scripts/checkpoint",
             action,
-            collision.EVENT,
+            probe.EVENT,
             "--store",
             store,
             "--runner-state",
@@ -113,12 +114,12 @@ def check_collision(binary, ids):
         )
         require(address == "127.0.0.1:" + os.environ["BZ_PORT"], "wrong project")
 
-    print("collision checkpoint", file=sys.stderr)
-    store.mkdir(mode=0o700)
+    print(probe.__name__, "checkpoint", file=sys.stderr)
+    store.mkdir(mode=0o700, exist_ok=True)
     checkpoint("save")
-    print("collision baseline", file=sys.stderr)
+    print(probe.__name__, "baseline", file=sys.stderr)
     candidate = (binary, "", digest(binary))
-    collision.exercise(candidate, fixture, os.environ, ids, lambda: checkpoint("restore"))
+    probe.exercise(candidate, fixture, os.environ, ids, lambda: checkpoint("restore"))
 
 
 def main():
@@ -162,7 +163,7 @@ def main():
         intake(read, ids[canonical.REPORT])
     elif event == collision.EVENT:
         triage(read, ids[canonical.CART])
-        check_collision(binary, ids)
+        check_writes(collision, binary, ids)
         print("checked collision")
         return
     else:
@@ -181,8 +182,9 @@ def main():
             rows = checked_rows(read("links", "--recursive", "--depth", "3", str(root)))
             require({i: r["depth"] for i, r in rows.items()} == expected, "wrong walk")
             require(expected[ids[canonical.EXPORT]] == 3, "missing export")
+            check_writes(receipts, binary, ids)
             grants(scenario, trackers, read, base, binary)
-            print("checked", *sorted(four))
+            print("checked receipts", *sorted(four))
             return
         print("moves", file=sys.stderr)
         prior = set(map(int, sys.argv[3].split()))

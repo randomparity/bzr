@@ -14,11 +14,19 @@ from pathlib import Path
 
 import collision
 import live_test as live
+import receipts
 from live_test import require, run
 from release_checks import intake
 
 EVENT = "intake-closed"
+CHECKS = {
+    "intake-search": EVENT,
+    "intake-update": EVENT,
+    "collision": collision.EVENT,
+    "receipts": receipts.EVENT,
+}
 SAFE_ASSERTIONS = {
+    *live.RECEIPT_FAILURES,
     *live.COLLISION_FAILURES,
     "cancelled",
     "wrong root",
@@ -65,12 +73,10 @@ class Selection(argparse.ArgumentParser):
 def options(argv):
     parser = Selection(allow_abbrev=False)
     parser.add_argument("--fixture", type=Path, required=True, action="append")
-    parser.add_argument(
-        "--checkpoint", choices=[EVENT, collision.EVENT], required=True, action="append"
-    )
+    parser.add_argument("--checkpoint", choices=CHECKS.values(), required=True, action="append")
     parser.add_argument(
         "--check",
-        choices=["intake-search", "intake-update", "collision"],
+        choices=CHECKS,
         required=True,
         action="append",
     )
@@ -86,7 +92,7 @@ def options(argv):
         if len(values) != 1:
             parser.error(f"select --{name} exactly once")
         setattr(args, name, values[0])
-    if (args.check == "collision") != (args.checkpoint == collision.EVENT):
+    if CHECKS[args.check] != args.checkpoint:
         parser.error("wrong checkpoint")
     return args
 
@@ -208,10 +214,11 @@ def prepare(root, fixture, store, candidate, env, *, event=EVENT):
         return read
 
     def check(name):
-        if event == collision.EVENT:
-            with stage("collision", cancellable=True):
+        if event != EVENT:
+            probe = collision if event == collision.EVENT else receipts
+            with stage(name, cancellable=True):
                 restore()
-                collision.exercise(candidate, fixture, dict(env, BZ_PORT=port), ids, restore)
+                probe.exercise(candidate, fixture, dict(env, BZ_PORT=port), ids, restore)
         else:
             exercise(name, intake_restore, ids[canonical.REPORT])
 
