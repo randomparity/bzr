@@ -4,7 +4,9 @@ Prove two accepted moves and a later refusal against the selected candidate.
 Use one shared Python standard-library probe and the pinned checkpoint helper.
 Keep fixture selection and restoration with the existing runners.
 
-Expected implementation size: 380–565 changed lines (M) — 150–200 for reconciliation, 70–125 for callers and guidance, 160–240 for controls.
+Expected implementation size: 620–740 changed lines (M) — 150–180 for reconciliation,
+90–120 for callers and guidance, 380–440 for controls. The first estimate
+understated separate channel faults, server traffic and rollback checks.
 
 ## Global Constraints
 
