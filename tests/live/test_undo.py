@@ -90,17 +90,30 @@ class UndoTest(unittest.TestCase):
                     )
 
     def test_canonical_checkpoint(self):
+        for fault in ("", "collision rollback", "undo round trip"):
+            with self.subTest(fault=fault):
+                actions = self.check_checkpoint(fault)
+                expected = [("save", EVENT), ("collision", IDS), ("restore", EVENT)]
+                if fault != "collision rollback":
+                    expected.extend([("undo", IDS), ("restore", EVENT)])
+                self.assertEqual(actions, expected)
+
+    def check_checkpoint(self, fault):
         actions = []
 
         def command(*args, **kwargs):
             if "port" in args:
                 return SERVER[7:]
             actions.append((args[3], args[4]))
+            if args[3] == "restore" and fault == "collision rollback":
+                raise RuntimeError(fault)
 
         def probe(name):
             def run(candidate, fixture, env, ids, restore):
                 actions.append((name, ids))
                 restore()
+                if name == "undo" and fault == "undo round trip":
+                    raise RuntimeError(fault)
 
             return run
 
@@ -126,18 +139,13 @@ class UndoTest(unittest.TestCase):
             redirect_stderr(io.StringIO()),
         ):
             with redirect_stdout(io.StringIO()) as output:
-                release_checks.main()
-            self.assertEqual(output.getvalue(), "checked collision undo\n")
-        self.assertEqual(
-            actions,
-            [
-                ("save", EVENT),
-                ("collision", IDS),
-                ("restore", EVENT),
-                ("undo", IDS),
-                ("restore", EVENT),
-            ],
-        )
+                if fault:
+                    with self.assertRaisesRegex(RuntimeError, fault):
+                        release_checks.main()
+                else:
+                    release_checks.main()
+            self.assertEqual(output.getvalue(), "" if fault else "checked collision undo\n")
+        return actions
 
     def test_distinct_originals(self):
         report, cart = undo.prepare(Mock(), IDS.values()).values()
