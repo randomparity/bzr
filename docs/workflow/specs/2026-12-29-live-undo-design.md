@@ -25,7 +25,7 @@ functional matrix. Add no dependency.
 2. Make another reversible two-summary batch with a fresh verified receipt.
    Have Priya change CART's summary and comment. Require matching new
    activity and a strictly later observed change time than its receipt
-   before invoking undo. REPORT must still be current. Require exit 11,
+   before invoking live undo. REPORT must still be current. Require exit 11,
    REPORT unattempted and CART refused with collision evidence. Compare
    both views, histories and comments before and after refusal.
 3. Perform both proofs before restoring. Reuse the active-triage bundle
