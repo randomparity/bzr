@@ -12,7 +12,7 @@ from receipts import NEW, OLD, exact
 COMMENT = "Rechecked the payment after the milestone swap."
 
 
-def profile(candidate, fixture, env, *, create=False):
+def profile(candidate, fixture, env, *, baseline):
     from payments import ROSA
 
     binary, _, _ = candidate
@@ -41,7 +41,7 @@ def profile(candidate, fixture, env, *, create=False):
         require(reply.get("meta", {}).get("truncated", False) is False, "partial reply")
         return reply["data"]
 
-    if create:
+    if baseline is None:
         home.mkdir(mode=0o700)
         run(
             "config",
@@ -54,6 +54,8 @@ def profile(candidate, fixture, env, *, create=False):
             "--email",
             ROSA,
         )
+    else:
+        require(fingerprint(home) == baseline, "changed baseline")
     identity = run("whoami")
     require(identity["name"] == ROSA and identity["auth_mode"] == "api_key", "wrong actor")
     return run, home, server
@@ -84,7 +86,9 @@ def direct(run, name, expected):
     require(isinstance(rows, list), "missing rows")
     exact([row["id"] for row in rows], sorted(expected))
     for row in rows:
-        collision.instant(row["last_change_time"])
+        stamp = row["last_change_time"]
+        utc = collision.instant(stamp).isoformat(timespec="seconds").replace("+00:00", "Z")
+        require(stamp.endswith("Z") and stamp == utc, "expected UTC seconds")
     return {row["id"]: row["last_change_time"] for row in rows}
 
 
@@ -169,7 +173,7 @@ def exercise(candidate, fixture, env, ids, restore):
         return {p.name: p.read_bytes() for p in directory.iterdir()}
 
     print("query snapshots", file=sys.stderr)
-    session = profile(candidate, fixture, env, create=True)
+    session = profile(candidate, fixture, env, baseline=None)
     run, home, _ = session
     for name in (OLD, NEW):
         run("query", "save", name, *filters(name), "--limit", "3")
@@ -212,8 +216,7 @@ def compare(candidate, fixture, env, ids, scenario_and_digest):
     from payments import ANALYSIS, CLEANUP
 
     scenario, token = scenario_and_digest
-    run, home, _ = profile(candidate, fixture, env)
-    require(fingerprint(home) == token, "changed baseline")
+    run, home, _ = profile(candidate, fixture, env, baseline=token)
     later = split_at(scenario, ANALYSIS)[1]
     touched = {
         ref.name for event in later if isinstance(ref := event.payload.get("bug"), Reference)

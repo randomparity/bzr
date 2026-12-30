@@ -17,6 +17,7 @@ import query_diff
 OLD, NEW = "pay-m-4-0", "pay-m-4-1"
 ROSA = "rosa-marin@harborline.test"
 START, END = "2026-12-01T01:00:00Z", "2026-12-01T01:00:01Z"
+INVALID_TIMES = {"earlier": "2025-12-01T01:00:00Z", "fractional": "2026-12-01T01:00:00.100Z"}
 SERVER = "http://127.0.0.1:8123"
 ANALYSIS, CLEANUP = list(live.STOPS)[-2:]
 IDS = {str(i): i for i in range(1, 38)}
@@ -121,6 +122,7 @@ class QueryTest(unittest.TestCase):
             "missing",
             "extra",
             "earlier",
+            "fractional",
             "invented",
             "missing change",
             "duplicate arrival",
@@ -209,8 +211,7 @@ class QueryTest(unittest.TestCase):
             if self.phase == "cleanup" and i == 12:
                 if self.fault == "missing":
                     stamp = START
-                if self.fault == "earlier":
-                    stamp = "2025-12-01T01:00:00Z"
+                stamp = INVALID_TIMES.get(self.fault, stamp)
             rows.append(dict(id=i, last_change_time=stamp))
         return rows
 
@@ -281,17 +282,12 @@ class QueryTest(unittest.TestCase):
             entered = {"duplicate arrival": [*MOVED, 1], "no arrival": []}.get(self.fault, MOVED)
             return dict(entered=entered, left=[], changed=[])
         changes = [changed(11), changed(12)]
-        if self.fault == "earlier":
-            changes[-1]["after"] = "2025-12-01T01:00:00Z"
-        if self.fault == "missing":
-            changes.pop()
-        if self.fault == "extra":
-            changes.append(changed(13))
+        changes[-1]["after"] = INVALID_TIMES.get(self.fault, END)
         if self.fault in ("invented", "wrong time"):
             changes[-1]["after" if self.fault == "invented" else "before"] = "2026-12-01T01:00:09Z"
-        if self.fault == "missing change":
+        if self.fault in ("missing", "missing change"):
             changes.pop()
-        if self.fault == "extra change":
+        if self.fault in ("extra", "extra change"):
             changes.append(changed(13))
         return dict(
             entered=[], left=[1] if self.fault == "wrong departure" else MOVED, changed=changes
@@ -302,6 +298,8 @@ class QueryTest(unittest.TestCase):
             env["ROSA_KEY"], "cleanup-key" if self.phase == "cleanup" else "checked-key"
         )
         self.assertNotIn(env["ROSA_KEY"], args)
+        if self.phase == "cleanup":
+            self.assertNotIn(self.fault, ("config", "file"), "read before digest check")
         self.assertEqual(args[0], self.binary)
         self.config = Path(args[args.index("--config") + 1])
         self.assertNotIn(self.fixture, self.config.parents)
@@ -321,31 +319,40 @@ class QueryTest(unittest.TestCase):
             if self.phase == "initial":
                 return self.refusal(path)
             data = self.result(args[-2])
-        elif "update" in args:
+        else:
+            data = self.bug_command(args)
+        truncated = self.fault == "truncation" and self.phase == "cleanup" and "list" in args
+        raw = json.dumps(dict(data=data, meta=dict(truncated=truncated))).encode()
+        return subprocess.CompletedProcess(args, 0, raw, b"")
+
+    def bug_command(self, args):
+        if "update" in args:
             self.phase = "control"
             n = int(args[args.index("update") + 1])
             if args[-1] == NEW:
                 self.moved.add(n)
             else:
                 self.moved.remove(n)
-        elif "add" in args:
+            return {}
+        if "add" in args:
             self.assertEqual(args[args.index("add") + 1], "3")
             self.comment = args[-1]
-        elif "bug" in args and "list" in args:
-            data = self.rows(args[args.index("--target-milestone") + 1])
-            if self.phase == "initial" and self.fault == "duplicate" and data:
-                data.append(data[0])
-            if self.phase == "restored" and self.fault == "restored rows" and data:
-                data.pop()
-            if self.fault == "frozen" and self.comment:
-                for row in data:
-                    if row["id"] == 3:
-                        row["last_change_time"] = START
-        else:
-            data = self.observation(args[-2], int(args[-1]))
-        truncated = self.fault == "truncation" and self.phase == "cleanup" and "list" in args
-        raw = json.dumps(dict(data=data, meta=dict(truncated=truncated))).encode()
-        return subprocess.CompletedProcess(args, 0, raw, b"")
+            return {}
+        if "bug" in args and "list" in args:
+            return self.list_rows(args[args.index("--target-milestone") + 1])
+        return self.observation(args[-2], int(args[-1]))
+
+    def list_rows(self, name):
+        data = self.rows(name)
+        if self.phase == "initial" and self.fault == "duplicate" and data:
+            data.append(data[0])
+        if self.phase == "restored" and self.fault == "restored rows" and data:
+            data.pop()
+        if self.fault == "frozen" and self.comment:
+            for row in data:
+                if row["id"] == 3:
+                    row["last_change_time"] = START
+        return data
 
     def observation(self, command, n):
         edited = n == 3 and self.comment
