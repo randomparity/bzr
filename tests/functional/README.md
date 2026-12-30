@@ -103,10 +103,16 @@ the runner checks the payments receipts described below (#1524). Expect
 For #1527, Rosa saves both payments queries with a limit of three. The
 runner checks both complete snapshots, rejects two incomplete copies, then
 tests a controlled entry, departure and comment-only change. Expect
-`query snapshots passed and restored` before sign-offs and
-`query comparisons passed` after checking the same ten moves and retained
-changes at cleanup. The private files expire with the run and are separate
-from weekly status data. Success ends with `live-canonical passed` after cleanup.
+`query snapshots passed and restored` before sign-offs.
+
+For #1528, Chloe saves her own 4.0 snapshot. Rosa restricts one visible
+bug to the partner group. Chloe's `query compare --explain-left` must report
+only that ID as inaccessible, with no cause or private details. Expect
+`query visibility passed and restored` before sign-offs. At cleanup expect
+`query comparisons and history passed` after checking retained changes and
+matching all ten moves to Rosa's recorded edits from 4.0 to 4.1. The private
+files expire with the run and are separate from weekly status data.
+Success ends with `live-canonical passed` after cleanup.
 
 On failure compare both revisions, binary and scenario digests, and the first
 failed stage. Diagnose project leftovers as for smoke. Reproduce from scratch

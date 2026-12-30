@@ -230,9 +230,10 @@ def main():
             require({i: r["depth"] for i, r in rows.items()} == expected, "wrong walk")
             require(expected[ids[canonical.EXPORT]] == 3, "missing export")
             restore = check_writes(binary, ids, receipts)
-            token = query_diff.exercise(candidate, Path.cwd(), env, ids, restore)
+            token, marker = query_diff.exercise(candidate, Path.cwd(), env, ids, restore)
+            require(marker == "visibility", "query visibility")
             grants(scenario, trackers, read, base, binary)
-            print("checked receipts snapshots", token, *sorted(four))
+            print("checked receipts snapshots", marker, token, *sorted(four))
             return
         print("moves", file=sys.stderr)
         token, *before = sys.argv[3].split()
