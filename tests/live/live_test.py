@@ -211,7 +211,55 @@ def check_project(fixture, env):
     return project
 
 
+COLLISION_FAILURES = {
+    "collision rollback",
+    *(
+        f"collision {step}{suffix}"
+        for step in ("edit", "single", "batch")
+        for suffix in ("", " and rollback")
+    ),
+}
+RECEIPT_FAILURES = {
+    "receipts rollback",
+    *(
+        f"receipts {step}{suffix}"
+        for step in ("preview", "batch", "requests", "evidence")
+        for suffix in ("", " and rollback")
+    ),
+}
+UNDO_FAILURES = {
+    "undo rollback",
+    *(
+        f"undo {step}{suffix}"
+        for step in ("setup", "round trip", "stale setup", "stale refusal")
+        for suffix in ("", " and rollback")
+    ),
+}
+DUPLICATE_FAILURES = {
+    "duplicates journal",
+    "duplicates summary",
+    "duplicates id",
+    "duplicates empty control",
+    "duplicates unsupported",
+    "invalid duplicate error",
+    "missing duplicates check",
+}
 PROBES = {
+    *(reason.encode() for reason in DUPLICATE_FAILURES),
+    b"duplicates",
+    *(reason.encode() for reason in UNDO_FAILURES),
+    b"undo baseline",
+    *(reason.encode() for reason in RECEIPT_FAILURES),
+    b"query snapshots",
+    b"query control",
+    b"query control and rollback",
+    b"query rollback",
+    b"query comparisons",
+    b"receipts checkpoint",
+    b"receipts baseline",
+    *(reason.encode() for reason in COLLISION_FAILURES),
+    b"collision checkpoint",
+    b"collision baseline",
     b"intake",
     b"wrong report",
     b"wrong status",
@@ -299,15 +347,29 @@ def walkthrough(fixture, env, candidate):
             result = python(helper, event, scenario_hash, before)
             if event == "release-blocker-analysis-closed":
                 require(
-                    re.fullmatch(r"checked( [1-9][0-9]*){37}", result),
-                    "missing analysis",
+                    re.fullmatch(
+                        r"checked receipts snapshots [a-f0-9]{64}( [1-9][0-9]*){37}", result
+                    ),
+                    "missing receipts, snapshots or analysis",
                 )
-                before = result[8:]
+                before = result.removeprefix("checked receipts snapshots ")
+                print("receipts passed and restored", flush=True)
+                print("query snapshots passed and restored", flush=True)
                 print("payments 37/0, six open sign-offs", flush=True)
+            elif event == "active-triage-closed":
+                require(
+                    result == "checked duplicates collision undo",
+                    "missing duplicates, collision or undo check",
+                )
+                print("duplicates passed", flush=True)
+                print("collision passed and restored", flush=True)
+                print("undo passed and restored", flush=True)
+            elif event == "post-release-cleanup-closed":
+                require(result == "checked comparisons", "missing query comparisons")
+                print("query comparisons passed", flush=True)
+                print("payments 27/10, six resolved trackers", flush=True)
             else:
                 require(result == "checked", "missing checks")
-            if event == "post-release-cleanup-closed":
-                print("payments 27/10, six resolved trackers", flush=True)
             completed += 1
     require(completed == 4 and before, "incomplete walkthrough")
 

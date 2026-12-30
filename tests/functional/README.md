@@ -91,12 +91,129 @@ release-blocker analysis and cleanup require at least 722, 998, 1,130 and
 1,174 checks respectively, with no divergences or unverifiable results.
 Rosa's reads cover search, triage history, depth-three links, six open
 sign-offs followed by resolution, and the [payments transition](../live/payments.md)
-from 37/0 to 27/10. Success ends with `live-canonical passed` after cleanup.
+from 37/0 to 27/10. At active triage expect `duplicates passed` for the
+photo pair (#1526) described below. The runner then saves a private checkpoint, checks
+Devon's stale single and batch writes after Priya edits the cart bug and
+comments, then restores the same journal and verifies both bugs before
+continuing. The undo check (#1525) uses the same saved boundary after
+collision rollback. Expect `collision passed and restored` followed by
+`undo passed and restored`. At blocker analysis
+the runner checks the payments receipts described below (#1524). Expect
+`receipts passed and restored` before the original ten moves.
+For #1527, Rosa saves both payments queries with a limit of three. The
+runner checks both complete snapshots, rejects two incomplete copies, then
+tests a controlled entry, departure and comment-only change. Expect
+`query snapshots passed and restored` before sign-offs and
+`query comparisons passed` after checking the same ten moves and retained
+changes at cleanup. The private files expire with the run and are separate
+from weekly status data. Success ends with `live-canonical passed` after cleanup.
 
 On failure compare both revisions, binary and scenario digests, and the first
 failed stage. Diagnose project leftovers as for smoke. Reproduce from scratch
-with the same candidate. A restored checkpoint cannot qualify. When changing
+with the same candidate. A prebuilt checkpoint cannot qualify. When changing
 the pin, run both targets and review the four baselines and the alias mappings.
+
+## Focused checks from local checkpoints
+
+**Focused checks replace the active database, Bugzilla data volume and entire
+`state/` directory.** Use a dedicated, disposable checkout. Stop other writers
+and keep the stack running. The runner excludes overlapping focused checks.
+A focused result cannot certify a release or replace `make live-canonical`.
+
+Use the [smoke prerequisites](#live-smoke-with-bzr-live). In bzr run
+`cargo build --locked` and export `BZR_LIVE_BZR="$PWD/target/debug/bzr"`,
+or select a trusted build as for the canonical replay. In a new bzr-live
+clone check out the full [PIN](../live/live_test.py) and export
+`FIXTURE=$(pwd -P)`. Run `make init`, set only `BZ_PORT` in the private
+`.env` to a free loopback port and follow that checkout’s `docs/demo-runbook.md`.
+
+- For manual preparation start with **First run**. Set
+  `port=$(sed -n 's/^BZ_PORT=//p' .env)` and pass
+  `--base-url "http://127.0.0.1:$port/"` to provision,
+  replay, resume and strict verification. Save only after acceptance passes.
+  Stop immediately after `scripts/checkpoint save intake-closed` succeeds,
+  before the demo's search and update commands. For duplicates, collision or undo,
+  skip those demo edits and continue the original replay with the runbook's
+  Active triage resume, verification and save steps. Stop after saving
+  `active-triage-closed`. For receipts, continue without demo edits through
+  the next resume, verification and save at `release-blocker-analysis-closed`.
+- For automatic preparation run
+  `uv run --python 3.11 python -m bzr_live.demo prepare --bzr "$BZR_LIVE_BZR"`
+  instead. This prepares four verified boundaries in one replay.
+
+Keep `state/` and the store `$FIXTURE-checkpoints` private (0700).
+Back in bzr, choose one check or run this repeatability test.
+
+```sh
+(
+  set -e
+  for check in intake-search intake-update intake-search intake-update; do
+    uv run --no-project --python 3.11 python -B tests/live/focused.py \
+      --fixture "$FIXTURE" --checkpoint intake-closed --check "$check" --replace
+  done
+)
+```
+
+Expect the same ID, CONFIRMED status and original milestone each time.
+Update sets the milestone to `store-m-4-0`, reads it back and restores
+even on failure.
+
+For #1526, use the same active-triage checkpoint.
+
+```sh
+uv run --no-project --python 3.11 python -B tests/live/focused.py \
+  --fixture "$FIXTURE" --checkpoint active-triage-closed --check duplicates --replace
+```
+
+After restore, Rosa searches by duplicate summary and ID. Both results
+must contain the resolved and fixed original photo report and exclude
+the source, regardless of rank. Only the separate no-match query should
+return an empty list. Expect `focused only: passed`. If you see
+`duplicates unsupported`, check XML-RPC availability (exit 15 from bzr).
+
+For #1523, run this twice after preparing active triage.
+
+```sh
+uv run --no-project --python 3.11 python -B tests/live/focused.py \
+  --fixture "$FIXTURE" --checkpoint active-triage-closed --check collision --replace
+```
+
+Expect `focused only: passed` after each restore. The check compares the
+developer's history and public comment to both collision reports (exit 14
+and array exit 11), then checks the original state after rollback.
+
+For #1525, run this twice after preparing active triage.
+
+```sh
+uv run --no-project --python 3.11 python -B tests/live/focused.py \
+  --fixture "$FIXTURE" --checkpoint active-triage-closed --check undo --replace
+```
+
+Expect `focused only: passed` each time. Devon changes seven safe fields
+on two bugs and undoes the batch using a private receipt. The check reads
+back the original values and inverse history, plus the changed aliases
+and comments that remain. For a second batch, Priya edits the last bug.
+Its timestamp must advance past the receipt before undo refuses the batch
+(exit 11). Both bugs must stay unchanged before checkpoint restoration.
+
+For #1524, run this twice after preparing blocker analysis.
+
+```sh
+uv run --no-project --python 3.11 python -B tests/live/focused.py \
+  --fixture "$FIXTURE" --checkpoint release-blocker-analysis-closed --check receipts --replace
+```
+
+Expect `focused only: passed` each time. A preview must leave no writes
+or receipt file. Rosa moves two payments bugs to 4.1, then Bugzilla
+rejects a third move to a nonexistent milestone (batch exit 11). The
+check compares stdout and private file records with the three targets,
+their history and the server request order before restoring all three.
+It reads the pinned Apache access log inside the container. Keep the
+project private and do not export that log.
+
+If cleanup fails or a run is killed, stop writers and use
+the runbook’s recovery instructions before continuing. For a stale bundle
+prepare a fresh checkout. Never upload bundles, profiles or keys.
 
 ## Manual Steps
 
