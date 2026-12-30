@@ -17,17 +17,19 @@ import live_test as live
 import receipts
 import undo
 from live_test import require, run
-from release_checks import intake
+from release_checks import duplicates, intake
 
 EVENT = "intake-closed"
 CHECKS = {
     "intake-search": EVENT,
     "intake-update": EVENT,
+    "duplicates": collision.EVENT,
     "collision": collision.EVENT,
     "undo": collision.EVENT,
     "receipts": receipts.EVENT,
 }
 SAFE_ASSERTIONS = {
+    *live.DUPLICATE_FAILURES,
     *live.RECEIPT_FAILURES,
     *live.COLLISION_FAILURES,
     *live.UNDO_FAILURES,
@@ -217,13 +219,18 @@ def prepare(root, fixture, store, candidate, env, *, event=EVENT):
         return read
 
     def check(name):
-        if event != EVENT:
-            probe = {"collision": collision, "undo": undo, "receipts": receipts}[name]
-            with stage(name, cancellable=True):
-                restore()
-                probe.exercise(candidate, fixture, dict(env, BZ_PORT=port), ids, restore)
-        else:
+        if event == EVENT:
             exercise(name, intake_restore, ids[canonical.REPORT])
+            return
+        with stage(name, cancellable=True):
+            restore()
+            profile = dict(env, BZ_PORT=port)
+            if name == "duplicates":
+                result = duplicates(candidate, fixture, profile, ids)
+                require(result == "duplicates", "missing duplicates check")
+            else:
+                probe = {"collision": collision, "undo": undo, "receipts": receipts}[name]
+                probe.exercise(candidate, fixture, profile, ids, restore)
 
     return check
 

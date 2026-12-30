@@ -55,12 +55,17 @@ class UndoTest(unittest.TestCase):
         self.addCleanup(imports.stop)
 
     def test_selection(self):
-        args = ["--fixture", "/demo", "--check", "undo", "--checkpoint", EVENT]
+        for name in ("undo", "duplicates"):
+            with self.subTest(name=name):
+                self.assert_selection(name)
+
+    def assert_selection(self, name):
+        args = ["--fixture", "/demo", "--check", name, "--checkpoint", EVENT]
         with redirect_stderr(io.StringIO()):
             for bad in (args, args[:-1] + ["intake-closed", "--replace"]):
                 with self.assertRaises(SystemExit):
                     focused.options(bad)
-        self.assertEqual(focused.options(args + ["--replace"]).check, "undo")
+        self.assertEqual(focused.options(args + ["--replace"]).check, name)
 
     def test_focused_restore(self):
         for address, restored, error in (
@@ -89,11 +94,50 @@ class UndoTest(unittest.TestCase):
                         (self.candidate, self.root, {"BZ_PORT": "8123"}, IDS),
                     )
 
+    def test_duplicates(self):
+        for address, restored, result, error in (
+            ("wrong", IDS, None, "wrong project"),
+            (SERVER[7:], {}, None, "wrong journal"),
+            (SERVER[7:], IDS, None, "missing duplicates"),
+            (SERVER[7:], IDS, RuntimeError("duplicates unsupported"), "duplicates unsupported"),
+            (SERVER[7:], IDS, "duplicates", ""),
+        ):
+            self.fixture.verify.canonical.resolve.side_effect = [IDS, restored]
+            with (
+                patch("focused.run", side_effect=["", address]) as run,
+                patch("focused.duplicates", side_effect=[result]) as probe,
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(io.StringIO()),
+            ):
+                check = focused.prepare(
+                    self.root, self.root, self.root, self.candidate, {}, event=EVENT
+                )
+                if error:
+                    with self.assertRaisesRegex(RuntimeError, error):
+                        check("duplicates")
+                else:
+                    check("duplicates")
+                if error.startswith("wrong"):
+                    probe.assert_not_called()
+                    continue
+                self.assertEqual(run.call_count, 2)
+                probe.assert_called_once_with(self.candidate, self.root, {"BZ_PORT": "8123"}, IDS)
+
     def test_canonical_checkpoint(self):
-        for fault in ("", "collision rollback", "undo round trip"):
+        for fault in (
+            "",
+            "duplicates",
+            "missing duplicates",
+            "collision rollback",
+            "undo round trip",
+        ):
             with self.subTest(fault=fault):
                 actions = self.check_checkpoint(fault)
-                expected = [("save", EVENT), ("collision", IDS), ("restore", EVENT)]
+                expected: list[tuple[str, object]] = [("duplicates", IDS)]
+                if "duplicates" in fault:
+                    self.assertEqual(actions, expected)
+                    continue
+                expected.extend([("save", EVENT), ("collision", IDS), ("restore", EVENT)])
                 if fault != "collision rollback":
                     expected.extend([("undo", IDS), ("restore", EVENT)])
                 self.assertEqual(actions, expected)
@@ -107,6 +151,12 @@ class UndoTest(unittest.TestCase):
             actions.append((args[3], args[4]))
             if args[3] == "restore" and fault == "collision rollback":
                 raise RuntimeError(fault)
+
+        def duplicates(candidate, fixture, env, ids):
+            actions.append(("duplicates", ids))
+            if fault == "duplicates":
+                raise RuntimeError(fault)
+            return None if fault == "missing duplicates" else "duplicates"
 
         def probe(name):
             def run(candidate, fixture, env, ids, restore):
@@ -134,9 +184,10 @@ class UndoTest(unittest.TestCase):
             patch("release_checks.run", side_effect=command),
             patch("pathlib.Path.cwd", return_value=self.root / "fixture"),
             patch.dict(os.environ, BZ_PORT="8123", BZR_LIVE_BZR=str(self.binary)),
+            patch("release_checks.duplicates", side_effect=duplicates),
             patch("collision.exercise", side_effect=probe("collision")),
             patch("undo.exercise", side_effect=probe("undo")),
-            redirect_stderr(io.StringIO()),
+            redirect_stderr(io.StringIO()) as trace,
         ):
             with redirect_stdout(io.StringIO()) as output:
                 if fault:
@@ -144,7 +195,15 @@ class UndoTest(unittest.TestCase):
                         release_checks.main()
                 else:
                     release_checks.main()
-            self.assertEqual(output.getvalue(), "" if fault else "checked collision undo\n")
+            self.assertEqual(
+                output.getvalue(), "" if fault else "checked duplicates collision undo\n"
+            )
+        if fault == "duplicates":
+            stderr = trace.getvalue().encode() + b"wrong exit\n"
+            failure = subprocess.CompletedProcess([], 1, b"", stderr)
+            with patch("subprocess.run", return_value=failure):
+                with self.assertRaisesRegex(RuntimeError, "^duplicates$"):
+                    live.run("uv", probe=True)
         return actions
 
     def test_distinct_originals(self):

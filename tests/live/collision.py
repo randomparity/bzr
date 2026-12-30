@@ -23,6 +23,35 @@ def decode(raw):
     return json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
 
 
+def unsupported_lookup(result, option):
+    methods = (
+        ("Bug.possible_duplicates", "Bug.get") if option == "--id" else ("Bug.possible_duplicates",)
+    )
+    try:
+        reply = decode(result.stderr.splitlines()[-1])
+        error = reply["error"]
+        valid = (
+            not result.stdout
+            and "data" not in reply
+            and error["type"] == "unsupported_server_capability"
+            and type(error["exit_code"]) is int
+            and error["exit_code"] == 15
+            and error["capability_status"] == "absent"
+            and error["capability"] in methods
+        )
+    except (KeyError, IndexError, TypeError, ValueError, RuntimeError):
+        valid = False
+    raise RuntimeError("duplicates unsupported" if valid else "invalid duplicate error")
+
+
+def lookup_success(reply, stderr):
+    require("error" not in reply, "invalid duplicate error")
+    # Ordinary diagnostics can precede the final compact JSON error.
+    last = stderr.rstrip().rpartition(b"\n")[2].lstrip()
+    if last.startswith(b"{"):
+        require("error" not in decode(last), "invalid duplicate error")
+
+
 def actor(candidate, state, env, login):
     from bzr_live.provision import KeyStore
 
@@ -54,11 +83,16 @@ def actor(candidate, state, env, login):
             input=json.dumps(batch).encode() if batch else None,
         )
         require(live.digest(binary) == checksum, "candidate changed")
+        lookup = args[:2] == ("bug", "possible-duplicates")
+        if lookup and result.returncode == 15:
+            unsupported_lookup(result, args[2])
         require(result.returncode == code, "wrong exit")
         if code == 14:
             # HTTP tracing can precede the compact error (tests/functional/lib.sh).
             return json.loads(result.stderr.splitlines()[-1])["error"]
         reply = decode(result.stdout)
+        if lookup:
+            lookup_success(reply, result.stderr)
         if code == 11 and ("--receipt-file" in args or args[:2] == ("bug", "undo")):
             error = decode(result.stderr.splitlines()[-1])["error"]
             require(

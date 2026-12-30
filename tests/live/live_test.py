@@ -235,7 +235,18 @@ UNDO_FAILURES = {
         for suffix in ("", " and rollback")
     ),
 }
+DUPLICATE_FAILURES = {
+    "duplicates journal",
+    "duplicates summary",
+    "duplicates id",
+    "duplicates empty control",
+    "duplicates unsupported",
+    "invalid duplicate error",
+    "missing duplicates check",
+}
 PROBES = {
+    *(reason.encode() for reason in DUPLICATE_FAILURES),
+    b"duplicates",
     *(reason.encode() for reason in UNDO_FAILURES),
     b"undo baseline",
     *(reason.encode() for reason in RECEIPT_FAILURES),
@@ -338,7 +349,11 @@ def walkthrough(fixture, env, candidate):
                 print("receipts passed and restored", flush=True)
                 print("payments 37/0, six open sign-offs", flush=True)
             elif event == "active-triage-closed":
-                require(result == "checked collision undo", "missing collision or undo check")
+                require(
+                    result == "checked duplicates collision undo",
+                    "missing duplicates, collision or undo check",
+                )
+                print("duplicates passed", flush=True)
                 print("collision passed and restored", flush=True)
                 print("undo passed and restored", flush=True)
             else:
