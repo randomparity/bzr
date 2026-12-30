@@ -97,6 +97,8 @@ def capture(profile_data, name, path, expected):
     times = direct(run, name, expected)
     exact(run("query", "snapshot", name, path), {"count": len(times)})
     snapshot = collision.decode(path.read_bytes())
+    captured = snapshot["captured_at"]
+    require(type(captured) is int and 0 <= captured < 2**64, "invalid capture time")
     rows = [dict(id=i, last_change_time=t) for i, t in times.items()]
     query = dict(kind="list", product=["payments"], limit=3, target_milestone=[name])
     exact(
@@ -107,7 +109,7 @@ def capture(profile_data, name, path, expected):
             name=name,
             server=server,
             query=query,
-            captured_at=snapshot["captured_at"],
+            captured_at=captured,
             count=len(rows),
             bugs=rows,
         ),

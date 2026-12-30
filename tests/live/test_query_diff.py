@@ -18,6 +18,7 @@ OLD, NEW = "pay-m-4-0", "pay-m-4-1"
 ROSA = "rosa-marin@harborline.test"
 START, END = "2026-12-01T01:00:00Z", "2026-12-01T01:00:01Z"
 INVALID_TIMES = {"earlier": "2025-12-01T01:00:00Z", "fractional": "2026-12-01T01:00:00.100Z"}
+BAD_CAPTURE = {"boolean": False, "negative": -1, "overflow": 2**64}
 SERVER = "http://127.0.0.1:8123"
 ANALYSIS, CLEANUP = list(live.STOPS)[-2:]
 IDS = {str(i): i for i in range(1, 38)}
@@ -105,6 +106,7 @@ class QueryTest(unittest.TestCase):
             "limit",
             "snapshot stamp",
             "second count",
+            *BAD_CAPTURE,
             "clobber",
             "control",
             "wrong comment bug",
@@ -182,6 +184,9 @@ class QueryTest(unittest.TestCase):
             if fault:
                 with self.assertRaises(RuntimeError) as error:
                     cycle()
+                if fault in BAD_CAPTURE:
+                    restore.assert_not_called()
+                    self.assertEqual(self.phase, "initial")
                 if fault == "both":
                     self.assertIn("and rollback", str(error.exception))
                 if self.moved or self.phase != "initial":
@@ -235,7 +240,7 @@ class QueryTest(unittest.TestCase):
             bugs=rows,
             complete=True,
             version=1,
-            captured_at=123,
+            captured_at=BAD_CAPTURE.get(self.fault, 123) if name == NEW else 123,
             server=SERVER,
         )
         path.write_text(json.dumps(data))

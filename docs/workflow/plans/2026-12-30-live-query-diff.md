@@ -82,6 +82,8 @@ Expect missing probe and acceptance of obsolete markers first, then OK.
    Require a distinct cleanup marker only after both comparisons succeed.
 5. Break a timestamp or marker assertion, confirm failure and restore it.
    Run `make lint && make test`, review and commit. Require
-   `make functional-test` and `make live-canonical` green, including both
-   new stops and cleanup. Use `python3 -B tests/live/test_packaged.py`
+   fresh passing `make functional-test-all` and `make live-canonical` runs on the
+   final candidate, including both new stops and cleanup. Disclose the initial
+   unexplained Bugzilla 5.0.6 failure (#1614) and subsequent results in both
+   the PR and review. Use `python3 -B tests/live/test_packaged.py`
    to check release failure propagation. Keep snapshots inside run cleanup.
