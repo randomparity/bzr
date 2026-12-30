@@ -246,6 +246,7 @@ DUPLICATE_FAILURES = {
 }
 PROBES = {
     *(reason.encode() for reason in DUPLICATE_FAILURES),
+    b"duplicates",
     *(reason.encode() for reason in UNDO_FAILURES),
     b"undo baseline",
     *(reason.encode() for reason in RECEIPT_FAILURES),

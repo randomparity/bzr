@@ -187,7 +187,7 @@ class UndoTest(unittest.TestCase):
             patch("release_checks.duplicates", side_effect=duplicates),
             patch("collision.exercise", side_effect=probe("collision")),
             patch("undo.exercise", side_effect=probe("undo")),
-            redirect_stderr(io.StringIO()),
+            redirect_stderr(io.StringIO()) as trace,
         ):
             with redirect_stdout(io.StringIO()) as output:
                 if fault:
@@ -198,6 +198,12 @@ class UndoTest(unittest.TestCase):
             self.assertEqual(
                 output.getvalue(), "" if fault else "checked duplicates collision undo\n"
             )
+        if fault == "duplicates":
+            stderr = trace.getvalue().encode() + b"wrong exit\n"
+            failure = subprocess.CompletedProcess([], 1, b"", stderr)
+            with patch("subprocess.run", return_value=failure):
+                with self.assertRaisesRegex(RuntimeError, "^duplicates$"):
+                    live.run("uv", probe=True)
         return actions
 
     def test_distinct_originals(self):

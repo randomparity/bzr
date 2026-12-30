@@ -193,6 +193,7 @@ def main():
         intake(read, ids[canonical.REPORT])
     elif event == collision.EVENT:
         triage(read, ids[canonical.CART])
+        print("duplicates", file=sys.stderr)
         candidate = (binary, "", digest(binary))
         result = duplicates(candidate, Path.cwd(), os.environ, ids)
         require(result == "duplicates", "missing duplicates check")
