@@ -48,7 +48,8 @@ require OK. Drop a comparison to demonstrate each negative control fails.
   Refuse changed candidate or actor, repeated ID, wrong initial milestone,
   mismatched preview, preview record, created file, preview change or PUT,
   preflight, wrong exit or refusal, missing, extra, swapped or duplicate
-  rows on either channel, bad header, duplicate member, false success, null evidence, wrong
+  rows on either channel, bad header (including true for version 1),
+  duplicate member, false success, null evidence, wrong
   clock, old or new value, field, actor or target, missing or extra history,
   changed peer and absent, extra, reordered or ambiguous PUT (including 5xx). Vary one observation
   at a time, including the second success. Ignore JSON object order.
@@ -74,9 +75,11 @@ require OK. Drop a comparison to demonstrate each negative control fails.
 3. Project PUT targets to synthetic position markers with fixed argv via
    `docker compose --project-name` and `exec -T bugzilla`. Use the pinned
    combined access log inside the container. Run from the verified fixture
-   directory with its project and environment. Require two success responses
-   then a definitive client error, rejecting timeouts, throttling and server
-   errors. Keep raw paths and keys inside the container.
+   directory with its project and environment. Require two HTTP 200s.
+   The pinned 5.2 pilot also logged 200 for the invalid milestone. Accept
+   that or a definitive 4xx on the last request only with step 4's refusal
+   evidence. Reject timeouts, throttling, server errors and other writes.
+   Keep raw paths and keys inside the container.
    Compare the baseline sequence to the preview, then require only three
    new entries matching the batch in order.
 4. Submit `bug update --from-json - --receipt-file` with a fresh private
