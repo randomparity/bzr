@@ -227,7 +227,17 @@ RECEIPT_FAILURES = {
         for suffix in ("", " and rollback")
     ),
 }
+UNDO_FAILURES = {
+    "undo rollback",
+    *(
+        f"undo {step}{suffix}"
+        for step in ("setup", "round trip", "stale setup", "stale refusal")
+        for suffix in ("", " and rollback")
+    ),
+}
 PROBES = {
+    *(reason.encode() for reason in UNDO_FAILURES),
+    b"undo baseline",
     *(reason.encode() for reason in RECEIPT_FAILURES),
     b"receipts checkpoint",
     b"receipts baseline",
@@ -328,8 +338,9 @@ def walkthrough(fixture, env, candidate):
                 print("receipts passed and restored", flush=True)
                 print("payments 37/0, six open sign-offs", flush=True)
             elif event == "active-triage-closed":
-                require(result == "checked collision", "missing collision check")
+                require(result == "checked collision undo", "missing collision or undo check")
                 print("collision passed and restored", flush=True)
+                print("undo passed and restored", flush=True)
             else:
                 require(result == "checked", "missing checks")
             if event == "post-release-cleanup-closed":

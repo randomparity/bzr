@@ -94,7 +94,9 @@ sign-offs followed by resolution, and the [payments transition](../live/payments
 from 37/0 to 27/10. Active triage also saves a private checkpoint, checks
 Devon's stale single and batch writes after Priya edits the cart bug and
 comments, then restores the same journal and verifies both bugs before
-continuing. Expect `collision passed and restored`. At blocker analysis
+continuing. The undo check (#1525) uses the same saved boundary after
+collision rollback. Expect `collision passed and restored` followed by
+`undo passed and restored`. At blocker analysis
 the runner checks the payments receipts described below (#1524). Expect
 `receipts passed and restored` before the original ten moves.
 Success ends with `live-canonical passed` after cleanup.
@@ -123,7 +125,7 @@ clone check out the full [PIN](../live/live_test.py) and export
   `--base-url "http://127.0.0.1:$port/"` to provision,
   replay, resume and strict verification. Save only after acceptance passes.
   Stop immediately after `scripts/checkpoint save intake-closed` succeeds,
-  before the demo's search and update commands. For the collision check,
+  before the demo's search and update commands. For collision or undo,
   skip those demo edits and continue the original replay with the runbook's
   Active triage resume, verification and save steps. Stop after saving
   `active-triage-closed`. For receipts, continue without demo edits through
@@ -159,6 +161,20 @@ uv run --no-project --python 3.11 python -B tests/live/focused.py \
 Expect `focused only: passed` after each restore. The check compares the
 developer's history and public comment to both collision reports (exit 14
 and array exit 11), then checks the original state after rollback.
+
+For #1525, run this twice after preparing active triage.
+
+```sh
+uv run --no-project --python 3.11 python -B tests/live/focused.py \
+  --fixture "$FIXTURE" --checkpoint active-triage-closed --check undo --replace
+```
+
+Expect `focused only: passed` each time. Devon changes seven safe fields
+on two bugs and undoes the batch using a private receipt. The check reads
+back the original values and inverse history, plus the changed aliases
+and comments that remain. For a second batch, Priya edits the last bug.
+Its timestamp must advance past the receipt before undo refuses the batch
+(exit 11). Both bugs must stay unchanged before checkpoint restoration.
 
 For #1524, run this twice after preparing blocker analysis.
 
