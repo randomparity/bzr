@@ -62,7 +62,7 @@ tracing = "=0.1.45"
 tracing-subscriber = { version = "=0.3.24", features = ["env-filter"] }
 percent-encoding = "=2.3.2"
 url = "=2.5.9"
-quick-xml = "=0.42.0"
+quick-xml = "=0.43.0"
 # Match Perl Unicode word boundaries in Bugzilla duplicate searches.
 regex-syntax = { version = "=0.8.12", default-features = false, features = ["unicode-perl"] }
 # Optional: used only by test-helpers feature
