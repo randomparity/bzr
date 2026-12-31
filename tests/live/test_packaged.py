@@ -96,9 +96,12 @@ class PackageTest(unittest.TestCase):
                 ):
                     packaged.gate("replay", self.root)
                 sha = hashlib.sha256(self.data).hexdigest()
-                good = f"bzr {tag[1:]} (aaaaaaaa) sha256={sha}\nlive-canonical passed\n"
+                queues = "flag queues passed and restored\n"
+                good = f"bzr {tag[1:]} (aaaaaaaa) sha256={sha}\n{queues}live-canonical passed\n"
                 for code, result in (
                     (0, ""),
+                    (0, good.replace(queues, "")),
+                    (0, good.replace(queues, queues * 2)),
                     (0, good.replace("canonical", "test")),
                     (0, good.replace(sha, "b" * 64)),
                     (0, good.replace(tag[1:], "1.1.0")),

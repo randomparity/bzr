@@ -384,6 +384,15 @@ def live(root, canonical=False):
     fixture = root / "fixture"
     with stage("build"):
         candidate = build(root, canonical)
+    if canonical:
+        import triage
+
+        with stage("flag queues"):
+            isolated = root / "triage"
+            isolated.mkdir(mode=0o700)
+            triage.check(candidate[0], isolated, selected=candidate, stage=stage)
+            require(digest(candidate[0]) == candidate[2], "candidate changed")
+        print("flag queues passed and restored", flush=True)
     with stage("fixture"):
         env = environment(root, candidate[0])
         checkout(fixture, env)

@@ -79,14 +79,20 @@ the reviewed full commit. Check `python3 -B tests/live/test_runner.py` and
 
 ## Canonical release replay
 
-Use the [smoke prerequisites](#live-smoke-with-bzr-live) with Python 3.13
+Use the [smoke prerequisites](#live-smoke-with-bzr-live) with Python 3.11 and 3.13
 available to uv. Run `make live-canonical` to build this checkout or
 `BZR_LIVE_BZR=/absolute/path/to/bzr make live-canonical` to test a trusted
 executable directly. Supply a regular, executable file at the same revision.
 An invalid selection fails without rebuilding. The weekly and manual
 **Canonical release replay** workflow allows three hours including setup.
 
-Expect 301 bugs and 1,396 events in one fresh project. Intake, active triage,
+First, the selected binary runs the [triage checks](../live/triage.md) in
+a separate fresh project. Both readers check the review and attachment
+feedback queues (#1529). Grant and clear run independently with a restore
+after each. Expect `flag queues passed and restored` after triage cleanup.
+A failed check or restore stops the run, including packaged verification.
+
+The canonical project then covers 301 bugs and 1,396 events. Intake, active triage,
 release-blocker analysis and cleanup require at least 722, 998, 1,130 and
 1,174 checks respectively, with no divergences or unverifiable results.
 Rosa's reads cover search, triage history, depth-three links, six open
