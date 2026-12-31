@@ -78,6 +78,8 @@ class QueryTest(unittest.TestCase):
                         response,
                     ]
                 )
+                if event == "active-triage-closed":
+                    answers.append("checked blocker traversal")
             with self.subTest(a=a, b=b), patch("live_test.run", side_effect=answers) as run:
                 if (a, b) == (saved, compared):
                     try:
@@ -88,10 +90,12 @@ class QueryTest(unittest.TestCase):
                 else:
                     with self.assertRaises(RuntimeError):
                         live.walkthrough(self.fixture, self.env, self.candidate)
-                    self.assertEqual(run.call_count, 11 if a != saved else 14)
+                    self.assertEqual(run.call_count, 12 if a != saved else 15)
 
     def test_diagnostics(self):
         for stage in (
+            "open blockers",
+            "resolved blocker",
             "query snapshots",
             "query control and rollback",
             "query comparisons",

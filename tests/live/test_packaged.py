@@ -97,9 +97,18 @@ class PackageTest(unittest.TestCase):
                     packaged.gate("replay", self.root)
                 sha = hashlib.sha256(self.data).hexdigest()
                 queues = "flag queues passed and restored\n"
-                good = f"bzr {tag[1:]} (aaaaaaaa) sha256={sha}\n{queues}live-canonical passed\n"
+                seen = "blocker visibility passed\n"
+                walked = "blocker traversal passed\n"
+                good = (
+                    f"bzr {tag[1:]} (aaaaaaaa) sha256={sha}\n"
+                    f"{queues}{seen}{walked}live-canonical passed\n"
+                )
                 for code, result in (
                     (0, ""),
+                    (0, good.replace(seen, "")),
+                    (0, good.replace(walked, "")),
+                    (0, good.replace(seen, seen * 2)),
+                    (0, good.replace(walked, walked * 2)),
                     (0, good.replace(queues, "")),
                     (0, good.replace(queues, queues * 2)),
                     (0, good.replace("canonical", "test")),

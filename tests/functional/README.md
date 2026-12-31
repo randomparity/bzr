@@ -92,6 +92,16 @@ feedback queues (#1529). Grant and clear run independently with a restore
 after each. Expect `flag queues passed and restored` after triage cleanup.
 A failed check or restore stops the run, including packaged verification.
 
+The blocker check (#1530) runs before the queue changes. The member sees the
+open path. The nonmember sees an inaccessible dependency, or an undetermined
+one with the same key and no email. Only the independent clear example has
+a complete empty report. Expect `blocker visibility passed` after cleanup.
+
+Between active triage and release analysis the replay pauses when shipping
+depends on warehouse, cart and inventory in sequence. Depth two must report
+an incomplete traversal. Depth three must show the full path. After inventory
+resolves, only warehouse and cart remain open. Expect `blocker traversal passed`.
+
 The canonical project then covers 301 bugs and 1,396 events. Intake, active triage,
 release-blocker analysis and cleanup require at least 722, 998, 1,130 and
 1,174 checks respectively, with no divergences or unverifiable results.

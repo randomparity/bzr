@@ -35,7 +35,7 @@ def exercise(fixture, env, version, *, queues=False):
         if queues:
             phase = re.search(
                 r"^RuntimeError: ((?:attachment|pending queues|(?:grant|clear)(?: queues)?)"
-                r"(?: and rollback)?|rollback)$",
+                r"(?: and rollback)?|rollback|blocker visibility)$",
                 error,
                 re.MULTILINE,
             )
@@ -46,6 +46,9 @@ def exercise(fixture, env, version, *, queues=False):
     lines = result.stdout.decode(errors="replace").splitlines()
     live.require(error.endswith("\nOK") or error == "OK", "missing test completion")
     if queues:
+        live.require(
+            lines.count("checked blocker visibility") == 1, "missing blocker visibility"
+        )
         live.require(
             lines.count("checked flag queues and rollback") == 1, "missing queues"
         )

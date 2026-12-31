@@ -16,10 +16,11 @@ from unittest.mock import Mock, patch
 import flag_queues
 import live_test as live
 import triage
+from test_blockers import CLEAR, DENIAL, OPEN, UNPROVEN, wire
 
 MEMBER = "member@example.test"
 OTHER = "nonmember@example.test"
-IDS = {"bug:root": 4, "attachment:notes": 8}
+IDS = {"bug:root": 4, "attachment:notes": 8, "bug:blocker": 5, "bug:clear": 6}
 EARLY = "2026-12-01T02:00:01Z"
 LATE = "2026-12-01T02:00:04Z"
 REVIEW = dict(
@@ -184,7 +185,8 @@ class RestoreTest(unittest.TestCase):
             answers[-3:] = replies(False, feedback=drift)[i]
         if self.fault == "retained":
             answers[-1] = replies()[i][2]
-        return answers
+        before = [wire(OPEN)] if i == 0 else [wire(DENIAL), wire(CLEAR)]
+        return before + answers
 
     def run_case(self, fixture, entry, binary, fault):
         self.fault, self.entry = fault, entry
@@ -216,6 +218,8 @@ class RestoreTest(unittest.TestCase):
             patch.dict(sys.modules, modules),
             patch.dict(os.environ, BZ_PORT="2", BZR_LIVE_BZR="launcher"),
             patch("release_checks.run", side_effect=self.checkpoint),
+            patch("subprocess.run", return_value=Mock(stdout=wire(UNPROVEN))),
+            redirect_stdout(io.StringIO()),
             patch.object(Path, "cwd", return_value=fixture),
             redirect_stderr(io.StringIO()),
         ):
@@ -269,6 +273,9 @@ class AdmissionTest(unittest.TestCase):
                 "",
                 "missing",
                 "repeat",
+                "missing visibility",
+                "repeat visibility",
+                "bad visibility",
                 "version",
                 "pin",
                 "boundary",
@@ -290,8 +297,11 @@ class AdmissionTest(unittest.TestCase):
         self.assertEqual(env["BZR_LIVE_BZR"], str(triage.LAUNCHER))
         self.assertEqual(Path(args[-1]).name, "flag_queues.py")
         marker = "checked flag queues and rollback"
-        lines = [live.PIN, self.version, triage.ACCEPT, marker]
-        labels = ["pin", "version", "boundary", "missing"]
+        visibility = "checked blocker visibility"
+        lines = [live.PIN, self.version, triage.ACCEPT, marker, visibility]
+        if self.fault == "repeat visibility":
+            lines.append(visibility)
+        labels = ["pin", "version", "boundary", "missing", "missing visibility"]
         if self.fault in labels:
             lines[labels.index(self.fault)] = "wrong"
         if self.fault == "repeat":
@@ -301,9 +311,10 @@ class AdmissionTest(unittest.TestCase):
         err = b"private\nOK (skipped)" if self.fault == "skip" else b"private\nOK"
         if self.fault == "failed":
             err = b"private\nRuntimeError: clear queues and rollback\n"
-        return subprocess.CompletedProcess(
-            args, int(self.fault == "failed"), "\n".join(lines).encode(), err
-        )
+        if self.fault == "bad visibility":
+            err = b"private\nRuntimeError: blocker visibility\n"
+        code = int(self.fault in ("failed", "bad visibility"))
+        return subprocess.CompletedProcess(args, code, "\n".join(lines).encode(), err)
 
     def make(self, goal, cwd):
         self.actions.append(goal)
@@ -380,6 +391,9 @@ class AdmissionTest(unittest.TestCase):
         self.assertEqual("probe" in self.actions, fault != "cancel")
         self.assertEqual("canonical" in self.actions, not fault)
         self.assertEqual("flag queues passed and restored" in output.getvalue(), not fault)
+        self.assertEqual("blocker visibility passed" in output.getvalue(), not fault)
+        if fault == "bad visibility":
+            self.assertIn("FAILED triage: blocker visibility", output.getvalue())
         if fault == "failed":
             self.assertIn("clear queues and rollback", output.getvalue())
         self.assertNotIn("private", output.getvalue())
