@@ -32,7 +32,7 @@ Keep one candidate and journal as in the
 C1–C4 jointly protect #1514's release decision. The installed evidence must
 match independent Bugzilla expectations before callers can count the case.
 
-**Interfaces** — add `installed.exercise(binary, env, ids, scenario, event)`
+**Interfaces** — add `installed.exercise(binary, env, ids, scenario, event, *, histories=None)`
 to return `dependencies` or `readiness` only after validated reads. Use the
 existing `release_checks.resolved(history)` for each tracker. The shared runner
 requires those words in its two receipts and prints the two new pass lines.
@@ -42,7 +42,8 @@ requires those words in its two receipts and prints the two new pass lines.
 Use `uv run --no-project --python 3.11 python -B tests/live/test_installed.py`,
 `python3 -B tests/live/test_query_diff.py` and
 `python3 -B tests/live/test_packaged.py` for their respective entries. Expect
-unittest OK. In test_installed.py mock subprocesses only. Use independent
+unittest OK. In test_installed.py mock subprocesses and supply fixed stand-ins for external fixture imports
+as in test_query_diff.py. Keep validation logic real. Use independent
 shapes from phases 18c–18e, the installed templates and journal.
 
 - Mode: focused-test. Isolation and before/after evidence, test_installed.py.
@@ -58,19 +59,23 @@ shapes from phases 18c–18e, the installed templates and journal.
   Observations: fold and IDs, existing links, installed collector, analyzer,
   renderer, product reads. Agreement: seven server-qualified known nodes
   with matching depths, summaries, statuses and products, exact directed
-  edges confirmed both ways, complete policy and usable rendered artifact.
+  edges confirmed both ways, complete policy and seven rendered identities.
   Invalidated by: wrong ID, depth, direction, policy, status, product, absent
   edge, duplicate, boundary or partial evidence. Refusal: perturb the collection,
-  analysis, rendering or last product separately. Keep test_canonical.py's
-  existing wrong walk, duplicate and truncated row coverage.
+  analysis, rendered export or last product separately. Change one integer hop.
+  Credit test_canonical.py for row validation and diagnostic handling.
 - Mode: focused-test. Readiness, test_installed.py. Red on missing commands.
-  Observations: grants, journal, installed templates, saved scope show and
+  Observations: grants, journal, six single histories, installed
+  templates, saved scope show and
   paged run, batched history, paged milestone. Agreement: identical ascending
   IDs, summaries, states, six distinct tracker grants before FIXED, one open
-  coordination bug, exact ten moved bugs. Invalidated by: scope drift,
+  coordination bug, exact ten moved bugs. Compare flag and resolution
+  changes by ID including actor and time as a multiset. Check expected
+  field/value pairs from the fold and no such changes for coordination. Invalidated by: scope drift,
   truncated, omitted, foreign or repeated evidence, bad order, skipped
   history. Refusal: alter one call at a time, including a later tracker and
-  last moved ID. Reuse test_canonical.py for ties, missing and reversed changes.
+  last moved ID. Drop one request from a single read or batch, alter
+  one actor or time, add a coordination change. Reuse test_canonical.py for ties, missing and reversed changes.
 - Mode: focused-test. Admission, test_query_diff.py and test_packaged.py.
   Red on accepting either missing marker. Observations: selected binary,
   strict stops, probe words, runner output, package result. Agreement: both
@@ -128,7 +133,7 @@ def checksums():
     return rows
 
 
-def exercise(binary, env, ids, scenario, event):
+def exercise(binary, env, ids, scenario, event, *, histories=None):
     from bzr_live.verify.expected import fold
     from bzr_live.verify.runner import split_at
     from payments import ANALYSIS, CLEANUP, ROSA
@@ -177,7 +182,7 @@ def exercise(binary, env, ids, scenario, event):
             if event == ANALYSIS:
                 dependencies(binary, local, asset, invoke, (ids, bugs))
             else:
-                readiness(asset, invoke, ids, bugs)
+                readiness(asset, invoke, ids, bugs, histories)
             require(config.read_bytes() == original, "changed profile")
         finally:
             exact(checksums(), before)
@@ -238,7 +243,9 @@ def dependencies(binary, local, asset, invoke, expected):
              observations=["blocks", "depends_on"]) for x, y in edges
     ])
     helper("render.py", "--input", graph, "--format", "markdown", "--output", report)
-    require(report.read_text().strip(), "empty rendering")
+    inventory = [collision.decode(line)["identity"] for line in report.read_bytes().splitlines()
+                 if line.startswith(b"{")]
+    exact(sorted(inventory), sorted(f"rosa#{ids[a]}" for a in hops))
     for a in hops:
         detail = invoke("bug", "view", str(ids[a]), "--json", "--fields", "id,product")
         exact(detail, dict(id=ids[a], product=bugs[a].scalars["product"]))
@@ -249,10 +256,9 @@ def dependencies(binary, local, asset, invoke, expected):
    The existing six open grant checks guard same-second histories.
 
 ```python
-def readiness(asset, invoke, ids, bugs):
+def readiness(asset, invoke, ids, bugs, histories):
     from bzr_live.verify import canonical
     from payments import CLEANUP
-    from release_checks import resolved
 
     lines = asset("bzr-release-readiness/SKILL.md").read_text().splitlines()
 
@@ -289,11 +295,19 @@ def readiness(asset, invoke, ids, bugs):
         id=roots[:1], other_id=roots[1:], field=["flagtypes.name", "--field", "resolution"],
         baseline=["2000-01-01"],
     )
-    for change in changes:
-        number = change["bug_id"]
-        require(type(number) is int and number in targets, "unexpected history")
-    for name in canonical.TRACKERS:
-        resolved([c for c in changes if c["bug_id"] == ids[name]])
+    fields = ("flagtypes.name", "resolution")
+    selected = [
+        dict(row, bug_id=ids[a]) for a in canonical.TRACKERS
+        for row in histories[ids[a]] if row["field"] in fields
+    ]
+    expected = [
+        [ids[a], c.field, c.value] for a in canonical.TRACKERS
+        for c in bugs[a].history if c.field in fields
+    ]
+    exact(sorted([[r["bug_id"], r["field"], r["new_value"]] for r in changes]), sorted(expected))
+    def normalized(records):
+        return sorted(json.dumps(r, sort_keys=True) for r in records)
+    exact(normalized(changes), normalized(selected))
     moved = recipe('bug list --target-milestone "$milestone"' + page,
                    milestone=["pay-m-4-1"], fields=["id,summary,status,target_milestone"])
     exact(moved, sorted([
@@ -304,7 +318,10 @@ def readiness(asset, invoke, ids, bugs):
 
 5. In release_checks.py after restored analysis probes and before grants,
    and at cleanup before comparison, bind
-   `name = installed.exercise(binary, env, ids, scenario, event)`. Emit
+   `name = installed.exercise(binary, env, ids, scenario, event)` at analysis.
+   At cleanup retain `histories[number] = read("history", str(number))["data"]`
+   in a fresh dict for the six existing `resolved(histories[number])` calls.
+   Supply it to the same exercise with `histories=histories`. Emit
    `print("checked receipts snapshots", marker, name, token, *sorted(four))`
    and `print("checked", result, name)` respectively. Update the matching
    analysis regex and prefix removal in live_test.py to use

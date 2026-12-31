@@ -20,7 +20,8 @@ No new dependencies, public options, fixture changes or functional phase edits.
    both directions, include-traverse with RESOLVED. Run installed analysis and
    rendering. Verify the seven known server-qualified nodes, summaries,
    statuses, hop distances and reciprocal observations with the pinned
-   scenario fold and journal. Check products with matching candidate reads.
+   scenario fold and journal. Match rendered inventory IDs too.
+   Check products with matching candidate reads.
    Cart blocks storefront, the payments ledger bug and the fulfillment
    shipping bug. The latter two block the insights export. This is a walk
    through resolved nodes. Keep #1530's earlier open-blocker case separate.
@@ -30,7 +31,8 @@ No new dependencies, public options, fixture changes or functional phase edits.
    Match six signed RESOLVED/FIXED trackers and one separate open coordination
    bug by journal ID and summary. Require grant before closure via the
    existing intermediate open observations and the installed batch history
-   recipe. Tied timestamps are valid only with the grant proof (ADR 0297).
+   recipe. Match the selected changes to the journal and the six single
+   histories, with no such changes on coordination. Tied timestamps are valid only with the grant proof (ADR 0297).
    Check the exact ten open payments bugs at pay-m-4-1 with the milestone
    recipe, alongside the existing 37/0 to 27/10 check.
 3. Reject incomplete evidence, including unknown nodes, caps, missing
