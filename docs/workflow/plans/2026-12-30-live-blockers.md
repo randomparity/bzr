@@ -50,7 +50,7 @@ with the named filename substituted. Expect unittest OK after the fixes.
   invocation, missing path, wrong kind, complete partial view, unknown clear,
   hidden data, command failure, malformed or repeated data. Object order is
   immaterial. Refusal: alter each response in isolation, including the last
-  clear result. Check a private config, absent email and environment-only key.
+  clear result. Check a private config, REST read, no email and environment key.
 - Mode: focused-test. Traversal in test_blockers.py. Red before the probe exists.
   Observations: active IDs, first resume, depth two, depth three, second resume,
   inventory read, depth three again. Agreement: same IDs, exact prefix paths,
@@ -133,11 +133,11 @@ def unproven(binary, key, root):
         command = [binary, "--config", Path(home) / "config.toml", "--json", "--no-input"]
         subprocess.run(
             [*command, "config", "set-server", "reader", "--url", url,
-             "--api-key-env", "READER_KEY", "--auth-method", "query_param", "--api", "rest"],
+             "--api-key-env", "READER_KEY", "--auth-method", "query_param"],
             env=env, capture_output=True, check=True,
         )
         result = subprocess.run(
-            [*command, "--server", "reader", "bug", "blockers", str(root)],
+            [*command, "--server", "reader", "--api", "rest", "bug", "blockers", str(root)],
             env=env, capture_output=True, check=True,
         )
         return payload(result.stdout)
