@@ -58,16 +58,18 @@ def replay(archive, tag):
         ) as result:
             if result.stdout is None:
                 raise RuntimeError("missing replay output")
+            queues = 0
             matched = False
             last = ""
             for line in result.stdout:
                 print(line, end="", flush=True)
                 last = line.rstrip("\n")
+                queues += last == "flag queues passed and restored"
                 if last.startswith(f"bzr {tag[1:]} (") and last.endswith(f") sha256={checksum}"):
                     matched = True
             require(result.wait() == 0, "canonical replay failed")
             require(
-                matched and last == "live-canonical passed",
+                queues == 1 and matched and last == "live-canonical passed",
                 "missing or mismatched replay",
             )
 

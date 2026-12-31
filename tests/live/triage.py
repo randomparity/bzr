@@ -16,10 +16,15 @@ DIGEST = "da91edc2887800ba3b59f6817cf80391b2cf7d29ffb5e1641a189ca119ace906"
 ACCEPT = f"acceptance passed: triage {BOUNDARY} {DIGEST}"
 
 
-def exercise(fixture, env, version):
+def exercise(fixture, env, version, *, queues=False):
     case = "tests.triage_live.TriageLive.test_triage"
+    command = ["uv", "run", "--locked", "--python", "3.11", "python", "-B"]
+    if queues:
+        command.append(str(LAUNCHER.with_name("flag_queues.py")))
+    else:
+        command.extend(["-m", "unittest", case])
     result = subprocess.run(
-        ["uv", "run", "--python", "3.11", "python", "-m", "unittest", case],
+        command,
         cwd=fixture,
         env=env,
         capture_output=True,
@@ -27,11 +32,23 @@ def exercise(fixture, env, version):
     )
     error = result.stderr.decode(errors="replace").strip()
     if result.returncode:
+        if queues:
+            phase = re.search(
+                r"^RuntimeError: ((?:attachment|pending queues|(?:grant|clear)(?: queues)?)"
+                r"(?: and rollback)?|rollback)$",
+                error,
+                re.MULTILINE,
+            )
+            raise RuntimeError(phase[1] if phase else "triage baseline or checkpoint")
         frames = re.findall(r'/tests/triage_live\.py", line ([0-9]{1,4}),', error)
         site = f" at triage_live.py:{frames[-1]}" if frames else ""
         raise RuntimeError(f"fixture test failed{site}")
     lines = result.stdout.decode(errors="replace").splitlines()
     live.require(error.endswith("\nOK") or error == "OK", "missing test completion")
+    if queues:
+        live.require(
+            lines.count("checked flag queues and rollback") == 1, "missing queues"
+        )
     for label, expected in (
         ("revision", live.PIN),
         ("version", version),
@@ -40,9 +57,9 @@ def exercise(fixture, env, version):
         live.require(lines.count(expected) == 1, f"missing or repeated {label}")
 
 
-def check(binary, root):
+def check(binary, root, *, selected=None, stage=live.stage):
     fixture = root / "fixture"
-    with live.stage("candidate"):
+    with stage("candidate"):
         checksum = live.digest(binary)
         env = live.environment(root, LAUNCHER)
         sha = live.run("git", "rev-parse", "HEAD", env=env)
@@ -53,15 +70,17 @@ def check(binary, root):
         live.require(
             match and sha.startswith(match[1]), "candidate must match checkout HEAD"
         )
+        if selected is not None:
+            live.require(selected == (binary, version, checksum), "candidate changed")
         print(f"bzr={sha} bzr-live={live.PIN} {version} sha256={checksum}", flush=True)
         print(f"boundary={BOUNDARY} scenario_sha256={DIGEST}", flush=True)
-    with live.stage("fixture"):
+    with stage("fixture"):
         live.checkout(fixture, env)
         project = live.check_project(fixture, env)
         live.run("make", "init", cwd=fixture, env=env)
         live.require((fixture / ".env").is_file(), "missing fixture configuration")
     try:
-        with live.stage("up"):
+        with stage("up"):
             output = live.run("make", "up", cwd=fixture, env=env)
             ready = "Bugzilla is ready on the configured loopback URL."
             live.require(ready in output.splitlines(), "missing startup confirmation")
@@ -79,16 +98,16 @@ def check(binary, root):
             live.require(
                 endpoint == "127.0.0.1:" + env["BZ_PORT"], "wrong loopback mapping"
             )
-        with live.stage("triage"):
+        with stage("triage"):
             live.require(
                 live.digest(binary) == checksum, "candidate changed before test"
             )
-            exercise(fixture, env, version)
+            exercise(fixture, env, version, queues=selected is not None)
             live.require(
                 live.digest(binary) == checksum, "candidate changed during test"
             )
     finally:
-        with live.stage("clean"):
+        with stage("clean"):
             env["CONFIRM_CLEAN"] = "1"
             live.run("make", "clean", cwd=fixture, env=env)
             live.require(not (fixture / ".env").exists(), "incomplete cleanup")
