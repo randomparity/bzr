@@ -150,6 +150,12 @@ class RestoreTest(unittest.TestCase):
             flags.append(SIGNOFF)
         return dict(id=4, flags=flags)
 
+    def attachments(self, _):
+        final = self.actions.count("restore") == 2
+        private = final and self.fault == "private"
+        flags = {} if final and self.fault == "malformed" else self.feedback
+        return [dict(id=8, bug_id=4, is_private=private, flags=flags)]
+
     def checkpoint(self, *args, **kwargs):
         if "port" in args:
             wrong = self.fault == "port" and "restore" in self.actions
@@ -198,7 +204,7 @@ class RestoreTest(unittest.TestCase):
         external.TriageLive.return_value.check_attachment.side_effect = request
         nonmember.write.side_effect = self.write
         reader.bug.side_effect = self.bug
-        reader.attachments.side_effect = lambda _: [dict(id=8, bug_id=4, flags=self.feedback)]
+        reader.attachments.side_effect = self.attachments
         for i, client in enumerate((member, nonmember)):
             client.read_bytes.side_effect = self.answers(i)
         modules = {
@@ -216,6 +222,8 @@ class RestoreTest(unittest.TestCase):
             if fault:
                 with self.assertRaises(RuntimeError) as error:
                     flag_queues.check_writes(binary, IDS, flag_queues)
+                if fault in ("private", "malformed"):
+                    self.assertEqual(str(error.exception), "rollback")
                 if fault in ("both", "queue"):
                     suffix = " and rollback" if fault == "both" else ""
                     self.assertEqual(str(error.exception), "pending queues" + suffix)
@@ -243,6 +251,8 @@ class RestoreTest(unittest.TestCase):
             "save",
             "restore",
             "dirty",
+            "private",
+            "malformed",
             "port",
             "journal",
             "queue",

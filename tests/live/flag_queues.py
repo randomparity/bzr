@@ -76,6 +76,8 @@ def observe(reader, root, notes, transition):
         expected.append(("review", "+", NONMEMBER, None))
     require(sorted(flags) == sorted(expected), "wrong bug flags")
     (attachment,) = reader.attachments(root)
+    require(attachment["is_private"] is False, "private notes")
+    require(isinstance(attachment["flags"], list), "invalid attachment flags")
     target = attachment["id"], attachment["bug_id"]
     require(target == (notes, root) and all(type(i) is int for i in target), "wrong target")
     return [(f["name"], f["status"], f["setter"], f["requestee"]) for f in attachment["flags"]]
