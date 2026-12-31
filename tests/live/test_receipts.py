@@ -82,6 +82,8 @@ class ReceiptTest(unittest.TestCase):
                 f"acceptance passed: canonical {event} {sha}",
                 response,
             ]
+            if event == "active-triage-closed":
+                answers.append("checked blocker traversal")
         answers.append(AssertionError(f"advanced without {missing}"))
         with (
             patch("live_test.run", side_effect=answers),

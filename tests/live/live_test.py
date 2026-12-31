@@ -296,6 +296,8 @@ PROBES = {
     b"history",
     b"payments",
     b"links",
+    b"open blockers",
+    b"resolved blocker",
     b"tracker",
     b"moves",
     b"journal",
@@ -370,6 +372,10 @@ def walkthrough(fixture, env, candidate):
                 print("duplicates passed", flush=True)
                 print("collision passed and restored", flush=True)
                 print("undo passed and restored", flush=True)
+                with stage("blocker traversal"):
+                    result = python(helper, "blockers", scenario_hash)
+                    require(result == "checked blocker traversal", "missing blocker traversal")
+                print("blocker traversal passed", flush=True)
             elif event == "post-release-cleanup-closed":
                 require(result == "checked comparisons history", "missing comparisons or history")
                 print("query comparisons and history passed", flush=True)
@@ -393,6 +399,7 @@ def live(root, canonical=False):
             triage.check(candidate[0], isolated, selected=candidate, stage=stage)
             require(digest(candidate[0]) == candidate[2], "candidate changed")
         print("flag queues passed and restored", flush=True)
+        print("blocker visibility passed", flush=True)
     with stage("fixture"):
         env = environment(root, candidate[0])
         checkout(fixture, env)

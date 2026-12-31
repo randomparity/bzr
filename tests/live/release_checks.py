@@ -7,6 +7,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import blockers
 import collision
 import query_diff
 import receipts
@@ -52,6 +53,12 @@ def resolved(history):
     )
 
 
+def resume(base, binary, event):
+    command = [sys.executable, "-m", "bzr_live.replay", "resume", "scenarios/canonical"]
+    command.extend(["--base-url", base, "--bzr", binary, "--through", event])
+    subprocess.run(command, capture_output=True, check=True)
+
+
 def grants(scenario, trackers, read, base, binary):
     # Bugzilla can return tied history records in either order. Read each open
     # tracker while the journal ends at the grant, before the next event closes it.
@@ -61,9 +68,7 @@ def grants(scenario, trackers, read, base, binary):
         if alias not in trackers or event.name == alias:
             continue
         print(f"open grant {len(seen) + 1}", file=sys.stderr)
-        resume = [sys.executable, "-m", "bzr_live.replay", "resume", "scenarios/canonical"]
-        command = [*resume, "--base-url", base, "--bzr", binary, "--through", event.name]
-        subprocess.run(command, capture_output=True, check=True)
+        resume(base, binary, event.name)
         bug = read("view", str(trackers[alias]))["data"]
         require(bug["id"] == trackers[alias], "wrong tracker")
         signed(bug)
@@ -184,10 +189,16 @@ def main():
     require(scenario.digest == sys.argv[2], "scenario changed")
     print("journal", file=sys.stderr)
     with JournalStore(Path("state/journal/canonical")) as store:
-        ids = canonical.resolve(scenario, store, event)
+        boundary = collision.EVENT if event == "blockers" else event
+        ids = canonical.resolve(scenario, store, boundary)
     binary = Path(os.environ["BZR_LIVE_BZR"])
     port = int(os.environ["BZ_PORT"])
     base = f"http://127.0.0.1:{port}/"
+    if event == "blockers":
+        candidate = (binary, "", digest(binary))
+        reader = collision.actor(candidate, Path("state"), os.environ, "rosa-marin")
+        blockers.traversal(reader, ids, lambda name: resume(base, binary, name))
+        return
     key = KeyStore("state").actor_key("rosa-marin")
     if not key:
         raise RuntimeError("missing actor")

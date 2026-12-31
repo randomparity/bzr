@@ -6,6 +6,7 @@ import sys
 import unittest
 from pathlib import Path
 
+import blockers
 from collision import decode, instant
 from live_test import require, run
 from release_checks import check_writes
@@ -113,6 +114,10 @@ def exercise(candidate, fixture, env, ids, restore):
     original = journal()
     require(original, "missing journal")
     context, reader = baseline()
+    try:
+        blockers.visibility(context, roles, ids, candidate[0])
+    except (Exception, KeyboardInterrupt):
+        raise RuntimeError("blocker visibility") from None
     dates = {}
     for action, label in (("+", "grant"), ("X", "clear")):
         clients = [context.client(role) for role in roles]
