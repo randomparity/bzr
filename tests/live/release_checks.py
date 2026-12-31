@@ -9,6 +9,7 @@ from pathlib import Path
 
 import blockers
 import collision
+import installed
 import query_diff
 import receipts
 import undo
@@ -243,8 +244,9 @@ def main():
             restore = check_writes(binary, ids, receipts)
             token, marker = query_diff.exercise(candidate, Path.cwd(), env, ids, restore)
             require(marker == "visibility", "query visibility")
+            name = installed.exercise(binary, env, ids, scenario, event)
             grants(scenario, trackers, read, base, binary)
-            print("checked receipts snapshots", marker, token, *sorted(four))
+            print("checked receipts snapshots", marker, name, token, *sorted(four))
             return
         print("moves", file=sys.stderr)
         token, *before = sys.argv[3].split()
@@ -256,16 +258,19 @@ def main():
         payments.check_moves(prior, four, next_release)
         require(len(ids) == 301 and len(trackers) == 6, "incomplete journal")
         print("tracker", file=sys.stderr)
+        histories = {}
         for number in trackers.values():
             bug = read("view", str(number))["data"]
             require(
                 (bug["id"], bug["status"], bug["resolution"]) == (number, "RESOLVED", "FIXED"),
                 "tracker resolution",
             )
-            resolved(read("history", str(number))["data"])
+            histories[number] = read("history", str(number))["data"]
+            resolved(histories[number])
+        name = installed.exercise(binary, env, ids, scenario, event, histories=histories)
         print("query comparisons", file=sys.stderr)
         result = query_diff.compare(candidate, Path.cwd(), env, ids, (scenario, token))
-        print("checked", result)
+        print("checked", result, name)
         return
     print("checked")
 

@@ -58,14 +58,18 @@ class QueryTest(unittest.TestCase):
     def test_markers(self):
         sha = "b" * 64
         before = " ".join(map(str, IDS.values()))
-        saved = f"checked receipts snapshots visibility {sha} {before}"
-        compared = "checked comparisons history"
+        saved = f"checked receipts snapshots visibility dependencies {sha} {before}"
+        compared = "checked comparisons history readiness"
         for a, b in (
             (saved, compared),
             (f"checked receipts {before}", compared),
             (saved, "checked"),
             (saved.replace(" visibility", ""), compared),
             (saved, "checked comparisons"),
+            (saved.replace(" dependencies", ""), compared),
+            (saved.replace(" dependencies", " dependencies dependencies"), compared),
+            (saved, compared.removesuffix(" readiness")),
+            (saved, compared + " readiness"),
         ):
             answers = [sha, ""]
             replies = ["checked", "checked duplicates collision undo", a, b]
@@ -103,6 +107,8 @@ class QueryTest(unittest.TestCase):
             "query visibility and rollback",
             "query visibility rollback",
             "query history",
+            "installed dependencies",
+            "installed readiness",
         ):
             response = subprocess.CompletedProcess([], 1, b"private", stage.encode() + b"\nsecret")
             with (
