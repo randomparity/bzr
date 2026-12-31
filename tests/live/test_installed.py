@@ -68,7 +68,7 @@ def history():
     return {
         n: [
             dict(
-                field=k, new_value=v, who="reviewer@harborline.test", when=f"2026-12-01T00:00:0{i}Z"
+                field=k, new_value=v, who="reviewer@harborline.test", when=f"2001-12-01T00:00:0{i}Z"
             )
             for i, (k, v) in enumerate(CHANGES)
         ]
@@ -248,11 +248,18 @@ class InstalledTest(unittest.TestCase):
             meta["next_offset"] = 100
         return meta
 
-    def exercise(self, event, *, fault="", change=None):
+    def exercise(self, event, *, fault="", change=None, timing=None):
         self.reads, self.fault, self.reply = 0, fault, responses()
         if change:
             change(self.reply)
         histories = history()
+        if timing:
+            index, stamp = timing
+            for row in (histories[16][index], self.reply["history"][-3 + index]):
+                if stamp is None:
+                    del row["when"]
+                else:
+                    row["when"] = stamp
         if fault == "single":
             histories[16].pop(0)
         env = dict(BZ_PORT="8123", ROSA_KEY="private", PATH="/bin", BZR_SERVER="personal")
@@ -309,6 +316,19 @@ class InstalledTest(unittest.TestCase):
         ):
             with self.subTest(line=change.__code__.co_firstlineno), self.assertRaises(RuntimeError):
                 self.exercise(ANALYSIS, change=change)
+
+    def test_matching_history_times(self):
+        for index, stamp in (
+            (0, None),
+            (0, ""),
+            (0, "2001-01-01T00:00:00"),
+            (1, "1999-12-31T23:59:59Z"),
+            (1, "2000-01-01T01:00:00+01:00"),
+            (2, "9999-01-01T00:00:00Z"),
+        ):
+            with self.subTest(stamp=stamp), self.assertRaises(RuntimeError):
+                self.exercise(CLEANUP, timing=(index, stamp))
+        self.assertEqual(self.exercise(CLEANUP, timing=(2, "2001-12-01T00:00:01Z")), "readiness")
 
     def test_readiness(self):
         self.assertEqual(self.exercise(CLEANUP), "readiness")

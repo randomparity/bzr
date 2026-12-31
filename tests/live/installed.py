@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -11,6 +12,7 @@ import collision
 from live_test import require, run
 from receipts import exact
 
+BASELINE = datetime(2000, 1, 1, tzinfo=timezone.utc)
 SEARCH = "ALL Release 4.0 blockers"
 COORD = "release-4-0-coordination"
 TABLES = "bugs bugs_activity dependencies flags longdescs attachments attach_data".split()
@@ -236,6 +238,18 @@ def check_graph(evidence, expected, hops, settings, bounds):
     )
 
 
+def check_times(changes):
+    observed = datetime.now(timezone.utc)
+    for change in changes:
+        stamp = change.get("when")
+        require(isinstance(stamp, str), "missing change time")
+        try:
+            when = collision.instant(stamp)
+        except ValueError:
+            raise RuntimeError("invalid change time") from None
+        require(BASELINE < when <= observed, "change outside history window")
+
+
 def readiness(asset, invoke, ids, bugs, histories):
     from bzr_live.verify import canonical
     from payments import CLEANUP
@@ -281,8 +295,9 @@ def readiness(asset, invoke, ids, bugs, histories):
         id=roots[:1],
         other_id=roots[1:],
         field=["flagtypes.name", "--field", "resolution"],
-        baseline=["2000-01-01"],
+        baseline=[BASELINE.date().isoformat()],
     )
+    check_times(changes)
     fields = ("flagtypes.name", "resolution")
     selected = [
         dict(row, bug_id=ids[a])
