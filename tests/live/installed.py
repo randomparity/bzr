@@ -72,7 +72,9 @@ def exercise(binary, env, ids, scenario, event, *, histories=None):
             if "--permissive" in args:
                 require(not result.stderr, "skipped history")
             if "--paginate" in args:
-                require(reply["meta"]["truncated"] is False, "partial result")
+                meta = reply["meta"]
+                exact(meta.get("offset"), 0)
+                require(meta["truncated"] is False and "next_offset" not in meta, "partial result")
             return reply["data"]
 
         try:

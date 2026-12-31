@@ -232,10 +232,21 @@ class InstalledTest(unittest.TestCase):
             data = data[int(args[5])]
         if verb == "list" and self.fault in ("profile", "both"):
             config.write_text("changed")
-        truncated = self.fault == "truncate-" + verb
         stderr = b"private" if verb == "history" and self.fault == "skip" else b""
-        output = json.dumps(dict(data=data, meta=dict(truncated=truncated))).encode()
+        output = json.dumps(dict(data=data, meta=self.metadata(verb))).encode()
         return subprocess.CompletedProcess(args, 0, output, stderr)
+
+    def metadata(self, verb):
+        meta = dict(truncated=self.fault == "truncate-" + verb, offset=0)
+        if self.fault == "offset-" + verb:
+            meta["offset"] = 1
+        if self.fault == "missing-" + verb:
+            del meta["offset"]
+        if self.fault == "boolean-" + verb:
+            meta["offset"] = False
+        if self.fault == "next-" + verb:
+            meta["next_offset"] = 100
+        return meta
 
     def exercise(self, event, *, fault="", change=None):
         self.reads, self.fault, self.reply = 0, fault, responses()
@@ -301,7 +312,11 @@ class InstalledTest(unittest.TestCase):
 
     def test_readiness(self):
         self.assertEqual(self.exercise(CLEANUP), "readiness")
-        for fault in ("single", "skip", "truncate-run", "truncate-list"):
+        for verb in ("run", "list"):
+            for fault in ("offset", "missing", "boolean", "next", "truncate"):
+                with self.subTest(verb=verb, fault=fault), self.assertRaises(RuntimeError):
+                    self.exercise(CLEANUP, fault=f"{fault}-{verb}")
+        for fault in ("single", "skip"):
             with self.subTest(fault=fault), self.assertRaises(RuntimeError):
                 self.exercise(CLEANUP, fault=fault)
         for change in (
