@@ -128,7 +128,17 @@ only that ID as inaccessible, with no cause or private details. Expect
 `query comparisons and history passed` after checking retained changes and
 matching all ten moves to Rosa's recorded edits from 4.0 to 4.1. The private
 files expire with the run and are separate from weekly status data.
-Success ends with `live-canonical passed` after cleanup.
+
+For #1531, the runner installs the candidate's skills into a fresh private
+project at each release stop. At blocker analysis, expect
+`installed dependencies passed` after the installed helpers traverse resolved
+bugs in both directions, three hops from storefront to the insights export.
+At cleanup, expect `installed readiness passed` after matching the installed
+query and history recipes to six signed, fixed trackers, the separate open
+coordination bug and ten open 4.1 payments bugs. Both cases check for changes
+to the private profile and to bug data using MariaDB table checksums inside
+the disposable Compose project. Missing evidence fails the run, including
+packaged acceptance. Success ends with `live-canonical passed` after cleanup.
 
 On failure compare both revisions, binary and scenario digests, and the first
 failed stage. Diagnose project leftovers as for smoke. Reproduce from scratch

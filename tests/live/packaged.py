@@ -62,6 +62,8 @@ def replay(archive, tag):
                 "flag queues passed and restored": 0,
                 "blocker visibility passed": 0,
                 "blocker traversal passed": 0,
+                "installed dependencies passed": 0,
+                "installed readiness passed": 0,
             }
             matched = False
             last = ""
