@@ -324,6 +324,8 @@ class InstalledTest(unittest.TestCase):
             lambda r: r["run"].reverse(),
             lambda r: r["run"].pop(0),
             lambda r: r["run"][0].update(status="RESOLVED"),
+            lambda r: r["run"][0].pop("flags"),
+            lambda r: r["run"][0].update(flags=[dict(name="signoff", status="+")]),
             lambda r: r["run"][-1].update(resolution="INVALID"),
             lambda r: r["run"][-1]["flags"].pop(),
             lambda r: r["history"].pop(-3),

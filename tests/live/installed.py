@@ -267,6 +267,7 @@ def readiness(asset, invoke, ids, bugs, histories):
         alias = targets[row["id"]]
         exact(row["summary"], bugs[alias].scalars["summary"])
         if alias == COORD:
+            exact(row.get("flags"), [])
             require(
                 row["status"] == "CONFIRMED" and row["resolution"] in ("", None),
                 "wrong coordination state",
