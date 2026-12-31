@@ -193,15 +193,28 @@ class ReportingTest(unittest.TestCase):
                 result.returncode = 0
             if self.fault == "diagnostic":
                 result.stderr = b"private"
-        elif self.fault in ("transition", "closure", "opening"):
-            data = json.loads(result.stdout)
-            if self.fault == "transition":
-                data["transitions"].pop()
-            elif self.fault == "closure":
-                data["newly_resolved"].pop()
-            else:
-                data["newly_opened"].append("34")
-            result.stdout = json.dumps(data).encode()
+            return
+        self.alter_report(result)
+
+    def alter_report(self, result):
+        data = json.loads(result.stdout)
+        if self.fault == "transition":
+            data["transitions"].pop()
+        elif self.fault == "closure":
+            data["newly_resolved"].pop()
+        elif self.fault == "opening":
+            data["newly_opened"].append("34")
+        elif self.fault == "transition-map":
+            data["transitions"] = {}
+        elif self.fault == "closure-map":
+            data["newly_resolved"] = dict.fromkeys(data["newly_resolved"], False)
+        else:
+            return
+        result.stdout = json.dumps(data).encode()
+
+    def test_baseline_requires_transitions_array(self):
+        with self.assertRaises(RuntimeError):
+            self.exercise(START, fault="transition-map")
 
     def test_comparison(self):
         prior = self.exercise(START)
@@ -241,6 +254,7 @@ class ReportingTest(unittest.TestCase):
             "transition",
             "opening",
             "closure",
+            "closure-map",
             "accept",
             "diagnostic",
             "prior",

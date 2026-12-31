@@ -180,6 +180,7 @@ def check_comparison(report, old, new):
         for k in ("status", "resolution", "target_milestone")
         if row[k] != current[i][k]
     ]
+    require(isinstance(report["transitions"], list), "invalid weekly transitions")
     exact(installed.normalized(report["transitions"]), installed.normalized(transitions))
     terminal = {"RESOLVED", "VERIFIED"}
     closed = [
@@ -187,6 +188,7 @@ def check_comparison(report, old, new):
         for i, row in previous.items()
         if row["status"] not in terminal and current[i]["status"] in terminal
     ]
+    require(isinstance(report["newly_resolved"], list), "invalid weekly closures")
     exact(sorted(report["newly_resolved"]), sorted(closed))
     exact(report["newly_opened"], [])
     if old:
