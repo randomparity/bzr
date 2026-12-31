@@ -58,8 +58,10 @@ class QueryTest(unittest.TestCase):
     def test_markers(self):
         sha = "b" * 64
         before = " ".join(map(str, IDS.values()))
-        saved = f"checked receipts snapshots visibility dependencies {sha} {before}"
-        compared = "checked comparisons history readiness"
+        baseline = "d" * 64
+        words = "checked receipts snapshots visibility dependencies reports"
+        saved = f"{words} {baseline} {sha} {before}"
+        compared = "checked comparisons history readiness reports"
         for a, b in (
             (saved, compared),
             (f"checked receipts {before}", compared),
@@ -68,8 +70,13 @@ class QueryTest(unittest.TestCase):
             (saved, "checked comparisons"),
             (saved.replace(" dependencies", ""), compared),
             (saved.replace(" dependencies", " dependencies dependencies"), compared),
-            (saved, compared.removesuffix(" readiness")),
-            (saved, compared + " readiness"),
+            (saved, compared.replace(" readiness", "")),
+            (saved, compared.replace(" readiness", " readiness readiness")),
+            (saved.replace(" reports", ""), compared),
+            (saved.replace(" reports", " reports reports"), compared),
+            (saved.replace(baseline, sha[:-1]), compared),
+            (saved, compared.removesuffix(" reports")),
+            (saved, compared + " reports"),
         ):
             answers = [sha, ""]
             replies = ["checked", "checked duplicates collision undo", a, b]
@@ -90,7 +97,7 @@ class QueryTest(unittest.TestCase):
                         live.walkthrough(self.fixture, self.env, self.candidate)
                     except RuntimeError:
                         self.fail("complete markers refused")
-                    self.assertEqual(run.call_args.args[-1], f"{sha} {before}")
+                    self.assertEqual(run.call_args.args[-1], f"{baseline} {sha} {before}")
                 else:
                     with self.assertRaises(RuntimeError):
                         live.walkthrough(self.fixture, self.env, self.candidate)
@@ -109,6 +116,7 @@ class QueryTest(unittest.TestCase):
             "query history",
             "installed dependencies",
             "installed readiness",
+            "installed reporting",
         ):
             response = subprocess.CompletedProcess([], 1, b"private", stage.encode() + b"\nsecret")
             with (

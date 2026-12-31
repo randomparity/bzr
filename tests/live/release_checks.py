@@ -12,6 +12,7 @@ import collision
 import installed
 import query_diff
 import receipts
+import reporting
 import undo
 from live_test import digest, require, run
 
@@ -245,11 +246,15 @@ def main():
             token, marker = query_diff.exercise(candidate, Path.cwd(), env, ids, restore)
             require(marker == "visibility", "query visibility")
             name = installed.exercise(binary, env, ids, scenario, event)
+            baseline = reporting.exercise(binary, env, ids, scenario, event)
             grants(scenario, trackers, read, base, binary)
-            print("checked receipts snapshots", marker, name, token, *sorted(four))
+            print(
+                "checked receipts snapshots", marker, name, "reports",
+                baseline, token, *sorted(four)
+            )
             return
         print("moves", file=sys.stderr)
-        token, *before = sys.argv[3].split()
+        baseline, token, *before = sys.argv[3].split()
         prior = set(map(int, before))
         require(
             prior == {ids[a] for a in canonical.PAYMENTS[payments.ANALYSIS][0]},
@@ -268,9 +273,10 @@ def main():
             histories[number] = read("history", str(number))["data"]
             resolved(histories[number])
         name = installed.exercise(binary, env, ids, scenario, event, histories=histories)
+        reports = reporting.exercise(binary, env, ids, scenario, event, prior=baseline)
         print("query comparisons", file=sys.stderr)
         result = query_diff.compare(candidate, Path.cwd(), env, ids, (scenario, token))
-        print("checked", result, name)
+        print("checked", result, name, reports)
         return
     print("checked")
 
