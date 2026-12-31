@@ -118,13 +118,22 @@ class ReportingTest(unittest.TestCase):
             args, 0, json.dumps(dict(data=data, meta=meta)).encode(), b""
         )
 
+    def install(self):
+        dest = self.home / ".agents/skills"
+        for name in ("bzr-project-manager-reporting", "bzr-weekly-status"):
+            shutil.copytree(ROOT / "content/skills" / name, dest / name)
+        if self.fault == "recipe":
+            (dest / "bzr-project-manager-reporting/SKILL.md").write_text("")
+        if self.fault == "weekly-recipe":
+            path = dest / "bzr-weekly-status/SKILL.md"
+            original = path.read_text()
+            tail = "--limit 100 --paginate --json"
+            path.write_text(original.replace(tail, "--limit 3 --json", 1))
+            self.assertIn(tail, path.read_text())
+
     def reply(self, args):
         if "install" in args:
-            dest = self.home / ".agents/skills"
-            for name in ("bzr-project-manager-reporting", "bzr-weekly-status"):
-                shutil.copytree(ROOT / "content/skills" / name, dest / name)
-            if self.fault == "recipe":
-                (dest / "bzr-project-manager-reporting/SKILL.md").write_text("")
+            self.install()
         elif "set-server" in args:
             (self.home / "config.toml").write_text("private")
         elif "save" in args:
@@ -237,6 +246,7 @@ class ReportingTest(unittest.TestCase):
             "actor",
             "owner",
             "recipe",
+            "weekly-recipe",
             "scope1",
             "scope2",
             "drop1",

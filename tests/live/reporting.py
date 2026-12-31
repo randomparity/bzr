@@ -92,8 +92,8 @@ def collect(session, run, expected):
         lines = [" ".join(line.split()) for line in text.splitlines()]
         show = f"query show {name} --json"
         query = f"query run {name} --fields {fields} {suffix}"
-        for command in (show, query):
-            require("bzr " + command in lines, "missing report recipe")
+        pair = (f"bzr {show}", f"bzr {query}")
+        require(pair in zip(lines, lines[1:]), "missing report recipe")
         definition = home / "definition"
         data = invoke(*show.replace(name, NAME).split(), capture=definition)
         run("validate-json.sh", definition)
