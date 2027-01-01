@@ -170,3 +170,4 @@ rejected.
 | [0299](0299-focused-restores.md) | Restore an explicit local checkpoint around focused writes | Accepted |
 | [0300](0300-live-collision-rollback.md) | Isolate collision writes within the active replay | Accepted |
 | [0308](0308-canonical-read-evidence.md) | Check canonical release reads independently of the CLI | Accepted |
+| [0310](0310-live-gate.md) | Require one aggregate for live smoke | Accepted |
