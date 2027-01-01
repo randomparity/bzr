@@ -66,7 +66,8 @@ class FocusedTest(unittest.TestCase):
                 with self.subTest(fixture=fixture):
                     self.assert_refused(
                         fixture,
-                        "Invalid checkout path. Set --fixture to the absolute physical checkout root.",
+                        "Invalid checkout path. "
+                        "Set --fixture to the absolute physical checkout root.",
                     )
 
     def test_busy_checkout_refusal(self):
