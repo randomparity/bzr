@@ -78,6 +78,14 @@ case "$command" in
     esac
     shift
   done
+  if [ -d sweep ]; then
+    echo "$id" >>"$STUB/attempts"
+    if [ -f "sweep/bug-$id.json" ]; then echo "$id" >>"$STUB/pending"; fi
+    case " $args " in
+    *" --json "*) ;;
+    *) echo "$id" >>"$STUB/no-json" ;;
+    esac
+  fi
   case "$guard" in
   absent) echo "$args" >>"$STUB/unguarded" ;;
   2026-*Z) [ "$guard" = "$(time_of "$id")" ] || fail 14 collision ;;
@@ -87,6 +95,36 @@ case "$command" in
   change "$id" CHANGED
   echo "$id" >>"$STUB/writes"
   echo "$args" >>"$STUB/applied"
+  if [ -d sweep ]; then
+    reply=$(cat "$STUB/reply-$id" 2>/dev/null || echo confirmed)
+    record='{"id":1,"outcome":"confirmed","receipt":null}'
+    case "$reply" in
+    interrupted) kill -TERM "$$" ;;
+    missing) exit 0 ;;
+    malformed) echo '{"data":'; exit 0 ;;
+    error | refused | conflict)
+      outcome=unknown
+      [ "$reply" != refused ] || outcome=failed
+      jq -n --arg outcome "$outcome" \
+        '{error:{updates:[{id:1,outcome:$outcome,receipt:null}],message:"bulk-private-marker"}}' >&2
+      [ "$reply" = conflict ] || exit 5
+      ;;
+    warning) echo 'warning: bulk-private-marker' >&2 ;;
+    esac
+    jq -n --argjson id "$id" --arg reply "$reply" --argjson record "$record" '
+      {data:{id:$id,updates:[$record + {id:$id}]}} |
+      if $reply == "unknown" then .data.updates[0].outcome="unknown"
+      elif $reply == "wrong" then .data.updates[0].id=2
+      elif $reply == "outer" then .data.id=2
+      elif $reply == "duplicate" then .data.updates += [$record]
+      elif $reply == "documents" then ., .
+      elif $reply == "absent" then del(.data.updates)
+      elif $reply == "no-receipt" then del(.data.updates[0].receipt)
+      elif $reply == "details" then .data.updates[0].receipt={
+        last_change_time:"2026-12-25T00:00:02Z",
+        changes:{summary:{added:"$(touch bulk-private-marker)",removed:"old"}}}
+      else . end'
+  fi
   ls -ld "bug-$id.json" sweep 2>/dev/null | cut -c1-10 >>"$STUB/modes"
   ;;
 esac
@@ -103,6 +141,9 @@ scenario() {
   CWD=$WORK/cwd-$count
   mkdir "$STUB" "$CWD"
   printf '1\n2\n3\n4\n5\n' >"$STUB/ids"
+  : >"$STUB/attempts"
+  : >"$STUB/no-json"
+  : >"$STUB/pending"
   : >"$STUB/writes"
   : >"$STUB/unguarded"
   : >"$STUB/previews"
@@ -200,15 +241,83 @@ expect previews "$(tr '\n' ' ' <"$STUB/previews")" '1 2 4 5 '
 recipe bulk-write
 expect writes "$(writes)" '1 5 '
 expect mode "$(modes)" 'drwx------'
-expect reports "$(grep -E '^(recheck|failed) ' "$WORK/output" | tr '\n' ' ')" \
-  'recheck 2 failed 4 (exit 4) '
+expect reports "$(grep -E '^(recheck|inspect) ' "$WORK/output" | tr '\n' ' ')" \
+  'recheck 2 inspect 4 (exit 4) '
 expect 'saved response' "$(find "$CWD" -name 'bug-2.json')" ''
+recipe bulk-preview
+recipe bulk-write
+expect 'collision and refusal held' "$(tr '\n' ' ' <"$STUB/attempts")" '1 2 4 5 '
 echo NEW >"$STUB/status-2"
 mkdir -p "$CWD/sweep"
 "$WORK/bin/bzr" bug view 2 --json >"$CWD/sweep/bug-2.json"
 recipe bulk-write
 expect 'writes after a new read' "$(writes)" '1 5 2 '
 expect 'false reports' "$(grep -c '^recheck ' "$WORK/output")" 0
+
+scenario 'each bulk result belongs to its own attempt'
+touch "$STUB/edit-2"
+echo details >"$STUB/reply-1"
+echo missing >"$STUB/reply-5"
+recipe bulk-read
+recipe bulk-write
+expect 'only a collision and missing result retained' \
+  "$(find "$CWD/sweep" -name decision.json | wc -l | tr -d ' ')" 2
+expect 'private report' "$(grep -c bulk-private-marker "$WORK/output")" 0
+expect 'inert text' "$(find "$CWD" -name bulk-private-marker)" ''
+expect 'input at invocation' "$(cat "$STUB/pending")" ''
+expect 'JSON requested' "$(cat "$STUB/no-json")" ''
+recipe bulk-preview
+recipe bulk-write
+expect 'no repeat attempts' "$(tr '\n' ' ' <"$STUB/attempts")" '1 2 3 4 5 '
+expect 'no repeat previews' "$(cat "$STUB/previews")" ''
+
+for reply in confirmed details unknown error refused conflict warning wrong outer duplicate \
+  documents missing absent malformed no-receipt interrupted; do
+  scenario "bulk $reply"
+  echo 1 >"$STUB/ids"
+  echo "$reply" >"$STUB/reply-1"
+  recipe bulk-read
+  cp "$CWD/sweep/bug-1.json" "$STUB/original"
+  recipe bulk-preview
+  recipe bulk-write
+  expect 'no private output' "$(grep -c bulk-private-marker "$WORK/output")" 0
+  expect 'input at invocation' "$(cat "$STUB/pending")" ''
+  expect 'JSON requested' "$(cat "$STUB/no-json")" ''
+  case "$reply" in
+  confirmed | details)
+    expect 'confirmed cleanup' "$(find "$CWD/sweep" -type f)" ''
+    ;;
+  *)
+    attempts=("$CWD"/sweep/check-1.*)
+    attempt=${attempts[0]}
+    expect 'retained snapshot' "$(cmp -s "$STUB/original" "$attempt/decision.json" && echo yes)" yes
+    expect "private directory" "$(find "$CWD/sweep" -type d -name "check-1.*" -perm 700)" "$attempt"
+    case "$reply" in
+    error | refused | conflict)
+      expect 'error retained' "$(jq -r '.error.message' "$attempt/err")" bulk-private-marker
+      ;;
+    unknown) expect 'unknown retained' \
+      "$(jq -r '.data.updates[0].outcome' "$attempt/out")" unknown ;;
+    esac
+    ;;
+  esac
+  recipe bulk-preview
+  recipe bulk-write
+  expect 'previewed once' "$(cat "$STUB/previews")" 1
+  expect 'attempted once' "$(cat "$STUB/attempts")" 1
+done
+
+scenario 'wrong saved ID and missing guard'
+echo 1 >"$STUB/ids"
+recipe bulk-read
+mv "$CWD/sweep/bug-1.json" "$CWD/sweep/bug-2.json"
+recipe bulk-preview
+recipe bulk-write
+expect 'wrong view' "$(cat "$STUB/attempts")" ''
+expect 'wrong preview' "$(cat "$STUB/previews")" ''
+jq 'del(.data.last_change_time)' "$CWD/sweep/bug-2.json" >"$CWD/sweep/bug-1.json"
+recipe bulk-write
+expect 'missing guard' "$(cat "$STUB/attempts")" ''
 
 scenario 'release close-out'
 blocks "$RELEASE" 'target_milestone == ' close-filter
