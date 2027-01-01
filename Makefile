@@ -260,7 +260,16 @@ check-shell: ## Lint shell scripts and run script self-tests
 	# record-demo.sh's sources are silenced by their own disable=SC1091
 	# directives, so listing container-env.sh never changes its result.
 	shellcheck -s bash tests/functional/test-ids.sh tests/functional/lib.sh tests/functional/compare-lib.sh tests/functional/run-tests.sh tests/functional/run-compare.sh tests/functional/run-rhbz-compare.sh tests/functional/compare-sha256.sh tests/functional/run-compare-all.sh tests/functional/run-all-versions.sh tests/functional/setup-bugzilla.sh tests/functional/container-env.sh tests/functional/keyring-test.sh tests/functional/phases/*.sh tests/functional/compare/*.sh tests/functional/compare/rhbz/*.sh tests/functional/pybz/*.sh tests/functional/versions/*/entrypoint.sh
-	bash -n tools/record-demo.sh tests/functional/lib.sh tests/functional/compare-lib.sh tests/functional/run-tests.sh tests/functional/run-compare.sh tests/functional/run-rhbz-compare.sh tests/functional/compare-sha256.sh tests/functional/run-compare-all.sh tests/functional/run-all-versions.sh tests/functional/setup-bugzilla.sh tests/functional/container-env.sh tests/functional/keyring-test.sh tests/functional/phases/*.sh tests/functional/compare/*.sh tests/functional/compare/rhbz/*.sh tests/functional/pybz/*.sh tests/functional/versions/*/entrypoint.sh
+	for script in tools/record-demo.sh tests/functional/lib.sh tests/functional/compare-lib.sh \
+	  tests/functional/run-tests.sh tests/functional/run-compare.sh \
+	  tests/functional/run-rhbz-compare.sh tests/functional/compare-sha256.sh \
+	  tests/functional/run-compare-all.sh tests/functional/run-all-versions.sh \
+	  tests/functional/setup-bugzilla.sh tests/functional/container-env.sh \
+	  tests/functional/keyring-test.sh tests/functional/phases/*.sh \
+	  tests/functional/compare/*.sh tests/functional/compare/rhbz/*.sh \
+	  tests/functional/pybz/*.sh tests/functional/versions/*/entrypoint.sh; do \
+	  bash -n "$$script" || exit $$?; \
+	done
 	shfmt -d -ln posix -i 2 install.sh tests/installer/smoke.sh
 	bash -n tests/functional/test-ids.sh
 	shfmt -d -ln bash -i 2 tools/*.sh tests/functional/test-ids.sh
