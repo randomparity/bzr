@@ -731,8 +731,9 @@ impl DestinationLock {
         let Some(file) = self.pid_file.take() else {
             return Ok(());
         };
-        self.path = detach_destination_lock(&self.path, &file)?;
-        drop(file);
+        let detached = detach_destination_lock(&self.path, &file);
+        close_pid(file);
+        self.path = detached?;
         ops.remove_dir_all(&self.path)
     }
 }
@@ -741,6 +742,22 @@ impl Drop for DestinationLock {
     fn drop(&mut self) {
         let _ = self.release(&mut StdFileOperations);
     }
+}
+
+fn close_pid(file: File) {
+    // A forked child can hold a duplicate until exec.
+    #[cfg(unix)]
+    if let Err(error) = file.unlock() {
+        tracing::warn!(%error, "failed to unlock installer PID file before close");
+    }
+    drop(file);
+}
+
+fn detach_stale_lock(lock: &Path, pid: &Path, file: &File) -> Result<PathBuf> {
+    validate_locked_pid(file, pid, lock)?;
+    validate_stale_lock_entries(lock)?;
+    detach_destination_lock(lock, file)
+        .map_err(|error| io_error("detach stale destination lock", lock, error))
 }
 
 fn detach_destination_lock(path: &Path, file: &File) -> std::io::Result<PathBuf> {
@@ -908,11 +925,9 @@ fn recover_open_lock(lock_path: &Path, pid_path: &Path, file: File) -> Result<()
             Err(io_error("inspect destination lock", pid_path, error))
         }
         Ok(()) => {
-            validate_locked_pid(&file, pid_path, lock_path)?;
-            validate_stale_lock_entries(lock_path)?;
-            let cleanup = detach_destination_lock(lock_path, &file)
-                .map_err(|error| io_error("detach stale destination lock", lock_path, error))?;
-            drop(file);
+            let detached = detach_stale_lock(lock_path, pid_path, &file);
+            close_pid(file);
+            let cleanup = detached?;
             validate_stale_lock_entries(&cleanup)?;
             fs::remove_file(cleanup.join("pid"))
                 .map_err(|error| io_error("remove stale destination lock PID", &cleanup, error))?;
