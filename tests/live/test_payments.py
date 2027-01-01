@@ -113,10 +113,11 @@ class PaymentsTest(unittest.TestCase):
                     "bzr_live.verify.canonical.PAYMENTS",
                     {"release-blocker-analysis-closed": ([], [])},
                 ),
-                patch("bzr_live.provision.KeyStore.actor_key", return_value="private"),
+                patch("bzr_live.provision.KeyStore") as keys,
                 patch("subprocess.run", side_effect=candidate),
                 self.assertRaises(SystemExit) as error,
             ):
+                keys.return_value.actor_key.return_value = "private"
                 runpy.run_path(str(script), run_name="__main__")
             self.assertEqual(
                 str(error.exception),
