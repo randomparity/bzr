@@ -5,6 +5,8 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -73,6 +75,15 @@ def check_pages(stderr: str, size: int, total: int) -> None:
         raise ValueError(f"expected pages of {size} through {total} results")
 
 
+@contextmanager
+def checking(label: str) -> Iterator[None]:
+    """Only fixed probe names may cross the release helper boundary."""
+    try:
+        yield
+    except (ValueError, KeyError, TypeError):
+        raise RuntimeError(label) from None
+
+
 def query(bzr: Path, port: int, key: str, expected: list[set[int]]) -> None:
     """Run both access paths and require the same reviewed sets in both formats."""
     with TemporaryDirectory() as home:
@@ -102,7 +113,9 @@ def query(bzr: Path, port: int, key: str, expected: list[set[int]]) -> None:
         url = f"http://127.0.0.1:{port}/"
         credentials = ["--api-key-env", "PAYMENTS_KEY", "--email", ROSA]
         run("config", "set-server", "rosa", "--url", url, *credentials)
-        check_actor(run("--json", "whoami").stdout)
+        actor = run("--json", "whoami")
+        with checking("payments actor"):
+            check_actor(actor.stdout)
         paging = ["--paginate", "--fields", "id", "--progress", "ndjson"]
         for milestone, ids in zip(("pay-m-4-0", "pay-m-4-1"), expected, strict=True):
             filters = ["--product", "payments", "--target-milestone", milestone]
@@ -112,13 +125,10 @@ def query(bzr: Path, port: int, key: str, expected: list[set[int]]) -> None:
             for command, size in ((direct, 5), (saved, 3)):
                 for fmt in ("json", "ndjson"):
                     result = run(*command, *paging, "--output", fmt)
-                    try:
+                    with checking("payments rows"):
                         check_rows(result.stdout, fmt, ids)
+                    with checking("payments pagination"):
                         check_pages(result.stderr, size, len(ids))
-                    except (ValueError, KeyError, TypeError) as exc:
-                        raise ValueError(
-                            f"{milestone} {command[0]} {fmt}: {exc}"
-                        ) from None
 
 
 def main() -> None:
@@ -154,5 +164,5 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, ProvisionError, VerifyError) as exc:
+    except (ValueError, RuntimeError, OSError, ProvisionError, VerifyError) as exc:
         sys.exit(f"payments check failed: {exc}")
