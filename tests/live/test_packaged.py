@@ -28,12 +28,12 @@ class PackageTest(unittest.TestCase):
         self.data += b"/lib64/ld-linux-x86-64.so.2\0"
         self.archive = self.root / "bzr-v1.0.0-x86_64-unknown-linux-gnu.tar.gz"
 
-    def pack(self, count=1, kind=tarfile.REGTYPE, alias=False):
+    def pack(self, count=1, kind=tarfile.REGTYPE, alias=False, *, mode=0o755):
         with tarfile.open(self.archive, "w:gz") as package:
             for _ in range(count):
                 info = tarfile.TarInfo(self.archive.name[:-7] + "/bzr")
                 info.size = len(self.data)
-                info.mode = 0o755
+                info.mode = mode
                 info.type = kind
                 package.addfile(info, io.BytesIO(self.data))
             if alias:
@@ -58,13 +58,32 @@ class PackageTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             packaged.extract(self.archive, self.root / "bzr")
 
-    def test_input(self):
-        for tag in ("v../1", "v1.0.0"):
-            with (
-                patch.dict(os.environ, GITHUB_REF_NAME=tag),
-                self.assertRaises(RuntimeError),
-            ):
-                packaged.gate("replay", self.root)
+    def test_wrong_machine(self):
+        self.data = self.data[:18] + b"\xb7\0" + self.data[20:]
+        self.pack()
+        with self.assertRaisesRegex(RuntimeError, "^wrong ELF target$"):
+            packaged.extract(self.archive, self.root / "bzr")
+
+    def test_non_executable_member(self):
+        self.pack(mode=0o644)
+        with self.assertRaisesRegex(RuntimeError, "^expected regular executable$"):
+            packaged.extract(self.archive, self.root / "bzr")
+
+    def test_invalid_tag(self):
+        with (
+            patch.dict(os.environ, GITHUB_REF_NAME="v../1"),
+            self.assertRaisesRegex(RuntimeError, "^invalid tag$"),
+        ):
+            packaged.gate("replay", self.root)
+
+    def test_missing_archive(self):
+        with (
+            patch.dict(os.environ, GITHUB_REF_NAME="v1.0.0"),
+            self.assertRaisesRegex(RuntimeError, "^missing tagged archive$"),
+        ):
+            packaged.gate("replay", self.root)
+
+    def test_missing_loader(self):
         self.data = self.data[:20]
         self.pack()
         with self.assertRaises(RuntimeError):
