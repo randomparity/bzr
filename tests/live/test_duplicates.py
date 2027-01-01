@@ -88,6 +88,7 @@ class DuplicateTest(unittest.TestCase):
                 [PHOTO, dict(PEER, summary="")],
                 [PHOTO, dict(PEER, status=None)],
                 [PHOTO, dict(PEER, resolution=False)],
+                [dict(PHOTO, id=43)],
                 [dict(PHOTO, summary="unrelated")],
                 [dict(PHOTO, status="CONFIRMED")],
                 [dict(PHOTO, resolution="")],

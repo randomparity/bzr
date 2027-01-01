@@ -65,7 +65,7 @@ class ReceiptTest(unittest.TestCase):
                 self.fail("receipts unavailable at analysis")
 
     def test_marker(self):
-        self.assert_missing_check("checked collision", "undo")
+        self.assert_missing_check("checked duplicates collision", "undo")
         self.assert_missing_check("checked collision undo", "duplicates")
         self.assert_missing_check("checked duplicates collision undo", "receipt")
 
