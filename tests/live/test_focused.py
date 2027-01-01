@@ -29,14 +29,53 @@ class FocusedTest(unittest.TestCase):
         self.assertIn("prepare", errors.getvalue())
         self.assertEqual(focused.options(args + ["--replace"]).fixture, Path("/demo"))
 
-    def test_exclusion(self):
+    def assert_refused(self, fixture, remedy):
+        args = [
+            "--fixture",
+            str(fixture),
+            "--check",
+            "intake-search",
+            "--checkpoint",
+            "intake-closed",
+            "--replace",
+        ]
+        with (
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(io.StringIO()) as errors,
+            patch("focused.live.build") as build,
+            patch("focused.prepare") as prepare,
+            patch("focused.run") as command,
+        ):
+            self.assertEqual(focused.main(args), 1)
+        build.assert_not_called()
+        prepare.assert_not_called()
+        command.assert_not_called()
+        self.assertEqual(errors.getvalue(), remedy + "\n")
+        self.assertRegex(
+            output.getvalue(),
+            r"\Afocused check=intake-search boundary=intake-closed\nduration=\d+\.\d{2}s\n\Z",
+        )
+
+    def test_fixture_path_refusal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            alias = root / "private-alias"
+            alias.symlink_to(root, target_is_directory=True)
+            missing = root / "missing"
+            for fixture in (".", "missing-relative", root / "..", alias, missing):
+                with self.subTest(fixture=fixture):
+                    self.assert_refused(
+                        fixture,
+                        "Invalid checkout path. Set --fixture to the absolute physical checkout root.",
+                    )
+
+    def test_busy_checkout_refusal(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             with focused.exclusive(root):
-                with self.assertRaises(BlockingIOError), focused.exclusive(root):
-                    self.fail("overlap")
-            with self.assertRaises(RuntimeError), focused.exclusive(root / ".."):
-                self.fail("not physical")
+                self.assert_refused(
+                    root, "Checkout lock busy. Wait for the other writer to finish and retry."
+                )
 
     def test_checkout(self):
         with tempfile.TemporaryDirectory() as tmp:
