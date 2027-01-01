@@ -74,7 +74,7 @@ echo next-phase >>"$TRACE"
 [[ $SEEN_TEST_IDS == $'\n00-build/first\n' ]] || exit 1
 BZR_BIN=unauthorized
 test_begin skip "skip"; test_skip example
-if [[ $CASE == counted || $CASE == regressed ]]; then
+if [[ $CASE == counted || $CASE == regressed || $CASE == lostfailures ]]; then
   test_begin recorded "recorded failure"; test_fail example
   test_begin guarded "guarded assertion"; BZR_EXIT=5
   if assert_success; then exit 26; fi
@@ -93,6 +93,21 @@ if [[ $CASE == largeid ]]; then BUG2=18446744073709551616; fi
 if [[ $CASE == regressed ]]; then FAIL_COUNT=0; fi
 if [[ $CASE == lostids ]]; then SEEN_TEST_IDS=; fi
 if [[ $CASE == totals ]]; then PASS_COUNT=9223372036854775807; fi
+case "$CASE" in
+lostfailures) FAILED_TEST_IDS=$'\n' ;;
+unknown) FAIL_COUNT=1; FAILED_TEST_IDS=$'\n08-bugs/unseen\n' ;;
+private)
+  FAIL_COUNT=1
+  SEEN_TEST_IDS+=$'08-bugs/private text\n'
+  FAILED_TEST_IDS=$'\n08-bugs/private text\n' ;;
+duplicate|partialid|miscount)
+  test_begin once "once"; test_fail example
+  case "$CASE" in
+  duplicate) FAIL_COUNT=2; FAILED_TEST_IDS+=$'08-bugs/once\n' ;;
+  partialid) FAILED_TEST_IDS=$'\n08-bugs/once' ;;
+  miscount) FAIL_COUNT=2 ;;
+  esac ;;
+esac
 SH
 cat >"$runner/phases/08e-bugs-restricted-access.sh" <<'SH'
 [[ "$BUG1:$BUG2:$BUG3:$BUG4" == '1:2::4' ]] || exit 1
@@ -100,7 +115,11 @@ RESTRICTED_BUG=91
 SH
 cat >"$runner/phases/99-sequences.sh" <<'SH'
 [[ $RESTRICTED_BUG == 91 ]] || exit 1
-if [[ $CASE == counted ]]; then [[ $FAIL_COUNT == 2 ]] || exit 1; fi
+if [[ $CASE == counted ]]; then
+  [[ $FAIL_COUNT == 2 ]] || exit 1
+  printf 'private response\n' >"$BZR_STDOUT"
+  test_begin later "private description"; test_fail "private reason"
+fi
 test_begin last "last"; test_pass
 SH
 # Simulate a failure after deleting each owned resource so the regression itself
@@ -133,12 +152,82 @@ run_case() {
   [[ $(grep -cx 'parent-cleanup' "$TRACE") == 1 ]] || exit 1
 }
 
+check_failed_ids() {
+  local summary actual
+  summary=$(sed -n '/^  PASSED:/,$p' "${2:-$workspace/out}")
+  if [[ $summary == *private* ]]; then
+    printf 'private diagnostics copied into summary\n' >&2
+    exit 1
+  fi
+  actual=$(sed '1,3d' <<<"$summary")
+  if [[ $actual != "$1" ]]; then
+    printf 'unexpected failure list after totals: <%s>\n' "$actual" >&2
+    exit 1
+  fi
+}
+
 run_case isolation 0
 grep -Eq 'PASSED: 2 +FAILED: 0 +SKIPPED: 19' "$workspace/out"
+check_failed_ids ''
 run_case noclobber 0
+for invalid in unknown private lostfailures duplicate partialid miscount; do
+  run_case "$invalid" 1
+  if ! grep -q 'ERROR: phase 08-bugs' "$workspace/err"; then
+    printf '%s: runner accepted corrupt failure history\n' "$invalid" >&2
+    exit 1
+  fi
+  if grep -Eq 'private text|TOTAL:' "$workspace/out" "$workspace/err"; then exit 1; fi
+done
 run_case counted 1
-[[ $(grep -c 'FAIL  (' "$workspace/out") == 2 ]]
-grep -Eq 'PASSED: 2 +FAILED: 2 +SKIPPED: 19' "$workspace/out"
+[[ $(grep -c 'FAIL  (' "$workspace/out") == 3 ]]
+grep -Eq 'PASSED: 2 +FAILED: 3 +SKIPPED: 19' "$workspace/out"
+grep -Fxq '  TOTAL:  24' "$workspace/out"
+check_failed_ids '  Failed test IDs:
+01-config/recorded
+01-config/guarded
+99-sequences/later'
+
+comparison_summary() {
+  # shellcheck source=/dev/null
+  source "$root/tests/functional/lib.sh"
+  # shellcheck source=/dev/null
+  source "$root/tests/functional/compare-lib.sh"
+  unset GITHUB_STEP_SUMMARY
+  # shellcheck disable=SC2034 # Used by the sourced result helpers.
+  TEST_ID_PREFIX=compare CURRENT_TEST_GROUP=20-pybz
+  # Comparison fixtures start another run in the same shell by resetting counters
+  # and the seen IDs (pybz/container-tests.sh).
+  {
+    test_begin previous "previous run"
+    test_fail previous
+    if test_summary; then exit 1; fi
+  } >"$workspace/previous"
+  # shellcheck disable=SC2034 # The sourced helpers use the fresh run state.
+  FAIL_COUNT=0 SEEN_TEST_IDS=$'\n'
+  test_begin expected "known gap"
+  test_fail difference
+  expect_gap 123
+  test_begin resolved "unexpected pass"
+  test_pass
+  expect_gap 456
+  test_begin pending "flushed on next start"
+  test_fail first
+  test_begin passed "success"
+  test_pass
+  test_begin final "flushed by summary"
+  test_fail second
+  status=0
+  test_summary || status=$?
+  [[ $status == 1 ]]
+}
+(comparison_summary) >"$workspace/comparison"
+grep -Eq 'PASSED: 1 +FAILED: 3 +SKIPPED: 0 +GAPS: 1' "$workspace/comparison"
+grep -Fxq '  TOTAL:  5' "$workspace/comparison"
+check_failed_ids '  Failed test IDs:
+compare/20-pybz/resolved
+compare/20-pybz/pending
+compare/20-pybz/final' "$workspace/comparison"
+
 run_case fatal 23
 [[ $(sort "$TRACE") == $'child-cleanup\nparent-cleanup\nredhat-cleanup' ]] || exit 1
 [[ $(tail -n 1 "$TRACE") == parent-cleanup ]] || exit 1
