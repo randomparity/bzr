@@ -89,14 +89,42 @@ mod unix {
         use std::process::{Command, Stdio};
 
         let budget = Duration::from_millis(120);
-        let closed = argv(&["/bin/sh", "-c", "exec 1>&-; exec sleep 2"]);
+        let mut child = super::super::RunningChild::spawn(
+            Command::new("/bin/sh")
+                .args(["-c", "exec 1>&-; read -r hold"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped()),
+        )
+        .expect("spawn helper closing stdout");
+        let mut stdout = child.child.stdout.take().expect("capture stdout");
+        super::super::pipe::prepare(&stdout).expect("make stdout nonblocking");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            assert!(Instant::now() < deadline, "helper did not close stdout");
+            match super::super::pipe::read_available(&mut stdout, &mut [0]) {
+                Ok(n) => {
+                    assert_eq!(n, 0, "unexpected helper output");
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::WouldBlock, "{e}"),
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(child.status().expect("observe direct child").is_none());
+
         let start = Instant::now();
-        let error = run(&closed, budget)
+        let collection = super::super::collect(&mut child, stdout, start, budget);
+        let error = tokio::time::timeout(Duration::from_secs(2), collection)
             .await
+            .expect("collection exceeded the test deadline")
             .expect_err("helper with closed stdout must time out");
-        assert!(error.contains("timed out"), "{error}");
-        assert!(!error.contains("exit status: 0"), "{error}");
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(
+            error.starts_with(&format!("timed out after {budget:?};")),
+            "{error}"
+        );
+        assert!((budget..Duration::from_secs(2)).contains(&start.elapsed()));
+        assert!(child.child.try_wait().expect("check cleanup").is_some());
 
         // The exit status must be observable before we time the descendant's open pipe.
         let mut child = super::super::RunningChild::spawn(
