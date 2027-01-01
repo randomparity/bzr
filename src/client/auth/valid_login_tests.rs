@@ -742,7 +742,7 @@ async fn a_refused_verification_leg_stays_inconclusive() {
 }
 
 #[tokio::test]
-async fn recovery_response_credential_proof_retains_auth_identity_and_guidance() {
+async fn current_proof_status_preserves_http_guidance() {
     let mock = wiremock::MockServer::start().await;
     wiremock::Mock::given(wiremock::matchers::path("/rest/valid_login"))
         .respond_with(wiremock::ResponseTemplate::new(503).insert_header("Retry-After", "12"))
@@ -752,8 +752,9 @@ async fn recovery_response_credential_proof_retains_auth_identity_and_guidance()
     let mut client = crate::client::test_helpers::test_client(&mock.uri());
     client.email_hint = Some("fixture@example.test".into());
     let error = client.prove_current_credentials().await.unwrap_err();
-    assert_eq!(error.exit_code(), 9);
-    assert_eq!(error.error_type(), "auth");
+    assert_eq!(error.exit_code(), 5);
+    assert_eq!(error.error_type(), "http");
+    assert_eq!(error.structured_detail()["status"], 503);
     assert_eq!(error.structured_detail()["transient"], true);
     assert_eq!(error.structured_detail()["retry_after_secs"], 12);
 }

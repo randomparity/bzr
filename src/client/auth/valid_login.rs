@@ -78,8 +78,8 @@ pub(super) async fn detect_valid_login_auth(
 /// Prove the configured credential with exactly its current auth method.
 ///
 /// This is deliberately separate from auth detection: it sends one request,
-/// never tries the alternate method, and treats every non-conclusive response
-/// as an authentication error.
+/// never tries the alternate method, and distinguishes server failures from
+/// authentication failures per ADR 0311.
 pub(in crate::client) async fn prove_valid_login_current_method(
     http: &reqwest::Client,
     base: &str,
@@ -99,11 +99,21 @@ pub(in crate::client) async fn prove_valid_login_current_method(
     let response = request.send().await?;
     let status = response.status();
     if !status.is_success() {
-        let delay = crate::http::retry_after_secs(&response);
-        return Err(BzrError::Auth(format!(
-            "current credentials received unexpected HTTP status {status} from rest/valid_login"
-        ))
-        .with_http_response(status.as_u16(), delay, None));
+        let error = if crate::http::is_retryable_status(status.as_u16()) {
+            BzrError::HttpStatus {
+                status: status.as_u16(),
+                body: "rest/valid_login failed during credential proof".to_owned(),
+            }
+        } else {
+            BzrError::Auth(format!(
+                "current credentials received unexpected HTTP status {status} from rest/valid_login"
+            ))
+        };
+        return Err(error.with_http_response(
+            status.as_u16(),
+            crate::http::retry_after_secs(&response),
+            None,
+        ));
     }
 
     let body = crate::http::read_body_bytes_within(

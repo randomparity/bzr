@@ -140,6 +140,15 @@ bug you cannot see — that answer is relayed as an API error (exit 4, with
 that branched on exit 2 to mean "absent or restricted" should branch on 2 or 4.
 See ADR-0015.
 
+When `bug adjacency` checks a credential after Bugzilla denies access (code 102),
+HTTP 429 or 500–599 from `rest/valid_login` stops the command with exit 5
+(`http`). The error includes the status and, for 429 or 503, supported numeric
+`Retry-After` seconds. A refused credential still yields exit 9 (`auth`).
+The check uses the current method once without redirects or retries (ADR 0311).
+`bug blockers` keeps the denial undetermined. A successful `query compare`
+with `--explain-left` reports this server failure as an `undetermined`
+departure with `error` set to `http`.
+
 ### REST resource identifiers
 
 When building REST requests, `product update`, `group update`, `user update`,
