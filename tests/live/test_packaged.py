@@ -101,12 +101,19 @@ class PackageTest(unittest.TestCase):
                 walked = "blocker traversal passed\n"
                 dependencies = "installed dependencies passed\n"
                 readiness = "installed readiness passed\n"
+                baseline = "installed reporting baseline passed\n"
+                comparison = "installed reporting comparison passed\n"
                 good = (
                     f"bzr {tag[1:]} (aaaaaaaa) sha256={sha}\n"
-                    f"{queues}{seen}{walked}{dependencies}{readiness}live-canonical passed\n"
+                    f"{queues}{seen}{walked}{dependencies}{baseline}{readiness}{comparison}"
+                    "live-canonical passed\n"
                 )
                 for code, result in (
                     (0, ""),
+                    (0, good.replace(baseline, "")),
+                    (0, good.replace(baseline, baseline * 2)),
+                    (0, good.replace(comparison, "")),
+                    (0, good.replace(comparison, comparison * 2)),
                     (0, good.replace(dependencies, "")),
                     (0, good.replace(dependencies, dependencies * 2)),
                     (0, good.replace(readiness, "")),

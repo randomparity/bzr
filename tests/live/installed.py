@@ -1,9 +1,10 @@
-"""Exercise two workflows installed from the selected release binary."""
+"""Exercise workflows installed from the selected release binary."""
 
 import json
 import re
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -49,19 +50,33 @@ def exercise(binary, env, ids, scenario, event, *, histories=None):
     """Install the selected binary's skills in a fresh home and verify one strict stop."""
     from bzr_live.verify.expected import fold
     from bzr_live.verify.runner import split_at
-    from payments import ANALYSIS, CLEANUP, ROSA
+    from payments import ANALYSIS, CLEANUP
 
     require(event in (ANALYSIS, CLEANUP), "wrong release stop")
     bugs = fold(split_at(scenario, event)[0]).bugs
     name = "dependencies" if event == ANALYSIS else "readiness"
     print("installed", name, file=sys.stderr)
+    queries = [("release", "--search", SEARCH)] if event == CLEANUP else []
+    with session(binary, env, *queries) as (local, asset, invoke):
+        if event == ANALYSIS:
+            dependencies(binary, local, asset, invoke, (ids, bugs))
+        else:
+            readiness(asset, invoke, ids, bugs, histories)
+    return name
+
+
+@contextmanager
+def session(binary, env, *queries):
+    """Bracket installed reads with private profile and database checks."""
+    from payments import ROSA
+
     with TemporaryDirectory() as tmp:
         home = Path(tmp).resolve()
         config = home / "config.toml"
         local = dict(HOME=str(home), TMPDIR=str(home), PATH=env["PATH"], BZR_CONFIG=str(config))
         before = checksums()
 
-        def invoke(*args):
+        def invoke(*args, capture=None):
             result = subprocess.run(
                 [binary, "--no-input", "--yes", *args],
                 cwd=home,
@@ -77,6 +92,8 @@ def exercise(binary, env, ids, scenario, event, *, histories=None):
                 meta = reply["meta"]
                 exact(meta.get("offset"), 0)
                 require(meta["truncated"] is False and "next_offset" not in meta, "partial result")
+            if capture is not None:
+                capture.write_bytes(result.stdout)
             return reply["data"]
 
         try:
@@ -95,8 +112,8 @@ def exercise(binary, env, ids, scenario, event, *, histories=None):
                 "--email",
                 ROSA,
             )
-            if event == CLEANUP:
-                invoke("--json", "query", "save", "release", "--search", SEARCH)
+            for query in queries:
+                invoke("--json", "query", "save", *query)
             actor = invoke("--json", "whoami")
             exact([actor["name"], actor["auth_mode"]], [ROSA, "api_key"])
             require(config.is_file() and not config.is_symlink(), "missing profile")
@@ -109,17 +126,13 @@ def exercise(binary, env, ids, scenario, event, *, histories=None):
                 return path
 
             try:
-                if event == ANALYSIS:
-                    dependencies(binary, local, asset, invoke, (ids, bugs))
-                else:
-                    readiness(asset, invoke, ids, bugs, histories)
+                yield local, asset, invoke
             finally:
                 require(
                     not config.is_symlink() and config.read_bytes() == original, "changed profile"
                 )
         finally:
             exact(checksums(), before)
-    return name
 
 
 def dependencies(binary, local, asset, invoke, expected):

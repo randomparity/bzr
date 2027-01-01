@@ -64,6 +64,8 @@ def replay(archive, tag):
                 "blocker traversal passed": 0,
                 "installed dependencies passed": 0,
                 "installed readiness passed": 0,
+                "installed reporting baseline passed": 0,
+                "installed reporting comparison passed": 0,
             }
             matched = False
             last = ""

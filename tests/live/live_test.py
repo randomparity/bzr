@@ -247,6 +247,7 @@ DUPLICATE_FAILURES = {
 PROBES = {
     b"installed dependencies",
     b"installed readiness",
+    b"installed reporting",
     *(reason.encode() for reason in DUPLICATE_FAILURES),
     b"duplicates",
     *(reason.encode() for reason in UNDO_FAILURES),
@@ -354,19 +355,17 @@ def walkthrough(fixture, env, candidate):
         with stage(event + " candidate reads"):
             result = python(helper, event, scenario_hash, before)
             if event == "release-blocker-analysis-closed":
+                prefix = "checked receipts snapshots visibility dependencies reports "
                 require(
-                    re.fullmatch(
-                        r"checked receipts snapshots visibility dependencies "
-                        r"[a-f0-9]{64}( [1-9][0-9]*){37}",
-                        result,
-                    ),
-                    "missing receipts, snapshots, visibility, dependencies or analysis",
+                    re.fullmatch(prefix + r"[a-f0-9]{64} [a-f0-9]{64}( [1-9][0-9]*){37}", result),
+                    "missing receipts, snapshots, visibility, dependencies or reporting baseline",
                 )
-                before = result.removeprefix("checked receipts snapshots visibility dependencies ")
+                before = result.removeprefix(prefix)
                 print("receipts passed and restored", flush=True)
                 print("query snapshots passed and restored", flush=True)
                 print("query visibility passed and restored", flush=True)
                 print("installed dependencies passed", flush=True)
+                print("installed reporting baseline passed", flush=True)
                 print("payments 37/0, six open sign-offs", flush=True)
             elif event == "active-triage-closed":
                 require(
@@ -382,10 +381,12 @@ def walkthrough(fixture, env, candidate):
                 print("blocker traversal passed", flush=True)
             elif event == "post-release-cleanup-closed":
                 require(
-                    result == "checked comparisons history readiness",
-                    "missing comparisons, history or readiness",
+                    result == "checked comparisons history readiness reports",
+                    "missing comparisons, history, readiness or reporting",
                 )
                 print("installed readiness passed", flush=True)
+                print("installed reporting comparison passed", flush=True)
+                print("weekly status: 10 moves, 3 closures, 0 reopenings", flush=True)
                 print("query comparisons and history passed", flush=True)
                 print("payments 27/10, six resolved trackers", flush=True)
             else:

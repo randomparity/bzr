@@ -138,7 +138,19 @@ query and history recipes to six signed, fixed trackers, the separate open
 coordination bug and ten open 4.1 payments bugs. Both cases check for changes
 to the private profile and to bug data using MariaDB table checksums inside
 the disposable Compose project. Missing evidence fails the run, including
-packaged acceptance. Success ends with `live-canonical passed` after cleanup.
+packaged acceptance.
+
+For #1532, have `sh`, `jq`, Python 3.9 or newer, standard filesystem tools
+and `sha256sum` or `shasum` on PATH. Rosa runs the installed project and weekly
+reporting recipes on one saved payments query spanning both milestones.
+At analysis expect `installed reporting baseline passed`. At cleanup expect
+`installed reporting comparison passed` after checking 37 distinct bugs,
+ten milestone changes, three closures and rejection of a mismatched weekly
+snapshot. Both RESOLVED and VERIFIED count as closed in this scenario.
+Verification of an existing fix must leave the reopening count at zero.
+The run keeps these private reports outside the restored fixture and checks
+the same profile and database invariants as #1531. Both lines are required
+for packaged acceptance. Success ends with `live-canonical passed` after cleanup.
 
 On failure compare both revisions, binary and scenario digests, and the first
 failed stage. Diagnose project leftovers as for smoke. Reproduce from scratch
