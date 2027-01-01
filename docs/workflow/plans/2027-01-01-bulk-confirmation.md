@@ -4,7 +4,7 @@ Protect saved decisions in #1583 by moving a snapshot before its guarded
 write. Use shell, jq and the existing CLI. Read one attempt's files at a
 time so a later iteration cannot supply an earlier result.
 
-Expected implementation size: 150–285 changed lines (M) — recipe 60–100, fixtures 70–130, phase 20–55.
+Expected implementation size: 160–320 changed lines (M) — recipe 60–110, fixtures 70–145, phase 30–65.
 
 ## Global Constraints
 
@@ -59,7 +59,7 @@ Expect the guard message and exit zero.
 
 ### Steps
 
-1. In the harness stub, log attempted IDs before checking the guard.
+1. In the harness stub, log IDs after dry runs return and before the guard check.
    Check the input file is already absent at that point. Supply confirmed
    JSON by default and vary the captured output per scenario. For example,
 
@@ -71,7 +71,9 @@ if [ -f "sweep/bug-$id.json" ]; then echo "$id" >>"$STUB/pending"; fi
    Use these output shapes with the selected numeric ID. For an interruption
    stop the stub before returning a record. Exercise refusal, missing, malformed,
    duplicate, wrong and conflicting output. Include a literal shell command
-   as private field content, check it stays inert and out of reports.
+   as private field content. Check the first report before rerunning for
+   privacy and inert text. Change the old failed-4 report to inspect-4.
+   Retain on diagnostic-only stderr too, since warnings can mix with errors.
 
 ```sh
 jq -n --argjson id "$id" --arg outcome "$outcome" \
@@ -83,6 +85,8 @@ jq -n --argjson id "$id" \
    Check saved bytes and attempts before and after another preview and write.
 
 ```bash
+scenario "unknown"
+echo 1 >"$STUB/ids"
 recipe bulk-read
 cp "$CWD/sweep/bug-1.json" "$STUB/original"
 recipe bulk-preview
@@ -99,7 +103,7 @@ cmp "$STUB/original" "$CWD"/sweep/check-1.*/decision.json
    Use this write loop with the same selection prefix in the preview.
 
 ```sh
-for snapshot in $(find sweep -type f -name "bug-*.json" | sort); do
+find sweep -type f -name "bug-*.json" | sort | while IFS= read -r snapshot; do
   id=$(jq -r '.data | select(.product == "Foo" and .status == "NEW") | .id' "$snapshot") || continue
   [ "$snapshot" = "sweep/bug-$id.json" ] || continue
   attempt=$(mktemp -d "sweep/check-$id.XXXXXXXX") || break
@@ -127,21 +131,30 @@ done
    In recovery guidance read `error.updates` from the saved stderr and
    `data.updates` from stdout. Check live history before deciding again.
    Preserve unresolved files through cleanup. Run the focused command again.
-3. In phase 18c compare installed bytes and exercise the guarded write shape
-   against a fresh container bug. Use the harness's existing cleanup.
+3. Run the installed section 3 loops inside the phase 18c disposable
+   directory. Select the single fixture ID and use a whiteboard edit for
+   a portable mutation. Feed in the raw public view. Use Bash with errexit
+   and the harness binary. Count only calls to the update examples.
+   A successful first run must clear the input and its attempt. The
+   rerun must leave the call count unchanged. Verify live state separately.
 
 ```bash
-cmp "$REPO_ROOT/content/skills/bzr-bulk-triage/SKILL.md" \
-  "$SKILLS_PROJECT/.agents/skills/bzr-bulk-triage/SKILL.md" || return 1
+skill="$SKILLS_PROJECT/.agents/skills/bzr-bulk-triage/SKILL.md"
+cmp "$REPO_ROOT/content/skills/bzr-bulk-triage/SKILL.md" "$skill" || return 1
 id=$(make_bug --product FuncTestProd --component Backend --summary bulk \
   --description bulk --op-sys All --platform All)
-[[ -n $id ]] || return 1
-run_bzr --server public bug view "$id"
-assert_success || return 1
-stamp=$(jq -er '.last_change_time' "$BZR_STDOUT") || return 1
-run_bzr bug update "$id" --whiteboard bulk --expect-unchanged-since "$stamp"
-assert_success && assert_json '.updates[0].id' "$id" &&
-  assert_json '.updates[0].outcome' confirmed
+[[ $id =~ ^[1-9][0-9]*$ ]] || return 1
+mkdir -m 700 sweep || return 1
+"$BZR_BIN" --server public bug view "$id" --json >"sweep/bug-$id.json" || return 1
+printf '%s\n' 'bzr() { echo "$3" >>calls; "$BZR_BIN" --no-input "$@"; }' >loops
+awk '/^## 3\./ { section=1 } /^### / { exit }
+  section && /^```/ { code=!code; next }
+  section && code { print }' "$skill" |
+  sed -e "s/\.product == .*\.status == \"NEW\"/.id == $id/" \
+    -e 's/--status ASSIGNED/--whiteboard bulk/g' >>loops || return 1
+bash -e loops && bash -e loops || return 1
+[[ $(cat calls) == "$id"$'\n'"$id" && -z $(ls -A sweep) ]] || return 1
+"$BZR_BIN" --server public bug view "$id" --json | jq -e '.data.whiteboard=="bulk"'
 ```
 
 4. Run `make skills-test`, `make lint`, `make test` and `make functional-test`.

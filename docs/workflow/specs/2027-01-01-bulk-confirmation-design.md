@@ -38,13 +38,15 @@ the separate recovery advice for tagging failures and optional receipt files.
     This costs one manual check and avoids replay.
 - Covered elsewhere
   - CLI acceptance and receipt decoding (ADRs 0285 and 0286).
-  - Server enforcement and timestamp limitations of the existing collision guard.
+  - The CLI collision guard checks timestamps before writing. Coarse timestamps
+    and a narrow interval between check and write can hide a concurrent edit.
 
 ## Threat model
 
 - Added boundaries are the private attempt paths and JSON decision.
   Existing server authority and CLI permissions do not widen.
-- Trust the CLI, tools, operator and private workspace. Other Bugzilla users
+- Trust the CLI to emit unique JSON keys and trust local tools, the operator
+  and private workspace. Other Bugzilla users
   can edit bugs and supply untrusted field values.
 - Use numeric IDs, quoted arguments, the original guard and a private directory.
   Parse captures as data. Report IDs and fixed labels without field values.
@@ -71,4 +73,5 @@ a mismatch in the recorded commands, filesystem or output.
 | B5 | 5, interrupted attempt | Snapshot outside input at invocation, no automatic second call |
 | B6 | 4, another product or status | No attempt, including with the milestone filter |
 
-Verify installed bytes and a guarded change on a disposable container bug.
+Run the installed preview and write loops on one disposable container bug.
+Check the saved decision clears, the bug changes and a rerun makes no request.
