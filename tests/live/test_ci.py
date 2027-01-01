@@ -164,6 +164,44 @@ class LiveCI(unittest.TestCase):
         )
         self.assertIn("python3 -B tests/live/test_ci.py", recipe)
 
+    def test_gate(self):
+        text = (ROOT / ".github/workflows/live-smoke.yml").read_text()
+        _, job, gate = text.partition("\n  gate:\n")
+        self.assertTrue(job, "Missing gate job")
+        _, block, script = gate.partition("        run: |\n")
+        self.assertTrue(block, "Missing gate script")
+        for event in ("pull_request", "schedule", "workflow_dispatch"):
+            for result, selected, outcome in (
+                ("success", "true", "success"),
+                ("success", "false", "skipped"),
+                ("success", "true", "skipped"),
+                ("success", "false", "success"),
+                ("success", "", "success"),
+                ("success", "true", ""),
+                ("success", "true", "failure"),
+                ("failure", "true", "success"),
+                ("cancelled", "true", "success"),
+                ("skipped", "false", "skipped"),
+                ("", "true", "success"),
+            ):
+                allowed = result == "success" and (
+                    (selected, outcome) == ("true", "success")
+                    or (event, selected, outcome)
+                    == ("pull_request", "false", "skipped")
+                )
+                env = dict(
+                    self.env,
+                    GITHUB_EVENT_NAME=event,
+                    RESULT=result,
+                    SELECTED=selected,
+                    OUTCOME=outcome,
+                )
+                with self.subTest(env=(event, result, selected, outcome)):
+                    run = subprocess.run(
+                        ["bash", "-c", script], env=env, capture_output=True
+                    )
+                    self.assertEqual(run.returncode, 0 if allowed else 1, run.stderr)
+
     def test_workflow(self):
         workflow = ROOT / ".github/workflows/live-smoke.yml"
         self.assertTrue(workflow.is_file())
@@ -179,16 +217,30 @@ class LiveCI(unittest.TestCase):
             "github.event.pull_request.head.sha",
             "github.event.pull_request.base.sha",
             'git show "$GITHUB_SHA:tests/live/ci.py" > "$RUNNER_TEMP/ci.py"',
-            "\n    continue-on-error: ${{ github.event_name == 'pull_request' }}\n",
+            "selected: ${{ steps.select.outputs.run }}",
+            "outcome: ${{ steps.live.outcome }}",
+            "  gate:\n    name: Live smoke gate\n    needs: smoke\n    if: always()\n",
+            "RESULT: ${{ needs.smoke.result }}",
+            "SELECTED: ${{ needs.smoke.outputs.selected }}",
+            "OUTCOME: ${{ needs.smoke.outputs.outcome }}",
             "if: failure()",
             "::warning::",
             '"$RUNNER_TEMP/ci.py" select',
             "      - name: Run live smoke\n"
+            "        id: live\n"
             "        if: steps.select.outputs.run != 'false'\n"
             '        run: python3 -B "$RUNNER_TEMP/ci.py" smoke',
         ):
             self.assertIn(token, text)
-        for token in ("secrets.", "pull_request_target", "upload-artifact", "paths:"):
+        for token in (
+            "secrets.",
+            "pull_request_target",
+            "upload-artifact",
+            "paths:",
+            "paths-ignore:",
+            "continue-on-error:",
+            "live-canonical",
+        ):
             self.assertNotIn(token, text)
 
 
