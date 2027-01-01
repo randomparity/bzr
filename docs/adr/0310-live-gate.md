@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed for #1519. Maintainer decision pending.
+Accepted
 
 ## Context
 
@@ -14,7 +14,8 @@ could hide a failed smoke step. Inert PRs need a timely result too.
 Report a separate Live smoke gate on the existing triggers. Remove the
 PR failure allowance and require job success plus matching selection
 and step outcome. Only an explicitly excluded PR may skip the step.
-Recommend requiring just this aggregate for smoke after maintainer review.
+Require only this aggregate for live smoke on main after verifying both
+[hosted PR paths](../live-smoke-promotion.md#verification-and-rollout).
 
 ## Consequences
 

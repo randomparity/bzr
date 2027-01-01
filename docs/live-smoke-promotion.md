@@ -1,9 +1,10 @@
-# Live smoke promotion proposal
+# Live smoke promotion
 
-**Maintainer decision pending.** I recommend requiring **Live smoke gate** for
-PRs into main after review (#1519). The trial met the ten-run threshold in
-#1514. This proposal changes how failures appear in Actions. It leaves required
-checks unchanged. See [ADR 0310](adr/0310-live-gate.md).
+On January 1, 2027, the maintainer approved requiring **Live smoke gate**
+for PRs into main once both hosted PR paths pass. The trial exceeded the
+ten-run threshold in #1514. See [ADR 0310](adr/0310-live-gate.md) for the
+decision and [#1519](https://github.com/randomparity/bzr/issues/1519) for
+rollout evidence.
 
 ## Trial evidence
 

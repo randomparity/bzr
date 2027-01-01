@@ -163,3 +163,11 @@ rejected.
 | [0290](0290-confirm-comment-tags.md) | Report skipped comment tags on unconfirmed updates | Accepted |
 | [0291](0291-collision-readers.md) | Validate collision evidence before attribution | Accepted |
 | [0292](0292-bug-undo.md) | Undo confirmed updates from a receipt | Accepted |
+| [0293](0293-live-test-isolation.md) | Run live smoke in a disposable checkout | Accepted |
+| [0296](0296-advisory-live-smoke.md) | Separate live smoke from required checks | Accepted |
+| [0297](0297-canonical-replay.md) | Verify the release story on a single advancing journal | Accepted |
+| [0298](0298-release-live.md) | Bind release creation to the replayed archive | Accepted |
+| [0299](0299-focused-restores.md) | Restore an explicit local checkpoint around focused writes | Accepted |
+| [0300](0300-live-collision-rollback.md) | Isolate collision writes within the active replay | Accepted |
+| [0308](0308-canonical-read-evidence.md) | Check canonical release reads independently of the CLI | Accepted |
+| [0310](0310-live-gate.md) | Require one aggregate for live smoke | Accepted |
