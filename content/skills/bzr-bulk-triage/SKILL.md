@@ -78,14 +78,19 @@ Use `bzr bug history <id>` and `bzr comment list <id>` for context after this lo
 Replace the `select(...)` rule in both loops with the same decision. Repeat the query's
 conditions because a bug can stop matching after it was listed. To narrow the list,
 add an ID check inside the filter. Preview the payloads and stop if a preview fails or
-looks wrong. Keep the saved views unchanged between these two loops.
+looks wrong. Run the write block only after a successful preview. In automation,
+use Bash with `set -euo pipefail` so a failed preview stops the script.
+Keep the saved views unchanged between these two loops.
 
 ```
-find sweep -type f -name "bug-*.json" | sort | while IFS= read -r snapshot; do
-  id=$(jq -r '.data | select(.product == "Foo" and .status == "NEW") | .id' "$snapshot") || continue
-  [ "$snapshot" = "sweep/bug-$id.json" ] || continue
-  bzr bug update "$id" --status ASSIGNED --dry-run || break
-done
+(
+  set -euo pipefail
+  find sweep -type f -name "bug-*.json" | sort | while IFS= read -r snapshot; do
+    id=$(jq -r '.data | select(.product == "Foo" and .status == "NEW") | .id' "$snapshot") || exit 1
+    [ "$snapshot" = "sweep/bug-$id.json" ] || continue
+    bzr bug update "$id" --status ASSIGNED --dry-run || exit 1
+  done
+)
 ```
 
 Move the decision out of both loops' input **before** sending the update. A fresh

@@ -71,6 +71,7 @@ case "$command" in
     case "$1" in
     --dry-run)
       echo "$id" >>"$STUB/previews"
+      [ ! -e "$STUB/fail-preview-$id" ] || fail 7 input
       exit 0
       ;;
     bogus) fail 7 input ;;
@@ -253,6 +254,21 @@ mkdir -p "$CWD/sweep"
 recipe bulk-write
 expect 'writes after a new read' "$(writes)" '1 5 2 '
 expect 'false reports' "$(grep -c '^recheck ' "$WORK/output")" 0
+
+scenario 'a failed preview stops the whole sweep before writes'
+touch "$STUB/fail-preview-2"
+recipe bulk-read
+cat "$WORK/bulk-preview.sh" "$WORK/bulk-write.sh" >"$WORK/combined.sh"
+recipe combined
+expect 'stopped at preview error' "$(tr '\n' ' ' <"$STUB/previews")" '1 2 '
+expect 'nothing attempted' "$(cat "$STUB/attempts")" ''
+
+scenario 'a selector error stops the whole sweep before writes'
+recipe bulk-read
+echo '{' >"$CWD/sweep/bug-2.json"
+recipe combined
+expect 'stopped at selector error' "$(cat "$STUB/previews")" 1
+expect 'nothing attempted' "$(cat "$STUB/attempts")" ''
 
 scenario 'each bulk result belongs to its own attempt'
 touch "$STUB/edit-2"
