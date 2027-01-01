@@ -145,7 +145,7 @@ async fn named_public_both_keeps_self_and_untargeted_per_direction() {
     assert_eq!(rows[1]["direction"], "outgoing");
     assert_eq!(rows[1]["other_party"], ME);
     assert_eq!(rows[2]["direction"], "outgoing");
-    assert!(rows[2]["other_party"].is_null());
+    assert_eq!(rows[2].get("other_party"), Some(&Value::Null));
 }
 
 #[tokio::test]
