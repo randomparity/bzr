@@ -75,13 +75,20 @@ def check_pages(stderr: str, size: int, total: int) -> None:
         raise ValueError(f"expected pages of {size} through {total} results")
 
 
+class PaymentMismatch(RuntimeError):
+    """The replay consumes the fixed label. Only the standalone check adds context."""
+
+    def __init__(self, label: str, operation: str):
+        super().__init__(label)
+        self.operation = operation
+
+
 @contextmanager
-def checking(label: str) -> Iterator[None]:
-    """Only fixed probe names may cross the release helper boundary."""
+def checking(label: str, operation: str) -> Iterator[None]:
     try:
         yield
     except (ValueError, KeyError, TypeError):
-        raise RuntimeError(label) from None
+        raise PaymentMismatch(label, operation) from None
 
 
 def query(bzr: Path, port: int, key: str, expected: list[set[int]]) -> None:
@@ -114,7 +121,7 @@ def query(bzr: Path, port: int, key: str, expected: list[set[int]]) -> None:
         credentials = ["--api-key-env", "PAYMENTS_KEY", "--email", ROSA]
         run("config", "set-server", "rosa", "--url", url, *credentials)
         actor = run("--json", "whoami")
-        with checking("payments actor"):
+        with checking("payments actor", "whoami"):
             check_actor(actor.stdout)
         paging = ["--paginate", "--fields", "id", "--progress", "ndjson"]
         for milestone, ids in zip(("pay-m-4-0", "pay-m-4-1"), expected, strict=True):
@@ -122,12 +129,13 @@ def query(bzr: Path, port: int, key: str, expected: list[set[int]]) -> None:
             run("query", "save", milestone, *filters, "--limit", "3")
             direct = ["bug", "list", *filters, "--limit", "5"]
             saved = ["query", "run", milestone]
-            for command, size in ((direct, 5), (saved, 3)):
+            for command, size, name in ((direct, 5, "direct"), (saved, 3, "saved")):
                 for fmt in ("json", "ndjson"):
                     result = run(*command, *paging, "--output", fmt)
-                    with checking("payments rows"):
+                    operation = f"{milestone} {name} {fmt}"
+                    with checking("payments rows", operation):
                         check_rows(result.stdout, fmt, ids)
-                    with checking("payments pagination"):
+                    with checking("payments pagination", operation):
                         check_pages(result.stderr, size, len(ids))
 
 
@@ -164,5 +172,7 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, RuntimeError, OSError, ProvisionError, VerifyError) as exc:
+    except PaymentMismatch as exc:
+        sys.exit(f"payments check failed: {exc.operation}: {exc}")
+    except (ValueError, OSError, ProvisionError, VerifyError) as exc:
         sys.exit(f"payments check failed: {exc}")

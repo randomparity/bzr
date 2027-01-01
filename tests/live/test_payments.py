@@ -1,5 +1,7 @@
 import json
+import runpy
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -85,6 +87,41 @@ class PaymentsTest(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, f"^payments {label}$"),
             ):
                 query(Path("/private/bzr"), 1234, "private", [{1}, set()])
+
+    def test_standalone_keeps_query_context(self):
+        script = Path(__file__).with_name("payments.py")
+        rosa = '{"data":{"name":"rosa-marin@harborline.test","auth_mode":"api_key"}}'
+        empty = '{"meta":{"truncated":false},"data":[]}'
+        progress = '{"event":"page","n":1,"fetched":0}\n{"event":"done","fetched":0}'
+
+        def candidate(args, **_):
+            out = rosa if "whoami" in args else ""
+            if "--output" in args:
+                out = empty if args[-1] == "json" else ""
+                if ("run" in args) == saved and args[-1] == fmt:
+                    out = "private-response"
+            return subprocess.CompletedProcess(args, 0, out, progress)
+
+        for saved, fmt, name in ((False, "json", "direct"), (True, "ndjson", "saved")):
+            with (
+                self.subTest(name=name),
+                patch.object(sys, "argv", [str(script), "private", __file__, "1234"]),
+                patch("bzr_live.scenario.load_scenario"),
+                patch("bzr_live.scenario.JournalStore"),
+                patch("bzr_live.verify.canonical.resolve", return_value={}),
+                patch(
+                    "bzr_live.verify.canonical.PAYMENTS",
+                    {"release-blocker-analysis-closed": ([], [])},
+                ),
+                patch("bzr_live.provision.KeyStore.actor_key", return_value="private"),
+                patch("subprocess.run", side_effect=candidate),
+                self.assertRaises(SystemExit) as error,
+            ):
+                runpy.run_path(str(script), run_name="__main__")
+            self.assertEqual(
+                str(error.exception),
+                f"payments check failed: pay-m-4-0 {name} {fmt}: payments rows",
+            )
 
     def test_moves(self):
         before = set(range(37))
