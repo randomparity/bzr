@@ -47,8 +47,10 @@ LAST_TEST_SHOW_CAPTURE=0
 TEST_RESULT_PENDING=0
 GAP_APPLIED=0
 CURRENT_TEST=""
+CURRENT_TEST_ID=""
 CURRENT_TEST_GROUP=""
 SEEN_TEST_IDS=$'\n'
+FAILED_TEST_IDS=$'\n'
 
 # ── Colors ───────────────────────────────────────────────────────────
 if [[ -t 1 ]]; then
@@ -145,6 +147,9 @@ _render_test_result() {
         printf '%bPASS%b\n' "$GREEN" "$RESET"
         ;;
     FAIL)
+        # Only the rendered outcome is final after comparison gap conversion.
+        if [[ $FAIL_COUNT == 1 ]]; then FAILED_TEST_IDS=$'\n'; fi
+        FAILED_TEST_IDS+="$CURRENT_TEST_ID"$'\n'
         printf '%bFAIL%b' "$RED" "$RESET"
         if [[ -n "$LAST_TEST_REASON" &&
             ( $BZR_ATTACHMENT_BATCH -eq 0 || $LAST_TEST_SHOW_CAPTURE -eq 0 ) ]]; then
@@ -204,6 +209,7 @@ test_begin() {
 
     _render_test_result
     SEEN_TEST_IDS="${SEEN_TEST_IDS}${test_id}"$'\n'
+    CURRENT_TEST_ID="$test_id"
     CURRENT_TEST="$description"
     LAST_TEST_RESULT=""
     LAST_TEST_REASON=""
@@ -283,6 +289,7 @@ test_summary() {
     fi
 
     if [[ $FAIL_COUNT -gt 0 ]]; then
+        printf '  Failed test IDs:%s' "$FAILED_TEST_IDS"
         return 1
     fi
     return 0

@@ -104,8 +104,26 @@ write_phase_state() {
     done
 }
 
+valid_failed_test_ids() {
+    local history=$1 seen=$2 expected=$3
+    [[ $history == "$FAILED_TEST_IDS"* && $history == *$'\n' ]] || return 1
+
+    local added=${history#"$FAILED_TEST_IDS"} id unique=$'\n'
+    while [[ -n $added ]]; do
+        id=${added%%$'\n'*}
+        added=${added#*$'\n'}
+        [[ $id =~ ^${_phase}/${FUNCTIONAL_TEST_SLUG_PATTERN}$ ]] || return 1
+        functional_test_id_seen "$seen" "$id" || return 1
+        if functional_test_id_seen "$unique" "$id"; then return 1; fi
+        unique+="$id"$'\n'
+        expected=$((expected - 1))
+    done
+    [[ $expected == 0 ]]
+}
+
 read_phase_state() {
     local field value normalized previous index=0 total=0
+    local phase_failures phase_seen
     local values=()
     for field in "$@"; do
         if ! IFS= read -r -d '' value; then
@@ -125,10 +143,18 @@ read_phase_state() {
                     return 1
                 fi
                 total=$((total + value))
+                if [[ $field == FAIL_COUNT ]]; then phase_failures=$((value - previous)); fi
                 ;;
             SEEN_TEST_IDS)
                 if [[ $value != "$SEEN_TEST_IDS"* || $value != *$'\n' ]]; then
                     echo "ERROR: phase $_phase lost or truncated test ID history" >&2
+                    return 1
+                fi
+                phase_seen=$'\n'${value#"$SEEN_TEST_IDS"}
+                ;;
+            FAILED_TEST_IDS)
+                if ! valid_failed_test_ids "$value" "$phase_seen" "$phase_failures"; then
+                    echo "ERROR: phase $_phase reported invalid failed test IDs" >&2
                     return 1
                 fi
                 ;;
@@ -169,7 +195,7 @@ for _phase in \
     17-global-options 17b-arg-validation 17c-safe-status-retries 18-completion-schema 18a-json-envelope \
     18b-http-error-preview 18c-skills-install 18d-dependency-analysis \
     18e-release-readiness 18f-project-manager-reporting 18g-weekly-status 18h-cli-diagnostics 99-sequences; do
-    reported=(PASS_COUNT FAIL_COUNT SKIP_COUNT SEEN_TEST_IDS)
+    reported=(PASS_COUNT FAIL_COUNT SKIP_COUNT SEEN_TEST_IDS FAILED_TEST_IDS)
     case "$_phase" in
         00-build) reported+=(BZR_BIN) ;;
         08-bugs) reported+=(BUG1 BUG2 BUG3 BUG4) ;;
