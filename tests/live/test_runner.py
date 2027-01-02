@@ -99,6 +99,8 @@ class RunnerTest(unittest.TestCase):
         self.assertTrue(capture_output)
         text = self.output(args, cwd, env)
         key = args[1]
+        if args[0] == "git" and cwd != live_test.ROOT and self.fault == f"git {key}":
+            return subprocess.CompletedProcess(args, 128, b"private stdout", b"private stderr")
         if key == "up" and self.fault == "collision":
             with socket.socket() as other, socket.socket() as compose:
                 address = ("127.0.0.1", int(env["BZ_PORT"]))
@@ -183,6 +185,15 @@ class RunnerTest(unittest.TestCase):
             with self.subTest(fault=fault):
                 self.assertIn("FAILED " + stage, self.attempt(fault))
                 self.assertEqual(self.goals, expected)
+
+    def test_fixture_git_failures(self):
+        for operation in ("init", "fetch", "checkout", "rev-parse"):
+            with self.subTest(operation=operation), patch.object(live_test, "URL", "private-url"):
+                output = self.attempt(f"git {operation}")
+                self.assertIn(f"FAILED fixture: git {operation} exited 128\n", output)
+                self.assertEqual(self.goals, [])
+                for value in ("-q", "--depth=1", "--detach", "HEAD", str(self.root), "local.sock"):
+                    self.assertNotIn(value, output)
 
     def test_smoke_failures(self):
         for fault in ("reported", "short", "mismatch", "swap", "smoke", "cancel", "stream"):
