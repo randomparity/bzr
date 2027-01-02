@@ -144,12 +144,7 @@ pub(super) async fn write_one_attachment(
     att: &Attachment,
     out_dir: &str,
 ) -> Result<DownloadedFile> {
-    let bug_id = att.bug_id.ok_or_else(|| {
-        crate::error::BzrError::DataIntegrity(format!(
-            "attachment #{} has no bug_id; cannot choose download directory",
-            att.id,
-        ))
-    })?;
+    let bug_id = download_bug_id(att)?;
     let file_name = att.file_name.as_deref().ok_or_else(|| {
         crate::error::BzrError::DataIntegrity(format!(
             "attachment #{} has no file_name; cannot choose download file name",
@@ -254,6 +249,23 @@ async fn download_batch(
     ensure_batch_complete(result.summary.succeeded, result.summary.failed)
 }
 
+fn download_bug_id(att: &Attachment) -> Result<u64> {
+    att.bug_id.ok_or_else(|| {
+        crate::error::BzrError::DataIntegrity(format!(
+            "attachment #{} has no bug_id; cannot choose download directory",
+            att.id,
+        ))
+    })
+}
+
+async fn attachments_for_download(client: &BugzillaClient, bug_id: u64) -> Result<Vec<Attachment>> {
+    let attachments = client.list_attachments(bug_id).await?;
+    for att in &attachments {
+        download_bug_id(att)?;
+    }
+    Ok(attachments)
+}
+
 /// Download every attachment for one `--bug <ID>` target. Returns a
 /// `BugDownloadResult` describing the per-bug outcome — even on a
 /// listing-API failure (in which case `files` is empty and `error` is
@@ -264,7 +276,7 @@ async fn download_bug_target(
     out_dir: &str,
     ignore_obsolete: bool,
 ) -> BugDownloadResult {
-    let atts = match client.get_attachments(bug_id).await {
+    let atts = match attachments_for_download(client, bug_id).await {
         Ok(atts) => atts,
         Err(e) => {
             return BugDownloadResult {
