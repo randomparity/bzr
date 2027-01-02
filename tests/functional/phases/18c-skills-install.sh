@@ -295,6 +295,43 @@ else
   [[ $FAIL_COUNT -gt 0 ]] || test_fail "nested bundled files were not installed"
 fi
 
+test_begin "skills-bulk-guarded-update" "installed bulk recipe clears a confirmed change once"
+_sk_bulk_update() (
+  local skill="$SKILLS_PROJECT/.agents/skills/bzr-bulk-triage/SKILL.md"
+  local id
+  cmp "$REPO_ROOT/content/skills/bzr-bulk-triage/SKILL.md" "$skill" || return 1
+  id=$(make_bug --product FuncTestProd --component Backend --summary bulk \
+    --description bulk --op-sys All --platform All)
+  [[ $id =~ ^[1-9][0-9]*$ ]] || return 1
+  mkdir -m 700 "$FUNC_CONFIG_DIR/bulk" || return 1
+  cd "$FUNC_CONFIG_DIR/bulk" || return 1
+  # Limit all three installed blocks to this bug and a portable field change.
+  cat >loops <<'SH'
+set -euo pipefail
+bzr() {
+  if [[ $2 == update ]]; then echo "$3" >>calls; fi
+  "$BZR_BIN" --no-input "$@"
+}
+SH
+  awk '/^## 2\./ { section=2 } /^## 3\./ { section=3 } /^### / { exit }
+    section && /^```/ { code=!code; if (code) block++; next }
+    code && (section == 3 || block == 1) { print }' "$skill" |
+    sed -e "s/--product Foo --status NEW/--id $id/" \
+      -e "s/\.product == .*\.status == \"NEW\"/.id == $id/" \
+      -e 's/--status ASSIGNED/--whiteboard bulk/g' >>loops || return 1
+  bash loops || return 1
+  [[ $(cat calls) == "$id"$'\n'"$id" && -z $(find sweep -type f) ]] || return 1
+  if bash loops 2>repeat-error; then return 1; fi
+  [[ $(cat calls) == "$id"$'\n'"$id" ]] || return 1
+  "$BZR_BIN" --server public bug view "$id" --json | jq -e '.data.whiteboard == "bulk"'
+)
+if _sk_bulk_update; then
+  test_pass
+else
+  test_fail "installed bulk recipe did not complete a single guarded change"
+fi
+unset -f _sk_bulk_update
+
 test_begin "skills-find-related-workflow" "discover and link reports with the installed skill"
 _sk_find_related() {
   local layout active other closed stamp
