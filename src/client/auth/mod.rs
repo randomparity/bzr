@@ -27,7 +27,8 @@
 //!
 //! | Server response                       | Outcome              | Effect                                                        |
 //! |---------------------------------------|----------------------|---------------------------------------------------------------|
-//! | `2xx` + valid body (`id>0` / `true`)  | `Authenticated`      | Succeeds with that method; `auth_method_probed` is `true`.    |
+//! | `2xx` + valid body | `Authenticated` | Select the method (ADR 0312). |
+//! | Undocumented negative | `UnconfirmedRejection` | Refusal for errors only. |
 //! | `2xx` + unparseable/anomalous body    | `MalformedResponse`  | Try the next probe; preserved for the error diagnostic.       |
 //! | `404`                                 | `NotFound`           | `whoami`: go on with `valid_login`. `valid_login`: try the other method. |
 //! | `429` or `5xx`                        | `ServerFailure`      | Try the next probe.                                           |
@@ -151,6 +152,9 @@ enum ProbeOutcome {
     /// The server refused the credentials: an unsuccessful status other than 404, 429 and 5xx,
     /// or a reply that names no user.
     AuthRejected,
+    /// A legacy negative reply outside the documented shape. Keep its error
+    /// precedence, but it cannot establish that query auth is needed.
+    UnconfirmedRejection,
     ServerFailure(ServerFailure),
     /// Server returned 200 but the response body was unparseable or anomalous.
     MalformedResponse(MalformedProbeResponse),
@@ -191,10 +195,18 @@ enum ProbeStop {
     Network(reqwest::Error),
 }
 
+#[derive(Default)]
+enum QueryPersistence {
+    #[default]
+    Eligible,
+    CurrentRunOnly,
+}
+
 /// What the unsuccessful probes of one detection reported.
 #[derive(Default)]
 struct ProbeFailures {
     server_failure: Option<ServerFailure>,
+    query_persistence: QueryPersistence,
     refused: bool,
     whoami_missing: bool,
     valid_login_missing: bool,
@@ -206,8 +218,17 @@ impl ProbeFailures {
     /// The caller knows which endpoint a `NotFound` is about.
     fn record(
         &mut self,
+        attempted: AuthMethod,
         outcome: ProbeOutcome,
     ) -> std::result::Result<Option<AuthMethod>, ProbeStop> {
+        if attempted == AuthMethod::Header {
+            if let ProbeOutcome::ServerFailure(_)
+            | ProbeOutcome::MalformedResponse(_)
+            | ProbeOutcome::UnconfirmedRejection = &outcome
+            {
+                self.query_persistence = QueryPersistence::CurrentRunOnly;
+            }
+        }
         match outcome {
             ProbeOutcome::Authenticated(method) => return Ok(Some(method)),
             ProbeOutcome::ProbeRefused(error) => return Err(ProbeStop::Refused(error)),
@@ -216,7 +237,7 @@ impl ProbeFailures {
                 return Err(ProbeStop::Network(error));
             }
             ProbeOutcome::NotFound => {}
-            ProbeOutcome::AuthRejected => self.refused = true,
+            ProbeOutcome::AuthRejected | ProbeOutcome::UnconfirmedRejection => self.refused = true,
             ProbeOutcome::ServerFailure(failure) => {
                 self.server_failure.get_or_insert(failure);
             }
@@ -225,6 +246,14 @@ impl ProbeFailures {
             }
         }
         Ok(None)
+    }
+
+    fn authenticated(&self, method: AuthMethod) -> DetectedAuthMethod {
+        let probed = match self.query_persistence {
+            QueryPersistence::Eligible => true,
+            QueryPersistence::CurrentRunOnly => method == AuthMethod::Header,
+        };
+        DetectedAuthMethod { method, probed }
     }
 
     /// The first server failure as an error.
@@ -288,11 +317,9 @@ pub struct DetectedServerSettings {
     /// transient failures. Callers should only persist `api_mode` and
     /// `server_version` when this is `Some`.
     pub server_version: Option<String>,
-    /// Whether `auth_method` was genuinely probed — the auth probe returned a real
-    /// answer — rather than a transport fallback to `AuthMethod::Header`. `false` on
-    /// the credentialless path, where `auth_method` is `None` and the flag carries no
-    /// meaning. The `auth_method_source` stamp is written only when this is `true`
-    /// (ADR 0069).
+    /// Whether detection confirmed a method for reuse (ADRs 0069 and 0312).
+    /// When false, a query choice applies only to this run and must not be
+    /// saved. A transport fallback to header can still be saved unstamped.
     pub auth_method_probed: bool,
 }
 
@@ -543,8 +570,7 @@ fn auth_detection_error(hint: &str, malformed: Option<MalformedProbeResponse>) -
 #[derive(Debug)]
 struct DetectedAuthMethod {
     method: AuthMethod,
-    /// `true` when a probe returned a real answer; `false` when the method is a
-    /// transport fallback to [`AuthMethod::Header`].
+    /// Whether this choice can be stamped for reuse.
     probed: bool,
 }
 
@@ -588,12 +614,7 @@ async fn detect_auth_method_inner(
     )
     .await;
     match whoami {
-        Ok(Some(method)) => {
-            return Ok(DetectedAuthMethod {
-                method,
-                probed: true,
-            });
-        }
+        Ok(Some(method)) => return Ok(failures.authenticated(method)),
         Ok(None) => {}
         Err(ProbeStop::Refused(error)) => return Err(error),
         Err(ProbeStop::Network(e)) => {
@@ -634,15 +655,9 @@ async fn detect_auth_method_inner(
             "header auth works on API endpoints despite valid_login \
              rejecting it; preferring header"
         );
-        return Ok(DetectedAuthMethod {
-            method: AuthMethod::Header,
-            probed: true,
-        });
+        return Ok(failures.authenticated(AuthMethod::Header));
     }
-    Ok(DetectedAuthMethod {
-        method,
-        probed: true,
-    })
+    Ok(failures.authenticated(method))
 }
 
 #[cfg(test)]

@@ -229,6 +229,12 @@ async fn whoami_404_falls_back_to_valid_login_header() {
 
 #[tokio::test]
 async fn valid_login_query_param_but_header_works_on_api() {
+    for status in [200, 503] {
+        assert_differential_header_confirmed(status).await;
+    }
+}
+
+async fn assert_differential_header_confirmed(status: u16) {
     // Simulates IBM LTC-style servers: valid_login rejects header auth
     // but actual API endpoints accept it. Should prefer header.
     let server = MockServer::start().await;
@@ -243,7 +249,7 @@ async fn valid_login_query_param_but_header_works_on_api() {
         .and(path("/rest/valid_login"))
         .and(header(AUTH_HEADER_NAME, "test-key"))
         .respond_with(
-            ResponseTemplate::new(200).set_body_json(serde_json::json!({"result": false})),
+            ResponseTemplate::new(status).set_body_json(serde_json::json!({"result": false})),
         )
         .mount(&server)
         .await;
@@ -300,6 +306,7 @@ async fn valid_login_query_param_but_header_works_on_api() {
     .await
     .unwrap();
     assert_eq!(result.method, AuthMethod::Header);
+    assert!(result.probed);
 }
 
 #[tokio::test]
@@ -1341,5 +1348,89 @@ async fn sign_in_interrupted_handshake_keeps_the_earlier_server_failure() {
             assert_eq!(error.http_status(), Some(503), "{end:?}: {error}");
             assert_eq!(error.structured_detail()["transient"], true, "{end:?}");
         }
+    }
+}
+
+#[tokio::test]
+async fn temporary_query_auth_depends_on_header_evidence() {
+    let user = (200, r#"{"id": 7}"#);
+    let valid = (200, r#"{"result": true}"#);
+    for failure in [FAILING, (429, ""), (200, "malformed")] {
+        for (replies, confirmed) in [
+            (whoami_only([failure, user]), false),
+            (valid_login_only([failure, valid]), false),
+            (
+                ProbeReplies {
+                    whoami: [failure, INVALID_KEY],
+                    valid_login: [NOT_CONFIRMED, valid],
+                },
+                false,
+            ),
+            (
+                ProbeReplies {
+                    whoami: [INVALID_KEY, failure],
+                    valid_login: [NOT_CONFIRMED, valid],
+                },
+                true,
+            ),
+        ] {
+            let choice = sign_in(replies, SIGN_IN_EMAIL).await.unwrap();
+            assert_eq!(choice.method, AuthMethod::QueryParam);
+            assert_eq!(choice.probed, confirmed, "failure {failure:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn temporary_query_auth_distinguishes_malformed_negatives_from_refusal() {
+    let user = (200, r#"{"id": 7}"#);
+    let valid = (200, r#"{"result": true}"#);
+    for (replies, confirmed) in [
+        (whoami_only([(200, "[0]"), user]), false),
+        (whoami_only([(200, r#"{"id":0}"#), user]), true),
+        (valid_login_only([(200, "[false]"), valid]), false),
+        (valid_login_only([(200, r#"{"result":0.5}"#), valid]), false),
+        (valid_login_only([(200, r#"{"result":2}"#), valid]), false),
+        (valid_login_only([(200, r#"{"result":0}"#), valid]), true),
+        (valid_login_only([NOT_CONFIRMED, valid]), true),
+    ] {
+        let choice = sign_in(replies, SIGN_IN_EMAIL).await.unwrap();
+        assert_eq!(choice.method, AuthMethod::QueryParam);
+        assert_eq!(choice.probed, confirmed);
+    }
+}
+
+#[tokio::test]
+async fn temporary_query_auth_after_lossy_negative_reply() {
+    for (endpoint, body) in [
+        ("whoami", b"{\"id\":0,\"name\":\"\xff\"}".as_slice()),
+        (
+            "valid_login",
+            b"{\"result\":false,\"name\":\"\xff\"}".as_slice(),
+        ),
+    ] {
+        let query = if endpoint == "whoami" {
+            whoami_only([MISSING, (200, r#"{"id":7}"#)])
+        } else {
+            valid_login_only([MISSING, (200, r#"{"result":true}"#)])
+        };
+        let server = query.serve().await;
+        Mock::given(path(format!("/rest/{endpoint}")))
+            .and(header(AUTH_HEADER_NAME, "test-key"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        let choice = detect_auth_method_inner(
+            &test_http_client(),
+            &server.uri(),
+            "test-key",
+            SIGN_IN_EMAIL,
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(choice.method, AuthMethod::QueryParam);
+        assert!(!choice.probed, "{endpoint}");
     }
 }

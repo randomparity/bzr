@@ -1,6 +1,6 @@
 # 0069 — The auth-method stamp records whether the method was probed, and `config show` surfaces it
 
-- Status: Accepted
+- Status: Accepted. Probe evidence qualified by [0312](0312-temporary-query-auth.md).
 - Date: 2026-09-09
 - Issue: #760
 - Related: [0007](0007-json-output-schema-version-envelope.md),
