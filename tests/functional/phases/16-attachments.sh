@@ -236,6 +236,21 @@ if [[ -n "${ATTACH_ID:-}" && "$ATTACH_ID" != null ]]; then
     _assert_attachment_batch_preview "attachment 999999: not found"
     rm -r "$_PREVIEW_DIR"
 else test_skip "no attachment ID"; fi
+
+test_begin "attachment-download-public-bug-continuation" "anonymous bug batch continues"
+if [[ -n "$BUG1" ]]; then
+    _PREVIEW_DIR=$(mktemp -d "$FUNC_CONFIG_DIR/public-bugs.XXXXXX")
+    run_bzr --server public attachment download --bug 999999 --bug "$BUG1" \
+        --out-dir "$_PREVIEW_DIR"
+    if assert_exit_code 11 && assert_json '.bug_results[0].status' error &&
+        assert_json '.bug_results[1].status' ok; then
+        if [[ ! -e "$_PREVIEW_DIR/999999" && -d "$_PREVIEW_DIR/$BUG1" ]]; then
+            test_pass
+        else
+            test_fail "expected files only for the public bug"
+        fi
+    fi
+else test_skip "no BUG1"; fi
 unset _PREVIEW_DIR
 unset -f _assert_attachment_batch_preview
 

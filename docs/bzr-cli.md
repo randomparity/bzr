@@ -2124,6 +2124,12 @@ The bulk shapes emit an `AttachmentBatchResult` (table or JSON, published as
 per-attachment rows for positional IDs, and a `Summary: X succeeded, Y failed, Z total bytes`
 trailer. Bug-level and per-attachment failures are written to stderr in table mode.
 
+For each `--bug`, bzr checks the attachment list before applying `--ignore-obsolete`
+or requesting file contents. If a keyed reply omits the requested bug, or a listed
+attachment has a missing or different `bug_id`, that target fails without saving
+files. The batch continues with the remaining targets and exits 11. An acknowledged
+empty list succeeds. Flat REST lists are also supported.
+
 **Exit codes:**
 
 - `0` — every target succeeded
