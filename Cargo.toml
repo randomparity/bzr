@@ -13,7 +13,6 @@ description = "A CLI for Bugzilla, inspired by gh"
 license = "MIT"
 rust-version = "1.89"
 repository = "https://github.com/randomparity/bzr"
-homepage = "https://github.com/randomparity/bzr"
 keywords = ["bugzilla", "cli", "bug-tracker"]
 categories = ["command-line-utilities"]
 
