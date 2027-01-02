@@ -4553,7 +4553,15 @@ For REST connections to `bugzilla.redhat.com`, bzr sends configured API keys as
 transport. Other hosts retain their configured or detected API-key header/query
 method; XML-RPC continues to place API keys in its request body.
 
-`bzr` authenticates using Bugzilla API keys when a command needs an identity or write access. Public Bugzilla servers can omit credentials for read-only commands; writes and identity-derived reads such as `whoami` and `bug my` fail fast until a credential source is configured. Prefer `--api-key-env` so the secret is resolved at runtime rather than stored in `~/.config/bzr/config.toml`. On Unix systems, `bzr` warns if the config directory or config file permissions are broader than owner-only access (a tracing warning, hidden by `--quiet`). On first credentialed use, it auto-detects whether your server supports header-based auth (`X-BUGZILLA-API-KEY`) or query parameter auth (`Bugzilla_api_key`), and caches the result.
+`bzr` uses a Bugzilla API key when a command needs an identity or write access.
+Public Bugzilla servers can omit credentials for read-only commands. Writes and
+identity-derived reads such as `whoami` and `bug my` fail fast until you configure
+a credential source. Prefer `--api-key-env` to resolve the secret at runtime and
+keep it out of `~/.config/bzr/config.toml`. On Unix, `bzr` warns if the config
+directory or file permissions are broader than owner-only access. `--quiet` hides
+this warning. On first use of an API key, bzr checks for header authentication
+(`X-BUGZILLA-API-KEY`) or query authentication (`Bugzilla_api_key`) and caches a
+confirmed choice.
 
 For username/password login, configure a named server with no API-key source and run
 `bzr --server <NAME> auth login --email <EMAIL>`. Select one of `--password`,
@@ -4580,6 +4588,12 @@ Detection probes endpoints in order:
 2. `rest/valid_login` (Bugzilla 5.0/5.2, requires an email hint) — tries header auth, then query param
 3. If step 2 detects query param, compares `rest/user` replies with header auth, without credentials and with the query param — if the server honors the header, prefers header auth (avoids leaking API keys in URLs)
 
+If a header sign-in probe returns HTTP 429, a 5xx status or a malformed success
+response and bzr settles on query sign-in, that choice lasts for this run only.
+The key can appear in request URLs during this run. A fresh profile checks sign-in
+again next time, even if the version and API mode were saved. A confirmed header
+choice or a query choice after a normal header refusal can still be saved.
+
 If no probe succeeds, the command fails and saves no sign-in method. The first line that applies
 gives the error:
 
@@ -4605,7 +4619,12 @@ If auto-detection picks the wrong method (e.g. on servers with custom extensions
 bzr config set-server myserver --url https://bugzilla.example.com --api-key-env BZR_API_KEY --auth-method header
 ```
 
-`bzr` records which of the two wrote the cached value. A value it detected itself is re-probed once after an upgrade that changed how detection works, so a server cached by an older `bzr` is corrected on its next credentialed use rather than staying wrong; when the re-probe changes the method, `bzr` warns and names the `--auth-method` command that pins the old value back. A value you set with `--auth-method` is a deliberate pin and is never re-probed. A value cached before `bzr` began recording this is re-probed once, which will overwrite a pin set that long ago — re-run the `--auth-method` line above to restore it.
+The new detection rule leaves existing confirmed choices intact. A method with a missing or unknown
+source marker is checked again on credentialed use. When detection confirms a different method,
+bzr warns and explains how to pin the previous choice. Temporary choices do not trigger this
+warning. A value you set with `--auth-method` is a deliberate pin and skips sign-in detection.
+An old pin from before bzr recorded its source looks unstamped. Re-run the full `set-server`
+command with `--auth-method` to restore it.
 
 For REST requests, a pinned auth method stays in use after a refusal. With
 automatically selected query-parameter auth, a known read may try header auth once

@@ -1139,3 +1139,60 @@ async fn sign_in_failure_leaves_the_saved_profile_unchanged() {
         assert_eq!(std::fs::read(&config_path).unwrap(), before);
     }
 }
+
+#[tokio::test]
+async fn temporary_query_auth_leaves_version_but_retries_header_next_time() {
+    use crate::bugzilla_auth::{AUTH_HEADER_NAME, AUTH_QUERY_PARAM};
+    use crate::types::AuthMethod;
+    use wiremock::matchers::{header, query_param};
+
+    let mock = MockServer::start().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let config = write_config(&tmp, &mock.uri(), "");
+    Mock::given(path("/rest/whoami"))
+        .and(header(AUTH_HEADER_NAME, "test-key"))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&mock)
+        .await;
+    Mock::given(path("/rest/whoami"))
+        .and(query_param(AUTH_QUERY_PARAM, "test-key"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"id":1}"#))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    Mock::given(path("/rest/version"))
+        .and(query_param(AUTH_QUERY_PARAM, "test-key"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"version":"5.3"}"#))
+        .expect(2)
+        .mount(&mock)
+        .await;
+
+    let first = super::connect_and_configure(&ctx_at(&config, None))
+        .await
+        .unwrap();
+    first.server_version().await.unwrap();
+    let saved = load_config(&config);
+    let discovery = saved.servers["test"].discovery_for(&mock.uri()).unwrap();
+    assert_eq!(discovery.auth_method, None);
+    assert_eq!(discovery.auth_method_source, None);
+    assert_eq!(discovery.server_version.as_deref(), Some("5.3"));
+    assert!(discovery.api_mode.is_some());
+    assert_eq!(mock.received_requests().await.unwrap().len(), 4);
+
+    Mock::given(path("/rest/whoami"))
+        .and(header(AUTH_HEADER_NAME, "test-key"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"id":1}"#))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    super::connect_and_configure(&ctx_at(&config, None))
+        .await
+        .unwrap();
+    let recovered = load_config(&config);
+    assert_eq!(
+        recovered.servers["test"].reusable_auth_method(),
+        Some(AuthMethod::Header)
+    );
+}
