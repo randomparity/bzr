@@ -18,6 +18,13 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/collision-recipes.XXXXXXXX")
 trap 'rm -r -- "$WORK"' EXIT
 mkdir "$WORK/bin"
 
+if [ -n "${BZR_BIN:-}" ]; then
+  "$BZR_BIN" skills install --agent standard --project "$WORK" >"$WORK/install.json"
+  installed="$WORK/.agents/skills/bzr-bulk-triage/SKILL.md"
+  cmp "$BULK" "$installed"
+  BULK=$installed
+fi
+
 # Files in $STUB steer the stub: ids, edit-<id> (edit after the next read), unreadable-<id>,
 # refuse-<id>, moved-<id> (left the product and milestone after the list), status-<id>. It records
 # dry runs in "previews", applied writes in "writes" (IDs) and "applied" (arguments), and writes
@@ -67,7 +74,8 @@ case "$command" in
   jq -n --argjson id "$id" --arg time "$(time_of "$id")" \
     --arg status "$(cat "$STUB/status-$id" 2>/dev/null || echo NEW)" \
     --arg product "$product" --arg milestone "$milestone" \
-    '{data: {id: $id, status: $status, assigned_to: "a", summary: "s", last_change_time: $time,
+    '{data: {id: $id, status: $status, assigned_to: "private-assignee",
+      summary: "private-summary", last_change_time: $time,
       product: $product, target_milestone: $milestone}}'
   edit "$id"
   ;;
@@ -254,6 +262,7 @@ bulk() {
   case $stage in
   read) if [ "$result" = 0 ]; then bulk_read=$(cat "$WORK/value"); fi ;;
   preview | close-preview) if [ "$result" = 0 ]; then bulk_preview=$(cat "$WORK/value"); fi ;;
+  all) ;;
   *) cat "$WORK/value" >>"$WORK/output" ;;
   esac
 }
@@ -275,6 +284,38 @@ SH
 done
 
 cat "$WORK/bulk-read.sh" "$WORK/bulk-preview.sh" "$WORK/bulk-write.sh" >"$WORK/bulk-all.sh"
+
+for mode in read all; do
+  scenario "$mode private read progress"
+  printf '1\n2\n' >"$STUB/ids"
+  echo IN_PROGRESS >"$STUB/status-1"
+  bulk "$mode"
+  expect success "$result" 0
+  expect 'read progress' "$(cat "$WORK/output")" $'Read #1\nRead #2'
+  read_dir=$(cat "$CWD/.bzr-bulk-read")
+  expect 'read directory' "$(find "$CWD/sweep" -type d -name 'read.*')" "$CWD/$read_dir"
+  expected=$read_dir
+  if [ "$mode" = all ]; then
+    preview=$(find "$CWD/$read_dir" -type d -name 'preview.*')
+    expected+=$'\n'"${preview#"$CWD/"}"
+    expect previews "$(cat "$STUB/previews")" 2
+    expect writes "$(writes)" '2 '
+  fi
+  expect handoff "$(cat "$WORK/value")" "$expected"
+  jq -e '.data | .id == 1 and .assigned_to == "private-assignee" and
+    .summary == "private-summary" and .status == "IN_PROGRESS" and
+    .last_change_time == "2026-12-25T00:00:01Z"' "$CWD/sweep/bug-1.json" >/dev/null
+  cmp "$CWD/sweep/bug-1.json" "$CWD/$read_dir/1.json"
+done
+
+scenario 'view ID differs from list ID'
+echo 2 >"$STUB/ids"
+touch "$STUB/no-stamp"
+bulk read
+expect 'read refused' "$((result != 0))" 1
+expect 'no handoff' "$(cat "$WORK/value")" ''
+expect 'no progress' "$(cat "$WORK/output")" ''
+
 blocks "$BULK" 'bash -euo pipefail read.sh' bulk-scripts
 for mode in all separate scripts; do
   for failure in none existing list view selector preview mktemp mv; do
