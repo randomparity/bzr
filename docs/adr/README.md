@@ -171,3 +171,6 @@ rejected.
 | [0300](0300-live-collision-rollback.md) | Isolate collision writes within the active replay | Accepted |
 | [0308](0308-canonical-read-evidence.md) | Check canonical release reads independently of the CLI | Accepted |
 | [0310](0310-live-gate.md) | Require one aggregate for live smoke | Accepted |
+| [0311](0311-current-proof-http-status.md) | Report server failures during current credential proof | Accepted |
+| [0312](0312-temporary-query-auth.md) | Keep query sign-in temporary after an inconclusive header probe | Accepted |
+| [0313](0313-attachment-download-ownership.md) | Check bug ownership before downloading attachments | Accepted |
