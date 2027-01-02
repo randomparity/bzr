@@ -117,6 +117,18 @@ class CanonicalTest(unittest.TestCase):
             self.assertNotIn("private", stream.getvalue())
             self.assertNotIn("secret", stream.getvalue())
 
+    def test_payment_failures(self):
+        boundary = "release-blocker-analysis-closed candidate reads"
+        for label in ("payments actor", "payments rows", "payments pagination"):
+            stderr = f"journal\npayments\n{label}\nprivate response\n".encode()
+            response = subprocess.CompletedProcess([], 1, b"private key", stderr)
+            with self.subTest(label=label), patch("subprocess.run", return_value=response):
+                with self.assertRaises(RuntimeError), live.stage(boundary):
+                    live.run("uv", "/private/path", "--private-argument", probe=True)
+                self.assertIn(f"FAILED {boundary}: {label}", self.output[1].getvalue().splitlines())
+        for stream in self.output:
+            self.assertNotIn("private", stream.getvalue())
+
     def test_failure_labels(self):
         for reason in ("wrong report", "wrong status", "wrong walk", "missing sign-off"):
             stderr = f"private\nintake\n{reason}\n".encode()

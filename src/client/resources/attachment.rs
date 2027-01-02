@@ -190,6 +190,7 @@ impl BugzillaClient {
     /// doesn't expose `xmlrpc.cgi`. The REST arm also omits `data` by
     /// design (`exclude_fields`). Both protocols request metadata only.
     /// ADR-0059 records the per-version visibility measurement.
+    #[cfg(any(test, feature = "test-helpers"))]
     pub async fn get_attachments(&self, bug_id: u64) -> Result<Vec<Attachment>> {
         let mut attachments = self
             .dispatch_xmlrpc_first(
@@ -204,10 +205,9 @@ impl BugzillaClient {
         Ok(attachments)
     }
 
-    /// [`Self::get_attachments`] for a caller that attributes the records to
-    /// `bug_id`: an answer without that bug is `NotFound`, and a record of
-    /// another bug is `DataIntegrity` (ADR 0256). Records keep an absent
-    /// `bug_id`.
+    /// List attachment metadata for `bug_id`. A missing bug entry is
+    /// `NotFound`, and a record belonging to another bug is `DataIntegrity`
+    /// (ADR 0256). Records keep an absent `bug_id`.
     pub(crate) async fn list_attachments(&self, bug_id: u64) -> Result<Vec<Attachment>> {
         let mut attachments = self
             .dispatch_xmlrpc_first(
@@ -236,6 +236,7 @@ impl BugzillaClient {
         Ok(attachments)
     }
 
+    #[cfg(any(test, feature = "test-helpers"))]
     async fn get_attachments_rest(&self, bug_id: u64) -> Result<Vec<Attachment>> {
         Self::extract_attachments(&self.get_attachments_value(bug_id).await?)
     }

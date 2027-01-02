@@ -26,6 +26,7 @@ const ATTACHMENT_LIST_FIELDS: &[&str] = &[
 ];
 
 impl XmlRpcClient {
+    #[cfg(any(test, feature = "test-helpers"))]
     pub async fn get_attachments(&self, bug_id: u64) -> Result<Vec<Attachment>> {
         Ok(self.find_attachments(bug_id).await?.unwrap_or_default())
     }

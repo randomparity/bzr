@@ -1,7 +1,12 @@
 import json
+import runpy
+import subprocess
+import sys
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from payments import check_actor, check_moves, check_pages, check_rows
+from payments import check_actor, check_moves, check_pages, check_rows, query
 
 
 class PaymentsTest(unittest.TestCase):
@@ -51,6 +56,73 @@ class PaymentsTest(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "pages"):
             check_pages('{"event":"done","fetched":37}', 5, 37)
+
+    def test_payment_failures(self):
+        rosa = '{"data":{"name":"rosa-marin@harborline.test","auth_mode":"api_key"}}'
+        rows = '{"meta":{"truncated":false},"data":[{"id":1}]}'
+        progress = (
+            '{"event":"page","n":1,"fetched":1}\n'
+            '{"event":"page","n":2,"fetched":1}\n'
+            '{"event":"done","fetched":1}'
+        )
+        for label, actor, result, pages in (
+            ("actor", rosa.replace("rosa-marin", "private"), rows, progress),
+            ("rows", rosa, rows.replace('"id":1', '"id":2'), progress),
+            ("rows", rosa, '{"private":true}', progress),
+            ("rows", rosa, "null", progress),
+            ("pagination", rosa, rows, progress.split("\n", 1)[1]),
+            ("pagination", rosa, rows, "{private"),
+        ):
+
+            def candidate(args, **_):
+                if "whoami" in args:
+                    return subprocess.CompletedProcess(args, 0, actor, "")
+                if "--output" in args:
+                    return subprocess.CompletedProcess(args, 0, result, pages)
+                return subprocess.CompletedProcess(args, 0, "", "")
+
+            with (
+                self.subTest(label=label),
+                patch("subprocess.run", side_effect=candidate),
+                self.assertRaisesRegex(RuntimeError, f"^payments {label}$"),
+            ):
+                query(Path("/private/bzr"), 1234, "private", [{1}, set()])
+
+    def test_standalone_keeps_query_context(self):
+        script = Path(__file__).with_name("payments.py")
+        rosa = '{"data":{"name":"rosa-marin@harborline.test","auth_mode":"api_key"}}'
+        empty = '{"meta":{"truncated":false},"data":[]}'
+        progress = '{"event":"page","n":1,"fetched":0}\n{"event":"done","fetched":0}'
+
+        def candidate(args, **_):
+            out = rosa if "whoami" in args else ""
+            if "--output" in args:
+                out = empty if args[-1] == "json" else ""
+                if ("run" in args) == saved and args[-1] == fmt:
+                    out = "private-response"
+            return subprocess.CompletedProcess(args, 0, out, progress)
+
+        for saved, fmt, name in ((False, "json", "direct"), (True, "ndjson", "saved")):
+            with (
+                self.subTest(name=name),
+                patch.object(sys, "argv", [str(script), "private", __file__, "1234"]),
+                patch("bzr_live.scenario.load_scenario"),
+                patch("bzr_live.scenario.JournalStore"),
+                patch("bzr_live.verify.canonical.resolve", return_value={}),
+                patch(
+                    "bzr_live.verify.canonical.PAYMENTS",
+                    {"release-blocker-analysis-closed": ([], [])},
+                ),
+                patch("bzr_live.provision.KeyStore") as keys,
+                patch("subprocess.run", side_effect=candidate),
+                self.assertRaises(SystemExit) as error,
+            ):
+                keys.return_value.actor_key.return_value = "private"
+                runpy.run_path(str(script), run_name="__main__")
+            self.assertEqual(
+                str(error.exception),
+                f"payments check failed: pay-m-4-0 {name} {fmt}: payments rows",
+            )
 
     def test_moves(self):
         before = set(range(37))
