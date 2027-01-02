@@ -95,7 +95,8 @@ inside the read directory. Publish its name only after every dry run
 succeeds. The read directory records just that current name. Each write
 block must match both names and consume the record before attempting any
 change. Verify preview membership and byte equality before moving each
-original. Remove the reference copy before sending. An extra or altered selection cannot supply a new write. Preserve
+original. Remove the reference copy before sending. An extra or altered
+selection cannot supply a new write. Preserve
 the same trusted rule, action and server through all three blocks. Stop on
 tool failures, including directory creation, selection and moves. Resolve
 uncertain attempts as before. Retry preparation from a fresh read and
