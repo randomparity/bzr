@@ -176,8 +176,8 @@ async fn probe_valid_login(
         return ServerFailure::from_response("valid_login", &resp)
             .map_or(ProbeOutcome::AuthRejected, ProbeOutcome::ServerFailure);
     }
-    let body_text =
-        match crate::http::read_body_within(resp, "valid_login probe", limit_bytes).await {
+    let bytes =
+        match crate::http::read_body_bytes_within(resp, "valid_login probe", limit_bytes).await {
             Ok(t) => t,
             Err(error @ crate::http::BodyReadError::TooLarge { .. }) => {
                 tracing::warn!(
@@ -194,6 +194,7 @@ async fn probe_valid_login(
                 return ProbeOutcome::NetworkError(e, None);
             }
         };
+    let body_text = String::from_utf8_lossy(&bytes);
     tracing::trace!(
         probe = "valid_login",
         %method,
@@ -211,15 +212,16 @@ async fn probe_valid_login(
         }
     };
     if parsed.result.is_valid() {
-        ProbeOutcome::Authenticated(method)
-    } else if parsed.result == ValidLoginResult::UnexpectedNumber
-        || !body_text.trim_start().starts_with('{')
-    {
-        ProbeOutcome::UnconfirmedRejection
-    } else {
-        tracing::debug!(%method, "valid_login returned false");
-        ProbeOutcome::AuthRejected
+        return ProbeOutcome::Authenticated(method);
     }
+    let std::borrow::Cow::Borrowed(text) = body_text else {
+        return ProbeOutcome::UnconfirmedRejection;
+    };
+    if parsed.result == ValidLoginResult::UnexpectedNumber || !text.trim_start().starts_with('{') {
+        return ProbeOutcome::UnconfirmedRejection;
+    }
+    tracing::debug!(%method, "valid_login returned false");
+    ProbeOutcome::AuthRejected
 }
 
 /// A verification leg's response, reduced to what the decision needs.

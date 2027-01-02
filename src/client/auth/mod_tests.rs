@@ -1399,3 +1399,38 @@ async fn temporary_query_auth_distinguishes_malformed_negatives_from_refusal() {
         assert_eq!(choice.probed, confirmed);
     }
 }
+
+#[tokio::test]
+async fn temporary_query_auth_after_lossy_negative_reply() {
+    for (endpoint, body) in [
+        ("whoami", b"{\"id\":0,\"name\":\"\xff\"}".as_slice()),
+        (
+            "valid_login",
+            b"{\"result\":false,\"name\":\"\xff\"}".as_slice(),
+        ),
+    ] {
+        let query = if endpoint == "whoami" {
+            whoami_only([MISSING, (200, r#"{"id":7}"#)])
+        } else {
+            valid_login_only([MISSING, (200, r#"{"result":true}"#)])
+        };
+        let server = query.serve().await;
+        Mock::given(path(format!("/rest/{endpoint}")))
+            .and(header(AUTH_HEADER_NAME, "test-key"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        let choice = detect_auth_method_inner(
+            &test_http_client(),
+            &server.uri(),
+            "test-key",
+            SIGN_IN_EMAIL,
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(choice.method, AuthMethod::QueryParam);
+        assert!(!choice.probed, "{endpoint}");
+    }
+}
