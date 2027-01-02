@@ -325,6 +325,50 @@ async fn credentialed_inaccessible_without_email_is_fatal() {
 }
 
 #[tokio::test]
+async fn current_proof_status_controls_adjacency_failure() {
+    for (status, delay, exit, kind, seconds) in [
+        (429, "65", 5, "http", Some(65)),
+        (503, "0", 5, "http", Some(0)),
+        (500, "7", 5, "http", None),
+        (599, "9", 5, "http", None),
+        (503, "Sun, 06 Nov 1994 08:49:37 GMT", 5, "http", None),
+        (401, "7", 9, "auth", None),
+        (404, "7", 9, "auth", None),
+    ] {
+        let server = MockServer::start().await;
+        mount_get(&server, "1", resource_error(102), 1).await;
+        Mock::given(method("GET"))
+            .and(path("/rest/valid_login"))
+            .and(wiremock::matchers::header(
+                crate::bugzilla_auth::AUTH_HEADER_NAME,
+                "test-key",
+            ))
+            .respond_with(
+                ResponseTemplate::new(status)
+                    .insert_header("Retry-After", delay)
+                    .set_body_string("private body"),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let reader = client(&server, Some("test-key"), Some("a@example.invalid"), 10);
+        let (io, result) = run(&reader, &action(&["1"])).await;
+        let error = result.unwrap_err();
+        assert_eq!(error.exit_code(), exit, "proof status {status}");
+        assert_eq!(error.error_type(), kind);
+        let detail = error.structured_detail();
+        assert_eq!(detail["status"], status);
+        assert_eq!(
+            detail.get("retry_after_secs").cloned(),
+            seconds.map(Into::into)
+        );
+        assert!(!error.to_string().contains("private body"));
+        assert!(io.out_str().is_empty());
+        assert_eq!(server.received_requests().await.unwrap().len(), 2);
+    }
+}
+
+#[tokio::test]
 async fn each_credentialed_inaccessible_result_gets_a_fresh_proof() {
     let server = MockServer::start().await;
     mount_get(&server, "first", resource_error(102), 1).await;

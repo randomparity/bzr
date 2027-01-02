@@ -1365,7 +1365,6 @@ async fn list_attachments_xmlrpc_reports_a_missing_or_wrong_bug() {
     }
 }
 
-/// `attachment download --bug` still reads through the unchecked call.
 #[tokio::test]
 async fn get_attachments_keeps_accepting_another_bugs_answer() {
     let mock = MockServer::start().await;

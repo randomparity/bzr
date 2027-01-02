@@ -373,12 +373,14 @@ unset _SA_PROXY_URL _SA_OK
 # ── Failed sign-in detection (issue #1494) ───────────────────────────
 # The subshell owns the proxy, so check here without the assert helpers: their
 # counters would be lost. Prints the reason of a failure.
-_sign_in_503_case() (
+_sign_in_case() (
   endpoint=$1 expected=$2
   shift 2
+  inject=(status 503)
+  if [[ $expected == temporary ]]; then inject=(); fi
   dir=$(mktemp -d "$FUNC_CONFIG_DIR/sign-in.XXXXXX") || exit 1
   python3 "$SCRIPT_DIR/retry-status-proxy.py" "$BZ_URL" GET "/rest/$endpoint" \
-    "$dir/port" "$dir/counts" status 503 >"$dir/log" 2>&1 &
+    "$dir/port" "$dir/counts" ${inject[@]+"${inject[@]}"} >"$dir/log" 2>&1 &
   pid=$!
   trap 'kill "$pid" 2>/dev/null || :; wait "$pid" 2>/dev/null || :' EXIT
   for _attempt in {1..50}; do
@@ -394,6 +396,24 @@ _sign_in_503_case() (
     --api-key "$API_KEY" "$@"
   cp "$dir/config.toml" "$dir/before.toml" || exit 1
   run_bzr --config "$dir/config.toml" --server failing server info
+  if [[ $expected == temporary ]]; then
+    # Default proxy mode injects a single 429 after the first successful GET.
+    if [[ $BZR_EXIT != 0 ]] || ! jq -e '. == [200, 200]' "$dir/counts" >/dev/null; then
+      echo "expected successful sign-in with two probes after a rate limit"
+      exit 1
+    fi
+    if grep -Eq '^auth_method(_source)? = ' "$dir/config.toml"; then
+      echo "temporary sign-in persisted an auth method or stamp"
+      exit 1
+    fi
+    run_bzr --config "$dir/config.toml" --server failing server info
+    if [[ $BZR_EXIT != 0 ]] ||
+      ! grep -q '^auth_method_source = "differential-probe"' "$dir/config.toml"; then
+      echo "next sign-in did not save a confirmed method"
+      exit 1
+    fi
+    exit 0
+  fi
   jq -e 'length == 2 and all(.[]; . == 503)' "$dir/counts" >/dev/null || {
     echo "unexpected probes: $(cat "$dir/counts")"
     exit 1
@@ -426,7 +446,7 @@ case "$BZ_VERSION" in
 bz53) _SD_ARGS=(whoami 5) ;;
 *) _SD_ARGS=(valid_login 5 --email "$ADMIN_EMAIL") ;;
 esac
-if _SD_FAIL=$(_sign_in_503_case "${_SD_ARGS[@]}"); then
+if _SD_FAIL=$(_sign_in_case "${_SD_ARGS[@]}"); then
   test_pass
 else
   test_fail "${_SD_FAIL:-the case could not run}"
@@ -435,7 +455,7 @@ fi
 test_begin "auth-detection-continues-after-failure" "rest/valid_login signs in when rest/whoami fails"
 case "$BZ_VERSION" in
 bz53)
-  if _SD_FAIL=$(_sign_in_503_case whoami 0 --email "$ADMIN_EMAIL"); then
+  if _SD_FAIL=$(_sign_in_case whoami 0 --email "$ADMIN_EMAIL"); then
     test_pass
   else
     test_fail "${_SD_FAIL:-the case could not run}"
@@ -443,8 +463,14 @@ bz53)
   ;;
 *) test_skip "rest/whoami does not exist on $BZ_VERSION" ;;
 esac
+test_begin "auth-detection-query-temporary" "recheck sign-in after one rate-limited header"
+if _SD_FAIL=$(_sign_in_case "${_SD_ARGS[0]}" temporary --email "$ADMIN_EMAIL"); then
+  test_pass
+else
+  test_fail "${_SD_FAIL:-the case could not run}"
+fi
 unset _SD_FAIL _SD_ARGS
-unset -f _sign_in_503_case
+unset -f _sign_in_case
 
 test_begin "auth-detection-bad-key" "a wrong API key is an authentication error with both methods"
 # Bugzilla 5.0 and 5.2 ignore the key header, so that probe is anonymous.

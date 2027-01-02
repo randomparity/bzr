@@ -44,7 +44,9 @@ pub(super) fn persist_detected_settings(
                         Some(AUTH_METHOD_SOURCE_DETECTED.to_owned()),
                     );
                     change.set(&mut cache.legacy_auth_method, None);
-                } else if cache.confirmed_auth() == ctx.initial_cached_auth {
+                } else if method == AuthMethod::Header
+                    && cache.confirmed_auth() == ctx.initial_cached_auth
+                {
                     change.set(&mut cache.auth_method, Some(method));
                     change.set(&mut cache.auth_method_source, None);
                 }
