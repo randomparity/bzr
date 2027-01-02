@@ -295,6 +295,75 @@ else
   [[ $FAIL_COUNT -gt 0 ]] || test_fail "nested bundled files were not installed"
 fi
 
+test_begin "skills-dry-run-guard" "installed dry-run recipe guards the decision"
+_sk_dry_run() (
+  local skill="$SKILLS_PROJECT/.agents/skills/bzr-dry-run-confirm/SKILL.md"
+  local id rc
+  cmp "$REPO_ROOT/content/skills/bzr-dry-run-confirm/SKILL.md" "$skill" || return 1
+  id=$(make_bug --marker needs-review --product FuncTestProd --component Backend \
+    --summary preview --description preview --op-sys All --platform All)
+  [[ $id =~ ^[1-9][0-9]*$ ]] || return 1
+  mkdir -m 700 "$FUNC_CONFIG_DIR/preview-$id" || return 1
+  cd "$FUNC_CONFIG_DIR/preview-$id" || return 1
+  cat >recipe <<'SH'
+bzr() {
+  [[ $1 == bug && $3 == "$fixture" ]] || return 9
+  case "$2" in
+    view)
+      echo view >>calls
+      case "$scenario" in
+        denied) return 3 ;;
+        missing) "$BZR_BIN" --no-input "$@" | jq 'del(.data.last_change_time)'; return ;;
+        skipped) "$BZR_BIN" --no-input "$@" | jq '.data.whiteboard = "held"'; return ;;
+      esac
+      "$BZR_BIN" --no-input "$@" || return 1
+      if [[ $scenario == stale ]]; then
+        # Cross a full second so Bugzilla can distinguish the two timestamps.
+        sleep 1.1
+        "$BZR_BIN" --no-input bug update "$3" --whiteboard changed >/dev/null || return 1
+      fi
+      ;;
+    update)
+      if [[ " $* " == *" --dry-run "* ]]; then
+        echo preview >>calls
+        case "$scenario" in
+          mismatch) "$BZR_BIN" --no-input "$@" | jq '.data.ids = []'; return ;;
+          payload) "$BZR_BIN" --no-input "$@" | jq '.data.changes.whiteboard = "other"'; return ;;
+        esac
+      else
+        echo write >>calls
+      fi
+      "$BZR_BIN" --no-input "$@"
+      ;;
+  esac
+}
+SH
+  awk '/^## The round-trip/ { section=1 }
+    section && /^```bash$/ { code=1; next }
+    code && /^```/ { exit }
+    code { print }' "$skill" | sed "s/^id=42$/id=$id/" >>recipe || return 1
+  rc=0
+  fixture="$id" scenario="$1" bash recipe >out 2>err || rc=$?
+  if [[ $rc != "$2" || ! -f calls || $(cat calls) != "$3" ]]; then
+    echo "dry-run case $1 failed (exit $rc, expected $2 or a different call sequence)" >&2
+    return 1
+  fi
+  "$BZR_BIN" --server public bug view "$id" --json |
+    jq -e --arg value "$4" '.data.whiteboard == $value'
+)
+if _sk_dry_run success 0 $'view\npreview\nwrite' reviewed &&
+  _sk_dry_run stale 14 $'view\npreview\nwrite' changed &&
+  _sk_dry_run mismatch 1 $'view\npreview' needs-review &&
+  _sk_dry_run payload 1 $'view\npreview' needs-review &&
+  _sk_dry_run denied 3 view needs-review &&
+  _sk_dry_run missing 4 view needs-review &&
+  _sk_dry_run skipped 4 view needs-review; then
+  test_pass
+else
+  test_fail "installed dry-run recipe violated the guarded update sequence"
+fi
+unset -f _sk_dry_run
+
 test_begin "skills-bulk-guarded-update" "installed bulk recipe clears a confirmed change once"
 _sk_bulk_update() (
   local skill="$SKILLS_PROJECT/.agents/skills/bzr-bulk-triage/SKILL.md"

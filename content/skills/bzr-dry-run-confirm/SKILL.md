@@ -22,17 +22,42 @@ dry-run is the preview; dropping `--dry-run` on the re-run is the commit.
 
 ## The round-trip
 
-```
-# 1. Preview — validates the request and prints what WOULD be sent
-bzr bug update 42 --status ASSIGNED --json --dry-run | tee /tmp/preview.json
+A preview shows the request. It cannot tell you whether the bug has changed.
+When your decision depends on current state, read first and use that same
+response's `last_change_time` to guard the write. The preview skips this check.
 
-# 2. Verify the payload is exactly what you intend (see below)
-jq -e '.data.action == "dry-run" and .data.ids == [42]
-      and .data.changes.status == "ASSIGNED"' /tmp/preview.json
+Suppose you're authorized to replace the whiteboard on bug 42 with `reviewed`
+only if it currently says exactly `needs-review`. Run this as a Bash script on
+one fixed server. Keep the responses and error output private.
 
-# 3. Commit — same command, minus --dry-run
-bzr bug update 42 --status ASSIGNED
+```bash
+set -euo pipefail
+id=42
+bug=$(bzr bug view "$id" --json)
+stamp=$(jq -er --argjson id "$id" '
+  .data | select(.id == $id and .whiteboard == "needs-review")
+  | .last_change_time | strings | select(length > 0)' <<<"$bug")
+
+update=(bug update "$id" --whiteboard reviewed --expect-unchanged-since "$stamp" --json)
+preview=$(bzr "${update[@]}" --dry-run)
+jq -e --argjson id "$id" '
+  .data | .resource == "bug" and .action == "dry-run"
+  and .ids == [$id] and .changes == {"whiteboard":"reviewed"}' <<<"$preview"
+
+bzr "${update[@]}"
 ```
+
+A failed read, an unexpected marker, a missing timestamp or a failed preview
+check stops the script before the write. **On exit 14**, the guard refused
+the update. Read the bug again and decide again. If the change still makes
+sense, verify a fresh preview before writing. Never retry the old decision
+with a timestamp copied from the error.
+
+Only `bug update`, `bug resolve`, `bug close`, `bug reopen` and `bug dup` take
+`--expect-unchanged-since`. Other mutations, including standalone comments,
+tags and attachments, cannot carry it. Even a guarded update can miss edits
+within the same second or between the client's check and the write.
+See `bzr-triage-bug` for single-bug decisions and `bzr-bulk-triage` for sweeps.
 
 Most previews use `DryRunResult`. With `--json` it arrives inside the
 versioned envelope as `{"schema_version":…,"data":{"resource":"bug",
@@ -85,27 +110,10 @@ verification step is not optional — that is the point of this skill.
 
 ## Comparing payloads
 
-Use these checks for `DryRunResult` previews. For undo use the row checks above.
-
-```
-# Assert the action marker and target IDs
-jq -e '.data.action == "dry-run"' /tmp/preview.json
-jq -e '.data.ids | index(42) != null' /tmp/preview.json
-
-# Diff the planned changes against your intended change set
-jq -n --slurpfile p /tmp/preview.json '
-  ($p[0].data.changes) as $got
-  | ({"status": "ASSIGNED"}) as $want
-  | [ $want | keys[] | select(($got[.] // "absent") != $want[.]) ]
-  | if length == 0 then "payload matches intent" else {mismatched: .} end'
-```
-
-Simpler, per-field assertions are usually enough for one-off updates:
-
-```
-jq -e '.data.changes | keys == ["status"]' /tmp/preview.json        # exactly one field touched
-jq -r '.data.changes.status' /tmp/preview.json                      # value sanity check
-```
+For a `DryRunResult`, check the resource, action and exact target list.
+Compare the entire `.data.changes` object against your intent as shown
+above. Checking individual fields alone can miss an unintended extra
+field. For undo use the row checks above.
 
 For `bug clone` the preview includes the copied field set — compare it against
 a fresh `bug view <source-id> --json` when you need to know which fields the
@@ -134,6 +142,7 @@ Errors print to stderr as structured JSON under `error` (with `--json`), or
 | 7 | `input` | `InputValidation` — request rejected before any API call; names `field`/`value` |
 | 5 | `http` | HTTP failure. The write may have taken effect. |
 | 4 | `api` | Bugzilla API error surfaced from the response body |
+| 14 | `collision` | Read and decide again. JSON update arrays report collisions via exit 11. |
 | 10 | `data_integrity` | `skills install` would refuse a target — read the report on stdout |
 
 For a single bug update error, inspect `error.updates` when present.
@@ -178,8 +187,8 @@ explicit `--yes`, regardless of TTY; omission exits 7 before writes. Supported
 dry runs need no confirmation. Without this policy, confirmation prompts require
 a TTY and non-TTY runs retain their ordinary bypass. Two rules still matter:
 
-- **≤ 10 bugs:** no prompt exists even interactively — the dry-run round-trip
-  above is the entire safety net. Use it.
+- **≤ 10 bugs:** there is no batch prompt. Verify the preview and guard
+  state-dependent updates even for one bug.
 - **> 10 bugs** in one `bug update`/`undo`/`resolve`/`close`/`reopen` or
   `attachment upload` invocation:
   interactive sessions prompt ("About to modify N bugs"); `-y`/`--yes`
