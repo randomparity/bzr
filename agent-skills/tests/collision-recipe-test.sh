@@ -26,6 +26,7 @@ cat >"$WORK/bin/bzr" <<'SH'
 #!/bin/sh
 set -eu
 [ "$1" != --json ] || shift
+if [ -f "$STUB/calls" ]; then echo request >>"$STUB/calls"; fi
 command="$1 ${2-}"
 id=${3-}
 args="$*"
@@ -263,7 +264,9 @@ for tool in mktemp mv jq; do
   cat >"$WORK/bin/$tool" <<SH
 #!/bin/sh
 case "\$*" in
-*select*Foo*) [ ! -f "\$STUB/fail-selector" ] || exit 1 ;;
+*select*Foo*)
+  if [ -f "\$STUB/calls" ]; then echo select >>"\$STUB/calls"; fi
+  [ ! -f "\$STUB/fail-selector" ] || exit 1 ;;
 *sweep/check-*) [ ! -f "\$STUB/fail-$tool" ] || exit 1 ;;
 esac
 exec "$real" "\$@"
@@ -320,6 +323,59 @@ for mode in all separate scripts; do
     fi
   done
 done
+
+# Insert a change between installed stages. Count only calls made after it.
+cat >"$WORK/change.sh" <<'SH'
+input=sweep/bug-$row.json
+case "$damage" in
+unchanged) ;;
+truncated) : >"$input" ;;
+other-id) bzr bug view 9 --json >"$input" ;;
+closed) echo CLOSED >"$STUB/status-$row"; bzr bug view "$row" --json >"$input" ;;
+missing) mv "$input" sweep/saved ;;
+extra) bzr bug view 9 --json >sweep/bug-9.json ;;
+link) mv "$input" sweep/saved; ln -s saved "$input" ;;
+esac
+: >"$STUB/calls"
+SH
+
+check_stage() {
+  local mode=$1 stage=$2
+  local script="$WORK/bulk-changed.sh"
+  scenario "$mode $stage with $damage at row $row"
+  if [ "$row" = 1 ]; then echo 1; else printf '1\n2\n'; fi >"$STUB/ids"
+  if [ "$mode" = combined ]; then
+    cat "$WORK/bulk-read.sh" >"$script"
+    if [ "$stage" = write ]; then cat "$WORK/bulk-preview.sh" >>"$script"; fi
+  else
+    bulk read
+    if [ "$stage" = write ]; then bulk preview; fi
+    : >"$script"
+  fi
+  cat "$WORK/change.sh" "$WORK/bulk-$stage.sh" >>"$script"
+  bulk changed
+  expect 'reached changed stage' "$(test -f "$STUB/calls" && echo yes)" yes
+  if [ "$damage" = unchanged ]; then
+    expect 'unchanged succeeds' "$result" 0
+    expect 'selected' "$(grep -c '^select$' "$STUB/calls")" "$row"
+    expect 'requests' "$(grep -c '^request$' "$STUB/calls")" "$row"
+  else
+    expect 'stage rejected' "$((result != 0))" 1
+    expect 'no selection or request' "$(cat "$STUB/calls")" ''
+    expect 'no write' "$(writes)" ''
+  fi
+}
+
+export row damage
+for row in 1 2; do
+  for damage in unchanged truncated other-id closed missing extra link; do
+    for stage in preview write; do
+      check_stage combined "$stage"
+      check_stage separate "$stage"
+    done
+  done
+done
+unset row damage
 
 scenario 'old stage results after a failed restart'
 echo 1 >"$STUB/ids"
@@ -435,7 +491,11 @@ for reply in confirmed details unknown error refused conflict warning wrong oute
     expect "private directory" "$(find "$CWD/sweep" -type d -name "check-1.*" -perm 700)" "$attempt"
     case "$reply" in
     error | refused | conflict)
-      expect 'error retained' "$(jq -r '.error.message' "$attempt/err")" bulk-private-marker
+      expect 'error retained' "$(jq -r '.error.message == "bulk-private-marker"' "$attempt/err")" true
+      if [ "$reply" = conflict ]; then
+        expect 'both streams retained' "$(jq -r '.data.updates[0] |
+          .id == 1 and .outcome == "confirmed"' "$attempt/out")" true
+      fi
       ;;
     unknown) expect 'unknown retained' \
       "$(jq -r '.data.updates[0].outcome' "$attempt/out")" unknown ;;

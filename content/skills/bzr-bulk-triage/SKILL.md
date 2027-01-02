@@ -105,6 +105,11 @@ To narrow the list, add an ID check inside the filter. Keep the rule, action
 and saved views unchanged between preview and write. Check the payloads.
 Stop if any preview fails or looks wrong.
 
+Before either loop selects a bug, it checks every remaining view against
+the private read copies, including views the filter would skip. A missing,
+extra or changed file stops that stage. Run one block at a time and leave
+the sweep and its private copies untouched while working.
+
 ```
 set -euo pipefail
 bulk_preview=
@@ -114,10 +119,25 @@ bulk_preview=$(
   [ "$active" = "${bulk_read:?run the read block first}" ] || exit 1
   rm -f "$bulk_read/ready" || exit 1
   next=$(mktemp -d "$bulk_read/preview.XXXXXXXX") || exit 1
-  find sweep -type f -name "bug-*.json" | sort | while IFS= read -r snapshot; do
+  [ -d "$bulk_read" ] && [ ! -L "$bulk_read" ] || exit 1
+  find sweep "$bulk_read" -maxdepth 1 -name "*.json" -print0 |
+    while IFS= read -r -d "" item; do
+      [ -f "$item" ] && [ ! -L "$item" ] || exit 1
+      case "$item" in
+      (sweep/bug-*.json) [ -f "$bulk_read/${item#sweep/bug-}" ] || exit 1 ;;
+      ("$bulk_read"/*.json)
+        view="sweep/bug-${item##*/}"
+        [ -f "$view" ] && cmp -s "$item" "$view" || exit 1
+        ;;
+      (*) exit 1 ;;
+      esac
+    done || {
+      echo "Sweep changed or unreadable. Start a fresh read." >&2
+      exit 1
+    }
+  find sweep -maxdepth 1 -type f -name "bug-*.json" | sort | while IFS= read -r snapshot; do
     id=$(jq -r '.data | select(.product == "Foo" and .status == "NEW") | .id' "$snapshot") || exit 1
     [ "$snapshot" = "sweep/bug-$id.json" ] || continue
-    cmp "$snapshot" "$bulk_read/$id.json" || exit 1
     bzr bug update "$id" --status ASSIGNED --dry-run || exit 1
     mkdir "$next/$id" || exit 1
   done >&2 || exit 1
@@ -141,11 +161,26 @@ the timestamp from that view as the collision guard.
   rm "$bulk_read/ready" || exit 1
   [ "$current" = "${bulk_preview:?run the preview block first}" ] || exit 1
   [ -d "$bulk_preview" ] || exit 1
-  find sweep -type f -name "bug-*.json" | sort | while IFS= read -r snapshot; do
+  [ -d "$bulk_read" ] && [ ! -L "$bulk_read" ] || exit 1
+  find sweep "$bulk_read" -maxdepth 1 -name "*.json" -print0 |
+    while IFS= read -r -d "" item; do
+      [ -f "$item" ] && [ ! -L "$item" ] || exit 1
+      case "$item" in
+      (sweep/bug-*.json) [ -f "$bulk_read/${item#sweep/bug-}" ] || exit 1 ;;
+      ("$bulk_read"/*.json)
+        view="sweep/bug-${item##*/}"
+        [ -f "$view" ] && cmp -s "$item" "$view" || exit 1
+        ;;
+      (*) exit 1 ;;
+      esac
+    done || {
+      echo "Sweep changed or unreadable. Start a fresh read." >&2
+      exit 1
+    }
+  find sweep -maxdepth 1 -type f -name "bug-*.json" | sort | while IFS= read -r snapshot; do
     id=$(jq -r '.data | select(.product == "Foo" and .status == "NEW") | .id' "$snapshot") || exit 1
     [ "$snapshot" = "sweep/bug-$id.json" ] || continue
     [ -d "$bulk_preview/$id" ] || exit 1
-    cmp "$snapshot" "$bulk_read/$id.json" || exit 1
     attempt=$(mktemp -d "sweep/check-$id.XXXXXXXX") || exit 1
     mv "$snapshot" "$attempt/decision.json" || exit 1
     rm "$bulk_read/$id.json" || exit 1
