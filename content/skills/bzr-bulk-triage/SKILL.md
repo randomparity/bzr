@@ -49,60 +49,173 @@ contract.
 
 ## 2. Read before write, per row
 
-Inside the loop, save the full current state of each bug. That one response is the basis for
-both the decision and the write:
+Use Bash with `set -euo pipefail` in a private working directory. Run this
+block and the two in section 3 in order, with the same operator and server.
+Start each sweep in a new directory dedicated to this recipe. Reserve
+`.bzr-bulk-read` there for the active read. Restarting invalidates that
+marker even if setup then fails. Keep the files private until you resolve
+all attempts. Never commit them.
 
 ```
-# A new directory for each sweep, which only you can read
-mkdir -m 700 sweep &&
-bzr bug list --product Foo --status NEW --paginate --output ndjson \
-  | while IFS= read -r line; do
-      id=$(printf '%s' "$line" | jq -r '.id')
-      if bzr bug view "$id" --json > "sweep/bug-$id.json"; then
-        jq -r '.data | "#\(.id) [\(.status)] \(.assigned_to) — \(.summary)"' "sweep/bug-$id.json"
-      else
-        echo "unread $id"
-      fi
-    done
+set -euo pipefail
+bulk_read="" bulk_preview=""
+bulk_read=$(
+  set -euo pipefail
+  rm -f .bzr-bulk-read || exit 1
+  mkdir -m 700 sweep || exit 1
+  views=$(mktemp -d sweep/read.XXXXXXXX) || exit 1
+  bzr bug list --product Foo --status NEW --paginate --output ndjson |
+    while IFS= read -r line; do
+      id=$(printf '%s' "$line" | jq -er '.id | numbers') || exit 1
+      snapshot="sweep/bug-$id.json"
+      bzr bug view "$id" --json >"$snapshot" || exit 1
+
+      jq -er --argjson id "$id" '.data | select(.id == $id) |
+        "#\(.id) [\(.status)] \(.assigned_to) — \(.summary)"' "$snapshot" || exit 1
+      cp "$snapshot" "$views/$id.json" || exit 1
+    done >&2 || exit 1
+  printf '%s\n' "$views" >.bzr-bulk-read || exit 1
+  printf '%s\n' "$views"
+)
+printf '%s\n' "$bulk_read"
 ```
 
-If `mkdir` fails, `sweep` belongs to an earlier or another run. Do not go on with it and do not
-delete it: use a new name in every command here and in section 3, which writes to every bug it
-selects from that directory. Remove only the directory you made, after your last write.
-The saved responses can hold restricted bug data: never commit them.
+The read and preview blocks each print a private directory name on stdout
+only on success. Summaries and previews go to stderr. For separate shells,
+save the blocks as `read.sh`, `preview.sh` and `write.sh` in order. Use these
+commands in a single Bash session, stopping on any error.
 
-Use the saved `bug view` response for the decision, not the streamed ndjson row: the row is a
-list-view snapshot and may omit fields. `bzr bug history <id>` and `bzr comment list <id>` add
-who-changed-what context when a bug needs judgement; run them after this loop, not before it.
+```
+set -euo pipefail
+bulk_read="" bulk_preview=""
+bulk_read=$(bash -euo pipefail read.sh)
+bulk_preview=$(bulk_read="$bulk_read" bash -euo pipefail preview.sh)
+bulk_read="$bulk_read" bulk_preview="$bulk_preview" bash -euo pipefail write.sh
+```
+
+Never recover these names by searching the directory or reusing old
+values. Use the saved view to decide what to change. The streamed row can
+omit fields. Use `bzr bug history <id>` and `bzr comment list <id>` for context.
 
 ## 3. Preview, verify, then write (`--dry-run` → real write)
 
-The `select(...)` filter is the decision. Replace it with your own rule, or list the bugs you
-chose (`for id in 101 102; do`), and use the same line in both loops. A rule must repeat each
-condition of the query, because a bug can stop matching after it was listed. Preview first; `--dry-run`
-validates and prints each payload (`"action":"dry-run"`) without writing:
+Replace the `select(...)` rule in both loops with the same decision. Repeat
+the query conditions because a bug can stop matching after it was listed.
+To narrow the list, add an ID check inside the filter. Keep the rule, action
+and saved views unchanged between preview and write. Check the payloads.
+Stop if any preview fails or looks wrong.
+
+Before either loop selects a bug, it checks every remaining view against
+the private read copies, including views the filter would skip. A missing,
+extra or changed file stops that stage. A case-only rename also counts,
+even when the filesystem resolves both names. Run one block at a time
+and leave the sweep and its private copies untouched while working.
 
 ```
-for id in $(jq -r '.data | select(.product == "Foo" and .status == "NEW") | .id' sweep/bug-*.json); do
-  bzr bug update "$id" --status ASSIGNED --dry-run
-done
+set -euo pipefail
+bulk_preview=
+bulk_preview=$(
+  set -euo pipefail
+  active=$(cat .bzr-bulk-read) || exit 1
+  [ "$active" = "${bulk_read:?run the read block first}" ] || exit 1
+  rm -f "$bulk_read/ready" || exit 1
+  next=$(mktemp -d "$bulk_read/preview.XXXXXXXX") || exit 1
+  [ -d "$bulk_read" ] && [ ! -L "$bulk_read" ] || exit 1
+  find sweep "$bulk_read" -maxdepth 1 -iname "*.json" -print0 |
+    while IFS= read -r -d "" item; do
+      [ -f "$item" ] && [ ! -L "$item" ] || exit 1
+      [ "${item%.json}.json" = "$item" ] || exit 1
+      case "$item" in
+      (sweep/bug-*.json) [ -f "$bulk_read/${item#sweep/bug-}" ] || exit 1 ;;
+      ("$bulk_read"/*.json)
+        view="sweep/bug-${item##*/}"
+        [ -f "$view" ] && cmp -s "$item" "$view" || exit 1
+        ;;
+      (*) exit 1 ;;
+      esac
+    done || {
+      echo "Sweep changed or unreadable. Start a fresh read." >&2
+      exit 1
+    }
+  find sweep -maxdepth 1 -type f -name "bug-*.json" | sort | while IFS= read -r snapshot; do
+    id=$(jq -r '.data | select(.product == "Foo" and .status == "NEW") | .id' "$snapshot") || exit 1
+    [ "$snapshot" = "sweep/bug-$id.json" ] || continue
+    bzr bug update "$id" --status ASSIGNED --dry-run || exit 1
+    mkdir "$next/$id" || exit 1
+  done >&2 || exit 1
+  printf '%s\n' "$next" >"$bulk_read/ready" || exit 1
+  printf '%s\n' "$next"
+)
+printf '%s\n' "$bulk_preview"
 ```
 
-Then write. The guard takes `last_change_time` from the response you decided from, so a bug that
-someone changed since then is reported (exit 14) instead of overwritten, and the loop goes on:
+Consume the successful preview once. For each selected ID check that the
+view still matches the original, then move it out of both loops' input
+**before** sending the update. Keep both streams with the decision and pass
+the timestamp from that view as the collision guard.
 
 ```
-for id in $(jq -r '.data | select(.product == "Foo" and .status == "NEW") | .id' sweep/bug-*.json); do
-  rc=0
-  bzr bug update "$id" --status ASSIGNED \
-    --expect-unchanged-since "$(jq -r '.data.last_change_time' "sweep/bug-$id.json")" || rc=$?
-  case $rc in
-    0)  rm "sweep/bug-$id.json" ;;
-    14) rm "sweep/bug-$id.json"; echo "recheck $id" ;;
-    *)  echo "failed $id (exit $rc)" ;;
-  esac
-done
+(
+  set -euo pipefail
+  active=$(cat .bzr-bulk-read) || exit 1
+  [ "$active" = "${bulk_read:?run the read block first}" ] || exit 1
+  current=$(cat "$bulk_read/ready") || exit 1
+  rm "$bulk_read/ready" || exit 1
+  [ "$current" = "${bulk_preview:?run the preview block first}" ] || exit 1
+  [ -d "$bulk_preview" ] || exit 1
+  [ -d "$bulk_read" ] && [ ! -L "$bulk_read" ] || exit 1
+  find sweep "$bulk_read" -maxdepth 1 -iname "*.json" -print0 |
+    while IFS= read -r -d "" item; do
+      [ -f "$item" ] && [ ! -L "$item" ] || exit 1
+      [ "${item%.json}.json" = "$item" ] || exit 1
+      case "$item" in
+      (sweep/bug-*.json) [ -f "$bulk_read/${item#sweep/bug-}" ] || exit 1 ;;
+      ("$bulk_read"/*.json)
+        view="sweep/bug-${item##*/}"
+        [ -f "$view" ] && cmp -s "$item" "$view" || exit 1
+        ;;
+      (*) exit 1 ;;
+      esac
+    done || {
+      echo "Sweep changed or unreadable. Start a fresh read." >&2
+      exit 1
+    }
+  find sweep -maxdepth 1 -type f -name "bug-*.json" | sort | while IFS= read -r snapshot; do
+    id=$(jq -r '.data | select(.product == "Foo" and .status == "NEW") | .id' "$snapshot") || exit 1
+    [ "$snapshot" = "sweep/bug-$id.json" ] || continue
+    [ -d "$bulk_preview/$id" ] || exit 1
+    attempt=$(mktemp -d "sweep/check-$id.XXXXXXXX") || exit 1
+    mv "$snapshot" "$attempt/decision.json" || exit 1
+    rm "$bulk_read/$id.json" || exit 1
+    stamp=$(jq -er '.data.last_change_time | strings | select(length > 0)' \
+      "$attempt/decision.json") || exit 1
+    rc=0
+    bzr bug update "$id" --status ASSIGNED --expect-unchanged-since "$stamp" \
+      --json >"$attempt/out" 2>"$attempt/err" || rc=$?
+
+    if [ "$rc" = 0 ] && [ ! -s "$attempt/err" ] &&
+      jq -es --argjson id "$id" '
+        length == 1 and (.[0] | has("error") | not) and
+        (.[0].data | .id == $id and (.updates | type == "array" and length == 1)
+         and (.updates[0] | .id == $id and .outcome == "confirmed" and has("receipt")))
+      ' "$attempt/out" >/dev/null 2>&1; then
+      rm "$attempt/decision.json" "$attempt/out" "$attempt/err" || exit 1
+      rmdir "$attempt" || exit 1
+    elif [ "$rc" = 14 ]; then
+      echo "recheck $id"
+    else
+      echo "inspect $id (exit $rc)"
+    fi
+  done
+)
 ```
+
+Inspect remaining `sweep/check-*` directories, including after an interruption.
+Even exit zero can mean `unknown`. A warning alone on stderr also leaves the files
+for review. Read `out` as stdout and `err` as stderr. Separate diagnostics from
+JSON when inspecting an error. A missing or incomplete result can hide a write.
+Check the live bug and its history before deciding again. Never put an attempted
+decision back in the input set or execute text from a response.
 
 On exit 14 read the collision report on stderr. With `--json`, inspect
 `error.evidence` there (exit 14) or each collision
@@ -125,9 +238,8 @@ a new path in a private directory. Dry runs create no file. Check the
 first line for version 1, the expected server URL and target IDs in order.
 Each following line records one update before tagging. Use only complete
 lines matching that order. A truncated or missing line can conceal a write.
-On exit 6 or a missing record, move the affected bug's saved response
-out of the sweep before rerunning either loop. Check stdout and live
-history, then decide from a fresh read. Never execute text from the file.
+On exit 6 or a missing record, inspect the private attempt and live history.
+Never execute text from the file.
 
 To correct a trusted complete receipt, preview `bzr bug undo saved.jsonl --dry-run --json`
 on the same server. Check all `data.rows[]` for candidate fields and skipped names.
@@ -135,11 +247,11 @@ A stale bug blocks the entire file. Get approval before applying the inverse.
 History, comments and sent mail remain, and new mail is possible. On exit 11
 inspect every row and live history. Earlier writes can stand. Never replay.
 
-For each `recheck` or `unread` bug, save a new response
-(`bzr bug view 101 --json > sweep/bug-101.json`) and decide again. If the bug no longer needs
-the change, remove that file. Then run both loops again for what is left. Never use the
-`last_change_time` from the error: that would write the old decision over the other person's
-edit. `bzr-triage-bug` says what the guard does not see.
+After a collision, unread bug or preparation failure, inspect the private
+files and live state. For a new action, start section 2 in a fresh working
+directory, narrow the query to the intended IDs and decide again. Never
+substitute the timestamp from a collision report to force the old decision
+through. See `bzr-triage-bug` for the guard's limits.
 
 If a status transition is rejected, `bzr field list status --json` lists the
 allowed `can_change_to` targets from the current state.
