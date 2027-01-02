@@ -1,7 +1,8 @@
 //! Shared test utilities used by both unit tests (`src/`) and integration tests (`tests/`).
 //!
 //! Tests select a throwaway config by explicit path, not by environment
-//! (ADR-0002): [`setup_isolated_env`] and [`setup_empty_isolated_env`] return a
+//! (ADR-0002): [`setup_isolated_env`](crate::test_helpers::setup_isolated_env) and
+//! [`setup_empty_isolated_env`](crate::test_helpers::setup_empty_isolated_env) return a
 //! path to hand to `CommandContext::with_config_path_override` or `--config`.
 //! No helper here mutates `XDG_CONFIG_HOME`. A test still needs `ENV_LOCK` only
 //! when it mutates a process-global variable in its own body — see the retained
