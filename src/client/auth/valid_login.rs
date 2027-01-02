@@ -16,13 +16,16 @@ struct ValidLoginResponse {
 
 /// Bugzilla returns `{"result": true}` (bool) or `{"result": 1}` (integer)
 /// depending on version. Accept both.
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 #[serde(try_from = "serde_json::Value")]
-struct ValidLoginResult(bool);
+enum ValidLoginResult {
+    Answer(bool),
+    UnexpectedNumber,
+}
 
 impl ValidLoginResult {
     fn is_valid(&self) -> bool {
-        self.0
+        *self == Self::Answer(true)
     }
 }
 
@@ -31,8 +34,12 @@ impl TryFrom<serde_json::Value> for ValidLoginResult {
 
     fn try_from(v: serde_json::Value) -> std::result::Result<Self, Self::Error> {
         match v {
-            serde_json::Value::Bool(b) => Ok(Self(b)),
-            serde_json::Value::Number(n) => Ok(Self(n.as_u64() == Some(1))),
+            serde_json::Value::Bool(b) => Ok(Self::Answer(b)),
+            serde_json::Value::Number(n) => Ok(match n.as_u64() {
+                Some(1) => Self::Answer(true),
+                Some(0) => Self::Answer(false),
+                Some(_) | None => Self::UnexpectedNumber,
+            }),
             other => Err(format!("expected bool or integer, got {other}")),
         }
     }
@@ -66,7 +73,7 @@ pub(super) async fn detect_valid_login_auth(
         }
         let outcome = probe_valid_login(req, *method, crate::http::MAX_RESPONSE_BODY_BYTES).await;
         failures.valid_login_missing |= matches!(outcome, ProbeOutcome::NotFound);
-        if let Some(method) = failures.record(outcome)? {
+        if let Some(method) = failures.record(*method, outcome)? {
             return Ok(Some(method));
         }
     }
@@ -205,6 +212,10 @@ async fn probe_valid_login(
     };
     if parsed.result.is_valid() {
         ProbeOutcome::Authenticated(method)
+    } else if parsed.result == ValidLoginResult::UnexpectedNumber
+        || !body_text.trim_start().starts_with('{')
+    {
+        ProbeOutcome::UnconfirmedRejection
     } else {
         tracing::debug!(%method, "valid_login returned false");
         ProbeOutcome::AuthRejected

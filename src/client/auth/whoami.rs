@@ -39,7 +39,7 @@ pub(super) async fn detect_whoami_auth(
         };
         let outcome = probe_whoami(request, method, limit_bytes).await;
         failures.whoami_missing = matches!(outcome, ProbeOutcome::NotFound);
-        if let Some(method) = failures.record(outcome)? {
+        if let Some(method) = failures.record(method, outcome)? {
             return Ok(Some(method));
         }
         if failures.whoami_missing {
@@ -92,6 +92,10 @@ async fn probe_whoami(
         match serde_json::from_str::<WhoamiProbeResponse>(&body) {
             Ok(parsed) if parsed.id > 0 => {
                 return ProbeOutcome::Authenticated(method);
+            }
+            // Serde also accepts positional arrays. Only an object establishes refusal.
+            Ok(_) if !body.trim_start().starts_with('{') => {
+                return ProbeOutcome::UnconfirmedRejection;
             }
             Ok(_) => {
                 // id==0 means unauthenticated/anonymous — treat as auth rejection.
