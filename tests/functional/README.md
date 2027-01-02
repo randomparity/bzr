@@ -471,7 +471,7 @@ A slow loopback lookup can delay startup past the 30-second deadline. Check
 which `python3` the harness finds on `PATH` and run a five-second lookup probe.
 
 ```bash
-python3 - <<'PY'
+env python3 - <<'PY'
 import subprocess
 import sys
 
