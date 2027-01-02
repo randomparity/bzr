@@ -333,6 +333,16 @@ truncated) : >"$input" ;;
 other-id) bzr bug view 9 --json >"$input" ;;
 closed) echo CLOSED >"$STUB/status-$row"; bzr bug view "$row" --json >"$input" ;;
 missing) mv "$input" sweep/saved ;;
+renamed)
+  mv "$input" sweep/saved
+  mv sweep/saved "sweep/bug-$row.JSON"
+  ;;
+alias)
+  alias_name="sweep/bug-$row.JSON"
+  # On a case-insensitive volume this name already denotes the original file.
+  [ ! -e "$alias_name" ] || alias_name=sweep/bug-9.JSON
+  cp "$input" "$alias_name"
+  ;;
 extra) bzr bug view 9 --json >sweep/bug-9.json ;;
 link) mv "$input" sweep/saved; ln -s saved "$input" ;;
 esac
@@ -368,7 +378,7 @@ check_stage() {
 
 export row damage
 for row in 1 2; do
-  for damage in unchanged truncated other-id closed missing extra link; do
+  for damage in unchanged truncated other-id closed missing extra link renamed alias; do
     for stage in preview write; do
       check_stage combined "$stage"
       check_stage separate "$stage"

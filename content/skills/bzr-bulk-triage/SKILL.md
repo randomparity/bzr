@@ -107,8 +107,9 @@ Stop if any preview fails or looks wrong.
 
 Before either loop selects a bug, it checks every remaining view against
 the private read copies, including views the filter would skip. A missing,
-extra or changed file stops that stage. Run one block at a time and leave
-the sweep and its private copies untouched while working.
+extra or changed file stops that stage. A case-only rename also counts,
+even when the filesystem resolves both names. Run one block at a time
+and leave the sweep and its private copies untouched while working.
 
 ```
 set -euo pipefail
@@ -120,9 +121,10 @@ bulk_preview=$(
   rm -f "$bulk_read/ready" || exit 1
   next=$(mktemp -d "$bulk_read/preview.XXXXXXXX") || exit 1
   [ -d "$bulk_read" ] && [ ! -L "$bulk_read" ] || exit 1
-  find sweep "$bulk_read" -maxdepth 1 -name "*.json" -print0 |
+  find sweep "$bulk_read" -maxdepth 1 -iname "*.json" -print0 |
     while IFS= read -r -d "" item; do
       [ -f "$item" ] && [ ! -L "$item" ] || exit 1
+      [ "${item%.json}.json" = "$item" ] || exit 1
       case "$item" in
       (sweep/bug-*.json) [ -f "$bulk_read/${item#sweep/bug-}" ] || exit 1 ;;
       ("$bulk_read"/*.json)
@@ -162,9 +164,10 @@ the timestamp from that view as the collision guard.
   [ "$current" = "${bulk_preview:?run the preview block first}" ] || exit 1
   [ -d "$bulk_preview" ] || exit 1
   [ -d "$bulk_read" ] && [ ! -L "$bulk_read" ] || exit 1
-  find sweep "$bulk_read" -maxdepth 1 -name "*.json" -print0 |
+  find sweep "$bulk_read" -maxdepth 1 -iname "*.json" -print0 |
     while IFS= read -r -d "" item; do
       [ -f "$item" ] && [ ! -L "$item" ] || exit 1
+      [ "${item%.json}.json" = "$item" ] || exit 1
       case "$item" in
       (sweep/bug-*.json) [ -f "$bulk_read/${item#sweep/bug-}" ] || exit 1 ;;
       ("$bulk_read"/*.json)
