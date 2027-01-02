@@ -89,15 +89,19 @@ with a nonzero exit. Inspect incomplete sweeps privately.
 
 On success the read returns the name of a unique private directory that
 contains a reference copy of each saved view. Preview and write both
-compare each candidate with that copy. Additions or changes after the read
-fail this check. The preview records selected IDs in a new private directory
+validate all remaining views before applying any filter or contacting the
+server. Check membership in both directions and compare bytes by filename.
+A missing, extra, changed or truncated file must fail the entire stage even
+when it would have been filtered out or processed last. Keep the original
+copies private and unchanged, except to retire attempted pairs. Leave the
+workspace untouched during each stage. Unchanged nonmatches are valid. The preview records selected IDs in a new private directory
 inside the read directory. Publish its name only after every dry run
 succeeds. The read directory records just that current name. Each write
 block must match both names and consume the record before attempting any
 change. Verify preview membership and byte equality before moving each
 original. Remove the reference copy before sending. An extra or altered
-selection cannot supply a new write. Preserve
-the same trusted rule, action and server through all three blocks. Stop on
+selection cannot supply a new write. Keep the same trusted rule, action
+and server through all three blocks. Stop on
 tool failures, including directory creation, selection and moves. Resolve
 uncertain attempts as before. Retry preparation from a fresh read and
 decision. One operator owns these paths and passes only current results.
@@ -109,3 +113,10 @@ missing or mismatched results, changed input, failed temporary directory
 creation and failed moves, require nonzero failure and no affected write.
 B8 requires the same scripts to succeed on fresh input, preserve both
 streams where needed and issue no extra update after interruption or reuse.
+
+B9 runs each stage with unchanged input and with a later input truncated,
+replaced by a different ID, changed to a nonmatching status, removed or
+added. Check the installed blocks together and in fresh shells. In every
+mismatch case the affected stage must fail before its first selection or
+request. Emit no file contents on comparison failure. A previously
+successful preview cannot authorize a write after failed validation.
