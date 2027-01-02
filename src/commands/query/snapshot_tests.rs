@@ -676,6 +676,31 @@ fn fault(code: u16) -> ResponseTemplate {
 }
 
 #[tokio::test]
+async fn current_proof_status_keeps_comparison_successful() {
+    let (mock, _tmp, cfg) = setup_isolated_env().await;
+    update_config_at(&cfg, |c| {
+        c.servers.get_mut("test").unwrap().email = Some("a@example.invalid".into());
+        Ok(())
+    })
+    .unwrap();
+    page(&mock, "0", json!({"bugs":[]})).await;
+    state(&mock, 1, fault(102)).await;
+    Mock::given(path("/rest/valid_login"))
+        .respond_with(ResponseTemplate::new(503))
+        .expect(1)
+        .mount(&mock)
+        .await;
+    let out = explain(&mock, &cfg, &[row(1)], "rest", OutputFormat::Json)
+        .await
+        .unwrap();
+    assert_eq!(
+        json_envelope_data(&out)["departures"],
+        json!([{"id":1,"outcome":"undetermined","error":"http"}])
+    );
+    assert_eq!(mock.received_requests().await.unwrap().len(), 3);
+}
+
+#[tokio::test]
 async fn query_departure_denial_needs_current_proof() {
     for (proof, outcome) in [
         (json!({"result":true}), "inaccessible"),

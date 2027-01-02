@@ -102,12 +102,27 @@ def options(argv):
     return args
 
 
+class CheckoutRefusal(RuntimeError):
+    """A fixed, public remedy for a failed checkout preflight."""
+
+
 @contextmanager
 def exclusive(root):
-    require(root == root.resolve(strict=True), "use the physical checkout root")
+    remedy = "Invalid checkout path. Set --fixture to the absolute physical checkout root."
+    try:
+        physical = root.is_absolute() and root == root.resolve(strict=True)
+    except (OSError, RuntimeError) as error:
+        raise CheckoutRefusal(remedy) from error
+    if not physical:
+        raise CheckoutRefusal(remedy)
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise CheckoutRefusal(
+                "Checkout lock busy. Wait for the other writer to finish and retry."
+            ) from error
         yield
     finally:
         os.close(fd)
@@ -253,6 +268,9 @@ def main(argv):
                 check = prepare(root, args.fixture, store, candidate, env, event=args.checkpoint)
             check(args.check)
             require(not live.CANCELLED, "cancelled")
+    except CheckoutRefusal as refusal:
+        print(refusal, file=sys.stderr)
+        return 1
     except (Exception, KeyboardInterrupt) as error:
         print(
             f"Focused failure ({type(error).__name__}). Stop writers. Check pin, "

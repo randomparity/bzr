@@ -2,6 +2,8 @@
 
 ## Status
 
+> Query persistence after header failures qualified by [0312](0312-temporary-query-auth.md).
+
 Accepted (2026-12-26), under the approved #1494 scope. Changes the exit code of failed sign-in
 detection. ADR 0068 and ADR 0069 still apply.
 

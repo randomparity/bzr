@@ -1852,6 +1852,60 @@ fn workspace_reservation_blocks_inherited_group_grants_on_windows() {
 }
 
 #[cfg(unix)]
+#[test]
+fn lock_handoff_releases_despite_duplicate_owner() {
+    for explicit in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let mut owner = acquire_destination_lock(temp.path()).unwrap();
+        let _duplicate = owner.pid_file.as_ref().unwrap().try_clone().unwrap();
+        let waiter = File::open(owner.path().join("pid")).unwrap();
+        if explicit {
+            owner.release(&mut TestOps::new(Failure::None)).unwrap();
+        } else {
+            drop(owner);
+        }
+        waiter.try_lock().unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_handoff_recovery_releases_despite_duplicate_owner() {
+    for (marker, change) in [
+        ("123", ""),
+        ("bad", ""),
+        ("123", "missing"),
+        ("123", "extra"),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let lock = temp.path().join(super::LOCK_DIRECTORY);
+        fs::create_dir(&lock).unwrap();
+        let pid = lock.join("pid");
+        fs::write(&pid, marker).unwrap();
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&pid)
+            .unwrap();
+        let _duplicate = file.try_clone().unwrap();
+        let waiter = File::open(&pid).unwrap();
+        if change == "extra" {
+            fs::write(lock.join("other"), b"foreign").unwrap();
+        } else if change == "missing" {
+            fs::remove_file(&pid).unwrap();
+        }
+        let valid = marker == "123" && change.is_empty();
+        let result = super::recover_open_lock(&lock, &pid, file);
+        assert_eq!(result.is_ok(), valid);
+        assert_eq!(lock.exists(), !valid);
+        if change == "extra" {
+            assert_eq!(fs::read(lock.join("other")).unwrap(), b"foreign");
+        }
+        waiter.try_lock().unwrap();
+    }
+}
+
+#[cfg(unix)]
 fn open_waiter(destination: &Path) -> (PathBuf, File) {
     let mut owner = acquire_destination_lock(destination).unwrap();
     let lock = owner.path().to_owned();
@@ -1912,6 +1966,8 @@ fn lock_handoff_refuses_links_to_the_same_file() {
     for link_directory in [false, true] {
         let temp = tempfile::tempdir().unwrap();
         let mut guard = acquire_destination_lock(temp.path()).unwrap();
+        let _duplicate = guard.pid_file.as_ref().unwrap().try_clone().unwrap();
+        let waiter = File::open(guard.path().join("pid")).unwrap();
         let lock = guard.path().to_owned();
         let entry = if link_directory {
             lock.clone()
@@ -1922,6 +1978,7 @@ fn lock_handoff_refuses_links_to_the_same_file() {
         fs::rename(&entry, &original).unwrap();
         symlink(&original, &entry).unwrap();
         guard.release(&mut TestOps::new(Failure::None)).unwrap_err();
+        waiter.try_lock().unwrap();
         assert_eq!(fs::read_link(&entry).unwrap(), original);
         assert!(lock.join("pid").is_file());
     }
@@ -1985,9 +2042,12 @@ fn lock_handoff_preserves_unexpected_entry_on_create_failure() {
 fn lock_handoff_reports_residual_path_on_publication_cleanup_failure() {
     let temp = tempfile::tempdir().unwrap();
     let guard = acquire_destination_lock(temp.path()).unwrap();
+    let _duplicate = guard.pid_file.as_ref().unwrap().try_clone().unwrap();
+    let waiter = File::open(guard.path().join("pid")).unwrap();
     let mut ops = TestOps::new(Failure::ReleaseLock);
     let failure = std::io::Error::other("sync failed");
     let error = super::publication_error(guard, failure, &mut ops);
+    waiter.try_lock().unwrap();
     let detached = only_residual_path(temp.path(), ".bzr-skill.lock.release.");
     assert!(error.to_string().contains("sync failed"));
     assert!(error.to_string().contains(&detached.display().to_string()));

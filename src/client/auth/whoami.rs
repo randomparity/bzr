@@ -39,7 +39,7 @@ pub(super) async fn detect_whoami_auth(
         };
         let outcome = probe_whoami(request, method, limit_bytes).await;
         failures.whoami_missing = matches!(outcome, ProbeOutcome::NotFound);
-        if let Some(method) = failures.record(outcome)? {
+        if let Some(method) = failures.record(method, outcome)? {
             return Ok(Some(method));
         }
         if failures.whoami_missing {
@@ -64,7 +64,7 @@ async fn probe_whoami(
 
     let status = resp.status();
     let server_failure = ServerFailure::from_response("whoami", &resp);
-    let body = match crate::http::read_body_within(resp, "whoami probe", limit_bytes).await {
+    let bytes = match crate::http::read_body_bytes_within(resp, "whoami probe", limit_bytes).await {
         Ok(body) => body,
         Err(error @ crate::http::BodyReadError::TooLarge { .. }) => {
             tracing::warn!(
@@ -81,6 +81,7 @@ async fn probe_whoami(
             return ProbeOutcome::NetworkError(e, server_failure);
         }
     };
+    let body = String::from_utf8_lossy(&bytes);
     tracing::trace!(
         probe = "whoami",
         %method,
@@ -93,8 +94,15 @@ async fn probe_whoami(
             Ok(parsed) if parsed.id > 0 => {
                 return ProbeOutcome::Authenticated(method);
             }
+            // Only an intact object establishes refusal. Serde accepts positional
+            // arrays and lossy decoding can hide damage outside the ID field.
             Ok(_) => {
-                // id==0 means unauthenticated/anonymous — treat as auth rejection.
+                let std::borrow::Cow::Borrowed(text) = body else {
+                    return ProbeOutcome::UnconfirmedRejection;
+                };
+                if !text.trim_start().starts_with('{') {
+                    return ProbeOutcome::UnconfirmedRejection;
+                }
                 return ProbeOutcome::AuthRejected;
             }
             Err(error) => {

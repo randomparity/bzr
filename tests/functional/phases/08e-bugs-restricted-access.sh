@@ -174,6 +174,43 @@ for _RESTRICTED_MODE in rest xmlrpc; do
     fi
 done
 
+_adjacency_proof_outage() (
+  set -euo pipefail
+  dir=$(mktemp -d "$FUNC_CONFIG_DIR/adjacency.XXXXXX") || return 1
+  python3 "$SCRIPT_DIR/retry-status-proxy.py" "$BZ_URL" GET /rest/valid_login \
+    "$dir/port" "$dir/counts" status 503 >"$dir/log" 2>&1 &
+  pid=$!
+  trap 'kill "$pid" 2>/dev/null || :; wait "$pid" 2>/dev/null || :' EXIT
+  for _attempt in {1..50}; do
+    [[ ! -s "$dir/port" ]] || break
+    sleep 0.1
+  done
+  [[ -s "$dir/port" ]] || return 1
+  url="http://127.0.0.1:$(<"$dir/port")"
+  run_bzr --server-url "$url" --api rest bug adjacency "$RESTRICTED_BUG"
+  [[ $BZR_EXIT == 0 && ! -e "$dir/counts" ]] || return 1
+  jq -e '.requests[0].error.type == "inaccessible"' "$BZR_STDOUT" >/dev/null || return 1
+  run_bzr --config "$dir/config.toml" config set-server proof --url "$url" \
+    --api-key "$RESTRICTED_KEY" --auth-method query_param --email "$RESTRICTED_USER" --api rest
+  [[ $BZR_EXIT == 0 ]] || return 1
+  run_bzr --config "$dir/config.toml" --server proof --retry 2 bug adjacency "$RESTRICTED_BUG"
+  [[ $BZR_EXIT == 5 && ! -s "$BZR_STDOUT_RAW" ]] || {
+    echo "expected exit 5 and empty stdout, got exit $BZR_EXIT"
+    return 1
+  }
+  jq -e '. == [503]' "$dir/counts" >/dev/null || return 1
+  jq -eR -s 'split("\n") | map(fromjson? | .error? | select(.type == "http"
+    and .status == 503 and .transient)) | length == 1' "$BZR_STDERR" >/dev/null
+)
+
+test_begin "proof-outage" "adjacency reports an outage only when it needs proof"
+if _adjacency_proof_outage; then
+  test_pass
+else
+  test_fail "expected anonymous denial and a single HTTP 503 credential proof"
+fi
+unset -f _adjacency_proof_outage
+
 test_begin "anonymous-view-of-a-restricted-bug-reports-access-not-absence" "anonymous view of a restricted bug reports access, not absence"
 if [[ -n "$RESTRICTED_BUG" ]]; then
     run_bzr_raw --json --server public bug view "$RESTRICTED_BUG"

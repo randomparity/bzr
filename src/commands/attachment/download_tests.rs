@@ -1375,3 +1375,121 @@ async fn attachment_download_truncated_response_preserves_file_and_stdout() {
         assert_eq!(std::fs::read(&destination).unwrap(), b"original bytes");
     }
 }
+
+#[tokio::test]
+async fn download_bug_ownership_rest() {
+    let (mock, tmp, config) = setup_isolated_env().await;
+    let first = one_att(1, 43, "first", b"a");
+    let mut other = one_att(2, 7, "other", b"b");
+    other["is_obsolete"] = true.into();
+    let mut missing = other.clone();
+    let before_missing = one_att(3, 44, "before", b"c");
+    missing.as_object_mut().unwrap().remove("bug_id");
+    let flat = one_att(4, 46, "flat", b"ok");
+    for (id, body) in [
+        (42, serde_json::json!({"bugs":{"7":[]}})),
+        (43, serde_json::json!({"bugs":{"43":[first,other]}})),
+        (
+            44,
+            serde_json::json!({"bugs":{"44":[before_missing, missing]}}),
+        ),
+        (45, serde_json::json!({"bugs":{"45":[]}})),
+        (46, serde_json::json!({"bugs":{}, "attachments":[flat]})),
+    ] {
+        Mock::given(path(format!("/rest/bug/{id}/attachment")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(&mock)
+            .await;
+    }
+    mount_attachment(&mock, first).await;
+    mount_attachment(&mock, before_missing).await;
+    mount_attachment(&mock, flat).await;
+    check_ownership_batch(&config, tmp.path(), crate::types::ApiMode::Rest).await;
+    assert_eq!(std::fs::read(tmp.path().join("46/4.flat")).unwrap(), b"ok");
+    for req in mock.received_requests().await.unwrap() {
+        assert!(
+            !req.url.path().starts_with("/rest/bug/attachment/")
+                || req.url.path() == "/rest/bug/attachment/4"
+        );
+    }
+}
+
+#[tokio::test]
+async fn download_bug_ownership_xmlrpc() {
+    let (mock, tmp, config) = setup_isolated_env().await;
+    let first = xmlrpc_one_att(1, 43, "first", b"a");
+    let other = xmlrpc_one_att(2, 7, "other", b"b");
+    let missing = other.replace(
+        "<member><name>bug_id</name><value><int>7</int></value></member>",
+        "",
+    );
+    for (id, key, entries) in [
+        (42, 7, String::new()),
+        (43, 43, first + &other),
+        (44, 44, xmlrpc_one_att(3, 44, "before", b"c") + &missing),
+        (45, 45, String::new()),
+    ] {
+        Mock::given(wiremock::matchers::body_string_contains(format!(
+            "<int>{id}</int>"
+        )))
+        .and(wiremock::matchers::body_string_contains("<name>ids</name>"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_string(xmlrpc_bug_attachments_response(key, &entries)),
+        )
+        .mount(&mock)
+        .await;
+    }
+    check_ownership_batch(&config, tmp.path(), crate::types::ApiMode::XmlRpc).await;
+    for req in mock.received_requests().await.unwrap() {
+        assert!(!String::from_utf8_lossy(&req.body).contains("<name>attachment_ids</name>"));
+    }
+}
+
+async fn check_ownership_batch(
+    config: &std::path::Path,
+    out: &std::path::Path,
+    api: crate::types::ApiMode,
+) {
+    let mut bug_ids = vec![42, 43, 44, 45];
+    if api == crate::types::ApiMode::Rest {
+        bug_ids.push(46);
+    }
+    let action = AttachmentAction::Download {
+        ids: vec![],
+        bug_ids,
+        out: None,
+        out_dir: out.to_string_lossy().into_owned(),
+        ignore_obsolete: true,
+    };
+    let ctx = crate::commands::runtime::invocation::CommandContext::new(
+        None,
+        OutputFormat::Json,
+        Some(api),
+    )
+    .with_config_path_override(Some(config.to_path_buf()));
+    let mut io = crate::test_helpers::CapturedIo::new();
+    let err = crate::commands::attachment::execute(&action, &ctx, &mut io.writers())
+        .await
+        .unwrap_err();
+    assert_eq!(err.exit_code(), 11);
+    let data = crate::test_helpers::json_envelope_data(io.out_str());
+    let rows = &data["bug_results"];
+    for (i, reason) in ["bug not found: 42", "bug 7 when bug 43", "has no bug_id"]
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(rows[i]["bug_id"], i + 42);
+        assert_eq!(rows[i]["status"], "error", "{rows}");
+        assert!(rows[i].get("files").is_none());
+        assert!(
+            rows[i]["error"].as_str().unwrap().contains(reason),
+            "{rows}"
+        );
+    }
+    assert_eq!(rows[3]["status"], "ok");
+    assert_eq!(data["summary"]["failed"], 3);
+    for dir in ["7", "42", "43", "44", "45"] {
+        assert!(!out.join(dir).exists());
+    }
+}
