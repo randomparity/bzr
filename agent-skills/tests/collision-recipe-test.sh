@@ -50,11 +50,17 @@ edit() {
 case "$command" in
 "bug list" | "bug my" | "query run")
   case "$args" in
-  *ndjson*) jq -c '{id: ., status: "NEW"}' "$STUB/ids" ;;
+  *ndjson*)
+    [ ! -f "$STUB/fail-list" ] || exit 1
+    jq -c '{id: ., status: "NEW"}' "$STUB/ids" ;;
   esac
   ;;
 "bug view")
   [ ! -e "$STUB/unreadable-$id" ] || fail 4 api
+  if [ -f "$STUB/no-stamp" ]; then
+    echo '{"data":{"id":1,"product":"Foo","status":"NEW"}}'
+    exit 0
+  fi
   product=Foo milestone=9.0
   [ ! -e "$STUB/moved-$id" ] || product=Bar milestone=9.1
   jq -n --argjson id "$id" --arg time "$(time_of "$id")" \
@@ -137,6 +143,7 @@ count=0
 # scenario NAME: start with untouched bugs and an empty working directory.
 scenario() {
   name=$1
+  bulk_read="" bulk_preview=""
   count=$((count + 1))
   export STUB="$WORK/stub-$count"
   CWD=$WORK/cwd-$count
@@ -231,71 +238,189 @@ cat "$WORK/triage-read.sh" "$WORK/triage-write.sh" "$WORK/triage-write.sh" >"$WO
 recipe one-shell
 expect writes "$(writes)" ''
 
+# Execute preparing blocks in fresh shells. Only their successful stdout can
+# supply the next stage. Keep terminal output separate from the handoff.
+bulk() {
+  local stage=$1
+  case $stage in
+  read) bulk_read="" bulk_preview="" ;;
+  preview | close-preview) bulk_preview= ;;
+  esac
+  result=0
+  (cd "$CWD" && export bulk_read bulk_preview &&
+    PATH="$WORK/bin:$PATH" "$RECIPE_SHELL" -euo pipefail "$WORK/bulk-$stage.sh") \
+    >"$WORK/value" 2>"$WORK/output" </dev/null || result=$?
+  case $stage in
+  read) if [ "$result" = 0 ]; then bulk_read=$(cat "$WORK/value"); fi ;;
+  preview | close-preview) if [ "$result" = 0 ]; then bulk_preview=$(cat "$WORK/value"); fi ;;
+  *) cat "$WORK/value" >>"$WORK/output" ;;
+  esac
+}
+
+# Fail a single tool only during preparation of an actual update.
+for tool in mktemp mv jq; do
+  real=$(command -v "$tool")
+  cat >"$WORK/bin/$tool" <<SH
+#!/bin/sh
+case "\$*" in
+*select*Foo*) [ ! -f "\$STUB/fail-selector" ] || exit 1 ;;
+*sweep/check-*) [ ! -f "\$STUB/fail-$tool" ] || exit 1 ;;
+esac
+exec "$real" "\$@"
+SH
+  chmod +x "$WORK/bin/$tool"
+done
+
+cat "$WORK/bulk-read.sh" "$WORK/bulk-preview.sh" "$WORK/bulk-write.sh" >"$WORK/bulk-all.sh"
+blocks "$BULK" 'bash -euo pipefail read.sh' bulk-scripts
+for mode in all separate scripts; do
+  for failure in none existing list view selector preview mktemp mv; do
+    scenario "$mode sweep with $failure"
+    echo 1 >"$STUB/ids"
+    case $failure in
+    existing)
+      bulk read
+      bulk preview
+      expect 'seed preview' "$(cat "$STUB/previews")" 1
+      : >"$STUB/previews"
+      ;;
+    list) touch "$STUB/fail-list" ;;
+    view) touch "$STUB/unreadable-1" ;;
+    selector) touch "$STUB/fail-selector" ;;
+    preview) touch "$STUB/fail-preview-1" ;;
+    mktemp | mv) touch "$STUB/fail-$failure" ;;
+    esac
+    if [ "$mode" = scripts ]; then
+      for stage in read preview write; do
+        cp "$WORK/bulk-$stage.sh" "$CWD/$stage.sh"
+      done
+      bulk scripts
+    elif [ "$mode" = all ]; then
+      bulk all
+    else
+      bulk read
+      case $failure in existing | list | view) expect 'read failed' "$((result != 0))" 1 ;; esac
+      bulk preview
+      case $failure in
+      existing | list | view | selector | preview) expect 'preview failed' "$((result != 0))" 1 ;;
+      esac
+      bulk write
+    fi
+    if [ "$failure" = none ]; then
+      expect success "$result" 0
+      expect 'fresh write' "$(writes)" '1 '
+    else
+      expect 'failure status' "$((result != 0))" 1
+      expect 'nothing attempted' "$(cat "$STUB/attempts")" ''
+      expect 'no write' "$(writes)" ''
+      case $failure in
+      existing | list | view | selector) expect 'no preview' "$(cat "$STUB/previews")" '' ;;
+      mktemp | mv) expect 'input retained' "$(test -s "$CWD/sweep/bug-1.json" && echo yes)" yes ;;
+      esac
+    fi
+  done
+done
+
+scenario 'old stage results after a failed restart'
+echo 1 >"$STUB/ids"
+bulk read
+prior_read=$bulk_read
+bulk preview
+prior_preview=$bulk_preview
+bulk read
+expect 'restart failed' "$((result != 0))" 1
+bulk_read=$prior_read bulk_preview=$prior_preview
+bulk write
+expect 'stale pair refused' "$((result != 0))" 1
+bulk preview
+expect 'stale read refused' "$((result != 0))" 1
+expect 'nothing attempted' "$(cat "$STUB/attempts")" ''
+
+scenario 'a later preview failure blocks earlier eligible rows'
+touch "$STUB/fail-preview-2"
+bulk read
+bulk preview
+expect 'preview stopped' "$(tr '\n' ' ' <"$STUB/previews")" '1 2 '
+bulk write
+expect 'nothing attempted' "$(cat "$STUB/attempts")" ''
+
+for failure in missing superseded changed inserted after-preview failed-preview mismatched; do
+  scenario "invalid handoff: $failure"
+  echo 1 >"$STUB/ids"
+  bulk read
+  case $failure in
+  changed) echo ' ' >>"$CWD/sweep/bug-1.json" ;;
+  inserted) "$WORK/bin/bzr" bug view 2 --json >"$CWD/sweep/bug-2.json" ;;
+  esac
+  if [ "$failure" != missing ]; then bulk preview; fi
+  case $failure in
+  changed | inserted) expect 'preview rejected' "$((result != 0))" 1 ;;
+  after-preview) echo ' ' >>"$CWD/sweep/bug-1.json" ;;
+  failed-preview | superseded)
+    prior=$bulk_preview
+    if [ "$failure" = failed-preview ]; then touch "$STUB/fail-preview-1"; fi
+    bulk preview
+    bulk_preview=$prior
+    ;;
+  mismatched) bulk_read=sweep ;;
+  esac
+  bulk write
+  expect 'refused' "$((result != 0))" 1
+  expect 'nothing attempted' "$(cat "$STUB/attempts")" ''
+done
+
 scenario 'bulk'
 printf '6\n8\n' >>"$STUB/ids"
-touch "$STUB/edit-2" "$STUB/unreadable-3" "$STUB/refuse-4" "$STUB/moved-6"
+touch "$STUB/edit-2" "$STUB/moved-3" "$STUB/refuse-4" "$STUB/moved-6"
 echo IN_PROGRESS >"$STUB/status-8"
-recipe bulk-read
-expect 'unread bugs' "$(grep '^unread ' "$WORK/output")" 'unread 3'
-recipe bulk-preview
+bulk read
+bulk preview
 expect previews "$(tr '\n' ' ' <"$STUB/previews")" '1 2 4 5 '
-recipe bulk-write
+bulk write
 expect writes "$(writes)" '1 5 '
 expect mode "$(modes)" 'drwx------'
 expect reports "$(grep -E '^(recheck|inspect) ' "$WORK/output" | tr '\n' ' ')" \
   'recheck 2 inspect 4 (exit 4) '
 expect 'saved response' "$(find "$CWD" -name 'bug-2.json')" ''
-recipe bulk-preview
-recipe bulk-write
+bulk preview
+bulk write
 expect 'collision and refusal held' "$(tr '\n' ' ' <"$STUB/attempts")" '1 2 4 5 '
 echo NEW >"$STUB/status-2"
-mkdir -p "$CWD/sweep"
-"$WORK/bin/bzr" bug view 2 --json >"$CWD/sweep/bug-2.json"
-recipe bulk-write
+mv "$CWD/sweep" "$CWD/inspected"
+echo 2 >"$STUB/ids"
+bulk read
+bulk preview
+bulk write
 expect 'writes after a new read' "$(writes)" '1 5 2 '
 expect 'false reports' "$(grep -c '^recheck ' "$WORK/output")" 0
-
-scenario 'a failed preview stops the whole sweep before writes'
-touch "$STUB/fail-preview-2"
-recipe bulk-read
-cat "$WORK/bulk-preview.sh" "$WORK/bulk-write.sh" >"$WORK/combined.sh"
-recipe combined
-expect 'stopped at preview error' "$(tr '\n' ' ' <"$STUB/previews")" '1 2 '
-expect 'nothing attempted' "$(cat "$STUB/attempts")" ''
-
-scenario 'a selector error stops the whole sweep before writes'
-recipe bulk-read
-echo '{' >"$CWD/sweep/bug-2.json"
-recipe combined
-expect 'stopped at selector error' "$(cat "$STUB/previews")" 1
-expect 'nothing attempted' "$(cat "$STUB/attempts")" ''
 
 scenario 'each bulk result belongs to its own attempt'
 touch "$STUB/edit-2"
 echo details >"$STUB/reply-1"
 echo missing >"$STUB/reply-5"
-recipe bulk-read
-recipe bulk-write
+bulk read
+bulk preview
+bulk write
 expect 'only a collision and missing result retained' \
   "$(find "$CWD/sweep" -name decision.json | wc -l | tr -d ' ')" 2
 expect 'private report' "$(grep -c bulk-private-marker "$WORK/output")" 0
 expect 'inert text' "$(find "$CWD" -name bulk-private-marker)" ''
 expect 'input at invocation' "$(cat "$STUB/pending")" ''
 expect 'JSON requested' "$(cat "$STUB/no-json")" ''
-recipe bulk-preview
-recipe bulk-write
+bulk preview
+bulk write
 expect 'no repeat attempts' "$(tr '\n' ' ' <"$STUB/attempts")" '1 2 3 4 5 '
-expect 'no repeat previews' "$(cat "$STUB/previews")" ''
+expect 'no repeat previews' "$(tr '\n' ' ' <"$STUB/previews")" '1 2 3 4 5 '
 
 for reply in confirmed details unknown error refused conflict warning wrong outer duplicate \
   documents missing absent malformed no-receipt interrupted; do
   scenario "bulk $reply"
   echo 1 >"$STUB/ids"
   echo "$reply" >"$STUB/reply-1"
-  recipe bulk-read
+  bulk read
   cp "$CWD/sweep/bug-1.json" "$STUB/original"
-  recipe bulk-preview
-  recipe bulk-write
+  bulk preview
+  bulk write
   expect 'no private output' "$(grep -c bulk-private-marker "$WORK/output")" 0
   expect 'input at invocation' "$(cat "$STUB/pending")" ''
   expect 'JSON requested' "$(cat "$STUB/no-json")" ''
@@ -317,42 +442,57 @@ for reply in confirmed details unknown error refused conflict warning wrong oute
     esac
     ;;
   esac
-  recipe bulk-preview
-  recipe bulk-write
+  bulk write
+  expect 'consumed preview' "$((result != 0))" 1
+  bulk preview
+  bulk write
   expect 'previewed once' "$(cat "$STUB/previews")" 1
   expect 'attempted once' "$(cat "$STUB/attempts")" 1
 done
 
-scenario 'wrong saved ID and missing guard'
+scenario 'wrong saved ID'
 echo 1 >"$STUB/ids"
-recipe bulk-read
+bulk read
 mv "$CWD/sweep/bug-1.json" "$CWD/sweep/bug-2.json"
-recipe bulk-preview
-recipe bulk-write
+bulk preview
+bulk write
 expect 'wrong view' "$(cat "$STUB/attempts")" ''
 expect 'wrong preview' "$(cat "$STUB/previews")" ''
-jq 'del(.data.last_change_time)' "$CWD/sweep/bug-2.json" >"$CWD/sweep/bug-1.json"
-recipe bulk-write
+
+scenario 'missing guard'
+echo 1 >"$STUB/ids"
+touch "$STUB/no-stamp"
+bulk read
+bulk preview
+expect 'preview before missing guard' "$(cat "$STUB/previews")" 1
+bulk write
+expect 'guard failure' "$((result != 0))" 1
 expect 'missing guard' "$(cat "$STUB/attempts")" ''
 
 scenario 'release close-out'
 blocks "$RELEASE" 'target_milestone == ' close-filter
-bulk=$(cat "$WORK/bulk-write.sh")
-filter=$(cat "$WORK/close-filter.sh")
-# The skill replaces the jq program of the bulk loop, which is the first quoted text.
-program=${bulk#*\'}
-program=${program%%\'*}
-printf '%s\n' "${bulk%%\'*}'$filter'${bulk#*"$program"\'}" >"$WORK/close-write.sh"
+for step in preview write; do
+  bulk=$(cat "$WORK/bulk-$step.sh")
+  filter=$(cat "$WORK/close-filter.sh")
+  # The skill replaces the jq program of the bulk loop, which is the first quoted text.
+  program=${bulk#*\'}
+  program=${program%%\'*}
+  printf '%s\n' "${bulk%%\'*}'$filter'${bulk#*"$program"\'}" >"$WORK/bulk-close-$step.sh"
+done
 touch "$STUB/moved-1" "$STUB/edit-2"
 echo CLOSED >"$STUB/status-3"
-recipe bulk-read
-recipe close-write
+bulk read
+bulk close-preview
+bulk close-write
 expect writes "$(writes)" '4 5 '
 
-scenario 'bulk read while an old sweep exists'
-mkdir "$CWD/sweep"
-recipe bulk-read
-expect 'files' "$(find "$CWD/sweep" -type f | wc -l | tr -d ' ')" 0
+scenario 'unreadable after an eligible view'
+touch "$STUB/unreadable-2"
+bulk read
+expect 'incomplete read' "$((result != 0))" 1
+bulk preview
+bulk write
+expect 'no partial sweep' "$(cat "$STUB/attempts")" ''
 
 for source in release-assign:12345 guide:123; do
   scenario "${source%:*} without another edit"

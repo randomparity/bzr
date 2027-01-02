@@ -305,24 +305,23 @@ _sk_bulk_update() (
   [[ $id =~ ^[1-9][0-9]*$ ]] || return 1
   mkdir -m 700 "$FUNC_CONFIG_DIR/bulk" || return 1
   cd "$FUNC_CONFIG_DIR/bulk" || return 1
-  mkdir -m 700 sweep || return 1
-  "$BZR_BIN" --server public bug view "$id" --json >"sweep/bug-$id.json" || return 1
-  # Exercise just the installed preview and write blocks with a portable field change.
+  # Limit all three installed blocks to this bug and a portable field change.
   cat >loops <<'SH'
 set -euo pipefail
 bzr() {
-  echo "$3" >>calls
+  if [[ $2 == update ]]; then echo "$3" >>calls; fi
   "$BZR_BIN" --no-input "$@"
 }
 SH
-  awk '/^## 3\./ { section=1 } /^### / { exit }
-    section && /^```/ { code=!code; next }
-    section && code { print }' "$skill" |
-    sed -e "s/\.product == .*\.status == \"NEW\"/.id == $id/" \
+  awk '/^## 2\./ { section=2 } /^## 3\./ { section=3 } /^### / { exit }
+    section && /^```/ { code=!code; if (code) block++; next }
+    code && (section == 3 || block == 1) { print }' "$skill" |
+    sed -e "s/--product Foo --status NEW/--id $id/" \
+      -e "s/\.product == .*\.status == \"NEW\"/.id == $id/" \
       -e 's/--status ASSIGNED/--whiteboard bulk/g' >>loops || return 1
   bash loops || return 1
   [[ $(cat calls) == "$id"$'\n'"$id" && -z $(find sweep -type f) ]] || return 1
-  bash loops || return 1
+  if bash loops 2>repeat-error; then return 1; fi
   [[ $(cat calls) == "$id"$'\n'"$id" ]] || return 1
   "$BZR_BIN" --server public bug view "$id" --json | jq -e '.data.whiteboard == "bulk"'
 )
