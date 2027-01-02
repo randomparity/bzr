@@ -67,9 +67,9 @@ a mismatch in the recorded commands, filesystem or output.
 | Case | Risk and fixture | Required observation |
 | --- | --- | --- |
 | B1 | 4, confirmed with changes or null | Remove the decision only for its own ID |
-| B2 | 5, unknown on success or error, refusal, absent or conflicting records | Keep privately and send nothing on rerun |
+| B2 | 5, unknown, refused, missing or conflicting evidence | Retain privately, no replay |
 | B3 | 5, edit after view | Original guard collides, only a fresh choice can write |
-| B4 | 5, private text containing shell instructions | No execution or disclosure from the captured results |
+| B4 | 5, private text containing shell instructions | No execution or disclosure |
 | B5 | 5, interrupted attempt | Snapshot outside input at invocation, no automatic second call |
 | B6 | 4, another product or status | No attempt, including with the milestone filter |
 
@@ -94,15 +94,17 @@ server. Check membership in both directions and compare bytes by filename.
 A missing, extra, changed or truncated file must fail the entire stage even
 when it would have been filtered out or processed last. Keep the original
 copies private and unchanged, except to retire attempted pairs. Leave the
-workspace untouched during each stage. Unchanged nonmatches are valid. The preview records selected IDs in a new private directory
-inside the read directory. Publish its name only after every dry run
+workspace alone while a stage runs. Unchanged nonmatches are valid.
+
+The preview records selected IDs in a new private directory inside the
+read directory. Publish its name only after every dry run
 succeeds. The read directory records just that current name. Each write
 block must match both names and consume the record before attempting any
 change. Verify preview membership and byte equality before moving each
 original. Remove the reference copy before sending. An extra or altered
 selection cannot supply a new write. Keep the same trusted rule, action
-and server through all three blocks. Stop on
-tool failures, including directory creation, selection and moves. Resolve
+and server through all three blocks. Stop on tool failures, including
+directory creation, selection and moves. Resolve
 uncertain attempts as before. Retry preparation from a fresh read and
 decision. One operator owns these paths and passes only current results.
 Reintroducing discarded values deliberately is outside the workflow.
