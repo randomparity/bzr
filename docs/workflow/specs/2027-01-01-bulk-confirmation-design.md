@@ -75,3 +75,34 @@ a mismatch in the recorded commands, filesystem or output.
 
 Run the installed preview and write loops on one disposable container bug.
 Check the saved decision clears, the bug changes and a rerun makes no request.
+
+## Require successful preparation
+
+A shell can skip a failed directory creation in an AND list and run later
+blocks on old data. Check preparation explicitly. Run the three blocks in
+one Bash session or pass only the current successful results to fresh Bash
+processes. A directory found on disk never authorizes a new operation.
+Clear both results before reading and clear preview eligibility before
+each dry run. A new read requires a new private sweep. Any failed listing,
+view, parsing or setup prevents the read result. Signal the failed stage
+with a nonzero exit. Inspect incomplete sweeps privately.
+
+On success the read returns a unique private directory name in the sweep.
+The preview requires that directory. It saves selected views there under a
+new private preview directory. Publish its name only after every dry run
+succeeds. The read directory records just that current name. Each write
+block must match both names and consume the record before attempting any
+change. Compare each saved selection byte for byte before moving its
+original. An extra or altered selection cannot supply a new write. Preserve
+the same trusted rule, action and server through all three blocks. Stop on
+tool failures, including directory creation, selection and moves. Resolve
+uncertain attempts as before. Retry preparation from a fresh read and
+decision. One operator owns these paths and passes only current results.
+Reintroducing discarded values deliberately is outside the workflow.
+
+B7 checks the installed blocks in one script and separate shells. For stale
+eligible views, failed setup, unreadable bugs, failed selectors and dry runs,
+missing or mismatched results, changed input, failed temporary directory
+creation and failed moves, require nonzero failure and no affected write.
+B8 requires the same scripts to succeed on fresh input, preserve both
+streams where needed and issue no extra update after interruption or reuse.
