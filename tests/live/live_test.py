@@ -59,7 +59,7 @@ def verification_failure(stderr):
     return "verification"
 
 
-def run(*args, cwd=ROOT, env=None, probe=False):
+def run(*args, cwd=ROOT, env=None, probe=False, label=None):
     result = subprocess.run(args, cwd=cwd, env=env, capture_output=True, start_new_session=True)
     if result.returncode:
         if "--acceptance" in args:
@@ -69,7 +69,7 @@ def run(*args, cwd=ROOT, env=None, probe=False):
                 if line in PROBES:
                     raise RuntimeError(line.decode())
         name = "candidate" if isinstance(args[0], Path) else args[0]
-        raise RuntimeError(f"{name} exited {result.returncode}")
+        raise RuntimeError(f"{label or name} exited {result.returncode}")
     return result.stdout.decode(errors="replace").strip()
 
 
@@ -130,11 +130,11 @@ def build(root, canonical=False):
 def checkout(fixture, env):
     require(re.fullmatch("[0-9a-f]{40}", PIN), "expected full fixture commit")
     fixture.mkdir()
-    run("git", "init", "-q", cwd=fixture, env=env)
-    run("git", "fetch", "--depth=1", URL, PIN, cwd=fixture, env=env)
-    run("git", "checkout", "--detach", PIN, cwd=fixture, env=env)
+    run("git", "init", "-q", cwd=fixture, env=env, label="git init")
+    run("git", "fetch", "--depth=1", URL, PIN, cwd=fixture, env=env, label="git fetch")
+    run("git", "checkout", "--detach", PIN, cwd=fixture, env=env, label="git checkout")
     require(
-        run("git", "rev-parse", "HEAD", cwd=fixture, env=env) == PIN,
+        run("git", "rev-parse", "HEAD", cwd=fixture, env=env, label="git rev-parse") == PIN,
         "wrong fixture revision",
     )
 
