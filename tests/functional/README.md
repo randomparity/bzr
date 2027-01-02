@@ -465,6 +465,34 @@ The Containerfile installs Perl modules via dnf + cpanm. Network issues or missi
 **Health check times out:**
 Bugzilla's `checksetup.pl` can take 30-60s on first run. Increase timeout with `BZR_FUNC_TIMEOUT=120`.
 
+**`redhat_shape_start: proxy not ready`**
+
+A slow loopback lookup can delay startup past the 30-second deadline. Check
+which `python3` the harness finds on `PATH` and run a five-second lookup probe.
+
+```bash
+env python3 - <<'PY'
+import subprocess
+import sys
+
+print(sys.executable, sys.version.split()[0], flush=True)
+probe = 'import socket; print(socket.getfqdn("127.0.0.1"))'
+try:
+    subprocess.run([sys.executable, "-c", probe], timeout=5, check=True)
+except subprocess.TimeoutExpired:
+    sys.exit("Loopback lookup timed out")
+PY
+```
+
+On one macOS host, the lookup exceeded five seconds with Homebrew Python
+3.15.3 while the proxy started promptly with Python 3.13.12. Results vary
+by host and can change between runs. If the probe times out, try another
+interpreter. Put its `python3` directory first on `PATH` for one run.
+
+```bash
+PATH="/path/to/venv/bin:$PATH" make functional-test
+```
+
 **Port conflict:**
 No longer occurs by default — each invocation gets a runtime-assigned
 host port. Set `BZR_FUNC_PORT` to pin an exact one if needed (e.g. to
