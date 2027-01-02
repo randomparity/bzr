@@ -4620,10 +4620,10 @@ bzr config set-server myserver --url https://bugzilla.example.com --api-key-env 
 ```
 
 The new detection rule leaves existing confirmed choices intact. A method with a missing or unknown
-source marker is checked again on credentialed use. If detection changes the method,
-bzr warns and explains how to pin the previous choice. A value you set with
-`--auth-method` is a deliberate pin and skips sign-in detection. An old pin from
-before bzr recorded its source looks unstamped. Re-run the full `set-server`
+source marker is checked again on credentialed use. When detection confirms a different method,
+bzr warns and explains how to pin the previous choice. Temporary choices do not trigger this
+warning. A value you set with `--auth-method` is a deliberate pin and skips sign-in detection.
+An old pin from before bzr recorded its source looks unstamped. Re-run the full `set-server`
 command with `--auth-method` to restore it.
 
 For REST requests, a pinned auth method stays in use after a refusal. With
