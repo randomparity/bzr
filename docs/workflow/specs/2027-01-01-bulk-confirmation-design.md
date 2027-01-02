@@ -1,8 +1,8 @@
 # Preserve bulk triage decisions until Bugzilla confirms them
 
-The bundled recipe currently deletes an unknown result on exit zero and
-can repeat an unsuccessful command on the next sweep. For #1583, separate
-a saved decision from automatic inputs before sending it. This protects
+The original #1583 loop deleted unknown results on exit zero and could
+repeat unsuccessful commands. Stale preparation can also select old files.
+Separate a saved decision from automatic inputs before sending it. This protects
 people and automation updating bugs across bzr's supported API modes.
 
 ## Global Constraints
@@ -87,13 +87,15 @@ each dry run. A new read requires a new private sweep. Any failed listing,
 view, parsing or setup prevents the read result. Signal the failed stage
 with a nonzero exit. Inspect incomplete sweeps privately.
 
-On success the read returns a unique private directory name in the sweep.
-The preview requires that directory. It saves selected views there under a
-new private preview directory. Publish its name only after every dry run
+On success the read returns the name of a unique private directory that
+contains a reference copy of each saved view. Preview and write both
+compare each candidate with that copy. Additions or changes after the read
+fail this check. The preview records selected IDs in a new private directory
+inside the read directory. Publish its name only after every dry run
 succeeds. The read directory records just that current name. Each write
 block must match both names and consume the record before attempting any
-change. Compare each saved selection byte for byte before moving its
-original. An extra or altered selection cannot supply a new write. Preserve
+change. Verify preview membership and byte equality before moving each
+original. Remove the reference copy before sending. An extra or altered selection cannot supply a new write. Preserve
 the same trusted rule, action and server through all three blocks. Stop on
 tool failures, including directory creation, selection and moves. Resolve
 uncertain attempts as before. Retry preparation from a fresh read and
