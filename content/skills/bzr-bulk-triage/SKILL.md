@@ -71,7 +71,7 @@ bulk_read=$(
       bzr bug view "$id" --json >"$snapshot" || exit 1
 
       jq -er --argjson id "$id" '.data | select(.id == $id) |
-        "#\(.id) [\(.status)] \(.assigned_to) — \(.summary)"' "$snapshot" || exit 1
+        "Read #\(.id)"' "$snapshot" || exit 1
       cp "$snapshot" "$views/$id.json" || exit 1
     done >&2 || exit 1
   printf '%s\n' "$views" >.bzr-bulk-read || exit 1
@@ -81,9 +81,10 @@ printf '%s\n' "$bulk_read"
 ```
 
 The read and preview blocks each print a private directory name on stdout
-only on success. Summaries and previews go to stderr. For separate shells,
-save the blocks as `read.sh`, `preview.sh` and `write.sh` in order. Use these
-commands in a single Bash session, stopping on any error.
+only on success. Each read reports just `Read #123` on stderr for bug 123.
+Inspect the private view for details. Previews also go to stderr. For
+separate shells, save the blocks as `read.sh`, `preview.sh` and `write.sh` in
+order. Use these commands in a single Bash session, stopping on any error.
 
 ```
 set -euo pipefail
